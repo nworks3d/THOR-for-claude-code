@@ -1252,8 +1252,9 @@ fn machine_pass_until(
         start.frozen.started_seq,
         crate::attest::transcripts_root().as_deref(),
     );
-    machine.signals = Some(model::store::signals_so_far(
+    machine.signals = Some(model::store::signals_so_far_of(
         store,
+        Some(project),
         start.frozen.prev_report_seq,
         start.frozen.started_seq,
         &host_wide,

@@ -3476,6 +3476,11 @@ impl ThorMcpServer {
             // trial.
             let project_root = model::store::project_root_for(s, item.project.as_deref());
             model::gate::with_project_root(project_root, || model::gate::declare(&normalized_item(&item))).map_err(|r| gate_refusal(r, s))?;
+            // What the store would refuse anyway, and cheaply, is said before the trial: an
+            // id already in use, a rule that says what a live one already says.
+            if item.kind.can_fire() {
+                model::store::refusal_before_trial(s, &item).map_err(|e| with_scope_menu(format!("REFUSED: {e}"), s))?;
+            }
             // THOR'S TRIAL (step 8): every Rule/Orientation, whatever its
             // severity. It decides the check it is stored with and its label,
             // or refuses it naming the one fix (recorded, never written on the

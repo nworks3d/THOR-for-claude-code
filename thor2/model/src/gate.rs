@@ -1321,8 +1321,17 @@ pub fn declare(item: &Item) -> Result<(), Refusal> {
 /// leave a dead rule live.
 pub fn declare_carried(item: &Item) -> Result<(), Refusal> {
     teeth_answer_contradictions(None, item)?;
-    declare_inner(item, false, false, None)?;
-    a4_ground(None, item, None)
+    // Both are said in ONE refusal, as a revise does (audit of 2026-11-29, 7.2): a note that
+    // was too long AND had a check whose literal its text did not name was refused for the
+    // first, rewritten, and then refused for the second.
+    match (declare_inner(item, false, false, None), a4_ground(None, item, None)) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(only), Ok(())) | (Ok(()), Err(only)) => Err(only),
+        (Err(first), Err(second)) => Err(Refusal::new(
+            format!("this item has more than one problem: (1) {}; (2) {}", first.problem, second.problem),
+            format!("fix both in one call: (1) {}; (2) {}", first.fix, second.fix),
+        )),
+    }
 }
 
 /// Whether `check` is one that can REFUSE a write or a call on its own:
@@ -8128,6 +8137,19 @@ mod two_tracks_tests {
         logging.bindings = vec![Binding::Target { kind: TargetKind::Path, value: "src/main.rs".to_string() }];
         logging.check = Some(Check::Contains { path: "src/main.rs".to_string(), literal: "fn main".to_string() });
         assert!(declare(&logging).unwrap_err().problem.contains("'fn main' is not named"));
+    }
+
+    /// A new rule that is too long AND whose check names a literal its text does not hold is
+    /// told both at once, not one per call.
+    #[test]
+    fn a_declare_with_two_problems_is_told_both_in_one_refusal() {
+        let mut item = force_push(&format!("Never rewrite shared history on main. {}", "It breaks every clone. ".repeat(14)));
+        assert!(item.text.chars().count() > 300);
+        item.check = Some(Check::Forbidden { literals: vec!["zqxj-never-typed".to_string()] });
+        let err = declare(&item).unwrap_err();
+        assert!(err.problem.contains("more than one problem"), "{}", err.problem);
+        assert!(err.problem.contains("300") && err.problem.contains("'zqxj-never-typed' is not named"), "{}", err.problem);
+        assert!(err.fix.contains("put it in the text, or drop the check"), "{}", err.fix);
     }
 
     /// A4 on revise (K23): a write that CHANGES the check to an unnamed
