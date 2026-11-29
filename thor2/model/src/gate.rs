@@ -1029,7 +1029,9 @@ pub fn is_unbound(item: &Item) -> bool {
     item.kind.can_fire() && item.bindings.is_empty()
 }
 
-/// Ground 27: a real secret token in the text or the falsifier of a note.
+/// Ground 27: a real secret token anywhere a note keeps text: its text, its falsifier, its
+/// key, a tag, the value of an anchor, or its check (until 2026-11-29 only the first two were
+/// read, so a token in a command anchor or a tag went into the log).
 ///
 /// The log is append-only, a retract keeps history and the backup is that log
 /// pushed to a remote, so a token that gets in can only be rotated, never
@@ -1043,17 +1045,34 @@ pub fn is_unbound(item: &Item) -> bool {
 /// refusing it would make a note that carries a token impossible to maintain
 /// (a re-stamp, a tag edit). A changed field is scanned whole.
 ///
-/// The refusal names the field and the shape and shows the first six and last
-/// two characters of the token, never the value.
+/// The refusal names the field and the shape, the four characters every token of that shape
+/// starts with and its length, never a character of the value.
 fn secret_ground(existing: Option<&Item>, item: &Item) -> Result<(), Refusal> {
-    let fields = [
-        ("text", Some(item.text.as_str()), existing.map(|e| e.text.as_str())),
-        ("falsifier", item.falsifier.as_deref(), existing.and_then(|e| e.falsifier.as_deref())),
-    ];
+    let check_text = |i: &Item| i.check.as_ref().and_then(|c| serde_json::to_string(c).ok());
+    // Every place a note keeps text: the field's name, its value now, and whether the item
+    // before this write already held that same value there.
+    let mut fields: Vec<(&str, String, bool)> = Vec::new();
+    fields.push(("text", item.text.clone(), existing.is_some_and(|e| e.text == item.text)));
+    if let Some(f) = &item.falsifier {
+        fields.push(("falsifier", f.clone(), existing.is_some_and(|e| e.falsifier.as_ref() == Some(f))));
+    }
+    if let Some(k) = &item.key {
+        fields.push(("key", k.clone(), existing.is_some_and(|e| e.key.as_ref() == Some(k))));
+    }
+    for tag in &item.tags {
+        fields.push(("tags", tag.clone(), existing.is_some_and(|e| e.tags.contains(tag))));
+    }
+    for binding in &item.bindings {
+        if let Binding::Target { value, .. } = binding {
+            fields.push(("anchor", value.clone(), existing.is_some_and(|e| e.bindings.contains(binding))));
+        }
+    }
+    if let Some(check) = check_text(item) {
+        fields.push(("check", check, existing.is_some_and(|e| e.check == item.check)));
+    }
     let mut hits: Vec<String> = Vec::new();
-    for (field, now, before) in fields {
-        let Some(now) = now else { continue };
-        if before == Some(now) {
+    for (field, now, unchanged) in &fields {
+        if *unchanged {
             continue;
         }
         for found in crate::secrets::find(now) {
@@ -4138,6 +4157,26 @@ mod tests {
         item
     }
 
+    /// A token is refused wherever a note keeps text, not only in its text and falsifier: a
+    /// command anchor, a tag, the key of a lookup and the literal of a check.
+    #[test]
+    fn a_token_in_an_anchor_a_tag_a_key_or_a_check_is_refused_too() {
+        let token = fake_token();
+        let mut in_anchor = bound(Kind::Rule);
+        in_anchor.bindings = vec![Binding::Target { kind: TargetKind::Command, value: format!("curl -H {token}") }];
+        let mut in_tag = bound(Kind::Rule);
+        in_tag.tags = vec![format!("key:{token}")];
+        let mut in_key = bound(Kind::Lookup);
+        in_key.key = Some(format!("deploy {token}"));
+        let mut in_check = bound(Kind::Rule);
+        in_check.check = Some(Check::Forbidden { literals: vec![token.clone()] });
+        for (item, field) in [(in_anchor, "anchor"), (in_tag, "tags"), (in_key, "key"), (in_check, "check")] {
+            let whole = format!("{}", declare(&item).expect_err("a token in a note is refused"));
+            assert!(whole.contains(&format!("the {field} holds a GitHub token")), "names the field: {whole}");
+            assert!(!whole.contains(&token), "never echoes the value: {whole}");
+        }
+    }
+
     /// The log is append-only and the backup is that log pushed to a remote,
     /// so a token written into a note can never be taken out again. It is
     /// refused at the door, for every kind, and the refusal never says it back.
@@ -4156,7 +4195,8 @@ mod tests {
                 let whole = format!("{refusal}");
                 assert!(whole.contains(field), "names the field: {whole}");
                 assert!(whole.contains("GitHub token"), "names the shape: {whole}");
-                assert!(whole.contains("ghp_Qz"), "shows the first six characters: {whole}");
+                assert!(whole.contains("ghp_..., "), "shows the shape's own prefix and the length: {whole}");
+                assert!(!whole.contains("ghp_Q"), "shows no character of the value: {whole}");
                 assert!(!whole.contains(&token), "never echoes the value: {whole}");
                 assert!(!whole.contains(&token[..token.len() - 4]), "never echoes most of it: {whole}");
                 assert!(whole.contains("WHERE the secret lives") && whole.contains("rotate"), "{whole}");

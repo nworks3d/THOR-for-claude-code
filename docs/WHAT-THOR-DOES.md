@@ -447,9 +447,10 @@ Words used once, in plain language:
 - Refuse or change: narrow it, or accept_refusing with a reason.
 
 ### B12. No secret tokens in a note
-- What: the text and falsifier of every note are scanned for token shapes (Stripe-style keys, GitHub
+- What: every note (its text, falsifier, key, tags, anchors and check) and every other argument of a
+  writing call (a reason, a disputed call, a place) is scanned for token shapes (Stripe-style keys, GitHub
   tokens, Slack, AWS keys, tskey-, sk-ant-, AIza, JWTs, PEM private-key headers) with minimum lengths.
-  A hit is refused, showing the first six and last two characters only.
+  A hit is refused, showing only the four characters every token of that shape starts with and its length.
 - Why: the log is append-only and the backup copies every write, so a stored secret can never be removed,
   only rotated. Write where the secret lives instead.
 - You notice: a refusal that says to rotate it if it was real. Doctor warns if an old note already holds one.
