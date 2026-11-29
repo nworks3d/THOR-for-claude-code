@@ -1658,7 +1658,7 @@ fn bindings_change_note(before: &[Binding], after: &[Binding], given: bool) -> O
     if !added.is_empty() {
         note.push_str(&format!(", added [{}]", list(added)));
     }
-    note.push_str(" (a revise that gives moments, targets or always replaces the whole binding list)");
+    note.push_str(" (a revise replaces only the kind it gives: moments for moments, targets for targets; the other kind is kept)");
     Some(note)
 }
 
@@ -1695,15 +1695,32 @@ struct RevisePlan {
 }
 
 fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String> {
+    // EACH KIND OF BINDING IS REPLACED ON ITS OWN. A revise that gives `moments` replaces the
+    // moments and keeps the targets; one that gives `targets` replaces the targets and keeps the
+    // moments; an empty list removes that kind. Until 2026-11-29 giving one kind emptied the
+    // other in silence, while the tool said "a field left unmentioned keeps its current value":
+    // a revise with `moments: []` on a note with one target left it with no binding at all and
+    // was refused as "can never fire", and one with `moments` alone took a rule's files away.
     let bindings = if args.moments.is_some() || args.targets.is_some() || args.always.is_some() {
-        build_bindings(
-            args.moments.as_deref().unwrap_or(&[]),
-            args.targets.as_deref().unwrap_or(&[]),
-            // A revise that does not mention `always` KEEPS the pin: only an explicit
-            // `always: false` (or the unpin tool) takes it off, and both pass the owner's rule.
-            args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)),
-        )
-        .map_err(|e| format!("invalid binding: {e}"))?
+        let given = build_bindings(args.moments.as_deref().unwrap_or(&[]), args.targets.as_deref().unwrap_or(&[]), false)
+            .map_err(|e| format!("invalid binding: {e}"))?;
+        let of_kind = |list: &[Binding], moments: bool| -> Vec<Binding> {
+            list.iter().filter(|b| matches!(b, Binding::Moment(_)) == moments && **b != Binding::Always).cloned().collect()
+        };
+        let mut bindings = match args.moments {
+            Some(_) => of_kind(&given, true),
+            None => of_kind(&existing.bindings, true),
+        };
+        bindings.extend(match args.targets {
+            Some(_) => of_kind(&given, false),
+            None => of_kind(&existing.bindings, false),
+        });
+        // A revise that does not mention `always` KEEPS the pin: only an explicit
+        // `always: false` (or the unpin tool) takes it off, and both pass the owner's rule.
+        if args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)) {
+            bindings.push(Binding::Always);
+        }
+        bindings
     } else {
         existing.bindings.clone()
     };
@@ -2593,9 +2610,10 @@ pub struct ReviseArgs {
     /// check instead.
     #[serde(default)]
     pub clear_check: bool,
-    /// Replaces the moment bindings. Give this and/or `targets` to replace the
-    /// moment and target bindings in one call - when neither is given, the
-    /// existing bindings are kept untouched. A pinned note STAYS pinned unless
+    /// Replaces the moment bindings, and only those: the target bindings stay
+    /// as they are unless `targets` is given too. An empty list removes every
+    /// moment. When neither is given, the existing bindings are kept
+    /// untouched. A pinned note STAYS pinned unless
     /// `always` says false: the pin comes down only by `always: false` or the
     /// unpin tool, and both pass the owner's unpin rule. See
     /// RememberArgs' own note on which moments actually fire - a NEW answer/
@@ -2603,8 +2621,9 @@ pub struct ReviseArgs {
     /// carried stays correctable.
     #[serde(default, deserialize_with = "moments_option")]
     pub moments: Option<Vec<String>>,
-    /// Replaces the target bindings - see `moments`' own note on how the
-    /// three binding fields combine.
+    /// Replaces the target bindings, and only those: the moment bindings stay
+    /// as they are unless `moments` is given too. An empty list removes every
+    /// target.
     #[serde(default, deserialize_with = "targets_option")]
     pub targets: Option<Vec<TargetArg>>,
     /// Replaces whether this item is bound Always - see `moments`' own note.
@@ -5990,8 +6009,9 @@ mod tests {
         assert!(item.check.is_none(), "a pending check is never on the item");
         assert!(item.tags.iter().any(|t| t == model::store::TEETH_NOTE_TAG), "{:?}", item.tags);
     }
-    /// A revise that gives `moments` replaces the whole binding list, targets included, and
-    /// its reply says which bindings it removed and which it kept (it said only "revised").
+    /// A revise that gives `moments` replaces the moments and keeps the targets (it used to
+    /// empty the targets in silence), an empty list removes that kind, and the reply says
+    /// which bindings went and which stayed.
     #[tokio::test]
     async fn a_revise_that_gives_moments_says_which_bindings_it_removed_and_kept() {
         let srv = server();
@@ -6006,18 +6026,17 @@ mod tests {
             }))
             .await;
         assert!(reply.starts_with("revised "), "{reply}");
-        assert!(reply.contains("bindings: kept [always], removed [target Command ship-it], added [moment commit]"), "{reply}");
+        assert!(reply.contains("bindings: kept [target Command ship-it, always], removed [none], added [moment commit]"), "{reply}");
         // An empty list removes every moment: the reply names what went and what stayed.
         let reply = srv
             .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs {
                 id: "rebind-1".to_string(),
                 moments: Some(vec![]),
                 because: Some("the rule goes back to the command it was bound to before".to_string()),
-                targets: Some(vec![TargetArg { kind: "command".to_string(), value: "ship-it".to_string() }]),
                 ..Default::default()
             }))
             .await;
-        assert!(reply.contains("kept [always], removed [moment commit], added [target Command ship-it]"), "{reply}");
+        assert!(reply.contains("kept [target Command ship-it, always], removed [moment commit]"), "{reply}");
         // A revise that touches no binding says nothing about them.
         let reply = srv
             .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs {
