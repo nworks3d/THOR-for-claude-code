@@ -232,6 +232,18 @@ in between (a `command` plus an `args` list and `onFailure: continue`), so they 
 whether Claude Code runs hooks in Git Bash or in PowerShell; an older shell-form
 entry of THOR's is rewritten in place on the next run and needs one restart.
 
+On Windows the script unpacks the download into a new folder beside the final one
+and swaps it in only when it is whole, so an install is never left half done. A
+running program cannot be replaced, and Claude Code keeps THOR's note-saving
+program running for as long as it is open, so an update over an earlier install
+cannot be done from inside Claude Code: the script then stops BEFORE it changes
+anything, names the file that is in use and prints the steps. Tell the person
+those steps in your own words and in this order: close Claude Code completely
+(every window of it), open PowerShell from the Start menu, paste the same install
+command there, open Claude Code again. This is the one case where the person runs
+the command themselves, because nobody can run it once Claude Code is closed; the
+THOR they have keeps working meanwhile, and nothing was changed.
+
 `install` in the common case takes no arguments at all. It finds Claude Code's own
 two config files by itself - the per-user `settings.json` for the hooks, and
 `~/.claude.json` for the tool server you write through - creates their memory if

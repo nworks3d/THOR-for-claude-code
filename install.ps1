@@ -7,6 +7,10 @@
 # published beside it, unpacks it into your home folder, and then runs THOR's
 # own setup - which creates the memory and points Claude Code at it.
 #
+# An earlier install is replaced as a whole or not at all: while one of its
+# programs is running (Claude Code keeps THOR's programs running while it is
+# open) the script names the file in use, says what to do, and changes nothing.
+#
 # Two files of yours are touched by that last step, and both are backed up to
 # <name>.bak first: Claude Code's settings.json (the hooks) and .claude.json
 # (the memory server). Set $env:THOR_NO_SETUP = "1" beforehand to unpack only
@@ -32,6 +36,15 @@ $ProgressPreference = 'SilentlyContinue'
 $repo = 'nworks3d/THOR-memory-bible-for-AI'
 $dest = $env:THOR_HOME
 if (-not $dest) { $dest = Join-Path $HOME 'thor2' }
+# A full path (a relative one is read from where this console is), so that "is a
+# program running from this folder" can be asked by name.
+$dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest).TrimEnd('\', '/')
+# A folder that is a link to another folder is not swapped for a new one: the link
+# would end up replaced by an ordinary folder. So it is said plainly instead (4.6).
+$here = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+if ($here -and ($here.LinkType -eq 'Junction' -or $here.LinkType -eq 'SymbolicLink')) {
+    throw "THOR could not be updated: $dest is a link to another folder, and a link is not replaced. Run the same command with THOR_HOME set to the folder the link points to. Nothing was changed."
+}
 
 $asset = 'thor2-windows-x86_64.zip'
 # THOR_RELEASE_BASE points the download at another folder holding the same two
@@ -39,6 +52,16 @@ $asset = 'thor2-windows-x86_64.zip'
 $base = $env:THOR_RELEASE_BASE
 if (-not $base) { $base = "https://github.com/$repo/releases/latest/download" }
 $base = $base.TrimEnd('/')
+
+# What to do when THOR cannot be updated because it is running (4.6), step by step.
+$updateSteps = @(
+    "Nothing was changed: the THOR you have keeps working. To update it:",
+    "  1. Close Claude Code completely (every window of it).",
+    "  2. Open the Start menu, type PowerShell and press Enter.",
+    "  3. Paste this line there and press Enter:",
+    "     irm https://raw.githubusercontent.com/$repo/main/install.ps1 | iex",
+    "  4. Open Claude Code again."
+) -join "`n"
 
 if ([Environment]::Is64BitOperatingSystem -ne $true) {
     throw "Only 64-bit Windows is published. Build from source for anything else."
@@ -118,6 +141,48 @@ function Test-Git {
     return [bool](Get-Command git -ErrorAction SilentlyContinue)
 }
 
+# The files of an earlier THOR that are in use right now, by file name: a
+# running program cannot be replaced, and a download unpacked over it stops
+# halfway and leaves programs of two versions side by side (4.6). Looked at in
+# two ways: the programs Windows says run from this folder, and any file in it
+# that cannot be opened for writing (another account's program, one Windows does
+# not tell us about).
+function Get-ThorProgramsInUse([string]$folder) {
+    $prefix = $folder.TrimEnd('\', '/') + '\'
+    $names = @()
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+        try {
+            if ($p.Path -and $p.Path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $names += [System.IO.Path]::GetFileName($p.Path)
+            }
+        } catch {}
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue)) {
+        try {
+            $stream = [System.IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None')
+            $stream.Close()
+        } catch [System.IO.IOException] {
+            $names += $f.Name
+        } catch {}
+    }
+    return @($names | Sort-Object -Unique)
+}
+
+# A folder that was written a moment ago can refuse to be renamed for a few
+# seconds, while Windows Security looks at the new files. So: up to 5 tries, one
+# second apart, and then the real error is passed on.
+function Rename-FolderPatiently([string]$path, [string]$newName) {
+    for ($try = 1; $true; $try++) {
+        try {
+            Rename-Item -LiteralPath $path -NewName $newName -ErrorAction Stop
+            return
+        } catch {
+            if ($try -ge 5) { throw }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
 # Windows PowerShell 5.1 does not use a modern secure protocol by default.
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -191,17 +256,77 @@ try {
     }
     Write-Host "Checksum matches."
 
-    # The archive is flat, so it goes straight into its own directory. An
-    # earlier install is overwritten in place; the memory itself lives
-    # elsewhere and is never touched by this.
-    if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }
-    Expand-Archive -Path $zip -DestinationPath $dest -Force
+    # The archive is flat. It is unpacked into a NEW folder next to the final one,
+    # and only a complete unpacking is swapped in (4.6). It used to be unpacked
+    # over the earlier install: when a program of it was running (Claude Code
+    # keeps the note-saving program running), Windows refused to replace that one
+    # file, the unpacking stopped halfway, and the folder held programs of two
+    # versions that did not fit together. Now either everything is replaced or
+    # nothing is touched, and the person is told which program is in the way.
+    # The memory itself lives elsewhere and is never touched by this.
+    $suffix = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
+    $stage = "$dest.new-$suffix"
+    $destName = Split-Path $dest -Leaf
+    try {
+        Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
+    } catch {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        throw "THOR could not be unpacked: $($_.Exception.Message) Nothing was changed."
+    }
 
     # Files that came out of a downloaded archive are marked as coming from the
     # internet, and Windows then refuses to run them without a warning. Clear
     # that mark on what we just unpacked.
-    Get-ChildItem -Path $dest -File | ForEach-Object {
-        try { Unblock-File -Path $_.FullName -ErrorAction Stop } catch {}
+    Get-ChildItem -LiteralPath $stage -File | ForEach-Object {
+        try { Unblock-File -LiteralPath $_.FullName -ErrorAction Stop } catch {}
+    }
+
+    $old = $null
+    if (Test-Path -LiteralPath $dest) {
+        $busy = @(Get-ThorProgramsInUse $dest)
+        if ($busy.Count -gt 0) {
+            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            throw ("THOR could not be updated, because some of its files are in use right now: " + ($busy -join ', ') + ".`n" +
+                "Claude Code keeps THOR's programs running while it is open, and a running program cannot be replaced.`n" + $updateSteps)
+        }
+        $old = "$dest.old-$suffix"
+        try {
+            Rename-FolderPatiently $dest (Split-Path $old -Leaf)
+        } catch {
+            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            throw ("THOR could not be updated, because something is using the folder $dest (a program that runs from it, or a window that shows it).`n" + $updateSteps)
+        }
+    }
+    try {
+        Rename-FolderPatiently $stage $destName
+    } catch {
+        $reason = $_.Exception.Message
+        # Put the earlier version back, so the person is never left with no THOR at all.
+        $putBack = $false
+        if ($old) { try { Rename-FolderPatiently $old $destName; $putBack = $true } catch {} }
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        if ($old -and -not $putBack) {
+            throw "THOR could not be put in place ($reason). The earlier version is in the folder ${old}. Rename that folder to $destName, then run the same command again."
+        }
+        throw "THOR could not be put in place ($reason). Nothing was changed. Run the same command again."
+    }
+    if ($old) {
+        # What else sat in the earlier folder (a folder chosen with THOR_HOME may hold other
+        # things) is moved across to the new one: only THOR's own earlier programs are replaced.
+        $left = @()
+        foreach ($item in @(Get-ChildItem -LiteralPath $old -Force)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $dest $item.Name))) {
+                try { Move-Item -LiteralPath $item.FullName -Destination $dest -ErrorAction Stop } catch { $left += $item.Name }
+            }
+        }
+        if ($left.Count -gt 0) {
+            Write-Host ("These items of the earlier folder could not be moved across and were left in ${old}: " + ($left -join ', ') + ".")
+        } else {
+            Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $old) {
+                Write-Host "The earlier version of THOR could not be deleted completely and was left in ${old}. It is safe to delete that folder by hand."
+            }
+        }
     }
     Write-Host "Unpacked into $dest"
 
