@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn a_long_message_is_cut_and_put_on_one_line() {
         let long = format!("start {} end", "word ".repeat(200));
-        let block = block(&[format!("line one\nline two"), long]).unwrap();
+        let block = block(&["line one\nline two".to_string(), long]).unwrap();
         assert!(block.contains("\"line one line two\""), "{block}");
         assert!(block.contains("...\"") && !block.contains(" end\""), "{block}");
     }
