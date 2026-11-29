@@ -2862,7 +2862,7 @@ pub struct MarkArgs {
     pub place: Option<String>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Default, Deserialize, schemars::JsonSchema)]
 pub struct HistoryArgs {
     /// The id whose whole life to walk.
     pub id: String,
@@ -2871,7 +2871,19 @@ pub struct HistoryArgs {
     /// (a count and the date range) and every other event stays in full.
     #[serde(default)]
     pub all: bool,
+    /// Only the events from this sequence number on (the `seq` a line of this
+    /// tool, a start note or a report names). Use it to read one stretch of a
+    /// rule that has a long life instead of all of it.
+    #[serde(default)]
+    pub since_seq: Option<i64>,
+    /// Only the newest this many events (after `since_seq`, when both are given).
+    #[serde(default)]
+    pub last: Option<usize>,
 }
+
+/// The most characters one `history` answer holds. A rule with a hundred refusals printed its
+/// whole life, tens of thousands of characters, to read one stretch of it (report of 2026-11-25).
+const HISTORY_MAX_CHARS: usize = 20_000;
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
 pub struct RetractArgs {
@@ -3912,7 +3924,8 @@ impl ThorMcpServer {
                 .take(MAX_HITS)
                 .map(|hit| (hit.id.clone(), format!("{} ({:?}): ", hit.id, hit.item.kind), hit.item.text.clone()))
                 .collect();
-            let (lines, cut) = lookup_hit_lines(&shown, LOOKUP_MAX_CHARS - LOOKUP_NOTES_ROOM);
+            let exact_first = hits.first().is_some_and(|hit| hit.id == query.trim());
+            let (lines, cut) = lookup_lines_for(&shown, LOOKUP_MAX_CHARS - LOOKUP_NOTES_ROOM, exact_first);
             out.push_str(&lines);
             // Every hit shown came from the meaning leg alone, nothing
             // literally matched the query at all - say so, since an answer
@@ -4369,11 +4382,11 @@ impl ThorMcpServer {
         .await
     }
 
-    #[tool(description = "Code lane: walks one item's whole life by id, oldest first - every declare, revise and retraction, each with its sequence number, revision hash and author. Use get instead for only the current version. Read-only; nothing is ever deleted from the log, so this still answers for a retracted item - read it before you revise or retract again. Consecutive item_served events (hundreds, for a rule that fires often) are summarised as ONE line with a count and the date range; every other event is kept in full; pass all: true for the full raw history. Replies with one line per revision, or the plain 'no history for id X' for an unknown id (not an error).", annotations(title = "Show item history", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Code lane: walks one item's whole life by id, oldest first - every declare, revise and retraction, each with its sequence number, revision hash and author. Use get instead for only the current version. Read-only; nothing is ever deleted from the log, so this still answers for a retracted item - read it before you revise or retract again. Consecutive item_served events (hundreds, for a rule that fires often) are summarised as ONE line with a count and the date range; every other event is kept in full; pass all: true for the full raw history. For a long life pass since_seq (only the events from that sequence number on) and last (only the newest N): an answer never holds more than about 20,000 characters, and one that would says how many older lines it left out. Replies with one line per revision, or the plain 'no history for id X' for an unknown id (not an error).", annotations(title = "Show item history", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn history(&self, Parameters(args): Parameters<HistoryArgs>) -> String {
         self.blocking(move |s| match model::store::history(s, &args.id) {
             Ok(log) if log.is_empty() => Ok(format!("no history for id '{}'", args.id)),
-            Ok(log) => Ok(render_history(&log, args.all)),
+            Ok(log) => Ok(history_answer(&log, &args)),
             Err(e) => Err(e.to_string()),
         })
         .await
@@ -4970,6 +4983,74 @@ fn history_line(rev: &model::store::Revision) -> String {
 /// run of consecutive `item_served` events (hundreds, for a rule that fires
 /// often, which drowned the refusals and revisions) is ONE line with the
 /// count and the date range; every other event stays in full.
+/// `lookup_hit_lines` for a query that IS the first hit's own id. Whoever types a whole id wants
+/// that item: it is shown first and as whole as the limit allows, and every other hit (an item
+/// that merely mentions the id) is shown short. Before this, one such lookup brought the item
+/// and then some 20,000 characters of long reports that named it (seen 2026-11-29).
+fn lookup_lines_for(hits: &[(String, String, String)], budget: usize, exact_first: bool) -> (String, usize) {
+    if !exact_first || hits.len() < 2 {
+        return lookup_hit_lines(hits, budget);
+    }
+    let (first, rest) = hits.split_at(1);
+    let mut short = String::new();
+    let mut cut = 0;
+    for (id, head, text) in rest {
+        if text.chars().count() > LOOKUP_MIN_TEXT_CHARS {
+            cut += 1;
+        }
+        short.push_str(head);
+        short.push_str(&cut_hit_text(id, text, LOOKUP_MIN_TEXT_CHARS));
+        short.push('\n');
+    }
+    let note = "(the query is this item's own id; the hits below only mention it and are shown short)\n";
+    let room = budget.saturating_sub(short.chars().count() + note.len()).max(LOOKUP_MIN_TEXT_CHARS);
+    let (mut out, first_cut) = lookup_hit_lines(first, room);
+    out.push_str(note);
+    out.push_str(&short);
+    (out, cut + first_cut)
+}
+
+/// The answer of the `history` tool: the stretch the caller asked for (`since_seq`, `last`),
+/// and never more than `HISTORY_MAX_CHARS`. When the limit cuts it, the NEWEST lines are kept
+/// and the first line says how many older ones were left out and how to read them.
+fn history_answer(log: &[model::store::Revision], args: &HistoryArgs) -> String {
+    let from = args.since_seq.map_or(0, |since| log.iter().position(|r| r.seq >= since).unwrap_or(log.len()));
+    let mut stretch = &log[from..];
+    if let Some(last) = args.last {
+        stretch = &stretch[stretch.len().saturating_sub(last)..];
+    }
+    if stretch.is_empty() {
+        return format!(
+            "no event of '{}' in that stretch ({} event(s) in all, seq {} to {})",
+            args.id,
+            log.len(),
+            log.first().map_or(0, |r| r.seq),
+            log.last().map_or(0, |r| r.seq)
+        );
+    }
+    let whole = render_history(stretch, args.all);
+    if whole.chars().count() <= HISTORY_MAX_CHARS {
+        return whole;
+    }
+    let lines: Vec<&str> = whole.lines().collect();
+    let mut kept = 0;
+    let mut size = 0;
+    for line in lines.iter().rev() {
+        size += line.chars().count() + 1;
+        if size > HISTORY_MAX_CHARS && kept > 0 {
+            break;
+        }
+        kept += 1;
+    }
+    let dropped = lines.len() - kept;
+    format!(
+        "({dropped} older line(s) left out to keep this answer under {HISTORY_MAX_CHARS} characters; the newest {kept} follow. \
+         For an older stretch pass since_seq and last, for example since_seq: {} with last: 20.)\n{}\n",
+        stretch.first().map_or(0, |r| r.seq),
+        lines[dropped..].join("\n")
+    )
+}
+
 fn render_history(log: &[model::store::Revision], all: bool) -> String {
     let mut out = String::new();
     let mut i = 0;
@@ -7454,11 +7535,47 @@ mod tests {
         }))
         .await;
 
-        let log = srv.history(Parameters(HistoryArgs { id: "weaken-history-1".to_string(), all: false })).await;
+        let log = srv.history(Parameters(HistoryArgs { id: "weaken-history-1".to_string(), ..Default::default() })).await;
         assert!(
             log.contains("(because: superseded by CI)"),
             "history must show why the check was cleared, right on the revision's own line: {log}"
         );
+    }
+
+    /// A lookup of a whole id shows that item whole and the items that only mention it short.
+    #[test]
+    fn a_lookup_of_a_whole_id_shows_that_item_whole_and_the_rest_short() {
+        let hit = |id: &str, len: usize| (id.to_string(), format!("{id} (Report): "), "x".repeat(len));
+        let hits = [hit("the-rule", 290), hit("long-report-1", 9_000), hit("long-report-2", 9_000), hit("short-note", 120)];
+        let (plain, _) = lookup_lines_for(&hits, 18_500, false);
+        assert!(plain.chars().count() > 15_000, "without an exact id the long reports fill the answer");
+        let (lines, cut) = lookup_lines_for(&hits, 18_500, true);
+        assert!(lines.starts_with(&format!("the-rule (Report): {}\n(the query is this item's own id", "x".repeat(290))), "{}", &lines[..120]);
+        assert!(lines.chars().count() < 1_700, "{} characters", lines.chars().count());
+        assert_eq!(cut, 2, "the two long reports are cut, the short note is whole");
+        assert!(lines.contains("use get with id long-report-1") && lines.contains(&format!("short-note (Report): {}\n", "x".repeat(120))));
+        // A huge item under its own id is still held to the limit.
+        let (huge, _) = lookup_lines_for(&[hit("big", 60_000), hit("other", 5_000)], 18_500, true);
+        assert!(huge.chars().count() <= 18_700, "{}", huge.chars().count());
+    }
+
+    /// One stretch of a long life: `since_seq` and `last` cut it, an empty stretch says what
+    /// exists, and an answer over the limit keeps the newest lines and says what it left out.
+    #[test]
+    fn history_answers_one_stretch_and_never_more_than_its_limit() {
+        let log: Vec<model::store::Revision> = (1..=600).map(|n| revision(n * 10, "item_revised", None)).collect();
+        let args = |since_seq, last| HistoryArgs { id: "x".to_string(), all: true, since_seq, last };
+        let stretch = history_answer(&log, &args(Some(5_950), None));
+        assert_eq!(stretch.lines().count(), 6, "seq 5950 to 6000: {stretch}");
+        assert!(stretch.starts_with("seq 5950 "), "{stretch}");
+        let newest = history_answer(&log, &args(None, Some(3)));
+        assert_eq!(newest.lines().count(), 3);
+        assert!(newest.contains("seq 6000 ") && !newest.contains("seq 5970 "), "{newest}");
+        assert!(history_answer(&log, &args(Some(9_999), None)).contains("no event of 'x' in that stretch (600 event(s) in all, seq 10 to 6000)"));
+        let whole = history_answer(&log, &args(None, None));
+        assert!(whole.chars().count() <= HISTORY_MAX_CHARS + 400, "{} characters", whole.chars().count());
+        assert!(whole.starts_with('(') && whole.contains("older line(s) left out") && whole.contains("since_seq"), "{}", &whole[..200]);
+        assert!(whole.trim_end().ends_with(history_line(&log[599]).trim_end()), "the newest line is kept");
     }
 
     fn revision(seq: i64, kind: &str, served_at: Option<&str>) -> model::store::Revision {
@@ -7524,10 +7641,10 @@ mod tests {
                     .unwrap();
             }
         }
-        let short = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: false })).await;
+        let short = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), ..Default::default() })).await;
         assert!(short.contains("item_served x5, 2026-10-01T08:00:00Z to 2026-10-05T08:00:00Z"), "{short}");
         assert!(short.contains("seq 1 fact_created"), "{short}");
-        let full = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: true })).await;
+        let full = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: true, ..Default::default() })).await;
         assert_eq!(full.matches(" item_served by ").count(), 5, "{full}");
     }
 
@@ -11759,7 +11876,7 @@ mod tests {
         let reply = try_unpin(&srv, "up-check", Some(STALE_BECAUSE)).await;
         assert!(reply.starts_with("unpinned"), "{reply}");
         assert!(!still_pinned(&srv, "up-check"));
-        let history = srv.history(Parameters(HistoryArgs { id: "up-check".to_string(), all: false })).await;
+        let history = srv.history(Parameters(HistoryArgs { id: "up-check".to_string(), ..Default::default() })).await;
         assert!(history.contains(STALE_BECAUSE), "the reason is kept in the history: {history}");
         // Nothing the owner said: it is listed for him.
         let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
