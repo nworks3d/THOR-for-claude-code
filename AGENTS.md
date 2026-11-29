@@ -38,9 +38,9 @@ it), do not use the steps below: go to "A second machine" further down.
      runtime by itself first, so you only check them yourself on other systems.
    - Then run the one command for their system:
      - Windows, in PowerShell:
-       `irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+       `irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
      - Linux:
-       `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | sh`
+       `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | sh`
      - macOS or any other system: there is no download for it yet, so build it
        from source (see "Installing from a build you made yourself" below).
 
@@ -444,10 +444,10 @@ values from the environment, or take the options on the second line of
 each pair when THOR is already unpacked):
 
 - Windows, in PowerShell:
-  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_SCOPES = "<project>"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_SCOPES = "<project>"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
   or `& "$HOME\thor2\install.exe" --copy-from "<backup>" --scope <project> --include-global`
 - Linux:
-  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_SCOPES="<project>" THOR_COPY_GLOBAL=1 sh`
+  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_SCOPES="<project>" THOR_COPY_GLOBAL=1 sh`
   or `~/.thor2/install --copy-from "<backup>" --scope <project> --include-global`
 
 For a FULL copy of the whole memory, ask only where the backup is, and say
@@ -457,10 +457,10 @@ it is only for a computer the person trusts and never a work or company laptop.
 Then run (no project needed):
 
 - Windows, in PowerShell:
-  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
   or `& "$HOME\thor2\install.exe" --copy-from "<backup>" --whole-memory`
 - Linux:
-  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_WHOLE=1 sh`
+  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_WHOLE=1 sh`
   or `~/.thor2/install --copy-from "<backup>" --whole-memory`
 
 `THOR_COPY_WHOLE` (1, true, yes or on) wins over a project or general-rules
@@ -1672,8 +1672,8 @@ and warns you if it is not sure.
    anders mee. Mag ik het versturen? Nee zeggen kan gewoon." Ask for nothing but
    yes or no. Never ask them to type, copy or edit anything.
 3. After a yes: when `gh auth status` succeeds, run `gh issue create --repo
-   nworks3d/THOR-for-claude-code --title "<title>" --body-file <file with the
-   body>`. Otherwise open `https://github.com/nworks3d/THOR-for-claude-code/issues/new?title=<title>&body=<body>`
+   nworks3d/THOR-memory-bible-for-AI --title "<title>" --body-file <file with the
+   body>`. Otherwise open `https://github.com/nworks3d/THOR-memory-bible-for-AI/issues/new?title=<title>&body=<body>`
    in their browser (title and body URL-encoded, the whole address within about
    7,000 characters; cut a longer body and end it with "(shortened)"), so they only
    have to click Submit. After a no, send nothing.
