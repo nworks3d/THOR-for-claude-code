@@ -44,7 +44,8 @@ mod seeding_retry_tests {
         assert_eq!(second.len(), owed.len());
         assert!(second.iter().all(|s| s.stored), "{second:?}");
         assert!(seeding_owed(&db).is_empty());
-        assert!(!dir.path().join(SEED_PENDING_FILE).exists(), "the list is gone when nothing is owed");
+        assert!(!seed_pending_path(&db).exists(), "the list is gone when nothing is owed");
+        assert!(seed_pending_path(&db).ends_with("thor.db.seed-pending.json"));
 
         // A third run seeds nothing: a memory that is complete is left as it is.
         assert!(retry_owed_seeding(&db, None, &paths_for(&db)).unwrap().is_empty());
@@ -2153,11 +2154,16 @@ fn starting_notes(claude_json: Option<&Path>, paths: &crate::questionnaire::Path
 }
 
 /// The file beside the store that lists the starting notes that did not get in
-/// (4.10). It exists only while some are owed.
-pub const SEED_PENDING_FILE: &str = "seed-pending.json";
+/// (4.10). It exists only while some are owed. It is named after the memory file
+/// (`<memory file>.seed-pending.json`), like the other files that belong to one
+/// memory, so that the uninstall removes it together with the memory and needs no
+/// list of its own (`ops/tests/uninstall_removes_the_seeding_list.rs`).
+const SEED_PENDING_SUFFIX: &str = ".seed-pending.json";
 
 fn seed_pending_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(SEED_PENDING_FILE)
+    let mut name = db.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(SEED_PENDING_SUFFIX);
+    db.with_file_name(name)
 }
 
 /// The ids of the starting notes still owed to this memory: the ones an earlier
@@ -2182,8 +2188,8 @@ fn note_what_is_owed(db: &Path, owed: &[String]) {
 /// A SEEDING THAT FAILED USED TO BE FINAL (4.10). It ran only for a store the run
 /// had just created, printed what was refused, and never looked at it again: the
 /// next install saw a store that was already there. Now whatever did not get in is
-/// written to `seed-pending.json` beside the store, and the next run tries those
-/// again (`retry_owed_seeding`).
+/// written to `<memory file>.seed-pending.json` beside the store, and the next run
+/// tries those again (`retry_owed_seeding`).
 fn seed_items(
     db: &Path,
     claude_json: Option<&Path>,
