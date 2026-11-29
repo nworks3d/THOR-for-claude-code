@@ -756,6 +756,10 @@ fn the_pass_stops_at_its_time_box_and_resumes() {
     // A Stop that runs out of time too says so: it never claims to have finished.
     let waiting = resumed_note(&cut);
     assert!(waiting.contains("THOR is still deciding the old rules of 'beta'") && !waiting.contains("finished deciding"), "{waiting}");
+    // The short ask of a turn held again says the same, never "nothing is left, file the report":
+    // that filing would be refused.
+    let short = short_ask(&fx.store, &cut, 2, "today", "thor-eval");
+    assert!(short.contains(model::store::STILL_DECIDING) && !short.contains("nothing on the lists is left"), "{short}");
     // A pass its caller stopped waiting for writes no batch record: nobody would be shown its note.
     let late = decide_by(&mut fx.store, cut.clone(), Instant::now());
     assert!(!late.frozen.decided());

@@ -2540,13 +2540,17 @@ pub fn short_ask(store: &EventStore, start: &EvaluationStart, asked: u32, since:
     if let Some((id, _)) = disputes.first() {
         owed.push(format!("{} dispute(s) not verified, for example '{id}'", disputes.len()));
     }
-    let owed = match owed.is_empty() {
-        true => "- nothing on the lists is left: file the report".to_string(),
-        false => owed.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"),
+    // While THOR has not finished its own pass over the old rules the batch is not known yet and
+    // a filing is refused: "nothing is left, file the report" then sent the session straight
+    // into that refusal (audit of 2026-11-29).
+    let owed = match (start.frozen.decided(), owed.is_empty()) {
+        (false, _) => format!("- {}", model::store::STILL_DECIDING),
+        (true, true) => "- nothing on the lists is left: file the report".to_string(),
+        (true, false) => owed.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"),
     };
     format!(
         "[THOR] The evaluation of '{}' is still open (started {}) and its report is not filed: asked {asked} time(s), the first {since}. \
-         A turn cannot end until the report counts.\nStill owed:\n{owed}\n\
+         This turn is held for it: file the report in this turn.\nStill owed:\n{owed}\n\
          The whole ask and the lists again: call the Skill tool with skill \"{command}\" (the owner can type /{command}); \
          the evaluation is open, so it starts nothing new.",
         start.frozen.project,
