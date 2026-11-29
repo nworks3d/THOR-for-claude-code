@@ -50,7 +50,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Every program this file starts is started here, and nowhere else (a test
 /// holds that). The backup runs from a hook or a scheduled task, which have no
 /// console of their own, and Windows then gives each console program they start
-/// - git, a dozen times per backup - a window of its own: a black box that
+/// (git, a dozen times per backup) a window of its own: a black box that
 /// flashes in front of whatever the person was doing (9.6).
 fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
