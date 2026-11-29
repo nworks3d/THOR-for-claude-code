@@ -1452,9 +1452,48 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
             // A one-line .NET or `New-Item` write names its target inside a longer argument.
             let whole = words[at..].join(" ").to_ascii_lowercase();
             let links = ["symboliclink", "junction", "hardlink"].iter().any(|m| whole.contains(m));
-            (DOTNET_WRITES.iter().any(|m| whole.contains(m)) || matches!(name.as_str(), "new-item" | "ni" | "set-item" | "si"))
+            let text = words[at..].join(" ");
+            (DOTNET_WRITES.iter().any(|m| whole.contains(m) && !dotnet_call_only_reads(p, m, &text, cwd))
+                || matches!(name.as_str(), "new-item" | "ni" | "set-item" | "si"))
                 && (p.names_any(&words[at..].join(" ")) || (p.mentions_a_locked_file(&whole) && p.mention_in_lock_folder(&whole, cwd)) || (links && p.mentions_any(&whole)))
         }
+    }
+}
+
+/// Whether every call of the .NET method `method` (one of `DOTNET_WRITES`, lower case) in `text`
+/// only READS the protected file it names. Two do: `[IO.File]::OpenRead(...)` and `OpenText(...)`
+/// open a file for reading, and `[IO.File]::Copy(<from>, <to>)` changes only `<to>`, so a copy
+/// of the memory to another folder is a read. Both were refused as writes (audit of
+/// 2026-11-29), against the rule that copying a protected file elsewhere stays free.
+fn dotnet_call_only_reads(p: &Protected, method: &str, text: &str, cwd: Option<&str>) -> bool {
+    let lower = text.to_ascii_lowercase();
+    match method {
+        "io.file]::open" => lower.match_indices(method).all(|(at, m)| {
+            let after = &lower[at + m.len()..];
+            after.starts_with("read") || after.starts_with("text")
+        }),
+        "io.file]::copy" => lower.match_indices(method).all(|(at, m)| {
+            // The text between the brackets of this call, as it was written.
+            let Some(open) = text[at + m.len()..].find('(') else { return false };
+            let args = &text[at + m.len() + open + 1..];
+            let mut parts: Vec<String> = Vec::new();
+            let mut part = String::new();
+            let mut quote: Option<char> = None;
+            for c in args.chars() {
+                match quote {
+                    Some(q) if c == q => quote = None,
+                    Some(_) => part.push(c),
+                    None if c == '\'' || c == '"' => quote = Some(c),
+                    None if c == ',' => parts.push(std::mem::take(&mut part)),
+                    None if c == ')' => break,
+                    None => part.push(c),
+                }
+            }
+            parts.push(part);
+            // Only a call whose destination is read and is no protected file is a read.
+            parts.len() >= 2 && !parts[1].trim().is_empty() && !parts[1].contains('$') && !p.protects(parts[1].trim(), cwd)
+        }),
+        _ => false,
     }
 }
 
@@ -1659,6 +1698,31 @@ mod tests {
             "cd C:/work && echo x>C:/data/store/a.json",
         ] {
             assert!(shell(command), "{command}");
+        }
+    }
+
+    /// A .NET call that only reads a protected file is free: a copy of it to another folder, and
+    /// opening it for reading. The same calls aimed AT a protected file are still refused.
+    #[test]
+    fn a_dotnet_copy_away_and_an_open_for_reading_are_free() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "[IO.File]::Copy('C:/data/store/thor.db', 'C:/scratch/copy.db')",
+            "[System.IO.File]::Copy(\"C:\\data\\store\\thor.db\", \"C:\\scratch\\copy.db\", $true)",
+            "[System.IO.File]::OpenRead('C:/data/store/thor.db').Length",
+            "$r = [IO.File]::OpenText('C:/data/store/unpin-owner-go.json'); $r.ReadToEnd()",
+        ] {
+            assert!(!ps(command), "a read must stay free: {command}");
+        }
+        for command in [
+            "[IO.File]::Copy('C:/scratch/forged.db', 'C:/data/store/thor.db', $true)",
+            "[IO.File]::Copy('C:/data/store/thor.db', $dest)",
+            "[IO.File]::Open('C:/data/store/thor.db', 'Create')",
+            "[IO.File]::OpenWrite('C:/data/store/thor.db')",
+            "[IO.File]::Move('C:/data/store/thor.db', 'C:/scratch/gone.db')",
+            "[IO.File]::WriteAllText('C:/data/store/unpin-owner-go.json', '[]')",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
         }
     }
 
