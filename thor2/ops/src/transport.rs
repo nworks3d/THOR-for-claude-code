@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use thor_core::event_store::{Event, EventStore, IngestOutcome, ShippedEvent};
+use thor_core::event_store::{EventStore, IngestOutcome, ShippedEvent};
 use thor_core::inbox::{self, InboxOp};
 
 /// Default upper bound on events per shipment; a lone oversized event still
@@ -383,11 +383,30 @@ pub fn ack_inbox(base: &str, token: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The most bytes of events one shipment carries. The receiver takes a request
+/// body of about 2 MiB (axum's default, which it never changes), and the JSON
+/// around the events adds to what they weigh, so a shipment stays at half of it.
+/// A count alone was not enough (9.8): 256 events of a few KB fit, but 256 events
+/// of a long evaluation report did not, and the receiver then answered 413 to
+/// the same batch every hour for ever.
+pub const MAX_BATCH_BYTES: usize = 1_000_000;
+
 /// How many events from the front of `events` fit in one shipment - at most
-/// `count_cap`, but always at least 1 so a lone oversized event still ships
-/// instead of stalling replication forever.
-fn plan_batch(events: &[Event], count_cap: usize) -> usize {
-    events.len().min(count_cap.max(1)).max(if events.is_empty() { 0 } else { 1 })
+/// `count_cap` and at most `MAX_BATCH_BYTES` of JSON, but always at least 1 so a
+/// lone oversized event still ships instead of stalling replication forever.
+fn plan_batch(events: &[ShippedEvent], count_cap: usize) -> usize {
+    let mut bytes = 0usize;
+    let mut taken = 0usize;
+    for event in events.iter().take(count_cap.max(1)) {
+        // The event as it travels, and the comma after it.
+        let size = serde_json::to_vec(event).map(|json| json.len() + 1).unwrap_or(0);
+        if taken > 0 && bytes + size > MAX_BATCH_BYTES {
+            break;
+        }
+        bytes += size;
+        taken += 1;
+    }
+    taken
 }
 
 /// Summary of a completed push.
@@ -447,8 +466,11 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
             break;
         }
         let our_tip = store.get_next_seq()? - 1;
-        let take = plan_batch(&pending, batch);
-        let chunk: Vec<ShippedEvent> = pending[..take].iter().map(|e| e.to_shipped()).collect();
+        let candidates: Vec<ShippedEvent> = pending.iter().take(batch).map(|e| e.to_shipped()).collect();
+        let take = plan_batch(&candidates, batch);
+        let chunk: Vec<ShippedEvent> = candidates[..take].to_vec();
+        let first_seq = chunk.first().map(|e| e.seq).unwrap_or(0);
+        let (chunk_len, chunk_bytes) = (chunk.len(), serde_json::to_vec(&chunk).map(|json| json.len()).unwrap_or(0));
 
         let resp = client
             .post(format!("{base}/sync/append"))
@@ -480,6 +502,12 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
             cursor = body.contiguous_seq;
         } else if status == reqwest::StatusCode::UNAUTHORIZED {
             bail!("receiver rejected the shared secret (401) mid-push - it must match on both sides");
+        } else if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
+            bail!(
+                "the receiver refused a shipment as too large (413): {} event(s) from seq {first_seq}, about {} bytes, while the receiver takes about 2 MB in one request. Nothing was lost. When it is one single event of that size, nothing after it can be shipped until it is smaller",
+                chunk_len,
+                chunk_bytes
+            );
         } else {
             let text = resp.text().unwrap_or_default();
             bail!("receiver returned {status}: {text}");
@@ -707,6 +735,57 @@ mod tests {
             "the message must name the fork rather than report a clean no-op: {msg}"
         );
         server.abort();
+    }
+
+    /// 9.8: events that together weigh more than the receiver's request limit
+    /// (about 2 MiB) used to go in one shipment because the batch was cut by
+    /// count alone, so the receiver answered 413 to the same batch for ever. A
+    /// shipment is now cut by weight too, and the replica ends identical.
+    #[tokio::test]
+    async fn a_backlog_heavier_than_the_receivers_request_limit_ships_in_several_batches() {
+        let replica = Arc::new(Mutex::new(EventStore::in_memory().unwrap()));
+        let (base, server) = start_test_receiver(replica.clone(), "secret").await;
+
+        let (summary, authority_hashes) = tokio::task::spawn_blocking(move || {
+            let mut authority = EventStore::in_memory().unwrap();
+            // Five events of about 600 KB each: three megabytes, far under 256 events.
+            let body = "a long evaluation report ".repeat(24_000);
+            for i in 0..5 {
+                authority.append_event("s", "l", "act", EventKind::FactCreated, &format!("big{i}"), None, &body).unwrap();
+            }
+            let hashes: Vec<String> = authority.get_all_events().unwrap().iter().map(|e| e.this_hash.clone()).collect();
+            (push_once(&authority, &base, "secret", DEFAULT_BATCH).unwrap(), hashes)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(summary.applied, 5);
+        assert!(summary.batches >= 3, "three megabytes cannot go in one or two shipments of at most {MAX_BATCH_BYTES} bytes: {} batches", summary.batches);
+        let replica_hashes: Vec<String> = replica.lock().unwrap().get_all_events().unwrap().iter().map(|e| e.this_hash.clone()).collect();
+        assert_eq!(replica_hashes, authority_hashes);
+        server.abort();
+    }
+
+    #[test]
+    fn a_batch_is_cut_by_weight_but_a_lone_heavy_event_still_ships() {
+        let heavy = |seq: i64, bytes: usize| ShippedEvent {
+            seq,
+            session_id: "s".into(),
+            lineage_id: "l".into(),
+            actor: "a".into(),
+            kind: "fact_created".into(),
+            entity_id: format!("e{seq}"),
+            parent_rev: None,
+            body: "x".repeat(bytes),
+            this_hash: "h".into(),
+        };
+        let events = vec![heavy(1, 400_000), heavy(2, 400_000), heavy(3, 400_000), heavy(4, 10)];
+        assert_eq!(plan_batch(&events, 256), 2, "two of 400 KB fit, a third would pass the limit");
+        assert_eq!(plan_batch(&events[3..], 256), 1);
+        assert_eq!(plan_batch(&events, 1), 1, "the count cap still holds");
+        let lone = vec![heavy(1, MAX_BATCH_BYTES * 3)];
+        assert_eq!(plan_batch(&lone, 256), 1, "a lone event heavier than the limit still ships alone");
+        assert_eq!(plan_batch(&[], 256), 0);
     }
 
     /// A re-ship applies nothing new - the exact defect a non-idempotent
