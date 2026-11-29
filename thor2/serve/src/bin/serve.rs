@@ -1619,6 +1619,12 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         }
     };
     let mut payload: Value = serde_json::from_str(&raw).ok()?;
+    // A command too long to be read in one piece is kept as it came in, for the guards that
+    // refuse: they read it piece by piece (`serve::input::pieces`), so the cut below hides
+    // nothing from them.
+    let uncut_pieces: Vec<Value> = serve::input::uncut_command(&payload)
+        .map(|command| serve::input::pieces(&command).into_iter().map(|piece| serde_json::json!({ "command": piece })).collect())
+        .unwrap_or_default();
     // Extreme input is cut before anything reads it (`serve::input::clamp_payload`).
     serve::input::clamp_payload(&mut payload);
 
@@ -2887,19 +2893,19 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             }
             // No shell command runs THOR's own hook by hand: that would write a line into the record
             // of what the owner typed that he never typed (`serve::hook_forge`).
-            if let Some(reason) = serve::hook_forge::refusal(tool_name, tool_input) {
-                return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
-            }
-            // The files only Claude Code and THOR write (saved conversations, the memory's folder,
-            // THOR's programs): no call may write to them (`serve::write_guard`).
-            if let Some(reason) = serve::write_guard::refusal(
-                &serve::write_guard::Protected::current(db_path)
-                    .and_name_lock_in_store(&[serve::unpin_gate::PROTECTED_FILE, serve::prompt_record::FILE]),
-                tool_name,
-                tool_input,
-                payload.get("cwd").and_then(|c| c.as_str()),
-            ) {
-                return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+            // Both guards read the call as it was cut, and every piece of a command that was too
+            // long to be read whole.
+            let protected = serve::write_guard::Protected::current(db_path)
+                .and_name_lock_in_store(&[serve::unpin_gate::PROTECTED_FILE, serve::prompt_record::FILE]);
+            for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
+                if let Some(reason) = serve::hook_forge::refusal(tool_name, input) {
+                    return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+                }
+                // The files only Claude Code and THOR write (saved conversations, the memory's folder,
+                // THOR's programs): no call may write to them (`serve::write_guard`).
+                if let Some(reason) = serve::write_guard::refusal(&protected, tool_name, input, payload.get("cwd").and_then(|c| c.as_str())) {
+                    return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+                }
             }
             if serve::unpin_gate::is_gated_call(tool_name) || serve::unpin_gate::is_pin_call(tool_name) {
                 serve::unpin_gate::witness(db_path, &payload, time::now_unix());
@@ -2936,23 +2942,26 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // answered only by the owner's own words in this session's main
             // transcript - read only when such a rule is reached.
             let owner_words = || owner_words_of(db_path, &payload, &session_id);
-            if let Some(reason) = pre_tool_guard_block(
-                &store,
-                db_path,
-                &session_id,
-                tool_name,
-                tool_input,
-                session_project.as_deref(),
-                guard_root.as_deref(),
-                session_cwd.as_deref(),
-                actor,
-                payload.get("tool_use_id").and_then(|v| v.as_str()),
-                Some(&owner_words),
-            ) {
-                return Some(HookOutput::Decision(serde_json::json!({
-                    "decision": "block",
-                    "reason": reason,
-                })));
+            // The rules that refuse read every piece of a too long command as well.
+            for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
+                if let Some(reason) = pre_tool_guard_block(
+                    &store,
+                    db_path,
+                    &session_id,
+                    tool_name,
+                    input,
+                    session_project.as_deref(),
+                    guard_root.as_deref(),
+                    session_cwd.as_deref(),
+                    actor,
+                    payload.get("tool_use_id").and_then(|v| v.as_str()),
+                    Some(&owner_words),
+                ) {
+                    return Some(HookOutput::Decision(serde_json::json!({
+                        "decision": "block",
+                        "reason": reason,
+                    })));
+                }
             }
 
             // THE WRITE MARKER (step 12): a THOR write this hook lets through
