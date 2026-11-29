@@ -796,19 +796,29 @@ fn backup_target_text(state: &crate::backup_state::BackupState) -> String {
     }
 }
 
+/// A copy with no remote named stays on this computer (`install --set-backup local`):
+/// it protects against a damaged memory file and not against a dead disk, and the line
+/// says so (9.11). The same line used to read as if every copy were off-site.
 fn backup_line_at(db: &Path, now: u64) -> Option<String> {
     let state = crate::backup_state::read(db)?;
     let target = backup_target_text(&state);
+    let stays_here = state.remote.is_empty();
     if !state.is_failing() {
         if state.last_ok_unix == 0 {
             return None;
         }
         let hours = now.saturating_sub(state.last_ok_unix) / 3600;
+        if stays_here {
+            return Some(format!(
+                "backup: last copy went to {target} on this computer only, {hours}h ago - a copy that stays here does not survive a dead disk"
+            ));
+        }
         return Some(format!("backup: last copy went to {target}, {hours}h ago"));
     }
     let hours = now.saturating_sub(state.failing_since_unix) / 3600;
+    let copy = if stays_here { "copy" } else { "off-site copy" };
     Some(format!(
-        "backup to {target} failing since {} ({hours}h ago): {} - the off-site copy is not being updated; run backup.exe by hand and read what it prints",
+        "backup to {target} failing since {} ({hours}h ago): {} - the {copy} is not being updated; run backup.exe by hand and read what it prints",
         serve::time::iso8601_from_unix(state.failing_since_unix as i64),
         state.last_error
     ))
@@ -6394,6 +6404,36 @@ mod tests {
         assert!(line.starts_with("backup: last copy went to acme-backup (remote nas: //nas/share/acme-backup), 3h ago"), "{line}");
         let lines = report(&db, None, None, None, None, None, false, None);
         assert!(lines.iter().any(|l| l.contains("remote nas: //nas/share/acme-backup")), "{lines:#?}");
+    }
+
+    /// 9.11: a copy that stays on this computer is worded differently from one that goes
+    /// to another place, and says in one clause that it does not survive a dead disk.
+    #[test]
+    fn backup_line_says_a_copy_that_stays_on_this_computer_does_not_survive_a_dead_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        EventStore::new(&db).unwrap();
+        let at = 1_790_000_000;
+        let repo = std::path::Path::new("C:/x/backup-repo");
+
+        // A local copy: no remote on record.
+        crate::backup_state::record_success_for(&db, repo, "", "", at, true);
+        let local = backup_line_at(&db, at + 3 * 3600).expect("a local backup must be visible");
+        assert_eq!(local, "backup: last copy went to backup-repo on this computer only, 3h ago - a copy that stays here does not survive a dead disk");
+        assert_eq!(local.lines().count(), 1, "{local}");
+
+        // A copy that goes to another place says nothing of the kind.
+        crate::backup_state::record_success_for(&db, repo, "nas", "//nas/share/backup-repo", at, true);
+        let remote = backup_line_at(&db, at + 3 * 3600).unwrap();
+        assert!(!remote.contains("this computer") && !remote.contains("dead disk"), "{remote}");
+
+        // A local copy that fails does not call itself off-site; a remote one does.
+        crate::backup_state::record_failure_for(&db, repo, "", "", "git commit failed", at + 3600).unwrap();
+        let failing_local = backup_line_at(&db, at + 4 * 3600).unwrap();
+        assert!(failing_local.contains("the copy is not being updated") && !failing_local.contains("off-site"), "{failing_local}");
+        crate::backup_state::record_failure_for(&db, repo, "nas", "//nas/share/backup-repo", "share is gone", at + 3600).unwrap();
+        let failing_remote = backup_line_at(&db, at + 4 * 3600).unwrap();
+        assert!(failing_remote.contains("the off-site copy is not being updated"), "{failing_remote}");
     }
 
     #[test]
