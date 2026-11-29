@@ -468,8 +468,10 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "crowding-debt-state.json",
     "debt-holders.json",
     "decay-notice.stamp",
+    "eval-ask-cache.json",
     "eval-command-names.txt",
     "eval-debt-state.json",
+    "eval-rot-cache.json",
     "eval-routine-written.json",
     "eval-turn-marks.json",
     "evaluation-said-cursors.json",
@@ -486,9 +488,13 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "leftover-scripts.lock",
     "length-reminder-sessions.json",
     "matcher-tried.json",
+    "mode-files-installer.json",
+    "mode-files-pending.json",
+    "mode-files-seen.json",
     "next-turn-notes.json",
     "no-project-ask-mode.json",
     "order-waiting.json",
+    "owner-prompts.jsonl",
     "real-calls-cursor.json",
     "real-calls.jsonl",
     "real-replies.jsonl",
@@ -513,14 +519,14 @@ const THOR_SIDECAR_FILES: &[&str] = &[
 ];
 
 /// THOR's own sub-folders beside the memory: the code index, the saved copies
-/// of the /thor-eval command, and the git helper folder (only when it really is
-/// THOR's).
+/// of the /thor-eval command, the counts of what each conversation was shown,
+/// and the git helper folder (only when it really is THOR's).
 fn is_thor_sidecar(path: &Path, name: &str) -> bool {
     if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(name)) {
         return path.is_file();
     }
     match name {
-        "codeindex" | "eval-routine-backups" => path.is_dir(),
+        "codeindex" | "eval-routine-backups" | "shown-counts" => path.is_dir(),
         "githooks" => path.is_dir() && crate::githooks::is_thor_made_hooks_dir(&path.display().to_string()),
         _ => false,
     }
@@ -590,6 +596,45 @@ pub fn phase_two(
 
 #[cfg(test)]
 mod tests {
+    /// THE LIST FOLLOWS THE CODE. Every state file the programs declare by name (a constant whose
+    /// name ends in `FILE`, holding a `.json`, `.jsonl`, `.lock` or `.stamp` name) is one the
+    /// uninstall removes. The list is kept by hand, and it missed the owner's typed prompts and
+    /// five more files (found 2026-11-29): a new state file now fails this test until it is added.
+    #[test]
+    fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        for folder in ["src", "../serve/src", "../model/src", "../core/src", "../mcp/src"] {
+            sources(&here.join(folder), &mut files);
+        }
+        let mut declared: Vec<(String, String)> = Vec::new();
+        for file in &files {
+            for line in std::fs::read_to_string(file).unwrap().lines() {
+                let Some((head, value)) = line.split_once(": &str = \"") else { continue };
+                let Some(name) = head.trim().rsplit(' ').next() else { continue };
+                let Some(value) = value.split('"').next() else { continue };
+                let state_file = [".json", ".jsonl", ".lock", ".stamp"].iter().any(|ext| value.ends_with(ext));
+                if head.contains("const ") && name.ends_with("FILE") && state_file {
+                    declared.push((name.to_string(), value.to_string()));
+                }
+            }
+        }
+        assert!(declared.len() > 20, "the walk found the declarations: {declared:?}");
+        let missing: Vec<&(String, String)> =
+            declared.iter().filter(|(_, value)| !THOR_SIDECAR_FILES.contains(&value.as_str()) && !is_tidy_sidecar(value)).collect();
+        assert!(missing.is_empty(), "state files the uninstall would leave behind: {missing:?}");
+    }
+
     use super::*;
     use serde_json::json;
     use std::cell::{Cell, RefCell};
