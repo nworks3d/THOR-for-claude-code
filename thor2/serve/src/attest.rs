@@ -221,9 +221,21 @@ struct Collected {
 /// it is parsed at all; a line counts only when a block's own `id` /
 /// `tool_use_id` field, or an attachment's `toolUseID`, is one of `ids`.
 fn scan(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool) -> HashMap<String, Collected> {
+    scan_from(files, ids, wanted, None)
+}
+
+/// `scan`, reading only the last `tail` bytes of each file when one is given (the line the
+/// read starts in the middle of does not parse and is skipped).
+fn scan_from(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool, tail: Option<u64>) -> HashMap<String, Collected> {
     let mut out: HashMap<String, Collected> = HashMap::new();
     for file in files {
-        let Ok(handle) = std::fs::File::open(file) else { continue };
+        let Ok(mut handle) = std::fs::File::open(file) else { continue };
+        if let Some(tail) = tail {
+            let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
+            if len > tail && std::io::Seek::seek(&mut handle, std::io::SeekFrom::Start(len - tail)).is_err() {
+                continue;
+            }
+        }
         for line in text_lines(BufReader::new(handle)) {
             if !wanted(&line) {
                 continue;
@@ -835,7 +847,16 @@ pub fn check_call_in_flight(
         return InFlight::SideDoor("no CLAUDE_CODE_SESSION_ID in the server's environment".to_string());
     };
     let Some(root) = root else { return InFlight::Unseen };
-    match find_call(&session_transcripts(root, session), id) {
+    // A CALL IN FLIGHT WAS WRITTEN DOWN MOMENTS AGO (audit of 2026-11-29, 8.5). Its line is at
+    // the end of a file that was just written, so only the files written in the last ten
+    // minutes are read, and only their last part. Every file of the session used to be read
+    // whole at every write, inside the store's lock: 360 files and over a gigabyte in one real
+    // conversation. A call that is not found this way is `Unseen`, as when it is not on disk
+    // yet; the end of the turn reads everything and has the last word either way.
+    let files = written_within(session_transcripts(root, session), IN_FLIGHT_WINDOW);
+    let ids: HashSet<&str> = [id].into_iter().collect();
+    let found = found_of(scan_from(&files, &ids, |line| line.contains(id), Some(TRANSCRIPT_TAIL_BYTES)).remove(id));
+    match found {
         Found::Nothing => InFlight::Unseen,
         Found::Conflicting => {
             InFlight::SideDoor(format!("the transcript of session {session} holds two different tool calls under {id}"))
@@ -848,6 +869,20 @@ pub fn check_call_in_flight(
         }
         Found::Call(_) => InFlight::Seen,
     }
+}
+
+/// How long ago a file may have been written to still hold a call that is in flight.
+const IN_FLIGHT_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The files of `files` written within `window` (one whose time cannot be read is kept).
+fn written_within(files: Vec<PathBuf>, window: std::time::Duration) -> Vec<PathBuf> {
+    files
+        .into_iter()
+        .filter(|file| {
+            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+            age.is_none_or(|age| age <= window)
+        })
+        .collect()
 }
 
 /// The stamp a write through the tool server carries: the call's tool_use id
@@ -2087,6 +2122,23 @@ pub mod fixture {
             self.lines.push(line.to_string());
         }
 
+        /// The copy of a tool call Claude Code keeps of what it sent to the API, in the shape
+        /// it really has on disk (looked at on 2026-11-30 in a real conversation): type
+        /// `api-request-blob`, a `hash`, the session id and the message - and NO `uuid` and no
+        /// `timestamp`, which every other line has.
+        pub fn api_request_copy(&mut self, id: &str, tool: &str, input: &Value) -> &mut Self {
+            let line = serde_json::json!({
+                "type": "api-request-blob",
+                "hash": format!("{:064x}", self.lines.len()),
+                "sessionId": self.session,
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": id, "name": tool, "input": input}
+                ]}
+            });
+            self.lines.push(line.to_string());
+            self
+        }
+
         /// Stamp every line added from here on with `timestamp`.
         pub fn at(&mut self, timestamp: &str) -> &mut Self {
             self.at = Some(timestamp.to_string());
@@ -2865,6 +2917,40 @@ mod tests {
         t.block("toolu_F", "mark", &json!({"noise": true}), "r").block("toolu_F", "mark", &json!({"noise": "false"}), "r");
         t.write();
         assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_F"), Found::Conflicting);
+    }
+
+    /// THE REAL SHAPE OF THE SECOND COPY (audit of 2026-11-29, 8.4). The tests around this one
+    /// write both copies of a call as ordinary lines with a `uuid`. On disk the api-request
+    /// copy has none, so it sorts in front of the real line and is the copy that stands for
+    /// the call. Whichever copy comes first in the file, and however often the api-request
+    /// copy is repeated, it is one call that matches the arguments the tool server got; a copy
+    /// with other arguments is still a second call.
+    #[test]
+    fn a_call_and_its_api_request_copy_without_a_uuid_are_one_call() {
+        let typed = json!({"id": "x", "noise": true, "tags": ["a", "b"], "place": {"command": "git push"}});
+        let copy = json!({"id": "x", "noise": "true", "tags": "[\"a\", \"b\"]", "place": "{\"command\": \"git push\"}"});
+        let digest = model::store::args_digest(&typed);
+        for copy_first in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut t = main_transcript(root.path(), S1);
+            if copy_first {
+                t.api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            }
+            t.call("toolu_R", "mcp__thor__mark", &typed);
+            t.api_request_copy("toolu_R", "mcp__thor__mark", &copy).api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            t.write();
+            let Found::Call(call) = find_call(&session_transcripts(root.path(), S1), "toolu_R") else {
+                panic!("one call, copy first: {copy_first}");
+            };
+            assert_eq!(call.name, "mcp__thor__mark");
+            assert!(input_matches_digest(&call.input, &digest), "whichever copy stands for the call, it matches: {:?}", call.input);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut t = main_transcript(root.path(), S2);
+        t.call("toolu_S", "mcp__thor__mark", &typed);
+        t.api_request_copy("toolu_S", "mcp__thor__mark", &json!({"id": "y", "noise": "true"}));
+        t.write();
+        assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_S"), Found::Conflicting);
     }
 
     /// Since 2026-11-21 the api-request copy also holds a list or an object as
