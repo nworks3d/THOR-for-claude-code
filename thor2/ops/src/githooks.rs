@@ -922,6 +922,38 @@ mod tests {
         }
     }
 
+    /// 4.7, end to end with real git: the shared hooks are the MACHINE-wide
+    /// setting, and a repository's own `core.hooksPath` wins over it. In such a
+    /// repository none of THOR's hooks run (no media check, no refresh of the
+    /// code reading) and the repository's own folder is the one that is used.
+    /// README.md, AGENTS.md and docs/WHAT-THOR-DOES.md say so; this is the
+    /// behaviour they describe.
+    #[test]
+    fn a_repository_with_its_own_hooks_path_is_not_served_by_the_shared_hooks() {
+        let repo = GateRepo::new();
+        // The machine-wide setting, the way the installer writes it. The repository
+        // itself sets nothing yet (the fixture's own line is taken out again).
+        repo.git_ok(&["config", "--global", "core.hooksPath", &slashes(&repo.hooks())]);
+        repo.git_ok(&["config", "--local", "--unset", "core.hooksPath"]);
+        let origin = String::from_utf8_lossy(&repo.git(&["config", "--show-origin", "core.hooksPath"]).stdout).to_string();
+        assert!(!origin.contains(".git/config"), "the machine-wide setting should be the one in force: {origin}");
+        repo.write("clip.mp4", b"not really a video");
+        repo.stage_all();
+        assert_refused(&repo.commit("under the shared hooks"));
+
+        // Now the repository sets its own hooks folder, as a tool that manages hooks would.
+        let own = repo.root.path().join("own-hooks");
+        let marker = repo.root.path().join("own-hook-ran.txt");
+        write_hook(&own.join("pre-commit"), &format!("#!/bin/sh\necho ran >> \"{}\"\nexit 0\n", slashes(&marker)));
+        repo.git_ok(&["config", "--local", "core.hooksPath", &slashes(&own)]);
+        let origin = String::from_utf8_lossy(&repo.git(&["config", "--show-origin", "core.hooksPath"]).stdout).to_string();
+        assert!(origin.contains(".git/config"), "the pages tell people to look for the repository's own config here: {origin}");
+
+        let out = repo.commit("under its own hooks folder");
+        assert!(out.status.success(), "THOR's media check ran in a repository with its own hooks folder: {}", stderr_of(&out));
+        assert!(marker.exists(), "the repository's own hook did not run");
+    }
+
     fn assert_refused(out: &Output) {
         assert!(!out.status.success(), "the commit should have been refused");
         assert!(

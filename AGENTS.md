@@ -258,6 +258,27 @@ own hook, so nothing already there stops working. If git's global hooks folder
 and says so; the shared hooks are then not wired, and searching a project's code
 does not update by itself after a commit, a merge or pull, a rebase and a branch switch until that is sorted out.
 
+What those shared hooks do to hooks a repository already has, so that you can answer
+when the person asks. While `core.hooksPath` is set git ignores every repository's
+`.git/hooks`, so THOR's folder holds a dispatcher for each of the 26 kinds of hook
+that git looks up by name; each does THOR's part where it has one and then runs the
+repository's own hook of the same name with the same arguments, so those keep
+working and a hook that refuses still refuses. Two kinds are left out on purpose:
+`push-to-checkout` (git runs a hook of that name INSTEAD of its own working-tree
+update after a push, so a file that only passes control on would break that for
+everyone; a repository's own hook of that name does not run under the shared
+folder) and `fsmonitor-watchman` (git runs the program named in `core.fsmonitor`
+itself, so nothing goes quiet). A repository that sets its own `core.hooksPath`
+(in its own config, for example through a tool that manages hooks) is not covered
+at all: git uses that repository's folder, so there the media check does not run
+and the code reading is not refreshed after a commit. THOR never changes such a
+repository's setting. When the person asks why a video was not stopped in one
+repository, or why searching its code is out of date, run
+`git config --show-origin core.hooksPath` inside it before looking anywhere else:
+a `.git/config` in the answer means the repository set its own folder. Tell them
+that in one plain sentence. The README section "The shared git hooks and the hooks
+you already have" is the version for the person.
+
 Those shared hooks also stop one mistake that is hard to undo: a commit that adds
 a video file or a very large file. The check looks at what is staged at that
 moment, so it also catches `git add -A`, `git add .` and `git commit -a`, which
