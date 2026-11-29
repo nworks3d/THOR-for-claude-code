@@ -463,6 +463,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "capture-owed.json",
     "changelog-flow-asked.json",
     "changelog-flow.json",
+    "compact-handback.json",
     "copy-eval.json",
     "copy-telemetry.jsonl",
     "crowding-debt-state.json",

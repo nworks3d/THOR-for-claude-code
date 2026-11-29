@@ -1475,6 +1475,9 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
         }
         ("UserPromptSubmit", out @ (None | Some(HookOutput::Context { .. }) | Some(HookOutput::ContextWithNotice { .. }))) => {
             let waiting = serve::next_turn::take(db_path, &session_id);
+            // After a compaction the owner's own last messages come back once, with the first
+            // hook call that can carry them (`serve::compact_handback`).
+            let handback = serve::compact_handback::take(db_path, &session_id, serve::time::now_unix());
             // THE BUG NUDGE (`serve::thor_bugs`): at most one THOR bug
             // candidate per session, on the first prompt the owner typed, and
             // never when this prompt already carries a long block (an
@@ -1492,10 +1495,18 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
             // is written. Left out when the prompt already carries a long block.
             let length_line =
                 (owner_typed && in_front < BUG_NUDGE_ROOM_BYTES).then(|| serve::length_reminder::for_prompt(db_path)).flatten();
-            if waiting.is_empty() && bug_nudge.is_none() && length_line.is_none() {
+            if waiting.is_empty() && bug_nudge.is_none() && length_line.is_none() && handback.is_none() {
                 return out;
             }
-            let mut notes = if waiting.is_empty() { String::new() } else { serve::next_turn::render(&waiting) };
+            let mut notes = handback.unwrap_or_default();
+            if !waiting.is_empty() {
+                if !notes.is_empty() {
+                    notes.push_str("
+
+");
+                }
+                notes.push_str(&serve::next_turn::render(&waiting));
+            }
             if let Some(line) = length_line {
                 if !notes.is_empty() {
                     notes.push_str("\n\n");
@@ -1511,6 +1522,29 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
             let with = |block: String| if block.is_empty() { notes.clone() } else { format!("{notes}\n\n{block}") };
             Some(match out {
                 None => HookOutput::Context { event_name: event_name.to_string(), block: notes, verdicts: Vec::new() },
+                Some(HookOutput::Context { event_name, block, verdicts }) => HookOutput::Context { event_name, block: with(block), verdicts },
+                Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts }) => {
+                    HookOutput::ContextWithNotice { event_name, block: with(block), notice, verdicts }
+                }
+                Some(other) => other,
+            })
+        }
+        // A session start after a compaction: the session is owed the owner's last messages.
+        ("SessionStart", out) => {
+            if payload.get("source").and_then(|v| v.as_str()) == Some("compact") {
+                serve::compact_handback::owe(db_path, &session_id, serve::time::now_unix());
+            }
+            out
+        }
+        // The first tool call after a compaction carries them, when the next prompt has not yet.
+        // A refusal is never touched.
+        ("PreToolUse", out @ (None | Some(HookOutput::Context { .. }) | Some(HookOutput::ContextWithNotice { .. }))) => {
+            let Some(handback) = serve::compact_handback::take(db_path, &session_id, serve::time::now_unix()) else { return out };
+            let with = |block: String| if block.is_empty() { handback.clone() } else { format!("{handback}
+
+{block}") };
+            Some(match out {
+                None => HookOutput::Context { event_name: event_name.to_string(), block: handback, verdicts: Vec::new() },
                 Some(HookOutput::Context { event_name, block, verdicts }) => HookOutput::Context { event_name, block: with(block), verdicts },
                 Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts }) => {
                     HookOutput::ContextWithNotice { event_name, block: with(block), notice, verdicts }

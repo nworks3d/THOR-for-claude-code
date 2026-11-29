@@ -123,6 +123,15 @@ pub fn recent_keys(db: &Path, session: Option<&str>, k: usize) -> Vec<String> {
     found
 }
 
+/// The last `k` prompts of `session` as the owner typed them (secrets blanked, as recorded),
+/// oldest first: for handing his own words back after a compaction (`compact_handback`).
+pub fn recent_texts(db: &Path, session: &str, k: usize) -> Vec<String> {
+    let mut found: Vec<String> = own_entries(db, Some(session)).into_iter().map(|e| e.text).filter(|t| !t.starts_with('/')).collect();
+    let skip = found.len().saturating_sub(k);
+    found.drain(..skip);
+    found
+}
+
 /// Does the record hold any prompt of `session` (of any session when `None`)?
 pub fn has_any(db: &Path, session: Option<&str>) -> bool {
     !own_entries(db, session).is_empty()

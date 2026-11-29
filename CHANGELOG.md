@@ -8,6 +8,7 @@ What changed: The weekly check is quieter and more reliable, and a pin can no lo
 
 - **A go typed while the assistant is still working counts.** A message sent mid-turn is saved differently by Claude Code, so THOR's two records of what the owner typed fell out of step and his go, and the one after it, were refused.
 - **The weekly check sees what you said in a conversation that moved.** A conversation that started without a folder and was moved to a project later counted for no project, so the check never read your corrections from it. Messages typed while the assistant was still working are read too now.
+- **After a summary your assistant gets your own words back.** When a long conversation is summarized, the summary can blur what you asked. THOR now hands your last messages back to the assistant right after it, exactly as you typed them.
 - **A safety copy that fails no longer fails in silence.** The reason stood only in the long health report. It is now said at the start of every conversation and in the short summary of the health check, until the copy works again.
 - **Restoring after a dead disk brings everything back.** A restore brought back the notes only. It now also brings back your personal library and your reply rules.
 - **Fewer answers are written twice.** The reminder of the length limit came once, at the start of a conversation, and made no difference. It now comes with every message you type. A table counts as the list you asked for, and the rule that asks for a summary first no longer fires on a word that merely contains "commit".

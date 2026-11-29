@@ -678,7 +678,10 @@ here because you are reading it *before* that restart, when the memory cannot
 tell you anything yet. One more thing arrives the same way, not a note either
 of you wrote: a session that starts right after a compaction gets a built-in
 reminder that the summary is not proof, so check again before calling
-anything done, tested, flashed, deployed or live.
+anything done, tested, flashed, deployed or live. Right after it, with your
+first tool call or the person's next message, THOR also hands you the last
+messages the person typed in that conversation, in their own words: a summary
+blurs what was asked, so go by those, and by the newest one where they disagree.
 
 They are ordinary notes. If they decide one does not suit them, it can be
 unpinned, rewritten, or thrown out like any other.

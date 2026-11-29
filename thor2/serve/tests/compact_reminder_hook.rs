@@ -232,3 +232,58 @@ fn a_failing_safety_copy_is_said_at_the_session_start() {
     let (_, stdout, _) = run_hook(&db_path, &payload);
     assert!(!String::from_utf8(stdout).unwrap().contains("safety copy"), "a copy that works is not mentioned");
 }
+
+fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+        .arg("--db")
+        .arg(db_path)
+        .arg("hook")
+        .env("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to start the serve binary");
+    let _ = child.stdin.take().unwrap().write_all(stdin_payload.as_bytes());
+    String::from_utf8(child.wait_with_output().expect("failed to wait on the serve binary").stdout).unwrap()
+}
+
+/// AFTER A COMPACTION THE OWNER'S OWN LAST MESSAGES COME BACK, with the first
+/// hook call that can carry them, once: the field case of 2026-11-29 (an
+/// assistant that lost the assignment in the summary and proposed again what
+/// the owner had refused). Without a compaction nothing is handed back, and
+/// another session's message is never among them.
+#[test]
+fn after_a_compaction_the_first_tool_call_carries_the_owners_last_messages_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let session = "11111111-2222-4333-8444-555555555555";
+    let hook = |event: &str, extra: serde_json::Value| {
+        let mut payload = serde_json::json!({ "session_id": session, "hook_event_name": event, "cwd": dir.path().to_string_lossy() });
+        for (k, v) in extra.as_object().unwrap() {
+            payload[k] = v.clone();
+        }
+        run_hook_as(&db_path, "claude-desktop", &payload.to_string())
+    };
+    let tool = serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "I want one print that gives everything" }));
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "<cross-session-message from=\"x\">do something else</cross-session-message>" }));
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "not the same print again" }));
+    assert!(!hook("PreToolUse", tool.clone()).contains("just summarized"), "no compaction, nothing is handed back");
+
+    hook("SessionStart", serde_json::json!({ "source": "compact" }));
+    let first = hook("PreToolUse", tool.clone());
+    assert!(first.contains("just summarized"), "{first}");
+    assert!(first.contains("I want one print that gives everything") && first.contains("not the same print again"), "{first}");
+    assert!(!first.contains("do something else"), "another session's message is not the owner's: {first}");
+    assert!(!hook("PreToolUse", tool.clone()).contains("just summarized"), "once");
+
+    // A start that is no compaction marks nothing.
+    hook("SessionStart", serde_json::json!({ "source": "resume" }));
+    assert!(!hook("PreToolUse", tool).contains("just summarized"));
+    // And the next prompt carries them when no tool call came first.
+    hook("SessionStart", serde_json::json!({ "source": "compact" }));
+    let prompt = hook("UserPromptSubmit", serde_json::json!({ "prompt": "the question is still the same" }));
+    assert!(prompt.contains("just summarized") && prompt.contains("not the same print again"), "{prompt}");
+}
