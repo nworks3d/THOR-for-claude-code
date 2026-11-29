@@ -567,7 +567,14 @@ on the backup uses `nas` by itself, with no other setting. If git says the folde
 "dubious ownership", add it as a safe directory with the line git prints. `doctor`
 then names the place the last copy went. The memory can be rebuilt from it with
 `backup.exe --db "<a new store path>" --restore-from "<the thor2 folder of the
-backup>"`.
+backup>"`: that brings back the notes, the personal library and the reply rules,
+and never replaces a file that is already there.
+
+When a copy fails (the other machine is off, a sign-in ran out), the start of every
+conversation says so in a line that begins `[THOR] PROBLEM: the safety copy of the
+memory has been failing since`, and the short summary of `doctor` says the same.
+Tell the person in one plain sentence what it says, then find out what the copy
+needs. Never switch the copy off to make the line go away.
 
 ## Two folders the person may name (only when they ask)
 

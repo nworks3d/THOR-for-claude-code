@@ -170,6 +170,10 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
     if let Some(words) = serve::replica_reach::down_line(db) {
         lines.push(format!("  PROBLEM: {words}"));
     }
+    // Silent unless a safety copy was set up and its last attempt failed.
+    if let Some(words) = serve::backup_seen::problem_words(db, serve::time::now_unix()) {
+        lines.push(format!("  PROBLEM: {words}"));
+    }
 
     let too_broad = model::checkout::is_too_broad_folder(cwd) && !cwd.join(".git").exists();
     if too_broad {

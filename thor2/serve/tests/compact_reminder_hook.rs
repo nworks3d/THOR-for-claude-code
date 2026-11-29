@@ -203,3 +203,32 @@ fn the_longer_reminder_still_fits_the_session_start_budget() {
     assert!(block.contains(serve::session_start::COMPACT_REMINDER), "the reminder is whole");
     assert!(block.len() <= serve::session_start::HOOK_OUTPUT_LIMIT_BYTES, "{} bytes", block.len());
 }
+
+/// A safety copy that is failing is said at the start of every conversation of
+/// the main session (it used to stand only in the long health report), and
+/// nothing is said once the copy works again.
+#[test]
+fn a_failing_safety_copy_is_said_at_the_session_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let now = serve::time::now_unix();
+    let state = |failing: i64| {
+        serde_json::json!({
+            "repo": "acme-backup", "failing_since_unix": failing, "last_attempt_unix": now - 60,
+            "last_error": "could not reach the remote", "last_ok_unix": now - 5 * 86_400
+        })
+        .to_string()
+    };
+    std::fs::write(dir.path().join("backup-state.json"), state(now - 2 * 86_400)).unwrap();
+    let payload = session_start_payload(serde_json::json!({"source": "startup"}));
+    let (status, stdout, _) = run_hook(&db_path, &payload);
+    assert_eq!(status.code(), Some(0));
+    let out = String::from_utf8(stdout).unwrap();
+    assert!(out.contains("the safety copy of the memory has been failing since") && out.contains("could not reach the remote"), "{out}");
+    assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
+
+    std::fs::write(dir.path().join("backup-state.json"), state(0)).unwrap();
+    let (_, stdout, _) = run_hook(&db_path, &payload);
+    assert!(!String::from_utf8(stdout).unwrap().contains("safety copy"), "a copy that works is not mentioned");
+}

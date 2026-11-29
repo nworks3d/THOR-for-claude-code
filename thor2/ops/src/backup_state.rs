@@ -81,7 +81,7 @@ fn repo_name(repo: &Path) -> String {
 
 fn write_state(db: &Path, state: &BackupState) -> std::io::Result<()> {
     let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path_for(db), json)
+    serve::store_dir::write(&path_for(db), json)
 }
 
 /// Record a failed attempt before a remote was chosen. See `record_failure_for`.

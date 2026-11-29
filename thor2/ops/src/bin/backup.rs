@@ -65,6 +65,28 @@ struct Cli {
     force: bool,
 }
 
+/// Bring the personal library back from `folder/library.jsonl`, when the backup holds one and
+/// no library file is beside the store yet. A failure is said and never fails the restore of
+/// the log, which is already done.
+fn restore_library(db: &std::path::Path, folder: &std::path::Path) {
+    let source = folder.join("library.jsonl");
+    if !source.is_file() {
+        return;
+    }
+    let path = library::default_path(db);
+    if path.exists() {
+        println!("library: {} is already there and was left as it is", path.display());
+        return;
+    }
+    let restored = std::fs::read_to_string(&source)
+        .map_err(|e| e.to_string())
+        .and_then(|text| library::Library::open(&path).and_then(|lib| lib.import_jsonl(&text)));
+    match restored {
+        Ok(n) => println!("library: restored {n} line(s)"),
+        Err(e) => eprintln!("library: NOT restored ({e}) - its lines are still in {}", source.display()),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
@@ -81,6 +103,18 @@ fn main() -> ExitCode {
         return match backup::restore_path(&mut store, from) {
             Ok(n) => {
                 println!("restored {n} events into {}", cli.db.display());
+                // The backup carries the personal library and the reply rulebook beside the
+                // log, and a dead disk takes those too: they come back with it. Until
+                // 2026-11-29 a restore brought back the log alone, and the one command that
+                // read the library back was in no guide and in a program the download does
+                // not hold. Neither ever replaces a file that is already there.
+                let folder = if from.is_dir() { from.clone() } else { from.parent().map(PathBuf::from).unwrap_or_default() };
+                restore_library(&cli.db, &folder);
+                match ops::pull::restore_rulebook(&cli.db, &folder) {
+                    Ok(true) => println!("reply rulebook: restored"),
+                    Ok(false) => {}
+                    Err(e) => eprintln!("reply rulebook: NOT restored ({e})"),
+                }
                 ExitCode::SUCCESS
             }
             Err(e) => {

@@ -577,6 +577,18 @@ pub fn carry_rulebook(db: &Path, out_dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Bring the reply rulebook back from a backup folder after a restore: copied beside the store
+/// when the backup carries one and none is there yet. `Ok(true)` when it was copied.
+pub fn restore_rulebook(db: &Path, backup_dir: &Path) -> std::io::Result<bool> {
+    let source = backup_dir.join(RULEBOOK_FILE);
+    let dest = serve::respond::default_rulebook_path(db);
+    if !source.is_file() || dest.exists() {
+        return Ok(false);
+    }
+    std::fs::copy(&source, &dest)?;
+    Ok(true)
+}
+
 /// Put the owner's reply rulebook, if the backup carries one, beside the
 /// copy's store. A different file already there is kept as `<name>.bak`
 /// first; an identical one is left alone. A failure is never fatal to the pull.

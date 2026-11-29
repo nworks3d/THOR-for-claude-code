@@ -411,6 +411,8 @@ pub struct SharedExtras {
     missing_program: Option<String>,
     work_folders: Vec<String>,
     replica_down: Option<String>,
+    /// The safety copy of the memory is failing (`backup_seen`).
+    backup_problem: Option<String>,
     /// The setting files edited by hand that differ from the last session start (`serve::mode_files`).
     mode_changes: Vec<String>,
 }
@@ -443,6 +445,7 @@ pub fn shared_extras(db: &std::path::Path, f: &ExtrasFor) -> SharedExtras {
         missing_program: (!f.subagent).then(|| crate::missing_programs::session_line(db)).flatten(),
         work_folders,
         replica_down: (!f.subagent).then(|| crate::replica_reach::down_line(db)).flatten(),
+        backup_problem: (!f.subagent).then(|| crate::backup_seen::session_line(db, crate::time::now_unix())).flatten(),
         // Only a session the owner reads moves the record (`f.record`, never headless).
         mode_changes: match f.subagent {
             true => Vec::new(),
@@ -487,7 +490,7 @@ pub fn start_extras(
 }
 
 fn assemble_extras(shared: SharedExtras, registration: Option<String>, open_points: Option<String>) -> Vec<String> {
-    [shared.copy_line, shared.reminder, registration, open_points, shared.missing_program, shared.replica_down]
+    [shared.copy_line, shared.reminder, registration, open_points, shared.missing_program, shared.replica_down, shared.backup_problem]
         .into_iter()
         .flatten()
         .chain(shared.work_folders)
