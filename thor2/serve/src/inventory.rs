@@ -172,13 +172,30 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
 }
 
-const BROAD_NAMES: [(&str, &str); 6] = [
+/// The names of the three broad folders in every language THOR offers (nl, en,
+/// de, fr, es, it), lower case, with and without accents, each with the word the
+/// person is told. Until 2026-11-29 only English and Dutch were known, so a
+/// German person's `Dokumente` or `Schreibtisch` was taken for a subject folder
+/// and files were proposed into it as "in order" (4.5). `model::checkout::
+/// is_too_broad_folder` keeps the same list for its own yes-or-no question.
+const BROAD_NAMES: [(&str, &str); 17] = [
     ("desktop", "Desktop"),
     ("bureaublad", "Desktop"),
+    ("schreibtisch", "Desktop"),
+    ("bureau", "Desktop"),
+    ("escritorio", "Desktop"),
+    ("scrivania", "Desktop"),
     ("documents", "Documents"),
     ("documenten", "Documents"),
+    ("dokumente", "Documents"),
+    ("documentos", "Documents"),
+    ("documenti", "Documents"),
     ("downloads", "Downloads"),
     ("download", "Downloads"),
+    ("t\u{e9}l\u{e9}chargements", "Downloads"),
+    ("telechargements", "Downloads"),
+    ("descargas", "Downloads"),
+    ("scaricati", "Downloads"),
 ];
 
 /// Is this folder one of the places that are far too broad to be one subject:
@@ -896,6 +913,35 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/OneDrive/Documents")).as_deref(), Some("Documents"));
         assert_eq!(broad_place(home, Path::new("C:/")).as_deref(), Some("drive root"));
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Documents/Cv en werk zoeken")), None);
+    }
+
+    /// 4.5: the three broad folders under the names of every language the
+    /// product offers (nl, en, de, fr, es, it) are too broad to be one subject,
+    /// directly in the home folder and below a OneDrive folder.
+    #[test]
+    fn the_broad_folders_of_every_language_the_product_offers_are_known() {
+        let home = Path::new("C:/Users/ann");
+        for (name, want) in [
+            ("Documenten", "Documents"),
+            ("Bureaublad", "Desktop"),
+            ("Dokumente", "Documents"),
+            ("Schreibtisch", "Desktop"),
+            ("Bureau", "Desktop"),
+            ("T\u{e9}l\u{e9}chargements", "Downloads"),
+            ("Telechargements", "Downloads"),
+            ("Documentos", "Documents"),
+            ("Escritorio", "Desktop"),
+            ("Descargas", "Downloads"),
+            ("Documenti", "Documents"),
+            ("Scrivania", "Desktop"),
+            ("Scaricati", "Downloads"),
+            ("Download", "Downloads"),
+        ] {
+            assert_eq!(broad_place(home, &home.join(name)).as_deref(), Some(want), "{name}");
+            assert_eq!(broad_place(home, &home.join("OneDrive").join(name)).as_deref(), Some(want), "{name} below OneDrive");
+            assert_eq!(broad_place(home, &home.join(name).join("Reizen")), None, "a subject folder inside {name} is fine");
+        }
+        assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
     }
 
     // ------------------------------------------------ case: identity vs recognising names
