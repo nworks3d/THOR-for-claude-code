@@ -475,9 +475,20 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
     Some((cwd.unwrap_or_default(), info))
 }
 
-/// Where Claude Code keeps the transcripts: `<home>/.claude/projects`.
+/// Where Claude Code keeps the transcripts: `<config folder>/projects`, the
+/// config folder being `CLAUDE_CONFIG_DIR` when it is set and `<home>/.claude`
+/// otherwise (4.8, `crate::claude_dirs`). The variable counts only when `home`
+/// is this process's own home folder: a home named by hand (`--home`, a test)
+/// is looked at as it is, and never at the transcripts of whoever runs the program.
 pub fn default_projects_dir(home: &Path) -> PathBuf {
-    home.join(".claude").join("projects")
+    let own_home = home_dir().is_some_and(|own| norm(&own) == norm(home));
+    let config_dir = if own_home { crate::claude_dirs::config_dir_var() } else { None };
+    default_projects_dir_from(config_dir.as_deref(), home)
+}
+
+/// `default_projects_dir`, with the value of `CLAUDE_CONFIG_DIR` handed in.
+pub fn default_projects_dir_from(config_dir: Option<&std::ffi::OsStr>, home: &Path) -> PathBuf {
+    crate::claude_dirs::projects_dir_from(config_dir, Some(home.as_os_str())).unwrap_or_else(|| home.join(".claude").join("projects"))
 }
 
 fn transcript_files(projects_dir: &Path) -> Vec<PathBuf> {
@@ -969,6 +980,20 @@ mod tests {
             assert_eq!(broad_place(home, &home.join(name).join("Reizen")), None, "a subject folder inside {name} is fine");
         }
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
+    }
+
+    /// 4.8: the transcripts folder follows `CLAUDE_CONFIG_DIR`, and a home folder named by
+    /// hand is looked at as it is.
+    #[test]
+    fn the_transcripts_folder_follows_the_config_folder_and_a_home_named_by_hand_is_taken_as_it_is() {
+        use std::ffi::OsStr;
+        let home = Path::new("/home/ann");
+        assert_eq!(default_projects_dir_from(None, home), Path::new("/home/ann/.claude/projects"));
+        assert_eq!(default_projects_dir_from(Some(OsStr::new("")), home), Path::new("/home/ann/.claude/projects"));
+        assert_eq!(default_projects_dir_from(Some(OsStr::new("/data/cfg")), home), Path::new("/data/cfg/projects"));
+        // A home that is not this process's own: the variable (set on this machine or not) is not read.
+        let not_mine = Path::new("/not/the/home/folder/of/this/test/run");
+        assert_eq!(default_projects_dir(not_mine), not_mine.join(".claude").join("projects"));
     }
 
     /// 4.5, one list for two questions: for every name of `model::checkout::BROAD_FOLDER_NAMES`

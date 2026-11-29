@@ -90,30 +90,6 @@ mod seeding_retry_tests {
     }
 }
 
-#[cfg(test)]
-mod config_dir_tests {
-    use super::*;
-    use std::ffi::OsStr;
-
-    /// 4.8: where Claude Code keeps its two files depends on `CLAUDE_CONFIG_DIR`.
-    #[test]
-    fn claude_codes_two_files_follow_claude_config_dir_and_otherwise_sit_in_the_home_folder() {
-        let home = || Some(PathBuf::from("/home/ann"));
-        // Not set, or set to nothing: the usual places.
-        for unset in [None, Some(OsStr::new(""))] {
-            assert_eq!(settings_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude/settings.json")));
-            assert_eq!(user_mcp_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude.json")), "next to .claude, not inside it");
-        }
-        // Set: both move into that folder, and the state file keeps its leading dot.
-        let set = Some(OsStr::new("/data/claude-config"));
-        assert_eq!(settings_path_from(set, home()), Some(PathBuf::from("/data/claude-config/settings.json")));
-        assert_eq!(user_mcp_path_from(set, home()), Some(PathBuf::from("/data/claude-config/.claude.json")));
-        // Set, with no home folder at all, still finds them; unset without a home does not.
-        assert_eq!(settings_path_from(set, None), Some(PathBuf::from("/data/claude-config/settings.json")));
-        assert_eq!(settings_path_from(None, None), None);
-    }
-}
-
 /// The command a reader runs to register a checkout, always naming the store
 /// (`--db`) - the one definition, in `model::store` so `serve` and `mcp` can
 /// print it too (neither can depend on this crate).
@@ -164,22 +140,10 @@ fn home_dir() -> Option<PathBuf> {
 /// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8), Claude Code keeps it there instead:
 /// `<that folder>/settings.json`. The installer used to write the hooks into
 /// `~/.claude` regardless, a file Claude Code never read, so on such a machine
-/// THOR was installed and silent.
+/// THOR was installed and silent. The rule is `serve::claude_dirs`, the one place
+/// that knows where Claude Code keeps its files.
 pub fn default_settings_path() -> Option<PathBuf> {
-    settings_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
-}
-
-/// The folder Claude Code was told to use, when `CLAUDE_CONFIG_DIR` is set and not empty.
-fn config_dir_override(var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    var.filter(|v| !v.is_empty()).map(PathBuf::from)
-}
-
-/// `default_settings_path`, with the environment handed in so a test can say what it holds.
-fn settings_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
-    match config_dir_override(config_dir) {
-        Some(dir) => Some(dir.join("settings.json")),
-        None => home.map(|h| h.join(".claude").join("settings.json")),
-    }
+    serve::claude_dirs::settings_file()
 }
 
 /// Claude Code's per-user MCP config: `~/.claude.json`. A tool server written
@@ -197,15 +161,7 @@ fn settings_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf
 /// (`<folder>/.claude.json`), exactly as Claude Code's own documentation says; it
 /// otherwise sits in the home folder, NOT inside `~/.claude`.
 pub fn default_user_mcp_path() -> Option<PathBuf> {
-    user_mcp_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
-}
-
-/// `default_user_mcp_path`, with the environment handed in.
-fn user_mcp_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
-    match config_dir_override(config_dir) {
-        Some(dir) => Some(dir.join(".claude.json")),
-        None => home.map(|h| h.join(".claude.json")),
-    }
+    serve::claude_dirs::state_file()
 }
 
 /// What happened to the store itself on this run.
@@ -458,37 +414,28 @@ pub fn render_eval_command(bin_dir: &Path, db: &Path) -> String {
         .replace("{{THOR_SAID_ALLOW}}", &model::store::said_allow_entry(&serve_program(bin_dir), Some(db)))
 }
 
-/// Claude Code's per-user commands folder: `~/.claude/commands`. Same base
-/// directory as `default_settings_path` - one documented per-user location,
-/// not a guess, so a file placed here is exactly where typing `/thor-eval`
-/// looks.
+/// Claude Code's per-user commands folder: `<config folder>/commands`, the config
+/// folder being `CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise (4.8).
+/// Same base directory as `default_settings_path` - one documented per-user
+/// location, not a guess, so a file placed here is exactly where typing
+/// `/thor-eval` looks.
 ///
-/// Routed through `eval_command_path_from` rather than `home_dir` above
-/// directly, so that pure rule can be called on its own, with no environment
-/// to read - see that function's own doc comment for why this crate carries
-/// the rule twice.
+/// The rule is `serve::claude_dirs::eval_command_file`, the very function the Stop
+/// hook's own evaluation debt (`serve::usefulness::default_eval_command_path`) reads
+/// to name this file: until 4.8 each crate carried its own copy of it, and a test
+/// had to prove the two copies agreed.
 pub fn default_eval_command_path() -> Option<PathBuf> {
-    eval_command_path_from(std::env::var("USERPROFILE").ok().as_deref(), std::env::var("HOME").ok().as_deref())
+    serve::claude_dirs::eval_command_file()
 }
 
-/// The pure resolution rule behind `default_eval_command_path` above: given
-/// Claude Code's per-user home candidates exactly as `std::env::var` would
-/// hand them over (`USERPROFILE` tried first, then `HOME` - `home_dir`'s own
-/// order), the path `install` writes the evaluation routine to.
-///
-/// SPLIT OUT, PURE, AND DUPLICATED IN `serve::usefulness` (the identical
-/// function, same name, same body) - the Stop hook's own evaluation debt
-/// (`serve/src/bin/serve.rs`) has to name this exact file, but `ops` depends
-/// on `serve`, never the other way round (a dependency the other direction
-/// would be a cycle Cargo refuses outright), so `serve` cannot call into
-/// `ops` to resolve it. Kept pure rather than reading the environment
-/// itself for the same reason `serve::reentry`'s own `depth_from_env_value`
-/// is split from its I/O wrapper: `std::env::set_var` is process-wide and
-/// races across parallel test threads, so proving the two copies agree
-/// (`ops/tests`) has to drive both with plain fixture strings, never by
-/// mutating this test binary's own environment.
+/// The rule for a home folder with no `CLAUDE_CONFIG_DIR` set: the path `install`
+/// writes the evaluation routine to, given Claude Code's per-user home candidates
+/// exactly as `std::env::var` would hand them over (`USERPROFILE` tried first, then
+/// `HOME`). Pure, for the same reason as every `_from` function of
+/// `serve::claude_dirs`: `std::env::set_var` is process-wide and races across
+/// parallel test threads.
 pub fn eval_command_path_from(userprofile: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    userprofile.or(home).map(|h| PathBuf::from(h).join(".claude").join("commands").join("thor-eval.md"))
+    serve::claude_dirs::eval_command_file_from(None, userprofile.or(home).map(std::ffi::OsStr::new))
 }
 
 /// How `settle_mode` came to its answer.

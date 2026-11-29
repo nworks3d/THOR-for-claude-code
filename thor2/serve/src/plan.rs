@@ -136,10 +136,11 @@ pub fn detect_in(path: &Path) -> Detection {
     }
 }
 
-/// Claude Code's per-user state file, `~/.claude.json`, from the environment.
+/// Claude Code's per-user state file, from the environment: `~/.claude.json`, or
+/// `.claude.json` in the folder `CLAUDE_CONFIG_DIR` names when it is set (4.8,
+/// `crate::claude_dirs`).
 pub fn default_claude_json() -> Option<PathBuf> {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()?;
-    Some(PathBuf::from(home).join(".claude.json"))
+    crate::claude_dirs::state_file()
 }
 
 fn mode_file(db: &Path) -> PathBuf {

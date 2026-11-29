@@ -2519,30 +2519,26 @@ pub fn most_recently_active_session(state: &ProjectEvalState) -> Option<(&str, &
     state.sessions.iter().map(|(k, v)| (k.as_str(), v)).max_by_key(|(_, v)| v.last_event_unix.unwrap_or(i64::MIN))
 }
 
-/// The pure resolution rule behind `default_eval_command_path` below:
+/// The pure resolution rule for a home folder with no `CLAUDE_CONFIG_DIR` set:
 /// Claude Code's per-user commands folder is under whichever of these two
-/// candidates is set, USERPROFILE tried first - exactly
-/// `ops::install::default_eval_command_path`'s own rule (`home_dir`, that
-/// crate). DUPLICATED, not shared: `ops` depends on `serve`, never the other
-/// way round (`ops/Cargo.toml` names `serve` as a dependency; the reverse
-/// would be a cycle Cargo refuses outright), so the Stop hook here cannot
-/// call into `ops` to find this file. Split into a pure function taking the
-/// two candidates as plain strings, rather than reading the environment
-/// itself, for the same reason `reentry.rs`'s own `depth_from_env_value`
-/// is split from its I/O wrapper: `std::env::set_var` is process-wide and
-/// races across parallel test threads, so the rule a test needs to drive
-/// with every combination of "set"/"unset" has to be pure. `ops/tests` calls
-/// this function directly, side by side with `ops::install`'s own copy, to
-/// prove neither ever silently drifts from the other.
+/// candidates is set, USERPROFILE tried first. Since 4.8 the rule itself lives in
+/// `crate::claude_dirs` (the folder Claude Code was told to use, else
+/// `<home>/.claude`), and `ops::install::eval_command_path_from` reads the very
+/// same function instead of carrying a copy that could drift; this form stays
+/// for the callers that name a home and nothing else. Split into a pure
+/// function taking the two candidates as plain strings, rather than reading the
+/// environment itself, because `std::env::set_var` is process-wide and races
+/// across parallel test threads.
 pub fn eval_command_path_from(userprofile: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    userprofile.or(home).map(|h| PathBuf::from(h).join(".claude").join("commands").join("thor-eval.md"))
+    crate::claude_dirs::eval_command_file_from(None, userprofile.or(home).map(std::ffi::OsStr::new))
 }
 
 /// Where the owner's end-of-session evaluation routine lives right now, read
-/// from this process' own environment - see `eval_command_path_from` for the
-/// pure rule and why this crate carries its own copy of it.
+/// from this process' own environment: `<config folder>/commands/thor-eval.md`,
+/// the config folder being `CLAUDE_CONFIG_DIR` when set, else `~/.claude` (4.8,
+/// `crate::claude_dirs`).
 pub fn default_eval_command_path() -> Option<PathBuf> {
-    eval_command_path_from(std::env::var("USERPROFILE").ok().as_deref(), std::env::var("HOME").ok().as_deref())
+    crate::claude_dirs::eval_command_file()
 }
 
 #[cfg(test)]
