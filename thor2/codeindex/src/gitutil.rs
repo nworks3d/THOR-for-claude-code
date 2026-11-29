@@ -9,8 +9,30 @@
 //! with `-C <root>`, so callers never depend on the process' current
 //! directory.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The Windows process-creation flag that starts a console program without a
+/// console window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Every program this crate starts is started here, and nowhere else (a test
+/// holds that). A tool server or a hook runs without a console of its own, and
+/// Windows then gives each console program it starts - git, here - a window of
+/// its own, a black box that flashes in front of whatever the person was doing.
+/// The hot paths (`where_used`, `search_code`, the refresh after a commit) start
+/// git several times per answer.
+fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 /// Something went wrong running git, or the answer git gave was not what a
 /// caller could use (not a repository, an unreadable blob, ...). Carries the
@@ -43,7 +65,7 @@ fn run_git_bytes(repo_root: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     full_args.push(&root_str);
     full_args.extend_from_slice(args);
 
-    let output = Command::new("git").args(&full_args).output().map_err(|e| GitError {
+    let output = command("git").args(&full_args).output().map_err(|e| GitError {
         command: describe(args),
         message: format!("could not start the git process: {e}"),
     })?;
@@ -90,7 +112,7 @@ pub enum GitVerdict {
 }
 
 pub fn git_verdict(path: &Path) -> GitVerdict {
-    let out = Command::new("git")
+    let out = command("git")
         .args(["-C", &path.to_string_lossy(), "rev-parse", "--is-inside-work-tree"])
         .output();
     match out {
@@ -278,4 +300,58 @@ pub fn dirty_file_count(repo_root: &Path) -> Result<usize, GitError> {
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with("??"))
         .count())
+}
+
+#[cfg(test)]
+mod tests {
+    /// 12.9: git was started without CREATE_NO_WINDOW, so every `where_used` or
+    /// `search_code` could flash a console window on Windows. All of them go
+    /// through `command`, and this file may start a program nowhere else.
+    #[test]
+    fn every_program_this_file_starts_goes_through_the_one_place_that_hides_the_window() {
+        let source = include_str!("gitutil.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(
+            production.matches("Command::new(").count(),
+            1,
+            "start programs with `command(...)`, which hides the console window on Windows"
+        );
+        assert!(production.contains("fn command("), "the one place that starts a program is gone");
+    }
+
+    /// The effect, on Windows: a program started through `command` has no
+    /// console window. The test starts itself again in a probe mode that asks
+    /// Windows whether the process has a console window.
+    #[cfg(windows)]
+    mod console {
+        use super::super::command;
+
+        extern "system" {
+            fn GetConsoleWindow() -> *mut std::ffi::c_void;
+        }
+
+        const PROBE: &str = "CODEINDEX_CONSOLE_PROBE";
+
+        /// Does nothing in a normal run. Started by the test below, it says
+        /// whether this very process has a console window.
+        #[test]
+        fn console_probe() {
+            if std::env::var_os(PROBE).is_some() {
+                let has_window = !unsafe { GetConsoleWindow() }.is_null();
+                println!("CONSOLE:{}", if has_window { "yes" } else { "no" });
+            }
+        }
+
+        #[test]
+        fn a_program_started_through_command_has_no_console_window() {
+            let exe = std::env::current_exe().unwrap();
+            let out = command(&exe)
+                .args(["--exact", "gitutil::tests::console::console_probe", "--nocapture"])
+                .env(PROBE, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(said.contains("CONSOLE:no"), "the child had a console window: {said}");
+        }
+    }
 }

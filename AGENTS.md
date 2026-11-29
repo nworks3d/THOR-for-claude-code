@@ -232,6 +232,18 @@ in between (a `command` plus an `args` list and `onFailure: continue`), so they 
 whether Claude Code runs hooks in Git Bash or in PowerShell; an older shell-form
 entry of THOR's is rewritten in place on the next run and needs one restart.
 
+On Windows the script unpacks the download into a new folder beside the final one
+and swaps it in only when it is whole, so an install is never left half done. A
+running program cannot be replaced, and Claude Code keeps THOR's note-saving
+program running for as long as it is open, so an update over an earlier install
+cannot be done from inside Claude Code: the script then stops BEFORE it changes
+anything, names the file that is in use and prints the steps. Tell the person
+those steps in your own words and in this order: close Claude Code completely
+(every window of it), open PowerShell from the Start menu, paste the same install
+command there, open Claude Code again. This is the one case where the person runs
+the command themselves, because nobody can run it once Claude Code is closed; the
+THOR they have keeps working meanwhile, and nothing was changed.
+
 `install` in the common case takes no arguments at all. It finds Claude Code's own
 two config files by itself - the per-user `settings.json` for the hooks, and
 `~/.claude.json` for the tool server you write through - creates their memory if
@@ -245,6 +257,27 @@ own hook, so nothing already there stops working. If git's global hooks folder
 (`core.hooksPath`) is already set to something else, the install leaves it alone
 and says so; the shared hooks are then not wired, and searching a project's code
 does not update by itself after a commit, a merge or pull, a rebase and a branch switch until that is sorted out.
+
+What those shared hooks do to hooks a repository already has, so that you can answer
+when the person asks. While `core.hooksPath` is set git ignores every repository's
+`.git/hooks`, so THOR's folder holds a dispatcher for each of the 26 kinds of hook
+that git looks up by name; each does THOR's part where it has one and then runs the
+repository's own hook of the same name with the same arguments, so those keep
+working and a hook that refuses still refuses. Two kinds are left out on purpose:
+`push-to-checkout` (git runs a hook of that name INSTEAD of its own working-tree
+update after a push, so a file that only passes control on would break that for
+everyone; a repository's own hook of that name does not run under the shared
+folder) and `fsmonitor-watchman` (git runs the program named in `core.fsmonitor`
+itself, so nothing goes quiet). A repository that sets its own `core.hooksPath`
+(in its own config, for example through a tool that manages hooks) is not covered
+at all: git uses that repository's folder, so there the media check does not run
+and the code reading is not refreshed after a commit. THOR never changes such a
+repository's setting. When the person asks why a video was not stopped in one
+repository, or why searching its code is out of date, run
+`git config --show-origin core.hooksPath` inside it before looking anywhere else:
+a `.git/config` in the answer means the repository set its own folder. Tell them
+that in one plain sentence. The README section "The shared git hooks and the hooks
+you already have" is the version for the person.
 
 Those shared hooks also stop one mistake that is hard to undo: a commit that adds
 a video file or a very large file. The check looks at what is staged at that
@@ -522,11 +555,16 @@ the weekly report through the connection", "sending the proof of it"), and that
 nothing is needed from them.
 
 Later refreshes are a single command, `sync pull --db "<the copy>"`: the copy
-remembers its backup and its selection, so nothing else is named. A pull also
-brings over the main machine's reply rulebook (`guard-response-rulebook.json`,
-carried in the backup) and keeps any file it replaces as `.bak`. If git refuses
+remembers its backup and its selection, so nothing else is named. A pull of the
+WHOLE memory also brings over the main machine's reply rulebook
+(`guard-response-rulebook.json`, carried in the backup) and keeps any file it
+replaces as `.bak`; a selective copy never gets it, because it can name the owner
+and projects the copy leaves out, and keeps the small default file. If git refuses
 the backup folder with "dubious ownership", the install prints the exact
-`git config --global --add safe.directory` line to run.
+`git config --global --add safe.directory` line to run. If the pull says the copy
+is ahead of its backup (the main memory was restored from an older backup), run
+it again with `--rebuild` added, `sync pull --db "<the copy>" --rebuild`: that
+builds the copy again from the backup, and the main machine is not touched.
 
 ## When the other machine stops answering
 
@@ -1254,7 +1292,7 @@ changes nothing). Only run it when the person asks for it (for example "helpers 
 - `mid-task-message-does-not-redirect-an-agent` - a message to a helper that is already
   working does not redirect it; a changed scope gets a new helper with a new brief.
 
-Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is `working_contract` in thor2/ops/src/install.rs:923-1145) about writing a note
+Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is the function `working_contract` in thor2/ops/src/install.rs) about writing a note
 that comes back and about honesty, agent-spawning and memory hygiene; those are
 described in the sections below.
 

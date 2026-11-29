@@ -17,6 +17,103 @@ use std::path::{Path, PathBuf};
 use model::store::{SystemActor, INSTALLER_ACTOR};
 use thor_core::event_store::EventStore;
 
+#[cfg(test)]
+mod seeding_retry_tests {
+    use super::*;
+
+    fn paths_for(db: &Path) -> crate::questionnaire::Paths {
+        crate::questionnaire::Paths { db: Some(db.to_path_buf()), ..Default::default() }
+    }
+
+    /// 4.10: a seeding that failed used to be final. Now what did not get in is
+    /// written down and the next run tries again, once, and then never again.
+    #[test]
+    fn a_seeding_that_stored_nothing_is_tried_again_by_the_next_run_and_then_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        // The memory cannot be opened: a folder sits where its file belongs.
+        fs::create_dir(&db).unwrap();
+        assert!(seed_working_contract_at(&db, None, &paths_for(&db)).is_err());
+        let owed = seeding_owed(&db);
+        assert!(owed.len() > 20 && owed.iter().any(|id| id == "say-what-actually-happened"), "{owed:?}");
+
+        // The cause is gone; the next run (the memory is there now) stores what was owed.
+        fs::remove_dir(&db).unwrap();
+        ensure_store(&db).unwrap();
+        let second = retry_owed_seeding(&db, None, &paths_for(&db)).unwrap();
+        assert_eq!(second.len(), owed.len());
+        assert!(second.iter().all(|s| s.stored), "{second:?}");
+        assert!(seeding_owed(&db).is_empty());
+        assert!(!seed_pending_path(&db).exists(), "the list is gone when nothing is owed");
+        assert!(seed_pending_path(&db).ends_with("thor.db.seed-pending.json"));
+
+        // A third run seeds nothing: a memory that is complete is left as it is.
+        assert!(retry_owed_seeding(&db, None, &paths_for(&db)).unwrap().is_empty());
+    }
+
+    /// A note the gate refused stays owed and is shown again; one that has meanwhile
+    /// got in (the same id is live) needs nothing more and is not stored twice.
+    #[test]
+    fn a_refused_starting_note_stays_owed_until_it_is_in_and_is_never_stored_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        ensure_store(&db).unwrap();
+        // Something of the person's own already holds the id of one starting note.
+        let mut store = EventStore::new(&db).unwrap();
+        let mine = model::item::Item {
+            id: "say-what-actually-happened".to_string(),
+            kind: model::item::Kind::Report,
+            text: "my own report under the same id".to_string(),
+            bindings: vec![],
+            severity: None,
+            project: Some("mine".to_string()),
+            tags: vec![],
+            expires: None,
+            key: None,
+            falsifier: None,
+            check: None,
+        };
+        model::store::declare(&mut store, "s", "l", "me", &mine).unwrap();
+        drop(store);
+
+        let first = seed_working_contract_at(&db, None, &paths_for(&db)).unwrap();
+        assert!(first.iter().any(|s| s.id == "say-what-actually-happened" && !s.stored), "the gate refuses a second note under a taken id");
+        assert_eq!(seeding_owed(&db), vec!["say-what-actually-happened".to_string()]);
+
+        // The retry finds the id live: nothing is stored again, and nothing is owed.
+        let again = retry_owed_seeding(&db, None, &paths_for(&db)).unwrap();
+        assert_eq!(again.len(), 1);
+        assert!(again[0].stored);
+        assert!(seeding_owed(&db).is_empty());
+        let store = EventStore::open_existing(&db).unwrap();
+        assert_eq!(store.get_events_by_entity("say-what-actually-happened").unwrap().len(), 1, "no second event under the id");
+    }
+}
+
+#[cfg(test)]
+mod config_dir_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    /// 4.8: where Claude Code keeps its two files depends on `CLAUDE_CONFIG_DIR`.
+    #[test]
+    fn claude_codes_two_files_follow_claude_config_dir_and_otherwise_sit_in_the_home_folder() {
+        let home = || Some(PathBuf::from("/home/ann"));
+        // Not set, or set to nothing: the usual places.
+        for unset in [None, Some(OsStr::new(""))] {
+            assert_eq!(settings_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude/settings.json")));
+            assert_eq!(user_mcp_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude.json")), "next to .claude, not inside it");
+        }
+        // Set: both move into that folder, and the state file keeps its leading dot.
+        let set = Some(OsStr::new("/data/claude-config"));
+        assert_eq!(settings_path_from(set, home()), Some(PathBuf::from("/data/claude-config/settings.json")));
+        assert_eq!(user_mcp_path_from(set, home()), Some(PathBuf::from("/data/claude-config/.claude.json")));
+        // Set, with no home folder at all, still finds them; unset without a home does not.
+        assert_eq!(settings_path_from(set, None), Some(PathBuf::from("/data/claude-config/settings.json")));
+        assert_eq!(settings_path_from(None, None), None);
+    }
+}
+
 /// The command a reader runs to register a checkout, always naming the store
 /// (`--db`) - the one definition, in `model::store` so `serve` and `mcp` can
 /// print it too (neither can depend on this crate).
@@ -63,8 +160,26 @@ fn home_dir() -> Option<PathBuf> {
 /// well-known default that is printed before it is used removes it without
 /// giving up the safety, which is the backup and the append-only writer, not
 /// the absence of a default.
+///
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8), Claude Code keeps it there instead:
+/// `<that folder>/settings.json`. The installer used to write the hooks into
+/// `~/.claude` regardless, a file Claude Code never read, so on such a machine
+/// THOR was installed and silent.
 pub fn default_settings_path() -> Option<PathBuf> {
-    home_dir().map(|h| h.join(".claude").join("settings.json"))
+    settings_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
+}
+
+/// The folder Claude Code was told to use, when `CLAUDE_CONFIG_DIR` is set and not empty.
+fn config_dir_override(var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    var.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// `default_settings_path`, with the environment handed in so a test can say what it holds.
+fn settings_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match config_dir_override(config_dir) {
+        Some(dir) => Some(dir.join("settings.json")),
+        None => home.map(|h| h.join(".claude").join("settings.json")),
+    }
 }
 
 /// Claude Code's per-user MCP config: `~/.claude.json`. A tool server written
@@ -77,8 +192,20 @@ pub fn default_settings_path() -> Option<PathBuf> {
 /// could READ but never WRITE to - a THOR that quietly does half its job. The
 /// working default makes writing-back the normal outcome instead of the one
 /// you had to know to ask for.
+///
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8) this file moves into that folder as well
+/// (`<folder>/.claude.json`), exactly as Claude Code's own documentation says; it
+/// otherwise sits in the home folder, NOT inside `~/.claude`.
 pub fn default_user_mcp_path() -> Option<PathBuf> {
-    home_dir().map(|h| h.join(".claude.json"))
+    user_mcp_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
+}
+
+/// `default_user_mcp_path`, with the environment handed in.
+fn user_mcp_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match config_dir_override(config_dir) {
+        Some(dir) => Some(dir.join(".claude.json")),
+        None => home.map(|h| h.join(".claude.json")),
+    }
 }
 
 /// What happened to the store itself on this run.
@@ -1987,7 +2114,7 @@ fn switch_notes(
 /// than worked around: if the gate will not accept its own starting notes, that
 /// is worth seeing, not hiding.
 pub fn seed_working_contract(db: &Path) -> anyhow::Result<Vec<SeededItem>> {
-    let claude_json = serve::plan::default_claude_json();
+    let claude_json = default_user_mcp_path();
     seed_working_contract_with(db, claude_json.as_deref())
 }
 
@@ -2007,20 +2134,111 @@ pub fn seed_working_contract_at(
     claude_json: Option<&Path>,
     paths: &crate::questionnaire::Paths,
 ) -> anyhow::Result<Vec<SeededItem>> {
-    let mut store = EventStore::new(db)?;
-    let mut out = Vec::new();
+    seed_items(db, claude_json, paths, None)
+}
+
+/// Every starting note, in the order they are stored.
+fn starting_notes(claude_json: Option<&Path>, paths: &crate::questionnaire::Paths) -> Vec<model::item::Item> {
     // The numbered first-session list the setup note points at: a lookup item,
     // rendered from the same catalogue as the page in AGENTS.md.
     let detected = claude_json.map(serve::plan::detect_in);
     let questions = crate::questionnaire::lookup_item_with(detected, paths);
-    for item in working_contract().into_iter().chain(workflow_starter_pack()).chain(changelog_flow_notes()).chain(helper_mode_notes()).chain(std::iter::once(order_earlier_note())).chain(std::iter::once(questions)) {
+    working_contract()
+        .into_iter()
+        .chain(workflow_starter_pack())
+        .chain(changelog_flow_notes())
+        .chain(helper_mode_notes())
+        .chain(std::iter::once(order_earlier_note()))
+        .chain(std::iter::once(questions))
+        .collect()
+}
+
+/// The file beside the store that lists the starting notes that did not get in
+/// (4.10). It exists only while some are owed. It is named after the memory file
+/// (`<memory file>.seed-pending.json`), like the other files that belong to one
+/// memory, so that the uninstall removes it together with the memory and needs no
+/// list of its own (`ops/tests/uninstall_removes_the_seeding_list.rs`).
+const SEED_PENDING_SUFFIX: &str = ".seed-pending.json";
+
+fn seed_pending_path(db: &Path) -> PathBuf {
+    let mut name = db.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(SEED_PENDING_SUFFIX);
+    db.with_file_name(name)
+}
+
+/// The ids of the starting notes still owed to this memory: the ones an earlier
+/// run could not store. Empty when nothing is owed.
+pub fn seeding_owed(db: &Path) -> Vec<String> {
+    fs::read_to_string(seed_pending_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Write down which starting notes are still owed, or remove the file when none is.
+fn note_what_is_owed(db: &Path, owed: &[String]) {
+    let path = seed_pending_path(db);
+    if owed.is_empty() {
+        let _ = fs::remove_file(&path);
+    } else if let Ok(text) = serde_json::to_string(owed) {
+        let _ = serve::store_dir::write(&path, text);
+    }
+}
+
+/// Store the starting notes (all of them, or only those in `only`) and remember
+/// which could not be stored.
+///
+/// A SEEDING THAT FAILED USED TO BE FINAL (4.10). It ran only for a store the run
+/// had just created, printed what was refused, and never looked at it again: the
+/// next install saw a store that was already there. Now whatever did not get in is
+/// written to `<memory file>.seed-pending.json` beside the store, and the next run
+/// tries those again (`retry_owed_seeding`).
+fn seed_items(
+    db: &Path,
+    claude_json: Option<&Path>,
+    paths: &crate::questionnaire::Paths,
+    only: Option<&[String]>,
+) -> anyhow::Result<Vec<SeededItem>> {
+    let notes = starting_notes(claude_json, paths);
+    let wanted: Vec<model::item::Item> = notes.into_iter().filter(|item| only.is_none_or(|ids| ids.contains(&item.id))).collect();
+    let mut store = match EventStore::new(db) {
+        Ok(store) => store,
+        Err(e) => {
+            // Nothing could be stored: all of it is owed.
+            note_what_is_owed(db, &wanted.iter().map(|item| item.id.clone()).collect::<Vec<_>>());
+            return Err(e.into());
+        }
+    };
+    let mut out = Vec::new();
+    for item in wanted {
         let id = item.id.clone();
+        // An id that is already live is stored: it needs nothing more.
+        if only.is_some() && model::store::show(&store, &id).is_ok() {
+            out.push(SeededItem { id, stored: true, refusal: None });
+            continue;
+        }
         match model::store::declare(&mut store, "install", "install", installer(), &item) {
             Ok(_) => out.push(SeededItem { id, stored: true, refusal: None }),
             Err(e) => out.push(SeededItem { id, stored: false, refusal: Some(e.to_string()) }),
         }
     }
+    // What is still not in is what stays owed. (An id this version does not know,
+    // on a list a newer one wrote, is not owed by this version and drops off.)
+    let owed: Vec<String> = out.iter().filter(|s| !s.stored).map(|s| s.id.clone()).collect();
+    note_what_is_owed(db, &owed);
     Ok(out)
+}
+
+/// Try again the starting notes an earlier run could not store (`seeding_owed`).
+/// An empty answer means nothing was owed. Never seeds into a memory that was
+/// complete: only the ids on record are looked at.
+pub fn retry_owed_seeding(
+    db: &Path,
+    claude_json: Option<&Path>,
+    paths: &crate::questionnaire::Paths,
+) -> anyhow::Result<Vec<SeededItem>> {
+    let owed = seeding_owed(db);
+    if owed.is_empty() {
+        return Ok(Vec::new());
+    }
+    seed_items(db, claude_json, paths, Some(&owed))
 }
 
 /// The combined outcome of `ensure_and_seed_store`: what happened to the
@@ -2050,7 +2268,11 @@ pub fn ensure_and_seed_store(db: &Path) -> anyhow::Result<BootstrapReport> {
     let store = ensure_store(db)?;
     let seeded = match store {
         StoreOutcome::Created => seed_working_contract(db)?,
-        StoreOutcome::AlreadyThere => Vec::new(),
+        // Only what an earlier run could not store (4.10); a complete memory is never seeded again.
+        StoreOutcome::AlreadyThere => {
+            let claude_json = default_user_mcp_path();
+            retry_owed_seeding(db, claude_json.as_deref(), &crate::questionnaire::Paths { db: Some(db.to_path_buf()), ..Default::default() })?
+        }
     };
     let rulebook = seed_response_rulebook(db)?;
     Ok(BootstrapReport { store, seeded, rulebook })

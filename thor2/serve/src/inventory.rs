@@ -172,13 +172,30 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
 }
 
-const BROAD_NAMES: [(&str, &str); 6] = [
+/// The names of the three broad folders in every language THOR offers (nl, en,
+/// de, fr, es, it), lower case, with and without accents, each with the word the
+/// person is told. Until 2026-11-29 only English and Dutch were known, so a
+/// German person's `Dokumente` or `Schreibtisch` was taken for a subject folder
+/// and files were proposed into it as "in order" (4.5). `model::checkout::
+/// is_too_broad_folder` keeps the same list for its own yes-or-no question.
+const BROAD_NAMES: [(&str, &str); 17] = [
     ("desktop", "Desktop"),
     ("bureaublad", "Desktop"),
+    ("schreibtisch", "Desktop"),
+    ("bureau", "Desktop"),
+    ("escritorio", "Desktop"),
+    ("scrivania", "Desktop"),
     ("documents", "Documents"),
     ("documenten", "Documents"),
+    ("dokumente", "Documents"),
+    ("documentos", "Documents"),
+    ("documenti", "Documents"),
     ("downloads", "Downloads"),
     ("download", "Downloads"),
+    ("t\u{e9}l\u{e9}chargements", "Downloads"),
+    ("telechargements", "Downloads"),
+    ("descargas", "Downloads"),
+    ("scaricati", "Downloads"),
 ];
 
 /// Is this folder one of the places that are far too broad to be one subject:
@@ -667,10 +684,31 @@ fn moved_by_a_tidy(db: &Path) -> std::collections::HashSet<String> {
     out
 }
 
+/// How long after the install a vanished loose file keeps "nothing to order" away
+/// (4.3). The snapshot exists so that nobody can empty the loose files and then
+/// declare the step done without the person's answer. But a file also vanishes
+/// for ordinary reasons (the desktop app clears its scratch workspace, a person
+/// deletes one), and it was then asked about for ever, as a proposal about files
+/// that no longer exist. The first weeks are when the tidy step is answered; after
+/// that a gone file is simply gone. Fourteen days: long enough for the first
+/// sessions, short enough that a cleared scratch folder does not hold a person
+/// for ever.
+pub const VANISHED_COUNTS_FOR: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+
+/// How old the snapshot is: how long ago THOR was installed. `None` when it cannot be
+/// told, which counts as young (the old behaviour).
+fn snapshot_age(db: &Path) -> Option<std::time::Duration> {
+    std::fs::metadata(snapshot_path(db)).and_then(|m| m.modified()).ok()?.elapsed().ok()
+}
+
 /// Fill `inv.vanished` from the snapshot: a loose file of the snapshot that is
-/// gone and that no tidy moved. A store with no snapshot keeps today's behaviour.
+/// gone and that no tidy moved, within `VANISHED_COUNTS_FOR` of the install. A
+/// store with no snapshot keeps today's behaviour.
 pub fn apply_snapshot(inv: &mut Inventory, db: &Path) {
     let Some(snapshot) = read_snapshot(db) else { return };
+    if snapshot_age(db).is_some_and(|age| age > VANISHED_COUNTS_FOR) {
+        return;
+    }
     let moved = moved_by_a_tidy(db);
     inv.vanished = snapshot.into_iter().filter(|p| !Path::new(p).exists() && !moved.contains(&norm(Path::new(p)))).collect();
     // A conversation without a folder whose temporary file vanished behind the
@@ -876,6 +914,36 @@ mod tests {
         assert!(render_text(&inventory_of(vec![])).contains("Nothing to order: no earlier sessions found."));
     }
 
+    /// 4.3: a loose file that was there at the install and has vanished keeps
+    /// "nothing to order" away for the first weeks, and not for ever: a cleared
+    /// scratch folder must not hold a person to a proposal about files that no
+    /// longer exist.
+    #[test]
+    fn a_vanished_loose_file_stops_counting_once_the_install_is_weeks_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let gone = dir.path().join("Documents").join("cv.md");
+        std::fs::write(snapshot_path(&db), serde_json::to_string(&vec![gone.display().to_string()]).unwrap()).unwrap();
+        let set_age = |days: u64| {
+            let file = std::fs::OpenOptions::new().write(true).open(snapshot_path(&db)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 3600)).unwrap();
+        };
+
+        // The first week: the file is gone and nobody moved it, so the step is not nothing.
+        set_age(3);
+        let mut young = inventory_of(vec![folder(true)]);
+        apply_snapshot(&mut young, &db);
+        assert_eq!(young.vanished, vec![gone.display().to_string()]);
+        assert!(!young.nothing_to_order());
+
+        // Weeks later the same file is simply gone.
+        set_age(20);
+        let mut old = inventory_of(vec![folder(true)]);
+        apply_snapshot(&mut old, &db);
+        assert!(old.vanished.is_empty(), "{:?}", old.vanished);
+        assert!(old.nothing_to_order(), "nothing is left to order, so the step can settle");
+    }
+
     #[test]
     fn a_claude_scratchpad_under_temp_is_at_risk_and_other_temp_files_are_not() {
         let pad = Path::new("C:/Users/ann/AppData/Local/Temp/claude/C--Users-ann-x/s1/scratchpad/cv.md");
@@ -896,6 +964,35 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/OneDrive/Documents")).as_deref(), Some("Documents"));
         assert_eq!(broad_place(home, Path::new("C:/")).as_deref(), Some("drive root"));
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Documents/Cv en werk zoeken")), None);
+    }
+
+    /// 4.5: the three broad folders under the names of every language the
+    /// product offers (nl, en, de, fr, es, it) are too broad to be one subject,
+    /// directly in the home folder and below a OneDrive folder.
+    #[test]
+    fn the_broad_folders_of_every_language_the_product_offers_are_known() {
+        let home = Path::new("C:/Users/ann");
+        for (name, want) in [
+            ("Documenten", "Documents"),
+            ("Bureaublad", "Desktop"),
+            ("Dokumente", "Documents"),
+            ("Schreibtisch", "Desktop"),
+            ("Bureau", "Desktop"),
+            ("T\u{e9}l\u{e9}chargements", "Downloads"),
+            ("Telechargements", "Downloads"),
+            ("Documentos", "Documents"),
+            ("Escritorio", "Desktop"),
+            ("Descargas", "Downloads"),
+            ("Documenti", "Documents"),
+            ("Scrivania", "Desktop"),
+            ("Scaricati", "Downloads"),
+            ("Download", "Downloads"),
+        ] {
+            assert_eq!(broad_place(home, &home.join(name)).as_deref(), Some(want), "{name}");
+            assert_eq!(broad_place(home, &home.join("OneDrive").join(name)).as_deref(), Some(want), "{name} below OneDrive");
+            assert_eq!(broad_place(home, &home.join(name).join("Reizen")), None, "a subject folder inside {name} is fine");
+        }
+        assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
     }
 
     // ------------------------------------------------ case: identity vs recognising names

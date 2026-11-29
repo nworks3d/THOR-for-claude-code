@@ -1262,7 +1262,7 @@ fn set_plan_only(db: Option<PathBuf>, word: &str) -> ExitCode {
     }
     // Told by the user: `confirmed` when Claude Code's file had a tier to
     // confirm, `asked` when it had none.
-    let found = serve::plan::default_claude_json().map(|p| serve::plan::detect_in(&p));
+    let found = default_user_mcp_path().map(|p| serve::plan::detect_in(&p));
     let source = match found {
         Some(d) if d.tier_found => serve::plan::PlanSource::Confirmed,
         _ => serve::plan::PlanSource::Asked,
@@ -1327,22 +1327,59 @@ fn sibling(name: &str) -> Option<PathBuf> {
 }
 
 
+/// Say which starting notes the gate refused, with its own words, and that the
+/// next install run tries them again (4.10).
+fn say_which_starting_notes_were_refused(db: &Path, seeded: &[ops::install::SeededItem]) {
+    for s in seeded.iter().filter(|s| !s.stored) {
+        let why = s.refusal.as_deref().unwrap_or("no reason given");
+        println!("  ! {} was refused: {}", s.id, why);
+        // THOR's own note refused by THOR's own gate is a bug
+        // in THOR: it becomes a candidate (`serve::thor_bugs`).
+        serve::thor_bugs::add(db, serve::thor_bugs::seed_refused_finding(&s.id, why));
+    }
+    if seeded.iter().any(|s| !s.stored) {
+        println!("  The notes that did not get in are tried again the next time the install runs.");
+    }
+}
+
 /// Read this project's code once, under its own key, so `search_code`,
 /// `where_used` and `outline` answer here and the post-commit hook has an
-/// index to refresh. `Ok(None)` when one already exists: reading it again
-/// would throw away the commit it is at for no gain.
+/// index to refresh. `Ok(None)` when a finished read already exists: reading it
+/// again would throw away the commit it is at for no gain.
+///
+/// A FILE IS NOT A FINISHED READ (12.1). Opening the index creates its file,
+/// and a read that then failed (a project with no commit yet, git refusing the
+/// folder) left that empty file behind: the next install saw a file, said "already
+/// read", and searching the code stayed empty for ever. Now a failed read removes
+/// the file it made, and a file with no commit on record (what an older install
+/// left behind) counts as not read yet and is read again.
 fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Result<Option<usize>> {
     let db = index_root.join(format!("{key}.db"));
     if db.exists() {
-        return Ok(None);
+        match codeindex::Store::open(&db).and_then(|store| store.indexed_commit()) {
+            Ok(Some(_)) => return Ok(None),
+            // An empty leftover: read again below.
+            Ok(None) => {}
+            // Cannot be told (in use, damaged): leave it exactly as it is.
+            Err(e) => anyhow::bail!("the code index at {} could not be opened ({e}); close Claude Code and run the install again", db.display()),
+        }
     }
     // Not a git checkout? Then there is nothing to index against a commit,
     // and saying so beats writing an index that can never be refreshed.
     anyhow::ensure!(repo.join(".git").exists(), "this folder is not a git checkout");
     std::fs::create_dir_all(index_root)?;
-    let mut store = codeindex::Store::open(&db).map_err(|e| anyhow::anyhow!(e))?;
-    let stats = codeindex::build_full(&mut store, repo).map_err(|e| anyhow::anyhow!(e))?;
-    Ok(Some(stats.files_indexed))
+    let built = codeindex::Store::open(&db).and_then(|mut store| codeindex::build_full(&mut store, repo));
+    match built {
+        Ok(stats) => Ok(Some(stats.files_indexed)),
+        Err(e) => {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                let mut name = db.as_os_str().to_owned();
+                name.push(suffix);
+                let _ = std::fs::remove_file(name);
+            }
+            anyhow::bail!("{e}. Next step: once git can read this folder and it has its first commit, run the install again from inside it")
+        }
+    }
 }
 
 /// The file count on record in a sidecar that ALREADY exists for `key`, for
@@ -1355,14 +1392,19 @@ fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Res
 /// of those, or on the very first install; any other run says none is needed.
 fn restart_lines(because: &[&str], code_read_now: bool) -> Vec<String> {
     if because.is_empty() {
-        let mut lines = vec![
+        if code_read_now {
+            // The tool server looks up the code index once, when it starts. These two
+            // lines used to read "Nothing is left for you to do" and then "searching
+            // starts the next time Claude Code is opened": a closing that contradicted
+            // itself (4.10). Now the first line does not say nothing is left.
+            return vec![
+                "Done. Your notes work at once, and nothing that Claude Code loads when it starts was changed, so you do not need to restart it for them.".to_string(),
+                "One more thing, only if you want your assistant to search this project's code: that starts working the next time Claude Code is opened in this folder (a new conversation there is enough).".to_string(),
+            ];
+        }
+        return vec![
             "Done. Nothing is left for you to do: nothing that Claude Code loads when it starts was changed, so you do not need to restart it.".to_string(),
         ];
-        if code_read_now {
-            // The tool server looks up the code index once, when it starts.
-            lines.push("Notes work at once. Searching this project's code starts the next time Claude Code is opened in this folder.".to_string());
-        }
-        return lines;
     }
     vec![
         "Done. ONE THING LEFT FOR YOU: close Claude Code completely and open it again.".to_string(),
@@ -1868,6 +1910,13 @@ fn run(cli: Cli) -> ExitCode {
     // those, on a machine that was set up before, needs no restart.
     let mut restart_because: Vec<&str> = Vec::new();
     let mut code_read_now = false;
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let paths = ops::questionnaire::Paths {
+        installer: std::env::current_exe().ok(),
+        db: Some(absolute(&db)),
+        settings: Some(absolute(&settings)),
+        tool_server_file: mcp_target.as_deref().map(absolute),
+    };
     match ensure_store(&db) {
         Ok(StoreOutcome::Created) => {
             restart_because.push("this is the first install");
@@ -1877,14 +1926,7 @@ fn run(cli: Cli) -> ExitCode {
             // shapes that never come back - which fails silently on both
             // sides. Seeding an EXISTING memory would be pushing four notes
             // into someone's real work uninvited, so that never happens.
-            let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-            let paths = ops::questionnaire::Paths {
-                installer: std::env::current_exe().ok(),
-                db: Some(absolute(&db)),
-                settings: Some(absolute(&settings)),
-                tool_server_file: mcp_target.as_deref().map(absolute),
-            };
-            match seed_working_contract_at(&db, serve::plan::default_claude_json().as_deref(), &paths) {
+            match seed_working_contract_at(&db, default_user_mcp_path().as_deref(), &paths) {
                 Ok(seeded) => {
                     // The numbered first-session list is a lookup item, not a note.
                     let stored = seeded.iter().filter(|s| s.stored && s.id != ops::questionnaire::LOOKUP_ID).count();
@@ -1892,16 +1934,10 @@ fn run(cli: Cli) -> ExitCode {
                     if seeded.iter().any(|s| s.stored && s.id == ops::questionnaire::LOOKUP_ID) {
                         println!("+ put the numbered list of everything this install set up in it too: your assistant shows it to you in your first session, and you answer by number (nothing waits for you).");
                     }
-                    for s in seeded.iter().filter(|s| !s.stored) {
-                        let why = s.refusal.as_deref().unwrap_or("no reason given");
-                        println!("  ! {} was refused: {}", s.id, why);
-                        // THOR's own note refused by THOR's own gate is a bug
-                        // in THOR: it becomes a candidate (`serve::thor_bugs`).
-                        serve::thor_bugs::add(&db, serve::thor_bugs::seed_refused_finding(&s.id, why));
-                    }
+                    say_which_starting_notes_were_refused(&db, &seeded);
                     println!("  You never have to read them. Any of them can be changed or deleted later: just ask your assistant.");
                 }
-                Err(e) => println!("  ! could not write the starting notes: {e}"),
+                Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
             }
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
@@ -1909,7 +1945,24 @@ fn run(cli: Cli) -> ExitCode {
                 let _ = serve::inventory::snapshot_loose_now(&db, &home);
             }
         }
-        Ok(StoreOutcome::AlreadyThere) => println!("= your memory was already there; nothing in it was touched"),
+        Ok(StoreOutcome::AlreadyThere) => {
+            // A starting note an earlier run could not store is tried again (4.10). Only
+            // those: a memory that was complete is never seeded again.
+            let owed = ops::install::seeding_owed(&db);
+            if owed.is_empty() {
+                println!("= your memory was already there; nothing in it was touched");
+            } else {
+                println!("= your memory was already there; {} starting note(s) an earlier run could not store are tried again now", owed.len());
+                match ops::install::retry_owed_seeding(&db, default_user_mcp_path().as_deref(), &paths) {
+                    Ok(seeded) => {
+                        let stored = seeded.iter().filter(|s| s.stored).count();
+                        println!("+ put {stored} of them in the memory");
+                        say_which_starting_notes_were_refused(&db, &seeded);
+                    }
+                    Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
+                }
+            }
+        }
         Err(e) => {
             eprintln!("install refused: could not create the memory: {e}");
             return ExitCode::FAILURE;
@@ -1944,7 +1997,7 @@ fn run(cli: Cli) -> ExitCode {
 
     // 1a-2. The plan: read from Claude Code's own file, never guessed silently.
     // The first-session questions confirm it with the user (numbered item 1).
-    let claude_json = serve::plan::default_claude_json();
+    let claude_json = default_user_mcp_path();
     let plan_before = serve::plan::read(&db);
     match serve::plan::settle(&db, claude_json.as_deref()) {
         // A second run that finds the same plan on record changes nothing and says so.
@@ -2284,9 +2337,22 @@ mod restart_tests {
         assert!(none.contains("do not need to restart"), "{none}");
         assert!(!none.contains("ONE THING LEFT") && !none.contains("Searching this project's code"), "{none}");
         let read = restart_lines(&[], true).join("\n");
-        assert!(read.contains("do not need to restart") && read.contains("Searching this project's code starts the next time"), "{read}");
+        assert!(read.contains("do not need to restart it for them") && read.contains("search this project's code"), "{read}");
         let some = restart_lines(&["THOR's connections in Claude Code's settings changed"], true).join("\n");
         assert!(some.contains("ONE THING LEFT FOR YOU: close Claude Code completely"), "{some}");
         assert!(some.contains("connections in Claude Code's settings changed"), "{some}");
+    }
+
+    /// 4.10: a closing that says "Nothing is left for you to do" and, in the next
+    /// breath, that code search starts the next time Claude Code is opened,
+    /// contradicts itself. When the code was just read, something IS left (only for
+    /// code search), and the closing says so without the word "nothing".
+    #[test]
+    fn a_closing_never_says_nothing_is_left_and_then_names_something_that_is() {
+        let read = restart_lines(&[], true).join("\n");
+        assert!(!read.contains("Nothing is left for you to do"), "{read}");
+        assert!(read.contains("only if you want your assistant to search this project's code"), "{read}");
+        // When nothing at all is left, it says so.
+        assert!(restart_lines(&[], false).join("\n").contains("Nothing is left for you to do"));
     }
 }

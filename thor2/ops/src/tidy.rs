@@ -78,17 +78,37 @@ pub fn unique_dest(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Move a file without ever deleting anything that was not copied first: a
 /// rename, or (across disks) a copy that is checked before the original goes.
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
-    if std::fs::rename(from, to).is_ok() {
+    move_with(from, to, &|a, b| std::fs::rename(a, b), &|p| std::fs::remove_file(p))
+}
+
+/// `move_file` with what the file system does handed in (`rename`, then for a
+/// copy `remove` of the original), so a test can make either one fail.
+///
+/// WHEN THE ORIGINAL CANNOT BE REMOVED (4.10) - the file is open in another
+/// program, or the folder is read only - the copy that was just made is taken
+/// back. Before, it stayed, and the file was in two places: the move was reported
+/// as failed, the person's file was still where it was, and a second copy sat in
+/// the subject folder, to be moved again (and copied again) on the next run.
+fn move_with(
+    from: &Path,
+    to: &Path,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if rename(from, to).is_ok() {
         return Ok(());
     }
     std::fs::copy(from, to)?;
     let same = std::fs::metadata(from)?.len() == std::fs::metadata(to)?.len();
-    if same {
-        std::fs::remove_file(from)
-    } else {
+    if !same {
         let _ = std::fs::remove_file(to);
-        Err(std::io::Error::other("the copy did not match the original, so nothing was moved"))
+        return Err(std::io::Error::other("the copy did not match the original, so nothing was moved"));
     }
+    if let Err(e) = remove(from) {
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn refuse_folder(home: &Path, folder: &Path) -> Option<String> {
@@ -334,4 +354,43 @@ pub fn undo(db: &Path, home: &Path) -> Result<Vec<String>, String> {
     std::fs::rename(&path, &done).map_err(|e| format!("put the files back, but could not mark the log as used: {e}"))?;
     lines.insert(0, format!("Put {back} file(s) back where they were. The folders that were made stay, with their memory."));
     Ok(lines)
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    fn other_disk(_: &Path, _: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("a rename cannot cross disks"))
+    }
+
+    /// 4.10: when the original cannot be removed after the copy, the copy goes
+    /// again and the file stays in one place (where it was).
+    #[test]
+    fn a_copy_whose_original_cannot_be_removed_is_taken_back_and_leaves_one_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("cv.md");
+        let to = dir.path().join("subject").join("cv.md");
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(&from, "my cv").unwrap();
+
+        let err = move_with(&from, &to, &other_disk, &|_| Err(std::io::Error::other("the file is in use"))).unwrap_err();
+
+        assert!(err.to_string().contains("in use"), "{err}");
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "my cv", "the original is still where it was");
+        assert!(!to.exists(), "and no second copy is left behind");
+    }
+
+    #[test]
+    fn a_move_across_disks_that_works_leaves_the_file_in_the_new_place_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("cv.md");
+        let to = dir.path().join("cv-new.md");
+        std::fs::write(&from, "my cv").unwrap();
+
+        move_with(&from, &to, &other_disk, &|p| std::fs::remove_file(p)).unwrap();
+
+        assert!(!from.exists());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "my cv");
+    }
 }

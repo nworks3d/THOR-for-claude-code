@@ -220,6 +220,16 @@ pub fn session_line(marker: &Marker) -> String {
 /// machine: then the weekly check is asked here too, and the sentence about
 /// the connector's queue replaces the one about the main machine.
 pub fn session_line_with(marker: &Marker, connected: bool) -> String {
+    // A copy that names a backup to refresh from but has no `sync` program beside
+    // the running one is never refreshed again, and `spawn_pull` fails without a
+    // word (9.10). Said here, at every session start, until it is put right.
+    let sync_missing = marker.repo.is_some() && std::env::current_exe().ok().and_then(|me| sync_program_beside(&me)).is_none();
+    session_line_for(marker, connected, sync_missing)
+}
+
+/// `session_line_with`, told whether the `sync` program is missing: the part a
+/// test can reach without a machine that lacks one.
+fn session_line_for(marker: &Marker, connected: bool, sync_missing: bool) -> String {
     let mut line = match connected {
         true => format!("This machine runs a copy of the memory. Nothing is written into this copy. {CONNECTOR_LINE}"),
         false => String::from(
@@ -233,7 +243,16 @@ pub fn session_line_with(marker: &Marker, connected: bool) -> String {
     if !marker.last_error.is_empty() {
         line.push_str(&format!(" The last refresh of the copy failed ({}), so the older copy is still in use.", marker.last_error));
     }
+    if sync_missing {
+        line.push_str(" This copy cannot be refreshed at all: the program sync, which brings it up to date, is missing next to THOR's other programs, so it only gets older. Next step: run THOR's install command again, which puts the whole set of programs in one folder, then start a new session.");
+    }
     line
+}
+
+/// The `sync` program that sits beside `exe` (the running program), when it is there.
+fn sync_program_beside(exe: &Path) -> Option<PathBuf> {
+    let sync = exe.parent()?.join(if cfg!(windows) { "sync.exe" } else { "sync" });
+    sync.is_file().then_some(sync)
 }
 
 /// The one plain sentence a session start adds on a copy that is connected to
@@ -246,11 +265,7 @@ pub const CONNECTOR_LINE: &str = "This machine is connected to the replica conne
 /// The `sync` program is looked for beside the running program.
 pub fn spawn_pull(db: &Path) -> bool {
     let Ok(me) = std::env::current_exe() else { return false };
-    let Some(dir) = me.parent() else { return false };
-    let sync = dir.join(if cfg!(windows) { "sync.exe" } else { "sync" });
-    if !sync.is_file() {
-        return false;
-    }
+    let Some(sync) = sync_program_beside(&me) else { return false };
     let mut command = std::process::Command::new(sync);
     command
         .arg("pull")
@@ -345,6 +360,32 @@ mod tests {
         m.set_selection(&Selection { scopes: vec!["alpha".into()], include_global: true });
         let line = session_line(&m);
         assert!(line.contains("holds only: project alpha, general rules (no project)"), "{line}");
+    }
+
+    /// 9.10: a copy whose `sync` program is missing used to say nothing: the
+    /// refresh simply never started, and the copy only got older.
+    #[test]
+    fn a_copy_that_cannot_refresh_because_sync_is_missing_says_so_at_a_session_start() {
+        let mut m = Marker { repo: Some("backup".into()), ..Default::default() };
+        let said = session_line_for(&m, false, true);
+        assert!(said.contains("cannot be refreshed") && said.contains("program sync") && said.contains("Next step"), "{said}");
+        assert!(!session_line_for(&m, false, false).contains("cannot be refreshed"), "a copy that can refresh says nothing of it");
+        // It is said on top of a failed refresh, not instead of it.
+        m.last_error = "git fetch timed out".into();
+        let both = session_line_for(&m, true, true);
+        assert!(both.contains("git fetch timed out") && both.contains("cannot be refreshed"), "{both}");
+        // A copy that names no backup has nothing to refresh from, and the real entry point says nothing.
+        assert!(!session_line_with(&Marker::default(), false).contains("cannot be refreshed"));
+    }
+
+    #[test]
+    fn the_sync_program_is_found_only_beside_the_running_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(if cfg!(windows) { "serve.exe" } else { "serve" });
+        let sync = dir.path().join(if cfg!(windows) { "sync.exe" } else { "sync" });
+        assert_eq!(sync_program_beside(&exe), None);
+        std::fs::write(&sync, b"not a real program").unwrap();
+        assert_eq!(sync_program_beside(&exe), Some(sync));
     }
 
     #[test]

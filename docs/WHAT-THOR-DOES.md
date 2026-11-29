@@ -31,7 +31,12 @@ Words used once, in plain language:
   match ("Nothing was installed").
 - You notice: a few lines of plain output. On Windows the program files are un-blocked so Windows does
   not warn on each start; if Microsoft's C++ runtime is missing, the script stops and prints the one
-  winget command to fix it.
+  winget command to fix it. On Windows an earlier install is replaced as a whole or not at all: the
+  download is unpacked into a new folder beside the old one and swapped in only when it is complete. If
+  a file of the earlier install is in use (Claude Code keeps THOR's programs running while it is open)
+  the script names it, prints the steps (close Claude Code completely, run the same command in
+  PowerShell, open Claude Code again) and changes nothing; a THOR_HOME that is a link to another
+  folder is said plainly and not replaced.
 - Refuse or change: set THOR_HOME to unpack elsewhere; set THOR_NO_SETUP=1 to unpack only and run the
   setup yourself later. Reading the script first is encouraged (README.md:391-394).
 
@@ -92,11 +97,21 @@ Words used once, in plain language:
   .mcp.json. Takes effect only after a restart.
 
 ### A7. It points git at a shared set of hooks for every repository
-- What: it writes small dispatcher scripts for nine git events into a folder beside the memory and sets
-  git's global core.hooksPath to it. After a commit, a merge or pull, a rebase and a branch switch the matching hooks refresh the project's
-  code reading. Every dispatcher then runs that repository's own hook, so nothing already there stops.
+- What: it writes small dispatcher scripts into a folder beside the memory, one for each of the 26 kinds
+  of hook that git looks up by name (githooks(5), git 2.55), and sets git's global core.hooksPath to it.
+  After a commit, a merge or pull, a rebase and a branch switch the matching hooks refresh the project's
+  code reading. Every dispatcher then runs that repository's own hook of the same name with the same
+  arguments, so what a repository already has keeps working. Two kinds get no dispatcher on purpose:
+  push-to-checkout (git runs a hook of that name INSTEAD of its own working-tree update after a push, so a
+  file that only passes control on would break that for everyone; a repository's own hook of that name
+  does not run under the shared folder) and fsmonitor-watchman (git runs the program named in
+  core.fsmonitor itself, never through the hooks folder, so nothing goes quiet). A kind that a newer git
+  adds is not covered until it is added to the list. A repository that sets its own core.hooksPath is not
+  covered at all: that setting wins over the machine-wide one, so THOR's hooks (the code refresh and the
+  media gate of A7b) do not run there, and THOR does not change that repository's setting.
+  `git config --show-origin core.hooksPath` run in the repository shows which one is in force.
 - Why: an index three days behind made 83 percent of "who uses this" answers point at a wrong line,
-  against 0 percent when fresh (githooks.rs:3-14). A naive hooksPath would silently switch off a
+  against 0 percent when fresh (see the top of githooks.rs). A naive hooksPath would silently switch off a
   repository's own pre-commit gate, so every dispatcher hands control back.
 - You notice: two lines ("told git to use them", "your own git hooks keep working"). If git is not
   installed this step is skipped with a friendly line.
@@ -131,7 +146,8 @@ Words used once, in plain language:
   still a video), and a name with a double quote, backslash, tab or newline is shown by git in quotes with
   escapes and printed that way. It fails open: a missing helper program (sed, awk, git cat-file with
   formats) finds nothing and the commit goes on. It needs the shared hooks of A7, so it is not active
-  where another tool already owns core.hooksPath, and an existing install gets it by running the
+  where another tool already owns core.hooksPath, nor in a repository that sets its own core.hooksPath,
+  and an existing install gets it by running the
   installer once more (it rewrites a dispatcher whose text changed). The folder THOR keeps its backup in
   (A16) is left out on purpose: the backup program sets `thor.mediagate.enabled` to `false` in that folder's
   own git config each time it makes a copy, because a copy of the memory can be above the limit, and no
@@ -321,7 +337,7 @@ Words used once, in plain language:
   environment variables THOR_COPY_FROM, THOR_COPY_SCOPES, THOR_COPY_GLOBAL, THOR_COPY_WHOLE that the one-line download
   passes on). Instead of making a memory of its own, the install builds a read-only copy from your
   backup, writes a small marker file (thor-copy.json) beside it that makes every hook read-only, connects
-  the four hooks and the reply-tidying file, and registers nothing that could write: no note-saving tool,
+  the four hooks and the reply-tidying file (the main machine's own file only for a copy of the whole memory; a selective copy keeps the small default one, because the main machine's can name its owner and other projects), and registers nothing that could write: no note-saving tool,
   no machine-wide git hooks, no /thor-eval. You can name the projects the copy holds (--scope, repeatable)
   and whether it holds the general rules (--include-global); with neither you get the project of the folder
   you ran it in, and --whole-memory (or THOR_COPY_WHOLE=1 in the one-line download) copies everything and

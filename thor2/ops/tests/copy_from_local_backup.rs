@@ -32,7 +32,7 @@ impl Machine {
             .arg("--db")
             .arg(self.db())
             .env("HOME", &self.home)
-            .env("USERPROFILE", &self.home)
+            .env("USERPROFILE", &self.home).env_remove("CLAUDE_CONFIG_DIR")
             .env("LOCALAPPDATA", self.home.join("lad"))
             .env("APPDATA", self.home.join("ad"))
             .env("GIT_CONFIG_GLOBAL", self.home.join(".gitconfig"))

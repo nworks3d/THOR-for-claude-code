@@ -39,7 +39,7 @@ impl Fx {
             .arg("--db")
             .arg(self.db())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path())
+            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             // No identity anywhere: the install must cope on its own.
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))

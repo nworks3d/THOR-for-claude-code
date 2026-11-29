@@ -119,10 +119,12 @@ pub fn append(path: &Path, op: &InboxOp) -> anyhow::Result<()> {
 
 /// Read every op in file order.
 ///
-/// A blank line is skipped. An unparseable line is a HARD error: the drain
-/// must never silently drop a capture, because the only evidence that a
-/// thought was ever written down is the line itself. A loud failure gets the
-/// file looked at; a skipped line gets nothing.
+/// A blank line is skipped. An unparseable line is a HARD error here: this
+/// strict reader is for a caller that must see the file exactly as it is (a
+/// test, a person looking at the queue). The DRAIN does not read this way: one
+/// damaged line used to fail every hourly drain for ever and park every capture
+/// behind it (9.7), so `rotate_and_read` sets such a line aside, says so, and
+/// carries on with the rest.
 pub fn read_all(path: &Path) -> anyhow::Result<Vec<InboxOp>> {
     let f = std::fs::File::open(path)?;
     let mut ops = Vec::new();
@@ -139,29 +141,84 @@ pub fn read_all(path: &Path) -> anyhow::Result<Vec<InboxOp>> {
     Ok(ops)
 }
 
+/// One pending batch: the calls that can be replayed, and the lines that cannot
+/// be read at all.
+#[derive(Debug, Default)]
+pub struct Batch {
+    pub ops: Vec<InboxOp>,
+    /// The text of every damaged line, as it stands in the file.
+    pub unreadable: Vec<String>,
+}
+
+/// Read a queue file in file order, setting aside what cannot be read instead of
+/// failing on it. A blank line is nothing.
+fn read_lenient(path: &Path) -> anyhow::Result<Batch> {
+    let f = std::fs::File::open(path)?;
+    let mut batch = Batch::default();
+    // Bytes, not lines of text: a line that is not valid text is damaged too, and
+    // still has to be kept (as far as it can be shown).
+    for raw in BufReader::new(f).split(b'\n') {
+        let raw = raw?;
+        let line = String::from_utf8_lossy(&raw);
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<InboxOp>(t) {
+            Ok(op) => batch.ops.push(op),
+            Err(_) => batch.unreadable.push(t.to_string()),
+        }
+    }
+    Ok(batch)
+}
+
+/// Where the damaged lines of a batch are kept once the batch is acked:
+/// `<inbox>.unreadable`, beside the inbox on the machine that holds it.
+pub fn unreadable_path(inbox: &Path) -> PathBuf {
+    let mut s = inbox.as_os_str().to_owned();
+    s.push(".unreadable");
+    PathBuf::from(s)
+}
+
 /// Rotate once and read the pending captures.
 ///
 /// If a previous batch was pulled but never acked, that draining file is
 /// served AGAIN and the current inbox is left alone - re-delivering a batch
-/// is recoverable, dropping one is not. Returns an empty list when there is
+/// is recoverable, dropping one is not. Returns an empty batch when there is
 /// nothing on either side, which is the normal hourly answer.
-pub fn rotate_and_read(inbox: &Path) -> anyhow::Result<Vec<InboxOp>> {
+///
+/// A damaged line is not an error (9.7): it comes back in `Batch::unreadable`,
+/// so the drain can say so, and it is KEPT - `drop_draining` writes it to
+/// `unreadable_path` before the batch goes. Nothing is dropped without a copy.
+pub fn rotate_and_read(inbox: &Path) -> anyhow::Result<Batch> {
     let draining = draining_path(inbox);
     if !draining.exists() {
         if !inbox.exists() {
-            return Ok(Vec::new());
+            return Ok(Batch::default());
         }
         std::fs::rename(inbox, &draining)?;
     }
-    read_all(&draining)
+    read_lenient(&draining)
 }
 
 /// Drop the draining file: the authority applied the batch. Absent file is
 /// success, not an error - an ack that arrives twice must not be a failure,
 /// for the same reason the delivery is at-least-once in the first place.
+///
+/// Damaged lines in it are written to `unreadable_path` first, once: only the
+/// ack writes them, so a batch served again after a failed ack does not add
+/// them twice. When they cannot be kept the batch stays (and is served again).
 pub fn drop_draining(inbox: &Path) -> anyhow::Result<()> {
     let draining = draining_path(inbox);
     if draining.exists() {
+        let damaged = read_lenient(&draining)?.unreadable;
+        if !damaged.is_empty() {
+            let mut kept = OpenOptions::new().create(true).append(true).open(unreadable_path(inbox))?;
+            for line in &damaged {
+                writeln!(kept, "{line}")?;
+            }
+            kept.flush()?;
+        }
         std::fs::remove_file(&draining)?;
     }
     Ok(())
@@ -212,7 +269,7 @@ mod tests {
         let path = dir.path().join("inbox.jsonl");
         append(&path, &op("remember", "first")).unwrap();
 
-        let batch = rotate_and_read(&path).unwrap();
+        let batch = rotate_and_read(&path).unwrap().ops;
         assert_eq!(batch.len(), 1);
         assert!(!path.exists(), "the live inbox is moved aside, not copied");
         assert!(draining_path(&path).exists());
@@ -223,7 +280,7 @@ mod tests {
         drop_draining(&path).unwrap();
         assert!(!draining_path(&path).exists());
 
-        let next = rotate_and_read(&path).unwrap();
+        let next = rotate_and_read(&path).unwrap().ops;
         assert_eq!(next.len(), 1, "the capture made during the drain survives");
         assert_eq!(next[0].args["id"], "during");
     }
@@ -236,22 +293,50 @@ mod tests {
         let path = dir.path().join("inbox.jsonl");
         append(&path, &op("remember", "unacked")).unwrap();
 
-        let first = rotate_and_read(&path).unwrap();
+        let first = rotate_and_read(&path).unwrap().ops;
         assert_eq!(first.len(), 1);
         // No ack: the authority crashed here.
         append(&path, &op("remember", "later")).unwrap();
 
-        let second = rotate_and_read(&path).unwrap();
+        let second = rotate_and_read(&path).unwrap().ops;
         assert_eq!(second.len(), 1, "the un-acked batch is re-served, not merged with the new one");
         assert_eq!(second[0].args["id"], "unacked");
         assert!(path.exists(), "the newer capture stays queued until the old batch is acked");
+    }
+
+    /// 9.7: one damaged line used to fail every drain for ever. It is now set
+    /// aside and said, the calls around it still arrive, and the damaged text is
+    /// kept (once) when the batch is acked.
+    #[test]
+    fn a_damaged_line_is_set_aside_and_kept_and_does_not_stop_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inbox.jsonl");
+        append(&path, &op("remember", "before")).unwrap();
+        OpenOptions::new().append(true).open(&path).unwrap().write_all(b"this is not json\n").unwrap();
+        append(&path, &op("remember", "after")).unwrap();
+
+        let batch = rotate_and_read(&path).unwrap();
+        let ids: Vec<&str> = batch.ops.iter().filter_map(|o| o.args["id"].as_str()).collect();
+        assert_eq!(ids, ["before", "after"]);
+        assert_eq!(batch.unreadable, vec!["this is not json".to_string()]);
+
+        // Served again without an ack: the same report, and nothing is written twice.
+        assert_eq!(rotate_and_read(&path).unwrap().unreadable.len(), 1);
+        assert!(!unreadable_path(&path).exists(), "the damaged text is kept at the ack, not at every read");
+
+        drop_draining(&path).unwrap();
+        drop_draining(&path).unwrap();
+        let kept = std::fs::read_to_string(unreadable_path(&path)).unwrap();
+        assert_eq!(kept.lines().collect::<Vec<_>>(), ["this is not json"], "{kept:?}");
+        assert!(!draining_path(&path).exists());
+        assert!(rotate_and_read(&path).unwrap().unreadable.is_empty(), "the next batch is clean");
     }
 
     #[test]
     fn an_empty_inbox_is_an_empty_batch_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("never-written.jsonl");
-        assert!(rotate_and_read(&path).unwrap().is_empty());
+        assert!(rotate_and_read(&path).unwrap().ops.is_empty());
         drop_draining(&path).expect("acking nothing is not a failure");
     }
 

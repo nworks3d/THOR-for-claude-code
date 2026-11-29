@@ -358,6 +358,30 @@ pub struct Provenance {
     /// Tracked files with uncommitted changes in the working tree right now.
     /// `None` only when `current_commit` itself is `Err`.
     pub uncommitted_changed: Option<usize>,
+    /// Set when the checkout the numbers above describe is NOT the one the
+    /// index was read from: a session in a linked worktree measures its own
+    /// branch and its own files, while the index holds the main checkout.
+    /// `None` when they are the same checkout (or the repository could not be
+    /// reached), so a caller that does not print it loses nothing it had.
+    pub other_checkout: Option<OtherCheckout>,
+}
+
+/// The two checkouts of one repository an answer can be about (see
+/// `Provenance::other_checkout`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherCheckout {
+    /// Where the index was read from (the folder recorded when it was built).
+    pub index_read_from: String,
+    /// The checkout the answer's numbers describe.
+    pub measured_at: String,
+}
+
+/// Whether two folder names given by git are the same place. Both come from
+/// `git rev-parse --show-toplevel`, so they share one spelling; slashes and case
+/// are folded anyway, because a mismatch here would hide the notice.
+fn same_place(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    norm(a) == norm(b)
 }
 
 /// Compute the provenance of the current index state against `path`'s
@@ -374,6 +398,7 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
             current_commit: Err(format!("{} is not inside a git repository", path.display())),
             files_differ: None,
             uncommitted_changed: None,
+            other_checkout: None,
         });
     }
     let root = match gitutil::repo_root(path) {
@@ -384,6 +409,7 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
                 current_commit: Err(e.to_string()),
                 files_differ: None,
                 uncommitted_changed: None,
+                other_checkout: None,
             })
         }
     };
@@ -396,7 +422,17 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
         Ok(_) => gitutil::dirty_file_count(&root).ok(),
         Err(_) => None,
     };
-    Ok(Provenance { indexed_commit, current_commit, files_differ, uncommitted_changed })
+    // THE DEFECT THIS NAMES (12.4). A session in a linked worktree is judged
+    // against its own branch, but the index was read from the main checkout:
+    // "checkout matches" about the wrong folder is a stale answer that looks
+    // fresh. The numbers above are about `root`; this says when `root` is not
+    // where the index came from.
+    let measured_at = root.to_string_lossy().into_owned();
+    let other_checkout = store
+        .repo_root()?
+        .filter(|recorded| !same_place(recorded, &measured_at))
+        .map(|index_read_from| OtherCheckout { index_read_from, measured_at });
+    Ok(Provenance { indexed_commit, current_commit, files_differ, uncommitted_changed, other_checkout })
 }
 
 /// A human status line: requirement 4 of the design note. One template
@@ -415,10 +451,17 @@ pub fn human_status(p: &Provenance) -> String {
                 .uncommitted_changed
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "an unknown number of".to_string());
-            format!(
+            let mut line = format!(
                 "Index is at commit {}. Your branch is at commit {}. {} file(s) differ between the two. {} file(s) in your working copy are uncommitted changes.",
                 p.indexed_commit, current, differ, uncommitted
-            )
+            );
+            if let Some(other) = &p.other_checkout {
+                line.push_str(&format!(
+                    " Note: the index was read from {}, which is another checkout of this repository than {} (a linked worktree, for example); the numbers above describe {}.",
+                    other.index_read_from, other.measured_at, other.measured_at
+                ));
+            }
+            line
         }
         Err(reason) => format!(
             "Index is at commit {}. The repository could not be checked just now ({}), so it is unknown whether your branch or working copy have moved on.",
@@ -516,6 +559,21 @@ fn excerpt_around_match(chunk_text: &str, chunk_start_line: i64, query: &str) ->
 pub struct SearchAnswer {
     pub hits: Vec<SearchHit>,
     pub provenance: Provenance,
+    /// More matching places exist than `hits` holds: the limit cut the list
+    /// (in path order). Without this a cut list reads as the whole answer.
+    pub more_exist: bool,
+}
+
+impl SearchAnswer {
+    /// The plain sentence that belongs under the hits when the limit cut them.
+    pub fn note(&self) -> Option<String> {
+        self.more_exist.then(|| {
+            format!(
+                "Only the first {} matching place(s) are shown, in path order, and more exist. Search again with a more specific word, or ask for a larger limit.",
+                self.hits.len()
+            )
+        })
+    }
 }
 
 /// Case-insensitive substring search over stored chunk text - an archive
@@ -540,8 +598,10 @@ pub fn search(
          ORDER BY f.path, c.chunk_index
          LIMIT ?2",
     )?;
-    let hits = stmt
-        .query_map(params![pattern, limit as i64], |row| {
+    // One row more than asked for: that is how a cut list is told from a whole one.
+    let fetch = i64::try_from(limit).unwrap_or(i64::MAX - 1).saturating_add(1);
+    let mut hits = stmt
+        .query_map(params![pattern, fetch], |row| {
             let chunk_start: i64 = row.get(3)?;
             let chunk_text: String = row.get(5)?;
             // Answer with the matching lines, not the 200-line chunk they
@@ -557,8 +617,10 @@ pub fn search(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let more_exist = hits.len() > limit;
+    hits.truncate(limit);
 
-    Ok(SearchAnswer { hits, provenance })
+    Ok(SearchAnswer { hits, provenance, more_exist })
 }
 
 #[cfg(test)]
@@ -963,6 +1025,113 @@ mod tests {
         assert_eq!(stats.files_skipped_binary, 1);
         assert_eq!(stats.files_indexed, 1);
         assert_eq!(store.file_count().unwrap(), 1);
+    }
+
+    // ---- where_used: every call counts, also next to the definition --------
+
+    /// 12.2 end to end: the definition and its calls sit in one 200-line chunk,
+    /// and where_used must still name every call.
+    #[test]
+    fn where_used_counts_calls_in_the_same_chunk_as_the_definition() {
+        let repo = TestRepo::init();
+        repo.write("lib.rs", "fn helper() {}\nfn main() {\n    helper();\n    helper();\n}\n");
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let usage = crate::symbols::where_used(&store, "helper", 30).unwrap();
+
+        assert_eq!(usage.defined_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(usage.referenced_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![3, 4], "{usage:?}");
+    }
+
+    /// 12.3: a list cut at the limit says how many more exist, and every answer
+    /// says what counts as a use here.
+    #[test]
+    fn a_where_used_list_cut_at_the_limit_says_how_many_more_exist() {
+        let repo = TestRepo::init();
+        let mut body = String::from("fn helper() {}\n");
+        for i in 0..5 {
+            body.push_str(&format!("fn caller{i}() {{ helper(); }}\n"));
+        }
+        repo.write("lib.rs", &body);
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let cut = crate::symbols::where_used(&store, "helper", 2).unwrap();
+        assert_eq!((cut.referenced_at.len(), cut.referenced_total), (2, 5));
+        assert!(cut.more_exist());
+        let said = cut.notes().join("\n");
+        assert!(said.contains("used at: 2 of 5 are shown") && said.contains("3 more exist"), "{said}");
+        assert!(!said.contains("defined at:"), "the definition list was not cut: {said}");
+        assert!(said.contains("right in front of an opening bracket"), "{said}");
+        assert!(said.contains("does not prove that nothing else uses it"), "{said}");
+
+        let whole = crate::symbols::where_used(&store, "helper", 30).unwrap();
+        assert!(!whole.more_exist());
+        let said = whole.notes().join("\n");
+        assert!(!said.contains("more exist"), "{said}");
+        assert!(said.contains("What counts as a use here"), "the definition of a use is always said: {said}");
+    }
+
+    #[test]
+    fn a_search_cut_at_the_limit_says_more_exist_and_a_whole_one_does_not() {
+        let repo = TestRepo::init();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            repo.write(name, "the needle is here");
+        }
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let cut = search(&store, repo.path(), "needle", 2).unwrap();
+        assert_eq!(cut.hits.len(), 2);
+        assert!(cut.more_exist);
+        assert!(cut.note().is_some_and(|n| n.contains("first 2") && n.contains("more exist")), "{:?}", cut.note());
+
+        let whole = search(&store, repo.path(), "needle", 3).unwrap();
+        assert_eq!(whole.hits.len(), 3);
+        assert!(!whole.more_exist && whole.note().is_none());
+    }
+
+    /// 12.4: the index is read from the main checkout; a question about a linked
+    /// worktree is measured against that worktree and says the index came from
+    /// the other folder, instead of reading as "the checkout matches".
+    #[test]
+    fn an_answer_about_a_linked_worktree_says_the_index_was_read_from_the_other_checkout() {
+        let repo = TestRepo::init();
+        repo.write("a.txt", "one");
+        let first = repo.commit("one");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        // The same checkout the index came from: nothing to say.
+        let main = provenance(&store, repo.path()).unwrap();
+        assert_eq!(main.other_checkout, None);
+        assert!(!human_status(&main).contains("another checkout"), "{}", human_status(&main));
+
+        // A linked worktree on its own branch, with one more commit.
+        let holder = tempfile::tempdir().unwrap();
+        let worktree = holder.path().join("side-work");
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git must be on PATH");
+            assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(repo.path(), &["worktree", "add", "-q", "-b", "side", &worktree.display().to_string()]);
+        std::fs::write(worktree.join("b.txt"), "two").unwrap();
+        git(&worktree, &["add", "-A"]);
+        git(&worktree, &["commit", "-q", "-m", "two"]);
+
+        let p = provenance(&store, &worktree).unwrap();
+        let said = human_status(&p);
+        let other = p.other_checkout.clone().expect("a worktree is another checkout than the one the index came from");
+        let flat = |s: &str| s.replace('\\', "/").to_lowercase();
+        assert_eq!(flat(&other.measured_at), flat(&worktree.display().to_string()), "{other:?}");
+        assert_eq!(flat(&other.index_read_from), flat(&repo.path().display().to_string()), "{other:?}");
+        assert_eq!(p.indexed_commit, first, "the index itself did not move");
+        assert_eq!(p.files_differ, Some(1), "measured against the worktree's own branch: {said}");
+        assert!(said.contains("another checkout of this repository"), "{said}");
     }
 
     // ---- requirement 4: the human status string ---------------------------

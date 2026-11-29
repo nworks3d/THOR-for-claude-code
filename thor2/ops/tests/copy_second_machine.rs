@@ -65,7 +65,7 @@ impl Fx {
         command
             .current_dir(self.home.path())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path())
+            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

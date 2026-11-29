@@ -42,7 +42,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
         cmd.env("LOCALAPPDATA", self.local_app_data());
         cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");
@@ -173,6 +173,56 @@ fn a_repository_with_no_commit_gets_no_record() {
         model::store::show(&store, "project-no-commit-yet-opened-by-install").is_err(),
         "a failed code read must never leave a project-opened record behind"
     );
+}
+
+/// 12.1: a first read that failed must be tried again by the next install. It
+/// used to leave an empty index file behind, so the next run said "already read"
+/// and searching the code stayed empty for ever.
+#[test]
+fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
+    let base = tempfile::tempdir().unwrap();
+    let repo = base.path().join("late-start");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]); // no commit yet: nothing to read
+    let sandbox = Sandbox::new();
+    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("late-start.db");
+
+    let first = run_install(&repo, &sandbox, &[]);
+    assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
+    assert!(stdout_of(&first).contains("the code here could not be read"), "{}", stdout_of(&first));
+    assert!(stdout_of(&first).contains("Next step"), "the person is told what to do: {}", stdout_of(&first));
+    assert!(!index_db.exists(), "a failed read must not leave an empty index behind: {}", index_db.display());
+
+    // The first commit is made; the next install reads the code, not "already read".
+    git_repo_with_a_file(&repo);
+    let second = run_install(&repo, &sandbox, &[]);
+    assert!(second.status.success(), "stderr: {}", String::from_utf8_lossy(&second.stderr));
+    let said = stdout_of(&second);
+    assert!(said.contains("read this project's code") && !said.contains("was already read"), "{said}");
+    assert!(index_db.exists());
+}
+
+/// 12.1, for a memory an older install already damaged: an index file with no
+/// commit on record is not a finished read, and the next install reads again.
+#[test]
+fn an_empty_index_an_older_install_left_behind_is_read_again() {
+    let base = tempfile::tempdir().unwrap();
+    let repo = base.path().join("demo-shop");
+    std::fs::create_dir(&repo).unwrap();
+    git_repo_with_a_file(&repo);
+    let sandbox = Sandbox::new();
+    let index_dir = sandbox.local_app_data().join("thor2").join("codeindex");
+    std::fs::create_dir_all(&index_dir).unwrap();
+    // What the old failed read left: a real index file that never got its commit.
+    drop(codeindex::Store::open(&index_dir.join("demo-shop.db")).unwrap());
+
+    let out = run_install(&repo, &sandbox, &[]);
+
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let said = stdout_of(&out);
+    assert!(said.contains("read this project's code") && !said.contains("was already read"), "{said}");
+    let store = codeindex::Store::open(&index_dir.join("demo-shop.db")).unwrap();
+    assert!(store.indexed_commit().unwrap().is_some(), "the commit is on record now");
 }
 
 /// THE IDEMPOTENCY PROOF AT THE CLI LEVEL (the unit-level proof lives beside

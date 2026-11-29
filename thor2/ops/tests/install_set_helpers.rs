@@ -53,7 +53,7 @@ impl Fx {
             .arg("--db")
             .arg(self.db())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path())
+            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

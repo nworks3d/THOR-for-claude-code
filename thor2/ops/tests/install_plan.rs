@@ -12,7 +12,7 @@ fn install(home: &Path, args: &[&str]) -> Output {
         .current_dir(repo.path())
         .args(args)
         .env("HOME", home)
-        .env("USERPROFILE", home)
+        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
         .env("LOCALAPPDATA", home.join("localappdata"))
         .env("GIT_CONFIG_GLOBAL", home.join(".gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -37,6 +37,38 @@ fn a_max_tier_in_claude_codes_file_is_recorded_as_detected_max() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("plan: Claude Code says your plan is Max"), "{stdout}");
     assert_eq!(read(&db_of(home.path())), Some((Plan::Max, PlanSource::Detected)));
+}
+
+/// 4.8: where Claude Code is told to keep its files (`CLAUDE_CONFIG_DIR`), the
+/// installer writes the hooks there and reads the plan from the state file there.
+/// It used to use `~/.claude` and `~/.claude.json` whatever the variable said, so
+/// THOR was installed in a place Claude Code never read.
+#[test]
+fn a_config_folder_named_by_claude_config_dir_gets_the_hooks_and_is_where_the_plan_is_read() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("my-claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join(".claude.json"), r#"{"oauthAccount":{"organizationRateLimitTier":"default_claude_max_20x"}}"#).unwrap();
+    let repo = tempfile::tempdir().unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_install"))
+        .current_dir(repo.path())
+        .arg("--no-mcp")
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("LOCALAPPDATA", home.path().join("localappdata"))
+        .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("CLAUDE_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let hooks = std::fs::read_to_string(config.join("settings.json")).expect("the hooks go where Claude Code reads them");
+    assert!(hooks.contains("SessionStart"), "{hooks}");
+    assert!(!home.path().join(".claude").join("settings.json").exists(), "nothing is written into the home folder's own .claude");
+    assert!(stdout.contains("plan: Claude Code says your plan is Max"), "the plan is read from the state file in the config folder: {stdout}");
 }
 
 #[test]

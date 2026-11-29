@@ -15,7 +15,7 @@ fn said(sandbox: &tempfile::TempDir, folder: &Path) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
     cmd.current_dir(folder).arg("--no-mcp").arg("--settings").arg(settings);
     cmd.env("HOME", sandbox.path());
-    cmd.env("USERPROFILE", sandbox.path());
+    cmd.env("USERPROFILE", sandbox.path()).env_remove("CLAUDE_CONFIG_DIR");
     cmd.env("LOCALAPPDATA", sandbox.path().join("localappdata"));
     cmd.env("GIT_CONFIG_GLOBAL", sandbox.path().join(".gitconfig"));
     cmd.env("GIT_CONFIG_NOSYSTEM", "1");
