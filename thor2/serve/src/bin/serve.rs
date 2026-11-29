@@ -2253,6 +2253,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 EvalStop::Quiet => {}
             }
         }
+        budget.trace("after the evaluation ask");
         // What rides with whatever this Stop still says: the drift line and
         // the running-evaluation line.
         let mut riders: Vec<String> =
@@ -2290,6 +2291,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 return Some(output);
             }
         }
+        budget.trace("after the stale-rule guard");
         // Held for no debt in this Stop: every lease this session holds goes
         // back, so the next session asked holds (step 26).
         if !is_subagent && !no_record {
