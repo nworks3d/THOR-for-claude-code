@@ -1094,10 +1094,11 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     if let Some(li) = rot {
         return Some(format!("the rule '{}' has no verdict (rot)", li.id));
     }
-    let owed = reachable_judgement_debt(store, project, valid.started_seq.unwrap_or(valid.report_seq));
-    if owed > 0 {
-        return Some(format!("{owed} item(s) owe a verdict"));
-    }
+    // THE BACKLOG OF VERDICTS IS NO ROT (the owner's decision, 2026-11-29). Until then any item
+    // that owed a verdict and was shown again kept the project on the daily rhythm. An
+    // evaluation lists at most fifteen and notes are shown every day, so that backlog never
+    // emptied and the daily check never went back to weekly. What the last evaluation LISTED and
+    // left without a verdict is rot above (`left_open`); the rest waits for the weekly check.
     // THE SIGNALS THOR KEEPS BESIDE THE STORE (part G): a THOR bug candidate
     // waiting, or a rule of this project the last false-block sweep found
     // refusing real calls that ran fine. Both read from their sidecars, never
@@ -1108,56 +1109,6 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     }
     let ids = crate::usefulness::items_of_project(store, project);
     crate::sweep::flagged_rule_ids(&db, store).into_iter().find(|id| ids.contains(id)).map(|id| format!("the false-block sweep flags the rule '{id}'"))
-}
-
-/// HOW MANY OF THE ITEMS OWED A VERDICT IN `project` AN EVALUATION OF IT CAN
-/// STILL BE HANDED: the owed items (the project's own and the global ones, as
-/// `judgement_debt_named` counts them) that were served after log seq
-/// `since_seq` (the start of the project's last counting evaluation) in a
-/// session of this project. A session counts as "of this project" when it was
-/// served at least one item scoped exactly to the project after `since_seq`;
-/// the log carries no project column on a serving, and a session's start serves
-/// the project's own rules, so this finds the sessions that worked there.
-/// Debt that fired nowhere since that evaluation started can be on no
-/// evaluation's verdict list, so it does not keep the project on the daily
-/// rhythm (measured 2026-11-10: 15 dormant global items did, for weeks).
-/// Doctor's debt list and the ask's line about other sessions are unchanged.
-fn reachable_judgement_debt(store: &EventStore, project: &str, since_seq: i64) -> usize {
-    let owed: std::collections::HashSet<String> =
-        crate::usefulness::judgement_debt_named(store, Some(project)).into_iter().map(|d| d.id).collect();
-    if owed.is_empty() {
-        return 0;
-    }
-    let Ok(events) = store.firings_and_verdicts() else { return 0 };
-    let own = crate::usefulness::items_of_project(store, project);
-    let served =
-        |kind: &EventKind, actor: &str| *kind == EventKind::ItemServed && actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR;
-    let sessions: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, _)| *seq > since_seq && served(kind, actor) && own.contains(id))
-        .map(|(.., session)| session.as_str())
-        .collect();
-    let reached: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, session)| {
-            *seq > since_seq && served(kind, actor) && owed.contains(id) && sessions.contains(session.as_str())
-        })
-        .map(|(_, _, id, ..)| id.as_str())
-        .collect();
-    // A serving that recorded no place cannot be judged from another session, so
-    // it is no rot: only an item with a serving that holds a place counts.
-    reached
-        .into_iter()
-        .filter(|id| {
-            store.get_events_by_entity(id).unwrap_or_default().iter().any(|e| {
-                e.seq > since_seq
-                    && e.kind == EventKind::ItemServed
-                    && e.actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR
-                    && sessions.contains(e.session_id.as_str())
-                    && model::store::served_with_a_place(e)
-            })
-        })
-        .count()
 }
 
 /// Whether the newest validator record on the log says the transcript was in

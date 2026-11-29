@@ -1145,8 +1145,10 @@ fn a_week_after_a_report_the_ask_comes_and_names_the_rhythm() {
     assert!(reason.contains("your plan is a smaller one, so this check runs once a week at most"), "{reason}");
 }
 
-/// The plan decides: the same store with a Max plan on record and rot (owed
-/// verdicts) is asked after two days, and the ask says it is daily.
+/// The plan decides: the same store with a Max plan on record and rot (a
+/// later report that does not count) is asked after two days, and the ask
+/// says it is daily. A backlog of owed verdicts alone is no rot any more
+/// (the owner's decision, 2026-11-29): see `a_backlog_of_verdicts_alone_keeps_max_on_weekly`.
 #[test]
 fn on_max_rot_brings_the_ask_back_after_a_day() {
     let dir = tempfile::tempdir().unwrap();
@@ -1155,16 +1157,15 @@ fn on_max_rot_brings_the_ask_back_after_a_day() {
     let project_dir = sandbox.project_dir("thor-fixture");
 
     let mut store = EventStore::new(&db).unwrap();
-    let owed = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
+    declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
     drop(store);
     serve::plan::write(&db, serve::plan::Plan::Max, serve::plan::PlanSource::Confirmed).unwrap();
     seed_valid_report(&db, "thor-fixture", serve::time::now_unix() - 2 * 86400, "eval-thor-fixture-covering");
-    // The debt is rot only while an evaluation can still be handed it: the
-    // items are shown again in a session of the project after the report.
+    // Something is wrong: a report filed after it that does not count.
     let mut store = EventStore::open_existing(&db).unwrap();
-    for id in &owed {
-        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", &[id.clone()], Some("git push origin main"));
-    }
+    let dead = serve::eval_filing::fixture::report("eval-thor-fixture-dead", "thor-fixture", "TLDR: all fine.");
+    let body = model::store::canonical_body(&dead).unwrap();
+    store.append_event("mcp", "mcp", "mcp", EventKind::FactCreated, &dead.id, None, &body).unwrap();
     drop(store);
     seed_session_work(&db, Some("thor-fixture"), "s1", 61);
     let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
@@ -2914,4 +2915,30 @@ fn an_empty_evaluation_is_settled_by_thor_without_a_hold() {
     }
     let next = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
     assert!(!is_block(&next), "quiet until the project is due again: {next}");
+}
+
+/// THE OWNER'S DECISION OF 2026-11-29: a backlog of owed verdicts keeps no project on the daily
+/// rhythm. Notes are shown every day and an evaluation lists at most fifteen, so that backlog
+/// never emptied and the "daily while something is wrong" check never went back to weekly. Two
+/// days after a report that counts, with owed verdicts shown again since, a Max plan is NOT asked.
+#[test]
+fn a_backlog_of_verdicts_alone_keeps_max_on_weekly() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let project_dir = sandbox.project_dir("thor-fixture");
+
+    let mut store = EventStore::new(&db).unwrap();
+    let owed = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
+    drop(store);
+    serve::plan::write(&db, serve::plan::Plan::Max, serve::plan::PlanSource::Confirmed).unwrap();
+    seed_valid_report(&db, "thor-fixture", serve::time::now_unix() - 2 * 86400, "eval-thor-fixture-covering");
+    let mut store = EventStore::open_existing(&db).unwrap();
+    for id in &owed {
+        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", &[id.clone()], Some("git push origin main"));
+    }
+    drop(store);
+    seed_session_work(&db, Some("thor-fixture"), "s1", 61);
+    let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
+    assert!(!out.contains("\"block\""), "owed verdicts alone must not bring the daily check: {out}");
 }
