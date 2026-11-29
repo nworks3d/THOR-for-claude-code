@@ -15,7 +15,7 @@ fn doctor_output(home: &std::path::Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(&db)
-        .env("USERPROFILE", home)
+        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
         .env("HOME", home)
         .output()
         .unwrap();

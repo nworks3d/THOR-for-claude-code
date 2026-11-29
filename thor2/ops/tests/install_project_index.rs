@@ -46,7 +46,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
         cmd.env("LOCALAPPDATA", self.local_app_data());
         // Belt and braces beyond HOME/USERPROFILE: these two guarantee
         // `git config --global core.hooksPath ...` (the installer's one

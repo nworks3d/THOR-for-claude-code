@@ -17,6 +17,30 @@ use std::path::{Path, PathBuf};
 use model::store::{SystemActor, INSTALLER_ACTOR};
 use thor_core::event_store::EventStore;
 
+#[cfg(test)]
+mod config_dir_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    /// 4.8: where Claude Code keeps its two files depends on `CLAUDE_CONFIG_DIR`.
+    #[test]
+    fn claude_codes_two_files_follow_claude_config_dir_and_otherwise_sit_in_the_home_folder() {
+        let home = || Some(PathBuf::from("/home/ann"));
+        // Not set, or set to nothing: the usual places.
+        for unset in [None, Some(OsStr::new(""))] {
+            assert_eq!(settings_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude/settings.json")));
+            assert_eq!(user_mcp_path_from(unset, home()), Some(PathBuf::from("/home/ann/.claude.json")), "next to .claude, not inside it");
+        }
+        // Set: both move into that folder, and the state file keeps its leading dot.
+        let set = Some(OsStr::new("/data/claude-config"));
+        assert_eq!(settings_path_from(set, home()), Some(PathBuf::from("/data/claude-config/settings.json")));
+        assert_eq!(user_mcp_path_from(set, home()), Some(PathBuf::from("/data/claude-config/.claude.json")));
+        // Set, with no home folder at all, still finds them; unset without a home does not.
+        assert_eq!(settings_path_from(set, None), Some(PathBuf::from("/data/claude-config/settings.json")));
+        assert_eq!(settings_path_from(None, None), None);
+    }
+}
+
 /// The command a reader runs to register a checkout, always naming the store
 /// (`--db`) - the one definition, in `model::store` so `serve` and `mcp` can
 /// print it too (neither can depend on this crate).
@@ -63,8 +87,26 @@ fn home_dir() -> Option<PathBuf> {
 /// well-known default that is printed before it is used removes it without
 /// giving up the safety, which is the backup and the append-only writer, not
 /// the absence of a default.
+///
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8), Claude Code keeps it there instead:
+/// `<that folder>/settings.json`. The installer used to write the hooks into
+/// `~/.claude` regardless, a file Claude Code never read, so on such a machine
+/// THOR was installed and silent.
 pub fn default_settings_path() -> Option<PathBuf> {
-    home_dir().map(|h| h.join(".claude").join("settings.json"))
+    settings_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
+}
+
+/// The folder Claude Code was told to use, when `CLAUDE_CONFIG_DIR` is set and not empty.
+fn config_dir_override(var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    var.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// `default_settings_path`, with the environment handed in so a test can say what it holds.
+fn settings_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match config_dir_override(config_dir) {
+        Some(dir) => Some(dir.join("settings.json")),
+        None => home.map(|h| h.join(".claude").join("settings.json")),
+    }
 }
 
 /// Claude Code's per-user MCP config: `~/.claude.json`. A tool server written
@@ -77,8 +119,20 @@ pub fn default_settings_path() -> Option<PathBuf> {
 /// could READ but never WRITE to - a THOR that quietly does half its job. The
 /// working default makes writing-back the normal outcome instead of the one
 /// you had to know to ask for.
+///
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8) this file moves into that folder as well
+/// (`<folder>/.claude.json`), exactly as Claude Code's own documentation says; it
+/// otherwise sits in the home folder, NOT inside `~/.claude`.
 pub fn default_user_mcp_path() -> Option<PathBuf> {
-    home_dir().map(|h| h.join(".claude.json"))
+    user_mcp_path_from(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), home_dir())
+}
+
+/// `default_user_mcp_path`, with the environment handed in.
+fn user_mcp_path_from(config_dir: Option<&std::ffi::OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match config_dir_override(config_dir) {
+        Some(dir) => Some(dir.join(".claude.json")),
+        None => home.map(|h| h.join(".claude.json")),
+    }
 }
 
 /// What happened to the store itself on this run.
@@ -1987,7 +2041,7 @@ fn switch_notes(
 /// than worked around: if the gate will not accept its own starting notes, that
 /// is worth seeing, not hiding.
 pub fn seed_working_contract(db: &Path) -> anyhow::Result<Vec<SeededItem>> {
-    let claude_json = serve::plan::default_claude_json();
+    let claude_json = default_user_mcp_path();
     seed_working_contract_with(db, claude_json.as_deref())
 }
 

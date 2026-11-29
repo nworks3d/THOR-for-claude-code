@@ -42,7 +42,7 @@ fn fixture(dir: &Path) -> std::path::PathBuf {
 
 fn doctor(db: &Path, home: &Path, extra: &[&Path]) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_doctor"));
-    cmd.arg("--db").arg(db).arg("--full").env("USERPROFILE", home).env("HOME", home).env("THOR_SCHTASKS_XML", home.join("tasks.xml"));
+    cmd.arg("--db").arg(db).arg("--full").env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR").env("HOME", home).env("THOR_SCHTASKS_XML", home.join("tasks.xml"));
     for pair in extra.chunks(2) {
         cmd.arg(pair[0]).arg(pair[1]);
     }
@@ -77,7 +77,7 @@ fn doctor_status(db: &Path, home: &Path) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(db)
-        .env("USERPROFILE", home)
+        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
         .env("HOME", home)
         .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))
         .output()
@@ -122,7 +122,7 @@ fn doctor_exits_zero_when_whoever_reads_its_output_goes_away() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(&db)
-        .env("USERPROFILE", dir.path())
+        .env("USERPROFILE", dir.path()).env_remove("CLAUDE_CONFIG_DIR")
         .env("HOME", dir.path())
         .env("THOR_SCHTASKS_XML", dir.path().join("tasks.xml"))
         .stdout(Stdio::piped())

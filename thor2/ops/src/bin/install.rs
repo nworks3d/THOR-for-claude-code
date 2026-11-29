@@ -1262,7 +1262,7 @@ fn set_plan_only(db: Option<PathBuf>, word: &str) -> ExitCode {
     }
     // Told by the user: `confirmed` when Claude Code's file had a tier to
     // confirm, `asked` when it had none.
-    let found = serve::plan::default_claude_json().map(|p| serve::plan::detect_in(&p));
+    let found = default_user_mcp_path().map(|p| serve::plan::detect_in(&p));
     let source = match found {
         Some(d) if d.tier_found => serve::plan::PlanSource::Confirmed,
         _ => serve::plan::PlanSource::Asked,
@@ -1906,7 +1906,7 @@ fn run(cli: Cli) -> ExitCode {
                 settings: Some(absolute(&settings)),
                 tool_server_file: mcp_target.as_deref().map(absolute),
             };
-            match seed_working_contract_at(&db, serve::plan::default_claude_json().as_deref(), &paths) {
+            match seed_working_contract_at(&db, default_user_mcp_path().as_deref(), &paths) {
                 Ok(seeded) => {
                     // The numbered first-session list is a lookup item, not a note.
                     let stored = seeded.iter().filter(|s| s.stored && s.id != ops::questionnaire::LOOKUP_ID).count();
@@ -1966,7 +1966,7 @@ fn run(cli: Cli) -> ExitCode {
 
     // 1a-2. The plan: read from Claude Code's own file, never guessed silently.
     // The first-session questions confirm it with the user (numbered item 1).
-    let claude_json = serve::plan::default_claude_json();
+    let claude_json = default_user_mcp_path();
     let plan_before = serve::plan::read(&db);
     match serve::plan::settle(&db, claude_json.as_deref()) {
         // A second run that finds the same plan on record changes nothing and says so.
