@@ -12,10 +12,10 @@
 use crate::event_store::{EventKind, EventStore};
 use serde_json::Value;
 use std::ffi::OsStr;
-use std::io::{BufRead, Write};
-use std::path::Path;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::io::{BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Do not push more than once per this many hours (debounce for the SessionStart hook).
 const DEBOUNCE_HOURS: u64 = 20;
@@ -62,10 +62,95 @@ fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// How long a git command that only works on this computer may take. A
+/// segment is at most 50 MB, so even `git add` of one is a matter of seconds.
+const LOCAL_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long a git command that talks to the backup's remote may take in a run
+/// nobody is waiting at by hand: the backup that starts with a session, which
+/// Claude Code stops at its own time limit (a minute). A NAS that is asleep or
+/// unreachable used to hold that start for as long as git cared to wait, which
+/// is for ever (9.9).
+const REMOTE_LIMIT: Duration = Duration::from_secs(45);
+
+/// The same for a run somebody asked for (`--force`, and the proof copy the
+/// install makes): they are waiting for the first, big push and can wait a few
+/// minutes for it.
+const REMOTE_LIMIT_FORCED: Duration = Duration::from_secs(300);
+
+/// What one finished git command said.
+struct GitRun {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Run `git -C <repo> <args>` and wait at most `limit` for it. A command that
+/// takes longer is stopped and reported, never waited for. `stdin`, when given,
+/// is fed to it.
+fn run_git(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, limit: Duration) -> anyhow::Result<GitRun> {
+    let mut child = command("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("git could not be started ({e}); git is needed for the backup"))?;
+    let feeder = stdin.and_then(|bytes| {
+        let mut pipe = child.stdin.take()?;
+        Some(std::thread::spawn(move || {
+            let _ = pipe.write_all(&bytes);
+        }))
+    });
+    // Both pipes are read while git runs, so a command that prints a lot cannot stall on a full pipe.
+    let reader = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if let Some(feeder) = feeder {
+                let _ = feeder.join();
+            }
+            return Ok(GitRun { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() });
+        }
+        if started.elapsed() > limit {
+            // Not joined: a program git started may still hold the pipes open.
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!(
+                "git {} took longer than {} seconds and was stopped (is the place the backup goes to switched on and reachable?)",
+                args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or(""),
+                limit.as_secs().max(1)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn git(repo: &Path, args: &[&str]) -> anyhow::Result<()> {
-    let out = command("git").arg("-C").arg(repo).args(args).output()?;
-    if !out.status.success() {
-        anyhow::bail!("git {:?} failed: {}", args, failure_reason(&String::from_utf8_lossy(&out.stderr)));
+    git_within(repo, args, LOCAL_LIMIT)
+}
+
+/// A git command that talks to the backup's remote (`pull`, `push`).
+fn git_remote(repo: &Path, args: &[&str], force: bool) -> anyhow::Result<()> {
+    git_within(repo, args, if force { REMOTE_LIMIT_FORCED } else { REMOTE_LIMIT })
+}
+
+fn git_within(repo: &Path, args: &[&str], limit: Duration) -> anyhow::Result<()> {
+    let run = run_git(repo, args, None, limit)?;
+    if !run.status.success() {
+        anyhow::bail!("git {:?} failed: {}", args, failure_reason(&String::from_utf8_lossy(&run.stderr)));
     }
     Ok(())
 }
@@ -130,10 +215,7 @@ fn last_commit_age_hours(repo: &Path, subdir: &str) -> Option<u64> {
 /// comment on the defect this closes.
 fn last_commit_age_hours_at(repo: &Path, subdir: &str, rev: &str) -> Option<u64> {
     let pathspec = format!("{subdir}/");
-    let out = command("git")
-        .arg("-C").arg(repo)
-        .args(["log", "-1", "--format=%ct", rev, "--", &pathspec])
-        .output().ok()?;
+    let out = run_git(repo, &["log", "-1", "--format=%ct", rev, "--", &pathspec], None, LOCAL_LIMIT).ok()?;
     let ts: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(now.saturating_sub(ts) / 3600)
@@ -156,7 +238,7 @@ pub struct Target {
 }
 
 fn git_text(repo: &Path, args: &[&str]) -> Option<String> {
-    let out = command("git").arg("-C").arg(repo).args(args).output().ok()?;
+    let out = run_git(repo, args, None, LOCAL_LIMIT).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -217,10 +299,7 @@ pub fn resolve_target(repo: &Path, requested: Option<&str>) -> anyhow::Result<Ta
         _ => git_text(repo, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_else(|| "main".to_string()),
     };
     let tracking_ref = format!("refs/remotes/{remote}/{branch}");
-    let has_tracking = command("git")
-        .arg("-C").arg(repo)
-        .args(["rev-parse", "--verify", "-q", &tracking_ref])
-        .output()
+    let has_tracking = run_git(repo, &["rev-parse", "--verify", "-q", &tracking_ref], None, LOCAL_LIMIT)
         .map(|o| o.status.success())
         .unwrap_or(false);
     Ok(Target { remote, branch, tracking: has_tracking.then_some(tracking_ref) })
@@ -301,6 +380,20 @@ fn backup_inner(
         "backup subdirectory must be a single plain directory name, got {subdir:?}"
     );
 
+    // ONE BACKUP AT A TIME in one backup repository (9.9). The hourly task and
+    // the backup that starts with a session could run at the same moment, and
+    // two runs in one git folder stop each other at git's own index lock, which
+    // read as a failed backup. The second one says so and does nothing; the
+    // line starts with "backup is " like the debounce line, so the program
+    // that prints it records no new copy and no failure.
+    let _lock = match take_run_lock(repo) {
+        RunLock::Taken(lock) => Some(lock),
+        RunLock::Busy { minutes } => {
+            return Ok(format!("backup is already running in another process (started {minutes} min ago) - skipping this run"))
+        }
+        RunLock::Unavailable => None,
+    };
+
     // A previous run may have committed and then failed to PUSH (network
     // down, the NAS asleep, whatever) - that commit is still sitting on the
     // local branch, invisible to anyone who only ever reads the remote.
@@ -324,7 +417,7 @@ fn backup_inner(
                         "dropped {dropped} local backup commit(s) holding a file too big to push (the export is regenerated below)"
                     ));
                 } else {
-                    git(repo, &["push", &remote, &branch])?;
+                    git_remote(repo, &["push", &remote, &branch], force)?;
                     pushed_note = Some(format!("pushed {ahead} backup commit(s) that had not reached the remote"));
                 }
             }
@@ -360,12 +453,11 @@ fn backup_inner(
     // nothing to sync with and nothing to push to.
     let local_only = remote_names(repo).is_empty();
     if !local_only {
-        git(repo, &["pull", "--rebase", "--autostash", &remote, &branch])?;
+        git_remote(repo, &["pull", "--rebase", "--autostash", &remote, &branch], force)?;
     }
     git(repo, &["add", &pathspec])?;
     // nothing changed? do not make an empty commit
-    let clean = command("git").arg("-C").arg(repo)
-        .args(["diff", "--cached", "--quiet", "--", &pathspec]).status()?.success();
+    let clean = run_git(repo, &["diff", "--cached", "--quiet", "--", &pathspec], None, LOCAL_LIMIT)?.status.success();
     if clean {
         return Ok(prefix(format!("no change since last backup ({n} events) - nothing to commit")));
     }
@@ -376,8 +468,68 @@ fn backup_inner(
     if local_only {
         return Ok(prefix(format!("committed {subdir} local backup ({n} events); no remote, so nothing left this machine")));
     }
-    git(repo, &["push", &remote, &branch])?;
+    git_remote(repo, &["push", &remote, &branch], force)?;
     Ok(prefix(format!("pushed {subdir} backup ({n} events)")))
+}
+
+/// The file in the backup repository's own `.git` folder that says a backup is
+/// running in it.
+const RUN_LOCK_FILE: &str = "thor-backup.lock";
+
+/// A lock this old belongs to a run that was killed (Claude Code stops a hook at
+/// its time limit, a machine can lose power): no run takes this long, because
+/// every git command is stopped at its own limit. It is taken over.
+const RUN_LOCK_STALE: Duration = Duration::from_secs(3600);
+
+/// A backup running in this repository. The lock goes when this value does.
+struct RunLockGuard {
+    path: PathBuf,
+}
+
+impl Drop for RunLockGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+enum RunLock {
+    Taken(RunLockGuard),
+    /// Another backup holds it, and has for this long.
+    Busy { minutes: u64 },
+    /// A lock could not be made here (no `.git` folder to hold it, no right to
+    /// write). The backup goes on without: a lock problem never stops a backup.
+    Unavailable,
+}
+
+/// Take the one-backup-at-a-time lock of `repo` (see `backup_inner`).
+fn take_run_lock(repo: &Path) -> RunLock {
+    let git_dir = repo.join(".git");
+    if !git_dir.is_dir() {
+        return RunLock::Unavailable;
+    }
+    let path = git_dir.join(RUN_LOCK_FILE);
+    // Twice: the first attempt may find a stale lock, which is removed before the second.
+    for _ in 0..2 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let _ = writeln!(file, "{}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+                return RunLock::Taken(RunLockGuard { path });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                match age {
+                    Some(age) if age >= RUN_LOCK_STALE => {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    Some(age) => return RunLock::Busy { minutes: age.as_secs() / 60 },
+                    // Its age cannot be read: treat it as fresh, never as a reason to run twice.
+                    None => return RunLock::Busy { minutes: 0 },
+                }
+            }
+            Err(_) => return RunLock::Unavailable,
+        }
+    }
+    RunLock::Busy { minutes: 0 }
 }
 
 /// The whole event log as one JSON line per event (no trailing newline), by seq.
@@ -516,7 +668,7 @@ pub fn restore_path(store: &mut EventStore, path: &Path) -> anyhow::Result<usize
 /// commits were dropped; the export is regenerated by the caller.
 fn drop_unpushable_backup_commits(repo: &Path, subdir: &str, limit: u64, tracking: &str) -> anyhow::Result<usize> {
     let git_out = |args: &[&str]| -> anyhow::Result<String> {
-        let out = command("git").arg("-C").arg(repo).args(args).output()?;
+        let out = run_git(repo, args, None, LOCAL_LIMIT)?;
         if !out.status.success() {
             anyhow::bail!("git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr).trim());
         }
@@ -531,20 +683,7 @@ fn drop_unpushable_backup_commits(repo: &Path, subdir: &str, limit: u64, trackin
             batch_in.push('\n');
         }
     }
-    let mut child = command("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["cat-file", "--batch-check=%(objectsize)"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let mut stdin = child.stdin.take().expect("piped stdin");
-    let feed = std::thread::spawn(move || {
-        let _ = stdin.write_all(batch_in.as_bytes());
-    });
-    let out = child.wait_with_output()?;
-    let _ = feed.join();
+    let out = run_git(repo, &["cat-file", "--batch-check=%(objectsize)"], Some(batch_in.into_bytes()), LOCAL_LIMIT)?;
     let too_big = String::from_utf8_lossy(&out.stdout)
         .lines()
         .any(|l| l.trim().parse::<u64>().map(|n| n > limit).unwrap_or(false));
@@ -1221,6 +1360,89 @@ mod tests {
         assert_eq!(target.branch, "main");
         assert_eq!(target.tracking.as_deref(), Some("refs/remotes/nas/main"));
         assert_eq!(remote_url(&fx.work, "nas").as_deref(), Some(nas.to_str().unwrap()));
+    }
+
+    // ------------------------------------- one backup at a time, and no hang (9.9)
+
+    /// The backup folder's lock file (what another running backup leaves).
+    fn lock_of(repo: &Path) -> PathBuf {
+        repo.join(".git").join(RUN_LOCK_FILE)
+    }
+
+    #[test]
+    fn a_backup_started_while_another_runs_does_nothing_and_does_not_fail() {
+        let fx = make_git_fixture();
+        let mut store = EventStore::in_memory().unwrap();
+        seed(&mut store);
+        std::fs::write(lock_of(&fx.work), "running").unwrap();
+
+        let out = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+
+        // "backup is ..." is the start of every line the backup program reads as "sent nothing, failed nothing".
+        assert!(out.starts_with("backup is already running"), "{out}");
+        assert!(!fx.work.join("thor2").exists(), "nothing was exported while another run held the folder");
+        assert!(lock_of(&fx.work).exists(), "the other run's lock is left alone");
+
+        std::fs::remove_file(lock_of(&fx.work)).unwrap();
+        let out = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+        assert!(out.starts_with("pushed thor2 backup"), "{out}");
+        assert!(!lock_of(&fx.work).exists(), "the lock goes when the run ends");
+    }
+
+    #[test]
+    fn a_lock_left_by_a_killed_run_is_taken_over_after_an_hour_and_not_before() {
+        let fx = make_git_fixture();
+        let mut store = EventStore::in_memory().unwrap();
+        seed(&mut store);
+        let set_age = |secs: u64| {
+            std::fs::write(lock_of(&fx.work), "killed").unwrap();
+            let file = std::fs::OpenOptions::new().write(true).open(lock_of(&fx.work)).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(secs)).unwrap();
+        };
+
+        set_age(30 * 60);
+        let young = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+        assert!(young.starts_with("backup is already running") && young.contains("(started 30 min ago)"), "{young}");
+
+        set_age(2 * 3600);
+        let old = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+        assert!(old.starts_with("pushed thor2 backup"), "a lock two hours old is a killed run's: {old}");
+        assert!(!lock_of(&fx.work).exists());
+    }
+
+    #[test]
+    fn a_failed_run_still_lets_go_of_the_lock() {
+        let fx = make_git_fixture();
+        let mut store = EventStore::in_memory().unwrap();
+        seed(&mut store);
+        git_ok(&fx.work, &["remote", "set-url", "--push", "origin", "/no/such/path"]);
+
+        assert!(backup_to_repo(&store, &fx.work, "thor2", true).is_err());
+
+        assert!(!lock_of(&fx.work).exists(), "the next run must not find a lock a failure left");
+    }
+
+    /// A git command that never ends (a sleeping NAS) is stopped at its limit and
+    /// reported, instead of holding the session start that runs the backup.
+    #[test]
+    fn a_git_command_that_hangs_is_stopped_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        git_ok(dir.path(), &["init", "-q"]);
+        let started = Instant::now();
+
+        let err = run_git(dir.path(), &["-c", "alias.hang=!sleep 5", "hang"], None, Duration::from_millis(300))
+            .err()
+            .expect("a command that outlives its limit is an error");
+
+        assert!(started.elapsed() < Duration::from_secs(4), "it was waited for: {:?}", started.elapsed());
+        assert!(err.to_string().contains("took longer than") && err.to_string().contains("hang"), "{err}");
+    }
+
+    #[test]
+    fn a_remote_command_of_a_run_nobody_waits_at_ends_before_claude_codes_own_limit() {
+        // Claude Code stops a hook after a minute. The run it started must give up first.
+        assert!(REMOTE_LIMIT < Duration::from_secs(60), "{REMOTE_LIMIT:?}");
+        assert!(REMOTE_LIMIT_FORCED > REMOTE_LIMIT, "a run somebody asked for may wait longer");
     }
 
     // --------------------------------------- no console window on Windows (9.6)
