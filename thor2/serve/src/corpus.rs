@@ -458,9 +458,10 @@ pub fn select_calls_until(
     let mut patches: HashMap<String, CallRow> = HashMap::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut lines_read = 0u64;
-    for line in std::io::BufReader::new(file).lines() {
-        let Ok(line) = line else { break };
-        read_bytes += line.len() as u64 + 1;
+    // A line that is not valid text is read with its bad bytes replaced and counted by its real
+    // size: stopping there kept the reading at that line for good.
+    for (line, len) in crate::attest::text_lines_with_len(std::io::BufReader::new(file)) {
+        read_bytes += len;
         lines_read += 1;
         if lines_read % 512 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
             stopped = Some(ScanStopped { read_bytes, file_bytes, calls_seen });

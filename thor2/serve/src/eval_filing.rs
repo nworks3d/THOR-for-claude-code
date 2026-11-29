@@ -184,7 +184,7 @@ fn session_made_a_thor_call(db_path: &Path, session: &str) -> bool {
 /// array with a `tool_use` block carrying a string `id` and `name`.
 fn holds_a_known_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
         v.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_array()).is_some_and(|blocks| {
             blocks.iter().any(|b| {
@@ -202,7 +202,7 @@ fn holds_a_known_tool_use(file: &Path) -> bool {
 /// context, a pasted note) is neither: only structure counts.
 fn holds_an_unreadable_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         match serde_json::from_str::<Value>(&line) {
             Ok(v) => has_tool_use_structure(&v),
             Err(_) => true,
@@ -260,7 +260,7 @@ pub fn start_note_shown(files: &[PathBuf], start: &EvaluationStart) -> bool {
     let record = format!("THOR's record '{}'", start.id);
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("THOR's record")).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("THOR's record")).any(|line| {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
             let Some(attachment) = v.get("attachment") else { return false };
             hook_texts(attachment).iter().any(|text| text.contains(&opening) && text.contains(&record))
@@ -998,7 +998,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
         .iter()
         .filter_map(|file| std::fs::File::open(file).ok())
         .flat_map(|handle| {
-            BufReader::new(handle).lines().map_while(Result::ok).filter_map(|line| {
+            crate::attest::text_lines(BufReader::new(handle)).filter_map(|line| {
                 if !line.contains("\"hookName\":\"SessionStart:") {
                     return None;
                 }
@@ -1018,7 +1018,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
 fn restarted_after(files: &[PathBuf], after_unix: i64) -> bool {
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).any(|line| {
             if !line.contains("\"hookName\":\"SessionStart:") {
                 return false;
             }
