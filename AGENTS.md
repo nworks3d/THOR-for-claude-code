@@ -798,12 +798,21 @@ a family of names, end it with one `*`: `/thor*` catches `/thor-probe` and
 or owner-approval rule: one that only asks for `--help` or `--version`, a call
 with `--help` as the first word after the command (or after one subcommand word,
 as in `docker compose up --help`; a `--help` further along does not count), a
-`git push --dry-run` (or `-n`), or a PowerShell cmdlet call (a Verb-Noun name
-such as `Remove-Item`) with `-WhatIf`. `-n` and `--dry-run` count only as a flag
-of `git push` itself, never as the value of an option such as `-o` or
-`--receive-pack`, and `-WhatIf` means nothing to `git`, `gh` or any other
-program. The flag has to be on the same command as the rule's, not on a later
-one joined by `&&` or `;`.
+`git push --dry-run` (or `-n`), a `git commit --dry-run` (there `-n` does NOT
+count: on a commit it skips the hooks of a real commit), or a PowerShell cmdlet
+call (a Verb-Noun name such as `Remove-Item`) with `-WhatIf`. `-n` and
+`--dry-run` count only as a flag of the git command itself, never as the value of
+an option such as `-o`, `-m` or `--receive-pack`, and `-WhatIf` means nothing to
+`git`, `gh` or any other program. The flag has to be on the same command as the
+rule's, not on a later one joined by `&&` or `;`.
+
+**A forbidden flag is read on the command it is typed on.** A literal that is one
+flag (it starts with `-` and holds no space) counts only as a word of the command
+itself: the same flag on another command of the pipeline (`git commit -m x | tail
+-n 3` under a rule that forbids `-n` on a commit), inside a quoted message or in a
+heredoc message is not that command's flag. When a word of the command is filled
+in at run time (`$F`, a backtick, `@args`) or `xargs` hands the words over, the
+whole line is read, as for any other literal.
 
 **A `requires` answer can be matched a little more loosely, and one answer is
 reserved.** A plain answer with no hyphen in it ("subagent") is also found when

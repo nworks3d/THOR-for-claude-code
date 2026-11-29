@@ -2710,11 +2710,20 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             };
             // The prompt names ANOTHER project that has its own folder: the
             // assistant is told to propose a session there (`other_project`).
-            let eval_note = match (eval_note, serve::other_project::named_in_prompt(&store, prompt_text, session_project.as_deref())) {
+            // Said once per session and project: it used to come with every message that named
+            // the other project. A run that records nothing says it without remembering.
+            let other_note = serve::other_project::named_in_prompt(&store, prompt_text, session_project.as_deref()).and_then(|other| {
+                let line = serve::other_project::prompt_note(&other);
+                match no_record {
+                    true => Some(line),
+                    false => said_once_keyed(db_path, &session_id, &serve::other_project::once_key(&other), line),
+                }
+            });
+            let eval_note = match (eval_note, other_note) {
                 (Some(note), Some(other)) => Some(format!("{note}
 
-{}", serve::other_project::prompt_note(&other))),
-                (None, Some(other)) => Some(serve::other_project::prompt_note(&other)),
+{other}")),
+                (None, Some(other)) => Some(other),
                 (note, None) => note,
             };
             // The prompt names a subject that has notes but no folder: the assistant is told
@@ -8335,10 +8344,14 @@ fn format_code_provenance(p: &lookup::CodeProvenance) -> String {
     let differ = p.files_differ.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".to_string());
     let uncommitted =
         p.uncommitted_changed.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".to_string());
-    format!(
+    let line = format!(
         "code index at commit {}, current commit {current}, {differ} file(s) differ, {uncommitted} file(s) uncommitted",
         p.indexed_commit
-    )
+    );
+    match lookup::other_checkout_line(p) {
+        Some(other) => format!("{line}. {other}"),
+        None => line,
+    }
 }
 
 /// Surface 4's code door: search the code index against a repository,
@@ -8360,6 +8373,9 @@ fn cmd_search_code(index_db: &Path, repo: &Path, query: &str, limit: usize) {
                     hit.path, hit.start_line, hit.end_line, hit.commit_id, hit.text
                 );
             }
+            if let Some(note) = &answer.note {
+                println!("{note}");
+            }
         }
         Err(e) => {
             eprintln!("{e}");
@@ -8377,16 +8393,18 @@ fn cmd_where_used(index_db: &Path, repo: &Path, name: &str, limit: usize) {
             println!("{}", format_code_provenance(&usage.provenance));
             if usage.defined_at.is_empty() && usage.referenced_at.is_empty() {
                 println!("the index knows no symbol named '{name}'");
+                usage.notes.iter().for_each(|note| println!("{note}"));
                 return;
             }
-            println!("defined at ({}):", usage.defined_at.len());
+            println!("defined at ({} of {}):", usage.defined_at.len(), usage.defined_total);
             for s in &usage.defined_at {
                 println!("  {}:{}", s.path, s.line);
             }
-            println!("used at ({}):", usage.referenced_at.len());
+            println!("used at ({} of {}):", usage.referenced_at.len(), usage.referenced_total);
             for s in &usage.referenced_at {
                 println!("  {}:{}", s.path, s.line);
             }
+            usage.notes.iter().for_each(|note| println!("{note}"));
         }
         Err(e) => {
             eprintln!("{e}");

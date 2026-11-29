@@ -3013,11 +3013,27 @@ project (a git repository that THOR's install has read); a plain folder for a su
 directly and use lookup for what the memory holds. Nothing is wrong. If this is a programming project, run THOR's \
 install from inside it, then ask the person to restart Claude Code";
 
+/// "3" when the whole list is shown, "3 of 12" when the limit cut it.
+fn shown_of(shown: usize, total: usize) -> String {
+    match total > shown {
+        true => format!("{shown} of {total}"),
+        false => shown.to_string(),
+    }
+}
+
 /// How stale this answer is, in one sentence. Defined once and shared by every
 /// code tool: provenance is prose, not a boolean, and "the checkout could not
 /// be read" is a different answer from "nothing drifted". Collapsing those two
 /// is exactly how a stale hit reads as a fresh one.
 fn drift_line(p: &serve::lookup::CodeProvenance) -> String {
+    let drift = drift_of(p);
+    match serve::lookup::other_checkout_line(p) {
+        Some(other) => format!("{drift} {other}"),
+        None => drift,
+    }
+}
+
+fn drift_of(p: &serve::lookup::CodeProvenance) -> String {
     match &p.current_commit {
         Err(reason) => format!(
             "indexed at commit {}. The checkout could not be read just now ({reason}), so \
@@ -4623,19 +4639,24 @@ impl ThorMcpServer {
             Ok(usage) => {
                 if usage.defined_at.is_empty() && usage.referenced_at.is_empty() {
                     return format!(
-                        "the index knows no symbol named '{}'. {}",
+                        "the index knows no symbol named '{}'. {} {}",
                         args.name,
-                        drift_line(&usage.provenance)
+                        drift_line(&usage.provenance),
+                        usage.notes.join(" ")
                     );
                 }
                 let mut out = format!("{}\n", drift_line(&usage.provenance));
-                out.push_str(&format!("defined at ({}):\n", usage.defined_at.len()));
+                out.push_str(&format!("defined at ({}):\n", shown_of(usage.defined_at.len(), usage.defined_total)));
                 for s in &usage.defined_at {
                     out.push_str(&format!("  {}:{}\n", s.path, s.line));
                 }
-                out.push_str(&format!("used at ({}):\n", usage.referenced_at.len()));
+                out.push_str(&format!("used at ({}):\n", shown_of(usage.referenced_at.len(), usage.referenced_total)));
                 for s in &usage.referenced_at {
                     out.push_str(&format!("  {}:{}\n", s.path, s.line));
+                }
+                for note in &usage.notes {
+                    out.push_str(note);
+                    out.push('\n');
                 }
                 out
             }
@@ -4688,6 +4709,10 @@ impl ThorMcpServer {
                         "{}:{}-{}\n{}\n\n",
                         hit.path, hit.start_line, hit.end_line, hit.text
                     ));
+                }
+                if let Some(note) = &answer.note {
+                    out.push_str(note);
+                    out.push('\n');
                 }
                 out
             }
@@ -5230,6 +5255,24 @@ mod tests {
         ] {
             assert_eq!(secret_in_arguments(&RawArgs(raw)), None);
         }
+    }
+
+    /// A code answer whose index came from another checkout says so, and a list the limit cut
+    /// says how many there are in all.
+    #[test]
+    fn a_code_answer_names_another_checkout_and_a_cut_list() {
+        let mut p = serve::lookup::CodeProvenance {
+            indexed_commit: "abc1234".to_string(),
+            current_commit: Ok("abc1234".to_string()),
+            files_differ: Some(0),
+            uncommitted_changed: Some(0),
+            other_checkout: None,
+        };
+        assert_eq!(drift_line(&p), "indexed at commit abc1234, checkout matches.");
+        p.other_checkout = Some(("C:/work/repo".to_string(), "C:/work/repo-worktree".to_string()));
+        let line = drift_line(&p);
+        assert!(line.contains("another checkout") && line.contains("C:/work/repo-worktree") && line.contains("open the real file"), "{line}");
+        assert_eq!((shown_of(3, 3), shown_of(3, 12)), ("3".to_string(), "3 of 12".to_string()));
     }
 
     /// Defect 63: `targets` given as a plain string names the shape wanted.
