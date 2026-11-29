@@ -141,6 +141,13 @@ pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result
     write_atomic_with(path, contents.as_ref(), true)
 }
 
+/// `write` for a file that is written whatever the folder's hold says: a copy's own evaluation
+/// state (a copy holds its folder against every other write), a file the installer or the ship
+/// job writes. The same one-piece write, so a reader never sees half a file.
+pub fn write_always(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    write_atomic(path, contents.as_ref())
+}
+
 fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     write_atomic_with(path, contents, false)
 }

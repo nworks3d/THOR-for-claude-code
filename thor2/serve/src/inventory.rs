@@ -638,7 +638,7 @@ fn files_worth_a_snapshot(projects_dir: &Path, home: &Path) -> Vec<String> {
 /// the tidy note is seeded; files already gone then never appear.
 pub fn snapshot_loose_now(db: &Path, home: &Path) -> std::io::Result<usize> {
     let paths = files_worth_a_snapshot(&default_projects_dir(home), home);
-    std::fs::write(snapshot_path(db), serde_json::to_string(&paths).unwrap_or_default())?;
+    crate::store_dir::write_always(&snapshot_path(db), serde_json::to_string(&paths).unwrap_or_default())?;
     Ok(paths.len())
 }
 

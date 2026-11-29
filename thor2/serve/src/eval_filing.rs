@@ -896,12 +896,15 @@ pub fn note_tool_server_build(db: &Path, session: &str, started: i64, renderer: 
         return;
     }
     let path = db.with_file_name(BUILDS_FILE);
+    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // the same moment each wrote the file from its own reading, and one entry was lost.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut all: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     all.retain(|e| e.get("session").and_then(Value::as_str) != Some(session));
     all.push(serde_json::json!({ "session": session, "started": started, "renderer": renderer, "filing": filing }));
     let skip = all.len().saturating_sub(BUILDS_KEPT);
     let all: Vec<Value> = all.into_iter().skip(skip).collect();
-    let _ = std::fs::write(&path, serde_json::to_string(&all).unwrap_or_default());
+    let _ = crate::store_dir::write(&path, serde_json::to_string(&all).unwrap_or_default());
 }
 
 /// The (renderer, filing format) the tool server of `session` recorded, if it did.
@@ -1061,10 +1064,9 @@ fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: 
 /// lists open (a verdict, a re-read, a teeth batch or A4 rule, a dispute);
 /// since that evaluation, a report that does not count, a write to an item
 /// of the project outside an attested THOR call, a live rule of the project
-/// that `settlement` calls owed, judgement debt in the project that was served
-/// since that evaluation started in a session of the project (debt that fired
-/// nowhere since then is on no list, so it is not rot), an open THOR bug
-/// candidate, or a rule of the project the false-block sweep flags.
+/// that `settlement` calls owed, an open THOR bug candidate, or a rule of the
+/// project the false-block sweep flags. The backlog of verdicts that no
+/// evaluation listed is NOT rot (the owner's decision of 2026-11-29, see below).
 pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     let Some(valid) = newest_valid_evaluation(store, Some(project)) else {
         return Some("no evaluation of it counts".to_string());

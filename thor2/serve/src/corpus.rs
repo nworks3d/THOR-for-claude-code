@@ -358,10 +358,9 @@ pub fn prune_file(path: &Path, cap: u64, now: i64) {
         out.push_str(line);
         out.push('\n');
     }
-    let tmp = path.with_extension("jsonl.tmp");
-    if std::fs::write(&tmp, out).is_ok() && std::fs::rename(&tmp, path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
+    // Written through `store_dir::write` (audit of 2026-11-29, 10.8): one temporary file per
+    // writer and a rename, so two writers never share a temporary file and no reader sees half.
+    let _ = crate::store_dir::write(path, out);
 }
 
 /// Keep both files to their window and cap (the sweep calls this).
@@ -657,10 +656,7 @@ fn save_cursor(db: &Path, cursor: &Cursor, now: i64) {
     let from = now - (KEEP_DAYS + 1) * 86_400;
     let kept = Cursor { files: cursor.files.iter().filter(|(_, c)| c.at >= from).map(|(k, v)| (k.clone(), v.clone())).collect() };
     if let Ok(text) = serde_json::to_string(&kept) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 

@@ -6,8 +6,10 @@
 //! conversation nothing they read has usually changed, so the same 4 to 5 seconds were spent
 //! again at every Stop.
 //!
-//! The answer is kept in one small file beside the store, for one project and session and one
-//! hour at the most, and for one of two things:
+//! The answer is kept in one small file beside the store, per project and session (the newest
+//! eight; until 2026-11-29 there was ONE place, so two held conversations that ended their turns
+//! in turn each threw the other's answer away and both read the log again at every Stop), for
+//! one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
 //!   candidates and the sweep): anything else that is written changes it, and the readings are
 //!   made again;
@@ -26,7 +28,10 @@ const FILE: &str = "eval-ask-cache.json";
 /// How long a kept reading may be used at the most, in seconds.
 const MAX_AGE_SECS: i64 = 3600;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// How many conversations' answers are kept side by side.
+const SLOTS_KEPT: usize = 8;
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Kept {
     /// What the readings are about: `tip <seq>` or `start <record id>`.
     anchor: String,
@@ -77,13 +82,37 @@ fn start_anchor(start_id: &str) -> String {
     format!("start {start_id}")
 }
 
-fn read_kept(db: &Path) -> Option<Kept> {
-    std::fs::read_to_string(path(db)).ok().and_then(|text| serde_json::from_str(&text).ok())
+/// The project and session of a scope (`project|session|hour`): what an answer is kept under.
+fn slot_of(scope: &str) -> &str {
+    scope.rsplit_once('|').map_or(scope, |(slot, _)| slot)
+}
+
+/// The hour of a scope, for dropping the oldest answer.
+fn hour_of(scope: &str) -> i64 {
+    scope.rsplit_once('|').and_then(|(_, hour)| hour.parse().ok()).unwrap_or(0)
+}
+
+/// Every kept answer. A file in the old one-answer shape does not parse and reads as none.
+fn read_all(db: &Path) -> std::collections::BTreeMap<String, Kept> {
+    std::fs::read_to_string(path(db)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// The answer kept for the project and session of `scope`.
+fn read_kept(db: &Path, scope: &str) -> Option<Kept> {
+    read_all(db).remove(slot_of(scope))
 }
 
 fn write_kept(db: &Path, kept: &Kept) {
-    if let Ok(text) = serde_json::to_string(kept) {
-        let _ = crate::store_dir::write(&path(db), text);
+    let file = path(db);
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
+    let mut all = read_all(db);
+    all.insert(slot_of(&kept.scope).to_string(), kept.clone());
+    while all.len() > SLOTS_KEPT {
+        let Some(oldest) = all.iter().min_by_key(|(_, k)| hour_of(&k.scope)).map(|(slot, _)| slot.clone()) else { break };
+        all.remove(&oldest);
+    }
+    if let Ok(text) = serde_json::to_string(&all) {
+        let _ = crate::store_dir::write(&file, text);
     }
 }
 
@@ -93,7 +122,7 @@ fn write_kept(db: &Path, kept: &Kept) {
 /// finds them. Only readings kept under `tip_before` move; anything else is left as it is.
 pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before: Option<i64>, start_id: &str) {
     let Some(tip_before) = tip_before else { return };
-    let Some(mut kept) = read_kept(db) else { return };
+    let Some(mut kept) = read_kept(db, &scope_of(project, session, now)) else { return };
     if kept.anchor != tip_anchor(tip_before) || kept.scope != scope_of(project, session, now) {
         return;
     }
@@ -127,7 +156,7 @@ pub fn readings(
     let stamps = stamps_of(db);
     let follows_start = anchor.starts_with("start ");
     let still_valid = |k: &Kept| k.anchor == anchor && k.scope == scope && (follows_start || k.stamps == stamps);
-    let mut kept = read_kept(db).filter(still_valid).unwrap_or_else(|| Kept { anchor, scope, stamps, ..Kept::default() });
+    let mut kept = read_kept(db, &scope).filter(still_valid).unwrap_or_else(|| Kept { anchor, scope, stamps, ..Kept::default() });
     let mut changed = false;
     if kept.owed_words.is_empty() {
         kept.owed_words = owed_words();
@@ -206,6 +235,29 @@ mod tests {
         let db = dir.join("thor.db");
         let store = EventStore::new(&db).unwrap();
         (db, store)
+    }
+
+    /// Two conversations that end their turns in turn each keep their own answer.
+    #[test]
+    fn two_sessions_asking_in_turn_do_not_throw_each_others_readings_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, store) = store_in(dir.path());
+        let calls = Cell::new(0);
+        let ask = |session: &str| {
+            readings(&db, &store, "demo", session, 1_000, None, false, || {
+                calls.set(calls.get() + 1);
+                "3 item(s)".to_string()
+            }, || None)
+        };
+        for _ in 0..3 {
+            ask("s1");
+            ask("s2");
+        }
+        assert_eq!(calls.get(), 2, "one reading per session, not one per Stop");
+        for n in 0..SLOTS_KEPT + 3 {
+            readings(&db, &store, "demo", &format!("more-{n}"), 1_000, None, false, || "x".to_string(), || None);
+        }
+        assert_eq!(read_all(&db).len(), SLOTS_KEPT, "the file keeps a fixed number of answers");
     }
 
     #[test]

@@ -543,7 +543,9 @@ pub fn flag_marker_text_at(
     markers.insert(
         session_id.to_string(),
         Marker {
-            prompt: prompt.to_string(),
+            // Kept beside the store for up to 30 days: a secret typed in a prompt is blanked
+            // first, as in THOR's other records of what was typed (until 2026-11-29 it was not).
+            prompt: crate::deliver::redact_secrets(prompt),
             seq_at_flag,
             blocked_once: false,
             tier: None,
@@ -926,6 +928,15 @@ mod tests {
         let a = markers.get("session-a").expect("session-a must see its own marker");
         assert!(a.tier.is_none(), "a freshly flagged marker must carry no AUTHORITATIVE verdict yet");
         assert_eq!(a.prompt, "from now on always run the linter first");
+    }
+
+    /// A secret typed in a prompt is not kept in the marker file.
+    #[test]
+    fn a_secret_in_a_prompt_is_blanked_in_the_marker() {
+        let token = format!("{}{}", ["gh", "p_"].concat(), "Qz".repeat(18));
+        let text = flag_marker_text(None, "s1", &format!("from now on always log in with {token} first"), 5, None).unwrap();
+        assert!(!text.contains(&token), "{text}");
+        assert!(read_markers(&text)["s1"].prompt.contains("always log in with"), "the rest of the prompt is kept: {text}");
     }
 
     /// Field test 15, collect 19f: `capture-owed.json` only grew (64 sessions,

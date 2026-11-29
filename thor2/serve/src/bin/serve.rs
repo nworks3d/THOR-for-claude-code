@@ -3203,6 +3203,11 @@ fn changelog_flow_line(db_path: &Path, session_id: &str, project: Option<&str>, 
 /// `UserPromptSubmit` arm above and `payload_is_from_a_subagent`'s own doc
 /// comment.
 fn capture_flag(store: &thor_core::event_store::EventStore, db_path: &Path, session_id: &str, prompt_text: &str) {
+    // `Off` disables the whole capture guard: nothing reads the marker then, so nothing is
+    // written either (until 2026-11-29 the prompt was still kept for 30 days).
+    if load_capture_mode(db_path) == capture::CaptureMode::Off {
+        return;
+    }
     // seq_at_flag = the store's current max event seq: `get_next_seq` is
     // "the next seq a write would take", i.e. max + 1, so max is that minus
     // one (0 on a genuinely empty store - `saturating_sub` so this can never
@@ -3210,6 +3215,9 @@ fn capture_flag(store: &thor_core::event_store::EventStore, db_path: &Path, sess
     let Ok(next_seq) = store.get_next_seq() else { return };
     let seq_at_flag = next_seq.saturating_sub(1);
     let marker_path = capture::default_marker_path(db_path);
+    // Read and written under the file's lock: two sessions flagging at the same moment each
+    // wrote the file from its own reading, and one marker was lost.
+    let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&marker_path));
     let existing = std::fs::read_to_string(&marker_path).ok();
     // The NARROW trigger set is the compiled-in default the moment no real
     // `guard-capture-rulebook.json` exists yet - see
@@ -3489,6 +3497,9 @@ fn record_session_watermark(db_path: &Path, session_id: &str) {
     let Ok(store) = serve::store_dir::open_existing(db_path) else { return };
     let Ok((tip, _)) = store.contiguous_tip() else { return };
     let path = watermark_path(db_path);
+    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // the same moment each wrote the file from its own reading, and one entry was lost.
+    let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
     let mut marks: std::collections::BTreeMap<String, i64> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -3664,7 +3675,17 @@ fn crowding_debt_within(
     // Owed from earlier Stops first (they were written first), then written
     // since: a declare or a revise above the stored position.
     // Retractions are read too, because retracting IS one of the three ways out.
-    let mut written: Vec<String> = seen.map(|s| s.pending).unwrap_or_default();
+    let seen = seen.unwrap_or_default();
+    // Notes of ANOTHER project, set aside at an earlier Stop: not read again while this session
+    // stays in the project it was in then (`crowding_seen::Seen::elsewhere`). When its project
+    // changed they are looked at again, first.
+    let mut elsewhere: Vec<String> = Vec::new();
+    let mut written: Vec<String> = Vec::new();
+    match seen.elsewhere_for.as_deref() == current_project {
+        true => elsewhere = seen.elsewhere,
+        false => written = seen.elsewhere,
+    }
+    written.extend(seen.pending);
     let mut settled: std::collections::HashSet<String> = Default::default();
     for e in &events {
         if e.seq <= since {
@@ -3675,7 +3696,7 @@ fn crowding_debt_within(
                 if !written_by_a_session_write(e, session_id) {
                     continue;
                 }
-                if !written.contains(&e.entity_id) {
+                if !written.contains(&e.entity_id) && !elsewhere.contains(&e.entity_id) {
                     written.push(e.entity_id.clone());
                 }
             }
@@ -3717,8 +3738,9 @@ fn crowding_debt_within(
         if let (Some(cur), Some(p)) = (current_project, item.project.as_deref()) {
             if cur != p {
                 // Not this session's as long as it works in `cur`; kept, so a
-                // session that moves to `p` is still asked, as before.
-                owed.push(id);
+                // session that moves to `p` is still asked, as before - set aside, so it is
+                // not read from the store again at every Stop until then.
+                elsewhere.push(id);
                 continue;
             }
         }
@@ -3763,7 +3785,9 @@ fn crowding_debt_within(
             message = Some(text);
         }
     }
-    serve::crowding_seen::save(db_path, session_id, serve::crowding_seen::Seen { seq: top, pending: owed, at: 0 }, time::now_unix());
+    elsewhere.retain(|id| !settled.contains(id));
+    let seen = serve::crowding_seen::Seen { seq: top, pending: owed, elsewhere, elsewhere_for: current_project.map(str::to_string), at: 0 };
+    serve::crowding_seen::save(db_path, session_id, seen, time::now_unix());
     message
 }
 
@@ -4009,17 +4033,18 @@ fn read_turn_marks(db: &Path) -> std::collections::BTreeMap<String, TurnMark> {
     std::fs::read_to_string(turn_marks_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-fn write_turn_mark(db: &Path, session_id: &str, mark: TurnMark) {
+fn write_turn_mark(db: &Path, session_id: &str, mark: TurnMark) -> bool {
     let path = turn_marks_path(db);
     let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
     // A file that cannot be read right now is kept as it is; one that does not parse is set aside.
     let Some(existing) = serve::store_dir::read_json_for_update::<std::collections::BTreeMap<String, TurnMark>>(&path) else {
-        return;
+        return false;
     };
     let mut all = existing.unwrap_or_default();
     all.insert(session_id.to_string(), mark);
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = serve::store_dir::write(&turn_marks_path(db), text);
+    match serde_json::to_string(&all) {
+        Ok(text) => serve::store_dir::write(&turn_marks_path(db), text).is_ok(),
+        Err(_) => false,
     }
 }
 
@@ -4103,8 +4128,12 @@ fn said_once_keyed(db_path: &Path, session_id: &str, key: &str, line: String) ->
     mark.announced.push(key);
     let skip = mark.announced.len().saturating_sub(ANNOUNCED_KEEP);
     mark.announced.drain(..skip);
-    write_turn_mark(db_path, session_id, mark);
-    Some(line)
+    // "ONCE" NEEDS ITS MEMORY (audit of 2026-11-29, 10.2). When the mark cannot be written
+    // (a read-only folder, a full disk), nothing remembers that the line was said, and it came
+    // back at the end of every turn; for a line that holds the turn that is a hold without
+    // end. A line whose "once" cannot be kept is not said. The memory that cannot be written
+    // is said by its own line (`store_dir::cannot_be_written`), which needs no memory.
+    write_turn_mark(db_path, session_id, mark).then_some(line)
 }
 
 /// A first-pass Stop: the log's tip now, and no hold yet in this turn (what
@@ -5957,6 +5986,14 @@ mod crowding_debt_tests {
             crowding_debt(&store, &db, "now", Some("other-repo")).is_none(),
             "a fact scoped to another project was another session's write, not this one's"
         );
+        // It is set aside, so the next Stop in that project does not read it from the store again.
+        let seen = serve::crowding_seen::load(&db, "now").unwrap();
+        assert_eq!(
+            (seen.pending.len(), seen.elsewhere, seen.elsewhere_for.as_deref()),
+            (0, vec!["theirs".to_string()], Some("other-repo")),
+            "another project's note waits aside until the session's project changes"
+        );
+        assert!(crowding_debt(&store, &db, "now", Some("other-repo")).is_none());
         // The session whose project it belongs to still gets nagged.
         assert!(
             crowding_debt(&store, &db, "now", Some("p")).is_some(),
