@@ -1329,20 +1329,42 @@ fn sibling(name: &str) -> Option<PathBuf> {
 
 /// Read this project's code once, under its own key, so `search_code`,
 /// `where_used` and `outline` answer here and the post-commit hook has an
-/// index to refresh. `Ok(None)` when one already exists: reading it again
-/// would throw away the commit it is at for no gain.
+/// index to refresh. `Ok(None)` when a finished read already exists: reading it
+/// again would throw away the commit it is at for no gain.
+///
+/// A FILE IS NOT A FINISHED READ (12.1). Opening the index creates its file,
+/// and a read that then failed (a project with no commit yet, git refusing the
+/// folder) left that empty file behind: the next install saw a file, said "already
+/// read", and searching the code stayed empty for ever. Now a failed read removes
+/// the file it made, and a file with no commit on record (what an older install
+/// left behind) counts as not read yet and is read again.
 fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Result<Option<usize>> {
     let db = index_root.join(format!("{key}.db"));
     if db.exists() {
-        return Ok(None);
+        match codeindex::Store::open(&db).and_then(|store| store.indexed_commit()) {
+            Ok(Some(_)) => return Ok(None),
+            // An empty leftover: read again below.
+            Ok(None) => {}
+            // Cannot be told (in use, damaged): leave it exactly as it is.
+            Err(e) => anyhow::bail!("the code index at {} could not be opened ({e}); close Claude Code and run the install again", db.display()),
+        }
     }
     // Not a git checkout? Then there is nothing to index against a commit,
     // and saying so beats writing an index that can never be refreshed.
     anyhow::ensure!(repo.join(".git").exists(), "this folder is not a git checkout");
     std::fs::create_dir_all(index_root)?;
-    let mut store = codeindex::Store::open(&db).map_err(|e| anyhow::anyhow!(e))?;
-    let stats = codeindex::build_full(&mut store, repo).map_err(|e| anyhow::anyhow!(e))?;
-    Ok(Some(stats.files_indexed))
+    let built = codeindex::Store::open(&db).and_then(|mut store| codeindex::build_full(&mut store, repo));
+    match built {
+        Ok(stats) => Ok(Some(stats.files_indexed)),
+        Err(e) => {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                let mut name = db.as_os_str().to_owned();
+                name.push(suffix);
+                let _ = std::fs::remove_file(name);
+            }
+            anyhow::bail!("{e}. Next step: once git can read this folder and it has its first commit, run the install again from inside it")
+        }
+    }
 }
 
 /// The file count on record in a sidecar that ALREADY exists for `key`, for
