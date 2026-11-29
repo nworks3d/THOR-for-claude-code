@@ -85,6 +85,13 @@ pub struct InboxPullResponse {
     pub capture_enabled: bool,
     #[serde(default)]
     pub ops: Vec<InboxOp>,
+    /// How many lines of the queue were damaged and so could not be replayed
+    /// (9.7). They are kept on the receiver; the drain says so.
+    #[serde(default)]
+    pub unreadable: usize,
+    /// Where the receiver keeps those lines (a path on the receiver's machine).
+    #[serde(default)]
+    pub set_aside_in: String,
 }
 
 /// Constant-time byte compare so a wrong token cannot be narrowed down by
@@ -194,18 +201,27 @@ async fn append_handler(
 async fn inbox_pull_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
-) -> Result<Json<InboxPullResponse>, StatusCode> {
+) -> Result<Json<InboxPullResponse>, (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let Some(path) = st.inbox.clone() else {
-        return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new() }));
+        return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new(), unreadable: 0, set_aside_in: String::new() }));
     };
-    let ops = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
+    // A failure carries its reason in the answer: a bare 500 told nobody what to look at (9.7).
+    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not read its capture inbox: {e}"));
+    let kept_in = inbox::unreadable_path(&path);
+    let batch = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(InboxPullResponse { capture_enabled: true, ops }))
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))?;
+    let unreadable = batch.unreadable.len();
+    Ok(Json(InboxPullResponse {
+        capture_enabled: true,
+        ops: batch.ops,
+        unreadable,
+        set_aside_in: if unreadable > 0 { kept_in.display().to_string() } else { String::new() },
+    }))
 }
 
 /// POST /inbox/ack - the authority applied the pulled batch, so the draining
@@ -215,17 +231,18 @@ async fn inbox_pull_handler(
 async fn inbox_ack_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<StatusCode, (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let Some(path) = st.inbox.clone() else {
         return Ok(StatusCode::NO_CONTENT);
     };
+    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not clear its capture inbox: {e}"));
     tokio::task::spawn_blocking(move || inbox::drop_draining(&path))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -337,7 +354,13 @@ pub fn pull_inbox(base: &str, token: &str) -> anyhow::Result<InboxPullResponse> 
              capture existed, so nothing written there can ever reach this store. Update it."
         );
     }
-    Ok(resp.error_for_status()?.json::<InboxPullResponse>()?)
+    let status = resp.status();
+    if !status.is_success() {
+        // The receiver says why in the body; a bare "500" told nobody what to look at.
+        let said = resp.text().unwrap_or_default();
+        bail!("the receiver at {base} answered {status}{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+    }
+    Ok(resp.json::<InboxPullResponse>()?)
 }
 
 /// Tell the receiver at `base` that the pulled batch was applied, so it may
@@ -352,7 +375,11 @@ pub fn ack_inbox(base: &str, token: &str) -> anyhow::Result<()> {
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         bail!("receiver rejected the shared secret (401) on the ack - the batch stays queued");
     }
-    resp.error_for_status()?;
+    let status = resp.status();
+    if !status.is_success() {
+        let said = resp.text().unwrap_or_default();
+        bail!("the receiver at {base} answered {status} to the ack, so the batch stays queued{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+    }
     Ok(())
 }
 
@@ -860,6 +887,33 @@ mod tests {
         .unwrap();
         assert!(after_ack.ops.is_empty(), "an acked batch is not served twice");
         assert!(!inbox::draining_path(&path).exists());
+        server.abort();
+    }
+
+    /// 9.7: a damaged line comes back as a count and a place, not as a failure,
+    /// and a queue the receiver cannot read at all says why instead of a bare 500.
+    #[tokio::test]
+    async fn a_damaged_line_is_counted_and_an_unreadable_queue_says_why() {
+        use std::io::Write as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inbox.jsonl");
+        inbox::append(&path, &InboxOp::new("remember", serde_json::json!({ "id": "kept" }))).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"not json at all\n").unwrap();
+        let (base, server) = start_capture_receiver(path.clone(), "secret").await;
+
+        let b = base.clone();
+        let pulled = tokio::task::spawn_blocking(move || pull_inbox(&b, "secret").unwrap()).await.unwrap();
+        assert_eq!(pulled.ops.len(), 1, "the readable call still arrives");
+        assert_eq!(pulled.unreadable, 1);
+        assert!(pulled.set_aside_in.ends_with("inbox.jsonl.unreadable"), "{}", pulled.set_aside_in);
+        server.abort();
+
+        // A queue that is a folder cannot be read at all: the answer carries the reason.
+        let blocked = dir.path().join("blocked.jsonl");
+        std::fs::create_dir(&blocked).unwrap();
+        let (base, server) = start_capture_receiver(blocked, "secret").await;
+        let err = tokio::task::spawn_blocking(move || pull_inbox(&base, "secret")).await.unwrap().unwrap_err().to_string();
+        assert!(err.contains("could not read its capture inbox"), "{err}");
         server.abort();
     }
 

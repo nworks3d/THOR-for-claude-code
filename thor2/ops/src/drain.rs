@@ -72,11 +72,25 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
              --inbox <file>) before relying on remote writes."
         );
     }
+    // Lines of the queue that were too damaged to read (9.7): the receiver kept
+    // them aside. They count as writes that did not land, and the drain says so.
+    let damaged_line = (pulled.unreadable > 0).then(|| {
+        format!(
+            "LOST {} captured line(s) on the receiver could not be read (they are damaged), so they were NOT applied. The receiver keeps their text in {}: open that file on the receiver to see what was written.",
+            pulled.unreadable,
+            if pulled.set_aside_in.is_empty() { "a file beside its capture inbox" } else { pulled.set_aside_in.as_str() }
+        )
+    });
     if pulled.ops.is_empty() {
         // Nothing new, but a copy's report may be waiting for an attestation
         // that came in an earlier drain, or have waited long enough to be filed
         // dead: settle what is held.
-        let mut summary = DrainSummary { pulled: 0, applied: 0, not_applied: 0, lines: Vec::new() };
+        let mut summary = DrainSummary { pulled: 0, applied: 0, not_applied: pulled.unreadable, lines: Vec::new() };
+        if let Some(line) = &damaged_line {
+            // A batch of nothing but damaged lines: the ack makes the receiver keep them and clear its queue.
+            summary.lines.push(line.clone());
+            ack_inbox(base, token)?;
+        }
         let mut pending = copy_eval::Pending::read(db);
         if !pending.is_empty() {
             let mut stranded = Vec::new();
@@ -132,15 +146,25 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     // A copy's weekly-check report and the proof of it are not replayed: they
     // are held until they meet (`serve::copy_eval`).
     let mut pending = copy_eval::Pending::read(db);
+    // The captures an earlier drain already applied: a batch served again
+    // because its ack never reached the receiver must not be applied twice (9.7).
+    let already: std::collections::HashSet<String> = read_drained(db).into_iter().collect();
     let (applied, not_applied, mut lines, mut stranded) = runtime.block_on(async {
         let mut applied = 0usize;
-        let mut not_applied = 0usize;
+        let mut not_applied = pulled.unreadable;
         let mut lines = Vec::new();
+        if let Some(line) = &damaged_line {
+            lines.push(line.clone());
+        }
         let mut stranded: Vec<InboxOp> = Vec::new();
         let now = unix_now();
         // Sequentially and in capture order: a revise that follows a remember
         // in the same batch has to see the item the remember created.
         for op in &pulled.ops {
+            if !op.capture_id.is_empty() && already.contains(&op.capture_id) {
+                lines.push(format!("SKIP {}: an earlier drain already applied it (its ack never reached the receiver)", label(op)));
+                continue;
+            }
             if copy_eval::is_copy_report(op) || copy_eval::is_copy_attestation(op) {
                 match copy_eval::absorb(&mut pending, op, now) {
                     Ok(line) => lines.push(format!("HELD {line}")),
@@ -167,6 +191,14 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
         (applied, not_applied, lines, stranded)
     });
     drop(server);
+    // Written down BEFORE anything below can fail and before the ack: if the ack
+    // never arrives, the next drain finds these ids and skips them.
+    if let Err(e) = record_drained(db, &pulled.ops) {
+        lines.push(format!(
+            "WARNING: the ids of the {} call(s) above could NOT be written beside the store ({e}); if the ack does not reach the receiver, the next drain may apply them a second time",
+            pulled.ops.len()
+        ));
+    }
     let mut summary = DrainSummary { pulled: pulled.ops.len(), applied, not_applied, lines: Vec::new() };
     // The held reports that now have their attestation (or have waited too
     // long) are filed, the rest stay held in the file beside the store - saved
@@ -201,6 +233,40 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// How many capture ids the drain remembers. A batch is served again only
+/// after a failed ack, so the last few thousand are far more than needed.
+const DRAINED_KEEP: usize = 5000;
+
+/// The file beside the store that lists the capture ids this drain has handled.
+pub fn drained_path(db: &Path) -> std::path::PathBuf {
+    let mut name = db.file_name().unwrap_or_else(|| std::ffi::OsStr::new("thor.db")).to_os_string();
+    name.push(".drained-captures.json");
+    db.with_file_name(name)
+}
+
+/// The capture ids an earlier drain handled, oldest first. A missing or
+/// unreadable file is an empty list: then nothing is skipped, which is how it
+/// always was.
+fn read_drained(db: &Path) -> Vec<String> {
+    std::fs::read_to_string(drained_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Remember the ids of the calls in `ops` (every call a drain attempted: applied,
+/// refused and parked, or held). A call without an id (an older connector) has
+/// nothing to remember it by and is left out.
+fn record_drained(db: &Path, ops: &[InboxOp]) -> anyhow::Result<()> {
+    let mut ids = read_drained(db);
+    for op in ops.iter().filter(|op| !op.capture_id.is_empty()) {
+        if !ids.contains(&op.capture_id) {
+            ids.push(op.capture_id.clone());
+        }
+    }
+    let skip = ids.len().saturating_sub(DRAINED_KEEP);
+    ids.drain(..skip);
+    serve::store_dir::write(&drained_path(db), serde_json::to_string(&ids)?)?;
+    Ok(())
 }
 
 /// Write the calls that did not land beside the store, and say so in `lines`.
