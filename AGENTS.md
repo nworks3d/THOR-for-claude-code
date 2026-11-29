@@ -1259,7 +1259,7 @@ changes nothing). Only run it when the person asks for it (for example "helpers 
 - `mid-task-message-does-not-redirect-an-agent` - a message to a helper that is already
   working does not redirect it; a changed scope gets a new helper with a new brief.
 
-Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is `working_contract` in thor2/ops/src/install.rs:923-1145) about writing a note
+Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is the function `working_contract` in thor2/ops/src/install.rs) about writing a note
 that comes back and about honesty, agent-spawning and memory hygiene; those are
 described in the sections below.
 

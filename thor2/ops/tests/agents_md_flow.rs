@@ -163,6 +163,33 @@ fn the_windows_script_checks_the_c_runtime_before_it_runs_anything() {
     assert!(text.contains("winget"), "install.ps1 does not print the command that installs the runtime");
 }
 
+/// 4.10: AGENTS.md cited the starting notes as `install.rs:923-1145`, which had
+/// stopped being the right lines. A page an assistant follows names a function,
+/// never a range of lines in a file that changes with every release.
+#[test]
+fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
+    for page in ["AGENTS.md", "README.md"] {
+        let text = read(page);
+        for (n, line) in text.lines().enumerate() {
+            let mut rest = line;
+            while let Some(at) = rest.find(".rs:") {
+                let after = &rest[at + 4..];
+                assert!(
+                    !after.starts_with(|c: char| c.is_ascii_digit()),
+                    "{page} line {} cites a line number in a source file (it goes stale): {}",
+                    n + 1,
+                    line.trim()
+                );
+                rest = after;
+            }
+        }
+    }
+    // And the function the page names for the starting notes is still there.
+    let agents = read("AGENTS.md");
+    assert!(agents.contains("the function `working_contract` in thor2/ops/src/install.rs"), "the page lost its pointer to the starting notes");
+    assert!(read("thor2/ops/src/install.rs").contains("pub fn working_contract()"), "the function the page names is gone");
+}
+
 /// An assistant that cannot run anything (a plain chat) is told, at the very top
 /// of AGENTS.md and in the README, to answer with four click steps and no
 /// command, and no folder choice.
