@@ -516,6 +516,21 @@ fn excerpt_around_match(chunk_text: &str, chunk_start_line: i64, query: &str) ->
 pub struct SearchAnswer {
     pub hits: Vec<SearchHit>,
     pub provenance: Provenance,
+    /// More matching places exist than `hits` holds: the limit cut the list
+    /// (in path order). Without this a cut list reads as the whole answer.
+    pub more_exist: bool,
+}
+
+impl SearchAnswer {
+    /// The plain sentence that belongs under the hits when the limit cut them.
+    pub fn note(&self) -> Option<String> {
+        self.more_exist.then(|| {
+            format!(
+                "Only the first {} matching place(s) are shown, in path order, and more exist. Search again with a more specific word, or ask for a larger limit.",
+                self.hits.len()
+            )
+        })
+    }
 }
 
 /// Case-insensitive substring search over stored chunk text - an archive
@@ -540,8 +555,10 @@ pub fn search(
          ORDER BY f.path, c.chunk_index
          LIMIT ?2",
     )?;
-    let hits = stmt
-        .query_map(params![pattern, limit as i64], |row| {
+    // One row more than asked for: that is how a cut list is told from a whole one.
+    let fetch = i64::try_from(limit).unwrap_or(i64::MAX - 1).saturating_add(1);
+    let mut hits = stmt
+        .query_map(params![pattern, fetch], |row| {
             let chunk_start: i64 = row.get(3)?;
             let chunk_text: String = row.get(5)?;
             // Answer with the matching lines, not the 200-line chunk they
@@ -557,8 +574,10 @@ pub fn search(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let more_exist = hits.len() > limit;
+    hits.truncate(limit);
 
-    Ok(SearchAnswer { hits, provenance })
+    Ok(SearchAnswer { hits, provenance, more_exist })
 }
 
 #[cfg(test)]
@@ -981,6 +1000,56 @@ mod tests {
 
         assert_eq!(usage.defined_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![1]);
         assert_eq!(usage.referenced_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![3, 4], "{usage:?}");
+    }
+
+    /// 12.3: a list cut at the limit says how many more exist, and every answer
+    /// says what counts as a use here.
+    #[test]
+    fn a_where_used_list_cut_at_the_limit_says_how_many_more_exist() {
+        let repo = TestRepo::init();
+        let mut body = String::from("fn helper() {}\n");
+        for i in 0..5 {
+            body.push_str(&format!("fn caller{i}() {{ helper(); }}\n"));
+        }
+        repo.write("lib.rs", &body);
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let cut = crate::symbols::where_used(&store, "helper", 2).unwrap();
+        assert_eq!((cut.referenced_at.len(), cut.referenced_total), (2, 5));
+        assert!(cut.more_exist());
+        let said = cut.notes().join("\n");
+        assert!(said.contains("used at: 2 of 5 are shown") && said.contains("3 more exist"), "{said}");
+        assert!(!said.contains("defined at:"), "the definition list was not cut: {said}");
+        assert!(said.contains("right in front of an opening bracket"), "{said}");
+        assert!(said.contains("does not prove that nothing else uses it"), "{said}");
+
+        let whole = crate::symbols::where_used(&store, "helper", 30).unwrap();
+        assert!(!whole.more_exist());
+        let said = whole.notes().join("\n");
+        assert!(!said.contains("more exist"), "{said}");
+        assert!(said.contains("What counts as a use here"), "the definition of a use is always said: {said}");
+    }
+
+    #[test]
+    fn a_search_cut_at_the_limit_says_more_exist_and_a_whole_one_does_not() {
+        let repo = TestRepo::init();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            repo.write(name, "the needle is here");
+        }
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let cut = search(&store, repo.path(), "needle", 2).unwrap();
+        assert_eq!(cut.hits.len(), 2);
+        assert!(cut.more_exist);
+        assert!(cut.note().is_some_and(|n| n.contains("first 2") && n.contains("more exist")), "{:?}", cut.note());
+
+        let whole = search(&store, repo.path(), "needle", 3).unwrap();
+        assert_eq!(whole.hits.len(), 3);
+        assert!(!whole.more_exist && whole.note().is_none());
     }
 
     // ---- requirement 4: the human status string ---------------------------

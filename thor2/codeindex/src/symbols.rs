@@ -270,18 +270,76 @@ pub struct Usage {
     pub name: String,
     pub defined_at: Vec<Site>,
     pub referenced_at: Vec<Site>,
+    /// How many places the index holds in all. `defined_at` and `referenced_at`
+    /// are cut at the caller's limit (in path order), so these say when the
+    /// list shown is only the first part of it.
+    pub defined_total: usize,
+    pub referenced_total: usize,
 }
 
-/// Sites for one name under any of `roles`. Roles are internal constants, never
-/// caller input, so they are inlined into the SQL rather than bound - there is
-/// no user string anywhere near this statement.
+/// What this index counts as a "use", in words for the person reading the
+/// answer. The index matches line shapes, not meaning (see the module docs), and
+/// an answer that does not say so reads as a complete list of everything that
+/// would break.
+pub const WHAT_COUNTS_AS_A_USE: &str = "What counts as a use here: only a place where the name is written right in front of an opening bracket, like name(. A name used as a value, a constant, a type, a field, a macro call (name!) or a word inside text is not counted, and two unrelated things with the same name are one name. So a short list, or an empty one, does not prove that nothing else uses it: search the code for the name as well.";
+
+impl Usage {
+    /// Whether the lists shown are only the first part of what the index holds.
+    pub fn more_exist(&self) -> bool {
+        self.defined_total > self.defined_at.len() || self.referenced_total > self.referenced_at.len()
+    }
+
+    /// The plain sentences that belong under the lists: first what was left out
+    /// (when anything was), then what a use is (always).
+    pub fn notes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (what, shown, total) in [
+            ("defined at", self.defined_at.len(), self.defined_total),
+            ("used at", self.referenced_at.len(), self.referenced_total),
+        ] {
+            if total > shown {
+                out.push(format!(
+                    "{what}: {shown} of {total} are shown, in path order, so {} more exist. Ask again with a larger limit to see them.",
+                    total - shown
+                ));
+            }
+        }
+        out.push(WHAT_COUNTS_AS_A_USE.to_string());
+        out
+    }
+}
+
+/// `'a', 'b'` for a SQL `IN (...)`. Roles are internal constants, never caller
+/// input, so they are inlined into the SQL rather than bound - there is no user
+/// string anywhere near these statements.
+fn role_list(roles: &[&str]) -> String {
+    roles.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(", ")
+}
+
+/// How many places hold `name` under any of `roles`, whatever the limit. The
+/// same joins as `sites`, so the two can never disagree about what a place is.
+fn count_sites(store: &Store, name: &str, roles: &[&str]) -> Result<usize, CodeIndexError> {
+    let n: i64 = store.connection().query_row(
+        &format!(
+            "SELECT COUNT(*)
+             FROM symbol s JOIN chunk c ON c.id = s.chunk_id JOIN file f ON f.id = c.file_id
+             WHERE s.name = ?1 AND s.role IN ({})",
+            role_list(roles)
+        ),
+        params![name],
+        |r| r.get(0),
+    )?;
+    Ok(n.max(0) as usize)
+}
+
+/// Sites for one name under any of `roles`, at most `limit` of them.
 fn sites(
     store: &Store,
     name: &str,
     roles: &[&str],
     limit: usize,
 ) -> Result<Vec<Site>, CodeIndexError> {
-    let list = roles.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(", ");
+    let list = role_list(roles);
     let mut stmt = store.connection().prepare(&format!(
         "SELECT f.path, s.line
          FROM symbol s JOIN chunk c ON c.id = s.chunk_id JOIN file f ON f.id = c.file_id
@@ -305,15 +363,23 @@ fn sites(
 /// Resolution is by bare name and nothing else (see the module docs): two
 /// unrelated functions sharing a name come back together, so every site is
 /// returned as a file and a line to open, never as a conclusion.
+///
+/// The lists are cut at `limit`, and `defined_total` / `referenced_total` say
+/// how many the index really holds, so a cut list can never read as a complete
+/// one (`Usage::notes` words it, together with what a "use" is).
 pub fn where_used(store: &Store, name: &str, limit: usize) -> Result<Usage, CodeIndexError> {
     let limit = limit.max(1);
+    // Both shapes count as "where this name comes from": a local binding
+    // that shadows a function is exactly the kind of thing you want to see
+    // before you change either.
+    let defined = ["def", "local"];
+    let referenced = ["ref"];
     Ok(Usage {
         name: name.to_string(),
-        // Both shapes count as "where this name comes from": a local binding
-        // that shadows a function is exactly the kind of thing you want to see
-        // before you change either.
-        defined_at: sites(store, name, &["def", "local"], limit)?,
-        referenced_at: sites(store, name, &["ref"], limit)?,
+        defined_at: sites(store, name, &defined, limit)?,
+        referenced_at: sites(store, name, &referenced, limit)?,
+        defined_total: count_sites(store, name, &defined)?,
+        referenced_total: count_sites(store, name, &referenced)?,
     })
 }
 
