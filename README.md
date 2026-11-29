@@ -606,13 +606,16 @@ On Windows that script installs what is missing - git, and Microsoft's "Visual
 C++ Redistributable" - with the system's package manager (winget), or, when
 that is not there or does not finish, with the program's own official installer
 that it downloads and runs silently, after checking its digital signature.
-Running it again is always safe. One thing to know when you update THOR that
-way: while Claude Code is open it keeps THOR's programs running, and Windows
-cannot replace a program that is running. The script then stops before it
-changes anything, names the file that is in use and prints what to do, step by
-step: close Claude Code completely, open PowerShell from the Start menu, paste
-the same command there and press Enter, then open Claude Code again. The THOR you
-have keeps working in the meantime.
+Running it again is always safe, and it is also how THOR is updated, even while
+Claude Code is open. Claude Code keeps one of THOR's programs running for as long
+as it is open, and Windows does not let a running program be overwritten or
+deleted, but it does let it be renamed. So the script puts that program aside
+under its own name with a date added (`mcp.exe.old-...`), puts the new one in
+place, and tells your assistant that the old one keeps running until Claude Code
+is restarted. If anything goes wrong halfway, every file is put back and the
+script says so, so there is never a folder with programs of two versions. The
+leftover `.old-` file is deleted by the next run. You never paste anything: your
+assistant runs the same command, and the one restart is asked for anyway.
 
 The setup touches two of Claude Code's own files - its settings and the list of
 tools it may use - and backs up both before it does. There is no macOS build yet,

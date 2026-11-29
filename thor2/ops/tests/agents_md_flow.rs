@@ -190,6 +190,27 @@ fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
     assert!(read("thor2/ops/src/install.rs").contains("pub fn working_contract()"), "the function the page names is gone");
 }
 
+/// 4.6 (the owner's ruling): an update over a running install is done by renaming the
+/// running program aside, by the assistant, with the same command. The person is never
+/// told to close Claude Code and paste a line in PowerShell, not by a page and not by
+/// the script's own messages.
+#[test]
+fn an_update_is_the_same_command_run_by_the_assistant_and_nobody_pastes_anything() {
+    let flat = |text: String| text.replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    for page in ["AGENTS.md", "README.md", "docs/WHAT-THOR-DOES.md", "install.ps1"] {
+        let text = flat(read(page));
+        for forbidden in ["paste the same", "paste this line", "paste the install", "open powershell from the start menu", "type powershell and press"] {
+            assert!(!text.contains(forbidden), "{page} still tells the person to paste or run something: '{forbidden}'");
+        }
+    }
+    let agents = flat(read("AGENTS.md"));
+    assert!(agents.contains("run the same install command yourself also when thor is already installed"), "AGENTS.md does not tell the assistant to run the update itself");
+    assert!(agents.contains("the person never pastes anything"), "AGENTS.md does not say that nobody pastes anything");
+    assert!(agents.contains("renamed aside"), "AGENTS.md does not say how a running program is replaced");
+    assert!(flat(read("README.md")).contains("it does let it be renamed"), "the README does not say how a running program is replaced");
+    assert!(flat(read("docs/WHAT-THOR-DOES.md")).contains("renaming the old one aside"), "the reference page does not say how a running program is replaced");
+}
+
 /// An assistant that cannot run anything (a plain chat) is told, at the very top
 /// of AGENTS.md and in the README, to answer with four click steps and no
 /// command, and no folder choice.
