@@ -526,7 +526,10 @@ remembers its backup and its selection, so nothing else is named. A pull also
 brings over the main machine's reply rulebook (`guard-response-rulebook.json`,
 carried in the backup) and keeps any file it replaces as `.bak`. If git refuses
 the backup folder with "dubious ownership", the install prints the exact
-`git config --global --add safe.directory` line to run.
+`git config --global --add safe.directory` line to run. If the pull says the copy
+is ahead of its backup (the main memory was restored from an older backup), run
+it again with `--rebuild` added, `sync pull --db "<the copy>" --rebuild`: that
+builds the copy again from the backup, and the main machine is not touched.
 
 ## When the other machine stops answering
 

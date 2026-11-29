@@ -1129,6 +1129,12 @@ in only when it is complete and checks out; if anything goes wrong (no network,
 the NAS is off) the old copy keeps working and the next session start says so
 in one line.
 
+If the pull says the copy is **ahead of its backup**, the main memory was
+restored from an older backup, and the copy still holds what it no longer has.
+Run the same command once more with `--rebuild` added (`sync pull --db <the
+copy> --rebuild`): it builds the copy again from the backup. Nothing on the main
+computer changes.
+
 One thing to know about a company laptop: if you point the command at a
 repository folder that already sits on the laptop (a "clone"), that folder holds
 the **complete** memory, and the health check says so. Give it the backup's

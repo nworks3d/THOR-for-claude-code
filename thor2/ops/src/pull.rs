@@ -88,6 +88,12 @@ fn remove_store_files(db: &Path) {
     }
 }
 
+/// The one next step when a copy and its backup no longer fit together: build
+/// the copy again from the backup. `--rebuild` always existed; no error said so (9.4).
+fn rebuild_step(db: &Path) -> String {
+    format!("Next step: run sync pull --rebuild --db \"{}\" to build the copy again from the backup; nothing on the main machine changes.", db.display())
+}
+
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("git");
     command
@@ -201,6 +207,24 @@ fn pull_whole(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker: 
     let (tip, tip_hash) = if rebuild { (0, String::new()) } else { copy_tip(db)? };
     let source_event = last_event_of(segments.last().expect("checked non-empty"))?;
     let source_last = source_event.seq;
+    // A copy is a prefix of its source. One that is AHEAD of it, or that ends in
+    // another event than the source holds at the same place, is not "up to
+    // date": the source went back (the main memory was restored from an older
+    // backup) and the copy holds what the main memory no longer has (9.4). Until
+    // 2026-11-29 any source no longer than the copy was called up to date
+    // without a look at the last event.
+    if !rebuild && source_last < tip {
+        bail!(
+            "this copy is ahead of its backup (the copy is at event {tip}, the backup at {source_last}): the main memory was probably restored from an older backup. {}",
+            rebuild_step(db)
+        );
+    }
+    if !rebuild && source_last == tip && tip > 0 && source_event.this_hash != tip_hash {
+        bail!(
+            "this copy and its backup are both at event {tip} but hold different history: the main memory was probably restored from an older backup and has grown again. {}",
+            rebuild_step(db)
+        );
+    }
     if source_last <= tip && !rebuild {
         marker.source_seq = source_last;
         marker.source_hash = source_event.this_hash;
@@ -487,7 +511,8 @@ fn stage_and_swap(db: &Path, staged: &Path, segments: &[PathBuf], tip: i64, tip_
             match store.ingest_batch(batch)? {
                 IngestOutcome::Applied { applied: n, .. } => *applied += n,
                 IngestOutcome::Rejected { reason, at_seq, .. } => {
-                    bail!("the source does not continue this copy (seq {at_seq}): {reason}")
+                    // The next step comes before the detail: the marker keeps only the first 300 characters.
+                    bail!("the source does not continue this copy (it breaks at seq {at_seq}). {} Detail: {reason}", rebuild_step(db))
                 }
             }
             batch.clear();
@@ -851,6 +876,59 @@ mod tests {
         let err = pull(&w.copy, &opts(&w)).unwrap_err().to_string();
         assert!(err.contains("fork") || err.contains("does not continue"), "{err}");
         assert!(bytes == std::fs::read(&w.copy).unwrap());
+    }
+
+    /// A backup folder holding a log of `count` events whose content is unlike the
+    /// one `world` builds: what a restored main memory looks like, replaced in place.
+    fn replace_the_backup_with_another_history(w: &World, count: usize) -> EventStore {
+        let other = tempfile::tempdir().unwrap();
+        let mut main = EventStore::new(&other.path().join("m.db")).unwrap();
+        for i in 0..count {
+            model::store::declare(&mut main, "s", "s", "s", &rule(&format!("restored{i}"))).unwrap();
+        }
+        for f in segment_files(&w.repo.join("thor2")).unwrap() {
+            std::fs::remove_file(f).unwrap();
+        }
+        export_segments(&main, &w.repo.join("thor2"), 2_000).unwrap();
+        main
+    }
+
+    /// 9.4: the main memory was restored from an OLDER backup, so the backup is
+    /// shorter than the copy. That is not "up to date": the copy holds events the
+    /// main memory no longer has, and the way out is named.
+    #[test]
+    fn a_copy_that_is_ahead_of_a_restored_backup_is_not_called_up_to_date() {
+        let w = world(12);
+        pull(&w.copy, &opts(&w)).unwrap();
+        let bytes = std::fs::read(&w.copy).unwrap();
+        replace_the_backup_with_another_history(&w, 6);
+
+        let err = pull(&w.copy, &opts(&w)).expect_err("a copy ahead of its source is not up to date").to_string();
+
+        assert!(err.contains("ahead of its backup") && err.contains("--rebuild"), "{err}");
+        assert!(bytes == std::fs::read(&w.copy).unwrap(), "the copy is left as it was");
+        let said = copy_mode::read_marker(&w.copy).last_error;
+        assert!(said.contains("--rebuild"), "the session line carries the next step too: {said}");
+
+        // And the step it names really builds the copy again from the backup.
+        let rebuilt = pull(&w.copy, &PullOptions { rebuild: true, ..opts(&w) }).unwrap();
+        assert!(matches!(rebuilt, PullOutcome::Updated { .. }), "{rebuilt:?}");
+        assert_eq!(tip_of(&w.copy).0, 6, "the copy now ends where the backup ends");
+        assert_eq!(copy_mode::read_marker(&w.copy).last_error, "");
+    }
+
+    /// 9.4: the same length but another history at the end: the copy and the
+    /// backup do not fit together either.
+    #[test]
+    fn a_copy_and_a_backup_of_the_same_length_with_another_history_are_not_called_up_to_date() {
+        let w = world(8);
+        pull(&w.copy, &opts(&w)).unwrap();
+        let (copy_tip_seq, _) = tip_of(&w.copy);
+        replace_the_backup_with_another_history(&w, copy_tip_seq as usize);
+
+        let err = pull(&w.copy, &opts(&w)).expect_err("another history at the same length is not up to date").to_string();
+
+        assert!(err.contains("different history") && err.contains("--rebuild"), "{err}");
     }
 
     #[test]
