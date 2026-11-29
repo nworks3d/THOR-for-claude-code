@@ -8,6 +8,7 @@ What changed: The weekly check is quieter and more reliable, and a pin can no lo
 
 - **A go typed while the assistant is still working counts.** A message sent mid-turn is saved differently by Claude Code, so THOR's two records of what the owner typed fell out of step and his go, and the one after it, were refused.
 - **The weekly check sees what you said in a conversation that moved.** A conversation that started without a folder and was moved to a project later counted for no project, so the check never read your corrections from it. Messages typed while the assistant was still working are read too now.
+- **The weekly check shows its full list once THOR has decided.** When THOR needed more than one turn to go through the old rules, the list of what was left to do could be finished out of sight, so the assistant kept reading "still deciding". It is now always shown, and a turn that runs out of time says so honestly.
 - **THOR recovers from a power loss.** A state file that a sudden shutdown left empty or filled with zeros used to stop being updated for good. THOR now starts it again from nothing.
 - **A note the weekly check could not judge stops coming back.** When an evaluation skips a note as not judgeable, it is not listed again until it fires somewhere new.
 - **Fewer false alarms in the weekly check.** Notes that fired somewhere without a recorded place, and another conversation's unfinished writes, are no longer listed against you. When nothing is left to judge, THOR closes the check itself.

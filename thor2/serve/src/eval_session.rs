@@ -193,6 +193,9 @@ pub fn start_box() -> Duration {
 thread_local! {
     /// Where the start this thread runs must be finished, when it has a hard limit.
     static HARD_END: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// Set by the caller of a bounded pass when it stopped waiting (`decide_by`): `true` means
+    /// nobody shows this pass's start note any more, so its batch record is not written.
+    static GIVEN_UP: std::cell::RefCell<Option<std::sync::Arc<std::sync::Mutex<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The most the time box can be set to: one third of the measured hook
@@ -415,10 +418,23 @@ pub fn decide_by(store: &mut EventStore, start: EvaluationStart, end: Instant) -
     let Some(db) = store.path().filter(|_| !start.frozen.decided()) else { return start };
     let (session, project) = (start.frozen.session.clone(), start.frozen.project.clone());
     let kept = start.clone();
-    match run_bounded(&db, start, end, move |own, start| decide_until_end(own, start, end)) {
+    let given_up = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let gate = given_up.clone();
+    let work = move |own: &mut EventStore, start: EvaluationStart| {
+        GIVEN_UP.with(|g| *g.borrow_mut() = Some(gate));
+        decide_until_end(own, start, end)
+    };
+    match run_bounded(&db, start, end, work) {
         // The thread wrote through its own connection: read the record back on this one.
         Some(decided) => open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(decided),
-        None => kept,
+        // A pass that finishes after this point would write a batch record whose note nobody is
+        // shown (measured 2026-11-29: the session was held on "still deciding" and never saw the
+        // decided lists). It writes nothing now, and the next Stop finishes it from the saved
+        // verdicts and shows the note. A record that landed before the flag was set is read back.
+        None => {
+            *given_up.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(kept)
+        }
     }
 }
 
@@ -470,6 +486,13 @@ pub fn decide_until(
     frozen.a4_list = Some(passed.a4_list.clone());
     frozen.machine = Some(passed.machine.clone());
     let text = render_start_note(&start.id, &frozen);
+    // Held across the write, so the caller of a bounded pass either reads this record back or
+    // stops it before it is written (`decide_by`).
+    let gate = GIVEN_UP.with(|g| g.borrow().clone());
+    let given_up = gate.as_ref().map(|g| g.lock().unwrap_or_else(|e| e.into_inner()));
+    if given_up.as_ref().is_some_and(|flag| **flag) {
+        return start;
+    }
     match model::store::record_evaluation_batch(
         store,
         eval_machine(),
@@ -510,12 +533,20 @@ pub fn resume(store: &mut EventStore, session_id: &str) -> Vec<EvaluationStart> 
 
 /// What the session is told when its Stop finished a machine pass that an
 /// earlier hook run was cut off in: the start note, now with its lists.
+/// A start this Stop could not finish either gets the same note, saying so.
 pub fn resumed_note(start: &EvaluationStart) -> String {
-    let line = format!(
-        "[THOR] THOR finished deciding the old rules of '{}' - the hook that started this evaluation was cut off before \
-         it could. What is yours to do is listed now.\n\n",
-        start.frozen.project
-    );
+    let project = &start.frozen.project;
+    let line = match start.frozen.decided() {
+        true => format!(
+            "[THOR] THOR finished deciding the old rules of '{project}' - the hook that started this evaluation was cut \
+             off before it could. What is yours to do is listed now.\n\n"
+        ),
+        false => format!(
+            "[THOR] THOR is still deciding the old rules of '{project}' - this Stop ran out of time too, and what it \
+             decided so far is saved. Do what the note below already lists, then end this turn once more: the next \
+             Stop lists the rest.\n\n"
+        ),
+    };
     format!("{line}{}", start_note_after(start, line.len()))
 }
 

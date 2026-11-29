@@ -753,6 +753,14 @@ fn the_pass_stops_at_its_time_box_and_resumes() {
     let cut = begin(&fx.db, &mut fx.store, S3, "beta", "stop-ask").unwrap().start;
     assert!(!cut.frozen.decided());
     assert!(file(&mut fx, &cut, "eval-beta-cut").unwrap_err().to_string().contains(model::store::STILL_DECIDING));
+    // A Stop that runs out of time too says so: it never claims to have finished.
+    let waiting = resumed_note(&cut);
+    assert!(waiting.contains("THOR is still deciding the old rules of 'beta'") && !waiting.contains("finished deciding"), "{waiting}");
+    // A pass its caller stopped waiting for writes no batch record: nobody would be shown its note.
+    let late = decide_by(&mut fx.store, cut.clone(), Instant::now());
+    assert!(!late.frozen.decided());
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!open_evaluation(&fx.store, S3, "beta").unwrap().frozen.decided(), "the late pass wrote its record");
     let resumed = resume(&mut fx.store, S3);
     assert_eq!(resumed.len(), 1);
     assert!(resumed[0].frozen.decided() && resumed[0].id == cut.id);
