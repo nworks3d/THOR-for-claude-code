@@ -15,6 +15,13 @@
 //! called `shop` would otherwise fire on "workshop". Names shorter than four
 //! letters never match, for the same reason. Both lines only ever add text to
 //! what the assistant reads: they never block anything and fail silent.
+//!
+//! NEVER ON AN ORDINARY WORD (4.9). A project called `Reizen` or `Budget` is also
+//! an everyday word, and the line fired on every prompt that used it. A project of
+//! one plain word is named only by that word spelled exactly as the project
+//! spells it, capital letter included (`PromptWords::names`); names of several
+//! words, or with a digit, still match in any case. And the line is meant ONCE per
+//! session per project (`once_key`), the way `folderless_line` already is.
 
 use std::path::PathBuf;
 use thor_core::event_store::EventStore;
@@ -34,25 +41,75 @@ fn fold(text: &str) -> String {
 /// The longest run of consecutive prompt words a project name can span.
 const MAX_NAME_WORDS: usize = 5;
 
-/// A known project (not this session's own) that the prompt names, whose
-/// registered folder still exists. `None` when there is none.
-pub fn named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<OtherProject> {
-    let words: Vec<String> = prompt.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(fold).collect();
-    if words.is_empty() {
-        return None;
-    }
-    let mut spans: Vec<String> = Vec::new();
-    for start in 0..words.len() {
-        let mut joined = String::new();
-        for word in words.iter().skip(start).take(MAX_NAME_WORDS) {
-            joined.push_str(word);
-            spans.push(joined.clone());
+/// The words of one prompt, in the two forms a project name is looked for in.
+struct PromptWords {
+    /// The words as typed (case kept).
+    raw: Vec<String>,
+    /// Every run of up to `MAX_NAME_WORDS` consecutive words, folded and joined.
+    spans: Vec<String>,
+}
+
+impl PromptWords {
+    fn of(prompt: &str) -> Self {
+        let raw: Vec<String> = prompt.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+        let words: Vec<String> = raw.iter().map(|w| fold(w)).collect();
+        let mut spans: Vec<String> = Vec::new();
+        for start in 0..words.len() {
+            let mut joined = String::new();
+            for word in words.iter().skip(start).take(MAX_NAME_WORDS) {
+                joined.push_str(word);
+                spans.push(joined.clone());
+            }
         }
+        PromptWords { raw, spans }
+    }
+
+    /// Whether the prompt NAMES the project `name`.
+    ///
+    /// A name of several words ("Kitchen renovation"), or with a digit or a
+    /// hyphen, is distinctive: the same words in any case name it. A name of ONE
+    /// plain word ("Reizen", "Garden", "Budget") is an ordinary word as well, and
+    /// "ik wil reizen naar Spanje" is not about the folder called Reizen (4.9). Such
+    /// a name is named only when the prompt spells it exactly as the project
+    /// does AND the project's own spelling has a capital letter: the way a
+    /// subject is written when it is meant, not the way a verb is typed. A
+    /// one-word name all in lower case is never matched this way: THOR has no
+    /// dictionary to tell it from the word it also is, and a missed line costs
+    /// less than a wrong one.
+    fn names(&self, name: &str) -> bool {
+        let key = fold(name);
+        if key.chars().count() < 4 {
+            return false;
+        }
+        let name_words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        if let [word] = name_words.as_slice() {
+            if word.chars().all(char::is_alphabetic) {
+                return word.chars().any(char::is_uppercase) && self.raw.iter().any(|w| w == word);
+            }
+        }
+        self.spans.contains(&key)
+    }
+}
+
+/// The key under which the line about `other` is said once per session: the same
+/// project in another spelling (case, spaces, hyphens) is the same key. The caller
+/// that hands the line to the assistant says it only the first time per session.
+pub fn once_key(other: &OtherProject) -> String {
+    format!("other-project:{}", model::checkout::project_match_key(&other.project))
+}
+
+/// A known project (not this session's own) that the prompt names, whose
+/// registered folder still exists. `None` when there is none. See
+/// `PromptWords::names` for what "names" means.
+pub fn named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<OtherProject> {
+    let words = PromptWords::of(prompt);
+    if words.raw.is_empty() {
+        return None;
     }
     let mut best: Option<OtherProject> = None;
     for (name, _) in model::store::resolvable_scope_counts(store) {
         let key = fold(&name);
-        if key.chars().count() < 4 || !spans.contains(&key) {
+        if !words.names(&name) {
             continue;
         }
         if session_project.is_some_and(|own| model::checkout::same_project_name(own, &name)) {
@@ -185,15 +242,7 @@ pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
 /// The folderless project the prompt names (the same whole-word matching as
 /// `named_in_prompt`; never this session's own project; the longest name wins).
 pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<Folderless> {
-    let words: Vec<String> = prompt.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(fold).collect();
-    let mut spans: Vec<String> = Vec::new();
-    for start in 0..words.len() {
-        let mut joined = String::new();
-        for word in words.iter().skip(start).take(MAX_NAME_WORDS) {
-            joined.push_str(word);
-            spans.push(joined.clone());
-        }
-    }
+    let spans = PromptWords::of(prompt).spans;
     folderless_projects(store)
         .into_iter()
         .filter(|f| {
@@ -214,6 +263,51 @@ pub fn folderless_line(project: &str, notes: usize) -> String {
     format!(
         "[THOR] '{project}' has {count} but no folder of its own, so {verb}. Tell the person so in one plain sentence and offer to give it a folder; they only answer yes or no. On yes: make a folder named '{project}' inside the person's Documents folder and run the installer with --topic from inside it."
     )
+}
+
+#[cfg(test)]
+mod prompt_name_tests {
+    use super::*;
+
+    fn names(prompt: &str, project: &str) -> bool {
+        PromptWords::of(prompt).names(project)
+    }
+
+    /// 4.9: a project named like an ordinary word is not named by that word.
+    #[test]
+    fn a_project_named_like_an_ordinary_word_is_not_named_by_the_ordinary_word() {
+        // "reizen" is the Dutch verb to travel; the project is the folder Reizen.
+        assert!(!names("ik wil volgend jaar reizen naar Spanje", "Reizen"));
+        assert!(!names("what is a good budget for the shed?", "Budget"));
+        assert!(!names("please water the garden", "Garden"));
+        // Typed the way the project is spelled, it is named.
+        assert!(names("wat staat er in Reizen?", "Reizen"));
+        assert!(names("open Budget again", "Budget"));
+        // A one-word name all in lower case cannot be told from the word: never matched.
+        assert!(!names("water the garden", "garden"));
+    }
+
+    #[test]
+    fn a_name_of_several_words_or_with_a_digit_still_matches_in_any_case() {
+        assert!(names("what did we decide about the kitchen renovation budget?", "Kitchen-renovation"));
+        assert!(names("Open KITCHEN-RENOVATION again", "Kitchen-renovation"));
+        assert!(names("run thor2 again", "thor2"));
+        assert!(names("check the demo shop tomorrow", "demo-shop"));
+    }
+
+    #[test]
+    fn a_short_name_or_a_word_that_only_contains_the_name_never_matches() {
+        assert!(!names("my Cv is old", "Cv"));
+        assert!(!names("the Workshop is cold", "Shop"));
+        assert!(!names("", "Reizen"));
+    }
+
+    #[test]
+    fn the_line_is_keyed_by_the_project_not_by_its_spelling() {
+        let at = |project: &str| once_key(&OtherProject { project: project.to_string(), folder: PathBuf::from("x") });
+        assert_eq!(at("Kitchen-renovation"), at("kitchen renovation"));
+        assert_ne!(at("Kitchen-renovation"), at("Garden"));
+    }
 }
 
 #[cfg(test)]
