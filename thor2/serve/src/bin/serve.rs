@@ -3967,7 +3967,7 @@ fn read_turn_marks(db: &Path) -> std::collections::BTreeMap<String, TurnMark> {
 fn write_turn_mark(db: &Path, session_id: &str, mark: TurnMark) {
     let path = turn_marks_path(db);
     let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
-    // A file that is there but cannot be parsed is kept as it is.
+    // A file that cannot be read right now is kept as it is; one that does not parse is set aside.
     let Some(existing) = serve::store_dir::read_json_for_update::<std::collections::BTreeMap<String, TurnMark>>(&path) else {
         return;
     };

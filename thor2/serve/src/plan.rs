@@ -188,7 +188,7 @@ pub fn weekly_check_on(db: &Path) -> bool {
 pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
     let mut object = read_object(db);
     object.insert("weekly_check".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// Whether THOR keeps the real-call corpus (`serve::corpus`): yes unless the
@@ -204,7 +204,7 @@ pub fn recording_on(db: &Path) -> bool {
 pub fn set_recording(db: &Path, on: bool) -> std::io::Result<()> {
     let mut object = read_object(db);
     object.insert("recording".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// The language the owner chose for replies (`install --set-language`), or
@@ -228,7 +228,7 @@ pub fn set_reply_language(db: &Path, code: Option<&str>) -> std::io::Result<()> 
             object.remove("language");
         }
     }
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// Install: settle the plan from `claude_json`. A plan the user already

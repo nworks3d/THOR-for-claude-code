@@ -117,7 +117,7 @@ pub fn set(db: &Path, project: &str, on: bool) -> Result<Change, String> {
     }
     map.insert(key, word.to_string());
     let text = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
-    crate::store_dir::write(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    crate::store_dir::write_durable(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
     Ok(if before.is_none() { Change::Recorded } else { Change::Switched })
 }
 

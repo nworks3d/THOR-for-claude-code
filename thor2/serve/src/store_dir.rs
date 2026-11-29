@@ -128,12 +128,36 @@ pub fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
     write_atomic(path, contents.as_ref())
 }
 
+/// `write`, for a file that holds a person's own choice (a mode, a folder they named, a yes or
+/// a no): the text is also flushed to the disk before the rename, so a power loss right after
+/// it cannot leave the file empty or half written and turn a "no" back into the default. Such
+/// files are written when the person changes something, not at every hook call, so the flush
+/// costs nothing that is felt. The state THOR writes at every call is not flushed: it is
+/// rebuilt by itself when it is lost (`read_json_for_update`).
+pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    if is_held(path) {
+        return Ok(());
+    }
+    write_atomic_with(path, contents.as_ref(), true)
+}
+
 fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    write_atomic_with(path, contents, false)
+}
+
+fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Result<()> {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
     let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = path.with_file_name(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-    std::fs::write(&temp, contents)?;
+    if flush {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+    } else {
+        std::fs::write(&temp, contents)?;
+    }
     let mut last = Ok(());
     for _ in 0..40 {
         match std::fs::rename(&temp, path) {
@@ -181,8 +205,9 @@ pub fn lock(lock_path: &Path) -> FileLock {
             .ok()
             .and_then(|at| at.elapsed().ok())
             .is_some_and(|age| age > LOCK_STALE);
-        if stale {
-            let _ = std::fs::remove_file(lock_path);
+        // A stale lock that cannot be removed (a folder that refuses deletes) is waited out like
+        // a held one: retrying at once made this loop spin without ever reaching the time limit.
+        if stale && std::fs::remove_file(lock_path).is_ok() {
             continue;
         }
         if started.elapsed() > LOCK_WAIT {
@@ -199,22 +224,53 @@ pub fn lock_path_of(state: &Path) -> PathBuf {
 }
 
 /// Read a state file that holds JSON for a read-modify-write. A file that is
-/// not there is `Some(None)` (start from nothing); a file that is there but
-/// cannot be read or parsed is `None`: the caller keeps the file and skips its
-/// update, never writing an empty state over it.
+/// not there is `Some(None)` (start from nothing); a file that cannot be READ
+/// right now (another program holds it, no permission) is `None`: the caller
+/// keeps the file and skips its update, never writing an empty state over it.
 ///
 /// A file that holds nothing but NUL bytes or white space is `Some(None)`
 /// too: there is no state in it to keep. A power loss right after a write
 /// leaves a state file of the right size filled with NUL bytes (measured
 /// 2026-11-25: two state files written four minutes before an unexpected
 /// shutdown), and keeping it would skip every later update for good.
+///
+/// A file whose content does not parse (half a document, text followed by
+/// NUL bytes, bytes that are no text) will never parse later either: writes
+/// are a rename, so nobody ever sees a file while it is being written. It is
+/// set aside as `<name>.corrupt` (the newest one is kept, for a person who
+/// wants to look) and the state starts again from nothing. Keeping it used to
+/// skip every later update for good, the same freeze as the NUL file.
 pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Option<T>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) if text.trim_matches(|c: char| c == '\0' || c.is_whitespace()).is_empty() => Some(None),
-        Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}')).ok().map(Some),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
-        Err(_) => None,
+    let text = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(None),
+        Err(_) => return None,
+    };
+    let parsed = text.as_deref().map(|text| {
+        if text.trim_matches(|c: char| c == '\0' || c.is_whitespace()).is_empty() {
+            return Ok(None);
+        }
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map(Some)
+    });
+    match parsed {
+        Some(Ok(state)) => Some(state),
+        _ => {
+            set_aside(path);
+            Some(None)
+        }
     }
+}
+
+/// Move a state file that cannot be parsed out of the way, as `<name>.corrupt`. Nothing is
+/// touched while the directory is held (a measurement run changes nothing beside the store).
+fn set_aside(path: &Path) {
+    if is_held(path) {
+        return;
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    let aside = path.with_file_name(format!("{name}.corrupt"));
+    let _ = std::fs::remove_file(&aside);
+    let _ = std::fs::rename(path, &aside);
 }
 
 /// `EventStore::open_existing`, or a read-only open while the directory is held.
@@ -268,8 +324,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state.json");
         assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None));
+        // A file that does not parse is told apart by what is left beside it: it is set aside.
         std::fs::write(&state, "[\"a\"] and more").unwrap();
-        assert_eq!(read_json_for_update::<Vec<String>>(&state), None);
+        assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None));
+        assert_eq!(std::fs::read_to_string(dir.path().join("state.json.corrupt")).unwrap(), "[\"a\"] and more");
         std::fs::write(&state, "[\"a\"]").unwrap();
         assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(Some(vec!["a".to_string()])));
     }
@@ -282,8 +340,65 @@ mod tests {
         assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None), "no state in it to keep");
         std::fs::write(&state, "").unwrap();
         assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None));
-        std::fs::write(&state, "\0\0[\"a\"]").unwrap();
-        assert_eq!(read_json_for_update::<Vec<String>>(&state), None, "a file with text in it is still kept");
+    }
+
+    /// What a power loss leaves when the file is larger than one disk block: the start of the
+    /// document, then NUL bytes. It never parses again, so it is set aside and the state starts
+    /// from nothing; the same for half a document and for bytes that are no text. A file that
+    /// parses is never touched.
+    #[test]
+    fn a_state_file_that_will_never_parse_is_set_aside_and_starts_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state.json");
+        let aside = dir.path().join("state.json.corrupt");
+        let cases: [&[u8]; 4] = [b"[\"a\",\"b\0\0\0\0", b"\0\0[\"a\"]", b"{\"half\": [1, 2", &[0xff, 0xfe, 0x00, 0x41]];
+        for broken in cases {
+            std::fs::write(&state, broken).unwrap();
+            assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None), "{broken:?}");
+            assert!(!state.exists(), "the broken file is out of the way");
+            assert_eq!(std::fs::read(&aside).unwrap(), broken, "and kept beside it for a look");
+        }
+        std::fs::write(&state, "[\"a\"]").unwrap();
+        assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(Some(vec!["a".to_string()])));
+        assert!(state.exists(), "a file that parses stays where it is");
+    }
+
+    /// A held directory (a measurement run) changes nothing: the broken file stays.
+    #[test]
+    fn a_held_directory_sets_nothing_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        let state = dir.path().join("state.json");
+        std::fs::write(&state, "{\"half\": [1, 2").unwrap();
+        let _hold = hold(&db);
+        assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None));
+        assert!(state.exists() && !dir.path().join("state.json.corrupt").exists());
+    }
+
+    #[test]
+    fn a_durable_write_lands_whole_and_replaces_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("choice.json");
+        write_durable(&state, "{\"mode\":\"off\"}").unwrap();
+        write_durable(&state, "{\"mode\":\"on\"}").unwrap();
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), "{\"mode\":\"on\"}");
+        let left: Vec<String> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(left, vec!["choice.json".to_string()], "no temporary file is left behind");
+    }
+
+    /// A lock file that is old and cannot be removed is waited out, not retried without end.
+    #[test]
+    fn a_stale_lock_that_cannot_be_removed_is_waited_out() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder under the lock's name: creating the lock file fails, and removing it as a file fails too.
+        let lock_path = dir.path().join("state.json.lock");
+        std::fs::create_dir(&lock_path).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let _ = std::fs::File::open(&lock_path).and_then(|f| f.set_modified(old));
+        let started = std::time::Instant::now();
+        let taken = lock(&lock_path);
+        assert!(taken.0.is_none(), "no lock was taken");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "and the wait ended: {:?}", started.elapsed());
     }
 
     #[test]

@@ -50,12 +50,11 @@ fn path_in(db: &Path, name: &str) -> PathBuf {
     db.parent().unwrap_or_else(|| Path::new(".")).join(name)
 }
 
+/// `None` only while the file cannot be read right now. A file that holds nothing, or does not
+/// parse (what a power loss leaves), starts again from nothing: read as kept, it stopped this
+/// bookkeeping and the pruning of five other state files for good.
 fn read_last_seen(path: &Path) -> Option<LastSeen> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).ok(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(LastSeen::default()),
-        Err(_) => None,
-    }
+    store_dir::read_json_for_update::<LastSeen>(path).map(Option::unwrap_or_default)
 }
 
 /// Note that `session` made a hook call at `now`. Cheap: nothing is written while its last-seen

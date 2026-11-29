@@ -602,7 +602,7 @@ pub fn write_bug_reports_off(db: &Path) -> std::io::Result<()> {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     object.insert("mode".to_string(), serde_json::Value::String("off".to_string()));
-    std::fs::write(sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    crate::store_dir::write_durable(&sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
 }
 
 /// Write the mode. Called by the installer, never by a hook.
@@ -614,7 +614,7 @@ pub fn write_mode(db: &Path, mode: Mode) -> std::io::Result<()> {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     object.insert("mode".to_string(), serde_json::Value::String(mode_word(mode).to_string()));
-    std::fs::write(sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    crate::store_dir::write_durable(&sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
 }
 
 // --------------------------------------------------------------------- panics

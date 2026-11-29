@@ -2158,8 +2158,9 @@ pub fn read_eval_debt_state(db: &Path) -> EvalDebtState {
 
 /// The sidecar for a read-modify-write, under its lock (hold the returned lock
 /// until the write is done). `None` when the file is there but cannot be
-/// parsed: the caller then keeps the file and skips its update, so a broken
-/// sidecar is never replaced by an empty state.
+/// read right now: the caller then keeps the file and skips its update. A
+/// file that does not parse is set aside and read as an empty state
+/// (`store_dir::read_json_for_update`).
 fn lock_and_read_eval_debt_state(db: &Path) -> (crate::store_dir::FileLock, Option<EvalDebtState>) {
     let path = eval_debt_state_path(db);
     let lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
@@ -3248,14 +3249,20 @@ mod eval_debt_state_tests {
         assert!(!leftovers.iter().any(|n| n.ends_with(".tmp") || n.ends_with(".lock")), "{leftovers:?}");
     }
 
+    /// A sidecar that does not parse will never parse again, so keeping it froze the work clock
+    /// for good (the weekly check then never came). It is set aside for a look and the clock
+    /// starts again from nothing.
     #[test]
-    fn a_sidecar_that_cannot_be_parsed_is_kept_not_replaced_by_an_update() {
+    fn a_sidecar_that_cannot_be_parsed_is_set_aside_and_the_clock_starts_again() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("t.db");
         std::fs::write(eval_debt_state_path(&db), "{ this is not json").unwrap();
         record_eval_debt_asked(&db, Some("thor"), 1_800_000_000);
         record_main_stop(&db, Some("thor"), "s1", 1_800_000_000);
-        assert_eq!(std::fs::read_to_string(eval_debt_state_path(&db)).unwrap(), "{ this is not json");
+        let aside = eval_debt_state_path(&db).with_file_name("eval-debt-state.json.corrupt");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "{ this is not json", "the broken file is kept beside it");
+        let all: EvalDebtState = serde_json::from_str(&std::fs::read_to_string(eval_debt_state_path(&db)).unwrap()).unwrap();
+        assert!(all["thor"].sessions.contains_key("s1"), "and the updates are written again");
     }
 
     #[test]

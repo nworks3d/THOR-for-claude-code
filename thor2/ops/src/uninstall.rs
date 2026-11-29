@@ -522,7 +522,9 @@ const THOR_SIDECAR_FILES: &[&str] = &[
 /// of the /thor-eval command, the counts of what each conversation was shown,
 /// and the git helper folder (only when it really is THOR's).
 fn is_thor_sidecar(path: &Path, name: &str) -> bool {
-    if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+    // A state file that could not be parsed is kept beside it as `<name>.corrupt`.
+    let own_name = name.strip_suffix(".corrupt").unwrap_or(name);
+    if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(own_name)) {
         return path.is_file();
     }
     match name {

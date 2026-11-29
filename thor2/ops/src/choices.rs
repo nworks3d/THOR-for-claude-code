@@ -89,7 +89,8 @@ pub fn set(db: &Path, choice: Choice, on: bool) -> std::io::Result<()> {
         };
     }
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(std::io::Error::other)? + "\n";
-    std::fs::write(path, text)
+    // A person's own no: flushed to the disk, so a power loss cannot turn it back into the default.
+    serve::store_dir::write_durable(&path, text)
 }
 
 /// The one plain line an installer run prints instead of wiring something the

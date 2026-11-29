@@ -537,6 +537,9 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
         return;
     }
     let path = go_path(db);
+    // Two take-downs in one message run their hooks at the same moment: without the lock one
+    // witness overwrote the other, and that call was refused.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut kept: Vec<serde_json::Value> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
@@ -545,7 +548,7 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
     kept.push(serde_json::json!({ "id": id, "because": go_key(because), "session": session, "at": now }));
     let skip = kept.len().saturating_sub(GO_KEPT);
     let kept: Vec<_> = kept.into_iter().skip(skip).collect();
-    let _ = std::fs::write(&path, serde_json::to_string(&kept).unwrap_or_default());
+    let _ = crate::store_dir::write(&path, serde_json::to_string(&kept).unwrap_or_default());
 }
 
 /// THE TOOL SERVER'S HALF: did the hook witness this very quote for this very note
