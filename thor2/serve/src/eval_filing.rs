@@ -44,7 +44,7 @@ use model::store::{
     CarryEntry, EvaluationStart, EvaluationValidation, FilingContext, SystemActor, VerdictShares, WriteDoor,
 };
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::{Event, EventKind, EventStore};
 

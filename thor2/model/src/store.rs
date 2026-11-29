@@ -3636,8 +3636,8 @@ impl FullPlace {
              the survivor; (2) MOVE - one that is really about a narrower file or command: revise its bindings to that \
              place; (3) RETRACT - one that is stale: retract it with a reason saying what changed. A fact with no check gives \
              way before a rule whose check can refuse; never clear this rule's own true check to get past this. Then bind \
-             this rule there: mcp__thor__revise(id: \"{rule_id}\", bindings: <its bindings plus {{\"target\": {{\"kind\": \
-             \"path\", \"value\": \"{path}\"}}}}>)",
+             this rule there: mcp__thor__revise(id: \"{rule_id}\", targets: [<every target it has now>, {{\"kind\": \
+             \"path\", \"value\": \"{path}\"}}]) - the targets you give replace its targets, its moments stay",
             self.occupants.len(),
             self.occupants.iter().map(Occupant::line).collect::<Vec<_>>().join("; ")
         )
