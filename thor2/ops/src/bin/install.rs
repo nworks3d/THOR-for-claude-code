@@ -1327,6 +1327,21 @@ fn sibling(name: &str) -> Option<PathBuf> {
 }
 
 
+/// Say which starting notes the gate refused, with its own words, and that the
+/// next install run tries them again (4.10).
+fn say_which_starting_notes_were_refused(db: &Path, seeded: &[ops::install::SeededItem]) {
+    for s in seeded.iter().filter(|s| !s.stored) {
+        let why = s.refusal.as_deref().unwrap_or("no reason given");
+        println!("  ! {} was refused: {}", s.id, why);
+        // THOR's own note refused by THOR's own gate is a bug
+        // in THOR: it becomes a candidate (`serve::thor_bugs`).
+        serve::thor_bugs::add(db, serve::thor_bugs::seed_refused_finding(&s.id, why));
+    }
+    if seeded.iter().any(|s| !s.stored) {
+        println!("  The notes that did not get in are tried again the next time the install runs.");
+    }
+}
+
 /// Read this project's code once, under its own key, so `search_code`,
 /// `where_used` and `outline` answer here and the post-commit hook has an
 /// index to refresh. `Ok(None)` when a finished read already exists: reading it
@@ -1890,6 +1905,13 @@ fn run(cli: Cli) -> ExitCode {
     // those, on a machine that was set up before, needs no restart.
     let mut restart_because: Vec<&str> = Vec::new();
     let mut code_read_now = false;
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let paths = ops::questionnaire::Paths {
+        installer: std::env::current_exe().ok(),
+        db: Some(absolute(&db)),
+        settings: Some(absolute(&settings)),
+        tool_server_file: mcp_target.as_deref().map(absolute),
+    };
     match ensure_store(&db) {
         Ok(StoreOutcome::Created) => {
             restart_because.push("this is the first install");
@@ -1899,13 +1921,6 @@ fn run(cli: Cli) -> ExitCode {
             // shapes that never come back - which fails silently on both
             // sides. Seeding an EXISTING memory would be pushing four notes
             // into someone's real work uninvited, so that never happens.
-            let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-            let paths = ops::questionnaire::Paths {
-                installer: std::env::current_exe().ok(),
-                db: Some(absolute(&db)),
-                settings: Some(absolute(&settings)),
-                tool_server_file: mcp_target.as_deref().map(absolute),
-            };
             match seed_working_contract_at(&db, default_user_mcp_path().as_deref(), &paths) {
                 Ok(seeded) => {
                     // The numbered first-session list is a lookup item, not a note.
@@ -1914,16 +1929,10 @@ fn run(cli: Cli) -> ExitCode {
                     if seeded.iter().any(|s| s.stored && s.id == ops::questionnaire::LOOKUP_ID) {
                         println!("+ put the numbered list of everything this install set up in it too: your assistant shows it to you in your first session, and you answer by number (nothing waits for you).");
                     }
-                    for s in seeded.iter().filter(|s| !s.stored) {
-                        let why = s.refusal.as_deref().unwrap_or("no reason given");
-                        println!("  ! {} was refused: {}", s.id, why);
-                        // THOR's own note refused by THOR's own gate is a bug
-                        // in THOR: it becomes a candidate (`serve::thor_bugs`).
-                        serve::thor_bugs::add(&db, serve::thor_bugs::seed_refused_finding(&s.id, why));
-                    }
+                    say_which_starting_notes_were_refused(&db, &seeded);
                     println!("  You never have to read them. Any of them can be changed or deleted later: just ask your assistant.");
                 }
-                Err(e) => println!("  ! could not write the starting notes: {e}"),
+                Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
             }
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
@@ -1931,7 +1940,24 @@ fn run(cli: Cli) -> ExitCode {
                 let _ = serve::inventory::snapshot_loose_now(&db, &home);
             }
         }
-        Ok(StoreOutcome::AlreadyThere) => println!("= your memory was already there; nothing in it was touched"),
+        Ok(StoreOutcome::AlreadyThere) => {
+            // A starting note an earlier run could not store is tried again (4.10). Only
+            // those: a memory that was complete is never seeded again.
+            let owed = ops::install::seeding_owed(&db);
+            if owed.is_empty() {
+                println!("= your memory was already there; nothing in it was touched");
+            } else {
+                println!("= your memory was already there; {} starting note(s) an earlier run could not store are tried again now", owed.len());
+                match ops::install::retry_owed_seeding(&db, default_user_mcp_path().as_deref(), &paths) {
+                    Ok(seeded) => {
+                        let stored = seeded.iter().filter(|s| s.stored).count();
+                        println!("+ put {stored} of them in the memory");
+                        say_which_starting_notes_were_refused(&db, &seeded);
+                    }
+                    Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
+                }
+            }
+        }
         Err(e) => {
             eprintln!("install refused: could not create the memory: {e}");
             return ExitCode::FAILURE;
