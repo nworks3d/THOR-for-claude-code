@@ -185,13 +185,19 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
 /// "what breaks if I change this" answer an undercount is the worst possible
 /// error: it reads as a complete list and is not one. Every occurrence is
 /// recorded here, and the caller's limit does the trimming visibly.
+///
+/// A call of a name that is DEFINED in the same chunk is a use like any other.
+/// Until 2026-11-29 such calls were dropped ("a name defined here is not an
+/// outgoing call"), so a function defined and called within the same 200 lines
+/// read as "used at (0)" - the same undercount, from the other side. Only the
+/// definition line itself is left out (`calls_on_line`), so a definition is
+/// never a use of itself.
 pub fn extract_chunk(
     text: &str,
     first_line: i64,
 ) -> (Vec<(String, DefShape, i64)>, Vec<(String, i64)>) {
     let mut defs: Vec<(String, DefShape, i64)> = Vec::new();
     let mut calls: Vec<(String, i64)> = Vec::new();
-    let mut defined_here: HashSet<String> = HashSet::new();
     let mut seen_d: HashSet<(String, i64)> = HashSet::new();
     let mut seen_c: HashSet<(String, i64)> = HashSet::new();
     for (offset, line) in text.lines().enumerate() {
@@ -203,14 +209,11 @@ pub fn extract_chunk(
             }
         }
         for (d, shape) in line_defs {
-            defined_here.insert(d.clone());
             if seen_d.insert((d.clone(), line_no)) {
                 defs.push((d, shape, line_no));
             }
         }
     }
-    // a name defined in this chunk is not an outgoing call of it
-    calls.retain(|(c, _)| !defined_here.contains(c));
     (defs, calls)
 }
 
@@ -413,6 +416,17 @@ mod tests {
         assert_eq!(by_name("DEBOUNCE_HOURS"), Some(DefShape::Declaration));
         assert_eq!(by_name("file"), Some(DefShape::Binding));
         assert_eq!(by_name("mut"), None, "the mut keyword is not a name");
+    }
+
+    /// 12.2: a function defined and called inside the same chunk used to read
+    /// as unused, because every call of a name defined in the chunk was dropped.
+    #[test]
+    fn a_call_of_a_name_defined_in_the_same_chunk_is_still_a_use() {
+        let text = "fn helper() {}\nfn main() {\n    helper();\n    helper();\n}\n";
+        let (defs, refs) = extract_chunk(text, 10);
+        assert!(defs.iter().any(|(n, _, l)| n == "helper" && *l == 10), "{defs:?}");
+        let lines: Vec<i64> = refs.iter().filter(|(n, _)| n == "helper").map(|(_, l)| *l).collect();
+        assert_eq!(lines, vec![12, 13], "both calls, and not the definition line itself");
     }
 
     #[test]

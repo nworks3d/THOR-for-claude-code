@@ -965,6 +965,24 @@ mod tests {
         assert_eq!(store.file_count().unwrap(), 1);
     }
 
+    // ---- where_used: every call counts, also next to the definition --------
+
+    /// 12.2 end to end: the definition and its calls sit in one 200-line chunk,
+    /// and where_used must still name every call.
+    #[test]
+    fn where_used_counts_calls_in_the_same_chunk_as_the_definition() {
+        let repo = TestRepo::init();
+        repo.write("lib.rs", "fn helper() {}\nfn main() {\n    helper();\n    helper();\n}\n");
+        repo.commit("initial");
+        let mut store = Store::in_memory().unwrap();
+        build_full(&mut store, repo.path()).unwrap();
+
+        let usage = crate::symbols::where_used(&store, "helper", 30).unwrap();
+
+        assert_eq!(usage.defined_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(usage.referenced_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![3, 4], "{usage:?}");
+    }
+
     // ---- requirement 4: the human status string ---------------------------
 
     #[test]
