@@ -89,16 +89,45 @@ fn unhidden(word: &str) -> String {
 }
 
 /// Does a word among these carry one of the probe flags (the words may hold several arguments)?
+/// Only words the shell hands to the program count: from a word that starts with `#` on, the
+/// rest of the line is a comment, and `serve hook < p.json # --no-record` runs the hook for
+/// real (it passed as a probe until 2026-11-29).
 fn is_a_probe(words: &[String]) -> bool {
-    words.iter().flat_map(|w| w.split_whitespace()).any(|w| PROBE_FLAGS.contains(&unhidden(w).as_str()))
+    words
+        .iter()
+        .flat_map(|w| w.split_whitespace())
+        .take_while(|w| !w.starts_with('#'))
+        .any(|w| PROBE_FLAGS.contains(&unhidden(w).as_str()))
 }
+
+/// Programs that run a line of their own language given on the command line (`python -c`,
+/// `node -e`): that line can start the hook as a child process.
+const ONE_LINE_PROGRAMS: [&str; 10] = ["python", "python3", "py", "node", "nodejs", "deno", "bun", "perl", "ruby", "php"];
+/// What such a line calls to start another program. A line that only prints the words "serve"
+/// and "hook" starts nothing and is left alone.
+const STARTS_A_PROCESS: [&str; 11] =
+    ["subprocess", "popen", "system", "exec", "spawn", "child_process", "check_output", "check_call", "passthru", "proc_open", "deno.command"];
 
 /// Programs that only carry another program and its words along: what stands between them and the
 /// program they run is flags, their values, numbers (a time limit, a niceness) and `NAME=value`.
 ///
 /// The wrappers the general command reading unwraps (`model::shell::WRAPPER_PROGRAMS`, ONE list for
 /// both) plus the PowerShell launchers, which only this check reads.
-const LAUNCHERS: [&str; 6] = ["start", "start-process", "saps", "invoke-command", "icm", "invoke-expression"];
+const LAUNCHERS: [&str; 12] = [
+    "start",
+    "start-process",
+    "saps",
+    "invoke-command",
+    "icm",
+    "invoke-expression",
+    // These run the scriptblock they are given: `1 | ForEach-Object { serve hook }`, `Start-Job { ... }`.
+    "foreach-object",
+    "foreach",
+    "%",
+    "start-job",
+    "sajb",
+    "start-threadjob",
+];
 
 fn is_a_wrapper(name: &str) -> bool {
     model::shell::WRAPPER_PROGRAMS.contains(&name) || LAUNCHERS.contains(&name) || name == "iex"
@@ -125,6 +154,20 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
     // `[Diagnostics.Process]::Start('serve.exe', '--db x hook')`: the names are inside one argument.
     let joined = words.join(" ");
     if joined.to_ascii_lowercase().contains("process]::start") {
+        let toks = tokens(&joined);
+        if toks.iter().any(|t| t == "serve" || t == "serve.exe")
+            && toks.iter().any(|t| t == "hook")
+            && !joined.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))).any(|t| PROBE_FLAGS.contains(&t))
+        {
+            return true;
+        }
+    }
+    // `python -c "subprocess.run(['serve.exe', '--db', 'x', 'hook'])"`, `node -e "execSync('serve hook')"`:
+    // the names stand inside the one-line program.
+    let lower = joined.to_ascii_lowercase();
+    if words.iter().any(|w| ONE_LINE_PROGRAMS.contains(&command_name(&plain_word(w)).as_str()))
+        && STARTS_A_PROCESS.iter().any(|call| lower.contains(call))
+    {
         let toks = tokens(&joined);
         if toks.iter().any(|t| t == "serve" || t == "serve.exe")
             && toks.iter().any(|t| t == "hook")
@@ -234,6 +277,33 @@ pub fn refusal(tool_name: &str, tool_input: Option<&serde_json::Value>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// THE HOLES OF 2026-11-29, each proven to pass before the fix: a probe flag that stands in
+    /// a comment, a scriptblock handed to a PowerShell command that runs it, and a one-line
+    /// program that starts the hook as a child.
+    #[test]
+    fn a_flag_in_a_comment_a_scriptblock_and_a_one_line_program_are_read() {
+        for command in [
+            "serve.exe --db C:/x/thor.db hook < p.json # --no-record",
+            "serve --db x hook # only a test, --no-record",
+            "1 | ForEach-Object { serve.exe --db x hook }",
+            "Start-Job { serve.exe --db x hook }",
+            "python -c \"import subprocess; subprocess.run(['serve.exe', '--db', 'x', 'hook'])\"",
+            "node -e \"require('child_process').execSync('serve.exe --db x hook')\"",
+        ] {
+            assert!(command_runs_the_hook(command), "must be refused: {command}");
+        }
+        for command in [
+            "serve.exe --db C:/x/thor.db hook --no-record < p.json # a probe",
+            "1 | ForEach-Object { serve.exe --db x hook --no-record }",
+            "python -c \"import subprocess; subprocess.run(['serve.exe', '--db', 'x', 'hook', '--no-record'])\"",
+            "python -c \"print('the hook of serve is documented in the README')\" # no child process",
+            "node -e \"console.log('serve status')\"",
+            "python tools/report.py --serve-url http://localhost --hook-name pre",
+        ] {
+            assert!(!command_runs_the_hook(command), "must stay free: {command}");
+        }
+    }
 
     #[test]
     fn the_common_spellings_that_run_the_hook_are_refused() {
