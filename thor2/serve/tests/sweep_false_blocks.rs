@@ -448,3 +448,25 @@ fn a_commit_that_only_shows_what_it_would_hold_is_not_refused() {
     assert!(fx.bash("git commit -n -m \"x Generated-By y\""), "-n skips the hooks of a real commit");
     assert!(fx.bash("git commit -m --dry-run -m \"x Generated-By y\""), "there --dry-run is the message");
 }
+
+/// A program that only carries another one along does not carry it past a rule: the wrappers
+/// added on 2026-11-29 each let the wrapped command through before.
+#[test]
+fn more_programs_that_only_carry_a_command_along_are_looked_through() {
+    let fx = Fx::new(&push_rules());
+    for command in [
+        "watch -n 5 git push origin main",
+        "unbuffer git push origin main",
+        "taskset -c 0-3 git push origin main",
+        "taskset 0x3 git push origin main",
+        "runuser -u deploy -- git push origin main",
+        "flock /tmp/push.lock git push origin main",
+        "flock -w 10 /tmp/push.lock git push origin main",
+        "chrt -f 10 git push origin main",
+    ] {
+        assert!(fx.bash(command), "must be refused: {command}");
+    }
+    for command in ["watch -n 5 git status", "flock /tmp/push.lock git fetch origin", "unbuffer git push --dry-run origin main"] {
+        assert!(!fx.bash(command), "must stay free: {command}");
+    }
+}

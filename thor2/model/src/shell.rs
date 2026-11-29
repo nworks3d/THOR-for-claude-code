@@ -1323,6 +1323,8 @@ fn ps_assigned_command(words: &[String], text: &str) -> Option<Vec<String>> {
 /// list (`serve::hook_forge`); there is no second copy.
 pub const WRAPPER_PROGRAMS: &[&str] = &[
     "timeout", "env", "nice", "ionice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "command", "builtin", "call", "setsid", "xargs",
+    // Added 2026-11-29: each ran the wrapped command past every rule bound to it.
+    "watch", "unbuffer", "taskset", "runuser", "flock", "chrt",
 ];
 
 /// The index of the word after a wrapper's own options. `at` is the index of the wrapper word.
@@ -1381,6 +1383,46 @@ pub fn skip_wrapper(name: &str, words: &[String], at: usize) -> usize {
             while flag(i) {
                 i += if takes(i, &["-n", "-I", "-L", "-P", "-s", "-E", "-d", "-a"]) { 2 } else { 1 };
             }
+        }
+        "watch" => {
+            while flag(i) {
+                i += if takes(i, &["-n", "--interval"]) { 2 } else { 1 };
+            }
+        }
+        "unbuffer" => {
+            while flag(i) {
+                i += 1;
+            }
+        }
+        "runuser" => {
+            while flag(i) {
+                i += if takes(i, &["-u", "-g", "-G", "-s", "-w"]) { 2 } else { 1 };
+            }
+        }
+        // `taskset -c 0-3 deploy` names its processors with a flag, `taskset 0x3 deploy` as a word.
+        "taskset" => {
+            let mut listed = false;
+            while flag(i) {
+                listed |= takes(i, &["-c", "--cpu-list"]);
+                i += if takes(i, &["-c", "--cpu-list"]) { 2 } else { 1 };
+            }
+            if !listed {
+                i += 1;
+            }
+        }
+        // `flock [options] <lock file> deploy`, `chrt [options] <priority> deploy`: one word of
+        // their own after the options.
+        "flock" => {
+            while flag(i) {
+                i += if takes(i, &["-w", "--timeout", "-E", "--conflict-exit-code"]) { 2 } else { 1 };
+            }
+            i += 1;
+        }
+        "chrt" => {
+            while flag(i) {
+                i += 1;
+            }
+            i += 1;
         }
         _ => {}
     }
