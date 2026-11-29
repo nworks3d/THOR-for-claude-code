@@ -19,9 +19,10 @@
 //!
 //! Matching is dependency-free, case-insensitive substring logic, identical to
 //! 1.0's `guard::evaluate` so the same rulebook behaves the same. A rule fires
-//! when: the haystack is at least `min_chars` long (a floor so a rule about the
-//! SHAPE of a long report does not fire on a two-line status note that happens
-//! to contain one technical word), AND every `all_of` term is present, AND
+//! when: the haystack is LONGER than `min_chars`, counted as its reader sees it
+//! (`visible_chars`: the address of a markdown link is not read; a floor so a
+//! rule about the SHAPE of a long report does not fire on a two-line status note
+//! that happens to contain one technical word), AND every `all_of` term is present, AND
 //! (`any_of` is empty OR at least one is present), AND no `none_of` term is
 //! present (the escape hatch that lets a false-positive twin through).
 //!
@@ -380,12 +381,49 @@ fn rule_matches(rule: &Rule, haystack_lower: &str) -> bool {
     trigger_holds(rule, haystack_lower, &|term| haystack_lower.contains(term)) && !none_of_escaped(rule, haystack_lower)
 }
 
+/// The length of a reply as its reader sees it: the ADDRESS of a markdown link
+/// (`[label](address)`) is not read, so it is not counted - the label and one bracket are.
+/// Counted on the real replies of 30 days (2026-11-29): 27 of the 542 replies held for length
+/// were under the limit once their link addresses were left out. An address is what stands
+/// between `](` and its closing bracket with no white space in it (one pair of brackets inside
+/// it allowed); anything else is counted as written.
+pub fn visible_chars(text: &str) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    let (mut count, mut i) = (0usize, 0usize);
+    while i < chars.len() {
+        if chars[i] == ']' && chars.get(i + 1) == Some(&'(') {
+            let (mut j, mut depth) = (i + 2, 1usize);
+            while j < chars.len() && !chars[j].is_whitespace() {
+                match chars[j] {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    break;
+                }
+                j += 1;
+            }
+            if depth == 0 {
+                count += 1;
+                i = j + 1;
+                continue;
+            }
+        }
+        count += 1;
+        i += 1;
+    }
+    count
+}
+
 /// The trigger side: `min_chars`, then every `all_of` term and (when there
 /// are any) one `any_of` term present, where `present` answers for one
 /// lowercased term - a plain substring test, or `occurs_as_claimed` for a rule
 /// that counts only the assistant's own claims (see "reported speech").
 fn trigger_holds(rule: &Rule, haystack_lower: &str, present: &dyn Fn(&str) -> bool) -> bool {
-    if rule.min_chars > 0 && haystack_lower.chars().count() < rule.min_chars {
+    // LONGER than the limit: a reply of exactly 1000 characters was held with "this answer is
+    // over 1000 characters" (audit of 2026-11-29).
+    if rule.min_chars > 0 && visible_chars(haystack_lower) <= rule.min_chars {
         return false;
     }
     if !rule.all_of.iter().all(|s| present(&s.to_lowercase())) {
@@ -1793,7 +1831,7 @@ fn overview_allowed(rule: &OptInRule, prompt_lower: &str, haystack_lower: &str) 
         return false;
     }
     rule.overview_request_any_of.iter().any(|t| prompt_lower.contains(&t.to_lowercase()))
-        && haystack_lower.chars().count() <= rule.overview_max_chars
+        && visible_chars(haystack_lower) <= rule.overview_max_chars
 }
 
 // ------------------------------------------------- the first-session list
@@ -2010,8 +2048,12 @@ fn owner_request_quote(prompt: &str, asked_terms: &[String]) -> String {
     } else {
         one_line
     };
-    format!("His own words were: \"{cut}\".")
+    format!("{OWNER_REQUEST_LEAD}\"{cut}\".")
 }
+
+/// The words a hold puts in front of the owner's own prompt when it quotes it. What follows
+/// them on that line is HIS text, not THOR's: `person_line::classify` leaves it out.
+pub const OWNER_REQUEST_LEAD: &str = "His own words were: ";
 
 /// `prompt` cut into sentences: after a `.`, `!` or `?` that is followed by
 /// white space, and at every line break. A dot inside a name (`lib/pdf.js`)
@@ -2852,6 +2894,22 @@ mod tests {
        "reminder":"Over 1000 characters (mcp-0a1b2c3d): no test counts, no ids.",
        "reminder_if_asked":"Over 1000 characters: he asked for the test result, so give that number, plainly, and stop."}
     ]"#;
+
+    /// The limit is "over N characters" as the reader sees them: exactly N is not over it, and
+    /// the address of a link is not counted.
+    #[test]
+    fn exactly_the_limit_is_not_over_it_and_a_link_address_is_not_counted() {
+        let held = |reply: &str| guard_verdict(Some(ASKED_RULEBOOK), reply, "Kun je het even uitleggen?", false, None).block_reason.is_some();
+        assert!(!held(&"x".repeat(1000)), "exactly 1000 is not over 1000");
+        assert!(held(&"x".repeat(1001)));
+        let link = format!("[the page](https://example.test/{})", "a".repeat(300));
+        let with_link = format!("{} {link}", "x".repeat(900));
+        assert!(with_link.chars().count() > 1200);
+        assert!(!held(&with_link), "the address of a link is not read, so it is not counted");
+        assert!(held(&format!("{} {link}", "x".repeat(1000))), "the text itself is still counted");
+        assert_eq!(visible_chars("see [a](https://x.test/p_(1)) and (b) [c] (d)"), "see [a] and (b) [c] (d)".chars().count());
+        assert_eq!(visible_chars("no link ]( here"), "no link ]( here".chars().count());
+    }
 
     #[test]
     fn the_reminder_without_a_matching_prompt_names_no_id() {

@@ -556,3 +556,28 @@ fn a_note_that_ran_out_of_time_says_it_tried_only_the_newest_and_that_there_may_
     assert!(whole.starts_with("real calls: this rule would refuse 2 of 2 real calls"), "{whole}");
     assert!(!whole.contains("may be more"), "{whole}");
 }
+
+/// A rule a session changed after the sweep is not flagged on the hits from before the change
+/// (it stayed flagged, and kept its project on the daily check, until a later sweep got to it):
+/// the next sweep tries it again and says what it refuses now.
+#[test]
+fn a_rule_changed_since_the_sweep_is_not_flagged_on_what_it_refused_before() {
+    let fx = Fx::new(&[wipe_ban()]);
+    fx.write_calls(&[fx.bash("toolu_1", "acme-tool --wipe cache", LATER)]);
+    assert!(line(&fx.sweep(), "acme-wipe-ban").flagged());
+    assert_eq!(sweep::flagged_rule_ids(&fx.db(), &fx.store()), vec!["acme-wipe-ban".to_string()]);
+
+    // The session narrows the rule to what it was really about.
+    let mut store = EventStore::new(&fx.db()).unwrap();
+    let before = model::store::show(&store, "acme-wipe-ban").unwrap();
+    let mut narrowed = before.clone();
+    narrowed.check = Some(Check::Forbidden { literals: vec!["--wipe-everything".to_string()] });
+    let narrowed = named(&narrowed);
+    let because = Some("the acme-tool ban is about --wipe-everything, wiping the cache is fine");
+    model::store::revise_because(&mut store, "s", "l", "a", &before, &narrowed, &before, because).unwrap();
+    drop(store);
+
+    assert!(sweep::flagged_rule_ids(&fx.db(), &fx.store()).is_empty(), "the hits on file are those of the rule as it was");
+    let again = fx.sweep();
+    assert!(!again.calls.iter().any(|l| l.id == "acme-wipe-ban" && l.flagged()), "swept again, it refuses nothing that ran: {:?}", again.calls);
+}

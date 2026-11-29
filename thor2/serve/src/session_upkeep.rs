@@ -89,9 +89,31 @@ pub fn prune_if_due(db: &Path, now: i64) -> usize {
         return 0;
     }
     let removed = prune_files(db, &mut state, now);
+    remove_stale_temp_files(db);
     state.pruned_at = now;
     if let Ok(text) = serde_json::to_string(&state) {
         let _ = store_dir::write(&path, text);
+    }
+    removed
+}
+
+/// A temporary file older than this was left by a write that never finished.
+const TEMP_STALE: std::time::Duration = std::time::Duration::from_secs(86_400);
+
+/// A state file is written as a temporary file beside it (`.<name>.<pid>.<n>.tmp`) and then
+/// renamed. A hook that is killed between the two leaves the temporary file, and nothing ever
+/// removed one (audit of 2026-11-29, 10.10). Those older than a day go; a younger one may
+/// still be a write in progress. Only that exact shape of name is touched. Returns how many went.
+fn remove_stale_temp_files(db: &Path) -> usize {
+    let dir = db.parent().unwrap_or_else(|| Path::new("."));
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let old = || entry.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > TEMP_STALE);
+        if name.starts_with('.') && name.ends_with(".tmp") && entry.path().is_file() && old() && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
     }
     removed
 }
@@ -169,6 +191,27 @@ mod tests {
 
     fn read(dir: &Path, name: &str) -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
+    }
+
+    /// A temporary file a killed write left is removed once it is a day old; a fresh one, and
+    /// every file of another shape, stays.
+    #[test]
+    fn a_temporary_file_left_by_a_killed_write_goes_after_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        write(dir.path(), ".eval-turn-marks.json.4242.7.tmp", "{");
+        write(dir.path(), ".fresh.json.4242.8.tmp", "{");
+        write(dir.path(), "notes.tmp", "the owner's own file");
+        write(dir.path(), "session-watermark.json", "{}");
+        let two_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        let old = std::fs::File::options().write(true).open(dir.path().join(".eval-turn-marks.json.4242.7.tmp")).unwrap();
+        old.set_modified(two_days_ago).unwrap();
+        drop(old);
+        assert_eq!(remove_stale_temp_files(&db), 1);
+        assert!(!dir.path().join(".eval-turn-marks.json.4242.7.tmp").exists());
+        for kept in [".fresh.json.4242.8.tmp", "notes.tmp", "session-watermark.json"] {
+            assert!(dir.path().join(kept).exists(), "{kept}");
+        }
     }
 
     #[test]

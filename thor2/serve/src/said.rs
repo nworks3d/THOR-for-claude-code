@@ -586,11 +586,8 @@ pub fn advance_cursor(db: &Path, project: &str, through_ms: i64) {
     }
     *entry = through_ms;
     let path = cursor_path(db);
-    let temp = path.with_extension("json.tmp");
     if let Ok(text) = serde_json::to_string_pretty(&cursors) {
-        if std::fs::write(&temp, text).is_ok() {
-            let _ = std::fs::rename(&temp, &path);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 

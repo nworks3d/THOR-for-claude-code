@@ -69,11 +69,26 @@ use thor_core::event_store::{Event, EventKind, EventStore};
 use model::item::{Binding, Check, Item, TargetKind};
 use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 
-/// Where Claude Code keeps its transcripts: `<home>/.claude/projects`, from
-/// `USERPROFILE`, else `HOME`. `None` when neither is set.
+/// Where Claude Code keeps its transcripts: `<config folder>/projects`. The config folder is
+/// the one `CLAUDE_CONFIG_DIR` names when a person moved it there, else `<home>/.claude` from
+/// `USERPROFILE`, else `HOME`. `None` when none of them is set.
+///
+/// Until 2026-11-29 the moved folder was not looked at: for such a person no tool call was
+/// ever found in a transcript, so no verdict cleared anything and no report counted, with no
+/// word said about why.
 pub fn transcripts_root() -> Option<PathBuf> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(PathBuf::from(home).join(".claude").join("projects"))
+    transcripts_root_from(
+        std::env::var_os("CLAUDE_CONFIG_DIR"),
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")),
+    )
+}
+
+fn transcripts_root_from(config_dir: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let config = match config_dir.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(home?).join(".claude"),
+    };
+    Some(config.join("projects"))
 }
 
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
@@ -206,11 +221,22 @@ struct Collected {
 /// it is parsed at all; a line counts only when a block's own `id` /
 /// `tool_use_id` field, or an attachment's `toolUseID`, is one of `ids`.
 fn scan(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool) -> HashMap<String, Collected> {
+    scan_from(files, ids, wanted, None)
+}
+
+/// `scan`, reading only the last `tail` bytes of each file when one is given (the line the
+/// read starts in the middle of does not parse and is skipped).
+fn scan_from(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool, tail: Option<u64>) -> HashMap<String, Collected> {
     let mut out: HashMap<String, Collected> = HashMap::new();
     for file in files {
-        let Ok(handle) = std::fs::File::open(file) else { continue };
-        for line in BufReader::new(handle).lines() {
-            let Ok(line) = line else { break };
+        let Ok(mut handle) = std::fs::File::open(file) else { continue };
+        if let Some(tail) = tail {
+            let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
+            if len > tail && std::io::Seek::seek(&mut handle, std::io::SeekFrom::Start(len - tail)).is_err() {
+                continue;
+            }
+        }
+        for line in text_lines(BufReader::new(handle)) {
             if !wanted(&line) {
                 continue;
             }
@@ -821,7 +847,16 @@ pub fn check_call_in_flight(
         return InFlight::SideDoor("no CLAUDE_CODE_SESSION_ID in the server's environment".to_string());
     };
     let Some(root) = root else { return InFlight::Unseen };
-    match find_call(&session_transcripts(root, session), id) {
+    // A CALL IN FLIGHT WAS WRITTEN DOWN MOMENTS AGO (audit of 2026-11-29, 8.5). Its line is at
+    // the end of a file that was just written, so only the files written in the last ten
+    // minutes are read, and only their last part. Every file of the session used to be read
+    // whole at every write, inside the store's lock: 360 files and over a gigabyte in one real
+    // conversation. A call that is not found this way is `Unseen`, as when it is not on disk
+    // yet; the end of the turn reads everything and has the last word either way.
+    let files = written_within(session_transcripts(root, session), IN_FLIGHT_WINDOW);
+    let ids: HashSet<&str> = [id].into_iter().collect();
+    let found = found_of(scan_from(&files, &ids, |line| line.contains(id), Some(TRANSCRIPT_TAIL_BYTES)).remove(id));
+    match found {
         Found::Nothing => InFlight::Unseen,
         Found::Conflicting => {
             InFlight::SideDoor(format!("the transcript of session {session} holds two different tool calls under {id}"))
@@ -834,6 +869,20 @@ pub fn check_call_in_flight(
         }
         Found::Call(_) => InFlight::Seen,
     }
+}
+
+/// How long ago a file may have been written to still hold a call that is in flight.
+const IN_FLIGHT_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The files of `files` written within `window` (one whose time cannot be read is kept).
+fn written_within(files: Vec<PathBuf>, window: std::time::Duration) -> Vec<PathBuf> {
+    files
+        .into_iter()
+        .filter(|file| {
+            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+            age.is_none_or(|age| age <= window)
+        })
+        .collect()
 }
 
 /// The stamp a write through the tool server carries: the call's tool_use id
@@ -915,6 +964,29 @@ pub(crate) fn names_seq(text: &str, seq: i64) -> bool {
         .any(|(at, _)| !text[at + needle.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// The lines of a file as text, each with the number of bytes it took in the file (its line end
+/// included). A line that is not valid UTF-8 is read with its bad bytes replaced; it never ends
+/// the file. `BufRead::lines` stops at such a line, and every tool call after it then read as
+/// "not in the transcript", an answer that is recorded for good (audit of 2026-11-29).
+pub(crate) fn text_lines_with_len<R: std::io::BufRead>(reader: R) -> impl Iterator<Item = (String, u64)> {
+    reader.split(b'\n').map_while(Result::ok).map(|mut bytes| {
+        let len = bytes.len() as u64 + 1;
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+        let line = String::from_utf8(bytes).unwrap_or_else(|bad| String::from_utf8_lossy(bad.as_bytes()).into_owned());
+        (line, len)
+    })
+}
+
+/// `text_lines_with_len` without the lengths.
+pub(crate) fn text_lines<R: std::io::BufRead>(reader: R) -> impl Iterator<Item = String> {
+    text_lines_with_len(reader).map(|(line, _)| line)
+}
+
+/// What Claude Code itself saves as the result of a tool call the person stopped while it ran.
+const CUT_OFF_WORDS: [&str; 2] = ["The user doesn't want to proceed with this tool use", "[Request interrupted by user"];
+
 /// Judge one write against what the transcript holds for its call. `None`
 /// while the call has no result yet (it is still running).
 fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttestation> {
@@ -938,6 +1010,15 @@ fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttest
     }
     if call.results.is_empty() {
         return None;
+    }
+    // CUT OFF BY THE OWNER (field case 2026-11-27): he stopped the call while it ran. Claude Code
+    // then saves its own rejection text as the result and no hook line at all, while THOR's tool
+    // server had already made the write. The call stands in the transcript with exactly these
+    // arguments, so it is the session's own call and no side door: counting it as one voided a
+    // whole evaluation, which then came back. Only Claude Code's own wording counts; a result
+    // with any other text is judged as before.
+    if call.results.iter().all(|(is_error, text)| *is_error && CUT_OFF_WORDS.iter().any(|words| text.contains(words))) {
+        return Some(WriteAttestation::Attested { session: session.clone(), agent_id: call.agent_id, file: call.file });
     }
     let marker = marker_words(id, &claim.digest);
     if !call.markers.iter().any(|m| m.contains(&marker)) {
@@ -2041,6 +2122,23 @@ pub mod fixture {
             self.lines.push(line.to_string());
         }
 
+        /// The copy of a tool call Claude Code keeps of what it sent to the API, in the shape
+        /// it really has on disk (looked at on 2026-11-30 in a real conversation): type
+        /// `api-request-blob`, a `hash`, the session id and the message - and NO `uuid` and no
+        /// `timestamp`, which every other line has.
+        pub fn api_request_copy(&mut self, id: &str, tool: &str, input: &Value) -> &mut Self {
+            let line = serde_json::json!({
+                "type": "api-request-blob",
+                "hash": format!("{:064x}", self.lines.len()),
+                "sessionId": self.session,
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": id, "name": tool, "input": input}
+                ]}
+            });
+            self.lines.push(line.to_string());
+            self
+        }
+
         /// Stamp every line added from here on with `timestamp`.
         pub fn at(&mut self, timestamp: &str) -> &mut Self {
             self.at = Some(timestamp.to_string());
@@ -2134,6 +2232,17 @@ pub mod fixture {
                 "type": "attachment",
                 "attachment": {"type": "hook_additional_context", "content": [context], "hookName": format!("PreToolUse:{tool}"),
                                "toolUseID": id, "hookEvent": "PreToolUse"}
+            }));
+            self
+        }
+
+        /// An error result of call `id`, as Claude Code saves one (`is_error` set).
+        pub fn error_result(&mut self, id: &str, text: &str) -> &mut Self {
+            self.push(serde_json::json!({
+                "type": "user",
+                "message": {"role": "user", "content": [
+                    {"tool_use_id": id, "type": "tool_result", "is_error": true, "content": text}
+                ]}
             }));
             self
         }
@@ -2810,6 +2919,40 @@ mod tests {
         assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_F"), Found::Conflicting);
     }
 
+    /// THE REAL SHAPE OF THE SECOND COPY (audit of 2026-11-29, 8.4). The tests around this one
+    /// write both copies of a call as ordinary lines with a `uuid`. On disk the api-request
+    /// copy has none, so it sorts in front of the real line and is the copy that stands for
+    /// the call. Whichever copy comes first in the file, and however often the api-request
+    /// copy is repeated, it is one call that matches the arguments the tool server got; a copy
+    /// with other arguments is still a second call.
+    #[test]
+    fn a_call_and_its_api_request_copy_without_a_uuid_are_one_call() {
+        let typed = json!({"id": "x", "noise": true, "tags": ["a", "b"], "place": {"command": "git push"}});
+        let copy = json!({"id": "x", "noise": "true", "tags": "[\"a\", \"b\"]", "place": "{\"command\": \"git push\"}"});
+        let digest = model::store::args_digest(&typed);
+        for copy_first in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut t = main_transcript(root.path(), S1);
+            if copy_first {
+                t.api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            }
+            t.call("toolu_R", "mcp__thor__mark", &typed);
+            t.api_request_copy("toolu_R", "mcp__thor__mark", &copy).api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            t.write();
+            let Found::Call(call) = find_call(&session_transcripts(root.path(), S1), "toolu_R") else {
+                panic!("one call, copy first: {copy_first}");
+            };
+            assert_eq!(call.name, "mcp__thor__mark");
+            assert!(input_matches_digest(&call.input, &digest), "whichever copy stands for the call, it matches: {:?}", call.input);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut t = main_transcript(root.path(), S2);
+        t.call("toolu_S", "mcp__thor__mark", &typed);
+        t.api_request_copy("toolu_S", "mcp__thor__mark", &json!({"id": "y", "noise": "true"}));
+        t.write();
+        assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_S"), Found::Conflicting);
+    }
+
     /// Since 2026-11-21 the api-request copy also holds a list or an object as
     /// its JSON text (`"tags": "[\"evaluation-report\"]"`): still one call, and
     /// it still matches the arguments the tool server got. A list with other
@@ -3222,6 +3365,53 @@ mod write_tests {
             t.hook_context(tool_use, tool, &marker).result(tool_use, &format!("marked: b-1 (event seq {})", event.seq)).write();
             assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "{tool_use}");
         }
+    }
+
+    /// A person who moved Claude Code's folder is read from there; an empty value is no folder.
+    #[test]
+    fn the_transcripts_are_found_in_a_moved_config_folder() {
+        let os = |text: &str| Some(std::ffi::OsString::from(text));
+        assert_eq!(transcripts_root_from(os("/srv/cc"), os("/home/ann")), Some(PathBuf::from("/srv/cc").join("projects")));
+        assert_eq!(transcripts_root_from(os(""), os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(transcripts_root_from(None, os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(transcripts_root_from(None, None), None);
+    }
+
+    /// A line that is not valid text never hides the calls after it.
+    #[test]
+    fn a_line_that_is_not_valid_text_does_not_end_the_file() {
+        let bytes: Vec<u8> = [b"first\r\n".as_slice(), &[0xff, 0xfe, b'x', b'\n'], b"third\n", b"last without an end"].concat();
+        let read: Vec<(String, u64)> = text_lines_with_len(std::io::Cursor::new(bytes.clone())).collect();
+        assert_eq!(read.len(), 4, "{read:?}");
+        assert_eq!((read[0].0.as_str(), read[2].0.as_str(), read[3].0.as_str()), ("first", "third", "last without an end"));
+        assert!(read[1].0.ends_with('x'), "the bad bytes are replaced, the rest of the line is kept: {:?}", read[1]);
+        assert_eq!(read.iter().map(|(_, len)| len).sum::<u64>(), bytes.len() as u64 + 1, "the lengths add up to the file (the last line has no end)");
+    }
+
+    /// THE FIELD CASE of 2026-11-27: the owner stopped a remember while it ran. The write was
+    /// made, Claude Code saved its own rejection text as the result and no hook line. That call
+    /// is the session's own and counts; an error result with any other text is judged as before.
+    #[test]
+    fn a_write_the_owner_cut_off_counts_and_another_error_does_not() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = EventStore::in_memory().unwrap();
+        let mut t = main_transcript(root.path(), S);
+        t.call("toolu_C", TOOL, &args()).write();
+        let att = att_for_call(&meta("toolu_C"), Some(S), &args(), "remember", Some(root.path()));
+        let event = write(&mut store, S, &att);
+        assert!(verify_write(&event, Some(root.path())).is_none(), "no result yet: still running");
+        t.error_result("toolu_C", "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).").write();
+        assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "the call the owner cut off is the session's own");
+
+        let other_root = tempfile::tempdir().unwrap();
+        let mut other_store = EventStore::in_memory().unwrap();
+        let mut o = main_transcript(other_root.path(), S);
+        o.call("toolu_D", TOOL, &args()).write();
+        let att = att_for_call(&meta("toolu_D"), Some(S), &args(), "remember", Some(other_root.path()));
+        let event = write(&mut other_store, S, &att);
+        o.error_result("toolu_D", "MCP error -32000: connection closed").write();
+        let why = unattested(verify_write(&event, Some(other_root.path())));
+        assert!(why.contains("no THOR hook marker"), "{why}");
     }
 
     /// The result must name THIS write's seq, exactly: a replayed real id

@@ -265,10 +265,7 @@ fn save_state(db: &Path, state: &State) {
         return;
     }
     if let Ok(text) = serde_json::to_string(state) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 
@@ -1025,6 +1022,14 @@ fn build_report(store: &EventStore, state: &State) -> Report {
     let mut calls: Vec<RuleLine> = Vec::new();
     for (id, hits) in per_rule {
         let item = &rules[&id];
+        // A RULE THAT CHANGED SINCE IT WAS SWEPT IS NOT JUDGED ON WHAT IT WAS (audit of
+        // 2026-11-29, 11.4). The hits on file are those of the rule as the sweep read it. Once
+        // a session narrowed it, they kept flagging the rule (and kept its project on the daily
+        // check) until some later sweep got to it, and nothing a session did could clear it.
+        // The next sweep tries the changed rule again and says what it refuses now.
+        if state.calls.fps.get(&id).is_some_and(|swept| *swept != fingerprint(item)) {
+            continue;
+        }
         let owner = is_owner_approval(item);
         let since = rule_changed_at(store, &id);
         let mut ran: Vec<&Hit> = Vec::new();

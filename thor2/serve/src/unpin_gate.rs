@@ -429,7 +429,10 @@ pub fn owner_quote_matches_among(because: &str, id: &str, pairs: &[(String, Stri
     let quotes = crate::order_earlier::quote_candidates(because);
     pairs.iter().any(|(message, before)| {
         // An answer that does not name the note counts as a go only when it is no refusal.
-        let about_this_note = names_as_a_token(message, id) || (is_a_go(message) && asks_only_about(before, id, live_ids));
+        // The id is the same id in any case: a phone writes the first letter of a message as a
+        // capital, and a go that began with the note's id was refused for it (audit of 2026-11-29).
+        let named = names_as_a_token(&normalised(message), &normalised(id));
+        let about_this_note = named || (is_a_go(message) && asks_only_about(before, id, live_ids));
         about_this_note && quotes.iter().any(|q| crate::order_earlier::plain(message) == *q)
     })
 }
@@ -682,6 +685,10 @@ mod tests {
         let long = "he said \"Ja, haal a-12 maar weg, dat mag.\"";
         assert!(owner_quote_matches(long, "a-12", &pairs));
         assert!(!owner_quote_matches(long, "a-1", &pairs), "a-1 is not inside a-12");
+        // A phone capitalises the first letter: the id is still that id.
+        let phone = vec![("Kort-antwoorden mag weg, die is achterhaald".to_string(), String::new())];
+        assert!(owner_quote_matches("he typed \"Kort-antwoorden mag weg, die is achterhaald\"", "kort-antwoorden", &phone));
+        assert!(!owner_quote_matches("he typed \"Kort-antwoorden mag weg, die is achterhaald\"", "kort-antwoord", &phone));
         assert!(!owner_quote_matches(long, "a", &pairs));
         assert!(owner_quote_matches("he said \"ok\"", "a-1", &pairs));
         assert!(!owner_quote_matches("he said \"ok\"", "a-12", &pairs));

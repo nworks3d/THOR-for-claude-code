@@ -2749,8 +2749,9 @@ impl<'a> Work<'a> {
         let why = match self.full_file_place(check, root) {
             None => format!(
                 "{kept}, but this rule's bindings never reach a write to {path}, and a text revise never clears a check. \
-                 The rebind is a step of its own: mcp__thor__revise(id: \"{}\", bindings: <its bindings plus \
-                 {{\"target\": {{\"kind\": \"path\", \"value\": \"{path}\"}}}}>) - THOR then tries it as a rule",
+                 The rebind is a step of its own: mcp__thor__revise(id: \"{}\", targets: [<every target it has now>, \
+                 {{\"kind\": \"path\", \"value\": \"{path}\"}}]) - the targets you give replace its targets, its moments \
+                 stay; THOR then tries it as a rule",
                 item.id
             ),
             // Making room is the agent's (step 26).

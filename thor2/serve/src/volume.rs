@@ -67,7 +67,7 @@ fn prune(file: &Path, now: i64) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let from = now - KEEP_DAYS * 24 * 3600;
     let kept: Vec<&str> = text.lines().filter(|l| parse(l).is_some_and(|e| e.t >= from)).collect();
-    let _ = std::fs::write(file, format!("{}\n", kept.join("\n")));
+    let _ = crate::store_dir::write_always(file, format!("{}\n", kept.join("\n")));
 }
 
 /// One hook call showed `shown` facts in full and left `suppressed` repeats

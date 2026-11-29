@@ -568,7 +568,7 @@ builds the copy again from the backup, and the main machine is not touched.
 
 ## When the other machine stops answering
 
-THOR remembers where `sync ship` last sent the memory (the receiver address, in
+THOR remembers where `sync ship` last sent the memory with success (the receiver address, in
 `sync-ship-target.json` beside the store). At every session start and in
 `doctor` it tries one connection to that host and port, abandoned after 800 ms,
 so a machine that is off never delays a start. If nothing answers, the session
@@ -576,7 +576,7 @@ start prints one plain line and `doctor` prints the same words as a PROBLEM line
 in its short summary; the `ship:` line then names the dead copy instead of
 sending the person to Task Scheduler. When you see it, tell the person in plain
 words: the other machine may have restarted; if its data folder is encrypted they
-must unlock it, then start its THOR containers again. Nothing to configure:
+must unlock it, then start THOR's programs on it again. Nothing to configure:
 no known target means no line, and an answering receiver means no line.
 
 ## Backup
@@ -1427,9 +1427,9 @@ could not read) that is strict: the next ask comes after a week, whatever is
 found, so the evaluation leaves the owner's limit for his own work. On Max the
 week is the same, but it goes daily (a report then covers the next 24 hours)
 while the project shows rot: a defect found, a false-block sweep hit, a batch
-or dispute item left owed, a report that did not count, a rule owed a verdict
-that was shown in a session of the project since the last evaluation started
-(a debt that fired nowhere since then is on no list, so it is not rot), or a
+or dispute item left owed, a report that did not count, something the last
+evaluation listed and left open (the backlog of verdicts that no evaluation
+listed yet is not rot: one evaluation lists at most 15 of them), or a
 THOR bug candidate waiting. It goes back to weekly the first time a counting evaluation finds none
 of that. THOR reads the plan from Claude Code's own settings at install and
 confirms it with the owner as question 1 of the first-session questions

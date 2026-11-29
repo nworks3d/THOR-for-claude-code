@@ -579,11 +579,30 @@ fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Result<Option
         if existing_normalized == new_normalized {
             return Ok(Some((id, Collision::Text)));
         }
-        if jaccard_similarity(&new_words, &word_set(&existing_normalized)) >= NEAR_DUPLICATE_JACCARD_THRESHOLD {
+        let existing_words = word_set(&existing_normalized);
+        if jaccard_similarity(&new_words, &existing_words) >= NEAR_DUPLICATE_JACCARD_THRESHOLD
+            && !same_rule_for_another_place(item, &existing, &new_words, &existing_words)
+        {
             return Ok(Some((id, Collision::Text)));
         }
     }
     Ok(None)
+}
+
+/// THE SAME RULE FOR ANOTHER PLACE IS ANOTHER RULE (audit of 2026-11-29, 7.9). A long rule
+/// written once per file, command or host ("never restart `api` on this host without a
+/// drain", then the same for `worker`) differs from its twin in one name, so its word overlap
+/// is far past the threshold and it was refused as the same fact told twice. It is not: each
+/// one fires somewhere else. Two texts count as such twins when each holds one or two words
+/// the other lacks (a name swapped for another, never words only added), and the two items
+/// are bound to different places. A paraphrase on the SAME bindings is still a near-duplicate,
+/// and so is every pair of items that carry no binding at all.
+fn same_rule_for_another_place(new: &Item, existing: &Item, new_words: &HashSet<&str>, existing_words: &HashSet<&str>) -> bool {
+    let swapped = |a: &HashSet<&str>, b: &HashSet<&str>| (1..=2).contains(&a.difference(b).count());
+    let other_place = !new.bindings.is_empty()
+        && !existing.bindings.is_empty()
+        && (new.bindings.iter().any(|b| !existing.bindings.contains(b)) || existing.bindings.iter().any(|b| !new.bindings.contains(b)));
+    other_place && swapped(new_words, existing_words) && swapped(existing_words, new_words)
 }
 
 /// `Some(refusal)` when a live item's own check is in `gate::
@@ -896,28 +915,8 @@ fn declare_gated(
     gate::with_project_root(project_root_for(store, item.project.as_deref()), || gate::declare(&item)).map_err(WriteError::Refused)?;
     old_stock_ground(None, trial).map_err(WriteError::Refused)?;
     teeth_tag_ground(None, &item, trial).map_err(WriteError::Refused)?;
-    if let Some((existing_id, why)) = find_near_duplicate(store, &item).map_err(WriteError::Store)? {
-        return Err(WriteError::Refused(match why {
-            Collision::Text => Refusal {
-                problem: format!("this is a near-duplicate of an existing live item (id '{existing_id}')"),
-                fix: format!(
-                    "revise the existing item '{existing_id}' instead of storing a second copy of the same fact"
-                ),
-            },
-            // A different problem needs different words: the texts may share
-            // nothing at all. What collides is the ADDRESS, and a second one
-            // is unreachable - `by_key` answers with the first.
-            Collision::Key => Refusal {
-                problem: format!(
-                    "an item already answers to this key, give or take case and punctuation (id '{existing_id}')"
-                ),
-                fix: format!(
-                    "add to '{existing_id}' instead - a second item on the same key can never be reached, since a key \
-                     lookup answers with the first. If this really is a different collection, give it a key that \
-                     differs by more than a capital or a hyphen"
-                ),
-            },
-        }));
+    if let Some(refusal) = near_duplicate_refusal(store, &item).map_err(WriteError::Store)? {
+        return Err(WriteError::Refused(refusal));
     }
     // GROUND 29 (gate::check_opposition): a live item's check requiring the
     // exact opposite of this new item's own check, on the same file, is
@@ -975,6 +974,44 @@ fn declare_gated(
             Ok(_) => WriteError::Refused(id_in_use_refusal(&item.id)),
             Err(e) => WriteError::Store(e),
         })
+}
+
+/// The refusal for a new item that says what a live one already says, or answers to its key.
+fn near_duplicate_refusal(store: &EventStore, item: &Item) -> anyhow::Result<Option<Refusal>> {
+    let Some((existing_id, why)) = find_near_duplicate(store, item)? else { return Ok(None) };
+    Ok(Some(match why {
+        Collision::Text => Refusal {
+            problem: format!("this is a near-duplicate of an existing live item (id '{existing_id}')"),
+            fix: format!("revise the existing item '{existing_id}' instead of storing a second copy of the same fact"),
+        },
+        // A different problem needs different words: the texts may share
+        // nothing at all. What collides is the ADDRESS, and a second one
+        // is unreachable - `by_key` answers with the first.
+        Collision::Key => Refusal {
+            problem: format!("an item already answers to this key, give or take case and punctuation (id '{existing_id}')"),
+            fix: format!(
+                "add to '{existing_id}' instead - a second item on the same key can never be reached, since a key \
+                 lookup answers with the first. If this really is a different collection, give it a key that \
+                 differs by more than a capital or a hyphen"
+            ),
+        },
+    }))
+}
+
+/// THE CHEAP REFUSALS OF A NEW RULE, BEFORE ITS TRIAL (audit of 2026-11-29, 7.5). A new rule
+/// is tried before it is stored, and the trial is the expensive part of a write. A rule whose
+/// id is already in use, or that says what a live rule already says, was tried first and
+/// refused only afterwards by `declare`, with the same words as here. `declare` still makes
+/// both checks itself: this only says them sooner.
+pub fn refusal_before_trial(store: &EventStore, item: &Item) -> Result<(), WriteError> {
+    let item = normalized(item);
+    if show(store, &item.id).is_ok() {
+        return Err(WriteError::Refused(id_in_use_refusal(&item.id)));
+    }
+    match near_duplicate_refusal(store, &item).map_err(WriteError::Store)? {
+        Some(refusal) => Err(WriteError::Refused(refusal)),
+        None => Ok(()),
+    }
 }
 
 /// The refusal for a remember whose id already carries a live item: storing it
@@ -3636,8 +3673,8 @@ impl FullPlace {
              the survivor; (2) MOVE - one that is really about a narrower file or command: revise its bindings to that \
              place; (3) RETRACT - one that is stale: retract it with a reason saying what changed. A fact with no check gives \
              way before a rule whose check can refuse; never clear this rule's own true check to get past this. Then bind \
-             this rule there: mcp__thor__revise(id: \"{rule_id}\", bindings: <its bindings plus {{\"target\": {{\"kind\": \
-             \"path\", \"value\": \"{path}\"}}}}>)",
+             this rule there: mcp__thor__revise(id: \"{rule_id}\", targets: [<every target it has now>, {{\"kind\": \
+             \"path\", \"value\": \"{path}\"}}]) - the targets you give replace its targets, its moments stay",
             self.occupants.len(),
             self.occupants.iter().map(Occupant::line).collect::<Vec<_>>().join("; ")
         )
@@ -8847,7 +8884,12 @@ struct RefusalOutcomes {
 /// The real refusals the hook made in `window` (the same ones the REFUSED
 /// line calls verified; `except_session`'s own calls left out when given) and
 /// what became of each refusing rule before the log position `log` reads to.
-fn refusal_outcomes(log: &LogAt, window: &[Event], except_session: Option<&str>) -> RefusalOutcomes {
+///
+/// `project`, when given, leaves out the rules of ANOTHER project: an evaluation of one project
+/// listed every project's weakened rules as probable false blocks, so the same one came back
+/// in the evaluation of each project in turn (audit of 2026-11-29, 11.2). A rule of no project
+/// applies everywhere and is always read.
+fn refusal_outcomes(log: &LogAt, window: &[Event], except_session: Option<&str>, project: Option<&str>) -> RefusalOutcomes {
     let in_window: HashSet<i64> = window
         .iter()
         .filter(|e| e.kind == EventKind::GateRefused && e.actor == ASSISTANT_DELIVERY_ACTOR && Some(e.session_id.as_str()) != except_session)
@@ -8858,6 +8900,13 @@ fn refusal_outcomes(log: &LogAt, window: &[Event], except_session: Option<&str>)
     let mut out = RefusalOutcomes { verified: 0, probable: 0, blocks: Vec::new(), refusing: Vec::new() };
     for rule in rules {
         let events = log.entity(rule);
+        if let Some(project) = project {
+            // The rule as it last read, also when it was retracted since.
+            let last: Option<Item> = events.iter().filter(|e| changes_an_item(e.kind)).filter_map(|e| parse_body(&e.body).ok()).next_back();
+            if last.and_then(|item| item.project).is_some_and(|of| of != project) {
+                continue;
+            }
+        }
         let verdicts = recorded_refusal_verdicts(&events);
         let is_real = |e: &Event, _: &Item, _: i64| in_window.contains(&e.seq) && verdicts.get(&e.seq).is_some_and(|(field, _)| *field);
         let mut refused = 0;
@@ -9028,6 +9077,18 @@ pub fn signals_so_far(
     started_seq: i64,
     host_wide_ids: &HashSet<String>,
 ) -> SignalsSoFar {
+    signals_so_far_of(store, None, prev_report_seq, started_seq, host_wide_ids)
+}
+
+/// `signals_so_far` for the evaluation of `project`: its refusal outcomes and probable false
+/// blocks are those of its own rules and of the rules of no project (`refusal_outcomes`).
+pub fn signals_so_far_of(
+    store: &EventStore,
+    project: Option<&str>,
+    prev_report_seq: i64,
+    started_seq: i64,
+    host_wide_ids: &HashSet<String>,
+) -> SignalsSoFar {
     let window: Vec<Event> =
         store.events_since(prev_report_seq).unwrap_or_default().into_iter().filter(|e| e.seq <= started_seq).collect();
     // THOR's own health is the machine's, not the project's: a hook that
@@ -9043,7 +9104,7 @@ pub fn signals_so_far(
     // they are on the log already and cannot be provoked for the report. Only
     // inside the evaluation itself are they proof of nothing (the machine
     // section).
-    let outcomes = refusal_outcomes(&log, &window, None);
+    let outcomes = refusal_outcomes(&log, &window, None, project);
     SignalsSoFar {
         health: health.sentence,
         hook_failures: health.hook_failures,
@@ -9639,7 +9700,9 @@ fn false_block_sweep_line(frozen: &Frozen) -> String {
 /// F, by a weakening or retract of the refusing rule - a probable false
 /// block (`crate::refusal_outcome`). Derived from the log, never typed.
 fn refusal_outcomes_line(log: &LogAt, window: &[Event], session: &str) -> String {
-    let outcomes = refusal_outcomes(log, window, Some(session));
+    // Every project's rules, as before: this line is part of the machine section, which the
+    // checker compares byte for byte with its own rendering.
+    let outcomes = refusal_outcomes(log, window, Some(session), None);
     format!(
         "\n{}{}",
         refusal_outcomes_sentence(&outcomes, "in the window", REFUSALS_OF_OTHER_SESSIONS),
@@ -11312,6 +11375,25 @@ mod tests {
             matches!(err, WriteError::Refused(_)),
             "a high-overlap paraphrase must be refused too, got {err:?}"
         );
+    }
+
+    /// One name apart and bound to another place: another rule, not the same one told twice.
+    /// The same pair on the same binding is still refused.
+    #[test]
+    fn the_same_rule_written_for_another_place_is_accepted() {
+        let on = |id: &str, host: &str| {
+            let mut item = sample_with(id, &format!("never restart the queue on {host} without draining it first, a restart drops every job that is running"));
+            item.bindings = vec![Binding::Target { kind: TargetKind::Host, value: format!("{host}.example.internal") }];
+            item
+        };
+        let mut store = EventStore::in_memory().unwrap();
+        declare(&mut store, "s1", "l1", "test", &on("drain-api", "api")).unwrap();
+        declare(&mut store, "s1", "l1", "test", &on("drain-worker", "worker")).expect("the same rule for another host is another rule");
+
+        let mut same_place = on("drain-api-again", "api");
+        same_place.text = same_place.text.replace("api", "api1");
+        let err = declare(&mut store, "s1", "l1", "test", &same_place).unwrap_err();
+        assert!(matches!(err, WriteError::Refused(_)), "one word apart on the SAME binding is still a near-duplicate: {err:?}");
     }
 
     #[test]
@@ -14634,6 +14716,13 @@ mod tests {
         let rules: Vec<&str> = signals.false_blocks.iter().map(|b| b.rule.as_str()).collect();
         assert_eq!(rules, ["sg-gone", "sg-weak"]);
         assert_eq!(signals.false_blocks_more, 0);
+        // The evaluation of the rules' own project lists them; the evaluation of another
+        // project does not (they came back in every project's evaluation in turn).
+        let own = signals_so_far_of(&store, Some("mp"), prev_report_seq, started_seq, &HashSet::new());
+        assert_eq!(own.false_blocks.iter().map(|b| b.rule.as_str()).collect::<Vec<_>>(), ["sg-gone", "sg-weak"]);
+        let other = signals_so_far_of(&store, Some("another-project"), prev_report_seq, started_seq, &HashSet::new());
+        assert!(other.false_blocks.is_empty(), "another project's rules are not this evaluation's: {:?}", other.false_blocks);
+        assert!(other.refusals.contains("no verified refusal"), "{}", other.refusals);
         let weak = signals.false_blocks.iter().find(|b| b.rule == "sg-weak").unwrap();
         assert!(weak.line.starts_with("'sg-weak': refused 'files/x.md' at log seq"), "{}", weak.line);
         assert_eq!(

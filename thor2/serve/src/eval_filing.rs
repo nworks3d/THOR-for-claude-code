@@ -44,7 +44,7 @@ use model::store::{
     CarryEntry, EvaluationStart, EvaluationValidation, FilingContext, SystemActor, VerdictShares, WriteDoor,
 };
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::{Event, EventKind, EventStore};
 
@@ -184,7 +184,7 @@ fn session_made_a_thor_call(db_path: &Path, session: &str) -> bool {
 /// array with a `tool_use` block carrying a string `id` and `name`.
 fn holds_a_known_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
         v.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_array()).is_some_and(|blocks| {
             blocks.iter().any(|b| {
@@ -202,7 +202,7 @@ fn holds_a_known_tool_use(file: &Path) -> bool {
 /// context, a pasted note) is neither: only structure counts.
 fn holds_an_unreadable_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         match serde_json::from_str::<Value>(&line) {
             Ok(v) => has_tool_use_structure(&v),
             Err(_) => true,
@@ -260,7 +260,7 @@ pub fn start_note_shown(files: &[PathBuf], start: &EvaluationStart) -> bool {
     let record = format!("THOR's record '{}'", start.id);
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("THOR's record")).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("THOR's record")).any(|line| {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
             let Some(attachment) = v.get("attachment") else { return false };
             hook_texts(attachment).iter().any(|text| text.contains(&opening) && text.contains(&record))
@@ -896,12 +896,15 @@ pub fn note_tool_server_build(db: &Path, session: &str, started: i64, renderer: 
         return;
     }
     let path = db.with_file_name(BUILDS_FILE);
+    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // the same moment each wrote the file from its own reading, and one entry was lost.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut all: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     all.retain(|e| e.get("session").and_then(Value::as_str) != Some(session));
     all.push(serde_json::json!({ "session": session, "started": started, "renderer": renderer, "filing": filing }));
     let skip = all.len().saturating_sub(BUILDS_KEPT);
     let all: Vec<Value> = all.into_iter().skip(skip).collect();
-    let _ = std::fs::write(&path, serde_json::to_string(&all).unwrap_or_default());
+    let _ = crate::store_dir::write(&path, serde_json::to_string(&all).unwrap_or_default());
 }
 
 /// The (renderer, filing format) the tool server of `session` recorded, if it did.
@@ -998,7 +1001,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
         .iter()
         .filter_map(|file| std::fs::File::open(file).ok())
         .flat_map(|handle| {
-            BufReader::new(handle).lines().map_while(Result::ok).filter_map(|line| {
+            crate::attest::text_lines(BufReader::new(handle)).filter_map(|line| {
                 if !line.contains("\"hookName\":\"SessionStart:") {
                     return None;
                 }
@@ -1018,7 +1021,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
 fn restarted_after(files: &[PathBuf], after_unix: i64) -> bool {
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).any(|line| {
             if !line.contains("\"hookName\":\"SessionStart:") {
                 return false;
             }
@@ -1061,10 +1064,9 @@ fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: 
 /// lists open (a verdict, a re-read, a teeth batch or A4 rule, a dispute);
 /// since that evaluation, a report that does not count, a write to an item
 /// of the project outside an attested THOR call, a live rule of the project
-/// that `settlement` calls owed, judgement debt in the project that was served
-/// since that evaluation started in a session of the project (debt that fired
-/// nowhere since then is on no list, so it is not rot), an open THOR bug
-/// candidate, or a rule of the project the false-block sweep flags.
+/// that `settlement` calls owed, an open THOR bug candidate, or a rule of the
+/// project the false-block sweep flags. The backlog of verdicts that no
+/// evaluation listed is NOT rot (the owner's decision of 2026-11-29, see below).
 pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     let Some(valid) = newest_valid_evaluation(store, Some(project)) else {
         return Some("no evaluation of it counts".to_string());
@@ -1094,10 +1096,11 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     if let Some(li) = rot {
         return Some(format!("the rule '{}' has no verdict (rot)", li.id));
     }
-    let owed = reachable_judgement_debt(store, project, valid.started_seq.unwrap_or(valid.report_seq));
-    if owed > 0 {
-        return Some(format!("{owed} item(s) owe a verdict"));
-    }
+    // THE BACKLOG OF VERDICTS IS NO ROT (the owner's decision, 2026-11-29). Until then any item
+    // that owed a verdict and was shown again kept the project on the daily rhythm. An
+    // evaluation lists at most fifteen and notes are shown every day, so that backlog never
+    // emptied and the daily check never went back to weekly. What the last evaluation LISTED and
+    // left without a verdict is rot above (`left_open`); the rest waits for the weekly check.
     // THE SIGNALS THOR KEEPS BESIDE THE STORE (part G): a THOR bug candidate
     // waiting, or a rule of this project the last false-block sweep found
     // refusing real calls that ran fine. Both read from their sidecars, never
@@ -1108,56 +1111,6 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     }
     let ids = crate::usefulness::items_of_project(store, project);
     crate::sweep::flagged_rule_ids(&db, store).into_iter().find(|id| ids.contains(id)).map(|id| format!("the false-block sweep flags the rule '{id}'"))
-}
-
-/// HOW MANY OF THE ITEMS OWED A VERDICT IN `project` AN EVALUATION OF IT CAN
-/// STILL BE HANDED: the owed items (the project's own and the global ones, as
-/// `judgement_debt_named` counts them) that were served after log seq
-/// `since_seq` (the start of the project's last counting evaluation) in a
-/// session of this project. A session counts as "of this project" when it was
-/// served at least one item scoped exactly to the project after `since_seq`;
-/// the log carries no project column on a serving, and a session's start serves
-/// the project's own rules, so this finds the sessions that worked there.
-/// Debt that fired nowhere since that evaluation started can be on no
-/// evaluation's verdict list, so it does not keep the project on the daily
-/// rhythm (measured 2026-11-10: 15 dormant global items did, for weeks).
-/// Doctor's debt list and the ask's line about other sessions are unchanged.
-fn reachable_judgement_debt(store: &EventStore, project: &str, since_seq: i64) -> usize {
-    let owed: std::collections::HashSet<String> =
-        crate::usefulness::judgement_debt_named(store, Some(project)).into_iter().map(|d| d.id).collect();
-    if owed.is_empty() {
-        return 0;
-    }
-    let Ok(events) = store.firings_and_verdicts() else { return 0 };
-    let own = crate::usefulness::items_of_project(store, project);
-    let served =
-        |kind: &EventKind, actor: &str| *kind == EventKind::ItemServed && actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR;
-    let sessions: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, _)| *seq > since_seq && served(kind, actor) && own.contains(id))
-        .map(|(.., session)| session.as_str())
-        .collect();
-    let reached: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, session)| {
-            *seq > since_seq && served(kind, actor) && owed.contains(id) && sessions.contains(session.as_str())
-        })
-        .map(|(_, _, id, ..)| id.as_str())
-        .collect();
-    // A serving that recorded no place cannot be judged from another session, so
-    // it is no rot: only an item with a serving that holds a place counts.
-    reached
-        .into_iter()
-        .filter(|id| {
-            store.get_events_by_entity(id).unwrap_or_default().iter().any(|e| {
-                e.seq > since_seq
-                    && e.kind == EventKind::ItemServed
-                    && e.actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR
-                    && sessions.contains(e.session_id.as_str())
-                    && model::store::served_with_a_place(e)
-            })
-        })
-        .count()
 }
 
 /// Whether the newest validator record on the log says the transcript was in

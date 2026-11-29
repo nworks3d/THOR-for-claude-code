@@ -463,9 +463,10 @@ Words used once, in plain language:
 - Refuse or change: narrow it, or accept_refusing with a reason.
 
 ### B12. No secret tokens in a note
-- What: the text and falsifier of every note are scanned for token shapes (Stripe-style keys, GitHub
+- What: every note (its text, falsifier, key, tags, anchors and check) and every other argument of a
+  writing call (a reason, a disputed call, a place) is scanned for token shapes (Stripe-style keys, GitHub
   tokens, Slack, AWS keys, tskey-, sk-ant-, AIza, JWTs, PEM private-key headers) with minimum lengths.
-  A hit is refused, showing the first six and last two characters only.
+  A hit is refused, showing only the four characters every token of that shape starts with and its length.
 - Why: the log is append-only and the backup copies every write, so a stored secret can never be removed,
   only rotated. Write where the secret lives instead.
 - You notice: a refusal that says to rotate it if it was real. Doctor warns if an old note already holds one.
@@ -650,8 +651,8 @@ remembers per session how far it has looked, so a long conversation does not mak
   anything below Max, or a plan THOR could not read) a valid report covers the next 7 days, whatever is
   found. On Max it is the same week, but it goes daily (a report covers the next 24 hours) while the
   project shows rot (a defect, a false-block sweep hit, an owed batch or dispute item, a report that
-  did not count, a rule owed a verdict that was shown in a session of the project since the last
-  evaluation started - a debt that fired nowhere since then is on no list and is not rot - a THOR bug
+  did not count, something the last evaluation listed and left open - the backlog of verdicts that no
+  evaluation listed yet is not rot, since one evaluation lists at most 15 of them - a THOR bug
   candidate), and back to weekly once a counting evaluation finds none. There
   is no re-ask after a few hours of work. Any project worked in during the last 7 days with no valid
   review in 7 days is due regardless.

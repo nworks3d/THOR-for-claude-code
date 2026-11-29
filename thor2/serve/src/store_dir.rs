@@ -141,6 +141,13 @@ pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result
     write_atomic_with(path, contents.as_ref(), true)
 }
 
+/// `write` for a file that is written whatever the folder's hold says: a copy's own evaluation
+/// state (a copy holds its folder against every other write), a file the installer or the ship
+/// job writes. The same one-piece write, so a reader never sees half a file.
+pub fn write_always(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    write_atomic(path, contents.as_ref())
+}
+
 fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     write_atomic_with(path, contents, false)
 }
@@ -158,8 +165,12 @@ fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Resu
     } else {
         std::fs::write(&temp, contents)?;
     }
+    // On Windows a rename over a file that another writer is replacing at that instant is
+    // refused. It is tried again for up to a second: with only a fifth of a second a busy
+    // machine (a build running beside the hooks) dropped a state write now and then, and a
+    // dropped write is how a "said once" line comes back.
     let mut last = Ok(());
-    for _ in 0..40 {
+    for _ in 0..200 {
         match std::fs::rename(&temp, path) {
             Ok(()) => return Ok(()),
             Err(e) => last = Err(e),

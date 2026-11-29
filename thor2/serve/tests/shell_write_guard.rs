@@ -416,3 +416,30 @@ fn named(item: &model::item::Item) -> model::item::Item {
     }
     out
 }
+
+// ------------------------------------------------- a command too long to read whole
+//
+// A command over the size limit is cut for everything that only matches text: its two ends
+// stay, its middle goes. The guards that refuse read it piece by piece instead, so a write that
+// stands in the middle is still refused (it passed until 2026-11-29: 1.9 MB was refused, 2.2 MB
+// was let through), and a long harmless command stays free.
+
+#[test]
+fn a_write_in_the_middle_of_a_very_long_command_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    drop(thor_core::event_store::EventStore::new(&db).unwrap());
+    let padding = "echo this line is only padding, it writes nothing at all\n".repeat(22_000);
+    assert!(padding.len() > 1_200_000);
+    let target = dir.path().join("owner-prompts.jsonl");
+    let write = format!("echo forged >> {}\n", target.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
+
+    let hidden = format!("{padding}{write}{padding}");
+    assert!(hidden.len() > serve::input::MAX_TOOL_TEXT_BYTES);
+    let out = run_hook(&db, &bash_payload("s-long", dir.path(), &hidden));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
+    assert_eq!(v["decision"], "block", "the write in the middle must be refused: {out}");
+
+    let harmless = format!("{padding}echo nothing to see here >> notes.txt\n{padding}");
+    assert_not_blocked(&run_hook(&db, &bash_payload("s-long", dir.path(), &harmless)));
+}

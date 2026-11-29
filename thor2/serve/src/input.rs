@@ -88,6 +88,40 @@ fn shrink_text(text: &mut String) {
     *text = out;
 }
 
+/// The command of a tool call when it is too long to be read in one piece, exactly as it came
+/// in. Taken BEFORE `clamp_payload` cuts the payload: the cut keeps the two ends and drops the
+/// middle, and a write that stood in the middle then passed every guard (proven 2026-11-29:
+/// 1.9 MB with a protected write in the middle was refused, 2.2 MB was let through).
+pub fn uncut_command(payload: &serde_json::Value) -> Option<String> {
+    let command = payload.get("tool_input")?.get("command")?.as_str()?;
+    (command.len() > MAX_TOOL_TEXT_BYTES).then(|| command.to_string())
+}
+
+/// A too long command in pieces the guards that refuse can read one by one, so no line of it
+/// goes unread: whole lines, at most half the limit per piece. A single line longer than that
+/// is one piece, shrunk the way every long text is (its padding cut, its ends kept).
+pub fn pieces(command: &str) -> Vec<String> {
+    let limit = MAX_TOOL_TEXT_BYTES / 2;
+    let mut out: Vec<String> = Vec::new();
+    let mut piece = String::new();
+    for line in command.split_inclusive('\n') {
+        if !piece.is_empty() && piece.len() + line.len() > limit {
+            out.push(std::mem::take(&mut piece));
+        }
+        if line.len() > limit {
+            let mut long = line.to_string();
+            shrink_text(&mut long);
+            out.push(long);
+        } else {
+            piece.push_str(line);
+        }
+    }
+    if !piece.is_empty() {
+        out.push(piece);
+    }
+    out
+}
+
 fn clamp_texts(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::String(s) => shrink_text(s),

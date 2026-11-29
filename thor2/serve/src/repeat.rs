@@ -118,7 +118,7 @@ fn write(db: &Path, key: &str, seen: &Seen) {
         return;
     }
     if let Ok(text) = serde_json::to_string(seen) {
-        let _ = std::fs::write(&path, text);
+        let _ = crate::store_dir::write_always(&path, text);
     }
     prune(dir);
 }

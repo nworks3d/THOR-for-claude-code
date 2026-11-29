@@ -1323,6 +1323,8 @@ fn ps_assigned_command(words: &[String], text: &str) -> Option<Vec<String>> {
 /// list (`serve::hook_forge`); there is no second copy.
 pub const WRAPPER_PROGRAMS: &[&str] = &[
     "timeout", "env", "nice", "ionice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "command", "builtin", "call", "setsid", "xargs",
+    // Added 2026-11-29: each ran the wrapped command past every rule bound to it.
+    "watch", "unbuffer", "taskset", "runuser", "flock", "chrt",
 ];
 
 /// The index of the word after a wrapper's own options. `at` is the index of the wrapper word.
@@ -1381,6 +1383,46 @@ pub fn skip_wrapper(name: &str, words: &[String], at: usize) -> usize {
             while flag(i) {
                 i += if takes(i, &["-n", "-I", "-L", "-P", "-s", "-E", "-d", "-a"]) { 2 } else { 1 };
             }
+        }
+        "watch" => {
+            while flag(i) {
+                i += if takes(i, &["-n", "--interval"]) { 2 } else { 1 };
+            }
+        }
+        "unbuffer" => {
+            while flag(i) {
+                i += 1;
+            }
+        }
+        "runuser" => {
+            while flag(i) {
+                i += if takes(i, &["-u", "-g", "-G", "-s", "-w"]) { 2 } else { 1 };
+            }
+        }
+        // `taskset -c 0-3 deploy` names its processors with a flag, `taskset 0x3 deploy` as a word.
+        "taskset" => {
+            let mut listed = false;
+            while flag(i) {
+                listed |= takes(i, &["-c", "--cpu-list"]);
+                i += if takes(i, &["-c", "--cpu-list"]) { 2 } else { 1 };
+            }
+            if !listed {
+                i += 1;
+            }
+        }
+        // `flock [options] <lock file> deploy`, `chrt [options] <priority> deploy`: one word of
+        // their own after the options.
+        "flock" => {
+            while flag(i) {
+                i += if takes(i, &["-w", "--timeout", "-E", "--conflict-exit-code"]) { 2 } else { 1 };
+            }
+            i += 1;
+        }
+        "chrt" => {
+            while flag(i) {
+                i += 1;
+            }
+            i += 1;
         }
         _ => {}
     }
@@ -3010,9 +3052,31 @@ pub fn is_inert_call(anchor: &str, seg: &Segment) -> bool {
     if asks_for_help_first(anchor, seg) {
         return true;
     }
-    head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"))
-        && head.get(1).map(String::as_str) == Some("push")
-        && has_push_dry_run_flag(&head[2..])
+    let git = head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"));
+    // A commit that only shows what it would hold: `--dry-run` as a flag of the commit itself
+    // (never `-n`, which skips the hooks of a real commit).
+    (git && head.get(1).map(String::as_str) == Some("push") && has_push_dry_run_flag(&head[2..]))
+        || (git && head.get(1).map(String::as_str) == Some("commit") && has_commit_dry_run_flag(&head[2..]))
+}
+
+/// `git commit` options that take the next word as their value: that word is the message, a
+/// file or a name, never a flag of the commit.
+const COMMIT_VALUE_OPTIONS: &[&str] =
+    &["-m", "--message", "-F", "--file", "-C", "-c", "--reuse-message", "--reedit-message", "--author", "--date", "-t", "--template", "--fixup", "--squash", "--cleanup", "--pathspec-from-file"];
+
+/// `--dry-run` as a flag of the commit itself, not as the value of an option that takes one.
+/// `after_commit` holds the words after `git commit`.
+fn has_commit_dry_run_flag(after_commit: &[String]) -> bool {
+    let mut words = after_commit.iter();
+    while let Some(w) = words.next() {
+        if w == "--dry-run" {
+            return true;
+        }
+        if COMMIT_VALUE_OPTIONS.contains(&w.as_str()) {
+            words.next();
+        }
+    }
+    false
 }
 
 /// Whether `word` is spelled as a PowerShell cmdlet (Verb-Noun, such as
@@ -3500,6 +3564,10 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
     if seg.tool && field_token(literal).is_some() {
         return literal_at_boundary(&seg.fields, literal).then(|| (seg.fields.clone(), literal.to_string()));
     }
+    // A FLAG belongs to the command it is typed on (see `flag_of_another_command`).
+    if flag_of_another_command(seg, literal) {
+        return None;
+    }
     // What a read-only search looks FOR (its pattern) is not looked at: it writes nothing.
     let (unit, command_len, unit_words) = match &seg.masked {
         Some(m) => (m.unit.as_str(), m.command_len, m.unit_words.as_str()),
@@ -3524,6 +3592,37 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
         None => seg.head_text(),
     };
     literal_at_boundary(&head, &short).then(|| (head, short))
+}
+
+/// A FLAG IS READ ON ITS OWN COMMAND (audit of 2026-11-29, 2.6). A literal that is one flag
+/// (it starts with `-` and holds no whitespace) was looked for in the whole unit like any other
+/// literal, so a rule that forbids `-n` on `git commit` refused `git commit -m x 2>&1 | tail -n 3`
+/// (the flag of another command of the pipeline), `git commit -m "first -n second"` (text of a
+/// message) and a commit whose heredoc message holds the flag. A flag takes effect only as a
+/// word of the command it is typed on, so it is looked for there: in the segment's own words,
+/// a word that holds whitespace (a quoted text) left out.
+///
+/// `false` (the unit is read, as before) whenever the flag could still reach this command from
+/// elsewhere in the unit: a tool call, a word of the command that is expanded when it runs
+/// (`$F`, a backtick, PowerShell's `@args`), or `xargs`/`parallel` anywhere in the unit, which
+/// hand the command words from a pipe or a heredoc. `true` only when the literal is a flag and
+/// no word of the command itself carries it: then it is not this command's flag, wherever else
+/// in the unit it stands.
+fn flag_of_another_command(seg: &Segment, literal: &str) -> bool {
+    let flag = literal.trim();
+    if seg.tool || flag.len() < 2 || !flag.starts_with('-') || flag.contains(char::is_whitespace) {
+        return false;
+    }
+    let words: &[String] = match &seg.masked {
+        Some(m) => &m.head,
+        None => &seg.words,
+    };
+    let expanded = seg.words.iter().any(|w| w.contains('$') || w.contains('`') || w.starts_with('@'));
+    let handed_over = ["xargs", "parallel"].iter().any(|carrier| literal_at_boundary(&seg.unit, carrier));
+    if expanded || handed_over || words.is_empty() {
+        return false;
+    }
+    !words.iter().filter(|w| !w.contains(char::is_whitespace)).any(|w| literal_at_boundary(w, flag))
 }
 
 /// Whether a forbidden `literal` is in `seg`'s unit (see this module's doc

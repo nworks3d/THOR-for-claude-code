@@ -133,6 +133,58 @@ const REPLICA_LOOSEN_NOTE: &str = "A rule that needs the owner's go is changed o
 #[derive(Debug, Clone, Default)]
 pub struct RawArgs(pub serde_json::Value);
 
+/// The arguments of a writing call that the write gate reads itself, as part of the note
+/// (`model::gate`, ground 27): there a value the note already held is left alone, so a note
+/// that carries an old token can still be maintained, and `replace_from` may name a token to
+/// take it out.
+const SECRET_SCAN_OF_THE_GATE: [&str; 12] = [
+    "text",
+    "falsifier",
+    "append",
+    "replace_from",
+    "replace_to",
+    "key",
+    "tags",
+    "targets",
+    "check_literal",
+    "check_literals",
+    "check_exempt",
+    "check_path",
+];
+
+/// A REAL SECRET IN WHAT A CALL SAYS BESIDE THE NOTE (audit of 2026-11-29, 7.6). A reason
+/// (`because`, `reason`), a disputed call (`legitimate_calls`, `accept_refusing`), a place and
+/// every other argument is kept in the log for good, exactly like the note's own text, and
+/// none of them was read for a token. `Some(refusal)` when one holds a real secret token; the
+/// call then writes and queues nothing. The value is never said back.
+fn secret_in_arguments(raw: &RawArgs) -> Option<String> {
+    fn walk(name: &str, value: &serde_json::Value, hits: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => {
+                for found in model::secrets::find(text) {
+                    let hint = found.hint(text).map(|h| format!(" ({h})")).unwrap_or_default();
+                    hits.push(format!("`{name}` holds a {}{hint}", found.shape));
+                }
+            }
+            serde_json::Value::Array(values) => values.iter().for_each(|v| walk(name, v, hits)),
+            serde_json::Value::Object(fields) => fields.values().for_each(|v| walk(name, v, hits)),
+            _ => {}
+        }
+    }
+    let mut hits: Vec<String> = Vec::new();
+    for (name, value) in raw.0.as_object()? {
+        if !SECRET_SCAN_OF_THE_GATE.contains(&name.as_str()) {
+            walk(name, value, &mut hits);
+        }
+    }
+    let first = hits.first()?;
+    let more = if hits.len() > 1 { format!(" (and {} more)", hits.len() - 1) } else { String::new() };
+    let _ = CALL_FAILED.try_with(|failed| failed.set(true));
+    Some(format!(
+        "REFUSED: this call looks like it carries a real secret: {first}{more}. Nothing was written. Say WHERE the          secret lives (the file or the variable name), never its value; and if this value was real, rotate it now,          because the log keeps every argument of a write and the daily backup copies it, so a stored secret can          never be removed. This is refused with no override."
+    ))
+}
+
 impl<'a, S> FromContextPart<ToolCallContext<'a, S>> for RawArgs {
     fn from_context_part(context: &mut ToolCallContext<'a, S>) -> Result<Self, rmcp::ErrorData> {
         Ok(RawArgs(serde_json::Value::Object(context.arguments.clone().unwrap_or_default())))
@@ -540,7 +592,7 @@ exact path, command or tool - never a glob or bare role name), or Always (what p
 on an existing item). A costly or irreversible item bound ONLY to a project name is refused \
 too: that binding reaches a prompt where the owner types the name, never a tool call - bind it \
 to the file, command or moment it is about, or pin it.\n\nSECRETS: a real secret token in a \
-note's text or falsifier (sk_/pk_ live or test keys, ghp_ and other GitHub tokens, xox Slack, \
+note (its text, falsifier, key, tags, anchors or check) or in any other argument of a writing call (sk_/pk_ live or test keys, ghp_ and other GitHub tokens, xox Slack, \
 AKIA, tskey-, sk-ant-, AIza, a JWT, a PEM private key header with its key body) is refused for every kind, with no \
 override: the log keeps every write and its backup copies it. Store WHERE the secret lives (a \
 file or variable name), never its value, and rotate it if it was real.\n\nNOT HERE ON PURPOSE: session start, the moment of action, and the \
@@ -1658,7 +1710,7 @@ fn bindings_change_note(before: &[Binding], after: &[Binding], given: bool) -> O
     if !added.is_empty() {
         note.push_str(&format!(", added [{}]", list(added)));
     }
-    note.push_str(" (a revise that gives moments, targets or always replaces the whole binding list)");
+    note.push_str(" (a revise replaces only the kind it gives: moments for moments, targets for targets; the other kind is kept)");
     Some(note)
 }
 
@@ -1695,15 +1747,32 @@ struct RevisePlan {
 }
 
 fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String> {
+    // EACH KIND OF BINDING IS REPLACED ON ITS OWN. A revise that gives `moments` replaces the
+    // moments and keeps the targets; one that gives `targets` replaces the targets and keeps the
+    // moments; an empty list removes that kind. Until 2026-11-29 giving one kind emptied the
+    // other in silence, while the tool said "a field left unmentioned keeps its current value":
+    // a revise with `moments: []` on a note with one target left it with no binding at all and
+    // was refused as "can never fire", and one with `moments` alone took a rule's files away.
     let bindings = if args.moments.is_some() || args.targets.is_some() || args.always.is_some() {
-        build_bindings(
-            args.moments.as_deref().unwrap_or(&[]),
-            args.targets.as_deref().unwrap_or(&[]),
-            // A revise that does not mention `always` KEEPS the pin: only an explicit
-            // `always: false` (or the unpin tool) takes it off, and both pass the owner's rule.
-            args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)),
-        )
-        .map_err(|e| format!("invalid binding: {e}"))?
+        let given = build_bindings(args.moments.as_deref().unwrap_or(&[]), args.targets.as_deref().unwrap_or(&[]), false)
+            .map_err(|e| format!("invalid binding: {e}"))?;
+        let of_kind = |list: &[Binding], moments: bool| -> Vec<Binding> {
+            list.iter().filter(|b| matches!(b, Binding::Moment(_)) == moments && **b != Binding::Always).cloned().collect()
+        };
+        let mut bindings = match args.moments {
+            Some(_) => of_kind(&given, true),
+            None => of_kind(&existing.bindings, true),
+        };
+        bindings.extend(match args.targets {
+            Some(_) => of_kind(&given, false),
+            None => of_kind(&existing.bindings, false),
+        });
+        // A revise that does not mention `always` KEEPS the pin: only an explicit
+        // `always: false` (or the unpin tool) takes it off, and both pass the owner's rule.
+        if args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)) {
+            bindings.push(Binding::Always);
+        }
+        bindings
     } else {
         existing.bindings.clone()
     };
@@ -2593,9 +2662,10 @@ pub struct ReviseArgs {
     /// check instead.
     #[serde(default)]
     pub clear_check: bool,
-    /// Replaces the moment bindings. Give this and/or `targets` to replace the
-    /// moment and target bindings in one call - when neither is given, the
-    /// existing bindings are kept untouched. A pinned note STAYS pinned unless
+    /// Replaces the moment bindings, and only those: the target bindings stay
+    /// as they are unless `targets` is given too. An empty list removes every
+    /// moment. When neither is given, the existing bindings are kept
+    /// untouched. A pinned note STAYS pinned unless
     /// `always` says false: the pin comes down only by `always: false` or the
     /// unpin tool, and both pass the owner's unpin rule. See
     /// RememberArgs' own note on which moments actually fire - a NEW answer/
@@ -2603,8 +2673,9 @@ pub struct ReviseArgs {
     /// carried stays correctable.
     #[serde(default, deserialize_with = "moments_option")]
     pub moments: Option<Vec<String>>,
-    /// Replaces the target bindings - see `moments`' own note on how the
-    /// three binding fields combine.
+    /// Replaces the target bindings, and only those: the moment bindings stay
+    /// as they are unless `moments` is given too. An empty list removes every
+    /// target.
     #[serde(default, deserialize_with = "targets_option")]
     pub targets: Option<Vec<TargetArg>>,
     /// Replaces whether this item is bound Always - see `moments`' own note.
@@ -2862,7 +2933,7 @@ pub struct MarkArgs {
     pub place: Option<String>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Default, Deserialize, schemars::JsonSchema)]
 pub struct HistoryArgs {
     /// The id whose whole life to walk.
     pub id: String,
@@ -2871,7 +2942,19 @@ pub struct HistoryArgs {
     /// (a count and the date range) and every other event stays in full.
     #[serde(default)]
     pub all: bool,
+    /// Only the events from this sequence number on (the `seq` a line of this
+    /// tool, a start note or a report names). Use it to read one stretch of a
+    /// rule that has a long life instead of all of it.
+    #[serde(default)]
+    pub since_seq: Option<i64>,
+    /// Only the newest this many events (after `since_seq`, when both are given).
+    #[serde(default)]
+    pub last: Option<usize>,
 }
+
+/// The most characters one `history` answer holds. A rule with a hundred refusals printed its
+/// whole life, tens of thousands of characters, to read one stretch of it (report of 2026-11-25).
+const HISTORY_MAX_CHARS: usize = 20_000;
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
 pub struct RetractArgs {
@@ -3320,11 +3403,17 @@ impl ThorMcpServer {
         async move {
             match tokio::task::spawn_blocking(move || {
                 let mut s = store.lock().unwrap_or_else(|p| p.into_inner());
-                f(&mut s).unwrap_or_else(|e| e)
+                f(&mut s)
             })
             .await
             {
-                Ok(text) => text,
+                Ok(Ok(text)) => text,
+                // The call failed: the text says why, and the client is told it failed
+                // (`CALL_FAILED`), whatever word the text opens with.
+                Ok(Err(text)) => {
+                    let _ = CALL_FAILED.try_with(|failed| failed.set(true));
+                    text
+                }
                 Err(join_err) => format!(
                     "error: an internal task failed ({join_err}); check with get or status before \
                      retrying any write - do not assume it landed, and do not assume it did not"
@@ -3333,8 +3422,11 @@ impl ThorMcpServer {
         }
     }
 
-    #[tool(description = "Code lane: declares a NEW item (Rule, Orientation, Report, Lookup or Chunk) through the write gate. Call lookup first so this corrects an existing item instead of storing a near-duplicate; for anything about the owner's own life use shelve, never this. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refuses, with the exact reason and the fix, when a Rule/Orientation has no binding (or, if costly or irreversible, only a project name, which reaches no tool call), no falsifier, or exceeds 300 characters, when a Report/Chunk names no project scope, or when the text or falsifier carries a real secret token (never echoed back; store where it lives, never the value; no override); nothing is written on a refusal. check_kind/check_path/check_literal(s) optionally attach a machine-runnable proof alongside the falsifier - see server instructions for the six check kinds. Every Rule/Orientation is TRIED as it is written: a check that bites is stored on the rule track, a rule with no working tooth is stored as a note (no check), and a tooth THOR builds from the rule's own words that bites refuses the write, naming the exact check to hang - the reply's 'teeth:' note says which. Replies with the stored id, kind and event sequence, or the refusal text.", annotations(title = "Remember a fact", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
+    #[tool(description = "Code lane: declares a NEW item (Rule, Orientation, Report, Lookup or Chunk) through the write gate. Call lookup first so this corrects an existing item instead of storing a near-duplicate; for anything about the owner's own life use shelve, never this. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refuses, with the exact reason and the fix, when a Rule/Orientation has no binding (or, if costly or irreversible, only a project name, which reaches no tool call), no falsifier, or exceeds 300 characters, when a Report/Chunk names no project scope, or when the note or any argument of the call carries a real secret token (never echoed back; store where it lives, never the value; no override); nothing is written on a refusal. check_kind/check_path/check_literal(s) optionally attach a machine-runnable proof alongside the falsifier - see server instructions for the six check kinds. Every Rule/Orientation is TRIED as it is written: a check that bites is stored on the rule track, a rule with no working tooth is stored as a note (no check), and a tooth THOR builds from the rule's own words that bites refuses the write, naming the exact check to hang - the reply's 'teeth:' note says which. Replies with the stored id, kind and event sequence, or the refusal text.", annotations(title = "Remember a fact", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn remember(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<RememberArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         if self.inbox.is_some() {
             let judged = {
                 let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
@@ -3384,6 +3476,11 @@ impl ThorMcpServer {
             // trial.
             let project_root = model::store::project_root_for(s, item.project.as_deref());
             model::gate::with_project_root(project_root, || model::gate::declare(&normalized_item(&item))).map_err(|r| gate_refusal(r, s))?;
+            // What the store would refuse anyway, and cheaply, is said before the trial: an
+            // id already in use, a rule that says what a live one already says.
+            if item.kind.can_fire() {
+                model::store::refusal_before_trial(s, &item).map_err(|e| with_scope_menu(format!("REFUSED: {e}"), s))?;
+            }
             // THOR'S TRIAL (step 8): every Rule/Orientation, whatever its
             // severity. It decides the check it is stored with and its label,
             // or refuses it naming the one fix (recorded, never written on the
@@ -3433,8 +3530,11 @@ impl ThorMcpServer {
         .await
     }
 
-    #[tool(description = "Code lane: corrects an EXISTING item by id through the same write gate as remember; the body changes in exactly ONE way per call - text (the whole new body), append (words added to the end) or replace_from with replace_to (one phrase swapped), never two of them together (refused, nothing changed: make two calls instead); a field left unmentioned keeps its current value, and none may silently vanish - clear one with clear_severity/clear_project/clear_expires/clear_key/clear_falsifier/clear_check; an empty string on the field is the harness-only equivalent, and a flag plus a real value for that field is refused. A revise that gives moments or targets without `always` KEEPS the pin; only `always: false` (or the unpin tool) takes it off, and both pass the owner's unpin rule. Weakening a checked rule (its check, severity, a binding, or scope) needs because: one sentence, kept in history. On a replica this queues instead of writing ('queued for the main machine' is not an error). Prefer this over remember for an existing item that merely changed; retract, with its own reason, is for one that is simply wrong. Refuses, with the exact reason, on remember's grounds (a secret token newly written into the text or falsifier included), plus a dropped field or an unexplained weakening. A revise that changes its text, anchors, check, project or severity is tried again (a revise naming only the id tries a rule no trial has decided yet); one that changes only tags, falsifier, expires or key keeps its verdict. Replies with the revised id and event sequence, or the refusal text.", annotations(title = "Revise an item", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
+    #[tool(description = "Code lane: corrects an EXISTING item by id through the same write gate as remember; the body changes in exactly ONE way per call - text (the whole new body), append (words added to the end) or replace_from with replace_to (one phrase swapped), never two of them together (refused, nothing changed: make two calls instead); a field left unmentioned keeps its current value, and none may silently vanish - clear one with clear_severity/clear_project/clear_expires/clear_key/clear_falsifier/clear_check; an empty string on the field is the harness-only equivalent, and a flag plus a real value for that field is refused. A revise that gives moments or targets without `always` KEEPS the pin; only `always: false` (or the unpin tool) takes it off, and both pass the owner's unpin rule. Weakening a checked rule (its check, severity, a binding, or scope) needs because: one sentence, kept in history. On a replica this queues instead of writing ('queued for the main machine' is not an error). Prefer this over remember for an existing item that merely changed; retract, with its own reason, is for one that is simply wrong. Refuses, with the exact reason, on remember's grounds (a secret token newly written into the note or given in any argument included), plus a dropped field or an unexplained weakening. A revise that changes its text, anchors, check, project or severity is tried again (a revise naming only the id tries a rule no trial has decided yet); one that changes only tags, falsifier, expires or key keeps its verdict. Replies with the revised id and event sequence, or the refusal text.", annotations(title = "Revise an item", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn revise(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ReviseArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         if self.inbox.is_some() {
             let judged = {
                 let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
@@ -3691,6 +3791,9 @@ impl ThorMcpServer {
     /// (`write_binding_change`).
     #[tool(description = "Code lane: adds the Always binding to an existing item, so it is served in full at every session start; every other binding and field stays untouched. A pinned item owes no verdict from that point on: it is never called noise (mark refuses that) and the weekly evaluation only has it re-read - confirmed with a useful mark or rewritten with revise - never unpinned; unpinning is the owner's call. Use revise instead when anything besides the binding needs to change. THE START BLOCK IS THE OWNER'S: a pin is refused, nothing written, unless `because` quotes the OWNER'S whole message between double quotes (ask him first, naming the note's id in your question). THE START BLOCK IS FOR RULES THAT HOLD IN EVERY CONVERSATION: pinning a rule that names a place (a file, directory, command, symbol, route or host) is refused unless `because` (at least 20 characters) says why it must hold in every conversation, and a pin that would not fit the full block is refused unless `because` quotes the OWNER'S whole message (an overflow pin, delivered at the first prompt instead). Remember and revise follow the same two rules whenever they add Always. Idempotent - pinning an already-pinned item changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when the item's kind may carry no binding at all (a Report or Chunk). Replies 'pinned' with the event sequence, 'already pinned', or the refusal text.", annotations(title = "Pin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn pin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<PinArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         if let Some(queued) = self.capture("pin", &args) {
             return format!("{queued} {REPLICA_PIN_NOTE}");
         }
@@ -3712,6 +3815,9 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: removes the Always binding from an existing item; every other binding and field stays untouched. THE OWNER'S RULE: a pinned note is the owner's standing choice and comes down only when it is proven out of date, has no use any more and cannot be replaced by a corrected text. `because` is required (one sentence, at least 20 characters, kept in the note's history). The unpin is REFUSED, with nothing written, while the note carries a check that holds right now, got a useful mark in the last 90 days, or was revised in the last 30 days; revise its text instead. When the owner himself asked for it, put his whole message in `because` between double quotes: THOR checks it against what he typed in his last two messages (the note's id must appear in that message or in the assistant message right before it), and then the unpin goes through. A revise that removes the pin and a retract of a pinned note pass the same gate. EVERY pinned note taken down through a tool call is listed for the owner, saying how it was let through. Use revise instead when anything besides the binding needs to change. Idempotent - unpinning an item with no Always binding changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when removing Always would leave the item with no binding left to ever fire on - give it a Moment or Target binding first, or leave it pinned. Replies 'unpinned' with the event sequence, 'already unpinned', or the refusal text.", annotations(title = "Unpin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn unpin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<UnpinArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         if let Some(queued) = self.capture("unpin", &args) {
             return format!("{queued} {REPLICA_TAKEDOWN_NOTE}");
         }
@@ -3912,7 +4018,8 @@ impl ThorMcpServer {
                 .take(MAX_HITS)
                 .map(|hit| (hit.id.clone(), format!("{} ({:?}): ", hit.id, hit.item.kind), hit.item.text.clone()))
                 .collect();
-            let (lines, cut) = lookup_hit_lines(&shown, LOOKUP_MAX_CHARS - LOOKUP_NOTES_ROOM);
+            let exact_first = hits.first().is_some_and(|hit| hit.id == query.trim());
+            let (lines, cut) = lookup_lines_for(&shown, LOOKUP_MAX_CHARS - LOOKUP_NOTES_ROOM, exact_first);
             out.push_str(&lines);
             // Every hit shown came from the meaning leg alone, nothing
             // literally matched the query at all - say so, since an answer
@@ -4090,6 +4197,9 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: judges an item you were served or looked up. Default records that it HELPED, which clears noise recorded before it (a later noise mark still counts - the newest verdict wins). Pass noise:true for the opposite. A verdict is about a PLACE: the file, directory, command, tool or moment the item is bound to where it last fired in this session, or the one you name in `place` (one of the places `get` shows). Two noise marks at the SAME place (since the last useful mark there, or since the last change to its text, check or bindings) silence the item at that place only - it is still served elsewhere; marks at three different places, or two marks with no place, silence it everywhere. The item stays fully findable via lookup, and a rule whose check can refuse is never silenced this way. A useful mark at a place clears that place's noise only; one with no place clears all. A second call THIS SESSION for the same id with the same verdict writes nothing and says so, unless the earlier one was set aside by the Stop (not an attested THOR call), in which case it is written again and the reply says why, or unless the item fired in 10 more sessions since, in which case it is owed again and written; a different verdict is written and the earlier one is named in the reply. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused when the item is not live (retracted or archived) - there is nothing to judge. A pinned (Always-bound) item is the owner's standing choice: a useful mark on it is recorded (a re-read found it still right and still needed at every start; it stays pinned), but a noise mark is refused with nothing written - correct its text with revise, or tell the owner it may not belong pinned; never unpin it yourself. Replies with the verdict recorded and its event sequence, or the refusal text.", annotations(title = "Record a verdict", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn mark(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<MarkArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         // A repeat of the SAME verdict on the SAME id, from THIS process, is
         // caught before anything else runs - before even a replica's own
         // queue - see `mark_history`'s own doc comment for why a process
@@ -4369,18 +4479,21 @@ impl ThorMcpServer {
         .await
     }
 
-    #[tool(description = "Code lane: walks one item's whole life by id, oldest first - every declare, revise and retraction, each with its sequence number, revision hash and author. Use get instead for only the current version. Read-only; nothing is ever deleted from the log, so this still answers for a retracted item - read it before you revise or retract again. Consecutive item_served events (hundreds, for a rule that fires often) are summarised as ONE line with a count and the date range; every other event is kept in full; pass all: true for the full raw history. Replies with one line per revision, or the plain 'no history for id X' for an unknown id (not an error).", annotations(title = "Show item history", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Code lane: walks one item's whole life by id, oldest first - every declare, revise and retraction, each with its sequence number, revision hash and author. Use get instead for only the current version. Read-only; nothing is ever deleted from the log, so this still answers for a retracted item - read it before you revise or retract again. Consecutive item_served events (hundreds, for a rule that fires often) are summarised as ONE line with a count and the date range; every other event is kept in full; pass all: true for the full raw history. For a long life pass since_seq (only the events from that sequence number on) and last (only the newest N): an answer never holds more than about 20,000 characters, and one that would says how many older lines it left out. Replies with one line per revision, or the plain 'no history for id X' for an unknown id (not an error).", annotations(title = "Show item history", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn history(&self, Parameters(args): Parameters<HistoryArgs>) -> String {
         self.blocking(move |s| match model::store::history(s, &args.id) {
             Ok(log) if log.is_empty() => Ok(format!("no history for id '{}'", args.id)),
-            Ok(log) => Ok(render_history(&log, args.all)),
+            Ok(log) => Ok(history_answer(&log, &args)),
             Err(e) => Err(e.to_string()),
         })
         .await
     }
 
-    #[tool(description = "Code lane: removes an item that is simply WRONG or no longer applies - it stops being live everywhere (session start, the moment of action, lookup), but nothing is deleted, and history still walks it. Use revise instead when the item merely changed. A reason is required; a blank one is refused. A PINNED note is the owner's standing choice and passes the unpin rule: the reason must be at least 20 characters and the retract is refused while the note's own check holds, it got a useful mark in the last 90 days or it was revised in the last 30 days (rewrite its text with revise instead), unless the reason quotes, between double quotes, the owner's own whole message about that note. A rule whose check bites is refused unless the reason names, by id, a live item whose check covers it; the refusal prints the revise that carries the check over. On a replica this queues instead of writing ('queued for the main machine' is not an error). Bringing the fact back later is a fresh remember, never a revise of the tombstone. Replies 'retracted <id> (<reason>) (event seq N)', or the refusal text.", annotations(title = "Retract an item", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Code lane: removes an item that is simply WRONG or no longer applies - it stops being live everywhere (session start, the moment of action, lookup), but nothing is deleted, and history still walks it. Use revise instead when the item merely changed. A reason is required; a blank one is refused. A rule marked costly or irreversible is refused on a reason that would fit any rule: the reason must name that rule's own command, file or moment, or quote what replaced it. A PINNED note is the owner's standing choice and passes the unpin rule: the reason must be at least 20 characters and the retract is refused while the note's own check holds, it got a useful mark in the last 90 days or it was revised in the last 30 days (rewrite its text with revise instead), unless the reason quotes, between double quotes, the owner's own whole message about that note. A rule whose check bites is refused unless the reason names, by id, a live item whose check covers it; the refusal prints the revise that carries the check over. On a replica this queues instead of writing ('queued for the main machine' is not an error). Bringing the fact back later is a fresh remember, never a revise of the tombstone. Replies 'retracted <id> (<reason>) (event seq N)', or the refusal text.", annotations(title = "Retract an item", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     async fn retract(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<RetractArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         // THOR's own open point (step 14) is never a writer's to close: it
         // closes itself at the first evaluation start after its subject
         // settles. Refused before anything is queued or written; the store's
@@ -4469,6 +4582,9 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: settles an item with more than one current head - what get reports as DIVERGED, from two machines revising the same fact apart. Read history first; never guess which head is real. Name the surviving revision hash in keep and every other current head in discard - leaving one out fails rather than silently discarding it. On a replica this queues instead of writing ('queued for the main machine' is not an error). The head set is rechecked under the write lock, so a head that appears mid-decision fails the call loudly instead of being dropped. Replies 'resolved <id> onto <keep> (event seq N)', or the refusal text.", annotations(title = "Resolve a divergence", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     async fn resolve(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ResolveArgs>) -> String {
+        if let Some(refused) = secret_in_arguments(&raw) {
+            return refused;
+        }
         if let Some(queued) = self.capture("resolve", &args) {
             return queued;
         }
@@ -4736,10 +4852,18 @@ pub fn is_refusal_text(text: &str) -> bool {
     text.starts_with("REFUSED") || text.starts_with("refused:")
 }
 
-/// `result` with `isError` set when its first text is a refusal.
-fn flag_a_refusal(mut result: rmcp::model::CallToolResult) -> rmcp::model::CallToolResult {
+tokio::task_local! {
+    /// Set by `blocking` when the tool's own work answered with an error: an argument that
+    /// cannot be used, an id that does not exist, a mark that is not taken. Until 2026-11-29 only
+    /// an answer that opened with the word REFUSED was flagged, so "invalid 'kind'", "cannot
+    /// revise" and a mark that was not recorded all reached the client as a call that worked.
+    static CALL_FAILED: std::cell::Cell<bool>;
+}
+
+/// `result` with `isError` set when its first text is a refusal, or the tool's work failed.
+fn flag_a_refusal(mut result: rmcp::model::CallToolResult, failed: bool) -> rmcp::model::CallToolResult {
     let refused = result.content.first().and_then(|c| c.as_text()).is_some_and(|t| is_refusal_text(&t.text));
-    if refused {
+    if refused || failed {
         result.is_error = Some(true);
     }
     result
@@ -4753,7 +4877,13 @@ impl ServerHandler for ThorMcpServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
         let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
-        self.tool_router.call(tcc).await.map(flag_a_refusal)
+        CALL_FAILED
+            .scope(std::cell::Cell::new(false), async {
+                let result = self.tool_router.call(tcc).await;
+                let failed = CALL_FAILED.with(|failed| failed.get());
+                result.map(|result| flag_a_refusal(result, failed))
+            })
+            .await
     }
 
     /// THE GAP THIS CLOSES: `ServerInfo::new` alone leaves `server_info` at
@@ -4970,6 +5100,74 @@ fn history_line(rev: &model::store::Revision) -> String {
 /// run of consecutive `item_served` events (hundreds, for a rule that fires
 /// often, which drowned the refusals and revisions) is ONE line with the
 /// count and the date range; every other event stays in full.
+/// `lookup_hit_lines` for a query that IS the first hit's own id. Whoever types a whole id wants
+/// that item: it is shown first and as whole as the limit allows, and every other hit (an item
+/// that merely mentions the id) is shown short. Before this, one such lookup brought the item
+/// and then some 20,000 characters of long reports that named it (seen 2026-11-29).
+fn lookup_lines_for(hits: &[(String, String, String)], budget: usize, exact_first: bool) -> (String, usize) {
+    if !exact_first || hits.len() < 2 {
+        return lookup_hit_lines(hits, budget);
+    }
+    let (first, rest) = hits.split_at(1);
+    let mut short = String::new();
+    let mut cut = 0;
+    for (id, head, text) in rest {
+        if text.chars().count() > LOOKUP_MIN_TEXT_CHARS {
+            cut += 1;
+        }
+        short.push_str(head);
+        short.push_str(&cut_hit_text(id, text, LOOKUP_MIN_TEXT_CHARS));
+        short.push('\n');
+    }
+    let note = "(the query is this item's own id; the hits below only mention it and are shown short)\n";
+    let room = budget.saturating_sub(short.chars().count() + note.len()).max(LOOKUP_MIN_TEXT_CHARS);
+    let (mut out, first_cut) = lookup_hit_lines(first, room);
+    out.push_str(note);
+    out.push_str(&short);
+    (out, cut + first_cut)
+}
+
+/// The answer of the `history` tool: the stretch the caller asked for (`since_seq`, `last`),
+/// and never more than `HISTORY_MAX_CHARS`. When the limit cuts it, the NEWEST lines are kept
+/// and the first line says how many older ones were left out and how to read them.
+fn history_answer(log: &[model::store::Revision], args: &HistoryArgs) -> String {
+    let from = args.since_seq.map_or(0, |since| log.iter().position(|r| r.seq >= since).unwrap_or(log.len()));
+    let mut stretch = &log[from..];
+    if let Some(last) = args.last {
+        stretch = &stretch[stretch.len().saturating_sub(last)..];
+    }
+    if stretch.is_empty() {
+        return format!(
+            "no event of '{}' in that stretch ({} event(s) in all, seq {} to {})",
+            args.id,
+            log.len(),
+            log.first().map_or(0, |r| r.seq),
+            log.last().map_or(0, |r| r.seq)
+        );
+    }
+    let whole = render_history(stretch, args.all);
+    if whole.chars().count() <= HISTORY_MAX_CHARS {
+        return whole;
+    }
+    let lines: Vec<&str> = whole.lines().collect();
+    let mut kept = 0;
+    let mut size = 0;
+    for line in lines.iter().rev() {
+        size += line.chars().count() + 1;
+        if size > HISTORY_MAX_CHARS && kept > 0 {
+            break;
+        }
+        kept += 1;
+    }
+    let dropped = lines.len() - kept;
+    format!(
+        "({dropped} older line(s) left out to keep this answer under {HISTORY_MAX_CHARS} characters; the newest {kept} follow. \
+         For an older stretch pass since_seq and last, for example since_seq: {} with last: 20.)\n{}\n",
+        stretch.first().map_or(0, |r| r.seq),
+        lines[dropped..].join("\n")
+    )
+}
+
 fn render_history(log: &[model::store::Revision], all: bool) -> String {
     let mut out = String::new();
     let mut i = 0;
@@ -5009,6 +5207,30 @@ mod tests {
     /// A Claude Code session id, the shape `serve::attest` requires of a
     /// session whose refusals count as field evidence.
     const FIXTURE_SESSION: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
+
+    /// A token in what a call says beside the note (a reason, a disputed call, a place) is
+    /// refused and never said back; the arguments the write gate reads itself are left to it.
+    #[test]
+    fn a_secret_in_an_argument_beside_the_note_is_refused() {
+        let token = format!("{}{}", ["gh", "p_"].concat(), "Qz".repeat(18));
+        for raw in [
+            serde_json::json!({"id": "x", "because": format!("the deploy logs in with {token}")}),
+            serde_json::json!({"id": "x", "reason": format!("wrong since {token} was rotated")}),
+            serde_json::json!({"id": "x", "kind": "rule", "text": "t", "legitimate_calls": [format!("curl -H {token} https://a.example")]}),
+            serde_json::json!({"id": "x", "place": {"command": format!("gh auth login --with-token {token}")}}),
+        ] {
+            let refused = secret_in_arguments(&RawArgs(raw)).expect("a token in an argument is refused");
+            assert!(refused.starts_with("REFUSED:") && refused.contains("GitHub token") && refused.contains("Nothing was written"), "{refused}");
+            assert!(!refused.contains(&token) && !refused.contains("ghp_Q"), "never says the value back: {refused}");
+        }
+        for raw in [
+            serde_json::json!({"id": "x", "because": "the version line moves with every release"}),
+            serde_json::json!({"id": "x", "replace_from": token.clone(), "replace_to": "the GH_TOKEN variable in .env"}),
+            serde_json::json!({"id": "x", "text": format!("left to the gate: {token}"), "tags": [token.clone()]}),
+        ] {
+            assert_eq!(secret_in_arguments(&RawArgs(raw)), None);
+        }
+    }
 
     /// Defect 63: `targets` given as a plain string names the shape wanted.
     #[test]
@@ -5889,8 +6111,9 @@ mod tests {
         assert!(item.check.is_none(), "a pending check is never on the item");
         assert!(item.tags.iter().any(|t| t == model::store::TEETH_NOTE_TAG), "{:?}", item.tags);
     }
-    /// A revise that gives `moments` replaces the whole binding list, targets included, and
-    /// its reply says which bindings it removed and which it kept (it said only "revised").
+    /// A revise that gives `moments` replaces the moments and keeps the targets (it used to
+    /// empty the targets in silence), an empty list removes that kind, and the reply says
+    /// which bindings went and which stayed.
     #[tokio::test]
     async fn a_revise_that_gives_moments_says_which_bindings_it_removed_and_kept() {
         let srv = server();
@@ -5905,18 +6128,17 @@ mod tests {
             }))
             .await;
         assert!(reply.starts_with("revised "), "{reply}");
-        assert!(reply.contains("bindings: kept [always], removed [target Command ship-it], added [moment commit]"), "{reply}");
+        assert!(reply.contains("bindings: kept [target Command ship-it, always], removed [none], added [moment commit]"), "{reply}");
         // An empty list removes every moment: the reply names what went and what stayed.
         let reply = srv
             .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs {
                 id: "rebind-1".to_string(),
                 moments: Some(vec![]),
                 because: Some("the rule goes back to the command it was bound to before".to_string()),
-                targets: Some(vec![TargetArg { kind: "command".to_string(), value: "ship-it".to_string() }]),
                 ..Default::default()
             }))
             .await;
-        assert!(reply.contains("kept [always], removed [moment commit], added [target Command ship-it]"), "{reply}");
+        assert!(reply.contains("kept [target Command ship-it, always], removed [moment commit]"), "{reply}");
         // A revise that touches no binding says nothing about them.
         let reply = srv
             .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs {
@@ -7454,11 +7676,47 @@ mod tests {
         }))
         .await;
 
-        let log = srv.history(Parameters(HistoryArgs { id: "weaken-history-1".to_string(), all: false })).await;
+        let log = srv.history(Parameters(HistoryArgs { id: "weaken-history-1".to_string(), ..Default::default() })).await;
         assert!(
             log.contains("(because: superseded by CI)"),
             "history must show why the check was cleared, right on the revision's own line: {log}"
         );
+    }
+
+    /// A lookup of a whole id shows that item whole and the items that only mention it short.
+    #[test]
+    fn a_lookup_of_a_whole_id_shows_that_item_whole_and_the_rest_short() {
+        let hit = |id: &str, len: usize| (id.to_string(), format!("{id} (Report): "), "x".repeat(len));
+        let hits = [hit("the-rule", 290), hit("long-report-1", 9_000), hit("long-report-2", 9_000), hit("short-note", 120)];
+        let (plain, _) = lookup_lines_for(&hits, 18_500, false);
+        assert!(plain.chars().count() > 15_000, "without an exact id the long reports fill the answer");
+        let (lines, cut) = lookup_lines_for(&hits, 18_500, true);
+        assert!(lines.starts_with(&format!("the-rule (Report): {}\n(the query is this item's own id", "x".repeat(290))), "{}", &lines[..120]);
+        assert!(lines.chars().count() < 1_700, "{} characters", lines.chars().count());
+        assert_eq!(cut, 2, "the two long reports are cut, the short note is whole");
+        assert!(lines.contains("use get with id long-report-1") && lines.contains(&format!("short-note (Report): {}\n", "x".repeat(120))));
+        // A huge item under its own id is still held to the limit.
+        let (huge, _) = lookup_lines_for(&[hit("big", 60_000), hit("other", 5_000)], 18_500, true);
+        assert!(huge.chars().count() <= 18_700, "{}", huge.chars().count());
+    }
+
+    /// One stretch of a long life: `since_seq` and `last` cut it, an empty stretch says what
+    /// exists, and an answer over the limit keeps the newest lines and says what it left out.
+    #[test]
+    fn history_answers_one_stretch_and_never_more_than_its_limit() {
+        let log: Vec<model::store::Revision> = (1..=600).map(|n| revision(n * 10, "item_revised", None)).collect();
+        let args = |since_seq, last| HistoryArgs { id: "x".to_string(), all: true, since_seq, last };
+        let stretch = history_answer(&log, &args(Some(5_950), None));
+        assert_eq!(stretch.lines().count(), 6, "seq 5950 to 6000: {stretch}");
+        assert!(stretch.starts_with("seq 5950 "), "{stretch}");
+        let newest = history_answer(&log, &args(None, Some(3)));
+        assert_eq!(newest.lines().count(), 3);
+        assert!(newest.contains("seq 6000 ") && !newest.contains("seq 5970 "), "{newest}");
+        assert!(history_answer(&log, &args(Some(9_999), None)).contains("no event of 'x' in that stretch (600 event(s) in all, seq 10 to 6000)"));
+        let whole = history_answer(&log, &args(None, None));
+        assert!(whole.chars().count() <= HISTORY_MAX_CHARS + 400, "{} characters", whole.chars().count());
+        assert!(whole.starts_with('(') && whole.contains("older line(s) left out") && whole.contains("since_seq"), "{}", &whole[..200]);
+        assert!(whole.trim_end().ends_with(history_line(&log[599]).trim_end()), "the newest line is kept");
     }
 
     fn revision(seq: i64, kind: &str, served_at: Option<&str>) -> model::store::Revision {
@@ -7524,10 +7782,10 @@ mod tests {
                     .unwrap();
             }
         }
-        let short = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: false })).await;
+        let short = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), ..Default::default() })).await;
         assert!(short.contains("item_served x5, 2026-10-01T08:00:00Z to 2026-10-05T08:00:00Z"), "{short}");
         assert!(short.contains("seq 1 fact_created"), "{short}");
-        let full = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: true })).await;
+        let full = srv.history(Parameters(HistoryArgs { id: "served-history-1".to_string(), all: true, ..Default::default() })).await;
         assert_eq!(full.matches(" item_served by ").count(), 5, "{full}");
     }
 
@@ -11759,7 +12017,7 @@ mod tests {
         let reply = try_unpin(&srv, "up-check", Some(STALE_BECAUSE)).await;
         assert!(reply.starts_with("unpinned"), "{reply}");
         assert!(!still_pinned(&srv, "up-check"));
-        let history = srv.history(Parameters(HistoryArgs { id: "up-check".to_string(), all: false })).await;
+        let history = srv.history(Parameters(HistoryArgs { id: "up-check".to_string(), ..Default::default() })).await;
         assert!(history.contains(STALE_BECAUSE), "the reason is kept in the history: {history}");
         // Nothing the owner said: it is listed for him.
         let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);

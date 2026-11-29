@@ -510,7 +510,7 @@ pub fn read_state(db: &Path) -> CopyEvalState {
 
 fn write_state(db: &Path, state: &CopyEvalState) {
     if let Ok(text) = serde_json::to_string(state) {
-        let _ = std::fs::write(state_path(db), text);
+        let _ = crate::store_dir::write_always(&state_path(db), text);
     }
 }
 
@@ -710,7 +710,7 @@ impl Pending {
     }
 
     pub fn write(&self, db: &Path) -> std::io::Result<()> {
-        std::fs::write(pending_path(db), serde_json::to_string(self).unwrap_or_default())
+        crate::store_dir::write_always(&pending_path(db), serde_json::to_string(self).unwrap_or_default())
     }
 
     pub fn is_empty(&self) -> bool {

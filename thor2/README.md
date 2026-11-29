@@ -259,9 +259,9 @@ per project and not per folder, when:
   evaluation per week per project: a valid report covers the next 7 days on a
   smaller plan, strictly, and on Max the next 7 days too but only 24 hours while
   the project shows rot - a defect found, a false-block sweep hit, an owed batch
-  or dispute item, a report that did not count, a rule owed a verdict that was
-  shown in a session of the project since the last evaluation started (debt that
-  fired nowhere since is on no list, so it is not rot), or an open THOR bug
+  or dispute item, a report that did not count, something the last evaluation
+  listed and left open (the backlog of verdicts that no evaluation listed yet is
+  not rot: one evaluation lists at most 15 of them), or an open THOR bug
   candidate - until a counting evaluation finds none; there is no repeat after a few hours of
   work; the plan is read from Claude Code's own `~/.claude.json`
   (`organizationRateLimitTier`, undocumented, failing soft) and kept with its
@@ -1277,14 +1277,15 @@ it then fires only when you type the name. Items stored before these two
 refusals stay correctable, and `doctor` counts them (the `no binding` and
 `project-only` lines) instead of saying `dead moments: none`.
 
-A note may not carry a real secret. The text and the falsifier of every kind of
-note are scanned for a short list of unmistakable token shapes (Stripe-style
+A note may not carry a real secret. Every kind of note (its text, falsifier, key,
+tags, anchors and check) and every other argument of a writing call (a reason, a
+disputed call, a place) is scanned for a short list of unmistakable token shapes (Stripe-style
 `sk_`/`pk_`/`rk_` live and test keys, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`
 and `github_pat_`, Slack `xox`, AWS `AKIA`, `tskey-`, `sk-ant-`, `AIza`, a JWT,
 a PEM private key header), each with a minimum length so a sentence that merely
 mentions `ghp_` is fine. The words password or key, `name=value` and long hex
-(a commit sha) are not scanned. The refusal names the shape, shows the first six
-and last two characters and never the value, and there is no way around it: the
+(a commit sha) are not scanned. The refusal names the shape, shows the four
+characters every token of that shape starts with and its length, never the value, and there is no way around it: the
 log is append-only and its daily backup copies every write, so a stored secret
 can never be removed, only rotated. Write where the secret lives (a file or
 variable name) instead. If a live note already carries one, `doctor` prints a

@@ -143,7 +143,7 @@ fn write(db: &Path, state: &ShipState) -> std::io::Result<()> {
     // degrades to an empty object (parsed back as defaults by `read`)
     // rather than panicking a scheduled task on its way out the door.
     let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path_for(db), json)
+    serve::store_dir::write_always(&path_for(db), json)
 }
 
 #[cfg(test)]
