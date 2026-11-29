@@ -102,7 +102,36 @@ fn a_refusal_sets_is_error_and_a_stored_note_does_not() {
     assert_eq!(refused["isError"], json!(true), "a refusal is an error to the client: {refused}");
     let retract = mcp.call_result("retract", json!({"id": "no-such-note", "reason": "this note never existed at all"}));
     let text = retract["content"][0]["text"].as_str().unwrap().to_lowercase();
-    assert_eq!(retract["isError"], json!(text.starts_with("refused")), "{retract}");
+    assert_eq!(retract["isError"], json!(true), "a retract of a note that is not there did nothing: {text}");
+}
+
+/// A call that failed is an error to the client whatever word its text opens with: an argument
+/// that cannot be used, an id that is not there, a mark that is not taken. A read that finds
+/// nothing is an answer, not a failure.
+#[test]
+fn every_failed_call_sets_is_error_whatever_its_first_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path(), &["demo"]);
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join(".thor-project"), "demo\n").unwrap();
+    let mut mcp = Mcp::start(&db, &work);
+    assert!(mcp.call("remember", orientation("fine", "demo")).starts_with("stored"));
+    let failed = [
+        ("remember", json!({"id": "x1", "kind": "no-such-kind", "text": "t", "project": "demo"}), "invalid 'kind'"),
+        ("revise", json!({"id": "no-such-note", "text": "a new text for a note that is not there"}), "cannot revise"),
+        ("mark", json!({"id": "no-such-note"}), "is not live"),
+    ];
+    for (tool, args, opens_with) in failed {
+        let result = mcp.call_result(tool, args);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(opens_with), "{tool}: {text}");
+        assert_eq!(result["isError"], json!(true), "{tool} failed and must say so to the client: {result}");
+    }
+    let found = mcp.call_result("get", json!({"id": "fine"}));
+    assert_ne!(found["isError"], json!(true), "{found}");
+    let nothing = mcp.call_result("history", json!({"id": "no-such-note"}));
+    assert_ne!(nothing["isError"], json!(true), "a history that finds nothing is an answer: {nothing}");
 }
 
 /// A folder with no code to search says so plainly, without naming flags the

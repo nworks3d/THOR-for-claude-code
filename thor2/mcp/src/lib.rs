@@ -3332,11 +3332,17 @@ impl ThorMcpServer {
         async move {
             match tokio::task::spawn_blocking(move || {
                 let mut s = store.lock().unwrap_or_else(|p| p.into_inner());
-                f(&mut s).unwrap_or_else(|e| e)
+                f(&mut s)
             })
             .await
             {
-                Ok(text) => text,
+                Ok(Ok(text)) => text,
+                // The call failed: the text says why, and the client is told it failed
+                // (`CALL_FAILED`), whatever word the text opens with.
+                Ok(Err(text)) => {
+                    let _ = CALL_FAILED.try_with(|failed| failed.set(true));
+                    text
+                }
                 Err(join_err) => format!(
                     "error: an internal task failed ({join_err}); check with get or status before \
                      retrying any write - do not assume it landed, and do not assume it did not"
@@ -4749,10 +4755,18 @@ pub fn is_refusal_text(text: &str) -> bool {
     text.starts_with("REFUSED") || text.starts_with("refused:")
 }
 
-/// `result` with `isError` set when its first text is a refusal.
-fn flag_a_refusal(mut result: rmcp::model::CallToolResult) -> rmcp::model::CallToolResult {
+tokio::task_local! {
+    /// Set by `blocking` when the tool's own work answered with an error: an argument that
+    /// cannot be used, an id that does not exist, a mark that is not taken. Until 2026-11-29 only
+    /// an answer that opened with the word REFUSED was flagged, so "invalid 'kind'", "cannot
+    /// revise" and a mark that was not recorded all reached the client as a call that worked.
+    static CALL_FAILED: std::cell::Cell<bool>;
+}
+
+/// `result` with `isError` set when its first text is a refusal, or the tool's work failed.
+fn flag_a_refusal(mut result: rmcp::model::CallToolResult, failed: bool) -> rmcp::model::CallToolResult {
     let refused = result.content.first().and_then(|c| c.as_text()).is_some_and(|t| is_refusal_text(&t.text));
-    if refused {
+    if refused || failed {
         result.is_error = Some(true);
     }
     result
@@ -4766,7 +4780,13 @@ impl ServerHandler for ThorMcpServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
         let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
-        self.tool_router.call(tcc).await.map(flag_a_refusal)
+        CALL_FAILED
+            .scope(std::cell::Cell::new(false), async {
+                let result = self.tool_router.call(tcc).await;
+                let failed = CALL_FAILED.with(|failed| failed.get());
+                result.map(|result| flag_a_refusal(result, failed))
+            })
+            .await
     }
 
     /// THE GAP THIS CLOSES: `ServerInfo::new` alone leaves `server_info` at
