@@ -1392,14 +1392,19 @@ fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Res
 /// of those, or on the very first install; any other run says none is needed.
 fn restart_lines(because: &[&str], code_read_now: bool) -> Vec<String> {
     if because.is_empty() {
-        let mut lines = vec![
+        if code_read_now {
+            // The tool server looks up the code index once, when it starts. These two
+            // lines used to read "Nothing is left for you to do" and then "searching
+            // starts the next time Claude Code is opened": a closing that contradicted
+            // itself (4.10). Now the first line does not say nothing is left.
+            return vec![
+                "Done. Your notes work at once, and nothing that Claude Code loads when it starts was changed, so you do not need to restart it for them.".to_string(),
+                "One more thing, only if you want your assistant to search this project's code: that starts working the next time Claude Code is opened in this folder (a new conversation there is enough).".to_string(),
+            ];
+        }
+        return vec![
             "Done. Nothing is left for you to do: nothing that Claude Code loads when it starts was changed, so you do not need to restart it.".to_string(),
         ];
-        if code_read_now {
-            // The tool server looks up the code index once, when it starts.
-            lines.push("Notes work at once. Searching this project's code starts the next time Claude Code is opened in this folder.".to_string());
-        }
-        return lines;
     }
     vec![
         "Done. ONE THING LEFT FOR YOU: close Claude Code completely and open it again.".to_string(),
@@ -2332,9 +2337,22 @@ mod restart_tests {
         assert!(none.contains("do not need to restart"), "{none}");
         assert!(!none.contains("ONE THING LEFT") && !none.contains("Searching this project's code"), "{none}");
         let read = restart_lines(&[], true).join("\n");
-        assert!(read.contains("do not need to restart") && read.contains("Searching this project's code starts the next time"), "{read}");
+        assert!(read.contains("do not need to restart it for them") && read.contains("search this project's code"), "{read}");
         let some = restart_lines(&["THOR's connections in Claude Code's settings changed"], true).join("\n");
         assert!(some.contains("ONE THING LEFT FOR YOU: close Claude Code completely"), "{some}");
         assert!(some.contains("connections in Claude Code's settings changed"), "{some}");
+    }
+
+    /// 4.10: a closing that says "Nothing is left for you to do" and, in the next
+    /// breath, that code search starts the next time Claude Code is opened,
+    /// contradicts itself. When the code was just read, something IS left (only for
+    /// code search), and the closing says so without the word "nothing".
+    #[test]
+    fn a_closing_never_says_nothing_is_left_and_then_names_something_that_is() {
+        let read = restart_lines(&[], true).join("\n");
+        assert!(!read.contains("Nothing is left for you to do"), "{read}");
+        assert!(read.contains("only if you want your assistant to search this project's code"), "{read}");
+        // When nothing at all is left, it says so.
+        assert!(restart_lines(&[], false).join("\n").contains("Nothing is left for you to do"));
     }
 }
