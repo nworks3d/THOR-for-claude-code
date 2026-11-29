@@ -1688,7 +1688,9 @@ fn queued_owner_text(v: &Value) -> Option<String> {
 
 /// The owner's own lines of a message text, or `None` when the text is a harness injection (a Stop
 /// hook's feedback, an interruption marker, a task notification ...) or empty. The transcript line
-/// and the prompt THOR's own hook receives are both read through this, so the two compare equal.
+/// and the prompt THOR's own hook receives are both read through this, so the two compare equal:
+/// the list below is the form the saved conversation holds, `prompt::is_owners_own_text` the form
+/// the hook receives, and a text in either form is nobody's typing on both sides.
 pub fn owner_own_text(text: &str) -> Option<String> {
     let start = text.trim_start();
     let injected = [
@@ -1700,7 +1702,7 @@ pub fn owner_own_text(text: &str) -> Option<String> {
         "<local-command-stdout>",
         "Caveat: The messages below",
     ];
-    if start.is_empty() || injected.iter().any(|p| start.starts_with(p)) {
+    if start.is_empty() || injected.iter().any(|p| start.starts_with(p)) || !crate::prompt::is_owners_own_text(text) {
         return None;
     }
     let mut plain: Vec<usize> = Vec::new();

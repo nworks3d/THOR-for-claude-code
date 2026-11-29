@@ -161,12 +161,19 @@ fn names_target(words: &PromptWords, kind: model::item::TargetKind, value: &str)
 }
 
 /// The wrappers a harness puts around text that is NOT the owner's own typing:
-/// a message from another session, a subagent's hand-back, a background task's
-/// notification, a local-command echo, a system reminder. Field case
+/// a message from another session, a scheduled task's prompt, a subagent's
+/// hand-back, a background task's notification, a local-command echo, a system
+/// reminder. This is the form the UserPromptSubmit hook receives; the saved
+/// conversation words some of them differently, and `attest::owner_own_text`
+/// reads both forms, so THOR's record of what the owner typed and the saved
+/// conversation stay in step (2026-11-29: 27 of the 100 recorded prompts were
+/// another session's or a scheduled task's, and the owner's go after one of
+/// them was refused). Field case
 /// 2026-10-01: such texts were read as the owner's prompts and drew prod-data
 /// and deploy facts for words some other party wrote.
 const NOT_THE_OWNERS: &[&str] = &[
     "<cross-session-message",
+    "<scheduled-task",
     "<agent-message",
     "<task-notification",
     "[subagent hand-back]",
