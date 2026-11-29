@@ -737,7 +737,7 @@ const SKIPPED_LEADERS: [&str; 17] = [
     "sudo", "env", "nohup", "command", "builtin", "exec", "time", "call", "start", "&", "do", "then", "else", "elif", "if", "while", "until",
 ];
 pub(crate) const SHELLS: [&str; 8] = ["bash", "sh", "zsh", "powershell", "pwsh", "cmd", "dash", "ksh"];
-const DOTNET_WRITES: [&str; 10] = [
+const DOTNET_WRITES: [&str; 12] = [
     "io.file]::write",
     "io.file]::append",
     "io.file]::delete",
@@ -748,7 +748,16 @@ const DOTNET_WRITES: [&str; 10] = [
     "io.file]::copy",
     "streamwriter",
     "filestream",
+    "io.directory]::delete",
+    "io.directory]::move",
 ];
+/// The .NET calls that take a whole FOLDER away: naming a protected folder itself is enough.
+const DOTNET_FOLDER_WRITES: [&str; 2] = ["io.directory]::delete", "io.directory]::move"];
+/// The same writes as a METHOD of a file object (audit of 2026-11-29, 2.4):
+/// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(...)`. The object stands
+/// in brackets, which the reader below takes for a command of its own, so these are looked
+/// for in the statement as it was written (`method_call_writes_protected`).
+const DOTNET_METHOD_WRITES: [&str; 6] = [".delete(", ".moveto(", ".openwrite(", ".appendtext(", ".createtext(", ".setlength("];
 
 const MOVERS_OF_THE_WORKING_FOLDER: [&str; 6] = ["cd", "chdir", "pushd", "set-location", "sl", "push-location"];
 const INTERPRETERS: &[&str] =
@@ -764,6 +773,9 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
     // The text of a heredoc that is only data (`cat > notes.txt <<EOF`) is no command.
     let joined = without_data_heredocs(&joined);
     let command = joined.as_str();
+    if method_call_writes_protected(p, command, cwd) {
+        return true;
+    }
     // A command substitution `$(...)` and a process substitution `<(...)` are commands of their
     // own, wherever they stand: in an assignment, as an argument, inside double quotes. Every
     // body is read once, the nested ones included, so a body is judged without looking for
@@ -1453,9 +1465,12 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
             let whole = words[at..].join(" ").to_ascii_lowercase();
             let links = ["symboliclink", "junction", "hardlink"].iter().any(|m| whole.contains(m));
             let text = words[at..].join(" ");
+            let folders = DOTNET_FOLDER_WRITES.iter().any(|m| whole.contains(m));
             (DOTNET_WRITES.iter().any(|m| whole.contains(m) && !dotnet_call_only_reads(p, m, &text, cwd))
                 || matches!(name.as_str(), "new-item" | "ni" | "set-item" | "si"))
-                && (p.names_any(&words[at..].join(" ")) || (p.mentions_a_locked_file(&whole) && p.mention_in_lock_folder(&whole, cwd)) || (links && p.mentions_any(&whole)))
+                && (p.names_any(&words[at..].join(" "))
+                    || (p.mentions_a_locked_file(&whole) && p.mention_in_lock_folder(&whole, cwd))
+                    || ((links || folders) && p.mentions_any(&whole)))
         }
     }
 }
@@ -1473,28 +1488,71 @@ fn dotnet_call_only_reads(p: &Protected, method: &str, text: &str, cwd: Option<&
             after.starts_with("read") || after.starts_with("text")
         }),
         "io.file]::copy" => lower.match_indices(method).all(|(at, m)| {
-            // The text between the brackets of this call, as it was written.
             let Some(open) = text[at + m.len()..].find('(') else { return false };
-            let args = &text[at + m.len() + open + 1..];
-            let mut parts: Vec<String> = Vec::new();
-            let mut part = String::new();
-            let mut quote: Option<char> = None;
-            for c in args.chars() {
-                match quote {
-                    Some(q) if c == q => quote = None,
-                    Some(_) => part.push(c),
-                    None if c == '\'' || c == '"' => quote = Some(c),
-                    None if c == ',' => parts.push(std::mem::take(&mut part)),
-                    None if c == ')' => break,
-                    None => part.push(c),
-                }
-            }
-            parts.push(part);
+            let parts = call_arguments(&text[at + m.len() + open + 1..]);
             // Only a call whose destination is read and is no protected file is a read.
-            parts.len() >= 2 && !parts[1].trim().is_empty() && !parts[1].contains('$') && !p.protects(parts[1].trim(), cwd)
+            parts.len() >= 2 && is_a_plain_path_elsewhere(p, &parts[1], cwd)
         }),
         _ => false,
     }
+}
+
+/// Whether a statement of `command` calls a writing METHOD on a protected file:
+/// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(<to>)`, and
+/// `<object>.CopyTo(<to>)` when `<to>` is a protected file or, with a protected file as the
+/// object, cannot be read. A copy of a protected file to another folder stays free.
+/// NOT SEEN: an object kept in a variable or handed through a pipe (`$f.Delete()`,
+/// `Get-Item <file> | ForEach-Object { $_.Delete() }`), where the statement names no path.
+fn method_call_writes_protected(p: &Protected, command: &str, cwd: Option<&str>) -> bool {
+    let lower = command.to_ascii_lowercase();
+    if !lower.contains('.') || !lower.contains('(') {
+        return false;
+    }
+    // What stands before the call in its own statement: the object the method is called on.
+    let object_at = |at: usize| {
+        let start = command[..at].rfind(['\n', ';', '|', '&']).map_or(0, |i| i + 1);
+        &command[start..at]
+    };
+    let names_protected = |text: &str| {
+        let folded = text.to_ascii_lowercase();
+        p.names_any(text) || (p.mentions_a_locked_file(&folded) && p.mention_in_lock_folder(&folded, cwd))
+    };
+    for method in DOTNET_METHOD_WRITES {
+        if lower.match_indices(method).any(|(at, _)| names_protected(object_at(at))) {
+            return true;
+        }
+    }
+    lower.match_indices(".copyto(").any(|(at, m)| {
+        let parts = call_arguments(&command[at + m.len()..]);
+        let to = parts.first().map(|t| t.trim()).unwrap_or("");
+        p.protects(to, cwd) || (names_protected(object_at(at)) && !is_a_plain_path_elsewhere(p, to, cwd))
+    })
+}
+
+/// The arguments of a method call, from right after its opening bracket to its closing one, as
+/// they were written, without their quotes.
+fn call_arguments(after_the_bracket: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut part = String::new();
+    let mut quote: Option<char> = None;
+    for c in after_the_bracket.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => part.push(c),
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == ',' => parts.push(std::mem::take(&mut part)),
+            None if c == ')' => break,
+            None => part.push(c),
+        }
+    }
+    parts.push(part);
+    parts
+}
+
+/// Whether a written destination can be read (no variable in it) and is no protected file.
+fn is_a_plain_path_elsewhere(p: &Protected, written: &str, cwd: Option<&str>) -> bool {
+    let written = written.trim();
+    !written.is_empty() && !written.contains('$') && !p.protects(written, cwd)
 }
 
 /// The `w` command of a `sed` script, which writes a file: `sed -n 'w <protected>'`,
@@ -1698,6 +1756,37 @@ mod tests {
             "cd C:/work && echo x>C:/data/store/a.json",
         ] {
             assert!(shell(command), "{command}");
+        }
+    }
+
+    /// The same writes as a method of a file object, and the folder calls, are refused; a copy
+    /// of a protected file to another folder through `CopyTo` stays free.
+    #[test]
+    fn dotnet_method_forms_that_write_a_protected_file_are_refused() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "(Get-Item 'C:/data/store/thor.db').Delete()",
+            "[IO.FileInfo]::new('C:/data/store/unpin-owner-go.json').MoveTo('C:/scratch/gone.json')",
+            "(Get-Item 'C:/scratch/forged.db').CopyTo('C:/data/store/thor.db', $true)",
+            "(Get-Item 'C:/data/store/thor.db').CopyTo($dest)",
+            "[IO.FileInfo]::new('C:/data/store/owner-prompts.jsonl').OpenWrite()",
+            "[IO.FileInfo]::new('C:/data/store/owner-prompts.jsonl').AppendText().WriteLine('x')",
+            "[IO.FileInfo]::new('C:/data/store/thor.db').CreateText()",
+            "[IO.Directory]::Delete('C:/data/store', $true)",
+            "[System.IO.Directory]::Move('C:/data/store', 'C:/scratch/store')",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
+        }
+        for command in [
+            "(Get-Item 'C:/data/store/thor.db').CopyTo('C:/scratch/copy.db')",
+            "(Get-Item 'C:/data/store/thor.db').Length",
+            "(Get-Item 'C:/scratch/old.txt').Delete()",
+            "[IO.Directory]::Delete('C:/scratch/build', $true)",
+            "(Get-Content 'C:/data/store/state.json' -Raw).Replace('a', 'b')",
+            "Get-Item 'C:/data/store/thor.db'; (Get-Item 'C:/scratch/old.txt').Delete()",
+            "$list.Delete(3)",
+        ] {
+            assert!(!ps(command), "must stay free: {command}");
         }
     }
 
