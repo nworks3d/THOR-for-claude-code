@@ -682,6 +682,14 @@ const SOURCE_CODE_EXTENSIONS: &[&str] = &[
 /// and a false refusal is not.
 const PATH_REQUIRED_EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx"];
 
+/// File names an ecosystem gives to EVERY project of its kind and that are run or read as a
+/// tool: `python manage.py migrate`, `pip install` reading `setup.py`, cargo running
+/// `build.rs`. Written with no folder, such a name is a convention, not one repository's
+/// source, so a note for every project may name it ("run `manage.py migrate` before the
+/// tests" was refused as naming a file "which exists in only one", audit of 2026-11-29).
+const CONVENTIONAL_FILE_NAMES: &[&str] =
+    &["setup.py", "manage.py", "conftest.py", "__init__.py", "__main__.py", "noxfile.py", "build.rs"];
+
 /// The source file `token` names, if it names one. `None` for anything with
 /// no extension, an extension this does not treat as program source, a bare
 /// role name every project has one of (`main.rs`, `mod.rs` - see
@@ -714,6 +722,9 @@ fn source_file_in_token(token: &str) -> Option<&str> {
         false
     };
     if !known || is_bare_role_name(&normalized) {
+        return None;
+    }
+    if !has_directory && CONVENTIONAL_FILE_NAMES.contains(&normalized.to_lowercase().as_str()) {
         return None;
     }
     Some(token)
@@ -5642,6 +5653,24 @@ mod tests {
         let mut item = global(Kind::Orientation, "serve/src/lookup.rs MIN_SIMILARITY is 0.50, raised from 0.45.");
         item.project = Some("The-AI-memory-bible".to_string());
         assert!(declare(&item).is_ok());
+    }
+
+    /// A file name every project of an ecosystem has, written with no folder, is a convention
+    /// and not one repository's source: a global note may name it. With a folder in front it
+    /// is one repository's file again.
+    #[test]
+    fn a_global_note_may_name_a_file_every_project_of_its_kind_has() {
+        for text in [
+            "Run python manage.py migrate before the tests in a Django project.",
+            "A package is installed in editable mode when setup.py is present.",
+            "Shared pytest fixtures go in conftest.py, never in a test file.",
+        ] {
+            let item = global(Kind::Orientation, text);
+            assert!(declare(&item).is_ok(), "{text}: {:?}", declare(&item).err());
+        }
+        let scoped = global(Kind::Orientation, "The migration command lives in shop/manage.py since the move.");
+        let err = declare(&scoped).expect_err("with its folder it is one repository's file");
+        assert!(err.problem.contains("shop/manage.py"), "{err:?}");
     }
 
     /// The half this ground was missing on the day it shipped. An anchor

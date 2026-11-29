@@ -579,11 +579,30 @@ fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Result<Option
         if existing_normalized == new_normalized {
             return Ok(Some((id, Collision::Text)));
         }
-        if jaccard_similarity(&new_words, &word_set(&existing_normalized)) >= NEAR_DUPLICATE_JACCARD_THRESHOLD {
+        let existing_words = word_set(&existing_normalized);
+        if jaccard_similarity(&new_words, &existing_words) >= NEAR_DUPLICATE_JACCARD_THRESHOLD
+            && !same_rule_for_another_place(item, &existing, &new_words, &existing_words)
+        {
             return Ok(Some((id, Collision::Text)));
         }
     }
     Ok(None)
+}
+
+/// THE SAME RULE FOR ANOTHER PLACE IS ANOTHER RULE (audit of 2026-11-29, 7.9). A long rule
+/// written once per file, command or host ("never restart `api` on this host without a
+/// drain", then the same for `worker`) differs from its twin in one name, so its word overlap
+/// is far past the threshold and it was refused as the same fact told twice. It is not: each
+/// one fires somewhere else. Two texts count as such twins when each holds one or two words
+/// the other lacks (a name swapped for another, never words only added), and the two items
+/// are bound to different places. A paraphrase on the SAME bindings is still a near-duplicate,
+/// and so is every pair of items that carry no binding at all.
+fn same_rule_for_another_place(new: &Item, existing: &Item, new_words: &HashSet<&str>, existing_words: &HashSet<&str>) -> bool {
+    let swapped = |a: &HashSet<&str>, b: &HashSet<&str>| (1..=2).contains(&a.difference(b).count());
+    let other_place = !new.bindings.is_empty()
+        && !existing.bindings.is_empty()
+        && (new.bindings.iter().any(|b| !existing.bindings.contains(b)) || existing.bindings.iter().any(|b| !new.bindings.contains(b)));
+    other_place && swapped(new_words, existing_words) && swapped(existing_words, new_words)
 }
 
 /// `Some(refusal)` when a live item's own check is in `gate::
@@ -11312,6 +11331,25 @@ mod tests {
             matches!(err, WriteError::Refused(_)),
             "a high-overlap paraphrase must be refused too, got {err:?}"
         );
+    }
+
+    /// One name apart and bound to another place: another rule, not the same one told twice.
+    /// The same pair on the same binding is still refused.
+    #[test]
+    fn the_same_rule_written_for_another_place_is_accepted() {
+        let on = |id: &str, host: &str| {
+            let mut item = sample_with(id, &format!("never restart the queue on {host} without draining it first, a restart drops every job that is running"));
+            item.bindings = vec![Binding::Target { kind: TargetKind::Host, value: format!("{host}.example.internal") }];
+            item
+        };
+        let mut store = EventStore::in_memory().unwrap();
+        declare(&mut store, "s1", "l1", "test", &on("drain-api", "api")).unwrap();
+        declare(&mut store, "s1", "l1", "test", &on("drain-worker", "worker")).expect("the same rule for another host is another rule");
+
+        let mut same_place = on("drain-api-again", "api");
+        same_place.text = same_place.text.replace("api", "api1");
+        let err = declare(&mut store, "s1", "l1", "test", &same_place).unwrap_err();
+        assert!(matches!(err, WriteError::Refused(_)), "one word apart on the SAME binding is still a near-duplicate: {err:?}");
     }
 
     #[test]
