@@ -473,8 +473,10 @@ fn backup_inner(
 }
 
 /// The file in the backup repository's own `.git` folder that says a backup is
-/// running in it.
-const RUN_LOCK_FILE: &str = "thor-backup.lock";
+/// running in it. It never sits beside the memory (so it is not one of the state
+/// files the uninstall lists): the backup repository is kept by the uninstall on
+/// purpose, and a lock left in it goes stale after an hour.
+const RUN_LOCK_NAME: &str = "thor-backup.lock";
 
 /// A lock this old belongs to a run that was killed (Claude Code stops a hook at
 /// its time limit, a machine can lose power): no run takes this long, because
@@ -507,7 +509,7 @@ fn take_run_lock(repo: &Path) -> RunLock {
     if !git_dir.is_dir() {
         return RunLock::Unavailable;
     }
-    let path = git_dir.join(RUN_LOCK_FILE);
+    let path = git_dir.join(RUN_LOCK_NAME);
     // Twice: the first attempt may find a stale lock, which is removed before the second.
     for _ in 0..2 {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -1366,7 +1368,7 @@ mod tests {
 
     /// The backup folder's lock file (what another running backup leaves).
     fn lock_of(repo: &Path) -> PathBuf {
-        repo.join(".git").join(RUN_LOCK_FILE)
+        repo.join(".git").join(RUN_LOCK_NAME)
     }
 
     #[test]
