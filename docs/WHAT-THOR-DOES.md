@@ -31,7 +31,12 @@ Words used once, in plain language:
   match ("Nothing was installed").
 - You notice: a few lines of plain output. On Windows the program files are un-blocked so Windows does
   not warn on each start; if Microsoft's C++ runtime is missing, the script stops and prints the one
-  winget command to fix it.
+  winget command to fix it. On Windows an earlier install is replaced as a whole or not at all: the
+  download is unpacked into a new folder beside the old one and swapped in only when it is complete. If
+  a file of the earlier install is in use (Claude Code keeps THOR's programs running while it is open)
+  the script names it, prints the steps (close Claude Code completely, run the same command in
+  PowerShell, open Claude Code again) and changes nothing; a THOR_HOME that is a link to another
+  folder is said plainly and not replaced.
 - Refuse or change: set THOR_HOME to unpack elsewhere; set THOR_NO_SETUP=1 to unpack only and run the
   setup yourself later. Reading the script first is encouraged (README.md:391-394).
 
