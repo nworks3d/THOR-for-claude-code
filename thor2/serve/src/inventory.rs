@@ -172,32 +172,6 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
 }
 
-/// The names of the three broad folders in every language THOR offers (nl, en,
-/// de, fr, es, it), lower case, with and without accents, each with the word the
-/// person is told. Until 2026-11-29 only English and Dutch were known, so a
-/// German person's `Dokumente` or `Schreibtisch` was taken for a subject folder
-/// and files were proposed into it as "in order" (4.5). `model::checkout::
-/// is_too_broad_folder` keeps the same list for its own yes-or-no question.
-const BROAD_NAMES: [(&str, &str); 17] = [
-    ("desktop", "Desktop"),
-    ("bureaublad", "Desktop"),
-    ("schreibtisch", "Desktop"),
-    ("bureau", "Desktop"),
-    ("escritorio", "Desktop"),
-    ("scrivania", "Desktop"),
-    ("documents", "Documents"),
-    ("documenten", "Documents"),
-    ("dokumente", "Documents"),
-    ("documentos", "Documents"),
-    ("documenti", "Documents"),
-    ("downloads", "Downloads"),
-    ("download", "Downloads"),
-    ("t\u{e9}l\u{e9}chargements", "Downloads"),
-    ("telechargements", "Downloads"),
-    ("descargas", "Downloads"),
-    ("scaricati", "Downloads"),
-];
-
 /// Is this folder one of the places that are far too broad to be one subject:
 /// the home folder, Desktop, Documents, Downloads (also below a OneDrive
 /// folder) or a drive root? The word it gives is for the person's eyes.
@@ -223,8 +197,10 @@ pub fn broad_place_with(home: &Path, dir: &Path, system_folds_case: bool) -> Opt
     let under_onedrive =
         parent.strip_prefix(&format!("{h}/")).is_some_and(|rest| !rest.contains('/') && rest.to_lowercase().starts_with("onedrive"));
     if under_home || under_onedrive {
-        if let Some((_, label)) = BROAD_NAMES.iter().find(|(n, _)| *n == name) {
-            return Some((*label).to_string());
+        // The names of the broad folders are ONE list, in `model::checkout`, which the
+        // yes-or-no question `is_too_broad_folder` reads too (4.5).
+        if let Some(label) = model::checkout::broad_folder_label(&name) {
+            return Some(label.to_string());
         }
     }
     None
@@ -993,6 +969,23 @@ mod tests {
             assert_eq!(broad_place(home, &home.join(name).join("Reizen")), None, "a subject folder inside {name} is fine");
         }
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
+    }
+
+    /// 4.5, one list for two questions: for every name of `model::checkout::BROAD_FOLDER_NAMES`
+    /// the inventory names the folder (with the word the list gives) and the yes-or-no question
+    /// of `model::checkout::is_too_broad_folder_with` says broad, and for a name that is not on
+    /// the list neither does. The two can no longer disagree.
+    #[test]
+    fn the_naming_and_the_yes_or_no_question_read_the_same_list() {
+        let home = Path::new("C:/Users/ann");
+        for (name, label) in model::checkout::BROAD_FOLDER_NAMES {
+            assert_eq!(broad_place(home, &home.join(name)).as_deref(), Some(label), "{name}: named");
+            assert!(model::checkout::is_too_broad_folder_with(Some(home), &home.join(name)), "{name}: too broad");
+        }
+        for name in ["Kitchen", "Projects", "Cv en werk zoeken"] {
+            assert_eq!(broad_place(home, &home.join(name)), None, "{name}: named");
+            assert!(!model::checkout::is_too_broad_folder_with(Some(home), &home.join(name)), "{name}: too broad");
+        }
     }
 
     // ------------------------------------------------ case: identity vs recognising names
