@@ -144,10 +144,63 @@ pub fn readings(
     (kept.owed_words, if want_rot { kept.rot } else { None })
 }
 
+/// The file that keeps, per project, the last answer to "does this project show rot".
+pub const ROT_FILE: &str = "eval-rot-cache.json";
+
+/// How long that answer is used again, in seconds. Rot only moves a project between a weekly
+/// and a daily check, so an answer half an hour old changes nothing a person would notice.
+const ROT_KEPT_SECS: i64 = 30 * 60;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct RotKept {
+    at: i64,
+    rot: bool,
+}
+
+/// Whether `project` shows rot, from the answer kept in the last half hour, else worked out by
+/// `rot` and kept. A Stop used to work it out every time. A file that cannot be read or written
+/// only means it is worked out again.
+pub fn rot_kept(store: &EventStore, project: &str, now: i64, rot: impl FnOnce() -> bool) -> bool {
+    let Some(db) = store.path() else { return rot() };
+    let file = db.parent().unwrap_or_else(|| Path::new(".")).join(ROT_FILE);
+    let fresh = |kept: &RotKept| (0..ROT_KEPT_SECS).contains(&(now - kept.at));
+    let mut all: std::collections::BTreeMap<String, RotKept> =
+        std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    if let Some(kept) = all.get(project).filter(|kept| fresh(kept)) {
+        return kept.rot;
+    }
+    let answer = rot();
+    all.retain(|_, kept| fresh(kept));
+    all.insert(project.to_string(), RotKept { at: now, rot: answer });
+    if let Ok(text) = serde_json::to_string(&all) {
+        let _ = crate::store_dir::write(&file, text);
+    }
+    answer
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn the_rot_answer_is_worked_out_once_per_half_hour_and_per_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_db, store) = store_in(dir.path());
+        let calls = Cell::new(0);
+        let ask = |project: &str, now: i64, answer: bool| {
+            rot_kept(&store, project, now, || {
+                calls.set(calls.get() + 1);
+                answer
+            })
+        };
+        assert!(!ask("demo", 1_000, false));
+        assert!(!ask("demo", 1_000 + ROT_KEPT_SECS - 1, true), "inside half an hour the kept answer is used");
+        assert_eq!(calls.get(), 1);
+        assert!(ask("other", 1_000, true), "another project has its own answer");
+        assert!(ask("demo", 1_000 + ROT_KEPT_SECS, true), "after half an hour it is worked out again");
+        assert_eq!(calls.get(), 3);
+    }
 
     fn store_in(dir: &Path) -> (PathBuf, EventStore) {
         let db = dir.join("thor.db");

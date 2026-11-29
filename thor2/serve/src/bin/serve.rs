@@ -4354,15 +4354,14 @@ fn eval_stop_ask(
     no_record: bool,
 ) -> EvalStop {
     let folder_project = at.project;
+    let debt = usefulness::read_eval_debt_state(db_path);
+    // Only work after the oldest evaluation of these projects is counted, so a helper's file
+    // that was finished before it is not opened (`attest::session_timeline_since`).
+    let since = usefulness::timeline_floor(&debt, session_id, folder_project);
     let timeline = serve::attest::transcripts_root()
-        .map(|root| serve::attest::session_timeline(&root, session_id))
+        .map(|root| serve::attest::session_timeline_since(&root, session_id, since))
         .unwrap_or_default();
-    let candidates = usefulness::projects_of_session(
-        &usefulness::read_eval_debt_state(db_path),
-        session_id,
-        folder_project,
-        &serve::attest::projects_in(&timeline),
-    );
+    let candidates = usefulness::projects_of_session(&debt, session_id, folder_project, &serve::attest::projects_in(&timeline));
     let mut elsewhere: Option<String> = None;
     for project in candidates {
         let state = usefulness::update_eval_debt_state(store, db_path, Some(&project), now);

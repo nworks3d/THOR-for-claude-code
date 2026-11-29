@@ -1514,14 +1514,19 @@ pub fn project_due(
     if cadence == EvalCadence::Off {
         return None;
     }
-    let rot = cadence == EvalCadence::WeeklyUnlessRot && crate::eval_filing::project_rot(store, project).is_some();
-    let by_clock = eval_debt_owed(
-        cadence,
-        work.accrued_secs / 60,
-        state.last_evaluation_seen,
-        now_unix,
-        rot,
-    );
+    // WHETHER THE PROJECT SHOWS ROT costs a walk of the whole log (2 seconds on 340,000 events,
+    // measured 2026-11-29 at every Stop). It is read only when it can change the answer: with
+    // rot the project is due and without it is not. In the first day after an evaluation nothing
+    // is due whatever it says, and after a week the project is due whatever it says. When it is
+    // read, the answer is used again for half an hour (`ask_cache::rot_kept`).
+    let minutes = work.accrued_secs / 60;
+    let seen = state.last_evaluation_seen;
+    let rot_decides = cadence == EvalCadence::WeeklyUnlessRot
+        && eval_debt_owed(cadence, minutes, seen, now_unix, true)
+        && !eval_debt_owed(cadence, minutes, seen, now_unix, false);
+    let rot = rot_decides
+        && crate::ask_cache::rot_kept(store, project, now_unix, || crate::eval_filing::project_rot(store, project).is_some());
+    let by_clock = eval_debt_owed(cadence, minutes, seen, now_unix, rot);
     if by_clock {
         return Some(false);
     }
@@ -1615,6 +1620,20 @@ pub fn first_stop_here(
 ) -> bool {
     let stops = state.sessions.get(session).map_or(0, |s| s.stops);
     stops.saturating_sub(u32::from(stop_here)) == 0 && !crate::attest::earlier_turn_in(timeline, project)
+}
+
+/// The moment a Stop of `session` counts its work from at the earliest: the oldest evaluation
+/// among the folder's own project and every project the sidecar holds this session's work in.
+/// `None` when one of them never had an evaluation that counts, or the sidecar knows none of
+/// them (a new session, a sidecar that was reset): then everything is read.
+pub fn timeline_floor(all: &EvalDebtState, session: &str, folder_project: Option<&str>) -> Option<i64> {
+    let folder = folder_project.map(|p| all.get(p).and_then(|state| state.last_evaluation_seen));
+    let worked = all
+        .iter()
+        .filter(|(key, state)| !key.is_empty() && state.sessions.contains_key(session))
+        .map(|(_, state)| state.last_evaluation_seen);
+    // `None` sorts first, so one project without an evaluation makes the floor `None`.
+    folder.into_iter().chain(worked).min().flatten()
 }
 
 /// THE ASK FOLLOWS THE WORK (D11): every project the Stop considers for

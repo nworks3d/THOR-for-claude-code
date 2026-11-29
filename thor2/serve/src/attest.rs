@@ -1805,9 +1805,31 @@ fn tail_lines(file: &Path) -> Vec<String> {
 /// project it was written in. Empty for a session that is not UUID-shaped or
 /// has no transcript.
 pub fn session_timeline(root: &Path, session: &str) -> Vec<TimedLine> {
+    session_timeline_since(root, session, None)
+}
+
+/// How long before `since_unix` a helper's file may have been written last and still be read.
+const TIMELINE_SINCE_MARGIN_SECS: i64 = 3600;
+
+/// Whether `file` was last written before `unix`. `false` when that cannot be told.
+fn written_before(file: &Path, unix: i64) -> bool {
+    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    let secs = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+    secs.is_some_and(|secs| secs < unix)
+}
+
+/// `session_timeline`, for a reader that only counts what happened after `since_unix` (the
+/// evaluation the work is counted from). A helper's file that was last written more than an hour
+/// before that holds nothing it counts, so it is not opened: a long conversation has hundreds of
+/// finished helpers, and reading the tail of each cost 0.4 to 1.2 seconds at every Stop (measured
+/// 2026-11-29, 218 to 555 files). The main file is always read, and `None` reads every file.
+pub fn session_timeline_since(root: &Path, session: &str, since_unix: Option<i64>) -> Vec<TimedLine> {
     let mut raw: Vec<(i64, Option<String>, bool)> = Vec::new();
     for file in session_transcripts(root, session) {
         let main = file.file_stem().and_then(|s| s.to_str()) == Some(session);
+        if !main && since_unix.is_some_and(|since| written_before(&file, since - TIMELINE_SINCE_MARGIN_SECS)) {
+            continue;
+        }
         for line in tail_lines(&file) {
             let Ok(fields) = serde_json::from_str::<LineTimes>(&line) else { continue };
             let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { continue };
@@ -3397,6 +3419,42 @@ mod clock_tests {
         assert_eq!(session_minutes_from_transcript(&root, S, "beta", None), 12);
         assert_eq!(projects_in(&timeline), vec!["alpha".to_string(), "beta".to_string()]);
         assert_eq!(session_minutes_from_transcript(&root, "not-a-session", "alpha", None), 0);
+    }
+
+    /// A helper's file last written long before the evaluation the work is counted from is not
+    /// opened; the main file and a helper still writing are, and the minutes after that evaluation
+    /// are the same as with every file read.
+    #[test]
+    fn a_helper_file_older_than_the_evaluation_is_not_read() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let t0 = 1_790_000_000;
+        fixture::work_in(&root, S, &alpha, t0, 12);
+        let main = session_transcripts(&root, S).into_iter().next().unwrap();
+        let helpers = main.parent().unwrap().join(S).join("subagents");
+        std::fs::create_dir_all(&helpers).unwrap();
+        let line = |unix: i64| {
+            serde_json::json!({"type": "assistant", "timestamp": crate::time::iso8601_from_unix(unix), "cwd": alpha.to_string_lossy(), "isSidechain": true})
+                .to_string()
+        };
+        let write = |name: &str, lines: Vec<String>, modified: i64| {
+            let path = helpers.join(name);
+            std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified as u64);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+        };
+        let evaluation = t0 + 100 * 60;
+        // Finished a day before the evaluation: nothing in it counts after the evaluation.
+        write("agent-old.jsonl", vec![line(t0 - 86_400), line(t0 - 86_400 + 60)], t0 - 86_400 + 60);
+        // Still writing after the evaluation.
+        write("agent-new.jsonl", vec![line(evaluation + 60), line(evaluation + 120), line(evaluation + 180)], evaluation + 180);
+        let all = session_timeline(&root, S);
+        let recent = session_timeline_since(&root, S, Some(evaluation));
+        assert_eq!(all.len() - recent.len(), 2, "only the old helper's two lines are left out");
+        assert_eq!(minutes_in(&recent, "alpha", Some(evaluation)), minutes_in(&all, "alpha", Some(evaluation)));
+        assert_eq!(minutes_in(&recent, "alpha", Some(evaluation)), 2);
+        assert_eq!(session_timeline_since(&root, S, None).len(), all.len());
     }
 
     /// Q10's cross-check: a turn that began in the project before the
