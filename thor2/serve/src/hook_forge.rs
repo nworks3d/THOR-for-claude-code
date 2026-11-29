@@ -261,7 +261,9 @@ pub fn command_runs_the_hook(command: &str) -> bool {
 /// The hook's refusal of a Bash or PowerShell call that runs THOR's hook by hand; `None` for every
 /// other call.
 pub fn refusal(tool_name: &str, tool_input: Option<&serde_json::Value>) -> Option<String> {
-    if !matches!(tool_name, "Bash" | "PowerShell") {
+    // Any tool that is handed a command runs it (a terminal tool, a monitor), not only Bash and
+    // PowerShell. THOR's own tools take no command.
+    if tool_name.to_ascii_lowercase().starts_with("mcp__thor__") {
         return None;
     }
     let command = tool_input?.get("command")?.as_str()?;
@@ -425,7 +427,12 @@ mod tests {
             let input = serde_json::json!({ "command": command });
             assert!(refusal("Bash", Some(&input)).is_none(), "{command}");
         }
-        let edit = serde_json::json!({ "command": "serve hook" });
-        assert!(refusal("Write", Some(&edit)).is_none(), "only a shell is looked at");
+        // A command is read whatever tool is handed it (a terminal tool, a monitor); a tool
+        // with no command, and THOR's own tools, are not looked at.
+        let run = serde_json::json!({ "command": "serve hook" });
+        assert!(refusal("mcp__terminal__run_in_terminal", Some(&run)).is_some(), "a terminal tool runs the command too");
+        assert!(refusal("mcp__thor__remember", Some(&run)).is_none(), "THOR's own tools take no command");
+        let text = serde_json::json!({ "file_path": "notes.md", "content": "serve hook" });
+        assert!(refusal("Write", Some(&text)).is_none(), "a file's text is no command");
     }
 }

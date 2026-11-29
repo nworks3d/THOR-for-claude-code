@@ -556,16 +556,35 @@ pub fn writes_protected(
     let Some(input) = tool_input else { return false };
     let cwd = cwd.map(fold).filter(|c| is_absolute(c));
     let cwd = cwd.as_deref();
-    match tool_name.to_ascii_lowercase().as_str() {
-        "edit" | "write" | "multiedit" | "notebookedit" => ["file_path", "filePath", "notebook_path", "notebookPath", "path"]
+    let names_a_protected_file = || {
+        ["file_path", "filePath", "notebook_path", "notebookPath", "path", "destination", "target_path"]
             .iter()
-            .any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd))),
-        "bash" | "powershell" => input
-            .get("command")
-            .and_then(|v| v.as_str())
-            .is_some_and(|c| command_writes_protected(protected, c, cwd, 0)),
-        _ => false,
+            .any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd)))
+    };
+    let lower = tool_name.to_ascii_lowercase();
+    match lower.as_str() {
+        "edit" | "write" | "multiedit" | "notebookedit" => names_a_protected_file(),
+        // THOR's own tools write the memory through the tool server, never a file of their own.
+        _ if lower.starts_with("mcp__thor__") => false,
+        // EVERY OTHER TOOL (audit of 2026-11-29: only Bash and PowerShell were read, so the same
+        // command through a terminal tool, a monitor or another server's file writer passed).
+        // A tool that takes a `command` runs it in a shell, whatever the tool is called. A tool
+        // whose own name says it changes a file is a file write on the path it is given; a tool
+        // that only reads (Read, Grep, a search) is never refused here.
+        _ => {
+            input.get("command").and_then(|v| v.as_str()).is_some_and(|c| command_writes_protected(protected, c, cwd, 0))
+                || (tool_changes_a_file(&lower) && names_a_protected_file())
+        }
     }
+}
+
+/// Whether a tool's own name says it changes a file: the last part of the name (after the
+/// server prefix of an `mcp__server__tool` name) holds a word for writing, moving or deleting.
+fn tool_changes_a_file(lower_name: &str) -> bool {
+    const CHANGES: [&str; 14] =
+        ["write", "edit", "create", "save", "append", "delete", "remove", "move", "rename", "replace", "patch", "put", "upload", "copy"];
+    let own = lower_name.rsplit("__").next().unwrap_or(lower_name);
+    own.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| CHANGES.iter().any(|change| word.starts_with(change)))
 }
 
 /// The words of every segment of a shell command (a segment ends at `;`, `&&`, `||`, `|`, `&` or a
@@ -746,9 +765,18 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
     let joined = without_data_heredocs(&joined);
     let command = joined.as_str();
     // A command substitution `$(...)` and a process substitution `<(...)` are commands of their
-    // own, wherever they stand: in an assignment, as an argument, inside double quotes.
-    if depth < 4 && command.contains('(') && substitutions(command).iter().any(|inner| command_writes_protected(p, inner, cwd, depth + 1)) {
-        return true;
+    // own, wherever they stand: in an assignment, as an argument, inside double quotes. Every
+    // body is read once, the nested ones included, so a body is judged without looking for
+    // substitutions in it again: reading them again at every level made a crafted nest cost
+    // the number of bodies to the fourth power.
+    let nested = SUBSTITUTIONS_ARE_READ.with(|read| read.get());
+    if !nested && depth < 4 && command.contains('(') {
+        SUBSTITUTIONS_ARE_READ.with(|read| read.set(true));
+        let writes = substitutions(command).iter().any(|inner| command_writes_protected(p, inner, cwd, depth + 1));
+        SUBSTITUTIONS_ARE_READ.with(|read| read.set(false));
+        if writes {
+            return true;
+        }
     }
     let mut segment: Vec<String> = Vec::new();
     let mut redirected = false;
@@ -870,7 +898,39 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
 /// quotes; inside single quotes they are plain text. The word tokenizer keeps `$(` glued to the
 /// word around it, so `x=$(echo {} >> <file>)` and `echo "$(rm <file>)"` were never read as a
 /// write (audit of 2026-11-29: both passed against the record of the owner's prompts).
+///
+/// Bounded, and never by calling itself: a crafted nest of thousands of `$(` must cost a moment
+/// and can never crash the hook. At most `SUBSTITUTIONS_READ` bodies are read, nested at most
+/// `SUBSTITUTION_LEVELS` deep; what lies beyond is read by the levels that are.
 fn substitutions(command: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut waiting: Vec<(String, usize)> = vec![(command.to_string(), 0)];
+    while let Some((text, level)) = waiting.pop() {
+        for inner in outer_substitutions(&text) {
+            if found.len() >= SUBSTITUTIONS_READ {
+                return found;
+            }
+            if level + 1 < SUBSTITUTION_LEVELS && inner.contains('(') {
+                waiting.push((inner.clone(), level + 1));
+            }
+            found.push(inner);
+        }
+    }
+    found
+}
+
+/// How many substitution bodies one command is read for, and how deep they may nest.
+const SUBSTITUTIONS_READ: usize = 64;
+const SUBSTITUTION_LEVELS: usize = 12;
+
+thread_local! {
+    /// Set while the bodies of a command's substitutions are being judged: they were all read
+    /// from the command they stand in, so none of them is searched for substitutions again.
+    static SUBSTITUTIONS_ARE_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The substitutions of `command` that are not inside another one.
+fn outer_substitutions(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut found = Vec::new();
     let mut single = false;
@@ -910,7 +970,6 @@ fn substitutions(command: &str) -> Vec<String> {
             }
             let inner: String = chars[i + 2..j.min(chars.len())].iter().collect();
             if !inner.trim().is_empty() {
-                found.extend(substitutions(&inner));
                 found.push(inner);
             }
             // Go on inside it too: a `'` in there must not flip the quote state out here.
@@ -1600,6 +1659,32 @@ mod tests {
             "cd C:/work && echo x>C:/data/store/a.json",
         ] {
             assert!(shell(command), "{command}");
+        }
+    }
+
+    /// A command is read whatever tool runs it, and a tool whose name says it changes a file is
+    /// a file write; a tool that only reads, and THOR's own tools, are never refused here.
+    #[test]
+    fn the_same_write_through_another_tool_is_refused() {
+        let g = guard();
+        let refused = |tool: &str, input: serde_json::Value| refusal(&g, tool, Some(&input), None).is_some();
+        let command = serde_json::json!({ "command": "echo x >> C:/data/store/unpin-owner-go.json" });
+        for tool in ["mcp__terminal__run_in_terminal", "Monitor", "mcp__shell__exec", "BashOutput"] {
+            assert!(refused(tool, command.clone()), "{tool}");
+        }
+        let path = serde_json::json!({ "path": "C:/data/store/thor.db", "content": "x" });
+        for tool in ["mcp__files__write_file", "mcp__fs__delete_file", "mcp__fs__move_file", "mcp__x__create_or_update_file", "Create"] {
+            assert!(refused(tool, path.clone()), "{tool}");
+        }
+        for (tool, input) in [
+            ("Read", serde_json::json!({ "file_path": "C:/data/store/thor.db" })),
+            ("mcp__files__read_file", path.clone()),
+            ("Grep", serde_json::json!({ "pattern": "x", "path": "C:/data/store" })),
+            ("mcp__thor__remember", serde_json::json!({ "id": "a", "text": "echo x >> C:/data/store/thor.db", "command": "x > C:/data/store/thor.db" })),
+            ("Monitor", serde_json::json!({ "command": "tail -f C:/scratch/build.log" })),
+            ("mcp__files__write_file", serde_json::json!({ "path": "C:/scratch/notes.txt", "content": "x" })),
+        ] {
+            assert!(!refused(tool, input), "must stay free: {tool}");
         }
     }
 
