@@ -69,11 +69,26 @@ use thor_core::event_store::{Event, EventKind, EventStore};
 use model::item::{Binding, Check, Item, TargetKind};
 use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 
-/// Where Claude Code keeps its transcripts: `<home>/.claude/projects`, from
-/// `USERPROFILE`, else `HOME`. `None` when neither is set.
+/// Where Claude Code keeps its transcripts: `<config folder>/projects`. The config folder is
+/// the one `CLAUDE_CONFIG_DIR` names when a person moved it there, else `<home>/.claude` from
+/// `USERPROFILE`, else `HOME`. `None` when none of them is set.
+///
+/// Until 2026-11-29 the moved folder was not looked at: for such a person no tool call was
+/// ever found in a transcript, so no verdict cleared anything and no report counted, with no
+/// word said about why.
 pub fn transcripts_root() -> Option<PathBuf> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(PathBuf::from(home).join(".claude").join("projects"))
+    transcripts_root_from(
+        std::env::var_os("CLAUDE_CONFIG_DIR"),
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")),
+    )
+}
+
+fn transcripts_root_from(config_dir: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let config = match config_dir.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(home?).join(".claude"),
+    };
+    Some(config.join("projects"))
 }
 
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
@@ -3264,6 +3279,16 @@ mod write_tests {
             t.hook_context(tool_use, tool, &marker).result(tool_use, &format!("marked: b-1 (event seq {})", event.seq)).write();
             assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "{tool_use}");
         }
+    }
+
+    /// A person who moved Claude Code's folder is read from there; an empty value is no folder.
+    #[test]
+    fn the_transcripts_are_found_in_a_moved_config_folder() {
+        let os = |text: &str| Some(std::ffi::OsString::from(text));
+        assert_eq!(transcripts_root_from(os("/srv/cc"), os("/home/ann")), Some(PathBuf::from("/srv/cc").join("projects")));
+        assert_eq!(transcripts_root_from(os(""), os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(transcripts_root_from(None, os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(transcripts_root_from(None, None), None);
     }
 
     /// A line that is not valid text never hides the calls after it.
