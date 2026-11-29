@@ -2907,7 +2907,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
                 }
             }
-            if serve::unpin_gate::is_gated_call(tool_name) || serve::unpin_gate::is_pin_call(tool_name) {
+            // A probe (`--no-record`) writes nothing, the record of the owner's go included: a
+            // probe that hook_forge lets through must not be a way to leave one (audit of 2026-11-29).
+            if !no_record && (serve::unpin_gate::is_gated_call(tool_name) || serve::unpin_gate::is_pin_call(tool_name)) {
                 serve::unpin_gate::witness(db_path, &payload, time::now_unix());
             }
 
