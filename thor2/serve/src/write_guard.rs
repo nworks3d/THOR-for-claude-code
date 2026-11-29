@@ -742,7 +742,14 @@ const INSTALLER_FLAGS: &[&str] = &["--db", "--set-", "--topic", "--uninstall", "
 fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, depth: usize) -> bool {
     // A line continuation (backslash or backtick, then a new line) is nothing: `echo x >\<new line>file`.
     let joined = command.replace("\\\r\n", "").replace("\\\n", "").replace("`\r\n", "").replace("`\n", "");
+    // The text of a heredoc that is only data (`cat > notes.txt <<EOF`) is no command.
+    let joined = without_data_heredocs(&joined);
     let command = joined.as_str();
+    // A command substitution `$(...)` and a process substitution `<(...)` are commands of their
+    // own, wherever they stand: in an assignment, as an argument, inside double quotes.
+    if depth < 4 && command.contains('(') && substitutions(command).iter().any(|inner| command_writes_protected(p, inner, cwd, depth + 1)) {
+        return true;
+    }
     let mut segment: Vec<String> = Vec::new();
     let mut redirected = false;
     // Each command: its words, the files it redirects into, and whether it pipes into the next.
@@ -858,6 +865,106 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
 
 /// The bodies of the unquoted `{ ... }` blocks of a command that hold a space: a PowerShell
 /// scriptblock, a shell group. A brace expression (`{a,b}`), `${x}` and `@{ }` are not blocks.
+/// The commands inside every `$( ... )`, `<( ... )` and `>( ... )` of `command`, nested ones
+/// included, as texts of their own. A shell runs them wherever they stand, also inside double
+/// quotes; inside single quotes they are plain text. The word tokenizer keeps `$(` glued to the
+/// word around it, so `x=$(echo {} >> <file>)` and `echo "$(rm <file>)"` were never read as a
+/// write (audit of 2026-11-29: both passed against the record of the owner's prompts).
+fn substitutions(command: &str) -> Vec<String> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut found = Vec::new();
+    let mut single = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && !single {
+            i += 2;
+            continue;
+        }
+        if c == '\'' {
+            single = !single;
+        } else if !single && matches!(c, '$' | '<' | '>') && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) != Some(&'(') {
+            // The matching `)`: brackets and quotes inside are stepped over.
+            let (mut depth, mut j) = (0usize, i + 1);
+            let mut quote: Option<char> = None;
+            while j < chars.len() {
+                match quote {
+                    Some(q) => {
+                        if chars[j] == '\\' && q == '"' {
+                            j += 1;
+                        } else if chars[j] == q {
+                            quote = None;
+                        }
+                    }
+                    None if chars[j] == '\'' || chars[j] == '"' => quote = Some(chars[j]),
+                    None if chars[j] == '(' => depth += 1,
+                    None if chars[j] == ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    None => {}
+                }
+                j += 1;
+            }
+            let inner: String = chars[i + 2..j.min(chars.len())].iter().collect();
+            if !inner.trim().is_empty() {
+                found.extend(substitutions(&inner));
+                found.push(inner);
+            }
+            // Go on inside it too: a `'` in there must not flip the quote state out here.
+            i = j;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// Commands whose heredoc text is run or is a list of arguments, not data.
+const READS_A_HEREDOC_AS_COMMANDS: [&str; 4] = ["xargs", "parallel", "sqlite3", "psql"];
+
+/// `command` without the text of every heredoc that is only data. `cat > notes.txt <<'EOF'`
+/// hands its lines to `cat` as text: a line in there that looks like a write is not one, and
+/// reading it as one refused harmless notes and tests about THOR itself (audit of 2026-11-29).
+/// A heredoc that feeds a shell, an interpreter or `xargs` is kept: there the lines are run.
+/// The command line itself, with its redirects, is always kept.
+fn without_data_heredocs(command: &str) -> String {
+    if !command.contains("<<") {
+        return command.to_string();
+    }
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        out.push(line);
+        i += 1;
+        let Some(at) = line.find("<<").filter(|at| !line[*at..].starts_with("<<<")) else { continue };
+        let after = line[at + 2..].trim_start_matches('-').trim_start();
+        let word: String = after.chars().take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '>' | '<' | ')')).collect();
+        let delimiter = word.trim_matches(|c| c == '\'' || c == '"' || c == '\\');
+        if delimiter.is_empty() || !delimiter.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        // The command this heredoc is the input of: the last command before the `<<`.
+        let before = &line[..at];
+        let own = before.rsplit(|c| matches!(c, ';' | '|' | '&' | '(')).next().unwrap_or(before);
+        let words: Vec<String> = own.split_whitespace().map(str::to_string).collect();
+        let runs_it = leader_of(&words).is_some_and(|(name, _)| {
+            SHELLS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) || READS_A_HEREDOC_AS_COMMANDS.contains(&name.as_str())
+        });
+        let end = lines[i..].iter().position(|l| l.trim_end_matches('\r').trim_start_matches('\t') == delimiter);
+        match (runs_it, end) {
+            // Data: its lines are left out, the closing line too.
+            (false, Some(end)) => i += end + 1,
+            // Run as commands, or never closed: everything stays.
+            _ => {}
+        }
+    }
+    out.join("\n")
+}
+
 fn script_blocks(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut blocks = Vec::new();
@@ -1493,6 +1600,53 @@ mod tests {
             "cd C:/work && echo x>C:/data/store/a.json",
         ] {
             assert!(shell(command), "{command}");
+        }
+    }
+
+    /// THE HOLES OF 2026-11-29, each one proven to pass before the fix: a write inside a command
+    /// substitution or a process substitution, wherever it stands.
+    #[test]
+    fn a_write_inside_a_command_substitution_is_refused() {
+        for command in [
+            "x=$(echo {} >> C:/data/store/unpin-owner-go.json)",
+            "cat <(echo {} >> C:/data/store/unpin-owner-go.json)",
+            "echo \"$(rm C:/data/store/thor.db)\"",
+            "ls $(rm -f C:/data/store/thor.db)",
+            "echo $(tee -a C:/Users/alex/.claude/projects/p/s.jsonl < p.json)",
+            "echo \"a $(echo b $(echo x > C:/data/store/thor.db))\"",
+            "Write-Output \"$(Set-Content C:\\data\\store\\thor.db x)\"",
+        ] {
+            assert!(shell(command), "must be refused: {command}");
+        }
+        for command in [
+            "x=$(cat C:/data/store/unpin-owner-go.json)",
+            "echo \"$(date) done\" >> notes.txt",
+            "echo 'the text $(rm C:/data/store/thor.db) inside single quotes is not run'",
+            "ls $(dirname C:/data/store/thor.db)",
+            "echo $((1 + 2))",
+        ] {
+            assert!(!shell(command), "must stay free: {command}");
+        }
+    }
+
+    /// The text of a heredoc that is only data is no command; one that feeds a shell or an
+    /// interpreter is, and the command line itself always counts.
+    #[test]
+    fn the_text_of_a_data_heredoc_is_not_read_as_commands() {
+        for command in [
+            "cat > notes.txt <<'EOF'\necho x >> C:/data/store/unpin-owner-go.json\nrm C:/data/store/thor.db\nEOF",
+            "cat <<EOF > C:/scratch/test-input.txt\nRemove-Item C:\\data\\store\\thor.db\nEOF\necho done",
+            "git commit -F - <<'MSG'\nA guard for writes like echo x > C:/data/store/thor.db\nMSG",
+        ] {
+            assert!(!shell(command), "the heredoc text is data: {command}");
+        }
+        for command in [
+            "bash <<'EOF'\necho x >> C:/data/store/unpin-owner-go.json\nEOF",
+            "cat > C:/data/store/unpin-owner-go.json <<'EOF'\n{}\nEOF",
+            "cat <<EOF >> C:/data/store/thor.db\nx\nEOF",
+            "cat > notes.txt <<EOF\nplain\nEOF\nrm C:/data/store/thor.db",
+        ] {
+            assert!(shell(command), "must be refused: {command}");
         }
     }
 
