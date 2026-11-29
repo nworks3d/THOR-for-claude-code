@@ -321,7 +321,7 @@ Words used once, in plain language:
   environment variables THOR_COPY_FROM, THOR_COPY_SCOPES, THOR_COPY_GLOBAL, THOR_COPY_WHOLE that the one-line download
   passes on). Instead of making a memory of its own, the install builds a read-only copy from your
   backup, writes a small marker file (thor-copy.json) beside it that makes every hook read-only, connects
-  the four hooks and the reply-tidying file, and registers nothing that could write: no note-saving tool,
+  the four hooks and the reply-tidying file (the main machine's own file only for a copy of the whole memory; a selective copy keeps the small default one, because the main machine's can name its owner and other projects), and registers nothing that could write: no note-saving tool,
   no machine-wide git hooks, no /thor-eval. You can name the projects the copy holds (--scope, repeatable)
   and whether it holds the general rules (--include-global); with neither you get the project of the folder
   you ran it in, and --whole-memory (or THOR_COPY_WHOLE=1 in the one-line download) copies everything and

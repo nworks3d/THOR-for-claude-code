@@ -522,9 +522,11 @@ the weekly report through the connection", "sending the proof of it"), and that
 nothing is needed from them.
 
 Later refreshes are a single command, `sync pull --db "<the copy>"`: the copy
-remembers its backup and its selection, so nothing else is named. A pull also
-brings over the main machine's reply rulebook (`guard-response-rulebook.json`,
-carried in the backup) and keeps any file it replaces as `.bak`. If git refuses
+remembers its backup and its selection, so nothing else is named. A pull of the
+WHOLE memory also brings over the main machine's reply rulebook
+(`guard-response-rulebook.json`, carried in the backup) and keeps any file it
+replaces as `.bak`; a selective copy never gets it, because it can name the owner
+and projects the copy leaves out, and keeps the small default file. If git refuses
 the backup folder with "dubious ownership", the install prints the exact
 `git config --global --add safe.directory` line to run. If the pull says the copy
 is ahead of its backup (the main memory was restored from an older backup), run

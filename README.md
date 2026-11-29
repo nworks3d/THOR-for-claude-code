@@ -1120,9 +1120,12 @@ The choice is remembered, so a later `sync pull --db ...` with no options
 repeats it (this is what the automatic refresh does). That is also the way to
 refresh by hand: on a copy made by the install command, `sync pull --db <the
 copy>` is the whole command. The copy remembers its backup and its selection,
-so you do not name them again. The same pull brings over the main computer's
-reply-tidying file (`guard-response-rulebook.json`) when its backup carries
-one; a file already there is kept beside it as `guard-response-rulebook.json.bak`. A narrower choice removes
+so you do not name them again. When the copy holds the whole memory, the same
+pull brings over the main computer's reply-tidying file
+(`guard-response-rulebook.json`) when its backup carries one; a file already
+there is kept beside it as `guard-response-rulebook.json.bak`. A copy that holds
+only some projects does not get that file, because it can name you and the
+projects the copy leaves out: it keeps the small default file instead. A narrower choice removes
 what it no longer covers from the copy at the next pull. `--whole` goes back to
 the whole memory. A refresh builds a new copy next to the old one and swaps it
 in only when it is complete and checks out; if anything goes wrong (no network,

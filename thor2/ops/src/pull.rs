@@ -405,7 +405,10 @@ fn pull_selective(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, mark
         return Ok(PullOutcome::UpToDate { tip: if db.is_file() { copy_tip(db)?.0 } else { 0 } });
     };
     let dir = source.root.join(subdir);
-    install_rulebook(db, &dir);
+    // NO reply rulebook here (9.5): the owner's own reply rules name him and his
+    // projects, which is exactly what a copy that holds only part of the memory
+    // is chosen to leave out. Only a copy of the whole memory gets them
+    // (`pull_whole`); this one keeps the small default file the setup wrote.
     let segments = segment_files(&dir).with_context(|| format!("no backup segments in {}", dir.display()))?;
     if segments.is_empty() {
         bail!("no events-NNNN.jsonl in {}", dir.display());
@@ -1333,6 +1336,25 @@ mod tests {
         std::fs::write(side(&beside, ".bak"), "marker").unwrap();
         pull(&w.copy, &opts(&w)).unwrap();
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "marker");
+    }
+
+    /// 9.5: the owner's reply rulebook names him and his projects. A copy that
+    /// holds only part of the memory must not get it; a copy of the whole memory does.
+    #[test]
+    fn a_selective_copy_never_gets_the_owners_reply_rulebook_and_a_whole_one_does() {
+        let w = mixed_world();
+        let main_db = w._dir.path().join("main.db");
+        std::fs::write(main_db.parent().unwrap().join(RULEBOOK_FILE), "[\"names the owner and a project\"]").unwrap();
+        assert!(carry_rulebook(&main_db, &w.repo.join("thor2")).unwrap());
+        let beside = serve::respond::default_rulebook_path(&w.copy);
+
+        pull(&w.copy, &selecting(&w, &["alpha"], true)).unwrap();
+        assert!(!beside.exists(), "a copy that holds only part of the memory gets none of the owner's reply rules");
+        let bytes = bytes_of_copy(&w.copy);
+        assert!(!contains(&bytes, "names the owner"), "and they are not in the copy file either");
+
+        pull(&w.copy, &PullOptions { whole: true, ..remembered(&w) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"names the owner and a project\"]", "the whole memory was chosen");
     }
 
     #[test]
