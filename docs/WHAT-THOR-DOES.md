@@ -205,10 +205,10 @@ Words used once, in plain language:
   that clearly reads as another of those languages (plain prose of 200+ characters and 30+ words, code, quotes, paths
   and helper reports left out, decided by counting function words) is sent back once to be rewritten. The owner's last
   prompt is not consulted, so it also works right after an English machine message.
-- You notice: see C4. Some trigger words are Dutch ("gepusht", "kun je checken"). On the first
-  prompt you type in a session your assistant also gets one short line with the length limit of the
-  length rule (once per session, read from the rulebook itself, nothing when the rule is not in your
-  file), so the first answer is already short instead of being written twice.
+- You notice: see C4. Some trigger words are Dutch ("gepusht", "kun je checken"). On every
+  prompt you type your assistant also gets one short line with the length limit of the
+  length rule (read from the rulebook itself, nothing when the rule is not in your
+  file), so an answer is short the first time instead of being written twice.
 - Refuse or change: `install --set-reply-rules off --db <memory>` sets the whole file aside (your own
   edits are kept and come back with `on`) and remembers the no, so a later plain install does not write it
   again; to change one rule, edit its reminder line or delete its entry. Never overwritten once present. One more field is available but no rule uses it in the file:

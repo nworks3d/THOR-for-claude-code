@@ -1488,12 +1488,10 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
                 .then(|| serve::thor_bugs::nudge_for_session(db_path, &session_id, serve::time::now_unix()))
                 .flatten();
             // THE LENGTH REMINDER (`serve::length_reminder`): one short line on
-            // the session's first typed prompt, so the first answer is already
-            // short. Same room rule as the nudge: deferred, not spent, when the
-            // prompt already carries a long block.
-            let length_line = (owner_typed && in_front < BUG_NUDGE_ROOM_BYTES)
-                .then(|| serve::length_reminder::for_session(db_path, &session_id, serve::time::now_unix()))
-                .flatten();
+            // every prompt the owner types, so the limit is fresh when the answer
+            // is written. Left out when the prompt already carries a long block.
+            let length_line =
+                (owner_typed && in_front < BUG_NUDGE_ROOM_BYTES).then(|| serve::length_reminder::for_prompt(db_path)).flatten();
             if waiting.is_empty() && bug_nudge.is_none() && length_line.is_none() {
                 return out;
             }
@@ -7260,12 +7258,11 @@ mod copy_mode_tests {
         assert!(other.contains(text), "another context gets it too: {other}");
     }
 
-    /// THE LENGTH REMINDER: the session's first typed prompt carries the
-    /// rulebook's own limit in one line, a later prompt of that session does
-    /// not, another session gets it, a helper agent and a copy get nothing, and
-    /// without the length rule in the rulebook nothing is said or written.
+    /// THE LENGTH REMINDER: every prompt the owner types carries the
+    /// rulebook's own limit in one line, a helper agent and a copy get nothing,
+    /// and without the length rule in the rulebook nothing is said.
     #[test]
-    fn the_first_typed_prompt_of_a_session_carries_the_length_reminder_once() {
+    fn every_typed_prompt_carries_the_length_reminder() {
         let prompt = |f: &Fixture, session: &str, extra: Value| {
             let mut p = serde_json::json!({ "prompt": "please carry on" });
             p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -7277,28 +7274,31 @@ mod copy_mode_tests {
             }
         };
         let f = fixture(false);
-        assert!(!prompt(&f, "s-len", serde_json::json!({})).contains("Reminder: the reply guard"), "no rulebook, no line");
-        assert!(!files_beside(&f.db).contains(&serve::length_reminder::FILE.to_string()), "nothing is written when nothing is said");
+        assert!(!prompt(&f, "s-len", serde_json::json!({})).contains("Keep this answer under"), "no rulebook, no line");
 
         let rulebook = r#"[{"id":"answer-is-too-long","tier":"block","min_chars":1200,"reminder":"r"}]"#;
         std::fs::write(serve::respond::default_rulebook_path(&f.db), rulebook).unwrap();
         let first = prompt(&f, "s-len", serde_json::json!({}));
-        assert!(first.contains("Reminder: the reply guard holds an answer over 1200 characters"), "{first}");
-        assert!(!prompt(&f, "s-len", serde_json::json!({})).contains("Reminder: the reply guard"), "once per session");
-        assert!(prompt(&f, "s-other", serde_json::json!({})).contains("Reminder: the reply guard"), "another session");
+        assert!(first.contains("Keep this answer under 1200 characters"), "{first}");
+        assert!(prompt(&f, "s-len", serde_json::json!({})).contains("Keep this answer under"), "and at the next prompt again");
+        assert!(prompt(&f, "s-other", serde_json::json!({})).contains("Keep this answer under"), "another session");
         assert!(
-            !prompt(&f, "s-helper", serde_json::json!({ "agent_id": "agent-1" })).contains("Reminder: the reply guard"),
+            !prompt(&f, "s-helper", serde_json::json!({ "agent_id": "agent-1" })).contains("Keep this answer under"),
             "a helper agent is not the owner"
         );
         assert!(
-            !prompt(&f, "s-notice", serde_json::json!({ "prompt": "<task-notification>done</task-notification>" })).contains("Reminder: the reply guard"),
+            !prompt(&f, "s-notice", serde_json::json!({ "prompt": "<task-notification>done</task-notification>" })).contains("Keep this answer under"),
             "a notification is not the owner typing"
+        );
+        assert!(
+            !prompt(&f, "s-other-session", serde_json::json!({ "prompt": "<cross-session-message from=\"a\">go on</cross-session-message>" }))
+                .contains("Keep this answer under"),
+            "another conversation's message is not the owner typing"
         );
 
         let copy = fixture(true);
         std::fs::write(serve::respond::default_rulebook_path(&copy.db), rulebook).unwrap();
-        assert!(!prompt(&copy, "s-copy", serde_json::json!({})).contains("Reminder: the reply guard"), "a copy records nothing");
-        assert!(!files_beside(&copy.db).contains(&serve::length_reminder::FILE.to_string()));
+        assert!(!prompt(&copy, "s-copy", serde_json::json!({})).contains("Keep this answer under"), "a copy records nothing");
     }
 
     /// The once-per-context showing still works on a copy.

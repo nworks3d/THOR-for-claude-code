@@ -579,6 +579,14 @@ pub struct OptInRule {
     /// section. Missing, `false` or malformed all mean the rule reads every
     /// occurrence, as before this field existed.
     pub affirmative_only: bool,
+    /// `true` makes a trigger term count only where a word begins: the
+    /// character before it is no letter and no digit. "commit " then matches
+    /// "commit 3ab9" and "de commit staat", not "gecommit " or "ongecommit ".
+    /// Counted on the real replies of 30 days (2026-11-29): 32 of the 55 holds
+    /// that fired on "commit " alone were such a longer word or a negation.
+    /// Missing, `false` or malformed all mean a term matches anywhere, as
+    /// before this field existed.
+    pub word_start: bool,
     /// `true` marks a rule whose trigger words are a PHRASE the assistant must
     /// not use ("nog te controleren"): where the phrase sits inside quotation
     /// marks or inline code it is mentioned, not used, whoever is speaking -
@@ -684,6 +692,7 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
             // `true` keeps the rule reading every occurrence of its terms.
             let own_claims_only = r.get("own_claims_only").and_then(|v| v.as_bool()).unwrap_or(false);
             let affirmative_only = r.get("affirmative_only").and_then(|v| v.as_bool()).unwrap_or(false);
+            let word_start = r.get("word_start").and_then(|v| v.as_bool()).unwrap_or(false);
             let quotes_exempt = r.get("quotes_exempt").and_then(|v| v.as_bool()).unwrap_or(false);
             let fenced_only_exempt = r.get("fenced_only_exempt").and_then(|v| v.as_bool()).unwrap_or(false);
             // Present but unusable (a number, an empty string) is kept as an
@@ -710,6 +719,7 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
                 owner_reading_only,
                 own_claims_only,
                 affirmative_only,
+                word_start,
                 quotes_exempt,
                 fenced_only_exempt,
                 expected_language,
@@ -1339,7 +1349,7 @@ fn occurrence_is_another_partys(hay: &str, at: usize, len: usize) -> bool {
 /// honoured.
 fn trigger_fires(rule: &OptInRule, haystack_lower: &str) -> bool {
     let scopes = !rule.hedge_words_before.is_empty() || !rule.scope_words_after.is_empty() || rule.list_label_scopes;
-    if rule.own_claims_only || rule.affirmative_only || rule.quotes_exempt || rule.fenced_only_exempt || scopes {
+    if rule.own_claims_only || rule.affirmative_only || rule.word_start || rule.quotes_exempt || rule.fenced_only_exempt || scopes {
         trigger_holds(&rule.base, haystack_lower, &|term| occurs_as_claimed(haystack_lower, term, rule))
     } else {
         trigger_holds(&rule.base, haystack_lower, &|term| haystack_lower.contains(term))
@@ -1394,6 +1404,7 @@ fn occurs_as_claimed(hay: &str, term_lower: &str, rule: &OptInRule) -> bool {
     hay.match_indices(term_lower).any(|(at, t)| {
         (!rule.own_claims_only || !occurrence_is_another_partys(hay, at, t.len()))
             && (!rule.affirmative_only || !negated_before(hay, at))
+            && (!rule.word_start || !hay[..at].chars().next_back().is_some_and(char::is_alphanumeric))
             && (!rule.quotes_exempt || !inside_quotes(hay, at))
             && (!rule.fenced_only_exempt || !inside_fence(hay, at))
             && !occurrence_is_scoped(rule, hay, at, t.len())
@@ -1706,13 +1717,19 @@ fn language_gate_open(rule: &OptInRule, haystack_lower: &str, prompt_lower: &str
 /// Whether trimmed line `line` opens with a markdown list marker: a bullet
 /// (`-`, `*`, `+`) followed by a space (or nothing but the bullet itself),
 /// or an ordered marker (one or more digits then `.` or `)`) followed by a
-/// space or nothing. KNOWN NOT RECOGNISED, stated plainly rather than
-/// silently missed: a glossary-style `**term**: description` line, a
-/// markdown table row, or a numbered marker using a different closing
-/// punctuation - see this section's own doc comment on the honest scope this
-/// was kept to.
+/// space or nothing. A markdown table row (a line that opens with `|` and
+/// holds a second `|`) is a list line too: a table is the list an owner asks
+/// for when he says "per wallet" or "what do these hold" (34 of the 531 length
+/// holds of 30 days were tables, counted 2026-11-29). KNOWN NOT RECOGNISED,
+/// stated plainly rather than silently missed: a glossary-style
+/// `**term**: description` line, or a numbered marker using a different
+/// closing punctuation - see this section's own doc comment on the honest
+/// scope this was kept to.
 fn is_list_line(line: &str) -> bool {
     let t = line.trim();
+    if let Some(row) = t.strip_prefix('|') {
+        return row.contains('|');
+    }
     let mut chars = t.chars();
     match chars.next() {
         Some('-') | Some('*') | Some('+') => return matches!(chars.next(), Some(' ') | None),
@@ -3390,6 +3407,24 @@ mod tests {
         )
     }
 
+    /// A table is the list the owner asked for: one intro line and a markdown
+    /// table of forty rows passes after a prompt that asked for an overview,
+    /// and is still held after a prompt that asked for none.
+    #[test]
+    fn a_long_table_after_a_prompt_that_asked_for_an_overview_is_not_blocked() {
+        let mut table = String::from("Per wallet:\n| wallet | resultaat | opmerking |\n|---|---|---|\n");
+        for i in 1..=40 {
+            table.push_str(&format!("| wallet {i} | plus {i} procent | geen bijzonderheden deze week |\n"));
+        }
+        assert!(table.chars().count() > 1000);
+        let asked = guard_verdict(Some(LIST_RULEBOOK), &table, "Geef een overzicht per wallet", false, None);
+        assert!(asked.block_reason.is_none(), "{:?}", asked.block_reason);
+        let not_asked = guard_verdict(Some(LIST_RULEBOOK), &table, "Hoe ging het vandaag?", false, None);
+        assert!(not_asked.block_reason.is_some(), "a table nobody asked for is still held for its length");
+        assert!(!is_list_line("a | b"), "a pipe inside a sentence is no table row");
+        assert!(!is_list_line("| alone"), "one pipe is no row");
+    }
+
     /// THE DEFECT THIS PREVENTS (FALSE BLOCK A): a list the owner explicitly
     /// asked for was blocked purely for its length. Prompt asks for one
     /// ("lijst", "alle"), reply genuinely is one - must pass.
@@ -3639,6 +3674,25 @@ mod tests {
 
     fn blocks(rulebook: &str, msg: &str) -> bool {
         guard_verdict(Some(rulebook), msg, "", false, None).block_reason.is_some()
+    }
+
+    const WORD_START_RULE: &str = r#"[{"id":"no-tldr","tier":"block","word_start":true,"affirmative_only":true,
+        "any_of":["commit ","gepusht"],"none_of":["tldr"],"reminder":"open with a summary"}]"#;
+
+    /// THE FIELD CASE (counted 2026-11-29): the summary rule fired on "commit "
+    /// inside "gecommit" and "ongecommit". With `word_start` a term counts only
+    /// where a word begins; the real marker still fires, and without the field
+    /// a term matches anywhere as before.
+    #[test]
+    fn a_trigger_inside_a_longer_word_does_not_count_with_word_start() {
+        for msg in ["Alles is gecommit en staat klaar.", "Er staat nog ongecommit werk in de map.", "Er is niets gecommit of uitgerold."] {
+            assert!(!blocks(WORD_START_RULE, msg), "{msg}");
+        }
+        for msg in ["De fix staat in commit 3ab9c1.", "Zie commit 77 voor de wijziging.", "Het is gepusht naar dev."] {
+            assert!(blocks(WORD_START_RULE, msg), "{msg}");
+        }
+        let anywhere = WORD_START_RULE.replace("\"word_start\":true,\"affirmative_only\":true,", "");
+        assert!(blocks(&anywhere, "Alles is gecommit en staat klaar."), "without the field a term matches anywhere");
     }
 
     /// THE FIELD CASE: "niets gecommit, gepusht of gedeployd" is the opposite of

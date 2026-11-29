@@ -1,46 +1,31 @@
-//! THE LENGTH REMINDER ON A SESSION'S FIRST PROMPT.
+//! THE LENGTH REMINDER ON EVERY PROMPT THE OWNER TYPES.
 //!
-//! FOUND IN REAL EVALUATIONS (reports of 2026-10-20, 10-28 and 10-29): the
+//! FOUND IN REAL EVALUATIONS (reports of 2026-10-20, 10-21 and 10-28): the
 //! reply guard's length rule holds a reply over the limit, and the assistant
-//! then writes the whole answer a second time, so the owner sees it twice. A
+//! then writes the whole answer a second time, so the owner reads it twice. A
 //! Stop runs after the reply, so the guard cannot warn first. What can be done
 //! is to say the limit to the assistant BEFORE it writes: one short line in the
-//! context of the session's first prompt.
+//! context of the prompt.
+//!
+//! IT USED TO BE SAID ONCE, on a session's first prompt. Counted on the real
+//! replies of 30 days (2026-11-29): 540 length holds in 7,648 replies, about 18
+//! a day, and no difference between the replies right after that one line and
+//! the later ones (8.1 against 6.7 percent held). One conversation ran to 2,580
+//! replies; a line at its start reaches none of them. After a hold the next
+//! reply is in order 98 times in 100, so the limit works while it is fresh. The
+//! line is therefore said at every prompt the owner types.
 //!
 //! Narrow on purpose. Only when the owner's own rulebook has the length rule
 //! (`answer-is-too-long`, with a limit above zero), so an owner who removed or
-//! changed it gets the limit he set, or nothing. Once per session, on the first
-//! prompt the owner typed, and never for a helper agent, a copy or a run that
-//! records nothing (the caller, `hook_once`, decides that). The limit is read
-//! from the rulebook itself, never written into this file. A sidecar beside the
-//! store remembers the sessions already told, best effort like every other: a
-//! sidecar that cannot be read or written costs a repeated line, never a turn.
+//! changed it gets the limit he set, or nothing. Never for a helper agent, a
+//! copy or a run that records nothing (the caller, `hook_once`, decides that).
+//! The limit is read from the rulebook itself, never written into this file,
+//! and nothing is kept beside the store.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-
-/// The sidecar beside the store.
-pub const FILE: &str = "length-reminder-sessions.json";
+use std::path::Path;
 
 /// The rulebook entry this reminder is about.
 pub const RULE_ID: &str = "answer-is-too-long";
-
-/// How many sessions the sidecar remembers (the most recent ones).
-const SESSIONS_KEPT: usize = 50;
-
-fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
-}
-
-fn read(db: &Path) -> BTreeMap<String, i64> {
-    std::fs::read_to_string(path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn write(db: &Path, told: &BTreeMap<String, i64>) {
-    if let Ok(text) = serde_json::to_string(told) {
-        let _ = crate::store_dir::write(&path(db), text);
-    }
-}
 
 /// The length limit, in characters, of the length rule in `rulebook_text`.
 /// `None` when the rulebook has no such rule or it has no limit.
@@ -52,39 +37,26 @@ pub fn limit_of(rulebook_text: &str) -> Option<usize> {
         .filter(|limit| *limit > 0)
 }
 
-/// The line itself.
+/// The line itself. It says what the guard really lets through: a list the
+/// person asked for, nothing else (the old line also named "a summary or a
+/// report", which the guard holds).
 pub fn text(limit: usize) -> String {
     format!(
-        "[THOR] Reminder: the reply guard holds an answer over {limit} characters and then you must write it again, so the \
-         owner reads it twice. Keep each answer under {limit} characters unless he asked for a list, a summary or a report."
+        "[THOR] Keep this answer under {limit} characters, the outcome first. Only a list or overview the person asked for \
+         in this message may be longer. A longer answer is held and has to be written again."
     )
 }
 
-/// The reminder for `session`'s first prompt: `Some` once per session while
-/// the rulebook beside the store carries the length rule, `None` otherwise.
-/// The session is remembered only when the line is returned, so a prompt
-/// that has no room for it (the caller's choice) does not spend it.
-pub fn for_session(db: &Path, session: &str, now: i64) -> Option<String> {
-    let limit = limit_of(&std::fs::read_to_string(crate::respond::default_rulebook_path(db)).ok()?)?;
-    let mut told = read(db);
-    if told.contains_key(session) {
-        return None;
-    }
-    told.insert(session.to_string(), now);
-    while told.len() > SESSIONS_KEPT {
-        let oldest = told.iter().min_by_key(|(_, at)| **at).map(|(k, _)| k.clone());
-        match oldest {
-            Some(k) => told.remove(&k),
-            None => break,
-        };
-    }
-    write(db, &told);
-    Some(text(limit))
+/// The reminder for a prompt the owner typed: `Some` while the rulebook beside
+/// the store carries the length rule, `None` otherwise.
+pub fn for_prompt(db: &Path) -> Option<String> {
+    limit_of(&std::fs::read_to_string(crate::respond::default_rulebook_path(db)).ok()?).map(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     const RULEBOOK: &str = r#"[
       {"id":"other","any_of":["x"],"reminder":"r"},
@@ -110,33 +82,23 @@ mod tests {
     }
 
     #[test]
-    fn a_session_is_told_once_with_the_limit_in_the_line() {
-        let (_dir, db) = store_with(Some(RULEBOOK));
-        let line = for_session(&db, "s1", 100).expect("the first prompt of a session is told");
-        assert!(line.contains("1000 characters"), "{line}");
-        assert!(line.len() < 300, "one short line: {} bytes", line.len());
+    fn every_prompt_is_told_with_the_limit_in_one_short_line() {
+        let (dir, db) = store_with(Some(RULEBOOK));
+        let line = for_prompt(&db).expect("a prompt is told");
+        assert!(line.contains("under 1000 characters"), "{line}");
+        assert!(line.len() < 240, "one short line: {} bytes", line.len());
         assert!(line.is_ascii());
-        assert_eq!(for_session(&db, "s1", 200), None, "once per session");
-        assert!(for_session(&db, "s2", 300).is_some(), "another session is told again");
+        assert_eq!(for_prompt(&db), Some(line), "and the next prompt is told again");
+        let beside: Vec<String> =
+            std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(beside.len(), 1, "nothing is kept beside the store: {beside:?}");
     }
 
     #[test]
-    fn nothing_is_said_without_the_rule_and_nothing_is_written() {
+    fn nothing_is_said_without_the_rule() {
         let (_dir, db) = store_with(None);
-        assert_eq!(for_session(&db, "s1", 1), None, "no rulebook");
+        assert_eq!(for_prompt(&db), None, "no rulebook");
         let (_dir2, db2) = store_with(Some(r#"[{"id":"other","any_of":["x"],"reminder":"r"}]"#));
-        assert_eq!(for_session(&db2, "s1", 1), None, "no length rule");
-        assert!(!path(&db2).exists() && !path(&db).exists(), "a session that was not told is not remembered");
-    }
-
-    #[test]
-    fn the_sidecar_keeps_only_the_most_recent_sessions() {
-        let (_dir, db) = store_with(Some(RULEBOOK));
-        for n in 0..(SESSIONS_KEPT as i64 + 10) {
-            assert!(for_session(&db, &format!("s{n}"), n).is_some());
-        }
-        let kept = read(&db);
-        assert_eq!(kept.len(), SESSIONS_KEPT);
-        assert!(!kept.contains_key("s0") && kept.contains_key(&format!("s{}", SESSIONS_KEPT as i64 + 9)));
+        assert_eq!(for_prompt(&db2), None, "no length rule");
     }
 }

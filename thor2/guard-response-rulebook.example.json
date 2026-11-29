@@ -2,6 +2,8 @@
   {
     "id": "no-plain-language-tldr",
     "owner_reading_only": true,
+    "word_start": true,
+    "affirmative_only": true,
     "any_of": ["md5", "sha256", "commit ", "gepusht", "fsck", "exit=0", "test result", "ci is groen"],
     "none_of": ["tldr", "kort:", "samengevat", "in het kort", "any_of"],
     "min_chars": 600,
