@@ -3564,6 +3564,10 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
     if seg.tool && field_token(literal).is_some() {
         return literal_at_boundary(&seg.fields, literal).then(|| (seg.fields.clone(), literal.to_string()));
     }
+    // A FLAG belongs to the command it is typed on (see `flag_of_another_command`).
+    if flag_of_another_command(seg, literal) {
+        return None;
+    }
     // What a read-only search looks FOR (its pattern) is not looked at: it writes nothing.
     let (unit, command_len, unit_words) = match &seg.masked {
         Some(m) => (m.unit.as_str(), m.command_len, m.unit_words.as_str()),
@@ -3588,6 +3592,37 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
         None => seg.head_text(),
     };
     literal_at_boundary(&head, &short).then(|| (head, short))
+}
+
+/// A FLAG IS READ ON ITS OWN COMMAND (audit of 2026-11-29, 2.6). A literal that is one flag
+/// (it starts with `-` and holds no whitespace) was looked for in the whole unit like any other
+/// literal, so a rule that forbids `-n` on `git commit` refused `git commit -m x 2>&1 | tail -n 3`
+/// (the flag of another command of the pipeline), `git commit -m "first -n second"` (text of a
+/// message) and a commit whose heredoc message holds the flag. A flag takes effect only as a
+/// word of the command it is typed on, so it is looked for there: in the segment's own words,
+/// a word that holds whitespace (a quoted text) left out.
+///
+/// `false` (the unit is read, as before) whenever the flag could still reach this command from
+/// elsewhere in the unit: a tool call, a word of the command that is expanded when it runs
+/// (`$F`, a backtick, PowerShell's `@args`), or `xargs`/`parallel` anywhere in the unit, which
+/// hand the command words from a pipe or a heredoc. `true` only when the literal is a flag and
+/// no word of the command itself carries it: then it is not this command's flag, wherever else
+/// in the unit it stands.
+fn flag_of_another_command(seg: &Segment, literal: &str) -> bool {
+    let flag = literal.trim();
+    if seg.tool || flag.len() < 2 || !flag.starts_with('-') || flag.contains(char::is_whitespace) {
+        return false;
+    }
+    let words: &[String] = match &seg.masked {
+        Some(m) => &m.head,
+        None => &seg.words,
+    };
+    let expanded = seg.words.iter().any(|w| w.contains('$') || w.contains('`') || w.starts_with('@'));
+    let handed_over = ["xargs", "parallel"].iter().any(|carrier| literal_at_boundary(&seg.unit, carrier));
+    if expanded || handed_over || words.is_empty() {
+        return false;
+    }
+    !words.iter().filter(|w| !w.contains(char::is_whitespace)).any(|w| literal_at_boundary(w, flag))
 }
 
 /// Whether a forbidden `literal` is in `seg`'s unit (see this module's doc

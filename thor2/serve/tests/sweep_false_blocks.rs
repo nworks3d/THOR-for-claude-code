@@ -470,3 +470,52 @@ fn more_programs_that_only_carry_a_command_along_are_looked_through() {
         assert!(!fx.bash(command), "must stay free: {command}");
     }
 }
+
+// ------------------------------------------------------------ a flag is read on its own command
+
+/// A rule that forbids a flag reads it on the command it is typed on. Until 2026-11-29 the flag
+/// of ANOTHER command of the same pipeline, a flag written inside a quoted message and one in a
+/// heredoc message were each taken for the command's own flag. The flag still counts wherever it
+/// can really reach the command: as its own word in any spelling, inside a wrapper, and handed
+/// over by `xargs`.
+#[test]
+fn a_flag_counts_on_the_command_it_is_typed_on() {
+    let fx = Fx::new(&[
+        rule("no-force-push", None, &["git push"], forbidden(&["--force"]), &[]),
+        rule("no-skip-hooks", None, &["git commit"], forbidden(&["-n"]), &[]),
+    ]);
+    for command in [
+        "git commit -m x 2>&1 | tail -n 3",
+        "git commit -m \"first -n second\"",
+        "git commit -F - <<'EOF'\nsubject\n\nrun with -n to skip\nEOF",
+        "git log | head -n 3 && git commit -m x",
+        "git push origin main 2>&1 | grep -- --force",
+    ] {
+        assert!(!fx.bash(command), "must stay free: {command}");
+    }
+    for command in [
+        "git push --force origin main",
+        "git push origin main --force",
+        "git push \"--force\" origin main",
+        "git push --force=true origin main",
+        "sudo git push --force origin main",
+        "bash -c 'git push --force origin main'",
+        "bash -c \"git push --force origin main\"",
+        "ssh host \"git push --force origin main\"",
+        "ssh host 'cd /repo && git push --force origin main'",
+        "cmd /c \"git push --force origin main\"",
+        "powershell -Command \"git push --force origin main\"",
+        "env X=1 git push --force origin main",
+        "cd /repo && git push --force",
+        "echo --force | xargs git push origin main",
+        "git commit -n -m x",
+        "git commit -m x -n",
+        "git commit -nm x",
+        "bash -c 'git commit -n -m x'",
+        "timeout 5 git commit -n -m x",
+        "echo -n | xargs git commit -m x",
+        "git commit -n -m x 2>&1 | tail -n 3",
+    ] {
+        assert!(fx.bash(command), "must be refused: {command}");
+    }
+}
