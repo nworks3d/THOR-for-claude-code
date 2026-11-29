@@ -3010,9 +3010,31 @@ pub fn is_inert_call(anchor: &str, seg: &Segment) -> bool {
     if asks_for_help_first(anchor, seg) {
         return true;
     }
-    head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"))
-        && head.get(1).map(String::as_str) == Some("push")
-        && has_push_dry_run_flag(&head[2..])
+    let git = head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"));
+    // A commit that only shows what it would hold: `--dry-run` as a flag of the commit itself
+    // (never `-n`, which skips the hooks of a real commit).
+    (git && head.get(1).map(String::as_str) == Some("push") && has_push_dry_run_flag(&head[2..]))
+        || (git && head.get(1).map(String::as_str) == Some("commit") && has_commit_dry_run_flag(&head[2..]))
+}
+
+/// `git commit` options that take the next word as their value: that word is the message, a
+/// file or a name, never a flag of the commit.
+const COMMIT_VALUE_OPTIONS: &[&str] =
+    &["-m", "--message", "-F", "--file", "-C", "-c", "--reuse-message", "--reedit-message", "--author", "--date", "-t", "--template", "--fixup", "--squash", "--cleanup", "--pathspec-from-file"];
+
+/// `--dry-run` as a flag of the commit itself, not as the value of an option that takes one.
+/// `after_commit` holds the words after `git commit`.
+fn has_commit_dry_run_flag(after_commit: &[String]) -> bool {
+    let mut words = after_commit.iter();
+    while let Some(w) = words.next() {
+        if w == "--dry-run" {
+            return true;
+        }
+        if COMMIT_VALUE_OPTIONS.contains(&w.as_str()) {
+            words.next();
+        }
+    }
+    false
 }
 
 /// Whether `word` is spelled as a PowerShell cmdlet (Verb-Noun, such as

@@ -429,3 +429,22 @@ fn what_if_counts_for_a_cmdlet_only() {
     assert!(fx.powershell("Remove-Item x -WhatIf:$false"));
     assert!(fx.powershell("Remove-Item -Value -WhatIf"), "-WhatIf as the value of another parameter is not the switch");
 }
+
+// ------------------------------------------------------------ a commit that only shows
+
+fn commit_rules() -> Vec<Item> {
+    vec![rule("no-attribution-line", None, &["git commit"], forbidden(&["Generated-By"]), &[])]
+}
+
+/// `git commit --dry-run` makes no commit: a forbidden rule on a commit never refuses it
+/// (refused until 2026-11-29). A real commit, `-n` (which skips the hooks of a real commit) and
+/// a `--dry-run` that is only the message of a real commit are still refused.
+#[test]
+fn a_commit_that_only_shows_what_it_would_hold_is_not_refused() {
+    let fx = Fx::new(&commit_rules());
+    assert!(!fx.bash("git commit --dry-run -m \"x Generated-By y\""));
+    assert!(!fx.bash("git commit -m \"x Generated-By y\" --dry-run"));
+    assert!(fx.bash("git commit -m \"x Generated-By y\""));
+    assert!(fx.bash("git commit -n -m \"x Generated-By y\""), "-n skips the hooks of a real commit");
+    assert!(fx.bash("git commit -m --dry-run -m \"x Generated-By y\""), "there --dry-run is the message");
+}
