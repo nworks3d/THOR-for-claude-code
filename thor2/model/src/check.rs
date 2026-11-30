@@ -149,7 +149,7 @@ fn lines_in_help_strings(body: &str, extension: &str) -> Vec<bool> {
             flags.push(false);
             continue;
         }
-        let mut inside = open.map_or(false, |(_, help)| help);
+        let mut inside = open.is_some_and(|(_, help)| help);
         for &delimiter in delimiters {
             if open.is_some_and(|(d, _)| d != delimiter) {
                 continue;
@@ -1014,13 +1014,14 @@ mod tests {
         // a different `Component` (`RootDir` without `Prefix`), which a
         // guard that only checked `is_absolute()` would miss entirely.
         let dir = tempfile::tempdir().unwrap();
-        let naive_join = dir.path().join("\\temp");
+        let rooted = format!("{}temp", std::path::MAIN_SEPARATOR);
+        let naive_join = dir.path().join(&rooted);
         assert_ne!(
             naive_join, dir.path().join("temp"),
             "this test's premise: plain Path::join does not treat \\temp as a normal relative segment"
         );
 
-        let check = Check::PathExists { path: "\\temp".to_string() };
+        let check = Check::PathExists { path: rooted };
         assert_eq!(run(&check, dir.path()), Outcome::CannotRun);
     }
 

@@ -1702,6 +1702,8 @@ fn git_log_patterns(words: &[String], from: usize) -> Vec<(usize, String)> {
 
 /// The unit, unit words and head of the segment at `k` with the patterns of every read-only
 /// search in `range` left out - `None` when none of them has a pattern, so nothing differs.
+// Private, one caller; each argument is a different fact of the segment being read, and a struct built at that call would only move them.
+#[allow(clippy::too_many_arguments)]
 fn masked_reading(
     command: &str,
     raws: &[Raw],
@@ -3591,7 +3593,7 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
         Some(m) => m.head.join(" "),
         None => seg.head_text(),
     };
-    literal_at_boundary(&head, &short).then(|| (head, short))
+    literal_at_boundary(&head, &short).then_some((head, short))
 }
 
 /// A FLAG IS READ ON ITS OWN COMMAND (audit of 2026-11-29, 2.6). A literal that is one flag

@@ -867,8 +867,8 @@ fn mentions(haystack: &str, needle: &str) -> bool {
     while let Some(pos) = haystack[from..].find(needle) {
         let start = from + pos;
         let end = start + needle.len();
-        let before_ok = haystack[..start].chars().next_back().map_or(true, |c| !is_word(c));
-        let after_ok = haystack[end..].chars().next().map_or(true, |c| !is_word(c));
+        let before_ok = haystack[..start].chars().next_back().is_none_or(|c| !is_word(c));
+        let after_ok = haystack[end..].chars().next().is_none_or(|c| !is_word(c));
         if before_ok && after_ok {
             return true;
         }
@@ -2648,7 +2648,7 @@ pub fn build_check_exempt(
         if when.is_empty() || required.is_empty() {
             return Err("check_kind 'requires' was given an empty literal".to_string());
         }
-        if required.iter().any(|r| *r == when) {
+        if required.contains(&when) {
             return Err(
                 "check_kind 'requires' was given the trigger as one of its own answers, which can \
                  never refuse anything - a call that trips the trigger would satisfy it by doing so"
@@ -2978,7 +2978,7 @@ fn filename_overlap_warning(path: &str, literal: &str) -> Option<Warning> {
         return None;
     }
     let (stem_whole, stem_tokens) = filename_stem_shapes(path);
-    let matches = literal_norm == stem_whole || stem_tokens.iter().any(|token| *token == literal_norm);
+    let matches = literal_norm == stem_whole || stem_tokens.contains(&literal_norm);
     if matches {
         return Some(Warning::new(
             format!("the check literal '{literal}' is also a word in its own check path's filename ('{path}')"),
@@ -3650,7 +3650,7 @@ fn quoted_spans(text: &str) -> Vec<&str> {
             from = open + 1;
             let before = text[..open].chars().next_back();
             let after = text[open + 1..].chars().next();
-            if before.is_some_and(char::is_alphanumeric) || after.map_or(true, char::is_whitespace) {
+            if before.is_some_and(char::is_alphanumeric) || after.is_none_or(char::is_whitespace) {
                 continue;
             }
             let mut search = open + 1;
