@@ -2327,16 +2327,16 @@ fn host_wide_words(count: usize, alongside: bool) -> String {
     meaning
 }
 
-/// The calls a rule let through because the owner himself asked for the step, for his list.
-/// Silent when there are none. It stands under the refusal outcomes, before their own lines.
+/// Item c of the signals: the calls a rule let through because the owner himself asked for the
+/// step, for his list. Silent when there are none.
 fn owner_asked_part(out: &mut String, signals: &model::store::SignalsSoFar) {
     if signals.owner_asked.is_empty() {
         return;
     }
     out.push_str(&format!(
-        "\n      LET THROUGH ON THE OWNER'S OWN WORDS since the previous report ({} call(s)): a rule refused each of these, \
-         the call was repeated with a whole message of the owner quoted, THOR found that message among the last two he \
-         typed, and the call went through.",
+        "\n   c. LET THROUGH ON THE OWNER'S OWN WORDS since the previous report ({} call(s)), a list for the owner that only \
+         this note holds: a rule refused each of these, the call was repeated with a whole message of the owner quoted, \
+         THOR found that message among the last two he typed, and the call went through.",
         signals.owner_asked.len() + signals.owner_asked_more
     ));
     for line in &signals.owner_asked {
@@ -2346,9 +2346,13 @@ fn owner_asked_part(out: &mut String, signals: &model::store::SignalsSoFar) {
         out.push_str(&format!("\n      and {} older one(s) not listed here.", signals.owner_asked_more));
     }
     out.push_str(
-        "\n      WHAT TO DO: THOR checked that the words were his, not that they asked for that step. Name each one for \
-         the owner in your summary in one plain line (what was done, and on which words of his), and say plainly when \
-         his words do not ask for what was done. DONE WHEN: your report names each one listed.",
+        "\n      WHAT THIS MEANS: THOR checked that the quoted words were the owner's own, not that they asked for that \
+         step. This list is how he sees it when his words were used for something he did not ask. WHAT TO DO: make no \
+         tool call for this. Write one plain line per call in your summary for the owner: what was done, and on which \
+         words of his; when his words do not clearly ask for what was done (a bare yes, a message about something \
+         else), say so in that line and ask him to check it. DONE WHEN: your \
+         report names every call listed here. EXAMPLE: \"A rule that keeps windows hidden let one call through on your \
+         words 'open the report in a window': the report was opened in a window.\"",
     );
 }
 
@@ -2390,7 +2394,13 @@ fn signals_section(out: &mut String, record: &str, signals: &model::store::Signa
         }
     }
     out.push_str(&format!("\n   b. {}", signals.refusals));
+    false_blocks_part(out, record, signals, caps);
     owner_asked_part(out, signals);
+}
+
+/// What item b of the signals says under its first line: the probable false blocks, each with
+/// what to do, or that there is nothing to do.
+fn false_blocks_part(out: &mut String, record: &str, signals: &model::store::SignalsSoFar, caps: &Caps) {
     if signals.false_blocks.is_empty() {
         out.push_str("\n      Nothing to do here.");
         return;
@@ -2685,6 +2695,31 @@ mod tests {
 
     fn names() -> Vec<String> {
         vec![EVAL_COMMAND_NAME.to_string(), "t-eval".to_string(), "my-eval".to_string()]
+    }
+
+    /// The list of calls a rule let through on the owner's words says what it means, what to do,
+    /// when it is done and gives an example; with nothing to list it says nothing at all.
+    #[test]
+    fn the_calls_let_through_on_the_owners_words_are_listed_with_what_to_do() {
+        let mut signals = model::store::SignalsSoFar::default();
+        let mut out = String::new();
+        owner_asked_part(&mut out, &signals);
+        assert!(out.is_empty(), "silent when nothing was let through: {out}");
+        signals.owner_asked =
+            vec!["'keep-windows-hidden' let this through on 2026-11-30 (session 0b0b0b0b): 'acme-open report.html' - on the owner's words \"open the report\"".to_string()];
+        signals.owner_asked_more = 2;
+        owner_asked_part(&mut out, &signals);
+        for part in [
+            "   c. LET THROUGH ON THE OWNER'S OWN WORDS since the previous report (3 call(s))",
+            "- 'keep-windows-hidden' let this through",
+            "and 2 older one(s) not listed here",
+            "WHAT THIS MEANS:",
+            "WHAT TO DO:",
+            "DONE WHEN:",
+            "EXAMPLE:",
+        ] {
+            assert!(out.contains(part), "missing {part:?} in {out}");
+        }
     }
 
     #[test]

@@ -37,11 +37,12 @@ pub const MARKER: &str = "owner asked:";
 pub const ACTOR: &str = "owner-asked";
 
 /// The sentence a refusal ends with when it can yield this way.
-pub const HINT: &str = "If the owner himself asked for exactly this step in one of his last two messages, it goes through on \
-his own words:  owner asked: \"<his whole message>\" . A shell command or a helper's brief: run the same call again with those \
-words in it (a shell command: as a comment at the end of its line). Any other call, such as a file edit: first run a shell \
-command that is only the line  # owner asked: \"<his whole message>\" , then repeat the refused call unchanged. THOR checks the \
-quote against what he typed and lists for him every call let through this way. Never use it for a step he did not ask for.";
+pub const HINT: &str = "If this call cannot meet the rule without dropping what the owner asked for, and he himself asked \
+for exactly this step in one of his last two messages, it goes through on his own words:  owner asked: \"<his whole message>\" . \
+A shell command or a helper's brief: run the same call again with those words in it (a shell command: as a comment at the end \
+of its line). Any other call, such as a file edit: first make one separate Bash or PowerShell call whose whole command is the \
+line  # owner asked: \"<his whole message>\"  (it runs nothing), then repeat the refused call unchanged. THOR checks the quote \
+against what he typed and lists for him every call let through this way. Never use it for a step he did not ask for.";
 
 /// `reason` with the hint as its last paragraph (once).
 pub fn with_hint(reason: String) -> String {
