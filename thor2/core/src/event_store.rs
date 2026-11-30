@@ -882,7 +882,7 @@ impl EventStore {
                         let rows = stmt.query_map(params![entity_id], |r| r.get::<_, String>(0))?;
                         rows.collect::<Result<_, _>>()?
                     };
-                    let keep_also_discarded = discarded.iter().any(|d| *d == keep_rev);
+                    let keep_also_discarded = discarded.contains(&keep_rev);
                     let mut cited: std::collections::HashSet<String> =
                         discarded.iter().cloned().collect();
                     cited.insert(keep_rev.clone());
@@ -2217,7 +2217,7 @@ impl EventStore {
             {
                 let mut read =
                     self.conn.prepare(&format!("SELECT {EVENT_COLUMNS} FROM event WHERE seq <= ? ORDER BY seq"))?;
-                let marks = vec!["?"; 12].join(", ");
+                let marks = ["?"; 12].join(", ");
                 let mut write = tx.prepare(&format!("INSERT INTO event ({EVENT_COLUMNS}) VALUES ({marks})"))?;
                 let mut rows = read.query([until_seq])?;
                 while let Some(row) = rows.next()? {
@@ -3122,7 +3122,7 @@ mod tests {
             "{}:{}{}:{}{}:{}{}:{}",
             "fact_revised".len(), "fact_revised",
             "e1".len(), "e1",
-            ev.this_hash.len(), &ev.this_hash,
+            ev.this_hash.len(), ev.this_hash,
             "next body".len(), "next body",
         );
         assert_eq!(ev2.this_hash, hash_event(&ev2.prev_hash, &canonical2));

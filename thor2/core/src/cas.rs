@@ -113,7 +113,7 @@ pub fn compute_head_sets(events: &[Event]) -> HashMap<String, HeadSet> {
             EventKind::FactResolved => {
                 let entity_heads = heads.entry(event.entity_id.clone()).or_default();
                 if let Some((keep_rev, discarded)) = parse_resolve_body(&event.body) {
-                    let keep_also_discarded = discarded.iter().any(|d| *d == keep_rev);
+                    let keep_also_discarded = discarded.contains(&keep_rev);
                     let mut cited: HashSet<String> = discarded.iter().cloned().collect();
                     cited.insert(keep_rev.clone());
                     let valid = !keep_also_discarded
