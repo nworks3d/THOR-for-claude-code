@@ -1819,6 +1819,7 @@ run by hand.
 ## More detail, when you need it
 
 - [thor2/README.md](thor2/README.md) - the program: how it is built, what each part does
+- [thor2/ARCHITECTURE.md](thor2/ARCHITECTURE.md) - the code map: the crates, the shared helpers to use, how code is written here
 - [thor2/CONTRACT.md](thor2/CONTRACT.md) - the standard it is judged against
 - [thor2/SPEC-ENFORCEMENT.md](thor2/SPEC-ENFORCEMENT.md) - how a note proves itself
 - [docs/WHAT-THOR-DOES.md](docs/WHAT-THOR-DOES.md) - full reference: what THOR arranges, enforces and refuses, and why

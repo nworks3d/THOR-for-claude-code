@@ -2077,6 +2077,7 @@ dependencies = [
  "library",
  "mcp",
  "model",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

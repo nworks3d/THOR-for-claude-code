@@ -1,5 +1,7 @@
 # THOR 2.0
 
+Writing code here? Start with [ARCHITECTURE.md](ARCHITECTURE.md): the crates, the shared helpers to use and how code is written.
+
 A memory for a coding agent, and a gate that can actually stop a wrong write.
 
 THOR stores what you want an agent to keep knowing: rules, orientation, reports,
