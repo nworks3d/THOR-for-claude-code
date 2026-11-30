@@ -2582,16 +2582,24 @@ fn pool_rivals<'a>(
             .collect(),
         _ => Vec::new(),
     };
-    let Some(kind_match): Option<&dyn Fn(&Binding) -> bool> = (match binding {
+    // Path and Dir anchors are compared the way delivery compares them: a relative anchor is read
+    // against the project's working copy (`normalize::same_place`), so "README.md" and
+    // "docs/README.md" are two places here as they are when a file is touched.
+    let root = crate::normalize::match_root();
+    type KindMatch<'a> = &'a dyn Fn(&Item, &Binding) -> bool;
+    let Some(kind_match): Option<KindMatch> = (match binding {
         Binding::Always => None,
-        Binding::Moment(_) => Some(&|b: &Binding| matches!((b, binding), (Binding::Moment(x), Binding::Moment(y)) if x == y)),
-        Binding::Target { .. } => Some(&|b: &Binding| match (b, binding) {
+        Binding::Moment(_) => {
+            Some(&|_: &Item, b: &Binding| matches!((b, binding), (Binding::Moment(x), Binding::Moment(y)) if x == y))
+        }
+        Binding::Target { .. } => Some(&|other: &Item, b: &Binding| match (b, binding) {
             (Binding::Target { kind: bk, value: bv }, Binding::Target { kind, value }) => {
-                crate::normalize::target_matches(*bk, bv, *kind, value)
+                let project = other.project.as_deref();
+                crate::normalize::same_place(project, *bk, bv, *kind, value, root.as_deref())
                     || new_command.as_ref().is_some_and(|segments| {
                         *bk == crate::item::TargetKind::Command && crate::shell::reaches_any(bv, segments)
                     })
-                    || named_in_command.iter().any(|(k, v)| k == bk && crate::normalize::target_matches(*bk, bv, *k, v))
+                    || named_in_command.iter().any(|(k, v)| k == bk && crate::normalize::same_place(project, *bk, bv, *k, v, root.as_deref()))
             }
             _ => false,
         }),
@@ -2602,7 +2610,7 @@ fn pool_rivals<'a>(
     candidates
         .iter()
         .filter(|(id, other)| shares_a_pool_with(item, id, other))
-        .filter(|(_, other)| other.bindings.iter().any(kind_match))
+        .filter(|(_, other)| other.bindings.iter().any(|b| kind_match(other, b)))
         .collect()
 }
 
@@ -2724,6 +2732,7 @@ fn busiest_narrower_call<'a>(
 ///   enumerate before that happens, and refusing on a guess is how a gate
 ///   teaches people to route around it.
 pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let mut bindings: Vec<&Binding> =
         item.bindings.iter().filter(|b| !matches!(b, Binding::Always)).collect();
     // In a folder for a subject (a plain folder with its own marker and no git) a note
@@ -2876,6 +2885,7 @@ pub fn crowded_place(store: &EventStore, item: &Item) -> Option<(String, Vec<Str
     } else {
         live_items_from_fold(store).ok()?
     };
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let (_, binding, _) = crowded_binding_note(&candidates, item, &bindings)?;
     Some((describe(binding), crowding_names(&candidates, item, binding)))
 }
@@ -2975,6 +2985,7 @@ pub fn capacity_for_revise(
     updated: &Item,
     now: &str,
 ) -> anyhow::Result<Capacity> {
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, updated.project.as_deref()));
     let cap = capacity(store, updated)?;
     if existing.bindings != updated.bindings {
         return Ok(cap);
@@ -3515,6 +3526,7 @@ pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) 
         return None;
     }
     let candidates = if store.heads_projection_current() { live_items_from_projection(store) } else { live_items_from_fold(store) }.ok()?;
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
     (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.text.clone())).collect())
 }
@@ -3530,6 +3542,7 @@ pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> O
         return None;
     }
     let candidates = if store.heads_projection_current() { live_items_from_projection(store) } else { live_items_from_fold(store) }.ok()?;
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
     (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.clone())).collect())
 }
@@ -3583,6 +3596,7 @@ pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previou
     for project in projects {
         let mut as_project = item.clone();
         as_project.project = Some(project.to_string());
+        let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
         for binding in &bindings {
             let mut rivals = pool_rivals(&candidates, &as_project, binding);
             let busiest = busiest_narrower_call(&candidates, &as_project, binding);
@@ -3774,6 +3788,7 @@ fn place_has_an_honest_exit(store: &EventStore, occupants: &[&(String, Item)]) -
 /// (`place_has_an_honest_exit`). Two anchors with the same occupants are one
 /// place. Pure: reads the log, writes nothing.
 pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace> {
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
     let candidates = all_live_items(store);
     let mut anchors: Vec<(crate::item::TargetKind, String)> = Vec::new();
     for (_, item) in candidates.iter().filter(|(_, i)| i.kind.can_fire() && project_applies_to(i.project.as_deref(), Some(project))) {
@@ -3850,6 +3865,7 @@ pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) ->
     }
     let candidates = all_live_items(store);
     let project = start.frozen.project.as_str();
+    let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
     start
         .frozen
         .outranked
