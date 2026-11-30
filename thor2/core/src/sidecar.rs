@@ -25,7 +25,7 @@ mod tests {
     #[test]
     fn a_fixed_name_is_in_the_folder_of_the_memory_file() {
         assert_eq!(beside(Path::new("/data/thor.db"), "plan.json"), Path::new("/data/plan.json"));
-        assert_eq!(beside(Path::new("thor.db"), "plan.json"), Path::new("./plan.json"));
+        assert_eq!(beside(Path::new("thor.db"), "plan.json"), Path::new("plan.json"), "a bare file name means the current folder");
     }
 
     #[test]
