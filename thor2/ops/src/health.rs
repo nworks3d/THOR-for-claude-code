@@ -1,10 +1,11 @@
-//! The helet wanted: Vec<String> = thor_core::app_data::spellings(db).iter().map(|s| folded(&s.display().to_string())).collect();any(|a| wanted.contains(&folded(a))))lth check: one plain-language line per component, no jargon, no
+//! The health check: one plain-language line per component, no jargon, no
 //! silent gaps. Every reader here degrades to an honest "not configured" or
 //! "unreachable" line instead of an error that stops the other lines from
 //! printing - a health check that dies on the first broken thing is worse
 //! than no health check.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use thor_core::auditor::{verify_chain_integrity, DifferentialAuditor};
 use thor_core::event_store::{Event, EventStore};
 
@@ -89,18 +90,50 @@ fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
 ///
 /// `settings` and `mcp_json` are the files Claude Code reads (the installer's
 /// defaults); `cwd` is the folder doctor was run from.
+///
+/// This form looks at nothing outside the memory's own folder and the machine's model
+/// folder; doctor itself calls `plain_summary_with`, handing in what it has read once.
 pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>) -> Vec<String> {
+    plain_summary_with(db, cwd, settings, mcp_json, &SummaryInputs::default())
+}
+
+/// What the short summary also states and doctor reads ONCE, because reading it is slow
+/// (the transcripts of a week) or because the person may have named it (`--model-dir`).
+#[derive(Default)]
+pub struct SummaryInputs {
+    /// Hooks Claude Code could not start in the last days (`HookFailures::scan`).
+    pub hook_failures: HookFailures,
+    /// The folder of the model for search by meaning, when the person named another one.
+    pub model_dir: Option<PathBuf>,
+}
+
+/// `plain_summary` with its inputs. Every PROBLEM names the one next step.
+pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>, inputs: &SummaryInputs) -> Vec<String> {
     let ask = "ask your assistant to run THOR's install again, then restart Claude Code";
     let mut lines = vec!["THOR check - the short version".to_string()];
 
     let read = open_and_read(db);
     match &read {
-        Err(why) => lines.push(format!("  PROBLEM: your memory file cannot be used ({why}). Do not delete anything; {ask}.")),
+        Err(StoreTrouble::Unreachable(why)) => lines.push(format!(
+            "  PROBLEM: your memory file could not be reached just now ({why}). Nothing is damaged. Next step: make sure that drive or network place is switched on and connected, then run this check again."
+        )),
+        Err(StoreTrouble::InUse(why)) => lines.push(format!(
+            "  PROBLEM: your memory file could not be opened just now: another program seems to be holding it ({why}). Nothing is damaged. Next step: wait a minute, or close the program that has it open, then run this check again."
+        )),
+        Err(StoreTrouble::Other(why)) => lines.push(format!("  PROBLEM: your memory file cannot be used ({why}). Do not delete anything; {ask}.")),
         Ok(events) if !chain_intact(events) => lines.push(
             "  PROBLEM: your memory file looks damaged. Do not delete it: it is kept in full and can be repaired. Show your assistant the detailed report below."
                 .to_string(),
         ),
         Ok(_) => lines.push("  OK: your memory file is there and in good shape.".to_string()),
+    }
+    // Readable but not writable (read-only, a folder that refuses new files, a full disk): nothing
+    // told from now on can be kept, and nothing else here says so.
+    if serve::store_dir::cannot_be_written(db) {
+        lines.push(
+            "  PROBLEM: THOR cannot write to your memory right now (its file is marked read-only, or its folder is full or does not allow new files), so nothing new can be remembered. Next step: ask your assistant to look at the free space and the permissions of the folder the memory is in, then run this check again."
+                .to_string(),
+        );
     }
     if let Ok(events) = &read {
         let split = split_item_ids(events);
@@ -165,6 +198,24 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
             "  PROBLEM: your assistant can read the memory but cannot save notes. Next step: {ask}."
         )),
     }
+
+    // A file THOR keeps beside the memory that could not be read lately: it was set aside and
+    // started again from nothing, which `serve` does without a word.
+    let aside = state_files_set_aside(db, serve::time::now_unix());
+    if !aside.is_empty() {
+        let shown: Vec<&str> = aside.iter().take(3).map(String::as_str).collect();
+        let more = if aside.len() > 3 { format!(" and {} more", aside.len() - 3) } else { String::new() };
+        lines.push(format!(
+            "  PROBLEM: {} file(s) THOR keeps beside your memory were damaged and set aside in the last {SET_ASIDE_DAYS} days: {}{more}. THOR started each one again from nothing and kept the damaged one next to it. Next step: ask your assistant to look at the kept file and say whether anything was lost.",
+            aside.len(),
+            shown.join(", ")
+        ));
+    }
+    // THOR's own hook that Claude Code could not start: the memory was silent at those moments.
+    if let Some(words) = inputs.hook_failures.problem_words() {
+        lines.push(format!("  PROBLEM: {words}"));
+    }
+    lines.push(meaning_search_line(db, inputs.model_dir.as_deref()));
 
     // Silent unless a ship target is known and that machine does not answer.
     if let Some(words) = serve::replica_reach::down_line(db) {
@@ -245,6 +296,141 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
     lines
 }
 
+/// How long a state file that was set aside stays a PROBLEM of the short summary.
+pub const SET_ASIDE_DAYS: i64 = 7;
+
+/// The state files THOR keeps beside the memory that could not be read and were set aside
+/// as `<name>.corrupt` (`serve::store_dir::read_json_for_update`), by the name they were set
+/// aside under, when the damaged file was written in the last `SET_ASIDE_DAYS` days. A file
+/// that is set aside keeps the time it was last written, which for a damaged state file is
+/// the time of the damage. `serve` starts such a file again from nothing without a word, so
+/// nobody else tells the person that part of what THOR keeps was lost.
+fn state_files_set_aside(db: &Path, now_unix: i64) -> Vec<String> {
+    let dir = match db.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".corrupt") {
+            continue;
+        }
+        let written = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|since_epoch| since_epoch.as_secs() as i64);
+        if written.is_some_and(|at| now_unix - at <= SET_ASIDE_DAYS * 86_400) {
+            names.push(name);
+        }
+    }
+    names.sort();
+    names
+}
+
+/// The one line of the short summary about search by meaning (12.6): whether it is on, and
+/// when it is not, why - and that THOR works without it. The installer never fetches the
+/// model, and the notes are prepared for it only by THOR's hourly job, so on most machines
+/// it is off, and until now nothing said so.
+pub fn meaning_search_words(mode: serve::semantic_paths::SearchMode, model_dir: Option<&Path>, vectors_built: bool) -> String {
+    use serve::semantic_paths::SearchMode;
+    match mode {
+        SearchMode::CompiledOut => {
+            "  NOTE: search by meaning is off: this build of THOR was made without it, so notes are found by their words only. THOR works fully without it.".to_string()
+        }
+        SearchMode::ModelMissing => {
+            let place = model_dir.map_or_else(|| "no folder it could look in".to_string(), |dir| dir.display().to_string());
+            format!(
+                "  NOTE: search by meaning is off: the model file it needs is not on this computer (THOR looked in {place}), so notes are found by their words only. THOR works fully without it."
+            )
+        }
+        SearchMode::ModelPresent if vectors_built => {
+            "  OK: search by meaning is on: notes are found by what they mean, not only by their words.".to_string()
+        }
+        SearchMode::ModelPresent => {
+            "  NOTE: search by meaning is not on yet: the model is on this computer, but no notes have been prepared for it (THOR prepares them in its hourly job). Until then notes are found by their words only. THOR works fully without it."
+                .to_string()
+        }
+    }
+}
+
+/// `meaning_search_words` for this machine: the mode (`serve::semantic_paths`) and whether
+/// the vector file beside the memory holds anything.
+fn meaning_search_line(db: &Path, model_dir: Option<&Path>) -> String {
+    let mode = serve::semantic_paths::search_mode(model_dir);
+    let resolved = model_dir.map(Path::to_path_buf).or_else(serve::semantic_paths::default_model_dir);
+    let vectors_built = std::fs::metadata(serve::semantic_paths::default_vectors_path(db)).is_ok_and(|meta| meta.len() > 0);
+    meaning_search_words(mode, resolved.as_deref(), vectors_built)
+}
+
+/// What the session transcripts and the Windows Code Integrity log say about hooks Claude
+/// Code could not start in the last `HOOK_FAILURE_DAYS` days. Read ONCE per doctor run (the
+/// transcripts of a week are slow to read) and used twice: the short summary says PROBLEM
+/// with the next step, and the long report keeps its detailed line (10.3).
+#[derive(Default)]
+pub struct HookFailures {
+    faults: Vec<serve::hook_faults::Scanned>,
+    blocks: Vec<i64>,
+}
+
+impl HookFailures {
+    /// Read the transcripts under `serve::attest::transcripts_root()` and the Code Integrity log.
+    pub fn scan(now_unix: i64) -> HookFailures {
+        let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
+        HookFailures::scan_in(serve::attest::transcripts_root().as_deref(), blocks, now_unix)
+    }
+
+    /// `scan` for transcripts under `root` and the block times already read.
+    pub fn scan_in(root: Option<&Path>, blocks: Vec<i64>, now_unix: i64) -> HookFailures {
+        let since = now_unix - HOOK_FAILURE_DAYS * 86_400;
+        let faults = root
+            .map(|root| serve::hook_faults::faults_since(root, since))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| serve::eval_filing::unix_of_timestamp(&f.fault.at).is_some_and(|at| at >= since))
+            .collect();
+        HookFailures { faults, blocks }
+    }
+
+    /// The detailed line of the long report; `None` when there is nothing to say.
+    pub fn line(&self) -> Option<String> {
+        hook_failures_words(&self.faults, &self.blocks)
+    }
+
+    /// The sentence of the short summary: a hook that could not start, or a THOR program that
+    /// Windows blocked, is a PROBLEM, because the memory was silent at those moments. A
+    /// failure the machine caused (it was suspending or shutting down) is not: it is said apart
+    /// in the long line and needs nothing done.
+    pub fn problem_words(&self) -> Option<String> {
+        let own: Vec<&serve::hook_faults::Scanned> = self.faults.iter().filter(|f| !f.fault.host_wide).collect();
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(last) = own.iter().max_by(|a, b| a.fault.at.cmp(&b.fault.at)) {
+            parts.push(format!(
+                "Claude Code could not start the part of THOR that speaks up by itself {} time(s) in the last {HOOK_FAILURE_DAYS} days (the last at {})",
+                own.len(),
+                last.fault.at
+            ));
+        }
+        if let Some(last) = self.blocks.iter().max() {
+            parts.push(format!(
+                "Windows blocked a THOR program {} time(s) in the last {HOOK_FAILURE_DAYS} days (the last at {})",
+                self.blocks.len(),
+                serve::time::iso8601_from_unix(*last)
+            ));
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{}, so the memory stayed silent at those moments. Next step: ask your assistant to read the line a little below that names the program and the reason, and to take you through it.",
+            parts.join("; ")
+        ))
+    }
+}
+
 /// The most project names the short summary spells out.
 const FOLDERLESS_NAMES_SHOWN: usize = 5;
 
@@ -296,21 +482,112 @@ pub fn work_folders_report(db: &Path) -> serve::work_folders::DoctorLines {
     )
 }
 
-/// Open `db` and read every event, or explain in one line (no "memory
-/// store: " prefix - the caller adds whatever prefix fits it) why that
-/// could not be done. The one place that decides what "the store is not
-/// available" means: shared by `store_line` (which turns a failure here
-/// into the first health line) and `gate_verdict` (which fails OPEN on
-/// exactly the same two cases - missing, or present but unreadable).
-fn open_and_read(db: &Path) -> Result<Vec<Event>, String> {
-    if !db.exists() {
-        return Err(format!("not found at {}", db.display()));
+/// How long a memory file that another program holds is tried again before it is
+/// called a problem (10.9): a backup, a scanner or another THOR program has it for a
+/// moment, and a check that cried PROBLEM at that moment taught people to ignore it.
+pub const STORE_LOCK_PATIENCE: Duration = Duration::from_secs(2);
+const STORE_LOCK_STEP: Duration = Duration::from_millis(100);
+
+/// Why the memory file could not be read, in words that tell the three apart: a drive or
+/// network place that does not answer and a file another program holds are no damage, and
+/// the advice for them is not the advice for a file that is damaged or gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreTrouble {
+    /// The drive or network place the file is on does not answer.
+    Unreachable(String),
+    /// Another program seems to be holding the file, and it stayed so for `STORE_LOCK_PATIENCE`.
+    InUse(String),
+    /// Anything else: not there, not a memory file, damaged.
+    Other(String),
+}
+
+impl std::fmt::Display for StoreTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreTrouble::Unreachable(why) => write!(f, "could not be reached just now: {why}"),
+            StoreTrouble::InUse(why) => write!(f, "could not be opened just now, another program seems to be holding it: {why}"),
+            StoreTrouble::Other(why) => f.write_str(why),
+        }
     }
-    let store = EventStore::open_existing(db)
-        .map_err(|e| format!("found at {}, but could not be opened ({e})", db.display()))?;
-    store
-        .get_all_events()
-        .map_err(|e| format!("found at {} but could not be read ({e})", db.display()))
+}
+
+/// Whether an error says that the file is held by another program for the moment (SQLite's
+/// "database is locked", Windows' sharing violation, and the "unable to open database file"
+/// SQLite answers with when a sharing violation stops it). Such an error is tried again.
+fn looks_like_a_held_file(error_text: &str) -> bool {
+    let text = error_text.to_lowercase();
+    ["locked", "busy", "unable to open database file", "being used by another process", "os error 32", "os error 33"].iter().any(|sign| text.contains(sign))
+}
+
+/// The place `db` lives on: the drive (`Z:\`) or the network share (`\\nas\share\`) it is
+/// under. `None` for a path that names none (a relative path, or a plain Unix path).
+fn place_of(db: &Path) -> Option<PathBuf> {
+    let root = db.ancestors().last()?;
+    let names_a_place = root.components().any(|part| matches!(part, std::path::Component::Prefix(_)));
+    names_a_place.then(|| root.to_path_buf())
+}
+
+/// Whether the drive or network place `db` is on does not answer at all: an unplugged drive,
+/// a share that is switched off, a computer that is asleep.
+fn place_is_missing(db: &Path) -> bool {
+    place_of(db).is_some_and(|place| !place.exists())
+}
+
+/// A failed read: what to say, and whether it failed the way a file held for a moment fails.
+struct ReadFailure {
+    why: String,
+    held: bool,
+}
+
+/// Try `attempt` again, up to `patience` in total, while it fails the way a file held for a
+/// moment fails. Any other failure, and the last of the held ones, is the answer.
+fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnMut() -> Result<T, ReadFailure>) -> Result<T, StoreTrouble> {
+    let started = Instant::now();
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(failure) if failure.held => {
+                if started.elapsed() >= patience {
+                    return Err(StoreTrouble::InUse(failure.why));
+                }
+                std::thread::sleep(step);
+            }
+            Err(failure) => return Err(StoreTrouble::Other(failure.why)),
+        }
+    }
+}
+
+/// Open `db` and read every event, or say why that could not be done (no "memory
+/// store: " prefix - the caller adds whatever prefix fits it). The one place that decides
+/// what "the store is not available" means: shared by `store_line` (which turns a failure
+/// here into the first health line), `plain_summary` and `gate_verdict` (which fails OPEN on
+/// exactly the same cases - missing, or present but unreadable).
+///
+/// A file another program holds is tried again for `STORE_LOCK_PATIENCE` first, and a
+/// file on a drive or network place that does not answer is not "not found" but "could
+/// not be reached just now": nothing is damaged in either case.
+fn open_and_read(db: &Path) -> Result<Vec<Event>, StoreTrouble> {
+    open_and_read_with(db, STORE_LOCK_PATIENCE, STORE_LOCK_STEP)
+}
+
+fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<Vec<Event>, StoreTrouble> {
+    if !db.exists() {
+        return Err(if place_is_missing(db) {
+            StoreTrouble::Unreachable(format!("{} is on a drive or network place that does not answer", db.display()))
+        } else {
+            StoreTrouble::Other(format!("not found at {}", db.display()))
+        });
+    }
+    retry_while_held(patience, step, || {
+        let store = EventStore::open_existing(db).map_err(|e| ReadFailure {
+            why: format!("found at {}, but could not be opened ({e})", db.display()),
+            held: looks_like_a_held_file(&format!("{e:#}")),
+        })?;
+        store.get_all_events().map_err(|e| ReadFailure {
+            why: format!("found at {} but could not be read ({e})", db.display()),
+            held: looks_like_a_held_file(&e.to_string()),
+        })
+    })
 }
 
 /// Whether the event log's hash chain, and the independent differential
@@ -707,21 +984,13 @@ pub fn stop_budget_line(db: &Path) -> Option<String> {
 /// records (`serve::hook_faults`) and the Windows Code Integrity log, and says
 /// so in one line. `None` at zero.
 pub fn hook_failures_line(now_unix: i64) -> Option<String> {
-    let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
-    hook_failures_line_in(serve::attest::transcripts_root().as_deref(), &blocks, now_unix)
+    HookFailures::scan(now_unix).line()
 }
 
 /// `hook_failures_line` for transcripts under `root` and the block times
 /// already read.
 pub fn hook_failures_line_in(root: Option<&Path>, blocks: &[i64], now_unix: i64) -> Option<String> {
-    let since = now_unix - HOOK_FAILURE_DAYS * 86_400;
-    let faults: Vec<serve::hook_faults::Scanned> = root
-        .map(|root| serve::hook_faults::faults_since(root, since))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|f| serve::eval_filing::unix_of_timestamp(&f.fault.at).is_some_and(|at| at >= since))
-        .collect();
-    hook_failures_words(&faults, blocks)
+    HookFailures::scan_in(root, blocks.to_vec(), now_unix).line()
 }
 
 /// The words of the finding, from the failures found and the Code Integrity
@@ -4457,7 +4726,7 @@ pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<Str
 
 /// The last line of `doctor --eval`: what it printed and what it left out, so a
 /// reader who needs another line knows it is one command away and not missing.
-pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - the store and chain line, command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
+pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (the store and chain line, as in the full report; tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
 
 /// The lines of `report` that the evaluation routine (`eval-command.example.md`)
 /// asks a reader to quote - `provable rules`, `gate`, `teeth`, `pinned`, `decay`,
@@ -9291,5 +9560,287 @@ mod plain_summary_tests {
 
         let gone = plain_summary(&dir.path().join("nowhere.db"), dir.path(), None, None).join("\n");
         assert!(gone.contains("PROBLEM: your memory file cannot be used"), "{gone}");
+    }
+}
+
+/// 10.3, 10.9 and 12.6: what the short summary says PROBLEM about (a memory that cannot be
+/// written, a state file set aside, a hook that could not start), how it reads a memory file
+/// that is held for a moment or that sits on a place that does not answer, and the one line
+/// about search by meaning.
+#[cfg(test)]
+mod summary_problem_tests {
+    use super::*;
+    use serve::hook_faults::Scanned;
+    use std::cell::Cell;
+
+    fn store(dir: &Path) -> PathBuf {
+        let db = dir.join("thor.db");
+        crate::install::ensure_store(&db).unwrap();
+        db
+    }
+
+    fn problems(lines: &[String]) -> Vec<&String> {
+        lines.iter().filter(|l| l.starts_with("  PROBLEM")).collect()
+    }
+
+    // ---------------------------------------------------------- cannot be written
+
+    #[test]
+    fn a_memory_that_cannot_be_written_is_a_problem_with_one_next_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let quiet = plain_summary(&db, dir.path(), None, None);
+        assert!(quiet.iter().all(|l| !l.contains("cannot write to your memory")), "{quiet:?}");
+
+        let mut permissions = std::fs::metadata(&db).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&db, permissions.clone()).unwrap();
+        let lines = plain_summary(&db, dir.path(), None, None);
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&db, permissions).unwrap();
+
+        let line = lines.iter().find(|l| l.contains("cannot write to your memory")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step:"), "{line}");
+        assert!(line.contains("nothing new can be remembered"), "{line}");
+    }
+
+    // ----------------------------------------------------------------- set aside
+
+    fn write_aside(dir: &Path, name: &str, age_days: u64) {
+        let path = dir.join(name);
+        std::fs::write(&path, "[\"half").unwrap();
+        let at = std::time::SystemTime::now() - Duration::from_secs(age_days * 86_400);
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn a_state_file_set_aside_in_the_last_week_is_a_problem_that_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        assert!(problems(&plain_summary(&db, dir.path(), None, None)).iter().all(|l| !l.contains(".corrupt")));
+
+        write_aside(dir.path(), "eval-debt-state.json.corrupt", 1);
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let line = lines.iter().find(|l| l.contains("eval-debt-state.json.corrupt")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step:") && line.contains("set aside"), "{line}");
+        assert!(line.contains("1 file(s)"), "{line}");
+
+        // Several are named up to three, then counted.
+        for name in ["a.json.corrupt", "b.json.corrupt", "c.json.corrupt"] {
+            write_aside(dir.path(), name, 2);
+        }
+        let many = plain_summary(&db, dir.path(), None, None).join("\n");
+        assert!(many.contains("4 file(s)") && many.contains("and 1 more"), "{many}");
+    }
+
+    #[test]
+    fn a_state_file_set_aside_long_ago_or_a_file_that_only_looks_like_one_is_no_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        write_aside(dir.path(), "old.json.corrupt", 10);
+        write_aside(dir.path(), "notes.corrupt.txt", 0);
+        let lines = plain_summary(&db, dir.path(), None, None);
+        assert!(lines.iter().all(|l| !l.contains("set aside")), "{lines:?}");
+    }
+
+    // ------------------------------------------------------------ hook did not start
+
+    fn fault(at: &str, host_wide: bool) -> Scanned {
+        Scanned {
+            session: "3f2ac470-767e-4df0-9ef3-2b89ed671524".to_string(),
+            fault: model::store::HookFault {
+                tool_use_id: format!("toolu-{at}"),
+                hook_event: "SessionStart".to_string(),
+                exit_code: 126,
+                at: at.to_string(),
+                host_wide,
+                quick_silent: false,
+            },
+            cause: "the program was blocked",
+        }
+    }
+
+    #[test]
+    fn a_hook_that_could_not_start_is_a_problem_in_the_short_summary_with_one_next_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let with = |hook_failures: HookFailures| plain_summary_with(&db, dir.path(), None, None, &SummaryInputs { hook_failures, model_dir: None });
+
+        assert!(problems(&with(HookFailures::default())).iter().all(|l| !l.contains("could not start")));
+
+        let failed = HookFailures { faults: vec![fault("2026-10-05T08:00:00.000Z", false), fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+        let lines = with(failed);
+        let line = lines.iter().find(|l| l.contains("could not start")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: Claude Code could not start the part of THOR that speaks up by itself 2 time(s)"), "{line}");
+        assert!(line.contains("2026-10-06T22:29:00.231Z") && line.contains("Next step:") && line.contains("the memory stayed silent"), "{line}");
+
+        // A program Windows blocked is a problem too; a failure the machine caused is not.
+        let blocked = HookFailures { faults: vec![], blocks: vec![1_791_000_000, 1_791_100_000] };
+        assert!(with(blocked).iter().any(|l| l.starts_with("  PROBLEM: Windows blocked a THOR program 2 time(s)") && l.contains("Next step:")));
+        let asleep = HookFailures { faults: vec![fault("2026-10-06T04:18:12.100Z", true)], blocks: vec![] };
+        assert!(problems(&with(asleep)).iter().all(|l| !l.contains("could not start")), "the machine was going to sleep: nothing to do");
+    }
+
+    #[test]
+    fn the_long_line_about_hooks_is_what_it_always_was_and_comes_from_the_same_scan() {
+        let failed = HookFailures { faults: vec![fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+        assert_eq!(failed.line(), hook_failures_words(&failed.faults, &failed.blocks));
+        assert!(failed.line().unwrap().starts_with("hook launch failures: 1 in the last 7 days"));
+        assert_eq!(HookFailures::default().line(), None);
+        assert_eq!(HookFailures::default().problem_words(), None);
+    }
+
+    // -------------------------------------------------------- search by meaning
+
+    #[test]
+    fn the_short_summary_says_whether_search_by_meaning_is_on_and_why_not() {
+        use serve::semantic_paths::SearchMode;
+        let dir = Path::new("/somewhere/thor/model");
+        let off = meaning_search_words(SearchMode::CompiledOut, None, false);
+        assert!(off.starts_with("  NOTE: search by meaning is off") && off.contains("made without it") && off.contains("works fully without it"), "{off}");
+        let no_model = meaning_search_words(SearchMode::ModelMissing, Some(dir), false);
+        assert!(no_model.starts_with("  NOTE: search by meaning is off") && no_model.contains("model file it needs is not on this computer"), "{no_model}");
+        assert!(no_model.contains("THOR looked in") && no_model.contains("works fully without it"), "{no_model}");
+        assert!(meaning_search_words(SearchMode::ModelMissing, None, false).contains("no folder it could look in"));
+        let no_vectors = meaning_search_words(SearchMode::ModelPresent, Some(dir), false);
+        assert!(no_vectors.starts_with("  NOTE: search by meaning is not on yet") && no_vectors.contains("no notes have been prepared"), "{no_vectors}");
+        assert!(no_vectors.contains("works fully without it"), "{no_vectors}");
+        let on = meaning_search_words(SearchMode::ModelPresent, Some(dir), true);
+        assert!(on.starts_with("  OK: search by meaning is on"), "{on}");
+        for line in [&off, &no_model, &no_vectors, &on] {
+            assert!(!line.contains('\n') && !line.contains("PROBLEM"), "one plain line, never a problem: {line}");
+        }
+    }
+
+    #[test]
+    fn the_short_summary_of_a_real_memory_has_exactly_one_line_about_search_by_meaning() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let meaning: Vec<&String> = lines.iter().filter(|l| l.contains("search by meaning")).collect();
+        assert_eq!(meaning.len(), 1, "{lines:?}");
+        // The vector file beside the memory is what tells "on" from "not on yet".
+        std::fs::write(serve::semantic_paths::default_vectors_path(&db), b"vectors").unwrap();
+        let again = plain_summary(&db, dir.path(), None, None);
+        assert_eq!(again.iter().filter(|l| l.contains("search by meaning")).count(), 1, "{again:?}");
+    }
+
+    // ---------------------------------------------------- held, or on a place that is off
+
+    #[test]
+    fn a_file_held_for_a_moment_is_tried_again_and_only_a_file_still_held_is_a_problem() {
+        let calls = Cell::new(0);
+        let held = |why: &str| ReadFailure { why: why.to_string(), held: true };
+        let eventually = retry_while_held(Duration::from_secs(2), Duration::from_millis(10), || {
+            calls.set(calls.get() + 1);
+            if calls.get() < 4 {
+                Err(held("database is locked"))
+            } else {
+                Ok(7)
+            }
+        });
+        assert_eq!(eventually, Ok(7));
+        assert_eq!(calls.get(), 4, "tried again until it let go");
+
+        let started = Instant::now();
+        let still = retry_while_held::<()>(Duration::from_millis(300), Duration::from_millis(20), || Err(held("database is locked")));
+        assert_eq!(still, Err(StoreTrouble::InUse("database is locked".to_string())));
+        assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(2), "gave up after its patience: {:?}", started.elapsed());
+
+        calls.set(0);
+        let damaged = retry_while_held::<()>(Duration::from_secs(2), Duration::from_millis(10), || {
+            calls.set(calls.get() + 1);
+            Err(ReadFailure { why: "file is not a database".to_string(), held: false })
+        });
+        assert_eq!(damaged, Err(StoreTrouble::Other("file is not a database".to_string())));
+        assert_eq!(calls.get(), 1, "a damaged file is not tried again");
+    }
+
+    #[test]
+    fn what_looks_like_a_held_file_and_what_does_not() {
+        for held in [
+            "database is locked",
+            "unable to open database file",
+            "The process cannot access the file because it is being used by another process. (os error 32)",
+            "the file is busy",
+            "os error 33",
+        ] {
+            assert!(looks_like_a_held_file(held), "{held}");
+        }
+        for not_held in ["file is not a database", "database disk image is malformed", "no such table: event"] {
+            assert!(!looks_like_a_held_file(not_held), "{not_held}");
+        }
+    }
+
+    #[test]
+    fn a_missing_memory_is_not_found_and_is_not_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let gone = open_and_read(&dir.path().join("nowhere.db"));
+        assert!(matches!(&gone, Err(StoreTrouble::Other(why)) if why.starts_with("not found at")), "{gone:?}");
+        assert!(started.elapsed() < Duration::from_secs(1), "a missing file is no reason to wait");
+    }
+
+    #[test]
+    fn the_place_a_path_is_on_is_its_drive_or_share_and_a_plain_path_names_none() {
+        assert_eq!(place_of(Path::new("relative/thor.db")), None);
+        #[cfg(windows)]
+        {
+            assert_eq!(place_of(Path::new("Z:\\thor2\\thor.db")), Some(PathBuf::from("Z:\\")));
+            assert_eq!(place_of(Path::new("\\\\nas\\share\\thor2\\thor.db")), Some(PathBuf::from("\\\\nas\\share\\")));
+        }
+    }
+
+    /// A memory file that another program holds for a moment (here: opened without sharing for
+    /// 700 ms) is read once it lets go, and the check does not cry PROBLEM at that moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_memory_file_another_program_holds_for_a_moment_is_read_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let holder = std::fs::OpenOptions::new().read(true).share_mode(0).open(&db).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(holder);
+        });
+        let started = Instant::now();
+        let read = open_and_read_with(&db, Duration::from_secs(5), Duration::from_millis(50));
+        release.join().unwrap();
+        assert!(read.is_ok(), "a file held for 700 ms is still a memory: {read:?}");
+        assert!(started.elapsed() >= Duration::from_millis(500), "it had to wait for the other program: {:?}", started.elapsed());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_longer_than_the_patience_is_worded_as_in_use_and_not_as_damage() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let _holder = std::fs::OpenOptions::new().read(true).share_mode(0).open(&db).unwrap();
+        let started = Instant::now();
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let line = lines.iter().find(|l| l.contains("another program seems to be holding it")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Nothing is damaged") && line.contains("Next step:"), "{line}");
+        assert!(!line.contains("run THOR's install again"), "no advice for a damaged file: {line}");
+        assert!(started.elapsed() >= STORE_LOCK_PATIENCE, "it waited its patience first: {:?}", started.elapsed());
+    }
+
+    /// A memory on a drive that is not there (an unplugged drive, a share that is switched off)
+    /// is "could not be reached just now", never "not found" and never damage.
+    #[cfg(windows)]
+    #[test]
+    fn a_memory_on_a_drive_that_does_not_answer_is_not_damaged() {
+        let missing_drive = ('D'..='Z').rev().find(|letter| !Path::new(&format!("{letter}:\\")).exists()).expect("some drive letter is free");
+        let db = PathBuf::from(format!("{missing_drive}:\\thor2\\thor.db"));
+
+        let line = store_line(&db);
+        assert!(line.starts_with("memory store: could not be reached just now"), "{line}");
+        assert!(!line.contains("not found") && !line.contains("damaged"), "{line}");
+
+        let lines = plain_summary(&db, Path::new("."), None, None);
+        let problem = lines.iter().find(|l| l.contains("could not be reached just now")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(problem.starts_with("  PROBLEM: ") && problem.contains("Nothing is damaged") && problem.contains("Next step:"), "{problem}");
+        assert!(!problem.contains("install again"), "no advice for a damaged file: {problem}");
     }
 }
