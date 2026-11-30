@@ -2145,7 +2145,7 @@ pub type EvalDebtState = std::collections::BTreeMap<String, ProjectEvalState>;
 /// this boundary (`eval-debt-asked.json`, `teeth-asked.json`, `session-
 /// watermark.json`, all in `bin/serve.rs`).
 pub fn eval_debt_state_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-debt-state.json")
+    thor_core::sidecar::beside(db, "eval-debt-state.json")
 }
 
 /// Read the whole sidecar. FAIL-OPEN, the same stance every sidecar on this
@@ -2521,28 +2521,6 @@ fn record_event(
 /// real hook.
 pub fn most_recently_active_session(state: &ProjectEvalState) -> Option<(&str, &SessionWorkState)> {
     state.sessions.iter().map(|(k, v)| (k.as_str(), v)).max_by_key(|(_, v)| v.last_event_unix.unwrap_or(i64::MIN))
-}
-
-/// The pure resolution rule for a home folder with no `CLAUDE_CONFIG_DIR` set:
-/// Claude Code's per-user commands folder is under whichever of these two
-/// candidates is set, USERPROFILE tried first. Since 4.8 the rule itself lives in
-/// `crate::claude_dirs` (the folder Claude Code was told to use, else
-/// `<home>/.claude`), and `ops::install::eval_command_path_from` reads the very
-/// same function instead of carrying a copy that could drift; this form stays
-/// for the callers that name a home and nothing else. Split into a pure
-/// function taking the two candidates as plain strings, rather than reading the
-/// environment itself, because `std::env::set_var` is process-wide and races
-/// across parallel test threads.
-pub fn eval_command_path_from(userprofile: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    crate::claude_dirs::eval_command_file_from(None, userprofile.or(home).map(std::ffi::OsStr::new))
-}
-
-/// Where the owner's end-of-session evaluation routine lives right now, read
-/// from this process' own environment: `<config folder>/commands/thor-eval.md`,
-/// the config folder being `CLAUDE_CONFIG_DIR` when set, else `~/.claude` (4.8,
-/// `crate::claude_dirs`).
-pub fn default_eval_command_path() -> Option<PathBuf> {
-    crate::claude_dirs::eval_command_file()
 }
 
 #[cfg(test)]
@@ -3603,29 +3581,3 @@ mod eval_debt_state_tests {
 
 #[cfg(test)]
 mod clock_tests;
-
-#[cfg(test)]
-mod eval_command_path_tests {
-    use super::*;
-
-    #[test]
-    fn userprofile_wins_when_both_are_set() {
-        assert_eq!(
-            eval_command_path_from(Some("C:\\Users\\fixture"), Some("/home/fixture")),
-            Some(PathBuf::from("C:\\Users\\fixture").join(".claude").join("commands").join("thor-eval.md"))
-        );
-    }
-
-    #[test]
-    fn home_is_the_fallback_when_userprofile_is_absent() {
-        assert_eq!(
-            eval_command_path_from(None, Some("/home/fixture")),
-            Some(PathBuf::from("/home/fixture").join(".claude").join("commands").join("thor-eval.md"))
-        );
-    }
-
-    #[test]
-    fn neither_set_resolves_to_nothing() {
-        assert_eq!(eval_command_path_from(None, None), None);
-    }
-}

@@ -496,7 +496,7 @@ pub fn collect_in(root: &Path, project: &str, since_ms: i64, until_ms: i64) -> C
 /// Where a started but unfinished read keeps its progress, beside the store.
 pub fn progress_path(db: &Path, project: &str) -> PathBuf {
     let key: String = cursor_key(project).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    db.parent().unwrap_or_else(|| Path::new(".")).join(format!("evaluation-said-progress-{key}.json"))
+    thor_core::sidecar::beside(db, format!("evaluation-said-progress-{key}.json"))
 }
 
 #[cfg(test)]
@@ -558,7 +558,7 @@ pub fn render(project: &str, list: &[Said]) -> String {
 
 /// The small state file beside the store that holds each project's cursor.
 pub fn cursor_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("evaluation-said-cursors.json")
+    thor_core::sidecar::beside(db, "evaluation-said-cursors.json")
 }
 
 fn cursor_key(project: &str) -> String {

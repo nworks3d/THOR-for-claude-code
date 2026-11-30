@@ -625,7 +625,7 @@ fn tool_server_info_line(session_id: &str, db_path: &Path) -> Option<String> {
 
 fn tool_server_gap(session_id: &str, db_path: &Path) -> Option<serve::eval_filing::ServerGap> {
     let mcp = sibling("mcp");
-    serve::eval_filing::tool_server_stale(session_id, serve::attest::transcripts_root().as_deref(), mcp.as_deref(), Some(db_path))
+    serve::eval_filing::tool_server_stale(session_id, serve::claude_dirs::projects_dir().as_deref(), mcp.as_deref(), Some(db_path))
 }
 
 /// What the evaluation routine (the typed command, the skill call) answers in
@@ -1720,7 +1720,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     // here, so the evaluation's machine section can say so.
                     if budget.allow(db_path, "hook faults", true) {
                         let more = || budget.allow(db_path, "hook faults", true);
-                        serve::attest::record_hook_faults_until(&mut store, &session_id, serve::attest::transcripts_root().as_deref(), &more);
+                        serve::attest::record_hook_faults_until(&mut store, &session_id, serve::claude_dirs::projects_dir().as_deref(), &more);
                         // Failures an earlier scan of ANY session held back, now settled.
                         serve::attest::record_held_hook_faults(&mut store);
                     }
@@ -1728,14 +1728,14 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     // listed for a re-read counts only after one.
                     if budget.allow(db_path, "note reads", true) {
                         let more = || budget.allow(db_path, "note reads", true);
-                        serve::attest::record_note_reads_until(&mut store, &session_id, serve::attest::transcripts_root().as_deref(), &more);
+                        serve::attest::record_note_reads_until(&mut store, &session_id, serve::claude_dirs::projects_dir().as_deref(), &more);
                     }
                     // THE READER OF A FILING (step 16): every evaluation
                     // report on file whose filing has no validator record
                     // yet is validated once - after the verifications above,
                     // which it reads - and the answer recorded.
                     if budget.allow(db_path, "report validation", true) {
-                        serve::eval_filing::validate_new_reports(&mut store, serve::attest::transcripts_root().as_deref(), &session_id);
+                        serve::eval_filing::validate_new_reports(&mut store, serve::claude_dirs::projects_dir().as_deref(), &session_id);
                     }
                     if budget.allow(db_path, "evaluation resume", true) {
                         resumed = serve::eval_session::resume(&mut store, &session_id);
@@ -1760,7 +1760,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     db_path,
                     &session_id,
                     named,
-                    serve::attest::transcripts_root().as_deref(),
+                    serve::claude_dirs::projects_dir().as_deref(),
                     fallback.as_deref(),
                     time::now_unix(),
                 );
@@ -1970,7 +1970,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // evaluation is not asked for - it could not be filed - and every
         // turn says so instead, riding with whatever else this Stop says.
         let drift_note: Option<&str> = (!is_subagent && stop_project.is_some() && !no_record)
-            .then(|| serve::eval_filing::session_drifted(db_path, serve::attest::transcripts_root().as_deref(), &session_id))
+            .then(|| serve::eval_filing::session_drifted(db_path, serve::claude_dirs::projects_dir().as_deref(), &session_id))
             .filter(|drifted| *drifted)
             .map(|_| serve::eval_filing::DRIFT_LINE);
         // Same shape for the ordinary first pass: only an empty message
@@ -2298,7 +2298,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 EvalStop::Quiet => {}
             }
         }
-        budget.trace("after the evaluation ask");
+        serve::trace::point("after the evaluation ask");
         // What rides with whatever this Stop still says: the drift line and
         // the running-evaluation line.
         let mut riders: Vec<String> =
@@ -2336,7 +2336,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 return Some(output);
             }
         }
-        budget.trace("after the stale-rule guard");
+        serve::trace::point("after the stale-rule guard");
         // Held for no debt in this Stop: every lease this session holds goes
         // back, so the next session asked holds (step 26).
         if !is_subagent && !no_record {
@@ -3470,7 +3470,7 @@ fn order_debt(db_path: &Path, payload: &Value, session_id: &str, no_record: bool
         return None;
     }
     let named = payload.get("transcript_path").and_then(|v| v.as_str()).map(PathBuf::from);
-    let root = serve::attest::transcripts_root();
+    let root = serve::claude_dirs::projects_dir();
     let transcript = serve::attest::main_transcript_of(named.as_deref(), root.as_deref(), session_id)?;
     let timeline = serve::order_earlier::timeline(&transcript)?;
     // Only what THOR's own record of the owner's prompts confirms is his word (`serve::prompt_record`).
@@ -3530,7 +3530,7 @@ fn order_debt(db_path: &Path, payload: &Value, session_id: &str, no_record: bool
 /// same shape and the same place as every other per-session marker this
 /// binary keeps.
 fn watermark_path(db: &Path) -> std::path::PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("session-watermark.json")
+    thor_core::sidecar::beside(db, "session-watermark.json")
 }
 
 /// Record where the log stood when this session started, once. Called from the
@@ -3894,7 +3894,7 @@ fn skill_call_answer(
         && {
             let now = time::now_unix();
             let state = usefulness::update_eval_debt_state(store, db_path, Some(project), now);
-            let timeline = serve::attest::transcripts_root()
+            let timeline = serve::claude_dirs::projects_dir()
                 .map(|root| serve::attest::session_timeline(&root, session_id))
                 .unwrap_or_default();
             matches!(
@@ -4070,7 +4070,7 @@ struct TurnMark {
 const ANNOUNCED_KEEP: usize = 8;
 
 fn turn_marks_path(db: &Path) -> std::path::PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-turn-marks.json")
+    thor_core::sidecar::beside(db, "eval-turn-marks.json")
 }
 
 fn read_turn_marks(db: &Path) -> std::collections::BTreeMap<String, TurnMark> {
@@ -4227,7 +4227,7 @@ fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) ->
         return None;
     }
     // A transcript THOR cannot read can never carry a filing that counts.
-    if serve::eval_filing::session_drifted(db_path, serve::attest::transcripts_root().as_deref(), session_id) {
+    if serve::eval_filing::session_drifted(db_path, serve::claude_dirs::projects_dir().as_deref(), session_id) {
         return None;
     }
     // No mark: this turn's first Stop was never seen (a session that started
@@ -4355,8 +4355,8 @@ fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) ->
 /// empty when there is none, no routine is installed, or no transcript of the
 /// session is found.
 fn routine_changed_lines(session_id: &str) -> String {
-    let Some(command) = usefulness::default_eval_command_path().filter(|p| p.is_file()) else { return String::new() };
-    let root = serve::attest::transcripts_root();
+    let Some(command) = serve::claude_dirs::eval_command_file().filter(|p| p.is_file()) else { return String::new() };
+    let root = serve::claude_dirs::projects_dir();
     let Some(transcript) = serve::attest::main_transcript_of(None, root.as_deref(), session_id) else { return String::new() };
     serve::attest::routine_reread_lines(&command, &transcript).into_iter().map(|line| format!("{line}\n\n")).collect()
 }
@@ -4444,7 +4444,7 @@ fn stop_eval_decision(
 /// as the Stop's evaluation decision: an ask holds the turn, a line rides along
 /// without holding, and a session with no sign of the connector holds nothing.
 fn copy_eval_stop(db_path: &Path, session_id: &str, stop_project: Option<&str>, may_ask: bool) -> EvalStop {
-    let root = serve::attest::transcripts_root();
+    let root = serve::claude_dirs::projects_dir();
     let stop = serve::copy_eval::copy_stop(
         db_path,
         session_id,
@@ -4474,7 +4474,7 @@ fn eval_stop_ask(
     // Only work after the oldest evaluation of these projects is counted, so a helper's file
     // that was finished before it is not opened (`attest::session_timeline_since`).
     let since = usefulness::timeline_floor(&debt, session_id, folder_project);
-    let timeline = serve::attest::transcripts_root()
+    let timeline = serve::claude_dirs::projects_dir()
         .map(|root| serve::attest::session_timeline_since(&root, session_id, since))
         .unwrap_or_default();
     let candidates = usefulness::projects_of_session(&debt, session_id, folder_project, &serve::attest::projects_in(&timeline));
@@ -4494,7 +4494,7 @@ fn eval_stop_ask(
                 // Stop. An evaluation this session already opened is never
                 // deferred.
                 let open = model::store::open_evaluation_start_at(store, session_id, &project, now).is_some();
-                if !open && serve::attest::transcripts_root().is_some_and(|root| serve::attest::first_turn_only_read(&root, session_id)) {
+                if !open && serve::claude_dirs::projects_dir().is_some_and(|root| serve::attest::first_turn_only_read(&root, session_id)) {
                     continue;
                 }
                 // A REPORT THIS SESSION FILED WAS REFUSED AS VERSION SKEW and
@@ -4513,7 +4513,7 @@ fn eval_stop_ask(
                 }
                 // An older BUILD whose reports still count: said once, as information, with the ask.
                 let build_info = tool_server_info_line(session_id, db_path).and_then(|line| said_once(db_path, session_id, line));
-                let root = serve::attest::transcripts_root();
+                let root = serve::claude_dirs::projects_dir();
                 if let Some(line) = serve::eval_filing::skew_awaiting_restart(store, &project, session_id, root.as_deref()) {
                     elsewhere = elsewhere.or_else(|| said_once(db_path, session_id, line));
                     continue;
@@ -4716,11 +4716,10 @@ fn evaluation_ask(
     let not_counted = not_counted_words(store, project);
     // Named when the file is actually there to read - the same location
     // `ops::install::seed_eval_command` writes to, resolved the same way
-    // (`usefulness::default_eval_command_path`, `ops/tests` proves the two
-    // agree). Otherwise this never claims a file exists that does not: the
+    // (`claude_dirs::eval_command_file`, the one rule). Otherwise this never claims a file exists that does not: the
     // owner may keep his own routine at a path this cannot guess, or may
     // simply not have run `install` since this feature shipped.
-    let path = usefulness::default_eval_command_path();
+    let path = serve::claude_dirs::eval_command_file();
     let ask = match path {
         Some(p) if p.exists() => {
             format!("read '{}' and do what it says. The owner can type /thor-eval to run it.", p.display())
@@ -5069,7 +5068,7 @@ fn owner_asked_words(quoted_in: Option<&Value>, owner: Option<serve::absent_guar
 /// messages that survive may be none; the guard then refuses.
 fn owner_words_of(db: &Path, payload: &Value, session_id: &str) -> Result<Vec<String>, String> {
     let named = payload.get("transcript_path").and_then(|v| v.as_str()).map(PathBuf::from);
-    let root = serve::attest::transcripts_root();
+    let root = serve::claude_dirs::projects_dir();
     let path = serve::attest::main_transcript_of(named.as_deref(), root.as_deref(), session_id)
         .ok_or_else(|| format!("no main transcript of session {session_id} was found"))?;
     let saved = serve::attest::owner_messages(&path, 2)?;
@@ -8084,7 +8083,7 @@ fn cmd_inventory(db_path: &Path, json: bool, projects_dir: Option<PathBuf>, home
         }
         return;
     }
-    let Some(home) = home.or_else(serve::inventory::home_dir) else {
+    let Some(home) = home.or_else(serve::claude_dirs::home_dir) else {
         eprintln!("could not find the home folder; name it with --home");
         std::process::exit(1);
     };
@@ -8126,7 +8125,7 @@ fn cmd_said(db_path: &Path, project: &str, projects_dir: Option<PathBuf>) {
     };
     let spelled = model::checkout::existing_scope_for(&model::store::movable_scope_counts(&store), project);
     let project = spelled.as_deref().unwrap_or(project);
-    let root = projects_dir.or_else(serve::attest::transcripts_root);
+    let root = projects_dir.or_else(serve::claude_dirs::projects_dir);
     match serve::said::print_for(&store, root.as_deref(), project) {
         Ok(text) => print!("{text}"),
         Err(e) => {
@@ -8648,7 +8647,7 @@ fn cmd_sweep(db_path: &Path, full: bool, backfill: bool, budget_secs: u64, json:
     let budget = std::time::Duration::from_secs(budget_secs);
     let mut lines: Vec<String> = Vec::new();
     if backfill {
-        match serve::attest::transcripts_root() {
+        match serve::claude_dirs::projects_dir() {
             Some(root) => {
                 let done = serve::corpus::backfill(db_path, &root, budget.mul_f64(0.5), time::now_unix());
                 lines.push(format!(

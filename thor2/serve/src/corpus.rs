@@ -106,19 +106,15 @@ const COMMANDS_KEPT: usize = 200;
 const WHY_CLIP: usize = 700;
 
 pub fn calls_path(db: &Path) -> PathBuf {
-    sidecar(db, CALLS_FILE)
+    thor_core::sidecar::beside(db, CALLS_FILE)
 }
 
 pub fn replies_path(db: &Path) -> PathBuf {
-    sidecar(db, REPLIES_FILE)
+    thor_core::sidecar::beside(db, REPLIES_FILE)
 }
 
 fn cursor_path(db: &Path) -> PathBuf {
-    sidecar(db, CURSOR_FILE)
-}
-
-fn sidecar(db: &Path, name: &str) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(name)
+    thor_core::sidecar::beside(db, CURSOR_FILE)
 }
 
 fn is_false(b: &bool) -> bool {

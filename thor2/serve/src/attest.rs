@@ -69,16 +69,6 @@ use thor_core::event_store::{Event, EventKind, EventStore};
 use model::item::{Binding, Check, Item, TargetKind};
 use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 
-/// Where Claude Code keeps its transcripts: `<config folder>/projects`. The config folder is
-/// the one `CLAUDE_CONFIG_DIR` names when a person moved it there, else `<home>/.claude` from
-/// `USERPROFILE`, else `HOME`. `None` when none of them is set.
-///
-/// The moved folder must be looked at: otherwise no tool call is ever found in a transcript,
-/// no verdict clears anything and no report counts, with no word said about why.
-pub fn transcripts_root() -> Option<PathBuf> {
-    crate::claude_dirs::projects_dir()
-}
-
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
 /// hexadecimal digits. Only such a session can have a transcript, and only
 /// such an id is ever used to build a path.
@@ -613,10 +603,10 @@ fn check_setter_before(events: &[Event], seq: i64) -> Option<&Event> {
 }
 
 /// Verify and record every refusal of `session` that has no recorded verdict
-/// yet, against the transcripts under `transcripts_root()`. Runs at every Stop
+/// yet, against the transcripts under `crate::claude_dirs::projects_dir()`. Runs at every Stop
 /// of the session and never holds a turn. Returns how many were recorded.
 pub fn record_refusal_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_refusal_verifications_in(store, session, transcripts_root().as_deref())
+    record_refusal_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_refusal_verifications` against the transcripts under `root`.
@@ -1102,11 +1092,11 @@ pub fn verify_write(event: &Event, root: Option<&Path>) -> Option<WriteAttestati
 
 /// Verify and record every write of `session` (its session column - the tool
 /// server stamps each write with its session hint) that has no recorded
-/// verification yet, against the transcripts under `transcripts_root()`. Runs
+/// verification yet, against the transcripts under `crate::claude_dirs::projects_dir()`. Runs
 /// at every Stop of the session, `stop_hook_active` or not: recording never
 /// holds a turn. Returns how many were recorded.
 pub fn record_write_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_write_verifications_in(store, session, transcripts_root().as_deref())
+    record_write_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_write_verifications` against the transcripts under `root`. Reads
@@ -1125,7 +1115,7 @@ pub fn record_write_verifications_in(store: &mut EventStore, session: &str, root
 /// verdict (a mark) is left to the Stop as before - the one turn between
 /// reading an item and judging it. Returns how many it recorded.
 pub fn attest_finished_writes(store: &mut EventStore, session: &str) -> usize {
-    attest_finished_writes_in(store, session, transcripts_root().as_deref())
+    attest_finished_writes_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `attest_finished_writes` against the transcripts under `root`.
@@ -1143,7 +1133,7 @@ pub fn attest_finished_writes_in(store: &mut EventStore, session: &str, root: Op
 /// So a filing never waits on a session that went quiet. Returns how many it
 /// recorded.
 pub fn record_foreign_write_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_foreign_write_verifications_in(store, session, transcripts_root().as_deref())
+    record_foreign_write_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_foreign_write_verifications` against the transcripts under `root`.
@@ -1187,12 +1177,12 @@ pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &s
 }
 
 /// Every THOR hook of `session` that Claude Code could not start, as its
-/// transcripts under `transcripts_root()` record it (`hook_faults`), written to
+/// transcripts under `crate::claude_dirs::projects_dir()` record it (`hook_faults`), written to
 /// the log once each. Runs at the main session's Stop and never holds a turn:
 /// it is how a failure THOR itself could not report reaches the log, and so the
 /// evaluation's machine section. Returns how many it recorded.
 pub fn record_hook_faults(store: &mut EventStore, session: &str) -> usize {
-    record_hook_faults_until(store, session, transcripts_root().as_deref(), &|| true)
+    record_hook_faults_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true)
 }
 
 /// `record_hook_faults` against the transcripts under `root`.
@@ -1365,7 +1355,7 @@ fn results_after(file: &Path, from: u64, tool_use_id: &str) -> Vec<(bool, String
 /// read the note this way (`model::store::evaluation_reread_owed`). Runs at the
 /// session's Stop and never holds a turn. Returns how many it recorded.
 pub fn record_note_reads(store: &mut EventStore, session: &str) -> usize {
-    record_note_reads_until(store, session, transcripts_root().as_deref(), &|| true)
+    record_note_reads_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true)
 }
 
 /// `record_note_reads` against the transcripts under `root`.
@@ -3689,19 +3679,6 @@ mod write_tests {
             t.hook_context(tool_use, tool, &marker).result(tool_use, &format!("marked: b-1 (event seq {})", event.seq)).write();
             assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "{tool_use}");
         }
-    }
-
-    /// A person who moved Claude Code's folder is read from there; an empty value is no folder.
-    #[test]
-    fn the_transcripts_are_found_in_a_moved_config_folder() {
-        // `transcripts_root` is `claude_dirs::projects_dir`, which reads the environment through this.
-        let root = |config: Option<&str>, home: Option<&str>| {
-            crate::claude_dirs::projects_dir_from(config.map(std::ffi::OsStr::new), home.map(std::ffi::OsStr::new))
-        };
-        assert_eq!(root(Some("/srv/cc"), Some("/home/ann")), Some(PathBuf::from("/srv/cc").join("projects")));
-        assert_eq!(root(Some(""), Some("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
-        assert_eq!(root(None, Some("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
-        assert_eq!(root(None, None), None);
     }
 
     /// A line that is not valid text never hides the calls after it.

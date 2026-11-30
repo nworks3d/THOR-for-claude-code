@@ -10,6 +10,7 @@
 //! property; this makes it the backup's integrity guarantee.)
 
 use crate::event_store::{EventKind, EventStore};
+use crate::file_write::write_in_one_piece;
 use serde_json::Value;
 use std::ffi::OsStr;
 use std::io::{BufRead, Read, Write};
@@ -42,29 +43,14 @@ impl Sizes {
     pub const DEFAULT: Sizes = Sizes { segment_bytes: SEGMENT_MAX_BYTES, push_limit_bytes: PUSH_LIMIT_BYTES };
 }
 
-/// The Windows process-creation flag that starts a console program without a
-/// console window.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 /// Every program this file starts is started here, and nowhere else (a test
 /// holds that). The backup runs from a hook or a scheduled task, which have no
 /// console of their own, and Windows then gives each console program they start
 /// (git, a dozen times per backup) a window of its own: a black box that
 /// flashes in front of whatever the person was doing.
 fn command(program: impl AsRef<OsStr>) -> Command {
-    without_console_window(Command::new(program))
-}
-
-#[cfg(windows)]
-fn without_console_window(mut command: Command) -> Command {
-    use std::os::windows::process::CommandExt as _;
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
-}
-
-#[cfg(not(windows))]
-fn without_console_window(command: Command) -> Command {
+    let mut command = Command::new(program);
+    crate::process::without_console_window(&mut command);
     command
 }
 
@@ -647,31 +633,7 @@ pub fn export_segments(store: &EventStore, dir: &Path, segment_bytes: usize) -> 
     Ok(lines.len())
 }
 
-/// Write a whole file in ONE piece: the text goes to a temporary file in the same
-/// folder and is renamed over the target, so a crash or a full disk in the middle leaves the
-/// old file or the new one, never half of it. The same thing `serve::store_dir::write_always`
-/// does; `core` cannot depend on `serve`, so it is written out here.
-fn write_in_one_piece(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = path.with_file_name(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-    std::fs::write(&temp, contents)?;
-    // On Windows a rename over a file that is being read at that very moment is refused for an
-    // instant: it is tried again for up to a second.
-    let mut last = Ok(());
-    for _ in 0..200 {
-        match std::fs::rename(&temp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = Err(e),
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let _ = std::fs::remove_file(&temp);
-    last
-}
-
-/// The temporary file `write_in_one_piece` makes for a segment (`.events-0001.jsonl.<pid>.<n>.tmp`).
+/// The temporary file `crate::file_write::write_in_one_piece` makes for a segment (`.events-0001.jsonl.<pid>.<n>.tmp`).
 fn is_write_leftover(name: &str) -> bool {
     let Some(rest) = name.strip_prefix('.') else { return false };
     let Some((segment, tail)) = rest.split_once(".jsonl.") else { return false };

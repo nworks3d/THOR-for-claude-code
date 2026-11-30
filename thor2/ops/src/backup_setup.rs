@@ -52,7 +52,7 @@ pub fn parse_choice(word: &str) -> Option<Choice> {
 
 /// The git folder the backup writes into: beside the memory.
 pub fn default_repo(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("backup-repo")
+    thor_core::sidecar::beside(db, "backup-repo")
 }
 
 /// The hook that runs the backup at every session start (the program itself
@@ -134,11 +134,7 @@ pub fn remove_backup_hook(settings: &Path, db: &Path) -> anyhow::Result<usize> {
 
 fn git_command(dir: Option<&Path>) -> Command {
     let mut command = Command::new("git");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     if let Some(dir) = dir {
         command.arg("-C").arg(dir);
     }
@@ -260,11 +256,7 @@ pub fn prepare_repo(repo: &Path, place: Option<&str>) -> anyhow::Result<Prepared
 /// it prints, or the reason it failed.
 pub fn prove(backup_exe: &Path, db: &Path, repo: &Path) -> Result<String, String> {
     let mut command = Command::new(backup_exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    thor_core::process::without_console_window(&mut command);
     let out = command.arg("--db").arg(db).arg("--repo").arg(repo).arg("--force").output().map_err(|e| format!("could not start {}: {e}", backup_exe.display()))?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" | ");
     if out.status.success() {

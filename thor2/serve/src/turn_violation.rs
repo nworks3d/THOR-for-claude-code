@@ -67,7 +67,7 @@ const MAX_LISTED: usize = 5;
 
 /// Beside the store, like every other sidecar: never inside a project folder.
 pub fn default_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("turn-violations.json")
+    thor_core::sidecar::beside(db, "turn-violations.json")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -270,10 +270,10 @@ struct RuleCache {
 /// revised, retracted or resolved, never for telemetry). A store whose
 /// projection is not current takes the full read, and writes no cache.
 pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveItem> {
-    let fingerprint = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten();
+    let fingerprint = store.kept_heads_fingerprint();
     // Named after the store file: two stores in one folder never share a cache.
     let stem = db.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let path = db.parent().unwrap_or_else(|| Path::new(".")).join(format!("turn-violation-rules.{stem}.json"));
+    let path = thor_core::sidecar::beside(db, format!("turn-violation-rules.{stem}.json"));
     if let Some(fp) = fingerprint {
         let cached: Option<RuleCache> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
         if let Some(cache) = cached.filter(|c| c.fingerprint == fp) {

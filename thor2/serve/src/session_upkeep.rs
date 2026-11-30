@@ -47,7 +47,7 @@ struct LastSeen {
 }
 
 fn path_in(db: &Path, name: &str) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(name)
+    thor_core::sidecar::beside(db, name)
 }
 
 /// `None` only while the file cannot be read right now. A file that holds nothing, or does not

@@ -104,11 +104,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let mut child = command.spawn().map_err(|e| anyhow::anyhow!("git could not be started ({e})"))?;
     let started = Instant::now();
     loop {

@@ -1001,8 +1001,8 @@ fn near_duplicate_refusal(store: &EventStore, item: &Item) -> anyhow::Result<Opt
 /// THE CHEAP REFUSALS OF A NEW RULE, BEFORE ITS TRIAL. A new rule
 /// is tried before it is stored, and the trial is the expensive part of a write. A rule whose
 /// id is already in use, or that says what a live rule already says, is refused here, before
-/// the trial, with the same words `declare` uses. `declare` still makes
-/// both checks itself: this only says them sooner.
+/// the trial, by calling the very functions `declare` calls (`id_in_use_refusal`,
+/// `near_duplicate_refusal`). `declare` still makes both checks itself: this only says them sooner.
 pub fn refusal_before_trial(store: &EventStore, item: &Item) -> Result<(), WriteError> {
     let item = normalized(item);
     if show(store, &item.id).is_ok() {

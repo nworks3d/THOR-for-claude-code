@@ -44,7 +44,7 @@ pub const WINDOWS: [(&str, i64); 2] = [("24 hours", 24 * 3600), ("7 days", 7 * 2
 pub const TOP: usize = 5;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn append(db: &Path, line: String, now: i64) {

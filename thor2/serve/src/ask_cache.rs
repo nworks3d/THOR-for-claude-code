@@ -46,7 +46,7 @@ struct Kept {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 /// A small stamp of a file: its size and modification time, or nothing when it is not there.
@@ -191,7 +191,7 @@ struct RotKept {
 /// only means it is worked out again.
 pub fn rot_kept(store: &EventStore, project: &str, now: i64, rot: impl FnOnce() -> bool) -> bool {
     let Some(db) = store.path() else { return rot() };
-    let file = db.parent().unwrap_or_else(|| Path::new(".")).join(ROT_FILE);
+    let file = thor_core::sidecar::beside(&db, ROT_FILE);
     let fresh = |kept: &RotKept| (0..ROT_KEPT_SECS).contains(&(now - kept.at));
     let mut all: std::collections::BTreeMap<String, RotKept> =
         std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();

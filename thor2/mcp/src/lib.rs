@@ -181,8 +181,18 @@ fn secret_in_arguments(raw: &RawArgs) -> Option<String> {
     let more = if hits.len() > 1 { format!(" (and {} more)", hits.len() - 1) } else { String::new() };
     let _ = CALL_FAILED.try_with(|failed| failed.set(true));
     Some(format!(
-        "REFUSED: this call looks like it carries a real secret: {first}{more}. Nothing was written. Say WHERE the          secret lives (the file or the variable name), never its value; and if this value was real, rotate it now,          because the log keeps every argument of a write and the daily backup copies it, so a stored secret can          never be removed. This is refused with no override."
+        "REFUSED: this call looks like it carries a real secret: {first}{more}. Nothing was written. Say WHERE the secret lives (the file or the variable name), never its value; and if this value was real, rotate it now, because the log keeps every argument of a write and the daily backup copies it, so a stored secret can never be removed. This is refused with no override."
     ))
+}
+
+/// The first step of every writing tool: return the refusal at once when the call carries a
+/// real secret (`secret_in_arguments`).
+macro_rules! refuse_a_secret {
+    ($raw:expr) => {
+        if let Some(refused) = secret_in_arguments(&$raw) {
+            return refused;
+        }
+    };
 }
 
 impl<'a, S> FromContextPart<ToolCallContext<'a, S>> for RawArgs {
@@ -225,7 +235,7 @@ impl Stamp {
             self.session.as_deref(),
             &self.raw,
             self.tool,
-            serve::attest::transcripts_root().as_deref(),
+            serve::claude_dirs::projects_dir().as_deref(),
         )
     }
 
@@ -1487,7 +1497,7 @@ fn filing_context(
     // What the owner said: when the session's own transcript shows it printed
     // the list after the start, THOR writes that down on the log, where the
     // gate and the machine section read it.
-    serve::said::record_print_evidence(store, serve::attest::transcripts_root().as_deref(), &start);
+    serve::said::record_print_evidence(store, serve::claude_dirs::projects_dir().as_deref(), &start);
     if before.is_none() {
         // A NEW filing under an id that already holds an earlier evaluation's
         // report would overwrite it and never close this evaluation.
@@ -3440,9 +3450,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: declares a NEW item (Rule, Orientation, Report, Lookup or Chunk) through the write gate. Call lookup first so this corrects an existing item instead of storing a near-duplicate; for anything about the owner's own life use shelve, never this. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refuses, with the exact reason and the fix, when a Rule/Orientation has no binding (or, if costly or irreversible, only a project name, which reaches no tool call), no falsifier, or exceeds 300 characters, when a Report/Chunk names no project scope, or when the note or any argument of the call carries a real secret token (never echoed back; store where it lives, never the value; no override); nothing is written on a refusal. check_kind/check_path/check_literal(s) optionally attach a machine-runnable proof alongside the falsifier - see server instructions for the six check kinds. Every Rule/Orientation is TRIED as it is written: a check that bites is stored on the rule track, a rule with no working tooth is stored as a note (no check), and a tooth THOR builds from the rule's own words that bites refuses the write, naming the exact check to hang - the reply's 'teeth:' note says which. Replies with the stored id, kind and event sequence, or the refusal text.", annotations(title = "Remember a fact", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn remember(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<RememberArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         if self.inbox.is_some() {
             let judged = {
                 let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
@@ -3548,9 +3556,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: corrects an EXISTING item by id through the same write gate as remember; the body changes in exactly ONE way per call - text (the whole new body), append (words added to the end) or replace_from with replace_to (one phrase swapped), never two of them together (refused, nothing changed: make two calls instead); a field left unmentioned keeps its current value, and none may silently vanish - clear one with clear_severity/clear_project/clear_expires/clear_key/clear_falsifier/clear_check; an empty string on the field is the harness-only equivalent, and a flag plus a real value for that field is refused. A revise that gives moments or targets without `always` KEEPS the pin; only `always: false` (or the unpin tool) takes it off, and both pass the owner's unpin rule. Weakening a checked rule (its check, severity, a binding, or scope) needs because: one sentence, kept in history. On a replica this queues instead of writing ('queued for the main machine' is not an error). Prefer this over remember for an existing item that merely changed; retract, with its own reason, is for one that is simply wrong. Refuses, with the exact reason, on remember's grounds (a secret token newly written into the note or given in any argument included), plus a dropped field or an unexplained weakening. A revise that changes its text, anchors, check, project or severity is tried again (a revise naming only the id tries a rule no trial has decided yet); one that changes only tags, falsifier, expires or key keeps its verdict. Replies with the revised id and event sequence, or the refusal text.", annotations(title = "Revise an item", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn revise(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ReviseArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         if self.inbox.is_some() {
             let judged = {
                 let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
@@ -3807,9 +3813,7 @@ impl ThorMcpServer {
     /// (`write_binding_change`).
     #[tool(description = "Code lane: adds the Always binding to an existing item, so it is served in full at every session start; every other binding and field stays untouched. A pinned item owes no verdict from that point on: it is never called noise (mark refuses that) and the weekly evaluation only has it re-read - confirmed with a useful mark or rewritten with revise - never unpinned; unpinning is the owner's call. Use revise instead when anything besides the binding needs to change. THE START BLOCK IS THE OWNER'S: a pin is refused, nothing written, unless `because` quotes the OWNER'S whole message between double quotes (ask him first, naming the note's id in your question). THE START BLOCK IS FOR RULES THAT HOLD IN EVERY CONVERSATION: pinning a rule that names a place (a file, directory, command, symbol, route or host) is refused unless `because` (at least 20 characters) says why it must hold in every conversation, and a pin that would not fit the full block is refused unless `because` quotes the OWNER'S whole message (an overflow pin, delivered at the first prompt instead). Remember and revise follow the same two rules whenever they add Always. Idempotent - pinning an already-pinned item changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when the item's kind may carry no binding at all (a Report or Chunk). Replies 'pinned' with the event sequence, 'already pinned', or the refusal text.", annotations(title = "Pin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn pin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<PinArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         if let Some(queued) = self.capture("pin", &args) {
             return format!("{queued} {REPLICA_PIN_NOTE}");
         }
@@ -3831,9 +3835,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: removes the Always binding from an existing item; every other binding and field stays untouched. THE OWNER'S RULE: a pinned note is the owner's standing choice and comes down only when it is proven out of date, has no use any more and cannot be replaced by a corrected text. `because` is required (one sentence, at least 20 characters, kept in the note's history). The unpin is REFUSED, with nothing written, while the note carries a check that holds right now, got a useful mark in the last 90 days, or was revised in the last 30 days; revise its text instead. When the owner himself asked for it, put his whole message in `because` between double quotes: THOR checks it against what he typed in his last two messages (the note's id must appear in that message or in the assistant message right before it), and then the unpin goes through. A revise that removes the pin and a retract of a pinned note pass the same gate. EVERY pinned note taken down through a tool call is listed for the owner, saying how it was let through. Use revise instead when anything besides the binding needs to change. Idempotent - unpinning an item with no Always binding changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when removing Always would leave the item with no binding left to ever fire on - give it a Moment or Target binding first, or leave it pinned. Replies 'unpinned' with the event sequence, 'already unpinned', or the refusal text.", annotations(title = "Unpin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn unpin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<UnpinArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         if let Some(queued) = self.capture("unpin", &args) {
             return format!("{queued} {REPLICA_TAKEDOWN_NOTE}");
         }
@@ -4213,9 +4215,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: judges an item you were served or looked up. Default records that it HELPED, which clears noise recorded before it (a later noise mark still counts - the newest verdict wins). Pass noise:true for the opposite. A verdict is about a PLACE: the file, directory, command, tool or moment the item is bound to where it last fired in this session, or the one you name in `place` (one of the places `get` shows). Two noise marks at the SAME place (since the last useful mark there, or since the last change to its text, check or bindings) silence the item at that place only - it is still served elsewhere; marks at three different places, or two marks with no place, silence it everywhere. The item stays fully findable via lookup, and a rule whose check can refuse is never silenced this way. A useful mark at a place clears that place's noise only; one with no place clears all. A second call THIS SESSION for the same id with the same verdict writes nothing and says so, unless the earlier one was set aside by the Stop (not an attested THOR call), in which case it is written again and the reply says why, or unless the item fired in 10 more sessions since, in which case it is owed again and written; a different verdict is written and the earlier one is named in the reply. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused when the item is not live (retracted or archived) - there is nothing to judge. A pinned (Always-bound) item is the owner's standing choice: a useful mark on it is recorded (a re-read found it still right and still needed at every start; it stays pinned), but a noise mark is refused with nothing written - correct its text with revise, or tell the owner it may not belong pinned; never unpin it yourself. Replies with the verdict recorded and its event sequence, or the refusal text.", annotations(title = "Record a verdict", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false))]
     async fn mark(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<MarkArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         // A repeat of the SAME verdict on the SAME id, from THIS process, is
         // caught before anything else runs - before even a replica's own
         // queue - see `mark_history`'s own doc comment for why a process
@@ -4507,9 +4507,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: removes an item that is simply WRONG or no longer applies - it stops being live everywhere (session start, the moment of action, lookup), but nothing is deleted, and history still walks it. Use revise instead when the item merely changed. A reason is required; a blank one is refused. A rule marked costly or irreversible is refused on a reason that would fit any rule: the reason must name that rule's own command, file or moment, or quote what replaced it. A PINNED note is the owner's standing choice and passes the unpin rule: the reason must be at least 20 characters and the retract is refused while the note's own check holds, it got a useful mark in the last 90 days or it was revised in the last 30 days (rewrite its text with revise instead), unless the reason quotes, between double quotes, the owner's own whole message about that note. A rule whose check bites is refused unless the reason names, by id, a live item whose check covers it; the refusal prints the revise that carries the check over. On a replica this queues instead of writing ('queued for the main machine' is not an error). Bringing the fact back later is a fresh remember, never a revise of the tombstone. Replies 'retracted <id> (<reason>) (event seq N)', or the refusal text.", annotations(title = "Retract an item", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     async fn retract(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<RetractArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         // THOR's own open point (step 14) is never a writer's to close: it
         // closes itself at the first evaluation start after its subject
         // settles. Refused before anything is queued or written; the store's
@@ -4598,9 +4596,7 @@ impl ThorMcpServer {
 
     #[tool(description = "Code lane: settles an item with more than one current head - what get reports as DIVERGED, from two machines revising the same fact apart. Read history first; never guess which head is real. Name the surviving revision hash in keep and every other current head in discard - leaving one out fails rather than silently discarding it. On a replica this queues instead of writing ('queued for the main machine' is not an error). The head set is rechecked under the write lock, so a head that appears mid-decision fails the call loudly instead of being dropped. Replies 'resolved <id> onto <keep> (event seq N)', or the refusal text.", annotations(title = "Resolve a divergence", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     async fn resolve(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ResolveArgs>) -> String {
-        if let Some(refused) = secret_in_arguments(&raw) {
-            return refused;
-        }
+        refuse_a_secret!(raw);
         if let Some(queued) = self.capture("resolve", &args) {
             return queued;
         }

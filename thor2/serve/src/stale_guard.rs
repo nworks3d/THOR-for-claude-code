@@ -89,7 +89,7 @@ pub enum Mode {
 /// `absent_guard::default_marker_path`): a project directory could otherwise
 /// plant one and silently flip this guard off for every session in it.
 pub fn default_mode_config_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("stale-guard-mode.json")
+    thor_core::sidecar::beside(db, "stale-guard-mode.json")
 }
 
 /// Parse `stale-guard-mode.json`'s one key: `{"mode": "off"|"on"}`. Mirrors
@@ -126,7 +126,7 @@ pub fn resolve_mode(mode_config_text: Option<&str>) -> Mode {
 /// `absent_guard::default_marker_path` - see this module's own doc comment
 /// for why the two must never share a key space.
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("stale-guard-blocked.json")
+    thor_core::sidecar::beside(db, "stale-guard-blocked.json")
 }
 
 /// Parse the marker file: the set of session ids already blocked once by
@@ -195,7 +195,7 @@ pub fn rule_version(store: &thor_core::event_store::EventStore, id: &str) -> i64
 
 /// Where the per-rule record of which conversations were held for it lives.
 pub fn default_held_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("stale-guard-held.json")
+    thor_core::sidecar::beside(db, "stale-guard-held.json")
 }
 
 /// The conversations one rule held, and the rule's own last log position when it

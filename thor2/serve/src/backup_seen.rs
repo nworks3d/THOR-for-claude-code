@@ -13,35 +13,21 @@
 //! nothing has tried for more than two days (the copy was switched off: a
 //! failure nobody is retrying is not news at every start).
 
+use crate::failing_run::{date, quoted_reason, read_state, still_tried};
 use std::path::Path;
 
 /// The file the backup keeps its last attempt in, beside the memory.
 const FILE: &str = "backup-state.json";
 
-/// A failure whose last attempt is older than this is no longer being retried.
-const RETRIED_WITHIN_SECS: i64 = 2 * 86_400;
-
-/// The longest reason quoted.
-const REASON_CHARS: usize = 160;
-
-fn date(unix: i64) -> String {
-    crate::time::iso8601_from_unix(unix).chars().take(10).collect()
-}
-
 /// The sentence about a safety copy that is failing now, or `None`.
 pub fn problem_words(db: &Path, now: i64) -> Option<String> {
-    let text = std::fs::read_to_string(db.with_file_name(FILE)).ok()?;
-    let state: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let state = read_state(db, FILE)?;
     let number = |name: &str| state.get(name).and_then(|v| v.as_i64()).unwrap_or(0);
     let (since, attempt, last_ok) = (number("failing_since_unix"), number("last_attempt_unix"), number("last_ok_unix"));
-    if since <= 0 || now - attempt > RETRIED_WITHIN_SECS {
+    if since <= 0 || !still_tried(attempt, now) {
         return None;
     }
-    let reason: String = state.get("last_error").and_then(|v| v.as_str()).unwrap_or("").chars().take(REASON_CHARS).collect();
-    let reason = match reason.trim() {
-        "" => String::new(),
-        why => format!(" ({why})"),
-    };
+    let reason = quoted_reason(state.get("last_error").and_then(|v| v.as_str()).unwrap_or(""));
     let covered = match last_ok {
         0 => "no copy has been made yet".to_string(),
         at => format!("the last copy that worked is of {}", date(at)),
@@ -65,12 +51,7 @@ mod tests {
     use super::*;
 
     fn store(state: Option<serde_json::Value>) -> (tempfile::TempDir, std::path::PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        if let Some(state) = state {
-            std::fs::write(db.with_file_name(FILE), state.to_string()).unwrap();
-        }
-        (dir, db)
+        crate::failing_run::fixture(FILE, state)
     }
 
     #[test]
@@ -98,7 +79,7 @@ mod tests {
         })));
         assert_eq!(session_line(&switched_off, now), None, "nothing has tried for weeks: the copy was switched off");
         let (_bad, broken) = store(None);
-        std::fs::write(broken.with_file_name(FILE), "not json").unwrap();
+        std::fs::write(thor_core::sidecar::beside(&broken, FILE), "not json").unwrap();
         assert_eq!(session_line(&broken, now), None);
     }
 

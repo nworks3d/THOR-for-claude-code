@@ -57,7 +57,7 @@ pub fn key_of(project: &str) -> String {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read_map(file: &Path) -> BTreeMap<String, String> {
@@ -161,7 +161,7 @@ pub fn commit_line(project: &str, install: &str, db: &Path) -> String {
 /// remembered so the rest of the session stays quiet. A file that cannot be
 /// read or written means the line is shown, never lost.
 pub fn ask_once_this_session(db: &Path, session_id: &str, project: &str, record: bool) -> bool {
-    let file = db.parent().unwrap_or_else(|| Path::new(".")).join(ASKED_FILE);
+    let file = thor_core::sidecar::beside(db, ASKED_FILE);
     let entry = format!("{session_id}\t{}", key_of(project));
     let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
     let mut asked: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

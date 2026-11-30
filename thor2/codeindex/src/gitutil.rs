@@ -13,11 +13,6 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The Windows process-creation flag that starts a console program without a
-/// console window.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 /// Every program this crate starts is started here, and nowhere else (a test
 /// holds that). A tool server or a hook runs without a console of its own, and
 /// Windows then gives each console program it starts - git, here - a window of
@@ -25,18 +20,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The hot paths (`where_used`, `search_code`, the refresh after a commit) start
 /// git several times per answer.
 fn command(program: impl AsRef<OsStr>) -> Command {
-    without_console_window(Command::new(program))
-}
-
-#[cfg(windows)]
-fn without_console_window(mut command: Command) -> Command {
-    use std::os::windows::process::CommandExt as _;
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
-}
-
-#[cfg(not(windows))]
-fn without_console_window(command: Command) -> Command {
+    let mut command = Command::new(program);
+    thor_core::process::without_console_window(&mut command);
     command
 }
 

@@ -128,7 +128,7 @@ pub fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
     if is_held(path) {
         return Ok(());
     }
-    write_atomic(path, contents.as_ref())
+    thor_core::file_write::write_in_one_piece(path, contents.as_ref())
 }
 
 /// `write`, for a file that holds a person's own choice (a mode, a folder they named, a yes or
@@ -144,7 +144,7 @@ pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result
     if is_held(path) {
         return Ok(());
     }
-    write_atomic_with(path, contents.as_ref(), true)
+    thor_core::file_write::write_in_one_piece_durably(path, contents.as_ref())
 }
 
 /// `write` for a file that is written whatever the folder's hold says: a copy's own evaluation
@@ -154,48 +154,7 @@ pub fn write_always(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<
     if writes_skipped() {
         return Err(skipped_for_want_of_the_lock());
     }
-    write_atomic(path, contents.as_ref())
-}
-
-fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    write_atomic_with(path, contents, false)
-}
-
-fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Result<()> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
-    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = path.with_file_name(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-    if flush {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&temp)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-    } else {
-        std::fs::write(&temp, contents)?;
-    }
-    // On Windows a rename over a file that another writer is replacing at that instant is
-    // refused. It is tried again for up to a second: with only a fifth of a second a busy
-    // machine (a build running beside the hooks) dropped a state write now and then, and a
-    // dropped write is how a "said once" line comes back.
-    //
-    // WRITERS OF ONE PROCESS TAKE TURNS. The retries are for a writer in ANOTHER process, which
-    // is rare. Ten threads of one process renaming over the same file at once refuse each other
-    // far more often, and on a loaded machine a thread could lose every one of its two hundred
-    // tries ("access denied" after a full second). Inside one process there is
-    // nothing to gain from racing, so the renames of a process go one at a time.
-    static RENAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = RENAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut last = Ok(());
-    for _ in 0..200 {
-        match std::fs::rename(&temp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = Err(e),
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let _ = std::fs::remove_file(&temp);
-    last
+    thor_core::file_write::write_in_one_piece(path, contents.as_ref())
 }
 
 /// A lock file older than this was left by a hook that died. A writer holds the lock for

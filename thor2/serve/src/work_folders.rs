@@ -78,11 +78,11 @@ const FIRST_LINE_BYTES: u64 = 4096;
 pub const OVERVIEW_ADVICE: &str = "Look here before writing a new helper script; a new reusable helper gets its own folder here with a README whose first line says what it does.";
 
 pub fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn cache_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(CACHE_FILE)
+    thor_core::sidecar::beside(db, CACHE_FILE)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -69,7 +69,7 @@ pub enum Owns {
 }
 
 fn owner_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(OWNER_FILE)
+    thor_core::sidecar::beside(db, OWNER_FILE)
 }
 
 /// The owner on file, `None` when there is none or the file is unreadable (the
@@ -83,7 +83,7 @@ pub fn owner_on_file(db: &Path) -> Option<Owner> {
 const WAITING_FILE: &str = "order-waiting.json";
 
 fn waiting_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(WAITING_FILE)
+    thor_core::sidecar::beside(db, WAITING_FILE)
 }
 
 fn waiting_since(db: &Path) -> Option<i64> {

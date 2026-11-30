@@ -81,18 +81,8 @@ pub trait GitHooksPath {
 pub struct RealGit;
 
 fn git_command() -> std::process::Command {
-    without_console_window(std::process::Command::new("git"))
-}
-
-#[cfg(windows)]
-fn without_console_window(mut command: std::process::Command) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    command
-}
-
-#[cfg(not(windows))]
-fn without_console_window(command: std::process::Command) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    thor_core::process::without_console_window(&mut command);
     command
 }
 
@@ -400,16 +390,13 @@ impl RunningPrograms for RealProcesses {
         let mut paths: Vec<String> = Vec::new();
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
-            let out = std::process::Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
-                ])
-                .creation_flags(0x0800_0000)
-                .output();
+            let out = thor_core::process::without_console_window(std::process::Command::new("powershell").args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
+            ]))
+            .output();
             if let Ok(out) = out {
                 paths.extend(String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()));
             }

@@ -825,11 +825,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
     }
     let mut command = Command::new(&exe);
     command.arg("--version").stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let mut child = command.spawn().ok()?;
     let started = std::time::Instant::now();
     loop {

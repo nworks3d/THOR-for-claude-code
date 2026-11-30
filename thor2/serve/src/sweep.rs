@@ -75,7 +75,7 @@ const NOTE_CANDIDATES_MAX: usize = 25_000;
 pub const NAMED_MAX: usize = 6;
 
 pub fn state_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(STATE_FILE)
+    thor_core::sidecar::beside(db, STATE_FILE)
 }
 
 /// FNV-1a, 64 bit, as 16 hex digits: stable across builds and platforms.

@@ -54,11 +54,10 @@ impl Protected {
     pub fn current(db: &Path) -> Self {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
         let mut claude = Vec::new();
-        if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        if let Some(dir) = crate::claude_dirs::config_dir_var() {
             claude.push(PathBuf::from(dir));
         }
-        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-        if let Some(home) = &home {
+        if let Some(home) = crate::claude_dirs::home_dir() {
             claude.push(home.join(".claude"));
         }
         Self::new(db.parent(), exe_dir.as_deref(), &claude)
@@ -902,8 +901,6 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
     false
 }
 
-/// The bodies of the unquoted `{ ... }` blocks of a command that hold a space: a PowerShell
-/// scriptblock, a shell group. A brace expression (`{a,b}`), `${x}` and `@{ }` are not blocks.
 /// The commands inside every `$( ... )`, `<( ... )` and `>( ... )` of `command`, nested ones
 /// included, as texts of their own. A shell runs them wherever they stand, also inside double
 /// quotes; inside single quotes they are plain text. The word tokenizer keeps `$(` glued to the
@@ -913,6 +910,13 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
 /// Bounded, and never by calling itself: a crafted nest of thousands of `$(` must cost a moment
 /// and can never crash the hook. At most `SUBSTITUTIONS_READ` bodies are read, nested at most
 /// `SUBSTITUTION_LEVELS` deep; what lies beyond is read by the levels that are.
+///
+/// This is not `model::shell`'s lexer on purpose: that one reads a command into parsed segments
+/// (words, redirects, unit text), while this guard judges each body as TEXT of its own with its
+/// own tokenizer (`command_writes_protected` runs again on it), and needs bodies the lexer never
+/// hands out as text. `without_data_heredocs` differs the same way: it hands back the command
+/// text with the data-only heredoc bodies cut out and an `xargs` heredoc rewritten as a pipe,
+/// where the lexer attaches a body to the command that declared it.
 fn substitutions(command: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut waiting: Vec<(String, usize)> = vec![(command.to_string(), 0)];
@@ -1047,6 +1051,8 @@ fn without_data_heredocs(command: &str) -> String {
     out.join("\n")
 }
 
+/// The bodies of the unquoted `{ ... }` blocks of a command that hold a space: a PowerShell
+/// scriptblock, a shell group. A brace expression (`{a,b}`), `${x}` and `@{ }` are not blocks.
 pub(crate) fn script_blocks(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut blocks = Vec::new();

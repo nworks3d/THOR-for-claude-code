@@ -68,7 +68,7 @@ pub struct ShipState {
 /// state lives in git history instead of a sidecar; here there is no git
 /// history to read, so this is the smallest file that fits).
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("sync-ship-state.json")
+    thor_core::sidecar::beside(db, "sync-ship-state.json")
 }
 
 /// Read the last recorded successful ship, or `None` when this machine has

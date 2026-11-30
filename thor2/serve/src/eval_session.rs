@@ -80,7 +80,7 @@ pub const EVAL_COMMAND_NAMES: &[&str] = &[EVAL_COMMAND_NAME, "t-eval"];
 /// name, one per line (a leading `/` is fine), beside the store - so opening
 /// it under that name starts an evaluation too. Optional.
 pub fn extra_names_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-command-names.txt")
+    thor_core::sidecar::beside(db, "eval-command-names.txt")
 }
 
 /// Every name that opens the evaluation routine on this machine:
@@ -99,7 +99,7 @@ pub fn command_names(db: &Path) -> Vec<String> {
 /// The retired handover sidecar (see this module's doc comment). Named only
 /// so it can be deleted.
 pub fn retired_handover_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("evaluation-sessions.json")
+    thor_core::sidecar::beside(db, "evaluation-sessions.json")
 }
 
 /// Delete the retired handover sidecar when it is still there. Called at
@@ -264,7 +264,7 @@ pub enum StartRefused {
 #[allow(clippy::result_large_err)]
 pub fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     let end = Instant::now() + start_box();
-    let began = try_begin_until(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref(), Some(end))?;
+    let began = try_begin_until(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref(), Some(end))?;
     let decided = decide_by(store, began.start, end);
     Ok(Started { start: with_fired(store, decided), fresh: began.fresh })
 }
@@ -300,7 +300,7 @@ pub fn running_elsewhere_note(start: &EvaluationStart, idle_minutes: i64) -> Str
 // StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
 #[allow(clippy::result_large_err)]
 pub fn try_begin(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
-    try_begin_in(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref())
+    try_begin_in(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `try_begin`, reading the owner's messages (`crate::said`) from the session
@@ -1277,7 +1277,7 @@ fn machine_pass_until(
         store,
         start.frozen.prev_report_seq,
         start.frozen.started_seq,
-        crate::attest::transcripts_root().as_deref(),
+        crate::claude_dirs::projects_dir().as_deref(),
     );
     machine.signals = Some(model::store::signals_so_far_of(
         store,

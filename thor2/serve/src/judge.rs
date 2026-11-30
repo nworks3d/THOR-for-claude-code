@@ -99,7 +99,7 @@ pub struct JudgeConfig {
 /// project directory could otherwise plant one and redirect every judge call
 /// somewhere the owner never chose.
 pub fn default_judge_config_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-judge-config.json")
+    thor_core::sidecar::beside(db, "guard-judge-config.json")
 }
 
 /// Parse the judge config. Missing file, malformed JSON, a missing/empty

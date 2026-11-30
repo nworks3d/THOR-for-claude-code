@@ -112,7 +112,7 @@ impl Sandbox {
     }
 
     /// Write a (fake, non-empty) eval command file at the exact path
-    /// `usefulness::default_eval_command_path` would resolve to under this
+    /// `serve::claude_dirs::eval_command_file` would resolve to under this
     /// sandbox's own HOME - so the debt's message can name a file that is
     /// really there.
     fn seed_eval_command(&self) {

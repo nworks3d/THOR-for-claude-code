@@ -118,12 +118,6 @@ pub fn default_data_dir() -> Option<PathBuf> {
     Some(base.join("thor2"))
 }
 
-/// The user's home directory: `USERPROFILE` on Windows, then `HOME`. The one
-/// thing every default path below is relative to.
-fn home_dir() -> Option<PathBuf> {
-    std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
-}
-
 /// Claude Code's per-user settings file, where its `hooks` and `permissions`
 /// live: `~/.claude/settings.json`.
 ///
@@ -413,29 +407,6 @@ pub fn render_eval_command(bin_dir: &Path, db: &Path) -> String {
         .replace("{{THOR_SAID_ALLOW}}", &model::store::said_allow_entry(&serve_program(bin_dir), Some(db)))
 }
 
-/// Claude Code's per-user commands folder: `<config folder>/commands`, the config
-/// folder being `CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise.
-/// Same base directory as `default_settings_path` - one documented per-user
-/// location, not a guess, so a file placed here is exactly where typing
-/// `/thor-eval` looks.
-///
-/// The rule is `serve::claude_dirs::eval_command_file`, the very function the Stop
-/// hook's own evaluation debt (`serve::usefulness::default_eval_command_path`) reads
-/// to name this file, so the two can never disagree.
-pub fn default_eval_command_path() -> Option<PathBuf> {
-    serve::claude_dirs::eval_command_file()
-}
-
-/// The rule for a home folder with no `CLAUDE_CONFIG_DIR` set: the path `install`
-/// writes the evaluation routine to, given Claude Code's per-user home candidates
-/// exactly as `std::env::var` would hand them over (`USERPROFILE` tried first, then
-/// `HOME`). Pure, for the same reason as every `_from` function of
-/// `serve::claude_dirs`: `std::env::set_var` is process-wide and races across
-/// parallel test threads.
-pub fn eval_command_path_from(userprofile: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    serve::claude_dirs::eval_command_file_from(None, userprofile.or(home).map(std::ffi::OsStr::new))
-}
-
 /// How `settle_mode` came to its answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeHow {
@@ -572,12 +543,12 @@ struct EvalRoutineRecord {
 /// The small record beside the memory of the hash of the routine THOR itself
 /// last wrote.
 pub fn eval_routine_record_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-routine-written.json")
+    thor_core::sidecar::beside(db, "eval-routine-written.json")
 }
 
 /// Where the old routine goes when the owner had changed it, beside the memory.
 pub fn eval_routine_backup_dir(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-routine-backups")
+    thor_core::sidecar::beside(db, "eval-routine-backups")
 }
 
 fn read_whole_eval_routine_record(db: &Path) -> Option<EvalRoutineRecord> {
@@ -645,11 +616,7 @@ pub struct HookSpec {
 pub fn launch_problem(serve_exe: &Path) -> Option<String> {
     let mut command = std::process::Command::new(serve_exe);
     command.arg("--version");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     match command.output() {
         Err(e) => Some(format!(
             "{} could not be started ({e}). Windows or your antivirus is probably blocking it (Smart App Control and \
@@ -2613,7 +2580,7 @@ fn registration_top(cwd: &Path) -> Option<PathBuf> {
 /// topic (everything a person ever does there would share one memory).
 pub fn topic_folder_name(dir: &Path) -> Result<String, RegisterRefusal> {
     let too_broad = |has_memory: bool| {
-        let what = match home_dir().and_then(|home| serve::inventory::broad_place(&home, dir)) {
+        let what = match serve::claude_dirs::home_dir().and_then(|home| serve::inventory::broad_place(&home, dir)) {
             Some(what) if what == "drive root" => "whole drive".to_string(),
             Some(what) if what == "home folder" => "whole home folder".to_string(),
             Some(what) => format!("{what} folder"),
@@ -2621,7 +2588,7 @@ pub fn topic_folder_name(dir: &Path) -> Result<String, RegisterRefusal> {
         };
         RegisterRefusal::TooBroad { cwd: root_string(dir), what, has_memory }
     };
-    if home_dir().is_some_and(|home| serve::inventory::broad_place(&home, dir).is_some()) {
+    if serve::claude_dirs::home_dir().is_some_and(|home| serve::inventory::broad_place(&home, dir).is_some()) {
         return Err(too_broad(dir.join(".thor-project").is_file()));
     }
     dir.file_name().and_then(|n| n.to_str()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).ok_or_else(|| too_broad(false))

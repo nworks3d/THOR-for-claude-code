@@ -68,7 +68,7 @@ pub struct Owed {
 }
 
 pub fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 /// The record, or an empty one when there is none.
@@ -160,19 +160,11 @@ impl StopBudget {
         self.owed.iter().find(|unit| !ran.contains(*unit)).cloned()
     }
 
-    /// For measuring a slow Stop by hand: with `THOR_STOP_TRACE` set, how long this Stop has run
-    /// when it reaches `point`, on stderr.
-    pub fn trace(&self, point: &str) {
-        if std::env::var_os("THOR_STOP_TRACE").is_some() {
-            eprintln!("stop-trace: {} ms, {point}", self.started.elapsed().as_millis());
-        }
-    }
-
     /// Whether the upkeep step `step` may start. When it may not, the first such
     /// step of this Stop is counted in the record (`record` false: nothing is
     /// written, a read-only or no-record call).
     pub fn allow(&self, db: &Path, step: &str, record: bool) -> bool {
-        self.trace(step);
+        crate::trace::point(step);
         if record {
             self.recording.set(true);
         }

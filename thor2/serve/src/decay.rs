@@ -145,12 +145,11 @@ struct KeptFolds {
 fn kept_folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
     let Some(db) = store.path() else { return DecayContext::folds(store) };
     let fingerprints = (|| {
-        let notes = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten()?;
+        let notes = store.kept_heads_fingerprint()?;
         Some((store.verdict_fingerprint().ok()?, notes))
     })();
     let Some((verdicts, notes)) = fingerprints else { return DecayContext::folds(store) };
-    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db").to_string();
-    let path = db.with_file_name(format!("{name}.verdict-folds.json"));
+    let path = thor_core::sidecar::named_after(&db, ".verdict-folds.json");
     let kept: Option<KeptFolds> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
     if let Some(kept) = kept.filter(|k| k.verdicts == verdicts && k.notes == notes) {
         let noise = kept.noise.into_iter().map(|(id, placeless, places)| (id, NoiseTally { placeless, places })).collect();

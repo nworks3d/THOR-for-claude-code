@@ -501,7 +501,7 @@ pub struct Ask {
 }
 
 pub fn state_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("copy-eval.json")
+    thor_core::sidecar::beside(db, "copy-eval.json")
 }
 
 pub fn read_state(db: &Path) -> CopyEvalState {

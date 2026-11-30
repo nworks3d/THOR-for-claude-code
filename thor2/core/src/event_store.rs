@@ -1262,6 +1262,13 @@ impl EventStore {
         self.conn.query_row("SELECT COALESCE(MAX(head_seq), 0), COUNT(*) FROM head_state", [], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
+    /// `projected_heads_fingerprint`, only when the projection is current and the fingerprint
+    /// can be read: the key a list derived from the live items is kept under. `None` means the
+    /// list must be worked out from the store and nothing may be kept.
+    pub fn kept_heads_fingerprint(&self) -> Option<(i64, i64)> {
+        self.heads_projection_current().then(|| self.projected_heads_fingerprint().ok()).flatten()
+    }
+
     /// Is this rev a CURRENT head of its entity? (Point lookup on the PK.)
     pub fn projected_is_head(&self, entity_id: &str, rev_hash: &str) -> bool {
         self.conn

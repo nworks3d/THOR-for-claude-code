@@ -148,11 +148,11 @@ impl Marker {
 pub const DOCTOR_STALE_SECS: i64 = 3 * 24 * 3600;
 
 pub fn marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MARKER)
+    crate::sidecar::beside(db, MARKER)
 }
 
 pub fn telemetry_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(TELEMETRY)
+    crate::sidecar::beside(db, TELEMETRY)
 }
 
 /// Whether the store at `db` is a copy: the marker is there, or `THOR_COPY=1`.
@@ -167,27 +167,8 @@ pub fn read_marker(db: &Path) -> Marker {
 
 /// Write the marker (atomically: a temporary file, then a rename).
 pub fn write_marker(db: &Path, marker: &Marker) -> std::io::Result<()> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    // The renames of one process go one at a time (a rename over a file another writer is
-    // replacing at that instant is refused on Windows).
-    static RENAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let path = marker_path(db);
-    // One temporary file per writer: a name every writer shared let two of them write into the
-    // same file and rename half of it over the marker.
-    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{MARKER}.{}.{unique}.tmp", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_string_pretty(marker).unwrap_or_else(|_| "{}".into()))?;
-    let _turn = RENAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut last = Ok(());
-    for _ in 0..200 {
-        match std::fs::rename(&tmp, &path) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = Err(e),
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let _ = std::fs::remove_file(&tmp);
-    last
+    let text = serde_json::to_string_pretty(marker).unwrap_or_else(|_| "{}".into());
+    crate::file_write::write_in_one_piece(&marker_path(db), text.as_bytes())
 }
 
 /// Append one telemetry line: what a normal hook would have written to the log.
@@ -291,12 +272,8 @@ pub fn spawn_pull(db: &Path) -> bool {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // CREATE_NO_WINDOW | DETACHED_PROCESS: no console window, outlives the hook.
-        command.creation_flags(0x0800_0000 | 0x0000_0008);
-    }
+    // No console window, and the pull outlives the hook.
+    crate::process::detached_without_console_window(&mut command);
     command.spawn().is_ok()
 }
 

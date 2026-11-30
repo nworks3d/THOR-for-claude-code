@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use std::path::PathBuf;
 use model::item::{Item, Kind};
 use model::store::{EvaluationValidation, HookFault, VerdictShares, EVAL_VALIDATOR_ACTOR};
 

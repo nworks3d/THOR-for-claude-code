@@ -32,7 +32,7 @@ pub const LINE_MAX_CHARS: usize = 600;
 const SESSIONS_KEPT: usize = 50;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read(db: &Path) -> BTreeMap<String, Vec<String>> {

@@ -42,7 +42,7 @@ pub struct Seen {
 }
 
 pub fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read_all(db: &Path) -> BTreeMap<String, Seen> {

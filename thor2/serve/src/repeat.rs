@@ -91,7 +91,7 @@ pub fn key_for(session_id: &str, agent_id: Option<&str>) -> String {
 
 fn file_for(db: &Path, key: &str) -> PathBuf {
     let name: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(120).collect();
-    db.parent().unwrap_or_else(|| Path::new(".")).join(DIR).join(format!("{name}.json"))
+    thor_core::sidecar::beside(db, DIR).join(format!("{name}.json"))
 }
 
 /// What the file says. A file of the earlier format (a map of counts) is read

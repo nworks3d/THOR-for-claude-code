@@ -20,7 +20,7 @@ use clap::Parser;
 use std::path::Path;
 use ops::githooks;
 use ops::install::{
-    check_registration, check_registration_at, default_data_dir, default_eval_command_path, default_settings_path,
+    check_registration, check_registration_at, default_data_dir, default_settings_path,
     default_user_mcp_path, ensure_store, install_hooks, install_tool_server, record_project_opened,
     record_topic_opened, register_command_for, topic_of, register_root_for, register_root_remote, seed_eval_command, seed_response_rulebook,
     seed_working_contract_at, standard_hooks, write_project_marker, EvalCommandOutcome, HookOutcome, HookSpec,
@@ -1584,7 +1584,7 @@ fn tidy_main(cli: &Cli) -> ExitCode {
         eprintln!("REFUSED: name the memory with --db (an existing thor.db). Nothing was changed.");
         return ExitCode::FAILURE;
     };
-    let Some(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok().map(PathBuf::from) else {
+    let Some(home) = serve::claude_dirs::home_dir() else {
         eprintln!("REFUSED: could not find your home folder. Nothing was changed.");
         return ExitCode::FAILURE;
     };
@@ -1939,7 +1939,7 @@ fn run(cli: Cli) -> ExitCode {
             }
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
-            if let Some(home) = serve::inventory::home_dir() {
+            if let Some(home) = serve::claude_dirs::home_dir() {
                 let _ = serve::inventory::snapshot_loose_now(&db, &home);
             }
         }
@@ -2041,7 +2041,7 @@ fn run(cli: Cli) -> ExitCode {
     // settled in bulk. Written regardless of --no-mcp (see
     // seed_eval_command's own doc comment for why). A copy that is already
     // there is brought up to date; one the owner changed is saved first.
-    match default_eval_command_path() {
+    match serve::claude_dirs::eval_command_file() {
         Some(path) => {
             let bin_dir = serve_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
             match seed_eval_command(&path, &bin_dir, &db) {

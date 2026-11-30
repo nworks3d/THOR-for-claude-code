@@ -360,7 +360,7 @@ pub struct KnownFolder {
 /// the style of `stale-guard-mode.json`. Absent, unreadable or anything else
 /// means on. The session start line is never switched off by it.
 pub fn ask_is_off(db: &std::path::Path) -> bool {
-    let file = db.parent().unwrap_or_else(|| std::path::Path::new(".")).join("no-project-ask-mode.json");
+    let file = thor_core::sidecar::beside(db, "no-project-ask-mode.json");
     let Ok(text) = std::fs::read_to_string(file) else { return false };
     serde_json::from_str::<serde_json::Value>(&text)
         .ok()

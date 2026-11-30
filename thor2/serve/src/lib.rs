@@ -132,6 +132,7 @@ pub mod judge;
 pub mod leftover_scripts;
 pub mod legit;
 pub mod backup_seen;
+pub(crate) mod failing_run;
 pub mod compact_handback;
 pub mod length_reminder;
 pub mod live;

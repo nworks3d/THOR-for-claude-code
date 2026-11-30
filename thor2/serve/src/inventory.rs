@@ -167,11 +167,6 @@ fn pattern_form(p: &Path) -> String {
     norm_with(p, true)
 }
 
-/// The user's home folder: `USERPROFILE`, then `HOME`.
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
-}
-
 /// Is this folder one of the places that are far too broad to be one subject:
 /// the home folder, Desktop, Documents, Downloads (also below a OneDrive
 /// folder) or a drive root? The word it gives is for the person's eyes.
@@ -479,14 +474,9 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
 /// is this process's own home folder: a home named by hand (`--home`, a test)
 /// is looked at as it is, and never at the transcripts of whoever runs the program.
 pub fn default_projects_dir(home: &Path) -> PathBuf {
-    let own_home = home_dir().is_some_and(|own| norm(&own) == norm(home));
+    let own_home = crate::claude_dirs::home_dir().is_some_and(|own| norm(&own) == norm(home));
     let config_dir = if own_home { crate::claude_dirs::config_dir_var() } else { None };
-    default_projects_dir_from(config_dir.as_deref(), home)
-}
-
-/// `default_projects_dir`, with the value of `CLAUDE_CONFIG_DIR` handed in.
-pub fn default_projects_dir_from(config_dir: Option<&std::ffi::OsStr>, home: &Path) -> PathBuf {
-    crate::claude_dirs::projects_dir_from(config_dir, Some(home.as_os_str())).unwrap_or_else(|| home.join(".claude").join("projects"))
+    crate::claude_dirs::projects_dir_from(config_dir.as_deref(), Some(home.as_os_str())).unwrap_or_else(|| home.join(".claude").join("projects"))
 }
 
 fn transcript_files(projects_dir: &Path) -> Vec<PathBuf> {
@@ -600,7 +590,7 @@ fn classify(home: &Path, dir: &Path) -> (bool, Option<String>) {
 pub const SNAPSHOT_FILE: &str = "loose-snapshot.json";
 
 fn snapshot_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(SNAPSHOT_FILE)
+    thor_core::sidecar::beside(db, SNAPSHOT_FILE)
 }
 
 /// The most paths the snapshot keeps: a hard cap so the file stays small on a
@@ -980,16 +970,10 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
     }
 
-    /// The transcripts folder follows `CLAUDE_CONFIG_DIR`, and a home folder named by
-    /// hand is looked at as it is.
+    /// A home folder named by hand is looked at as it is: `CLAUDE_CONFIG_DIR` (set on this machine
+    /// or not) is read only for this process's own home folder.
     #[test]
-    fn the_transcripts_folder_follows_the_config_folder_and_a_home_named_by_hand_is_taken_as_it_is() {
-        use std::ffi::OsStr;
-        let home = Path::new("/home/ann");
-        assert_eq!(default_projects_dir_from(None, home), Path::new("/home/ann/.claude/projects"));
-        assert_eq!(default_projects_dir_from(Some(OsStr::new("")), home), Path::new("/home/ann/.claude/projects"));
-        assert_eq!(default_projects_dir_from(Some(OsStr::new("/data/cfg")), home), Path::new("/data/cfg/projects"));
-        // A home that is not this process's own: the variable (set on this machine or not) is not read.
+    fn a_home_named_by_hand_is_taken_as_it_is() {
         let not_mine = Path::new("/not/the/home/folder/of/this/test/run");
         assert_eq!(default_projects_dir(not_mine), not_mine.join(".claude").join("projects"));
     }

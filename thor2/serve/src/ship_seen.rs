@@ -13,34 +13,20 @@
 //! start). The caller says nothing from here while the receiver is known not to answer, since that
 //! line already names it.
 
+use crate::failing_run::{date, quoted_reason, read_state, still_tried};
 use std::path::Path;
 
 /// The file `sync ship` keeps its last attempt in, beside the memory.
 const FILE: &str = "sync-ship-state.json";
 
-/// A failure whose last attempt is older than this is no longer being retried.
-const RETRIED_WITHIN_SECS: i64 = 2 * 86_400;
-
-/// The longest reason quoted.
-const REASON_CHARS: usize = 160;
-
-fn date(unix: i64) -> String {
-    crate::time::iso8601_from_unix(unix).chars().take(10).collect()
-}
-
 /// The sentence about a ship that is failing now, or `None`.
 pub fn problem_words(db: &Path, now: i64) -> Option<String> {
-    let text = std::fs::read_to_string(db.with_file_name(FILE)).ok()?;
-    let state: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
-    let reason: String = state.get("last_attempt_error").and_then(|v| v.as_str())?.chars().take(REASON_CHARS).collect();
+    let state = read_state(db, FILE)?;
+    let reason = quoted_reason(state.get("last_attempt_error").and_then(|v| v.as_str())?);
     let attempt = state.get("last_attempt_unix").and_then(|v| v.as_i64()).unwrap_or(0);
-    if attempt <= 0 || now - attempt > RETRIED_WITHIN_SECS {
+    if !still_tried(attempt, now) {
         return None;
     }
-    let reason = match reason.trim() {
-        "" => String::new(),
-        why => format!(" ({why})"),
-    };
     let covered = match state.get("completed_unix").and_then(|v| v.as_i64()).unwrap_or(0) {
         0 => "no copy has reached the other machine yet".to_string(),
         at => format!("the last copy that reached it is of {}", date(at)),
@@ -64,12 +50,7 @@ mod tests {
     const NOW: i64 = 1_796_000_000;
 
     fn store(state: Option<serde_json::Value>) -> (tempfile::TempDir, std::path::PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        if let Some(state) = state {
-            std::fs::write(db.with_file_name(FILE), state.to_string()).unwrap();
-        }
-        (dir, db)
+        crate::failing_run::fixture(FILE, state)
     }
 
     #[test]
@@ -101,7 +82,7 @@ mod tests {
         })));
         assert_eq!(session_line(&switched_off, NOW), None, "nothing has tried for weeks: the ship was switched off");
         let (_bad, broken) = store(None);
-        std::fs::write(broken.with_file_name(FILE), "not json").unwrap();
+        std::fs::write(thor_core::sidecar::beside(&broken, FILE), "not json").unwrap();
         assert_eq!(session_line(&broken, NOW), None);
     }
 }

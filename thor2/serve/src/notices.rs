@@ -20,7 +20,7 @@ pub const FILE: &str = "info-notice-log.json";
 pub const QUIET_SECONDS: i64 = 24 * 3600;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 /// Whether the `kind` line of `project` is due now: it was never shown, or

@@ -126,14 +126,11 @@ pub fn machine_was_stopping_near(unix: i64) -> bool {
 
 #[cfg(windows)]
 fn power_event_in_log(from: &str, to: &str) -> bool {
-    use std::os::windows::process::CommandExt;
     let query = format!(
         "*[System[(EventID=1074 or EventID=6006 or EventID=42 or (EventID=1 and Provider[@Name='Microsoft-Windows-Power-Troubleshooter'])) \
          and TimeCreated[@SystemTime>='{from}' and @SystemTime<='{to}']]]"
     );
-    std::process::Command::new("wevtutil")
-        .args(["qe", "System", &format!("/q:{query}"), "/c:1", "/f:xml"])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+    thor_core::process::without_console_window(std::process::Command::new("wevtutil").args(["qe", "System", &format!("/q:{query}"), "/c:1", "/f:xml"]))
         .output()
         .map(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("<Event"))
         .unwrap_or(false)

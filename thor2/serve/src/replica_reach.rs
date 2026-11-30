@@ -29,7 +29,7 @@ struct Target {
 }
 
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("sync-ship-target.json")
+    thor_core::sidecar::beside(db, "sync-ship-target.json")
 }
 
 /// Remember the receiver URL of a `sync ship` that WORKED. An address that never once

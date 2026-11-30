@@ -348,8 +348,8 @@ pub fn broad_folder_label(name: &str) -> Option<&'static str> {
 /// folder for a person; this one only answers yes or no and lives here because
 /// `plain_root` needs it. The home folder is `USERPROFILE`, then `HOME`.
 pub fn is_too_broad_folder(dir: &Path) -> bool {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok();
-    is_too_broad_folder_with(home.as_deref().map(Path::new), dir)
+    let home = crate::claude_dirs::home_dir();
+    is_too_broad_folder_with(home.as_deref(), dir)
 }
 
 /// `is_too_broad_folder` with the home folder given, so a test never has to
@@ -577,7 +577,7 @@ fn url_rewrites(text: &str) -> Vec<(String, String)> {
 /// The rewrites of the user's own git configuration (`GIT_CONFIG_GLOBAL`, else
 /// `~/.gitconfig` and the XDG file). Empty when none can be read.
 fn user_url_rewrites() -> Vec<(String, String)> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    let home = crate::claude_dirs::home_dir();
     let mut files: Vec<PathBuf> = Vec::new();
     match std::env::var_os("GIT_CONFIG_GLOBAL") {
         Some(path) => files.push(PathBuf::from(path)),

@@ -122,8 +122,7 @@ struct Refused {
 type Grants = std::collections::BTreeMap<String, Vec<Refused>>;
 
 fn grants_path(db: &std::path::Path) -> std::path::PathBuf {
-    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db");
-    db.with_file_name(format!("{name}{GRANTS_SUFFIX}"))
+    thor_core::sidecar::named_after(db, GRANTS_SUFFIX)
 }
 
 /// Read, change and write the grants under their lock; sessions and calls past the window go.

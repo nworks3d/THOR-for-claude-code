@@ -22,9 +22,21 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-/// The home folder from the environment: `USERPROFILE`, then `HOME`.
+/// The home folder out of the two variables that can hold it: `userprofile` first, then `home`;
+/// a variable that is set but empty counts as not set.
+pub fn home_from(userprofile: Option<&OsStr>, home: Option<&OsStr>) -> Option<OsString> {
+    [userprofile, home].into_iter().flatten().find(|value| !value.is_empty()).map(OsStr::to_os_string)
+}
+
+/// The home folder from the environment: `USERPROFILE`, then `HOME`. The one place THOR reads
+/// the home folder.
 pub fn home_from_env() -> Option<OsString> {
-    ["USERPROFILE", "HOME"].iter().find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+    home_from(std::env::var_os("USERPROFILE").as_deref(), std::env::var_os("HOME").as_deref())
+}
+
+/// `home_from_env` as a path.
+pub fn home_dir() -> Option<PathBuf> {
+    home_from_env().map(PathBuf::from)
 }
 
 /// `CLAUDE_CONFIG_DIR` from the environment, when it is set and not empty.
@@ -119,6 +131,15 @@ mod tests {
         assert_eq!(state_file_from(set, home), Some(PathBuf::from("/data/claude-config/.claude.json")));
         assert_eq!(projects_dir_from(set, home), Some(PathBuf::from("/data/claude-config/projects")));
         assert_eq!(eval_command_file_from(set, home), Some(PathBuf::from("/data/claude-config/commands/thor-eval.md")));
+    }
+
+    #[test]
+    fn the_home_folder_is_the_first_variable_that_holds_something() {
+        assert_eq!(home_from(os("C:/Users/ann"), os("/home/ann")), Some(OsString::from("C:/Users/ann")));
+        assert_eq!(home_from(os(""), os("/home/ann")), Some(OsString::from("/home/ann")), "an empty USERPROFILE is not set");
+        assert_eq!(home_from(None, os("/home/ann")), Some(OsString::from("/home/ann")));
+        assert_eq!(home_from(os(""), os("")), None);
+        assert_eq!(home_from(None, None), None);
     }
 
     #[test]

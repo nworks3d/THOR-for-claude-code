@@ -5,7 +5,6 @@
 
 #![cfg(windows)]
 
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 
 fn script() -> PathBuf {
@@ -13,15 +12,13 @@ fn script() -> PathBuf {
 }
 
 fn run(sync: &std::path::Path, db: &std::path::Path) -> std::process::ExitStatus {
-    std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+    thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]))
         .arg(script())
         .arg("-SyncExe")
         .arg(sync)
         .arg("-Store")
         .arg(db)
         .args(["-To", "http://127.0.0.1:9"])
-        .creation_flags(0x0800_0000)
         .status()
         .unwrap()
 }

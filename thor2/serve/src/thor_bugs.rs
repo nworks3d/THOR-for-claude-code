@@ -47,7 +47,7 @@ use crate::bug_report::{self, Known, Mode, WriteUp};
 use model::store::{EvaluationStart, ATTESTER_ACTOR, SKEW_WHY};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use thor_core::event_store::{EventKind, EventStore};
 
 /// The candidates sidecar beside the store.
@@ -468,17 +468,13 @@ pub struct Book {
     pub nudged: BTreeMap<String, i64>,
 }
 
-fn sidecar(db: &Path, name: &str) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(name)
-}
-
 pub fn load(db: &Path) -> Book {
-    std::fs::read_to_string(sidecar(db, FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(thor_core::sidecar::beside(db, FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn save(db: &Path, book: &Book) {
     if let Ok(text) = serde_json::to_string_pretty(book) {
-        let _ = crate::store_dir::write(&sidecar(db, FILE), text);
+        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, FILE), text);
     }
 }
 
@@ -566,7 +562,7 @@ pub fn add(db: &Path, finding: Finding) -> bool {
 
 /// The mode the install wrote, `None` when it wrote none.
 pub fn read_mode(db: &Path) -> Option<Mode> {
-    let text = std::fs::read_to_string(sidecar(db, MODE_FILE)).ok()?;
+    let text = std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE)).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     match value.get("mode")?.as_str()? {
         "release" => Some(Mode::Release),
@@ -586,7 +582,7 @@ pub fn mode_word(mode: Mode) -> &'static str {
 /// first-session question 7). Nothing is then offered and nothing is sent, and
 /// a later plain install keeps it that way.
 pub fn bug_reports_off(db: &Path) -> bool {
-    std::fs::read_to_string(sidecar(db, MODE_FILE))
+    std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("mode").and_then(|m| m.as_str()).map(|m| m == "off"))
@@ -596,25 +592,25 @@ pub fn bug_reports_off(db: &Path) -> bool {
 /// Switch bug reporting off. `read_mode` then answers `None`, which is the
 /// state in which THOR offers nothing at all.
 pub fn write_bug_reports_off(db: &Path) -> std::io::Result<()> {
-    let mut object = std::fs::read_to_string(sidecar(db, MODE_FILE))
+    let mut object = std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     object.insert("mode".to_string(), serde_json::Value::String("off".to_string()));
-    crate::store_dir::write_durable(&sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    crate::store_dir::write_durable(&thor_core::sidecar::beside(db, MODE_FILE), serde_json::Value::Object(object).to_string())
 }
 
 /// Write the mode. Called by the installer, never by a hook.
 pub fn write_mode(db: &Path, mode: Mode) -> std::io::Result<()> {
     // The file also carries the plan (`serve::plan`): keep every other key.
-    let mut object = std::fs::read_to_string(sidecar(db, MODE_FILE))
+    let mut object = std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     object.insert("mode".to_string(), serde_json::Value::String(mode_word(mode).to_string()));
-    crate::store_dir::write_durable(&sidecar(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    crate::store_dir::write_durable(&thor_core::sidecar::beside(db, MODE_FILE), serde_json::Value::Object(object).to_string())
 }
 
 // --------------------------------------------------------------------- panics
@@ -629,7 +625,7 @@ pub struct PanicRecord {
 }
 
 fn read_panics(db: &Path) -> Vec<PanicRecord> {
-    std::fs::read_to_string(sidecar(db, PANIC_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(thor_core::sidecar::beside(db, PANIC_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 /// Remember that a hook panicked. Must itself never panic: every step is
@@ -640,7 +636,7 @@ pub fn record_panic(db: &Path, event: &str, location: &str) {
     let skip = all.len().saturating_sub(PANICS_KEPT);
     all.drain(..skip);
     if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(&sidecar(db, PANIC_FILE), text);
+        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, PANIC_FILE), text);
     }
 }
 
@@ -802,7 +798,7 @@ pub fn scan(db: &Path, store: &EventStore, book: &mut Book, now: i64, version: &
         for panic in &panics {
             upsert(book, hook_panic_finding(&panic.event, &panic.location), now, version);
         }
-        let _ = crate::store_dir::write(&sidecar(db, PANIC_FILE), "[]");
+        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, PANIC_FILE), "[]");
     }
     book.scanned_seq = head.max(book.scanned_seq);
     reconcile(book, store);

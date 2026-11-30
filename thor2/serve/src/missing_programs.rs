@@ -259,13 +259,8 @@ pub fn parse_defender(text: &str) -> Vec<String> {
 /// rights; then nothing is said). The THOR file names it shows.
 #[cfg(windows)]
 pub fn defender_names() -> Vec<String> {
-    use std::os::windows::process::CommandExt;
     let script = "try { Get-MpThreatDetection -ErrorAction Stop | ForEach-Object { $_.Resources } } catch {}";
-    match std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(0x0800_0000)
-        .output()
-    {
+    match thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() {
         Ok(out) => parse_defender(&String::from_utf8_lossy(&out.stdout)),
         Err(_) => Vec::new(),
     }
@@ -289,8 +284,7 @@ pub fn scheduled_tasks_xml() -> String {
 
 #[cfg(windows)]
 fn query_scheduled_tasks() -> String {
-    use std::os::windows::process::CommandExt;
-    match std::process::Command::new("schtasks").args(["/query", "/xml"]).creation_flags(0x0800_0000).output() {
+    match thor_core::process::without_console_window(std::process::Command::new("schtasks").args(["/query", "/xml"])).output() {
         Ok(out) => String::from_utf8_lossy(&out.stdout).to_string(),
         Err(_) => String::new(),
     }

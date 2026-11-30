@@ -259,7 +259,7 @@ const CONTEXT_CHARS: usize = 20;
 /// `capture::default_marker_path`): beside the store, never inside a project
 /// directory a session could plant one in.
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-blocked.json")
+    thor_core::sidecar::beside(db, "absent-guard-blocked.json")
 }
 
 /// Parse the marker file: session id -> the set of file paths already
@@ -1984,7 +1984,7 @@ pub fn find_command_violation_in(
 /// below already follows for a differently-keyed space (beside the store,
 /// never inside a project directory a session could plant one in).
 pub fn default_command_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-command-blocked.json")
+    thor_core::sidecar::beside(db, "absent-guard-command-blocked.json")
 }
 
 // -------------------------------------------- classification (2026-09-19)
@@ -2175,7 +2175,7 @@ pub struct StaleRecord {
 /// `capture::default_marker_path`): beside the store, never inside a project
 /// directory a session could plant one in.
 pub fn default_stale_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-stale.json")
+    thor_core::sidecar::beside(db, "absent-guard-stale.json")
 }
 
 /// Parse the staleness sidecar: item id -> its own `StaleRecord`. Malformed

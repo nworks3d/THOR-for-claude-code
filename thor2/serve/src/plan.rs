@@ -144,7 +144,7 @@ pub fn default_claude_json() -> Option<PathBuf> {
 }
 
 fn mode_file(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MODE_FILE)
+    thor_core::sidecar::beside(db, MODE_FILE)
 }
 
 fn read_object(db: &Path) -> serde_json::Map<String, Value> {

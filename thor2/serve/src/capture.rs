@@ -166,7 +166,7 @@ pub fn parse_mode_config(text: &str) -> Option<CaptureMode> {
 /// `judge::default_judge_config_path`): a project directory could otherwise
 /// plant one and silently flip the guard's mode for every session in it.
 pub fn default_mode_config_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-capture-mode.json")
+    thor_core::sidecar::beside(db, "guard-capture-mode.json")
 }
 
 /// The pure mode-selection rule (I/O - reading the two config files this
@@ -533,11 +533,11 @@ pub fn prune_markers(markers: &mut HashMap<String, Marker>, now_unix: i64) {
 /// (`respond::default_rulebook_path`) - a project directory could otherwise
 /// plant one and inject verdicts.
 pub fn default_rulebook_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-capture-rulebook.json")
+    thor_core::sidecar::beside(db, "guard-capture-rulebook.json")
 }
 
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("capture-owed.json")
+    thor_core::sidecar::beside(db, "capture-owed.json")
 }
 
 /// Parse the marker file. Malformed JSON (or a file that never existed)

@@ -23,12 +23,10 @@
 #![cfg(windows)]
 
 use std::ffi::OsStr;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
-const NO_WINDOW: u32 = 0x0800_0000;
 const ASSET: &str = "thor2-windows-x86_64.zip";
 const PROGRAMS: [&str; 4] = ["doctor.exe", "install.exe", "mcp.exe", "serve.exe"];
 
@@ -63,9 +61,7 @@ fn machine_is_ready() -> bool {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
     let system = Path::new(&root).join("System32");
     let runtime = ["vcruntime140.dll", "msvcp140.dll"].iter().all(|f| system.join(f).exists());
-    let git = Command::new("git")
-        .arg("--version")
-        .creation_flags(NO_WINDOW)
+    let git = thor_core::process::without_console_window(Command::new("git").arg("--version"))
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
@@ -81,7 +77,7 @@ fn powershell(command: &str, envs: &[(&str, &OsStr)]) -> Output {
     for (key, value) in envs {
         cmd.env(key, value);
     }
-    cmd.creation_flags(NO_WINDOW).output().expect("Windows PowerShell can be started")
+    thor_core::process::without_console_window(&mut cmd).output().expect("Windows PowerShell can be started")
 }
 
 fn text(out: &Output) -> String {
@@ -200,11 +196,7 @@ impl Drop for Guard {
 }
 
 fn started(mut command: Command) -> Guard {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
+    let mut child = thor_core::process::without_console_window(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()))
         .spawn()
         .expect("start the stand-in process");
     std::thread::sleep(Duration::from_millis(700));
@@ -246,8 +238,8 @@ fn hold_without_sharing(root: &Path, file: &Path) -> Guard {
         .arg(&ready)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW);
+        .stderr(Stdio::null());
+    thor_core::process::without_console_window(&mut command);
     let guard = Guard(command.spawn().expect("start the holder"));
     for _ in 0..150 {
         if ready.exists() {

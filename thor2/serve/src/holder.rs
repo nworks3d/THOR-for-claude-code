@@ -68,7 +68,7 @@ pub enum Holder {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(HOLDERS_FILE)
+    thor_core::sidecar::beside(db, HOLDERS_FILE)
 }
 
 /// Every lease on file, by project. An unreadable sidecar reads as none:

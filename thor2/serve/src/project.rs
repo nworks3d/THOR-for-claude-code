@@ -70,8 +70,7 @@ struct KeptScopes {
 
 /// Where the scopes are kept: `<memory file>.scope-names.json`, one of the memory's own files.
 fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
-    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db");
-    db.with_file_name(format!("{name}.scope-names.json"))
+    thor_core::sidecar::named_after(db, ".scope-names.json")
 }
 
 /// `load_known_scopes`, kept between calls. EVERY hook call starts here, and working the
@@ -99,7 +98,7 @@ pub fn scopes_of(store: &thor_core::event_store::EventStore) -> Vec<(String, i64
 }
 
 fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool) -> Vec<(String, i64)> {
-    let fingerprint = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten();
+    let fingerprint = store.kept_heads_fingerprint();
     let path = kept_scopes_path(db);
     if let Some(fingerprint) = fingerprint {
         let kept: Option<KeptScopes> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());

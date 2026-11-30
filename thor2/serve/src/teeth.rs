@@ -2992,7 +2992,7 @@ pub fn decided_by_older_matcher(store: &EventStore, id: &str) -> bool {
 pub const MATCHER_TRIED_FILE: &str = "matcher-tried.json";
 
 fn matcher_tried_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MATCHER_TRIED_FILE)
+    thor_core::sidecar::beside(db, MATCHER_TRIED_FILE)
 }
 
 /// The rules this build's matcher revision already tried again and found the

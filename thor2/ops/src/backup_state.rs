@@ -60,7 +60,7 @@ impl BackupState {
 }
 
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("backup-state.json")
+    thor_core::sidecar::beside(db, "backup-state.json")
 }
 
 /// What the sidecar holds, or `None` when there is none yet or it cannot be

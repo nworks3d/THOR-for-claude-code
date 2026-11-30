@@ -863,13 +863,10 @@ impl<'a> Live<'a> {
             let carries_a_check = |li: &LiveItem| li.item.kind.can_fire() && li.item.check.is_some();
             let from_store = || self.items().iter().filter(|li| carries_a_check(li)).cloned().collect::<Vec<_>>();
             let kept_at = match (self.replay, self.store.path()) {
-                (false, Some(db)) => {
-                    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db").to_string();
-                    db.with_file_name(format!("{name}.checked-rules.json"))
-                }
+                (false, Some(db)) => thor_core::sidecar::named_after(&db, ".checked-rules.json"),
                 _ => return from_store(),
             };
-            let Some(fingerprint) = self.store.heads_projection_current().then(|| self.store.projected_heads_fingerprint().ok()).flatten() else {
+            let Some(fingerprint) = self.store.kept_heads_fingerprint() else {
                 return from_store();
             };
             let kept: Option<KeptChecked> = std::fs::read_to_string(&kept_at).ok().and_then(|text| serde_json::from_str(&text).ok());
@@ -902,9 +899,9 @@ fn home_expanded(dir: &str) -> String {
         Some(rest) if rest.starts_with('/') || rest.starts_with('\\') => rest,
         _ => return dir.to_string(),
     };
-    match std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-        Ok(home) if !home.is_empty() => format!("{}{rest}", home.trim_end_matches(['/', '\\'])),
-        _ => dir.to_string(),
+    match model::claude_dirs::home_dir() {
+        Some(home) => format!("{}{rest}", home.to_string_lossy().trim_end_matches(['/', '\\'])),
+        None => dir.to_string(),
     }
 }
 

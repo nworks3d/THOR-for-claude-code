@@ -309,7 +309,7 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     }
 
     // Silent unless the installed evaluation routine is not the one these programs ship.
-    if let Some(routine) = crate::install::default_eval_command_path() {
+    if let Some(routine) = serve::claude_dirs::eval_command_file() {
         lines.extend(eval_routine_note(db, &routine));
     }
 
@@ -398,10 +398,10 @@ pub struct HookFailures {
 }
 
 impl HookFailures {
-    /// Read the transcripts under `serve::attest::transcripts_root()` and the Code Integrity log.
+    /// Read the transcripts under `serve::claude_dirs::projects_dir()` and the Code Integrity log.
     pub fn scan(now_unix: i64) -> HookFailures {
         let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
-        HookFailures::scan_in(serve::attest::transcripts_root().as_deref(), blocks, now_unix)
+        HookFailures::scan_in(serve::claude_dirs::projects_dir().as_deref(), blocks, now_unix)
     }
 
     /// `scan` for transcripts under `root` and the block times already read.
@@ -913,14 +913,8 @@ fn stale_servers_line(replaced_unix: i64, started: &[RunningServer]) -> Option<S
 /// that fails, an empty list (the finding is then simply not made).
 #[cfg(windows)]
 fn running_tool_servers(exe: &Path) -> Vec<RunningServer> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = "Get-CimInstance Win32_Process -Filter \"Name='mcp.exe'\" -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) -ErrorAction SilentlyContinue; $n = if ($p) { $p.Name } else { '' }; $_.ProcessId.ToString() + '|' + ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() + '|' + $n + '|' + $_.ExecutablePath }";
-    let Ok(out) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
+    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
         return Vec::new();
     };
     let wanted = exe.to_string_lossy().replace('/', "\\").to_lowercase();
@@ -948,11 +942,7 @@ fn running_tool_servers(_exe: &Path) -> Vec<RunningServer> {
 fn version_output(program: &Path) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.arg("--version");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let out = command.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -1053,13 +1043,8 @@ fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i64> {
 /// when it is not, or on any other system, nothing is reported.
 #[cfg(windows)]
 fn code_integrity_blocks(since_unix: i64) -> Vec<i64> {
-    use std::os::windows::process::CommandExt;
     let script = "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} -MaxEvents 500 -ErrorAction Stop | ForEach-Object { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds().ToString() + '|' + ($_.Message -replace '\\s+', ' ') } } catch {}";
-    let Ok(out) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(0x0800_0000)
-        .output()
-    else {
+    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
         return Vec::new();
     };
     parse_code_integrity_events(&String::from_utf8_lossy(&out.stdout), since_unix)
@@ -2574,7 +2559,7 @@ const WORK_CLOCK_SESSIONS_READ: usize = 40;
 /// than `WORK_CLOCK_TOLERANCE_MINUTES`: a sidecar any local process can write
 /// is named when it has drifted from what really happened.
 pub fn work_clock_line(db: &Path, project: Option<&str>) -> Option<String> {
-    work_clock_line_in(db, project, serve::attest::transcripts_root().as_deref())
+    work_clock_line_in(db, project, serve::claude_dirs::projects_dir().as_deref())
 }
 
 /// `work_clock_line` against the transcripts under `root`.
@@ -4955,7 +4940,7 @@ pub fn compact_eval_lines(lines: &[String], per_kind: usize) -> Vec<String> {
 /// never mentions becomes a THOR bug candidate (`serve::thor_bugs`). Silent
 /// when the routine is not installed. Writes only the candidates sidecar.
 pub fn note_routine_gaps(db: &Path, printed: &[String]) {
-    let Some(path) = crate::install::default_eval_command_path() else { return };
+    let Some(path) = serve::claude_dirs::eval_command_file() else { return };
     let Ok(routine) = std::fs::read_to_string(path) else { return };
     note_routine_gaps_against(db, &routine, printed);
 }

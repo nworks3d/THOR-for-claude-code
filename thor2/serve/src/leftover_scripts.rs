@@ -66,7 +66,7 @@ const WRITE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 pub const HOLD_MARKER: &str = "Script file(s) were written outside any git repository";
 
 fn book_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -109,7 +109,7 @@ const LOCK_FILE: &str = "leftover-scripts.lock";
 
 /// The note file's lock (`store_dir::lock`).
 fn lock_book(db: &Path) -> store_dir::FileLock {
-    store_dir::lock(&db.parent().unwrap_or_else(|| Path::new(".")).join(LOCK_FILE))
+    store_dir::lock(&thor_core::sidecar::beside(db, LOCK_FILE))
 }
 
 // ------------------------------------------------------------ comparing paths
@@ -287,7 +287,7 @@ fn agent_transcript_activity(transcripts: &[PathBuf], agent: &str) -> Option<i64
 /// in one session. A file a still-running subagent wrote is neither listed nor
 /// marked.
 pub fn hold_reason(db: &Path, session_id: &str, now: i64) -> Option<String> {
-    let root = crate::attest::transcripts_root();
+    let root = crate::claude_dirs::projects_dir();
     hold_reason_listing(db, session_id, now, &|| root.as_deref().map(|root| crate::attest::session_transcripts(root, session_id)).unwrap_or_default())
 }
 
