@@ -37,7 +37,7 @@
 //! hit only when its visible part carries the literal.
 
 use std::collections::HashMap;
-use thor_core::event_store::{EventKind, EventStore};
+use thor_core::event_store::{Event, EventKind, EventStore};
 
 use crate::attest::is_uuid_shaped;
 use crate::deliver::{LEGACY_TRIGGER_LIMIT, TRIGGER_LIMIT};
@@ -232,7 +232,24 @@ impl Corpus {
         let Ok(events) = store.events_of_kinds(&[EventKind::ItemServed, EventKind::GateRefused], self.last_seq) else {
             return;
         };
-        for e in &events {
+        self.take_in(&events, store);
+    }
+
+    /// The corpus of a log a caller already holds whole (`events`, in log
+    /// order): the same corpus `load` builds, without asking the store for
+    /// the log a second time. `store` is only asked where each session worked.
+    pub fn load_from(events: &[Event], store: &EventStore) -> Corpus {
+        let mut corpus = Corpus::default();
+        let served_or_refused: Vec<&Event> =
+            events.iter().filter(|e| matches!(e.kind, EventKind::ItemServed | EventKind::GateRefused)).collect();
+        corpus.take_in(served_or_refused, store);
+        corpus
+    }
+
+    /// Take in `events` - served and refused events only, in log order, all
+    /// newer than `last_seq` - and rebuild the list.
+    fn take_in<'e>(&mut self, events: impl IntoIterator<Item = &'e Event>, store: &EventStore) {
+        for e in events {
             self.last_seq = self.last_seq.max(e.seq);
             if !is_uuid_shaped(&e.session_id) {
                 continue;
@@ -442,6 +459,33 @@ mod tests {
         corpus.refresh(&store);
         assert_eq!(texts(&corpus), vec!["git push --force origin main"]);
         assert_eq!(corpus.calls()[0].sessions.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), vec![S2]);
+    }
+
+    /// The corpus built from a log the caller already holds whole is the corpus
+    /// the store would give: same calls, refusals, prompt words and last seq.
+    #[test]
+    fn a_corpus_from_a_log_already_read_is_the_corpus_the_store_gives() {
+        let mut store = EventStore::in_memory().unwrap();
+        served(&mut store, S1, "git push origin main");
+        served(&mut store, S2, "git push origin main");
+        served(&mut store, S1, "git push --force origin main");
+        refused(&mut store, S1, "git push --force origin main");
+        served(&mut store, S2, "(prompt) backup, quoter");
+        served(&mut store, S2, "session start");
+        served(&mut store, "probe-1", "git push origin probe");
+        refused(&mut store, "probe-1", "git push origin probe");
+        served(&mut store, S1, "cd sub && ssh nas 'git status'");
+        store.append_event(S1, S1, "hook", EventKind::GateStoodAside, "r", None, "{}").unwrap();
+
+        let asked = Corpus::load(&store);
+        let held = Corpus::load_from(&store.get_all_events().unwrap(), &store);
+
+        assert!(!asked.calls().is_empty() && !asked.refused().is_empty() && asked.prompted("backup"));
+        assert_eq!(format!("{:?}", held.calls()), format!("{:?}", asked.calls()));
+        assert_eq!(held.refused(), asked.refused());
+        assert_eq!(held.prompted, asked.prompted);
+        assert_eq!(held.session_projects, asked.session_projects);
+        assert_eq!(held.last_seq(), asked.last_seq());
     }
 
     /// G7a.2: boundaries - `--force` is not a hit in `--force-with-lease`,
