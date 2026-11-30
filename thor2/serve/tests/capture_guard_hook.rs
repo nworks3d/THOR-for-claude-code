@@ -171,6 +171,7 @@ fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_stan
         "I never saw that error before",
         "ik heb altijd gedacht dat het werkte",
         "the build never passes after lunch",
+        "dat gaat altijd mis",
     ] {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
@@ -179,7 +180,16 @@ fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_stan
         let stop_out = run_hook(&db, &stop_payload("s1"));
         assert!(stop_out.trim().is_empty(), "a plain sentence is no decision: {text:?} -> {stop_out}");
     }
-    for text in ["from now on always run the tests first", "voortaan altijd eerst de tests draaien", "never again push without a build"] {
+    for text in [
+        "from now on always run the tests first",
+        "voortaan altijd eerst de tests draaien",
+        "never again push without a build",
+        "Always run the tests first.",
+        "Never push on a Friday.",
+        "ok. never push on a Friday",
+        "- Altijd eerst de tests draaien",
+        "Prima, dat is duidelijk.\n1. Nooit zonder build pushen",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
         thor_core::event_store::EventStore::new(&db).unwrap();

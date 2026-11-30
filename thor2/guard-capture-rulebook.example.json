@@ -14,6 +14,13 @@
   {
     "id": "decision-generic-weak",
     "tier": "warn",
+    "any_of": ["altijd ", "always ", "never ", "nooit "],
+    "at_sentence_start": true,
+    "none_of": ["any_of", "?"]
+  },
+  {
+    "id": "decision-generic-weak-new",
+    "tier": "warn",
     "any_of": ["de nieuwe "],
     "none_of": ["any_of", "?"]
   },

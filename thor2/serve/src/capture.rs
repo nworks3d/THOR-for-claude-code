@@ -209,6 +209,9 @@ pub struct CaptureRule {
     pub any_of: Vec<String>,
     pub none_of: Vec<String>,
     pub min_chars: usize,
+    /// An `any_of` phrase counts only where it begins the prompt or a sentence
+    /// (`phrase_begins_a_sentence`). Off for an entry that does not say so.
+    pub at_sentence_start: bool,
 }
 
 /// Parse the fallback rulebook. Any malformed JSON, or a rule missing/carrying
@@ -241,6 +244,7 @@ pub fn parse_rulebook(text: &str) -> Vec<CaptureRule> {
                     .unwrap_or(0)
                     .try_into()
                     .unwrap_or(usize::MAX),
+                at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         })
         .collect()
@@ -267,7 +271,48 @@ fn to_respond_rule(rule: &CaptureRule) -> respond::Rule {
 /// Does this one rule fire against this haystack? A single-rule call into
 /// `respond::evaluate` - never a second AND/OR/NOT/min_chars implementation.
 fn rule_fires(rule: &CaptureRule, haystack_lower: &str) -> bool {
-    !respond::evaluate(std::slice::from_ref(&to_respond_rule(rule)), haystack_lower).is_empty()
+    let mut adapted = to_respond_rule(rule);
+    if rule.at_sentence_start {
+        // Only the phrases that open a sentence are triggers; the rest of the rule (all_of,
+        // none_of, min_chars) is read by the one matcher as before.
+        adapted.any_of.retain(|phrase| phrase_begins_a_sentence(haystack_lower, &phrase.to_lowercase()));
+        if adapted.any_of.is_empty() {
+            return false;
+        }
+    }
+    !respond::evaluate(std::slice::from_ref(&adapted), haystack_lower).is_empty()
+}
+
+/// Does `phrase` (lower case) begin the text or a sentence of `haystack_lower` (see
+/// `respond::haystack`)? A sentence begins at the start of the text, after a line break, or after a
+/// `.`, `!` or `?` followed by white space; quotes, list markers (`-`, `*`, a bullet, `1.`, `1)`)
+/// and spaces in front of the phrase are skipped.
+pub fn phrase_begins_a_sentence(haystack_lower: &str, phrase: &str) -> bool {
+    if phrase.is_empty() {
+        return false;
+    }
+    let mut starts = vec![0usize];
+    for (i, c) in haystack_lower.char_indices() {
+        let after = i + c.len_utf8();
+        let ends_a_sentence = matches!(c, '.' | '!' | '?') && haystack_lower[after..].chars().next().is_some_and(char::is_whitespace);
+        if c == '\n' || ends_a_sentence {
+            starts.push(after);
+        }
+    }
+    starts.into_iter().any(|start| {
+        let mut rest = &haystack_lower[start..];
+        loop {
+            let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{201d}' | '\u{2018}' | '\u{2019}' | '-' | '*' | '\u{2022}'));
+            // `1.` or `1)` followed by a space.
+            let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+            let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
+            if numbered {
+                rest = &trimmed[digits + 1..];
+                continue;
+            }
+            return trimmed.starts_with(phrase);
+        }
+    })
 }
 
 /// What a capture decision settled on: the tier, the quoted trigger text,
@@ -851,6 +896,41 @@ pub fn sink_verdict(marker: Option<&Marker>, debt_paid: bool, file_path: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phrase_counts_only_where_it_begins_the_text_or_a_sentence() {
+        let h = |text: &str| respond::haystack(text);
+        for text in [
+            "always run the tests",
+            "Always run the tests first.",
+            "ok. never push on a Friday",
+            "Fine! Never push",
+            "first line\nnever push",
+            "- never push",
+            "  * Never push",
+            "1. never push",
+            "2) never push",
+            "\"never push\"",
+            "- 1. never push",
+        ] {
+            assert!(phrase_begins_a_sentence(&h(text), if text.to_lowercase().contains("always") { "always " } else { "never " }), "{text}");
+        }
+        for text in ["it always works", "I never saw that", "the build never passes", "e.g. it never passes", "no never", "1.5 never"] {
+            let phrase = if text.contains("always") { "always " } else { "never " };
+            assert!(!phrase_begins_a_sentence(&h(text), phrase), "{text}");
+        }
+        assert!(!phrase_begins_a_sentence("anything", ""));
+    }
+
+    #[test]
+    fn an_entry_without_the_field_reads_its_phrases_anywhere_and_an_unknown_field_is_ignored() {
+        let plain = r#"[{"id":"w","tier":"warn","any_of":["always "],"none_of":["?"],"future_field":1}]"#;
+        let anchored = r#"[{"id":"w","tier":"warn","any_of":["always "],"at_sentence_start":true,"none_of":["?"]}]"#;
+        assert!(decide_capture(Some(plain), "it always works").is_some());
+        assert!(decide_capture(Some(anchored), "it always works").is_none());
+        assert!(decide_capture(Some(anchored), "Always run the tests").is_some());
+        assert!(decide_capture(Some(anchored), "Always run the tests?").is_none(), "none_of still applies");
+    }
 
     /// Synthetic rulebook, generic content only (no real session text - see
     /// the workspace-level constraint on private data in test fixtures).
