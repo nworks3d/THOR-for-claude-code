@@ -941,7 +941,7 @@ fn sweep_replies(db: &Path, state: &mut ReplyState, deadline: Instant, now: i64,
         if row.cut || (!fresh && dirty.is_empty()) {
             continue;
         }
-        if tried % 8 == 0 && Instant::now() >= deadline {
+        if tried.is_multiple_of(8) && Instant::now() >= deadline {
             finished = false;
             break;
         }

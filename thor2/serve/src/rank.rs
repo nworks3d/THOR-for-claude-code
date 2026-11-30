@@ -1013,7 +1013,7 @@ mod tests {
             c.item.severity = Some(Severity::Irreversible);
             // deliberately alternate short/long so a length-based sort would
             // reorder these away from plain id order
-            c.item.text = if i % 2 == 0 { "short".repeat(1) } else { "long text ".repeat(20) };
+            c.item.text = if i % 2 == 0 { "short".to_string() } else { "long text ".repeat(20) };
             items.push(c);
         }
         let hits = select(&items, &input_matching_base());

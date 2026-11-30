@@ -554,7 +554,7 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
     if rules.is_empty() {
         return (Vec::new(), None);
     }
-    let out_of_time = |seen: usize| seen % 16 == 0 && deadline.is_some_and(|d| Instant::now() >= d);
+    let out_of_time = |seen: usize| seen.is_multiple_of(16) && deadline.is_some_and(|d| Instant::now() >= d);
     let needles = needles_of(&rules);
     // The content written by Write and Edit calls, by full path: the fallback
     // for a script that is no longer on the disk.

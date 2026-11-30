@@ -1521,10 +1521,12 @@ fn calls_the_log_cut_are_reported_as_not_tried_never_as_safe() {
 
 #[test]
 fn a_cut_call_that_carries_the_literal_counts_toward_the_majority() {
-    let mut r = Replay::default();
-    r.reached = 1;
-    r.cut = 5;
-    r.refused_cut = (0..5).map(|i| format!("git push --force {i}")).collect();
+    let mut r = Replay {
+        reached: 1,
+        cut: 5,
+        refused_cut: (0..5).map(|i| format!("git push --force {i}")).collect(),
+        ..Default::default()
+    };
     assert!(r.majority(), "5 of the 6 calls that could be judged carry the literal");
     r.refused_cut.truncate(2);
     assert!(!r.majority(), "2 of 3 judged calls is under the 5-call floor");

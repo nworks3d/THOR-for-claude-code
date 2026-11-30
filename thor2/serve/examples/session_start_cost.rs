@@ -89,7 +89,7 @@ fn text_length_stats(items: &[RankedItem]) -> (f64, Option<(usize, String)>) {
     let mut lengths: Vec<usize> = items.iter().map(|r| r.item.text.chars().count()).collect();
     lengths.sort_unstable();
     let mid = lengths.len() / 2;
-    let median = if lengths.len() % 2 == 0 {
+    let median = if lengths.len().is_multiple_of(2) {
         (lengths[mid - 1] + lengths[mid]) as f64 / 2.0
     } else {
         lengths[mid] as f64

@@ -43,7 +43,6 @@ use std::path::PathBuf;
 fn rulebook_path() -> PathBuf {
     std::env::var("RESPONSE_GUARD_EVAL_RULEBOOK")
         .map(PathBuf::from)
-        .map(PathBuf::from)
         .expect("set RESPONSE_GUARD_EVAL_RULEBOOK to the live rulebook this measurement is about - there is deliberately no default, because a real path here is one machine's and this repository is public")
 }
 

@@ -45,6 +45,8 @@ pub fn record_useful<'a>(
 /// `record_useful` for a verdict that is about one PLACE (`model::marked::
 /// place_label`): it clears the noise recorded at that place only. `None` is
 /// the plain mark, which clears the noise of every place.
+// Public and called from the tool server and the command line with the values of one verdict; a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn record_useful_at<'a>(
     store: &mut EventStore,
     session_id: &str,
@@ -84,6 +86,8 @@ pub fn record_noise<'a>(
 /// `record_noise` for a verdict that is about one PLACE (`model::marked::
 /// place_label`): two of these at the same place silence the item at that place
 /// only (`crate::decay`). `None` is the plain mark, which counts for everywhere.
+// Public and called from the tool server and the command line with the values of one verdict; a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn record_noise_at<'a>(
     store: &mut EventStore,
     session_id: &str,

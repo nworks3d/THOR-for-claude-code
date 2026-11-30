@@ -924,7 +924,7 @@ mod tests {
             flag_marker_text(None, "session-a", "from now on always run the linter first", 5, Some(RULEBOOK))
                 .unwrap();
         let markers = read_markers(&text);
-        assert!(markers.get("session-b").is_none(), "session-b must see no marker at all");
+        assert!(!markers.contains_key("session-b"), "session-b must see no marker at all");
         let a = markers.get("session-a").expect("session-a must see its own marker");
         assert!(a.tier.is_none(), "a freshly flagged marker must carry no AUTHORITATIVE verdict yet");
         assert_eq!(a.prompt, "from now on always run the linter first");
@@ -964,7 +964,7 @@ mod tests {
         // Thirty days later the legacy marker goes too.
         let later = flag_marker_text_at(Some(&written), "x", "ordinary request", 10, None, now + 31 * day).unwrap();
         let markers = read_markers(&later);
-        assert!(markers.get("legacy").is_none() && markers.get("recent").is_none() && markers.contains_key("x"), "{:?}", markers.keys());
+        assert!(!markers.contains_key("legacy") && !markers.contains_key("recent") && markers.contains_key("x"), "{:?}", markers.keys());
     }
 
     /// C1 never decides whether turn end may block - it records ANY

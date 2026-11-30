@@ -172,7 +172,7 @@ pub fn filing_finding(why: &str) -> Option<Finding> {
                        not run, or the install left the two programs at different builds."
                 .to_string(),
             evidence: vec![
-                format!("the validator's record says the report does not count, with the version-skew reason"),
+                "the validator's record says the report does not count, with the version-skew reason".to_string(),
                 format!("tool server format: {theirs}; checker format: {ours}"),
             ],
             expected: "After an upgrade a filing either counts, or is refused before it is written with the instruction \

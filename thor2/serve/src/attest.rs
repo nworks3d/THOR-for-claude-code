@@ -1300,7 +1300,7 @@ pub fn record_note_reads_until(store: &mut EventStore, session: &str, root: Opti
             if !results_after(&file, *line_at, &read.tool_use_id).iter().any(|(is_error, text)| !is_error && is_thor_note(text, &read.id)) {
                 continue;
             }
-            if matches!(model::store::record_note_read(store, session, SystemActor::new(ATTESTER_ACTOR), &read), Ok(Some(_))) {
+            if matches!(model::store::record_note_read(store, session, SystemActor::new(ATTESTER_ACTOR), read), Ok(Some(_))) {
                 recorded += 1;
             }
         }

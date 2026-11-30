@@ -1486,7 +1486,7 @@ mod scoped_target_matches_tests {
     /// calls `has_root()`/`join` on their literal, so it is never parsed as
     /// a `Path` at all, only ever compared as an opaque string - there is no
     /// platform-dependent branch left in either one to fix.
-
+    ///
     /// Rule 1, and the consequence the function's own doc comment states
     /// plainly: a relative `Path` anchor resolved against the root must
     /// equal the touched file EXACTLY - never a suffix any more, so
@@ -2498,7 +2498,6 @@ pub fn stale_in_command_in(
 /// Only ids in `scanned` are dropped. A record for an item this pass never
 /// examined is left exactly as it was, because "not looked at" and "looked at
 /// and healthy" are different answers and this file must not confuse them.
-
 #[cfg(test)]
 mod recovery_tests {
     use super::*;

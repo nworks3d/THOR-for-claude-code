@@ -3450,6 +3450,8 @@ pub fn blob_hashes(root: &Path, paths: &[String]) -> std::collections::HashMap<S
 
 /// What THOR's trial decided for one write.
 #[derive(Debug, Clone)]
+// One value per write, matched by the tool server; boxing the Tried variant would change every match on it.
+#[allow(clippy::large_enum_variant)]
 pub enum WriteTrial {
     /// No trial ran: the kind is never tried, or the write changes nothing a
     /// trial tries. `item` keeps the head's `teeth:` label.
@@ -3545,7 +3547,7 @@ pub fn trial_for_write(
         }
     }
     corpus.refresh(store);
-    let root = model::checkout::check_root(store, &item);
+    let root = model::checkout::check_root(store, item);
     let hist = history_for_write(store, before, item, because);
     let parent_rev = before.and_then(|_| head(store, &item.id).ok()).map(|(_, rev)| rev);
     let trial_result = {

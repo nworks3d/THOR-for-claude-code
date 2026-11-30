@@ -123,7 +123,7 @@ impl StopBudget {
     /// first now (`allow`), and the ones this Stop skips are kept for the next.
     pub fn for_session(db: &Path, session_id: &str) -> Self {
         let mut budget = Self::new();
-        budget.owed = read(db).owed.get(session_id).map(|o| o.steps.iter().cloned().collect()).unwrap_or_default();
+        budget.owed = read(db).owed.get(session_id).map(|o| o.steps.to_vec()).unwrap_or_default();
         budget.keep = Some((db.to_path_buf(), session_id.to_string()));
         budget
     }
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(read(&db).owed["s1"].steps, vec!["evaluation ask".to_string()]);
         let second = StopBudget::for_session_with_steps(&db, "s1", 2);
         assert!(second.allow(&db, "note reads", true), "before half the allowance is used");
-        assert!(second.allow(&db, "real-call corpus", true) == false, "gives way to the step owed");
+        assert!(!second.allow(&db, "real-call corpus", true), "gives way to the step owed");
         assert!(second.allow(&db, "evaluation ask", true));
     }
 

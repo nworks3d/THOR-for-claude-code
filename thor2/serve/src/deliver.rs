@@ -222,6 +222,8 @@ pub fn record_delivery_around_anchors(
 ///
 /// Fail-silent like every other telemetry write here: a log that cannot take
 /// a measurement must never cost a refusal.
+// Public and called from serve and ops with the values of one gate outcome; a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn record_gate_outcome(
     store: &mut EventStore,
     session_id: &str,

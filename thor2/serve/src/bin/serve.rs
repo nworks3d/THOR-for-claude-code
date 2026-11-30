@@ -3602,7 +3602,7 @@ fn reaches_a_block(store: &EventStore, id: &str, item: &model::item::Item) -> bo
         }
         let mut input = ServeInput { project: item.project.clone(), ..Default::default() };
         match binding {
-            Binding::Moment(action) => input.moments.push(action.clone()),
+            Binding::Moment(action) => input.moments.push(*action),
             // A DIRECTORY binding reaches no automatic surface: a file touch
             // offers the path, never its parent, so `rank::select` drops it
             // before comparing anything (see `model::store::capacity`). Feeding
@@ -5901,7 +5901,7 @@ mod crowding_debt_tests {
     /// reachable" is known to this suite; `reaches_a_block` stays exercised
     /// by every test around it that proves the estimate and the ranker CAN
     /// disagree the other way (a crowded estimate that the ranker does show).
-
+    ///
     /// THE LAZINESS THIS REMOVES. The write response already said "this may
     /// well never be shown there". Across two real sessions that note was
     /// reported and then left alone, and the fact stayed invisible. A

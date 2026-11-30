@@ -1535,6 +1535,8 @@ pub fn project_due(
 
 /// What a main session's Stop decides about one project (step 17).
 #[derive(Debug, Clone, PartialEq, Eq)]
+// One value per Stop, matched by the Stop hook and the copy evaluation; boxing the Elsewhere record would change every match on it.
+#[allow(clippy::large_enum_variant)]
 pub enum StopDecision {
     /// Hold the turn with the evaluation ask.
     Ask(EvalClock),

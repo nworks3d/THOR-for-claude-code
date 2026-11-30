@@ -414,7 +414,7 @@ fn valid_report_is_recorded_once_and_read_back() {
     // A typo fix below the machine block: still this project's evaluation.
     let mut fixed = stored.clone();
     fixed.text = stored.text.replace("evaluaton", "evaluation");
-    let head = fx.store.get_events_by_entity(&filed.id).unwrap().into_iter().filter(|e| e.kind == EventKind::FactCreated).last().unwrap();
+    let head = fx.store.get_events_by_entity(&filed.id).unwrap().into_iter().rfind(|e| e.kind == EventKind::FactCreated).unwrap();
     let typo = fx.raw(S1, EventKind::FactRevised, &fixed, Some(&head.this_hash));
     assert!(fx.stop().is_empty(), "a revise that files nothing new is not a new filing");
     assert_eq!(newest_valid_evaluation(&fx.store, Some("fxp")).as_ref(), Some(record), "the block's digest is unchanged");
@@ -455,7 +455,7 @@ fn an_unreadable_transcript_shape_is_drift_and_nothing_counts() {
     let file = root.join(crate::attest::fixture::PROJECT_FOLDER).join(format!("{S1}.jsonl"));
     let unknown = r#"{"kind":"turn","parts":[{"call":{"ref":"x1","tool":"remember","args":{"id":"eval-fxp-a"}}}],"pad":"PAD"}"#
         .replace("PAD", &"z".repeat(900));
-    let lines: Vec<String> = std::iter::repeat(unknown).take(110).collect();
+    let lines: Vec<String> = std::iter::repeat_n(unknown, 110).collect();
     std::fs::write(&file, lines.join("\n") + "\n").unwrap();
     assert!(std::fs::metadata(&file).unwrap().len() > DRIFT_MIN_BYTES);
     assert!(session_drifted(&fx.db, Some(&root), S1));
@@ -489,7 +489,7 @@ fn a_large_transcript_with_no_tool_call_is_no_drift() {
     let context = r#"{"type":"attachment","attachment":{"type":"hook_additional_context","content":["PAD a tool_use block is what Claude Code writes for a call"]}}"#
         .replace("PAD", &"z".repeat(900));
     let chat = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hello."}]}}"#.to_string();
-    let mut lines: Vec<String> = std::iter::repeat(context).take(110).collect();
+    let mut lines: Vec<String> = std::iter::repeat_n(context, 110).collect();
     lines.push(chat);
     std::fs::write(&file, lines.join("
 ") + "
@@ -509,7 +509,7 @@ fn tool_calls_that_cannot_be_read_are_drift_and_one_readable_call_is_not() {
     let file = root.join(crate::attest::fixture::PROJECT_FOLDER).join(format!("{S1}.jsonl"));
     let broken = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","call":"c1","pad":"PAD"}]}}"#
         .replace("PAD", &"z".repeat(900));
-    let mut lines: Vec<String> = std::iter::repeat(broken).take(110).collect();
+    let mut lines: Vec<String> = std::iter::repeat_n(broken, 110).collect();
     std::fs::write(&file, lines.join("
 ") + "
 ").unwrap();
@@ -546,7 +546,7 @@ fn a_side_door_write_to_a_frozen_item_makes_the_report_invalid() {
     };
     model::store::declare(&mut fx.store, "t", "t", "t", &listed).unwrap();
     for i in 0..model::store::JUDGEMENT_DEBT_AFTER {
-        crate::deliver::record_delivery_with_trigger(&mut fx.store, &crate::deliver::nth_session(S1, i), S1, "hook", "2026-09-28T00:00:00Z", &[listed.id.clone()], Some("fx-spell"));
+        crate::deliver::record_delivery_with_trigger(&mut fx.store, &crate::deliver::nth_session(S1, i), S1, "hook", "2026-09-28T00:00:00Z", std::slice::from_ref(&listed.id), Some("fx-spell"));
     }
     let start = crate::attest::fixture::quiet_start(&mut fx.store, S1, "fxp");
     assert_eq!(start.frozen.judgement, vec!["fx-listed".to_string()], "fixture sanity: the item is on the frozen list");

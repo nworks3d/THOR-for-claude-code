@@ -404,7 +404,8 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     assert!(point.text.contains("one for the whole memory"), "{}", point.text);
     assert_eq!(machine.points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec![model::store::GLOBAL_RULES_POINT_ID]);
     assert!(start_note(&start).contains("one point for the whole memory: holds 1 rule(s) with no project"), "{}", start_note(&start));
-    for id in ["glob-rel"] {
+    {
+        let id = "glob-rel";
         assert!(matches!(model::store::settlement(&fx.store, id, Some(&start)), Settlement::Settled(Settled::Blocked(_))), "{id}");
         assert!(matches!(model::store::settlement(&fx.store, id, None), Settlement::Settled(Settled::Blocked(_))), "{id}: not rot at read time either");
     }
@@ -415,7 +416,8 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     // Both turn out to be about beta and get beta (the named way). Nothing
     // with no project carries a file check now: the next start closes the
     // point.
-    for id in ["glob-rel"] {
+    {
+        let id = "glob-rel";
         let before = model::store::show(&fx.store, id).unwrap();
         let moved = Item { project: Some("beta".to_string()), ..before.clone() };
         model::store::revise_because(&mut fx.store, "s", "l", "a", &before, &moved, &before, Some("fixture: the rule is about beta")).unwrap();

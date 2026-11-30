@@ -402,11 +402,9 @@ pub enum Verdict {
 pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str>) -> Verdict {
     let proposal = timeline.iter().position(|e| matches!(e, Entry::Proposal { .. }));
     let Some(p) = proposal else {
-        return Verdict::Owed(format!(
-            "No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
+        return Verdict::Owed("No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
              settles this by itself; otherwise write the numbered proposal of THE TIDY STEP in the person's language, as a numbered list \
-             (a line starting with 1.) in the message right after the inventory call, then wait for their answer"
-        ));
+             (a line starting with 1.) in the message right after the inventory call, then wait for their answer".to_string());
     };
     let Entry::Proposal { items, .. } = timeline[p] else { unreachable!() };
     let after: Vec<(i64, &str)> = timeline[p + 1..]
@@ -429,7 +427,7 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     let is_question = |t: &str| t.trim().ends_with('?');
     let first_tidy = evidence.iter().filter(|e| e.kind == "tidy" && e.at >= proposal_at).map(|e| e.at).min();
     let first_real: Option<(i64, &str)> = after.iter().find(|(_, t)| !is_question(t)).copied();
-    let last_before = |t: i64| after.iter().filter(|(a, _)| *a <= t).last().copied();
+    let last_before = |t: i64| after.iter().rfind(|(a, _)| *a <= t).copied();
     let answer_msg: Option<(i64, &str)> = match (first_real, first_tidy) {
         (Some((at, _)), Some(t)) if at > t => last_before(t).or(first_real),
         (Some(f), _) => Some(f),

@@ -323,11 +323,10 @@ impl Protected {
                 return true;
             }
         }
-        if path.ends_with(".jsonl") {
-            if self.claude_dirs.iter().any(|d| path.starts_with(&format!("{d}/projects/"))) {
+        if path.ends_with(".jsonl")
+            && self.claude_dirs.iter().any(|d| path.starts_with(&format!("{d}/projects/"))) {
                 return true;
             }
-        }
         false
     }
 
@@ -442,7 +441,7 @@ fn spells_name(written: &str, name: &str) -> bool {
     brace_forms(written).iter().any(|form| {
         let plain = plain_spelling(form);
         let before_stream = plain.split(':').next().unwrap_or("");
-        let trimmed = |t: &str| t.trim_end_matches(|c| c == '.' || c == ' ').ends_with(name);
+        let trimmed = |t: &str| t.trim_end_matches(['.', ' ']).ends_with(name);
         trimmed(&plain) || trimmed(before_stream)
     })
 }
@@ -1020,17 +1019,16 @@ fn without_data_heredocs(command: &str) -> String {
         }
         // The command this heredoc is the input of: the last command before the `<<`.
         let before = &line[..at];
-        let own = before.rsplit(|c| matches!(c, ';' | '|' | '&' | '(')).next().unwrap_or(before);
+        let own = before.rsplit([';', '|', '&', '(']).next().unwrap_or(before);
         let words: Vec<String> = own.split_whitespace().map(str::to_string).collect();
         let runs_it = leader_of(&words).is_some_and(|(name, _)| {
             SHELLS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) || READS_A_HEREDOC_AS_COMMANDS.contains(&name.as_str())
         });
         let end = lines[i..].iter().position(|l| l.trim_end_matches('\r').trim_start_matches('\t') == delimiter);
-        match (runs_it, end) {
-            // Data: its lines are left out, the closing line too.
-            (false, Some(end)) => i += end + 1,
-            // Run as commands, or never closed: everything stays.
-            _ => {}
+        // Data: its lines are left out, the closing line too. Run as commands, or never closed:
+        // everything stays.
+        if let (false, Some(end)) = (runs_it, end) {
+            i += end + 1;
         }
     }
     out.join("\n")
@@ -1193,7 +1191,7 @@ fn dest_receives(p: &Protected, dest: &str, sources: &[&String], cwd: Option<&st
     if p.protects(dest, cwd) {
         return true;
     }
-    let folder = dest.trim_end_matches(|c| c == '/' || c == '\\');
+    let folder = dest.trim_end_matches(['/', '\\']);
     // A file copied INTO a folder takes the name of its source; only the folder's place matters here,
     // a locked file name does not (copying the record file somewhere else is a read).
     sources.iter().any(|s| p.protects_by_place(&format!("{folder}/{}", base_name(s)), cwd))

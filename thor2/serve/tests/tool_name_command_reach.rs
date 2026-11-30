@@ -105,7 +105,7 @@ fn a_command_bound_rule_is_not_served_on_an_unrelated_tools_call() {
     let out = run_hook(&db, &tool_payload("s1", dir.path(), "Read", serde_json::json!({"file_path": "NOTES.md"})));
     let context = additional_context(&out);
     assert!(
-        context.as_deref().map_or(true, |c| !c.contains("agent-swarm-cheap-model")),
+        context.as_deref().is_none_or(|c| !c.contains("agent-swarm-cheap-model")),
         "an Agent-bound rule must not fire on an unrelated tool: {out}"
     );
 }

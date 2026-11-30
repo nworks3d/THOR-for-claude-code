@@ -544,14 +544,14 @@ fn requires_in(
     }
     let candidates = live.checked();
     let reason = match call {
-        Some(call) => absent_guard::find_requires_violation_owned(&candidates, &call.segments, Some(&call.projects), &content, owner),
+        Some(call) => absent_guard::find_requires_violation_owned(candidates, &call.segments, Some(&call.projects), &content, owner),
         None => {
             let fields = tool_input.map(tool_call_fields).unwrap_or_default();
             let mut segment = shell::tool_segment_with_fields(tool, &content, &fields);
             segment.input = tool_input.map(shell::input_fields).unwrap_or_default();
             let segments = [segment];
             let projects = [project.map(str::to_string)];
-            absent_guard::find_requires_violation_owned(&candidates, &segments, Some(&projects), &content, owner)
+            absent_guard::find_requires_violation_owned(candidates, &segments, Some(&projects), &content, owner)
         }
     }?;
     Some(Verdict {
@@ -743,6 +743,8 @@ pub struct Live<'a> {
     /// candidate pool (`live::candidates_for`) is read and parsed once, not
     /// once per call, and no staleness pool is copied out.
     replay: bool,
+    // A replay cache keyed by the two lists a pool is read for, used in this struct only; a named type would only rename it.
+    #[allow(clippy::type_complexity)]
     pools: std::cell::RefCell<HashMap<(Vec<String>, Vec<String>), std::rc::Rc<Vec<LiveItem>>>>,
     always: std::cell::RefCell<HashMap<Option<String>, std::rc::Rc<Vec<LiveItem>>>>,
 }
@@ -942,7 +944,7 @@ fn drive_form(dir: &str) -> String {
     let b = dir.as_bytes();
     let drive = cfg!(windows) && b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && (b.len() == 2 || b[2] == b'/');
     if drive {
-        format!("{}:/{}", (b[1] as char).to_ascii_uppercase(), &dir[2..].trim_start_matches('/'))
+        format!("{}:/{}", (b[1] as char).to_ascii_uppercase(), dir[2..].trim_start_matches('/'))
     } else {
         dir.to_string()
     }

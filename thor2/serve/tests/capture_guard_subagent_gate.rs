@@ -116,7 +116,7 @@ fn a_subagent_prompt_never_creates_a_capture_debt() {
         let text = std::fs::read_to_string(&marker_file).unwrap();
         let markers: std::collections::HashMap<String, serde_json::Value> =
             serde_json::from_str(&text).unwrap_or_default();
-        assert!(markers.get("sub1").is_none(), "a subagent's own prompt must never be flagged: {text}");
+        assert!(!markers.contains_key("sub1"), "a subagent's own prompt must never be flagged: {text}");
     }
     // A marker file that was never even created is an equally valid proof
     // that nothing was flagged.

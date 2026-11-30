@@ -879,7 +879,7 @@ fn pattern_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
     rule.none_of_patterns.iter().any(|name| pattern_matches(name, haystack_lower))
 }
 
-/// ------------------------------------------------------- checked evidence
+// ------------------------------------------------------- checked evidence
 //
 // THE ESCAPE THIS CLOSES (found 2026-09-26). `checked-claim-needs-evidence`
 // accepts a `path:line` citation as evidence, twice over: the `path_line`
@@ -1867,7 +1867,7 @@ pub fn is_setup_list_reply(haystack_lower: &str) -> bool {
     }
     let mut next = 1usize;
     for line in haystack_lower.lines() {
-        let item = line.trim_start_matches(|c: char| c == '*' || c == '_' || c == '#' || c == '-' || c == ' ');
+        let item = line.trim_start_matches(['*', '_', '#', '-', ' ']);
         let number = format!("{next}");
         let numbered = item
             .strip_prefix(number.as_str())
@@ -2065,7 +2065,7 @@ fn prompt_sentences(prompt: &str) -> Vec<&str> {
     while let Some((i, c)) = chars.next() {
         let ends_here = match c {
             '\n' => true,
-            '.' | '!' | '?' => chars.peek().map_or(true, |(_, next)| next.is_whitespace()),
+            '.' | '!' | '?' => chars.peek().is_none_or(|(_, next)| next.is_whitespace()),
             _ => false,
         };
         if ends_here {
@@ -3428,7 +3428,7 @@ mod tests {
 
     #[test]
     fn one_firing_rule_keeps_its_full_reminder() {
-        let msg = format!("{}", "x".repeat(1200));
+        let msg = "x".repeat(1200).to_string();
         let v = guard_verdict(Some(TWO_FIRE_RULEBOOK), &msg, "", false, None);
         let reason = v.block_reason.expect("length fires alone");
         assert!(reason.contains("LONG-LENGTH") && !reason.contains("SHORT-"), "{reason}");

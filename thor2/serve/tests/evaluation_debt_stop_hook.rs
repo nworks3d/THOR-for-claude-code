@@ -304,7 +304,7 @@ fn declare_owed_items(store: &mut EventStore, n: usize, project: Option<&str>) -
         // these fixtures are about the judgement and evaluation debts.
         serve::teeth::fixture::decide(store, &id);
         for i in 0..AFTER {
-            serve::deliver::record_delivery_with_trigger(store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()], Some("git push origin main"));
+            serve::deliver::record_delivery_with_trigger(store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id), Some("git push origin main"));
         }
         ids.push(id);
     }
@@ -626,7 +626,7 @@ fn both_debts_due_shows_the_evaluation_first() {
     let mut store = EventStore::new(&db).unwrap();
     let ids = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
     for id in &ids {
-        serve::deliver::record_delivery(&mut store, "s1", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+        serve::deliver::record_delivery(&mut store, "s1", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(id));
     }
     drop(store);
     seed_session_work(&db, Some("thor-fixture"), "s1", 90);
@@ -2935,7 +2935,7 @@ fn a_backlog_of_verdicts_alone_keeps_max_on_weekly() {
     seed_valid_report(&db, "thor-fixture", serve::time::now_unix() - 2 * 86400, "eval-thor-fixture-covering");
     let mut store = EventStore::open_existing(&db).unwrap();
     for id in &owed {
-        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", &[id.clone()], Some("git push origin main"));
+        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", std::slice::from_ref(id), Some("git push origin main"));
     }
     drop(store);
     seed_session_work(&db, Some("thor-fixture"), "s1", 61);

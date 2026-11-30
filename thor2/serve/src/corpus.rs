@@ -244,6 +244,8 @@ fn scrubbed(value: &Value, limit: usize, cut: &mut bool) -> Value {
 
 /// The reply row for one reply the guard judged. `reply`, `prompt` and
 /// `commands` are what the Stop already read; nothing is read again here.
+// Each argument is a different fact of the one reply the Stop judged, passed as its callers hold it; a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 pub fn reply_row(
     t: i64,
     session: &str,
@@ -462,7 +464,7 @@ pub fn select_calls_until(
     for (line, len) in crate::attest::text_lines_with_len(std::io::BufReader::new(file)) {
         read_bytes += len;
         lines_read += 1;
-        if lines_read % 512 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines_read.is_multiple_of(512) && deadline.is_some_and(|d| Instant::now() >= d) {
             stopped = Some(ScanStopped { read_bytes, file_bytes, calls_seen });
             break;
         }
@@ -785,7 +787,7 @@ pub fn read_slice(
         lines += 1;
         // The time ran out: this line was read but not used, so it is not
         // consumed - the next read starts at it.
-        if lines % 256 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
             slice.complete = false;
             break;
         }
@@ -982,7 +984,7 @@ pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Ins
         }
         consumed += n as u64;
         lines += 1;
-        if lines % 256 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
             out.complete = false;
             consumed = turn_start.unwrap_or(line_start);
             break;
@@ -1130,6 +1132,8 @@ fn folder_name(root: &Path, file: &Path) -> String {
 
 /// Record the new tool calls of `files` (transcript files under `root`),
 /// resuming each from its cursor, for at most `budget`.
+// Each argument is a different setting of one recording pass, passed as its two callers hold it; a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 pub fn record_files(
     db: &Path,
     root: &Path,

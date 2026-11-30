@@ -423,7 +423,7 @@ fn is_not_a_path(v: &str) -> bool {
 /// its first character (a dotfile like `.gitignore` is not "an extension")
 /// nor its last (a trailing `.` with nothing after it is not one either).
 fn has_extension(v: &str) -> bool {
-    let last_segment = v.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(v);
+    let last_segment = v.rsplit(['/', '\\']).next().unwrap_or(v);
     match last_segment.rfind('.') {
         Some(0) | None => false,
         Some(pos) => pos + 1 < last_segment.len(),
