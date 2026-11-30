@@ -14,7 +14,7 @@
   {
     "id": "decision-generic-weak",
     "tier": "warn",
-    "any_of": ["altijd ", "de nieuwe ", "always ", "never "],
+    "any_of": ["de nieuwe "],
     "none_of": ["any_of", "?"]
   },
   {

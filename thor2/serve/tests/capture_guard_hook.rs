@@ -162,6 +162,33 @@ fn with_no_judge_configured_the_fallback_rulebook_never_blocks() {
     assert!(stop_out.trim().is_empty(), "no judge configured: the fallback must only ever warn, never block: {stop_out}");
 }
 
+/// The compiled-in default rulebook (nothing on disk): a plain sentence that merely holds "always",
+/// "never" or "altijd" is no decision, so Stop holds nothing; a real standing instruction still is.
+#[test]
+fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_standing_instruction() {
+    for text in [
+        "it always works on my machine",
+        "I never saw that error before",
+        "ik heb altijd gedacht dat het werkte",
+        "the build never passes after lunch",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&db).unwrap();
+        run_hook(&db, &prompt_payload("s1", dir.path(), text));
+        let stop_out = run_hook(&db, &stop_payload("s1"));
+        assert!(stop_out.trim().is_empty(), "a plain sentence is no decision: {text:?} -> {stop_out}");
+    }
+    for text in ["from now on always run the tests first", "voortaan altijd eerst de tests draaien", "never again push without a build"] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&db).unwrap();
+        run_hook(&db, &prompt_payload("s1", dir.path(), text));
+        let stop_out = run_hook(&db, &stop_payload("s1"));
+        assert!(stop_out.contains("\"decision\":\"block\""), "a standing instruction is a decision: {text:?} -> {stop_out}");
+    }
+}
+
 /// C1 -> (a real remember lands) -> C2: the debt is paid, so Stop must not
 /// block EVEN THOUGH the configured judge would say BLOCK if asked - the
 /// store-sequence check governs, not the judge.
