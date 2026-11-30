@@ -64,6 +64,43 @@ fn the_look_alikes_stay_free() {
     assert!(reaches("find . -name x -exec grep y {} \\;", "grep y"));
 }
 
+/// `su -c`, `script -qc`, `wsl`, `parallel` and `docker exec` carried a command past every rule bound
+/// to it (found 2026-11-30).
+#[test]
+fn su_script_wsl_parallel_and_docker_exec_carry_the_command() {
+    for command in [
+        "su -c 'deploy-prod --now'",
+        "su - root -c 'deploy-prod --now'",
+        "su -c 'cd /srv && deploy-prod' bob",
+        "script -qc 'deploy-prod --now' /dev/null",
+        "script -c 'deploy-prod --now' out.log",
+        "wsl -- deploy-prod --now",
+        "wsl deploy-prod --now",
+        "wsl -d Ubuntu -u root -- deploy-prod --now",
+        "parallel deploy-prod ::: a b",
+        "parallel -j4 deploy-prod {} ::: a b",
+        "docker exec c deploy-prod --now",
+        "docker exec -it -e A=1 -w /srv c deploy-prod --now",
+        "docker exec -u root c sh -c 'deploy-prod --now'",
+    ] {
+        assert!(reaches(command, "deploy-prod"), "{command}");
+    }
+    for command in [
+        "su - root",
+        "script -q out.log",
+        "wsl --list",
+        "docker exec c ls",
+        "docker ps deploy-prod",
+        "parallel gzip ::: deploy-prod",
+        "wsl -d deploy-prod -- ls",
+    ] {
+        assert!(!reaches(command, "deploy-prod"), "{command}");
+    }
+    assert!(reaches("wsl -- git push origin main", "git push"));
+    assert!(reaches("su -c 'git push'", "git push"));
+    assert!(reaches("docker exec c git push", "git push"));
+}
+
 #[test]
 fn there_is_one_wrapper_list() {
     for name in ["timeout", "env", "nice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "xargs"] {

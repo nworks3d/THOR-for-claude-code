@@ -711,11 +711,19 @@ pub(crate) fn start_findings(start: &EvaluationStart) -> Vec<Finding> {
 
 /// A refused call that is a file path, not a shell command: the target of an
 /// Edit or Write refusal is the file. The log keeps no tool name, so the shape
-/// decides: one token (no whitespace) holding a path separator. A command has
-/// at least a word and usually arguments, and is never grouped from a path.
+/// decides: one token (no whitespace) holding a path separator, or a bare file
+/// name whose extension is a file extension (`DEV-LOOP.md`), unless it is an
+/// executable one (`run.cmd` is a program). A command has at least a word and
+/// usually arguments, and is never grouped from a path.
 fn is_file_path_target(call: &str) -> bool {
     let call = call.trim();
-    !call.is_empty() && !call.contains(char::is_whitespace) && call.contains(['/', '\\'])
+    if call.is_empty() || call.contains(char::is_whitespace) {
+        return false;
+    }
+    if call.contains(['/', '\\']) {
+        return true;
+    }
+    model::normalize::extension_of(call).is_some_and(|ext| !["exe", "cmd", "bat", "ps1", "sh"].iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 /// The command word of the call a false-block line says was refused:
@@ -889,8 +897,23 @@ pub fn nudge_for_session(db: &Path, session: &str, now: i64) -> Option<String> {
 /// `doctor_line`, only while a candidate is waiting (new or presented): the
 /// evaluation routine reads it as a THOR health line.
 pub fn open_line(db: &Path) -> Option<String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    open_line_at(db, now)
+}
+
+/// A new candidate stays open for a week, a presented one until it was offered `MAX_PRESENTATIONS`
+/// times. After that nobody will be asked again, so it must not keep every project on the daily
+/// rhythm until the next install.
+pub const OPEN_NEW_FOR_SECONDS: i64 = 7 * 24 * 3600;
+
+pub fn open_line_at(db: &Path, now: i64) -> Option<String> {
     let book = load(db);
-    book.candidates.iter().any(|c| matches!(c.status, Status::New | Status::Presented)).then(|| doctor_line(db)).flatten()
+    let open = |c: &Candidate| match c.status {
+        Status::New => now - c.first_seen < OPEN_NEW_FOR_SECONDS,
+        Status::Presented => c.presentations < MAX_PRESENTATIONS,
+        _ => false,
+    };
+    book.candidates.iter().any(open).then(|| doctor_line(db)).flatten()
 }
 
 /// One line for doctor: the mode and the candidates by status. `None` when

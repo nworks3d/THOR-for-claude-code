@@ -1004,11 +1004,11 @@ fn without_data_heredocs(command: &str) -> String {
         return command.to_string();
     }
     let lines: Vec<&str> = command.split('\n').collect();
-    let mut out: Vec<&str> = Vec::new();
+    let mut out: Vec<String> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        out.push(line);
+        out.push(line.to_string());
         i += 1;
         let Some(at) = line.find("<<").filter(|at| !line[*at..].starts_with("<<<")) else { continue };
         let after = line[at + 2..].trim_start_matches('-').trim_start();
@@ -1025,6 +1025,19 @@ fn without_data_heredocs(command: &str) -> String {
             SHELLS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) || READS_A_HEREDOC_AS_COMMANDS.contains(&name.as_str())
         });
         let end = lines[i..].iter().position(|l| l.trim_end_matches('\r').trim_start_matches('\t') == delimiter);
+        // `xargs rm <<EOF` takes the words of the heredoc as its arguments, as `echo <words> | xargs
+        // rm` does: the line is rewritten to that form, so one branch reads both.
+        if let (Some(end), Some(("xargs", _))) = (end, leader_of(&words).as_ref().map(|(n, r)| (n.as_str(), r))) {
+            let body = lines[i..i + end].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+            let lead = line[at + 2..].len() - after.len();
+            let tail = line.get(at + 2 + lead + word.len()..).unwrap_or("");
+            let own_start = before.len() - own.len();
+            if let Some(last) = out.last_mut() {
+                *last = format!("{}echo {} | {}{}", &before[..own_start], body, own.trim_start(), tail);
+            }
+            i += end + 1;
+            continue;
+        }
         // Data: its lines are left out, the closing line too. Run as commands, or never closed:
         // everything stays.
         if let (false, Some(end)) = (runs_it, end) {
@@ -1499,8 +1512,8 @@ fn dotnet_call_only_reads(p: &Protected, method: &str, text: &str, cwd: Option<&
 /// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(<to>)`, and
 /// `<object>.CopyTo(<to>)` when `<to>` is a protected file or, with a protected file as the
 /// object, cannot be read. A copy of a protected file to another folder stays free.
-/// NOT SEEN: an object kept in a variable or handed through a pipe (`$f.Delete()`,
-/// `Get-Item <file> | ForEach-Object { $_.Delete() }`), where the statement names no path.
+/// An object kept in a variable or handed through a pipe is read as well (`$f = Get-Item <file>; $f.Delete()`,
+/// `Get-Item <file> | ForEach-Object { $_.Delete() }`): the statement that names the file is paired with the call.
 fn method_call_writes_protected(p: &Protected, command: &str, cwd: Option<&str>) -> bool {
     let lower = command.to_ascii_lowercase();
     if !lower.contains('.') || !lower.contains('(') {
@@ -1520,11 +1533,73 @@ fn method_call_writes_protected(p: &Protected, command: &str, cwd: Option<&str>)
             return true;
         }
     }
-    lower.match_indices(".copyto(").any(|(at, m)| {
+    if lower.match_indices(".copyto(").any(|(at, m)| {
         let parts = call_arguments(&command[at + m.len()..]);
         let to = parts.first().map(|t| t.trim()).unwrap_or("");
         p.protects(to, cwd) || (names_protected(object_at(at)) && !is_a_plain_path_elsewhere(p, to, cwd))
+    }) {
+        return true;
+    }
+    // The object kept in a variable (`$f = Get-Item <file>; $f.Delete()`) or handed through a pipe
+    // (`Get-Item <file> | ForEach-Object { $_.Delete() }`): its statement names the file, the call
+    // that writes does not.
+    let statements = split_statements(command);
+    let held: Vec<String> = statements.iter().filter_map(|s| variable_holding_a_file(s, &names_protected)).collect();
+    let calls_on = |holder: &str, text: &str| {
+        let writes = DOTNET_METHOD_WRITES.iter().any(|m| text.contains(&format!("{holder}{m}")));
+        let copies = text.match_indices(&format!("{holder}.copyto(")).any(|(at, m)| {
+            let parts = call_arguments(&text[at + m.len()..]);
+            !is_a_plain_path_elsewhere(p, parts.first().map(|t| t.trim()).unwrap_or(""), cwd)
+        });
+        writes || copies
+    };
+    if held.iter().any(|name| calls_on(&format!("${name}"), &lower)) {
+        return true;
+    }
+    statements.iter().any(|s| {
+        let low = s.to_ascii_lowercase();
+        let Some((first, after)) = low.split_once('|') else { return false };
+        let head = first.split_whitespace().next().unwrap_or("");
+        matches!(head, "get-item" | "gi" | "get-childitem" | "gci" | "dir" | "ls")
+            && names_protected(first)
+            && (calls_on("$_", after) || calls_on("$psitem", after))
     })
+}
+
+/// The statements of a PowerShell text: cut at a newline or a `;` that stands outside every brace.
+fn split_statements(command: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (i, c) in command.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            '\n' | ';' if depth == 0 => {
+                parts.push(&command[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&command[start..]);
+    parts
+}
+
+/// The name (lower case, no `$`) of the variable a statement `$f = Get-Item <file>` (also `gi`,
+/// `[IO.FileInfo]::new(<file>)`) fills with a protected file.
+fn variable_holding_a_file(statement: &str, names_protected: &dyn Fn(&str) -> bool) -> Option<String> {
+    let s = statement.trim().strip_prefix('$')?;
+    let (name, value) = s.split_once('=')?;
+    let name = name.trim().to_ascii_lowercase();
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let value = value.trim().trim_start_matches('(').trim_start();
+    let low = value.to_ascii_lowercase();
+    let makes_a_file = ["get-item ", "gi ", "[io.fileinfo]::new(", "[system.io.fileinfo]::new(", "new-object io.fileinfo", "new-object system.io.fileinfo"]
+        .iter()
+        .any(|m| low.starts_with(m));
+    (makes_a_file && names_protected(value)).then_some(name)
 }
 
 /// The arguments of a method call, from right after its opening bracket to its closing one, as
@@ -2753,6 +2828,57 @@ mod tests {
             "cmd /c ren a.txt b.txt",
         ] {
             assert!(!refused_in(&g, "PowerShell", command, Some("C:/work")), "{command}");
+        }
+    }
+
+    /// `xargs rm <<EOF` takes the heredoc's words as its arguments, as `echo <file> | xargs rm` does.
+    #[test]
+    fn xargs_fed_by_a_heredoc_removes_what_the_heredoc_names() {
+        let g = locked();
+        for command in [
+            "xargs rm <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs rm <<'EOF'\nC:/scratch/a\nC:/data/store/thor.db\nEOF",
+            "cd /x && xargs -n1 rm <<-EOF\n\tC:/data/store/thor.db\n\tEOF",
+            "xargs touch <<EOF\nC:/data/store/a.json\nEOF",
+        ] {
+            assert!(refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
+        }
+        for command in [
+            "xargs rm <<EOF\nC:/scratch/a\nEOF",
+            "xargs echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs -n1 echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "cat > notes.txt <<EOF\nC:/data/store/thor.db\nEOF",
+        ] {
+            assert!(!refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
+        }
+    }
+
+    /// A file object kept in a variable or handed through a pipe is the same file as in
+    /// `(Get-Item <file>).Delete()`.
+    #[test]
+    fn a_method_write_through_a_variable_or_a_pipe_is_refused() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.Delete()",
+            "$f = (Get-Item 'C:/data/store/thor.db')\n$f.Delete()",
+            "$f = gi 'C:/data/store/thor.db'; $f.MoveTo('C:/scratch/gone.db')",
+            "$f = [IO.FileInfo]::new('C:/data/store/thor.db'); $f.OpenWrite()",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.CopyTo($dest)",
+            "Get-Item 'C:/data/store/thor.db' | ForEach-Object { $_.Delete() }",
+            "Get-Item 'C:/data/store/thor.db' | % { $_.Delete() }",
+            "gi 'C:/data/store/thor.db' | Foreach { $_.MoveTo('C:/scratch/x') }",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
+        }
+        for command in [
+            "$f = Get-Item 'C:/scratch/old.txt'; $f.Delete()",
+            "Get-Item 'C:/scratch/old.txt' | ForEach-Object { $_.Delete() }",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.Length",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.CopyTo('C:/scratch/copy.db')",
+            "Get-Item 'C:/data/store/thor.db' | ForEach-Object { $_.Length }",
+            "$f = Get-Item 'C:/data/store/thor.db'; $g = Get-Item 'C:/scratch/old.txt'; $g.Delete()",
+        ] {
+            assert!(!ps(command), "must stay free: {command}");
         }
     }
 

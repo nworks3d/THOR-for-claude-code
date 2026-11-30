@@ -1077,6 +1077,23 @@ fn an_empty_evaluation_is_settled_by_thor_and_counts() {
     assert_eq!(project_rot(&fx.store, "fxp"), None, "a clean project: the weekly rhythm");
 }
 
+/// One unanswered THOR bug candidate that was offered its last time kept EVERY project on the
+/// daily rhythm until the next install.
+#[test]
+fn an_exhausted_bug_candidate_is_no_rot_but_a_waiting_one_is() {
+    let mut fx = Fx::new();
+    let start = crate::attest::fixture::quiet_start(&mut fx.store, S1, "fxp");
+    settle_empty_evaluation(&mut fx.store, &start).expect("a counting evaluation");
+    assert_eq!(project_rot(&fx.store, "fxp"), None, "a clean project");
+    crate::thor_bugs::write_mode(&fx.db, crate::bug_report::Mode::Release).unwrap();
+    crate::thor_bugs::add(&fx.db, crate::thor_bugs::hook_launch_finding("Stop", 126));
+    assert!(project_rot(&fx.store, "fxp").is_some_and(|why| why.contains("THOR bug candidate")), "a waiting candidate is rot");
+    let now = crate::time::now_unix();
+    assert!(crate::thor_bugs::nudge_for_session(&fx.db, "s1", now).is_some());
+    assert!(crate::thor_bugs::nudge_for_session(&fx.db, "s2", now + crate::thor_bugs::RENUDGE_AFTER_SECONDS + 1).is_some());
+    assert_eq!(project_rot(&fx.store, "fxp"), None, "offered its last time: no rot");
+}
+
 #[test]
 fn an_item_on_any_list_keeps_the_ask_and_nothing_is_filed() {
     let mut fx = Fx::new();

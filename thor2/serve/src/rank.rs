@@ -362,8 +362,16 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
             //    twelve facts about that very file, because severity decided
             //    everything and closeness was never consulted across bands. A
             //    general rule still reaches you at the moment it is about; the
-            //    specific one has only this one chance.
-            .then_with(|| anchored_at_a_place(&b.item).cmp(&anchored_at_a_place(&a.item)))
+            //    specific one has only this one chance. This holds for files,
+            //    folders AND commands: a note bound to the very command being
+            //    run (`git tag`) is read before the notes that only reach the
+            //    call through the broad moment it maps to (commit). Measured on
+            //    the same store on 2026-11-30 at `git tag` and `robocopy`: the
+            //    notes bound to the command itself were never shown.
+            .then_with(|| {
+                let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
+                at_a_place(b).cmp(&at_a_place(a))
+            })
             // 2b. AND AMONG PLACES, THE EXACT ONE FIRST. Since a directory
             //     anchor reaches the files inside it (see
             //     `normalize::target_matches`), one rule about a whole tree
@@ -433,6 +441,17 @@ fn at_this_exact_place(item: &Item, input: &ServeInput) -> bool {
             model::normalize::normalize_target(value) == model::normalize::normalize_target(v)
         }),
         _ => false,
+    })
+}
+
+/// Is one of this item's Command bindings reached by the call itself? The very
+/// matcher that put it into the pool (`binding_matches_directly`), so a
+/// command that does not match the call, or one reached only through a
+/// script's content, gets nothing.
+fn bound_to_this_command(item: &Item, input: &ServeInput, commands: &[Vec<Segment>]) -> bool {
+    item.bindings.iter().any(|b| {
+        matches!(b, Binding::Target { kind: TargetKind::Command, .. })
+            && binding_matches_directly(b, input, item.project.as_deref(), commands)
     })
 }
 
@@ -1237,6 +1256,69 @@ mod tests {
         input.add_tool_name("Grep");
         input.add_target(TargetKind::Path, "src/lib.rs");
         assert_eq!(ids(select(&facts, &input)), vec!["anchored"]);
+    }
+
+    // ------------------------------------------- a command anchors like a file
+
+    fn at_git_tag() -> ServeInput {
+        ServeInput {
+            moments: vec![Action::Commit],
+            targets: vec![(TargetKind::Command, "git tag v2.6.14".to_string())],
+            ..ServeInput::default()
+        }
+    }
+
+    fn moment_note(id: &str, severity: Option<Severity>) -> LiveItem {
+        let mut c = base(id, Kind::Rule);
+        c.item.bindings = vec![Binding::Moment(Action::Commit)];
+        c.item.severity = severity;
+        c
+    }
+
+    fn command_note(id: &str, command: &str, severity: Option<Severity>) -> LiveItem {
+        let mut c = base(id, Kind::Rule);
+        c.item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: command.to_string() }];
+        c.item.severity = severity;
+        c
+    }
+
+    fn ids_at(items: &[LiveItem], input: &ServeInput) -> Vec<String> {
+        select(items, input).into_iter().map(|h| h.id).collect()
+    }
+
+    /// THE DEFECT, measured on the owner's store 2026-11-30: at `git tag` (a
+    /// commit moment) the notes bound to the `git tag` command were never
+    /// shown, outranked on id order by notes that only reach the call through
+    /// the broad moment. Its id sorts last on purpose.
+    #[test]
+    fn a_note_bound_to_the_very_command_comes_before_moment_notes() {
+        for moment_notes in [3, 5] {
+            let mut items: Vec<LiveItem> = (0..moment_notes).map(|n| moment_note(&format!("a{n}"), None)).collect();
+            items.push(command_note("z-tag", "git tag", None));
+            let ids = ids_at(&items, &at_git_tag());
+            assert_eq!(ids.len(), moment_notes + 1);
+            assert_eq!(ids[0], "z-tag", "with {moment_notes} moment notes: {ids:?}");
+            assert!(ids.iter().position(|i| i == "z-tag").unwrap() < 4);
+        }
+    }
+
+    /// The top band is untouched: a warning about something irreversible still
+    /// comes before a command-bound note with no severity.
+    #[test]
+    fn an_irreversible_moment_note_still_comes_before_a_command_note() {
+        let items = vec![command_note("a-cmd", "git tag", None), moment_note("z-irrev", Some(Severity::Irreversible))];
+        assert_eq!(ids_at(&items, &at_git_tag()), vec!["z-irrev", "a-cmd"]);
+    }
+
+    /// A command that is not the one being run earns nothing. Such a note can
+    /// only be in the pool through another binding (here the commit moment),
+    /// and then it ranks as a moment note: id order decides.
+    #[test]
+    fn a_command_that_is_not_this_call_gets_no_bonus() {
+        let mut other = command_note("z-push", "git push", None);
+        other.item.bindings.push(Binding::Moment(Action::Commit));
+        let items = vec![moment_note("a0", None), other];
+        assert_eq!(ids_at(&items, &at_git_tag()), vec!["a0", "z-push"]);
     }
 }
 

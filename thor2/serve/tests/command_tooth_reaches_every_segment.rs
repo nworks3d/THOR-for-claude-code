@@ -166,6 +166,30 @@ fn the_prod_container_rule_reaches_every_compound_shape() {
 }
 
 #[test]
+fn a_rule_reaches_through_su_script_wsl_parallel_and_docker_exec() {
+    let fx = fixture(&[rule("door-push", &["git push"], None, forbidden(&["--force"]))]);
+    let a = fx.alpha.clone();
+    for cmd in [
+        "su -c 'git push --force origin main'",
+        "script -qc 'git push --force origin main' /dev/null",
+        "wsl -- git push --force origin main",
+        "wsl -d Ubuntu -u root git push --force origin main",
+        "parallel git push --force origin ::: a b",
+        "docker exec -it c git push --force origin main",
+    ] {
+        red(&fx, &a, "Bash", cmd, "door-push", "--force");
+    }
+    for cmd in [
+        "su -c 'git push origin main'",
+        "wsl -- git push --force-with-lease origin main",
+        "docker exec c git status",
+        "parallel echo --force ::: a b",
+    ] {
+        green(&fx, &a, "Bash", cmd);
+    }
+}
+
+#[test]
 fn the_reset_rule_reaches_every_spelling_of_git() {
     let fx = fixture(&[rule("door-reset", &["git reset"], None, forbidden(&["--hard"]))]);
     let a = fx.alpha.clone();

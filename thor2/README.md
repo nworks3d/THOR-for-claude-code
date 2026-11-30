@@ -612,6 +612,14 @@ rule is one entry with:
   in inline code or in quotes still does. Use it to demand that a word the
   owner must type (an approval word) stands on its own line in a fence, so it
   can be copied. Left out, fences are read as ordinary text.
+- `at_sentence_start` - `true`, on an entry of the CAPTURE rulebook
+  (`guard-capture-rulebook.json`, the one that notices a decision in the
+  owner's prompt), makes each `any_of` phrase count only where it begins the
+  prompt or a sentence: at the start of the text, after a line break, or after
+  a `.`, `!` or `?` followed by a space. Quotes, list markers (`-`, `*`, `1.`)
+  and spaces in front of it are skipped. "Always run the tests first." counts,
+  "it always works on my machine" does not. Left out, the phrase counts
+  anywhere, as before; an older THOR ignores the field.
 - `expected_language` - the language the owner writes in: `"nl"`, `"de"`,
   `"fr"` or `"es"`. A rule with this field fires only on a reply that clearly
   reads as English while the owner's last prompt was in that language, so it
