@@ -111,7 +111,9 @@ fn a_session_ending_on_a_young_failure() -> (tempfile::TempDir, tempfile::TempDi
     let home = tempfile::tempdir().unwrap();
     let project = home.path().join(".claude").join("projects").join("C--Users-someone-dev-demo");
     std::fs::create_dir_all(&project).unwrap();
-    let at = serve::time::now_unix() - 5;
+    // One second old: it settles 8 seconds after its time, which leaves the first hook calls 7
+    // seconds to finish before it settles, also on a machine busy with other builds.
+    let at = serve::time::now_unix() - 1;
     let failure = serde_json::json!({
         "attachment": {
             "type": "hook_non_blocking_error",
