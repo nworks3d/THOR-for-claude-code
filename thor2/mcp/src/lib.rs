@@ -1432,7 +1432,7 @@ fn normalized_item(item: &Item) -> Item {
 /// that can refuse (or is marked expensive) is a weakening the store asks a
 /// reason for, and this tool exists to do exactly that one thing - so the
 /// reason is the tool's own, written into the item's history.
-
+///
 /// THE FILING CONTEXT of a write that files an evaluation report (step 15,
 /// K21, F2), or the refusal of one that cannot count. `before` is the head a
 /// revise replaces (`None` for a remember); `att` is the call's own stamp.
@@ -1953,7 +1953,7 @@ fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String>
     // Prefixed like every other refusal on this surface: a caller
     // that keys on "REFUSED" must not have to learn a second shape
     // just because the reason came from the edit modes.
-    let text = edited_text(&existing.text, &args).map_err(|e| format!("REFUSED: {e}"))?;
+    let text = edited_text(&existing.text, args).map_err(|e| format!("REFUSED: {e}"))?;
     let updated = Item {
         id: existing.id.clone(),
         kind: existing.kind,
@@ -1984,7 +1984,7 @@ fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String>
         falsifier: falsifier_cleared,
         check: check_cleared,
     };
-    let mut gate_existing = cleared.baseline(&existing);
+    let mut gate_existing = cleared.baseline(existing);
     // FIELD TEST 5 (D3): THOR's own "Hang it" line names a call with no tags
     // in it, and the gate refused that call whenever the rule carried a
     // `no-literal:` reason beside the check it was hanging (four of five first
@@ -2294,6 +2294,8 @@ fn settle_pin_exceptions(
 /// Write a pin or unpin: the binding change goes through the same gate and
 /// the same trial as any revise (it changes what a trial tries: the reach of
 /// the rule), and lands with the trial's record.
+// Private, two callers (pin and unpin); each argument is a different part of one binding change, and a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 fn write_binding_change(
     store: &mut EventStore,
     corpus: &Mutex<Option<serve::legit::Corpus>>,
@@ -3110,11 +3112,10 @@ fn revise_changed_the_rule(events: &[thor_core::event_store::Event], seq: i64) -
     let Some(now) = events.iter().find(|e| e.seq == seq).and_then(parse) else { return false };
     let Some(before) = events
         .iter()
-        .filter(|e| {
+        .rfind(|e| {
             e.seq < seq
                 && matches!(e.kind, thor_core::event_store::EventKind::FactCreated | thor_core::event_store::EventKind::FactRevised)
         })
-        .next_back()
         .and_then(parse)
     else {
         return false;
@@ -5954,7 +5955,7 @@ mod tests {
 
     async fn body(srv: &ThorMcpServer, id: &str) -> String {
         let raw = srv.get(Parameters(GetArgs { id: id.to_string(), fired: None })).await;
-        serde_json::from_str::<Item>(&raw).expect(&format!("get must return JSON: {raw}")).text
+        serde_json::from_str::<Item>(&raw).unwrap_or_else(|e| panic!("get must return JSON: {raw}: {e:?}")).text
     }
 
     #[tokio::test]
@@ -7122,7 +7123,7 @@ mod tests {
         assert!(reply.contains("stored 'round-trip-1'"), "{reply}");
 
         let get_reply = srv.get(Parameters(GetArgs { id: "round-trip-1".to_string(), fired: None })).await;
-        let item: Item = serde_json::from_str(&get_reply).expect(&format!("get must return valid JSON: {get_reply}"));
+        let item: Item = serde_json::from_str(&get_reply).unwrap_or_else(|e| panic!("get must return valid JSON: {get_reply}: {e:?}"));
         assert_eq!(item.id, "round-trip-1");
         assert_eq!(item.kind, ItemKind::Rule);
         assert_eq!(item.severity, Some(ItemSeverity::Irreversible));

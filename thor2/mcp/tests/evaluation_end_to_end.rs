@@ -919,9 +919,7 @@ fn a_hand_fed_refusal_is_not_field_evidence() {
     }));
     assert!(hand_fed.contains(id), "fixture sanity - the check refuses the hand-fed call: {hand_fed}");
     let refusal = events_of(&s.db, id)
-        .into_iter()
-        .filter(|e| e.kind == EventKind::GateRefused)
-        .last()
+        .into_iter().rfind(|e| e.kind == EventKind::GateRefused)
         .expect("the hook recorded the refusal");
     s.stop();
 
