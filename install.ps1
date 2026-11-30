@@ -7,9 +7,13 @@
 # published beside it, unpacks it into your home folder, and then runs THOR's
 # own setup - which creates the memory and points Claude Code at it.
 #
-# An earlier install is replaced as a whole or not at all: while one of its
-# programs is running (Claude Code keeps THOR's programs running while it is
-# open) the script names the file in use, says what to do, and changes nothing.
+# Running it again over an earlier install is an update, and it works while
+# Claude Code is open: a running program cannot be overwritten or deleted, but
+# Windows lets it be renamed, so it is put aside under its own name plus
+# ".old-<date>-<time>" and the new one is put in place. The old program keeps
+# running until it is started again (Claude Code: until it is restarted). Either
+# every file is replaced or every file is put back; the leftover ".old-" files are
+# deleted by the next run.
 #
 # Two files of yours are touched by that last step, and both are backed up to
 # <name>.bak first: Claude Code's settings.json (the hooks) and .claude.json
@@ -36,15 +40,8 @@ $ProgressPreference = 'SilentlyContinue'
 $repo = 'nworks3d/THOR-memory-bible-for-AI'
 $dest = $env:THOR_HOME
 if (-not $dest) { $dest = Join-Path $HOME 'thor2' }
-# A full path (a relative one is read from where this console is), so that "is a
-# program running from this folder" can be asked by name.
+# A full path (a relative one is read from where this console is).
 $dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest).TrimEnd('\', '/')
-# A folder that is a link to another folder is not swapped for a new one: the link
-# would end up replaced by an ordinary folder. So it is said plainly instead (4.6).
-$here = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
-if ($here -and ($here.LinkType -eq 'Junction' -or $here.LinkType -eq 'SymbolicLink')) {
-    throw "THOR could not be updated: $dest is a link to another folder, and a link is not replaced. Run the same command with THOR_HOME set to the folder the link points to. Nothing was changed."
-}
 
 $asset = 'thor2-windows-x86_64.zip'
 # THOR_RELEASE_BASE points the download at another folder holding the same two
@@ -52,16 +49,6 @@ $asset = 'thor2-windows-x86_64.zip'
 $base = $env:THOR_RELEASE_BASE
 if (-not $base) { $base = "https://github.com/$repo/releases/latest/download" }
 $base = $base.TrimEnd('/')
-
-# What to do when THOR cannot be updated because it is running (4.6), step by step.
-$updateSteps = @(
-    "Nothing was changed: the THOR you have keeps working. To update it:",
-    "  1. Close Claude Code completely (every window of it).",
-    "  2. Open the Start menu, type PowerShell and press Enter.",
-    "  3. Paste this line there and press Enter:",
-    "     irm https://raw.githubusercontent.com/$repo/main/install.ps1 | iex",
-    "  4. Open Claude Code again."
-) -join "`n"
 
 if ([Environment]::Is64BitOperatingSystem -ne $true) {
     throw "Only 64-bit Windows is published. Build from source for anything else."
@@ -141,45 +128,29 @@ function Test-Git {
     return [bool](Get-Command git -ErrorAction SilentlyContinue)
 }
 
-# The files of an earlier THOR that are in use right now, by file name: a
-# running program cannot be replaced, and a download unpacked over it stops
-# halfway and leaves programs of two versions side by side (4.6). Looked at in
-# two ways: the programs Windows says run from this folder, and any file in it
-# that cannot be opened for writing (another account's program, one Windows does
-# not tell us about).
-function Get-ThorProgramsInUse([string]$folder) {
-    $prefix = $folder.TrimEnd('\', '/') + '\'
-    $names = @()
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
-        try {
-            if ($p.Path -and $p.Path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $names += [System.IO.Path]::GetFileName($p.Path)
-            }
-        } catch {}
-    }
-    foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue)) {
-        try {
-            $stream = [System.IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None')
-            $stream.Close()
-        } catch [System.IO.IOException] {
-            $names += $f.Name
-        } catch {}
-    }
-    return @($names | Sort-Object -Unique)
-}
-
-# A folder that was written a moment ago can refuse to be renamed for a few
-# seconds, while Windows Security looks at the new files. So: up to 5 tries, one
-# second apart, and then the real error is passed on.
-function Rename-FolderPatiently([string]$path, [string]$newName) {
+# A file that was written or renamed a moment ago can refuse to be moved for a few
+# seconds, while Windows Security looks at it. So: up to 5 tries, one second apart,
+# and then the real error is passed on.
+function Invoke-Patiently([scriptblock]$action) {
     for ($try = 1; $true; $try++) {
         try {
-            Rename-Item -LiteralPath $path -NewName $newName -ErrorAction Stop
+            & $action
             return
         } catch {
             if ($try -ge 5) { throw }
             Start-Sleep -Seconds 1
         }
+    }
+}
+
+# Move (rename) a file or a folder to exactly the name given: no wildcard is read in either
+# name, and nothing is overwritten (it fails when the new name is taken). A program that is
+# running can be renamed this way; it cannot be overwritten or deleted.
+function Move-Literally([string]$from, [string]$to) {
+    if (Test-Path -LiteralPath $from -PathType Container) {
+        [System.IO.Directory]::Move($from, $to)
+    } else {
+        [System.IO.File]::Move($from, $to)
     }
 }
 
@@ -256,21 +227,29 @@ try {
     }
     Write-Host "Checksum matches."
 
-    # The archive is flat. It is unpacked into a NEW folder next to the final one,
-    # and only a complete unpacking is swapped in (4.6). It used to be unpacked
-    # over the earlier install: when a program of it was running (Claude Code
-    # keeps the note-saving program running), Windows refused to replace that one
-    # file, the unpacking stopped halfway, and the folder held programs of two
-    # versions that did not fit together. Now either everything is replaced or
-    # nothing is touched, and the person is told which program is in the way.
-    # The memory itself lives elsewhere and is never touched by this.
-    $suffix = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
-    $stage = "$dest.new-$suffix"
-    $destName = Split-Path $dest -Leaf
+    # The archive is flat. It is unpacked into a NEW folder inside the install
+    # folder, so that every file then moves into place by a rename on the same disk,
+    # and only a complete unpacking is used (4.6). It used to be unpacked straight
+    # over the earlier install: when a program of it was running (Claude Code keeps
+    # the note-saving program running while it is open), Windows refused to replace
+    # that one file, the unpacking stopped halfway, and the folder held programs of
+    # two versions that did not fit together, with a "done" printed on top.
+    #
+    # A running program cannot be overwritten or deleted, but Windows lets it be
+    # RENAMED. So every file that is replaced is first renamed aside (its name plus
+    # ".old-<date>-<time>"), the new file is moved in, and afterwards the old files
+    # are deleted; one that is running cannot be, and stays (and keeps running)
+    # until a later run. If anything fails halfway, everything done so far is undone,
+    # so the folder never holds programs of two versions. Nothing else in the folder
+    # is touched, and the memory itself lives elsewhere.
+    $destExisted = Test-Path -LiteralPath $dest
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $stage = Join-Path $dest ('.thor-new-' + [System.Guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
     } catch {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $destExisted) { try { [System.IO.Directory]::Delete($dest) } catch {} }
         throw "THOR could not be unpacked: $($_.Exception.Message) Nothing was changed."
     }
 
@@ -281,54 +260,74 @@ try {
         try { Unblock-File -LiteralPath $_.FullName -ErrorAction Stop } catch {}
     }
 
-    $old = $null
-    if (Test-Path -LiteralPath $dest) {
-        $busy = @(Get-ThorProgramsInUse $dest)
-        if ($busy.Count -gt 0) {
-            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-            throw ("THOR could not be updated, because some of its files are in use right now: " + ($busy -join ', ') + ".`n" +
-                "Claude Code keeps THOR's programs running while it is open, and a running program cannot be replaced.`n" + $updateSteps)
-        }
-        $old = "$dest.old-$suffix"
-        try {
-            Rename-FolderPatiently $dest (Split-Path $old -Leaf)
-        } catch {
-            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-            throw ("THOR could not be updated, because something is using the folder $dest (a program that runs from it, or a window that shows it).`n" + $updateSteps)
-        }
+    $items = @(Get-ChildItem -LiteralPath $stage -Force)
+    $shipped = @($items | ForEach-Object { $_.Name })
+
+    # Leftovers of earlier updates go first: the old file of a program that was running
+    # then (its name plus ".old-<date>-<time>"), and the folder of an update that was cut
+    # off. One that is still in use is skipped without a word and goes with a later run.
+    foreach ($left in @(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue)) {
+        $leftover = ($left.FullName -ne $stage) -and ($left.Name -match '^\.thor-new-[0-9a-f]{8}$')
+        if ($left.Name -match '^(.+)\.old-\d{8}-\d{6}(-\d+)?$' -and ($shipped -contains $Matches[1])) { $leftover = $true }
+        if ($leftover) { Remove-Item -LiteralPath $left.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     }
+
+    $journal = New-Object System.Collections.ArrayList
     try {
-        Rename-FolderPatiently $stage $destName
+        foreach ($item in $items) {
+            $target = Join-Path $dest $item.Name
+            if (Test-Path -LiteralPath $target) {
+                $aside = "$target.old-$stamp"
+                $count = 1
+                while (Test-Path -LiteralPath $aside) { $count++; $aside = "$target.old-$stamp-$count" }
+                Invoke-Patiently { Move-Literally $target $aside }
+                [void]$journal.Add(@('aside', $target, $aside))
+            }
+            Invoke-Patiently { Move-Literally $item.FullName $target }
+            [void]$journal.Add(@('placed', $target, ''))
+        }
     } catch {
         $reason = $_.Exception.Message
-        # Put the earlier version back, so the person is never left with no THOR at all.
-        $putBack = $false
-        if ($old) { try { Rename-FolderPatiently $old $destName; $putBack = $true } catch {} }
+        # Undo it all, the last step first: the new file goes, the old one comes back.
+        $notBack = @()
+        for ($i = $journal.Count - 1; $i -ge 0; $i--) {
+            $entry = $journal[$i]
+            try {
+                if ($entry[0] -eq 'placed') {
+                    Invoke-Patiently { Remove-Item -LiteralPath $entry[1] -Recurse -Force -ErrorAction Stop }
+                } else {
+                    Invoke-Patiently { Move-Literally $entry[2] $entry[1] }
+                }
+            } catch {
+                $notBack += (Split-Path $entry[1] -Leaf)
+            }
+        }
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-        if ($old -and -not $putBack) {
-            throw "THOR could not be put in place ($reason). The earlier version is in the folder ${old}. Rename that folder to $destName, then run the same command again."
+        if (-not $destExisted) { try { [System.IO.Directory]::Delete($dest) } catch {} }
+        if ($notBack.Count -gt 0) {
+            throw ("THOR could not be updated ($reason), and these files could not be put back: " + (($notBack | Sort-Object -Unique) -join ', ') +
+                ". The earlier version of each is next to it, under a name that ends in .old-$stamp. Run the same install command again: it finishes the update.")
         }
-        throw "THOR could not be put in place ($reason). Nothing was changed. Run the same command again."
+        throw "THOR could not be updated ($reason). Everything was put back as it was, so the THOR you have keeps working. Run the same install command again."
     }
-    if ($old) {
-        # What else sat in the earlier folder (a folder chosen with THOR_HOME may hold other
-        # things) is moved across to the new one: only THOR's own earlier programs are replaced.
-        $left = @()
-        foreach ($item in @(Get-ChildItem -LiteralPath $old -Force)) {
-            if (-not (Test-Path -LiteralPath (Join-Path $dest $item.Name))) {
-                try { Move-Item -LiteralPath $item.FullName -Destination $dest -ErrorAction Stop } catch { $left += $item.Name }
-            }
-        }
-        if ($left.Count -gt 0) {
-            Write-Host ("These items of the earlier folder could not be moved across and were left in ${old}: " + ($left -join ', ') + ".")
-        } else {
-            Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
-            if (Test-Path -LiteralPath $old) {
-                Write-Host "The earlier version of THOR could not be deleted completely and was left in ${old}. It is safe to delete that folder by hand."
-            }
+
+    # The old files can go now. A program that is running cannot be deleted: its old file
+    # stays, and the old program goes on running, until a later run or until it is started again.
+    $stillRunning = @()
+    foreach ($entry in $journal) {
+        if ($entry[0] -eq 'aside') {
+            Remove-Item -LiteralPath $entry[2] -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $entry[2]) { $stillRunning += (Split-Path $entry[1] -Leaf) }
         }
     }
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Unpacked into $dest"
+    if ($stillRunning.Count -gt 0) {
+        Write-Host ("These programs of THOR are running right now: " + ($stillRunning -join ', ') + ". They were replaced anyway. " +
+            "The old version of each keeps running until it is started again (Claude Code starts THOR's note-saving program, mcp.exe, when it opens, " +
+            "so that one is replaced when Claude Code is restarted). " +
+            "The old files stay next to the new ones, under a name that ends in .old-$stamp, and the next install deletes them.")
+    }
 
     if ($env:THOR_NO_SETUP -eq '1') {
         Write-Host ""

@@ -104,6 +104,7 @@ const EVAL_BLOCKS: &[&str] = &[
     "checkouts root:",
     "tool server:",
     "installed programs:",
+    "memory store:",
     "ship:",
     "provable rules:",
     "gate:",
@@ -134,7 +135,7 @@ fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_
     for expected in ["ship:", "provable rules:", "gate:", "teeth:", "pinned:", "decay:", "crowding:"] {
         assert!(eval.iter().any(|l| l.starts_with(expected)), "--eval is missing its {expected} line:\n{}", eval.join("\n"));
     }
-    for left_out in ["memory store:", "falsifiers:", "dead moments:", "command anchors never fired:", "semantic search"] {
+    for left_out in ["falsifiers:", "dead moments:", "command anchors never fired:", "semantic search"] {
         assert!(full.iter().any(|l| l.starts_with(left_out)), "the full report no longer has {left_out}: pick another witness");
         assert!(!eval.iter().any(|l| l.starts_with(left_out)), "--eval must leave out {left_out}");
     }
@@ -157,6 +158,29 @@ fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_
     // The fixture's own facts really are in it (a vacuous pass would print none).
     assert!(eval.iter().any(|l| l.starts_with("decay:") && l.contains("1 anchor(s) point at nothing")), "{}", eval.join("\n"));
     assert!(eval.iter().any(|l| l.starts_with("pinned: 2 item(s)")), "{}", eval.join("\n"));
+}
+
+/// 10.9: the fast form used to skip the chain check altogether, so an evaluation that only ever
+/// ran `doctor --eval` never learned that the event log's hash chain was broken. It prints the
+/// very line the plain doctor prints, whole.
+#[test]
+fn eval_runs_the_same_chain_check_as_the_plain_doctor() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, checkouts) = fixture(dir.path());
+
+    let eval = lines(&run(&db, &checkouts, &["--eval"]));
+    let full = lines(&run(&db, &checkouts, &[]));
+    let line = eval.iter().find(|l| l.starts_with("memory store:")).unwrap_or_else(|| panic!("--eval has no chain line:\n{}", eval.join("\n")));
+    assert!(line.contains("chain intact"), "{line}");
+    assert!(full.contains(line), "the very line the full report prints: {line}");
+
+    // A log that was altered afterwards is named by the fast form as well.
+    {
+        let store = EventStore::open_existing(&db).unwrap();
+        store.conn().execute("UPDATE event SET body = 'tampered' WHERE seq = 1", []).unwrap();
+    }
+    let eval = lines(&run(&db, &checkouts, &["--eval"]));
+    assert!(eval.iter().any(|l| l.starts_with("memory store:") && l.contains("CHAIN BROKEN")), "{}", eval.join("\n"));
 }
 
 #[test]

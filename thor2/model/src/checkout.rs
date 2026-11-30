@@ -307,27 +307,70 @@ pub fn plain_root(start_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The names of the three broad folders in every language THOR offers (nl, en,
+/// de, fr, es, it), lower case, with and without accents, each with the word the
+/// person is told. ONE list for both questions about a broad folder: the yes or
+/// no here (`is_too_broad_folder`, which `plain_root` needs) and the naming of
+/// it for a person (`serve::inventory::broad_place_with`) read it, so the two can
+/// never disagree about a folder (4.5). Until 2026-11-29 this side knew only
+/// English and Dutch, and a German person's `Dokumente` was a subject folder here
+/// while the inventory refused it.
+pub const BROAD_FOLDER_NAMES: [(&str, &str); 17] = [
+    ("desktop", "Desktop"),
+    ("bureaublad", "Desktop"),
+    ("schreibtisch", "Desktop"),
+    ("bureau", "Desktop"),
+    ("escritorio", "Desktop"),
+    ("scrivania", "Desktop"),
+    ("documents", "Documents"),
+    ("documenten", "Documents"),
+    ("dokumente", "Documents"),
+    ("documentos", "Documents"),
+    ("documenti", "Documents"),
+    ("downloads", "Downloads"),
+    ("download", "Downloads"),
+    ("t\u{e9}l\u{e9}chargements", "Downloads"),
+    ("telechargements", "Downloads"),
+    ("descargas", "Downloads"),
+    ("scaricati", "Downloads"),
+];
+
+/// The word for a person ("Desktop", "Documents" or "Downloads") when `name`
+/// (any case) is the name of a broad folder in one of the languages, else `None`.
+pub fn broad_folder_label(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    BROAD_FOLDER_NAMES.iter().find(|(known, _)| *known == lower).map(|(_, label)| *label)
+}
+
 /// Whether `dir` is far too broad to be one project: the home folder, a drive
-/// root, or Desktop, Documents or Downloads directly in the home folder (also
-/// inside a OneDrive folder there). Twin of `serve::inventory::broad_place`,
-/// which names the folder for a person; this one only answers yes or no and
-/// lives here because `plain_root` needs it.
+/// root, or Desktop, Documents or Downloads (in any of the languages of
+/// `BROAD_FOLDER_NAMES`) directly in the home folder (also inside a OneDrive
+/// folder there). Twin of `serve::inventory::broad_place`, which names the
+/// folder for a person; this one only answers yes or no and lives here because
+/// `plain_root` needs it. The home folder is `USERPROFILE`, then `HOME`.
 pub fn is_too_broad_folder(dir: &Path) -> bool {
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok();
+    is_too_broad_folder_with(home.as_deref().map(Path::new), dir)
+}
+
+/// `is_too_broad_folder` with the home folder given, so a test never has to
+/// change the environment of a process that other tests share.
+pub fn is_too_broad_folder_with(home: Option<&Path>, dir: &Path) -> bool {
     let form = |p: &Path| p.display().to_string().replace('\\', "/").trim_end_matches('/').to_lowercase();
     let d = form(dir);
     if d.is_empty() || d.ends_with(':') || dir.parent().is_none_or(|p| p.as_os_str().is_empty()) {
         return true;
     }
-    let Some(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok() else { return false };
-    let h = form(Path::new(&home));
+    let Some(home) = home else { return false };
+    let h = form(home);
     if d == h {
         return true;
     }
-    let name = dir.file_name().and_then(|n| n.to_str()).map(str::to_lowercase).unwrap_or_default();
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let parent = dir.parent().map(form).unwrap_or_default();
     let in_home = parent == h
         || parent.strip_prefix(&format!("{h}/")).is_some_and(|rest| !rest.contains('/') && rest.starts_with("onedrive"));
-    in_home && ["desktop", "bureaublad", "documents", "documenten", "downloads", "download"].contains(&name.as_str())
+    in_home && broad_folder_label(name).is_some()
 }
 
 /// The root of the LINKED WORKTREE `start_dir` sits in - the directory that
@@ -838,6 +881,43 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return None;
     }
     in_blob(&root, &default_branch(&root), path, literal).then(|| Blocker::WorkingTreeDiffers { path: path.clone() })
+}
+
+#[cfg(test)]
+mod broad_folder_tests {
+    use super::*;
+
+    /// 4.5, model side: every name of the one list is too broad directly in the home
+    /// folder, in any case, also inside a OneDrive folder there, and nowhere else.
+    #[test]
+    fn every_broad_folder_name_of_every_language_is_too_broad_in_the_home_folder() {
+        let home = Path::new("/home/x");
+        assert_eq!(BROAD_FOLDER_NAMES.len(), 17);
+        for (name, label) in BROAD_FOLDER_NAMES {
+            assert!(is_too_broad_folder_with(Some(home), &home.join(name)), "{name} in the home folder");
+            let capitalised: String = name.chars().next().into_iter().flat_map(char::to_uppercase).chain(name.chars().skip(1)).collect();
+            assert!(is_too_broad_folder_with(Some(home), &home.join(&capitalised)), "{capitalised} in the home folder");
+            assert!(is_too_broad_folder_with(Some(home), &home.join("OneDrive").join(name)), "{name} in OneDrive");
+            assert!(!is_too_broad_folder_with(Some(home), &home.join("projects").join(name)), "{name} deeper down is a folder like any other");
+            assert_eq!(broad_folder_label(name), Some(label));
+            assert_eq!(broad_folder_label(&capitalised), Some(label), "the word is found in any case");
+        }
+        // The German, French, Spanish and Italian names the old list did not know.
+        for name in ["Dokumente", "Schreibtisch", "T\u{e9}l\u{e9}chargements", "Telechargements", "Descargas", "Documentos", "Escritorio", "Scrivania", "Documenti", "Scaricati"] {
+            assert!(is_too_broad_folder_with(Some(home), &home.join(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_subject_folder_and_a_missing_home_are_not_too_broad_by_name() {
+        let home = Path::new("/home/x");
+        assert!(!is_too_broad_folder_with(Some(home), &home.join("Kitchen renovation")));
+        assert!(!is_too_broad_folder_with(Some(home), &home.join("Documents and more")));
+        assert!(is_too_broad_folder_with(Some(home), home), "the home folder itself");
+        assert!(is_too_broad_folder_with(None, Path::new("C:\\")), "a drive root, whoever the home folder is");
+        assert!(!is_too_broad_folder_with(None, &home.join("Dokumente")), "without a home folder only roots are broad");
+        assert_eq!(broad_folder_label("Kitchen"), None);
+    }
 }
 
 #[cfg(test)]

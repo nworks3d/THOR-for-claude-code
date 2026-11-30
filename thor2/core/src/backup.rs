@@ -622,15 +622,54 @@ pub fn export_segments(store: &EventStore, dir: &Path, segment_bytes: usize) -> 
             std::fs::remove_file(&existing)?;
         }
     }
+    // What a run that was cut off in the middle of a write left behind (see `write_in_one_piece`)
+    // must not be committed as if it were part of the backup.
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if is_write_leftover(&entry.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     for (name, text) in keep.iter().zip(&segments) {
         let path = dir.join(name);
         // Leave an identical closed segment alone: no rewrite, no new mtime.
         if std::fs::read(&path).map(|b| b == text.as_bytes()).unwrap_or(false) {
             continue;
         }
-        std::fs::write(&path, text)?;
+        write_in_one_piece(&path, text.as_bytes())?;
     }
     Ok(lines.len())
+}
+
+/// Write a whole file in ONE piece (10.8): the text goes to a temporary file in the same
+/// folder and is renamed over the target, so a crash or a full disk in the middle leaves the
+/// old file or the new one, never half of it. The same thing `serve::store_dir::write_always`
+/// does; `core` cannot depend on `serve`, so it is written out here.
+fn write_in_one_piece(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = path.with_file_name(format!(".{name}.{}.{unique}.tmp", std::process::id()));
+    std::fs::write(&temp, contents)?;
+    // On Windows a rename over a file that is being read at that very moment is refused for an
+    // instant: it is tried again for up to a second.
+    let mut last = Ok(());
+    for _ in 0..200 {
+        match std::fs::rename(&temp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Err(e),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_file(&temp);
+    last
+}
+
+/// The temporary file `write_in_one_piece` makes for a segment (`.events-0001.jsonl.<pid>.<n>.tmp`).
+fn is_write_leftover(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else { return false };
+    let Some((segment, tail)) = rest.split_once(".jsonl.") else { return false };
+    is_segment_name(&format!("{segment}.jsonl")) && tail.ends_with(".tmp")
 }
 
 /// Replay an export into `store` from a path: a folder holding the segments,
@@ -947,6 +986,67 @@ mod tests {
         std::fs::remove_file(dir.path().join("events-0002.jsonl")).unwrap();
         let mut dst = EventStore::in_memory().unwrap();
         assert!(restore_path(&mut dst, dir.path()).is_err(), "a gap in the segments must not restore quietly");
+    }
+
+    /// 10.8: a segment is written in one piece. A reader that looks while it is being
+    /// replaced sees the old text or the new text, never part of either, and nothing is
+    /// left beside it.
+    #[test]
+    fn a_reader_never_sees_half_a_segment() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events-0001.jsonl");
+        let old = vec![b'a'; 1_500_000];
+        let new = vec![b'b'; 1_500_000];
+        write_in_one_piece(&path, &old).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (path, stop, old, new) = (path.clone(), stop.clone(), old.clone(), new.clone());
+            std::thread::spawn(move || {
+                let (mut whole, mut partial) = (0u32, 0u32);
+                while !stop.load(Ordering::Relaxed) {
+                    // A read refused for an instant while the rename lands is no half file.
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if bytes == old || bytes == new {
+                            whole += 1;
+                        } else {
+                            partial += 1;
+                        }
+                    }
+                }
+                (whole, partial)
+            })
+        };
+        for round in 0..150 {
+            write_in_one_piece(&path, if round % 2 == 0 { &new } else { &old }).unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+        let (whole, partial) = reader.join().unwrap();
+        assert_eq!(partial, 0, "a reader saw part of a segment ({whole} whole reads)");
+        assert!(whole > 0, "the reader never got to read");
+        let names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["events-0001.jsonl".to_string()], "no temporary file is left behind");
+    }
+
+    /// 10.8: what a run that was cut off in the middle of a write left behind is not part of
+    /// the backup: the next export deletes it (it would otherwise be committed), and deletes
+    /// nothing that is not its own.
+    #[test]
+    fn the_leftover_of_a_cut_off_write_is_deleted_by_the_next_export_and_nothing_else() {
+        let store = big_store(10);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".events-0001.jsonl.4242.0.tmp"), "half").unwrap();
+        std::fs::write(dir.path().join(".notes.tmp"), "mine").unwrap();
+        std::fs::write(dir.path().join("README.md"), "mine too").unwrap();
+
+        export_segments(&store, dir.path(), 100_000).unwrap();
+
+        let mut names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, vec![".notes.tmp", "README.md", "events-0001.jsonl"], "{names:?}");
+        assert!(is_write_leftover(".events-0012.jsonl.7.3.tmp"));
+        assert!(!is_write_leftover(".events-0012.jsonl") && !is_write_leftover("events-0001.jsonl.1.0.tmp") && !is_write_leftover(".other.jsonl.1.0.tmp"));
     }
 
     /// A bare remote that refuses any object over `limit` bytes, the way

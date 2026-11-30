@@ -31,12 +31,14 @@ Words used once, in plain language:
   match ("Nothing was installed").
 - You notice: a few lines of plain output. On Windows the program files are un-blocked so Windows does
   not warn on each start; if Microsoft's C++ runtime is missing, the script stops and prints the one
-  winget command to fix it. On Windows an earlier install is replaced as a whole or not at all: the
-  download is unpacked into a new folder beside the old one and swapped in only when it is complete. If
-  a file of the earlier install is in use (Claude Code keeps THOR's programs running while it is open)
-  the script names it, prints the steps (close Claude Code completely, run the same command in
-  PowerShell, open Claude Code again) and changes nothing; a THOR_HOME that is a link to another
-  folder is said plainly and not replaced.
+  winget command to fix it. On Windows the same command is also how THOR is updated, while Claude Code
+  is open: the download is unpacked into a new folder inside the install folder, and each file is then
+  replaced by renaming the old one aside (name plus .old-date-time), moving the new one in and deleting
+  the old ones afterwards. A running program cannot be overwritten or deleted but can be renamed, so
+  its old file stays and the old program keeps running until it is started again (for the note-saving
+  program that is when Claude Code is restarted); the script says so in plain words, and the next run
+  deletes the leftovers. If anything fails halfway every file is put back and the script says so. The
+  person is never asked to paste anything.
 - Refuse or change: set THOR_HOME to unpack elsewhere; set THOR_NO_SETUP=1 to unpack only and run the
   setup yourself later. Reading the script first is encouraged (README.md:391-394).
 
@@ -67,7 +69,12 @@ Words used once, in plain language:
   when the hooks had --db in the wrong place and every hook would have exited with an error silently.
 - You notice: "connected THOR to Claude Code". settings.json is first copied to settings.json.bak (only once: an existing .bak is never replaced, so it keeps your file as it was before THOR), nothing
   that is not THOR's is ever removed, a second run changes nothing, and a hook that points at a program
-  that no longer exists is repointed (reported) instead of duplicated.
+  that no longer exists is repointed (reported) instead of duplicated. Claude Code's folder is found the
+  way Claude Code finds it: the folder CLAUDE_CONFIG_DIR names when that is set, else ~/.claude (its state
+  file is .claude.json inside that folder, else ~/.claude.json); the installer, the uninstall, doctor and
+  the plan check all read that one rule. The settings file, the state file, the .bak copy and THOR's own
+  files are each written to a temporary file in the same folder and renamed over the old one, so Claude
+  Code (or a crash) never meets half a file.
 - Refuse or change: --settings writes to another file. `install --set-connections off --db <memory>`
   removes only THOR's own four entries (the daily safety copy's entry stays), remembers the no in
   install-choices.json beside the memory, and a later plain install says so in one line and wires nothing;
@@ -308,7 +315,8 @@ Words used once, in plain language:
 
 ### A16. Backup is a first-session choice (item 10); the install arranges none
 - What: THOR has a backup program (backup.exe) that exports the memory to a git repository, with a
-  remote called "nas" preferred, and doctor reports where the last copy went. A fresh install makes no
+  remote called "nas" preferred, and doctor reports where the last copy went (for a local copy it says
+  "on this computer only" and that a copy that stays here does not survive a dead disk). A fresh install makes no
   backup and wires no hook for it: nothing is backed up until you choose, at the first session (item 10)
   or later. The choices are install --set-backup local|<place>|off. "local" is a git folder beside the
   memory (backup-repo) with no remote, so nothing leaves the machine; a place (a NAS folder, another
@@ -1066,7 +1074,14 @@ remembers per session how far it has looked, so a long conversation does not mak
 - What: "doctor --db <memory>" prints a plain summary (OK or PROBLEM, each with one next step), then a long
   report: memory healthy, falsifiers, dead anchors, secrets in notes, how many rules can truly refuse
   (2 of 2999 when first measured on 2026-08-06), working copies, evaluation status, backup, the volume
-  of what was shown. A missing language model is not a problem.
+  of what was shown. The summary also says PROBLEM when the memory cannot be written to, when THOR set
+  one of its own state files aside as damaged in the last 7 days (it names the file), and when Claude
+  Code could not start one of THOR's hooks. A memory file another program holds for a moment is tried
+  again for up to two seconds first, and one on a drive or network place that is switched off is worded
+  "could not be reached just now", never as damage. One line says whether search by meaning is on and,
+  when it is not, why. A missing language model is not a problem: THOR works fully without it. The fast
+  form (`doctor --eval`) also runs the chain check of the event log, and one doctor run reads that log
+  once, not once per line.
 - Why: a safety net nothing is attached to looks exactly like a safety net that works.
 - You notice: nothing until you run it, or the assistant does.
 - Refuse or change: it changes nothing.

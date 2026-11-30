@@ -1619,11 +1619,10 @@ fn uninstall_main(cli: &Cli) -> ExitCode {
         eprintln!("NOTHING WAS CHANGED: could not work out which memory to remove - name it with --db");
         return ExitCode::FAILURE;
     };
-    let (Some(settings), Some(claude_json)) = (cli.settings.clone().or_else(default_settings_path), cli.mcp_json.clone().or_else(default_user_mcp_path)) else {
+    let Some(targets) = ops::uninstall::Targets::found_in_environment(cli.settings.clone(), cli.mcp_json.clone(), db) else {
         eprintln!("NOTHING WAS CHANGED: could not find your home folder to find Claude Code's files");
         return ExitCode::FAILURE;
     };
-    let targets = ops::uninstall::Targets { settings, claude_json, eval_command: default_eval_command_path(), db };
     if cli.finish {
         let Some(bin_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
             eprintln!("NOTHING WAS CHANGED: could not work out where THOR's programs are");

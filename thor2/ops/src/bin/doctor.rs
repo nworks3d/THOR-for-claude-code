@@ -134,12 +134,24 @@ fn main() -> ExitCode {
     let checkouts_root = ops::health::resolve_checkouts_root(cli.checkouts.as_deref(), &cwd);
     let checkouts = checkouts_root.as_path();
 
+    // The event log is read once for the whole run, not once per line: on a long log each reading
+    // takes seconds, and the short version, the chain line and the report all want all of it.
+    let _one_reading = ops::health::share_one_reading_of_the_log();
+
+    // Hooks Claude Code could not start: read once (the transcripts of a week are slow), said
+    // in the short version below as a PROBLEM and in the full report as its detailed line.
+    // The fast `--eval` form prints neither.
+    let inputs = ops::health::SummaryInputs {
+        hook_failures: if cli.eval { ops::health::HookFailures::default() } else { ops::health::HookFailures::scan(serve::time::now_unix()) },
+        model_dir: cli.model_dir.clone(),
+    };
+
     // The short version first, in plain words. Not for the fast `--eval` form
     // (a routine reads that one) and not for `--gate` (a script runs that one).
     if !cli.eval && !cli.gate {
         let settings = cli.settings.clone().or_else(ops::install::default_settings_path);
         let mcp_json = cli.mcp_json.clone().or_else(ops::install::default_user_mcp_path);
-        for line in ops::health::plain_summary(&cli.db, &cwd, settings.as_deref(), mcp_json.as_deref()) {
+        for line in ops::health::plain_summary_with(&cli.db, &cwd, settings.as_deref(), mcp_json.as_deref(), &inputs) {
             say!("{line}");
         }
         // A THOR program that a hook, the tool server or a scheduled task calls
@@ -162,6 +174,10 @@ fn main() -> ExitCode {
         lines.into_iter().flatten().for_each(|line| say!("{line}"));
     }
     if cli.eval {
+        // The same chain check the plain doctor runs (10.9): an evaluation that only ever ran the
+        // fast form never learned that the event log's hash chain was broken. Printed apart from
+        // `eval_report`'s lines, which are the ones the routine is checked against.
+        say!("{}", ops::health::store_line(&cli.db));
         // This checkout's own project, resolved exactly as the full report does
         // below, so the judgement debt line counts the same checkout.
         let checkout_project = serve::project::resolve_project(cli.repo.as_deref().unwrap_or(&cwd));
@@ -177,7 +193,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     // Hooks Claude Code could not start come right after, in the full report.
-    if let Some(line) = ops::health::hook_failures_line(serve::time::now_unix()) {
+    if let Some(line) = inputs.hook_failures.line() {
         say!("{line}");
     }
     // This checkout's own project, the same resolver every real injection

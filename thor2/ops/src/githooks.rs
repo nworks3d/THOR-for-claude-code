@@ -395,14 +395,17 @@ pub fn install_git_hooks(
 
         // Compare as bytes: a stray BOM or CRLF from an earlier hand-edit must
         // read as "different", not as "already fine".
+        // Written in one piece (10.8): a dispatcher cut off before its last lines would let
+        // every git command of every repository on the machine fail, or skip the
+        // repository's own hook.
         let outcome = match fs::read(&path) {
             Ok(existing) if existing == wanted.as_bytes() => HookOutcome::AlreadyPresent,
             Ok(_) => {
-                fs::write(&path, &wanted)?;
+                serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Replaced
             }
             Err(_) => {
-                fs::write(&path, &wanted)?;
+                serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Added
             }
         };

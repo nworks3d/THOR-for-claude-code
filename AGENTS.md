@@ -232,24 +232,32 @@ in between (a `command` plus an `args` list and `onFailure: continue`), so they 
 whether Claude Code runs hooks in Git Bash or in PowerShell; an older shell-form
 entry of THOR's is rewritten in place on the next run and needs one restart.
 
-On Windows the script unpacks the download into a new folder beside the final one
-and swaps it in only when it is whole, so an install is never left half done. A
-running program cannot be replaced, and Claude Code keeps THOR's note-saving
-program running for as long as it is open, so an update over an earlier install
-cannot be done from inside Claude Code: the script then stops BEFORE it changes
-anything, names the file that is in use and prints the steps. Tell the person
-those steps in your own words and in this order: close Claude Code completely
-(every window of it), open PowerShell from the Start menu, paste the same install
-command there, open Claude Code again. This is the one case where the person runs
-the command themselves, because nobody can run it once Claude Code is closed; the
-THOR they have keeps working meanwhile, and nothing was changed.
+You run the same install command yourself also when THOR is already installed (an
+update) and also while Claude Code is open: the person never pastes anything. On
+Windows the script unpacks the download into a new folder inside the install
+folder, and then replaces the files one by one. A running program cannot be
+overwritten or deleted, but Windows lets it be renamed, and Claude Code keeps
+THOR's note-saving program (`mcp.exe`) running for as long as it is open. So each
+file that is replaced is first renamed aside (`mcp.exe.old-<date>-<time>`), the new
+one is moved in, and the old files are deleted afterwards; one that is still
+running stays until a later run. The script then says in plain words which
+programs are running and that the old version of each keeps running until it is
+started again, which for `mcp.exe` is when Claude Code is restarted: that is the
+one restart you ask for in step 3 anyway, so say nothing extra about it. If
+anything fails halfway, every file is put back and the script says so (the THOR
+the person has keeps working, and you run the same command again). Leftover
+`.old-` files, and the folder of an update that was cut off, are removed by the
+next run.
 
 `install` in the common case takes no arguments at all. It finds Claude Code's own
 two config files by itself - the per-user `settings.json` for the hooks, and
-`~/.claude.json` for the tool server you write through - creates their memory if
-there is not one yet, seeds the notes in "First session with a new owner" below,
-and wires it all together. It backs up both files first, never removes anything it
-did not put there, and a second run changes nothing.
+`~/.claude.json` for the tool server you write through (both inside the folder
+`CLAUDE_CONFIG_DIR` names, when Claude Code runs with that set) - creates their
+memory if there is not one yet, seeds the notes in "First session with a new
+owner" below, and wires it all together. It backs up both files first, never
+removes anything it did not put there, replaces each file in one piece (a
+temporary file renamed over the old one, so nothing ever reads half a file), and a
+second run changes nothing.
 
 It also points git at a shared set of hooks that run in every repository on this
 machine, not only this one - each one still finishes by running that repository's
