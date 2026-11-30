@@ -251,10 +251,13 @@ next run.
 
 `install` in the common case takes no arguments at all. It finds Claude Code's own
 two config files by itself - the per-user `settings.json` for the hooks, and
-`~/.claude.json` for the tool server you write through - creates their memory if
-there is not one yet, seeds the notes in "First session with a new owner" below,
-and wires it all together. It backs up both files first, never removes anything it
-did not put there, and a second run changes nothing.
+`~/.claude.json` for the tool server you write through (both inside the folder
+`CLAUDE_CONFIG_DIR` names, when Claude Code runs with that set) - creates their
+memory if there is not one yet, seeds the notes in "First session with a new
+owner" below, and wires it all together. It backs up both files first, never
+removes anything it did not put there, replaces each file in one piece (a
+temporary file renamed over the old one, so nothing ever reads half a file), and a
+second run changes nothing.
 
 It also points git at a shared set of hooks that run in every repository on this
 machine, not only this one - each one still finishes by running that repository's
