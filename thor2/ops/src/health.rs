@@ -595,14 +595,19 @@ struct LogReading {
 /// changes nothing a line prints. It belongs to the thread that took it (the reading lives in a
 /// thread-local), so it cannot be sent to another one.
 #[must_use = "the log is read once only while this is held"]
-pub struct OneReadingOfTheLog(std::marker::PhantomData<*const ()>);
+pub struct OneReadingOfTheLog {
+    /// What makes it belong to one thread.
+    _thread: std::marker::PhantomData<*const ()>,
+    /// The lines of a report ask the same refusals whether a session judged its own: one answer each.
+    _proofs: serve::attest::SelfProofsKept,
+}
 
 /// Start sharing one reading of the event log on this thread, until the returned guard is dropped.
 /// `report`, `eval_report` and `plain_summary_with` hold one for themselves; doctor holds one
 /// around all three, so the short version and the report share a reading as well.
 pub fn share_one_reading_of_the_log() -> OneReadingOfTheLog {
     LOG_READING.with(|r| r.borrow_mut().open += 1);
-    OneReadingOfTheLog(std::marker::PhantomData)
+    OneReadingOfTheLog { _thread: std::marker::PhantomData, _proofs: serve::attest::keep_self_proofs() }
 }
 
 impl Drop for OneReadingOfTheLog {

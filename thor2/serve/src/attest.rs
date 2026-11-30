@@ -509,7 +509,69 @@ pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's ch
 /// starts, on a rule someone else wrote - looks exactly like a real call
 /// (N15 in the step-20 report); a refusal only ever sets the "proven" label,
 /// never a settlement.
+///
+/// While a `keep_self_proofs` guard is held, each answer is kept: a report asks
+/// it of every refusal in several of its lines. An answer is made of the log
+/// before the refusal only, and the log is only ever appended to, so a kept
+/// answer is still the answer when the log has grown.
 pub fn self_proof(store: &EventStore, event: &Event) -> Option<String> {
+    let Some(file) = store.path().filter(|_| KEPT_PROOFS.with(|kept| kept.borrow().open > 0)) else {
+        return self_proof_of(store, event);
+    };
+    let kept = KEPT_PROOFS.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if kept.file.as_ref() != Some(&file) {
+            kept.file = Some(file.clone());
+            kept.answers.clear();
+        }
+        kept.answers.get(&event.seq).cloned()
+    });
+    if let Some(answer) = kept {
+        return answer;
+    }
+    let answer = self_proof_of(store, event);
+    KEPT_PROOFS.with(|kept| kept.borrow_mut().answers.insert(event.seq, answer.clone()));
+    answer
+}
+
+#[derive(Default)]
+struct KeptProofs {
+    /// Guards held on this thread. At 0 nothing is kept.
+    open: usize,
+    /// The memory file the answers below were given on.
+    file: Option<PathBuf>,
+    answers: HashMap<i64, Option<String>>,
+}
+
+thread_local! {
+    static KEPT_PROOFS: std::cell::RefCell<KeptProofs> = std::cell::RefCell::new(KeptProofs::default());
+}
+
+/// Held while a report is put together: `self_proof` keeps its answers, one
+/// per refusal, until the guard is dropped. It belongs to the thread that took
+/// it.
+#[must_use = "the answers are kept only while this is held"]
+pub struct SelfProofsKept(std::marker::PhantomData<*const ()>);
+
+/// Start keeping the answers of `self_proof` on this thread.
+pub fn keep_self_proofs() -> SelfProofsKept {
+    KEPT_PROOFS.with(|kept| kept.borrow_mut().open += 1);
+    SelfProofsKept(std::marker::PhantomData)
+}
+
+impl Drop for SelfProofsKept {
+    fn drop(&mut self) {
+        KEPT_PROOFS.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            kept.open -= 1;
+            if kept.open == 0 {
+                *kept = KeptProofs::default();
+            }
+        });
+    }
+}
+
+fn self_proof_of(store: &EventStore, event: &Event) -> Option<String> {
     let session = event.session_id.as_str();
     let body = serde_json::from_str::<Value>(&event.body).unwrap_or(Value::Null);
     let at = body.get("at").and_then(|t| t.as_str()).and_then(crate::time::unix_from_iso8601);
@@ -3141,6 +3203,39 @@ mod tests {
         assert!(!field && why.starts_with(OWN_CHECK_WHY), "{why}");
         let other = field_refusal(&mut store, root.path(), S2, &item.id, "toolu_X2", "Bash", input, "git push --force origin main");
         assert_eq!(field_refusals(&store, &item.id, &item), vec![(other, "git push --force origin main".to_string())]);
+    }
+
+    /// A report keeps the answers of `self_proof`: each refusal gets the answer
+    /// the plain computation gives, asked again or after the log has grown,
+    /// and nothing stays kept once the guard is gone.
+    #[test]
+    fn kept_self_proofs_are_the_answers_the_plain_computation_gives() {
+        let dir = tempfile::tempdir().unwrap();
+        let item = force_rule();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        model::store::declare(&mut store, S1, S1, "mcp", &item).unwrap();
+        let call = "git push --force origin main";
+        let by_writer = refuse(&mut store, S1, "hook", &item.id, call, Some("toolu_W"));
+        let by_other = refuse(&mut store, S2, "hook", &item.id, call, Some("toolu_O"));
+        quiet_start(&mut store, S2, "fxp");
+        let during = refuse(&mut store, S2, "hook", &item.id, call, Some("toolu_D"));
+
+        let kept = keep_self_proofs();
+        for _ in 0..2 {
+            for e in [&by_writer, &by_other, &during] {
+                assert_eq!(self_proof(&store, e), self_proof_of(&store, e), "refusal at seq {}", e.seq);
+            }
+        }
+        assert!(self_proof(&store, &by_writer).is_some_and(|why| why.starts_with(OWN_CHECK_WHY)));
+        assert_eq!(self_proof(&store, &by_other), None);
+        assert!(self_proof(&store, &during).is_some_and(|why| why.starts_with(OWN_EVALUATION_WHY)));
+
+        let later = refuse(&mut store, S1, "hook", &item.id, call, Some("toolu_L"));
+        assert_eq!(self_proof(&store, &later), self_proof_of(&store, &later));
+        assert_eq!(self_proof(&store, &by_other), None, "an answer kept before the log grew is still the answer");
+
+        drop(kept);
+        assert!(KEPT_PROOFS.with(|kept| kept.borrow().answers.is_empty() && kept.borrow().file.is_none()));
     }
 }
 
