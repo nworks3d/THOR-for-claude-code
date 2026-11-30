@@ -138,9 +138,9 @@ impl EventKind {
         }
     }
 
-    // Public and called as EventKind::from_str(s) -> Option<Self> from other crates; renaming it or returning a Result would change every caller.
-    #[allow(clippy::should_implement_trait)]
-    pub fn from_str(s: &str) -> Option<Self> {
+    /// The kind a stored name stands for, the inverse of `as_str`. `None` for a name no build
+    /// of THOR writes.
+    pub fn from_name(s: &str) -> Option<Self> {
         match s {
             "fact_created" => Some(EventKind::FactCreated),
             "fact_revised" => Some(EventKind::FactRevised),
@@ -292,7 +292,7 @@ const EVENT_COLUMNS: &str = "seq, event_uuid, session_id, lineage_id, actor, kin
 fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
     // `kind` is read through `get_ref` (a borrowed `&str` straight off the
     // column, no allocation) instead of `get::<_, String>` - the column value
-    // exists only to be matched against `EventKind::from_str` and thrown away
+    // exists only to be matched against `EventKind::from_name` and thrown away
     // immediately after, so the allocation `get::<_, String>` used to do on
     // EVERY row (this runs once per row of the whole log, not just the head
     // set) was pure waste. Every other field is returned to the caller, so it
@@ -304,7 +304,7 @@ fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
         session_id: row.get(2)?,
         lineage_id: row.get(3)?,
         actor: row.get(4)?,
-        kind: EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?,
+        kind: EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?,
         entity_id: row.get(6)?,
         parent_rev: row.get(7)?,
         body: row.get(8)?,
@@ -996,7 +996,7 @@ impl EventStore {
         })?;
         for row in rows {
             let (seq, kind_s, entity_id, parent_rev, body, this_hash) = row?;
-            let Some(kind) = EventKind::from_str(&kind_s) else {
+            let Some(kind) = EventKind::from_name(&kind_s) else {
                 // An unknown kind cannot be folded; leave the projection
                 // stale (tip stays behind), so readers keep falling back.
                 return Err(rusqlite::Error::InvalidQuery);
@@ -1886,7 +1886,7 @@ impl EventStore {
         let mut stmt = self.conn.prepare_cached("SELECT kind, entity_id FROM event ORDER BY seq")?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             Ok((kind, entity_id))
         })?;
@@ -1910,7 +1910,7 @@ impl EventStore {
         let names: Vec<&str> = kinds.iter().map(|k| k.as_str()).collect();
         let rows = stmt.query_map(rusqlite::params_from_iter(names), |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             Ok((kind, entity_id))
         })?;
@@ -1942,7 +1942,7 @@ impl EventStore {
         )?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(1)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let body: Option<String> = row.get(3)?;
             let place = body
                 .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
@@ -1967,7 +1967,7 @@ impl EventStore {
         let mut stmt = self.conn.prepare_cached("SELECT kind, entity_id, actor FROM event ORDER BY seq")?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             let actor: String = row.get(2)?;
             Ok((kind, entity_id, actor))
@@ -1995,7 +1995,7 @@ impl EventStore {
         let rows = stmt.query_map([], |row| {
             let seq: i64 = row.get(0)?;
             let kind_str: &str = row.get_ref(1)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             Ok((seq, kind, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
         })?;
         rows.collect()
@@ -2314,7 +2314,7 @@ impl EventStore {
             // error: classify it as a Rejected (carrying the resume cursor) like
             // every other bad-batch branch, never a bare Err - a bare Err has no
             // cursor and is indistinguishable from a transient DB failure.
-            let kind = match EventKind::from_str(&r.kind) {
+            let kind = match EventKind::from_name(&r.kind) {
                 Some(k) => k,
                 None => {
                     return Ok(reject(

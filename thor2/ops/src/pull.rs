@@ -377,7 +377,7 @@ fn for_each_event(segments: &[PathBuf], mut visit: impl FnMut(&ShippedEvent) -> 
             if event.seq != expected {
                 bail!("the source does not run in order: expected seq {expected}, found {}", event.seq);
             }
-            let kind = thor_core::event_store::EventKind::from_str(&event.kind)
+            let kind = thor_core::event_store::EventKind::from_name(&event.kind)
                 .with_context(|| format!("unknown event kind '{}' at seq {} (this program is older than the source)", event.kind, event.seq))?;
             let canonical = thor_core::event_store::canonical_repr_parts(
                 kind,

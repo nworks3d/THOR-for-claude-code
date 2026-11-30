@@ -57,8 +57,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust version is pinned, the same one in every toolchain step of ci.yml
+      # and release.yml: a new Rust brings new clippy remarks, and with every
+      # remark an error the gate would turn red by itself on the day of a
+      # release. Raise it on purpose, in all three steps at once, and fix what
+      # the new clippy names in the same change.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.98.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:

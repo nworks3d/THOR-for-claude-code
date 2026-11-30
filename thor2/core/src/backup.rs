@@ -782,7 +782,7 @@ pub fn restore_jsonl(store: &mut EventStore, reader: impl BufRead) -> anyhow::Re
     };
     for (seq, v) in &recs {
         let kind_str = s(v, "kind")?;
-        let kind = EventKind::from_str(&kind_str).ok_or_else(|| anyhow::anyhow!("unknown kind {kind_str} at seq {seq}"))?;
+        let kind = EventKind::from_name(&kind_str).ok_or_else(|| anyhow::anyhow!("unknown kind {kind_str} at seq {seq}"))?;
         let parent = v.get("parent_rev").and_then(|x| x.as_str());
         let ev = store.append_event(
             &s(v, "session_id")?,
