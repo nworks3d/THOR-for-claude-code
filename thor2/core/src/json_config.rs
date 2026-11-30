@@ -3,7 +3,7 @@
 //!
 //! Some editors, and Windows PowerShell 5.1's `Set-Content -Encoding UTF8`, put
 //! a BOM (U+FEFF) at the start of a file. `serde_json` rejects it as "not valid
-//! JSON ... line 1 column 1", so every reader strips it, and a writer that
+//! JSON... line 1 column 1", so every reader strips it, and a writer that
 //! rewrites such a file puts it back, so the file keeps the shape its owner
 //! gave it.
 

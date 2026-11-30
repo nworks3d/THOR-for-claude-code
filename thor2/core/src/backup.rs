@@ -24,7 +24,7 @@ const DEBOUNCE_HOURS: u64 = 20;
 /// One export segment never grows past this many bytes. GitHub refuses any
 /// file over 100 MiB (104,857,600 bytes) and warns above 50 MB, so a segment
 /// is cut well under both: the single `events.jsonl` crossed the limit on
-/// 2026-10-01 and every backup since then failed at the push.
+/// And every backup since then failed at the push.
 pub const SEGMENT_MAX_BYTES: usize = 50_000_000;
 
 /// A local, never-pushed commit holding an object bigger than this can never
@@ -217,7 +217,7 @@ fn last_commit_age_hours_at(repo: &Path, subdir: &str, rev: &str) -> Option<u64>
 /// that remote has (`tracking`, for example `refs/remotes/nas/main`), when git has one.
 ///
 /// WHY THE REMOTE IS CHOSEN HERE AND NOT BY GIT'S "UPSTREAM". The private
-/// backup moved from GitHub to the NAS on 2026-10-02. A clone that still has
+/// backup moved from GitHub to the NAS. A clone that still has
 /// both remotes would keep pushing to whichever one its branch tracks, which
 /// is the old one. So a remote named `nas` wins by itself, with no change to
 /// the hook or the scheduled task that start the backup; `--remote` names
@@ -311,7 +311,7 @@ fn commits_ahead_of_upstream(repo: &Path) -> Option<u64> {
     commits_ahead_of(repo, "@{u}")
 }
 
-/// Automated backup: export the log to <repo>/<subdir>/events-0001.jsonl ..., then commit
+/// Automated backup: export the log to <repo>/<subdir>/events-0001.jsonl..., then commit
 /// and push (git handles the credentials). Debounced to once per DEBOUNCE_HOURS
 /// unless `force`. Only ever touches `subdir` - it pulls --rebase first so it
 /// never collides with anything else living in the same repo. Returns a
@@ -866,7 +866,7 @@ mod tests {
         }
     }
 
-    // ---------------------------------------------- segments (step 29)
+    // ---------------------------------------------- segments
 
     /// A store whose export is a few hundred KB, big enough to need several
     /// segments at the tiny segment size the tests use.
@@ -1018,7 +1018,7 @@ mod tests {
     }
 
     /// A bare remote that refuses any object over `limit` bytes, the way
-    /// GitHub refuses a file over 100 MB - the exact failure of 2026-10-01.
+    /// GitHub refuses a file over 100 MB - the exact failure.
     fn refuse_big_objects(remote: &Path, limit: u64) {
         let hook = remote.join("hooks").join("pre-receive");
         let script = [
@@ -1136,7 +1136,7 @@ mod tests {
     //
     // Everything below runs the real `git` binary against a throwaway bare
     // remote plus a working clone - the only way to prove the catch-up push
-    // (step 2) against the actual failure shape it exists to heal: a commit
+    // against the actual failure shape it exists to heal: a commit
     // that landed locally while a push to origin failed.
 
     /// Run `git <args>` in `dir`, panicking with stdout+stderr on failure -
@@ -1295,7 +1295,7 @@ mod tests {
         assert!(again.contains("nothing to commit"), "{again}");
     }
 
-    /// THE DEFECT STEP 2c CLOSES: every upstream check here used to be
+    /// Why: no upstream check here may be
     /// hard-coded to `origin/main`. A branch tracking a DIFFERENT remote
     /// name AND a DIFFERENT branch name - so a hard-coded pair could not
     /// accidentally still work - proves the catch-up push, the debounce
@@ -1348,7 +1348,7 @@ mod tests {
         assert_eq!(commits_ahead_of_upstream(&work), Some(0), "the real upstream must now have the commit");
     }
 
-    // ------------------------------------------------ the NAS remote (step 30)
+    // ------------------------------------------------ the NAS remote
 
     /// The fixture plus a second bare remote called `nas` that already has
     /// `main` (the state after the first push to the NAS by hand).
@@ -1448,7 +1448,7 @@ mod tests {
 
         let out = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
 
-        // "backup is ..." is the start of every line the backup program reads as "sent nothing, failed nothing".
+        // "backup is..." is the start of every line the backup program reads as "sent nothing, failed nothing".
         assert!(out.starts_with("backup is already running"), "{out}");
         assert!(!fx.work.join("thor2").exists(), "nothing was exported while another run held the folder");
         assert!(lock_of(&fx.work).exists(), "the other run's lock is left alone");

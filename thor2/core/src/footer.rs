@@ -105,7 +105,7 @@ fn join_anchors(xs: &[String]) -> String {
 
 /// Strip characters that would corrupt the footer's field structure - including
 /// control characters: an interior newline would make the footer span two
-/// lines, which strip() no longer strips, permanently defeating the
+/// lines, which strip no longer strips, permanently defeating the
 /// near-duplicate checks for that fact.
 pub fn field_safe(s: &str) -> String {
     s.chars()
@@ -119,7 +119,7 @@ pub fn field_safe(s: &str) -> String {
 
 /// Leading first-line markers that convention already uses in hand-written
 /// bodies. Case-sensitive uppercase on purpose: prose ("the decision was...")
-/// must not classify, a deliberate "DECISION: ..." must. EN + NL.
+/// must not classify, a deliberate "DECISION:..." must. EN + NL.
 const TYPE_MARKERS: &[(&str, FactType)] = &[
     ("GOTCHA", FactType::Gotcha),
     ("DECISION", FactType::Decision),
@@ -135,7 +135,7 @@ const TYPE_MARKERS: &[(&str, FactType)] = &[
 ];
 
 /// Classify a fact body: the `[memory/<type> ...]` footer (the exact format
-/// compose() writes and the mimir import carries) wins, else a leading
+/// compose writes and the mimir import carries) wins, else a leading
 /// uppercase marker on the first non-empty line. None for chunks, notes, and
 /// everything untyped.
 pub fn fact_type(body: &str) -> Option<FactType> {
@@ -192,7 +192,7 @@ pub fn extract(body: &str) -> Option<&str> {
 /// Does this trailing bracketed line actually LOOK like one of THOR's footers?
 /// `extract` accepts any single bracketed line after a blank line, which is the
 /// right rule for finding a footer that is known to be there and the wrong one
-/// for deciding whether the caller MEANT to supply one (found 2026-07-30 by an
+/// for deciding whether the caller MEANT to supply one (by an
 /// adversarial verifier). A body ending in an ordinary bracketed remark - a
 /// dated status line, a citation, a checkbox - looked like a footer to
 /// `carry_over`, which then handed the fact "theirs wins" and dropped the real

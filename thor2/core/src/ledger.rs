@@ -1,4 +1,4 @@
-//! A read-only reader for the OLD (1.0) system's key-value ledger sidecar
+//! A read-only reader for the OLD system's key-value ledger sidecar
 //! (schema: `kv(ns TEXT, k TEXT, v TEXT, ts INTEGER)`, primary key `(ns, k)`).
 //! 1.0 is frozen (CONTRACT.md's own hard boundary): this module never writes
 //! a byte to that file, and opens it `SQLITE_OPEN_READ_ONLY` so even an

@@ -37,7 +37,7 @@
 //! again - delivery is at-least-once by design, never at-most-once, because
 //! losing a captured thought is worse than replaying one. That is why a
 //! repeated retract has to stay idempotent in `event_store` rather than
-//! failing the batch (found by two adversarial verifiers, 2026-07-30: a
+//! failing the batch
 //! deterministic refusal there froze one batch forever, and nothing captured
 //! afterwards ever reached the authority again).
 
@@ -249,7 +249,7 @@ mod tests {
         assert_ne!(got[0].capture_id, got[1].capture_id, "each capture is traceable on its own");
     }
 
-    /// THE DEFECT THIS PREVENTS: a corrupt line being skipped, so a capture
+    /// Why: a corrupt line being skipped, so a capture
     /// disappears with nothing anywhere saying it ever existed.
     #[test]
     fn read_all_skips_blank_lines_but_refuses_garbage() {
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(next[0].args["id"], "during");
     }
 
-    /// THE DEFECT THIS PREVENTS: an authority that dies between pull and ack
+    /// Why: an authority that dies between pull and ack
     /// losing the whole batch. The next pull must serve the same batch again.
     #[test]
     fn a_batch_that_was_never_acked_is_served_again() {

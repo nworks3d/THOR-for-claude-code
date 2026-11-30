@@ -87,7 +87,7 @@ pub enum EventKind {
     /// "this did not belong here". Head-neutral, exactly like `ItemServed`
     /// and `ItemMarkedUseful`: telemetry only, never fact content.
     ///
-    /// Why this exists (2026-08-03). Decay by silence was falsified on its
+    /// Why this exists. Decay by silence was falsified on its
     /// first day of real use: zero usefulness marks occur, so "never marked
     /// useful" is a constant and the rule degenerated into a timer that
     /// retired the most-used rules first. What it needed was the OTHER
@@ -99,7 +99,7 @@ pub enum EventKind {
     /// the three above: it records that enforcement happened, never fact
     /// content. Body carries the rule id, the target, and the reason.
     ///
-    /// WHY THIS EXISTS (2026-08-08). Nothing in this log ever recorded that
+    /// WHY THIS EXISTS. Nothing in this log ever recorded that
     /// the gate did anything. Four independent reviews of this system on one
     /// day all reached the same place: the gate is the whole reason 2.0 was
     /// built, and it was the one capability with no measurement at all. This
@@ -198,20 +198,20 @@ fn frame(field: &str) -> String {
 ///
 /// This is `canonical(event)` from the spec formula
 /// `this_hash = sha256(prev_hash || canonical(event))` (design section 4):
-/// `canonical(event) = frame(kind) . frame(entity_id) . frame(parent_rev) .
+/// `canonical(event) = frame(kind). frame(entity_id). frame(parent_rev).
 /// frame(body_ch)`. It covers exactly the FACT-CONTENT QUAD, no more. Two kinds
 /// of fields are deliberately OUTSIDE the hash:
 ///
 /// - the storage `seq`: a hub-assigned counter, not part of the event's
-///   meaning; its integrity is enforced structurally by fsck (seq must be
-///   contiguous from 1, and the prev_hash chain binds every event to its exact
-///   position - rewriting a position forces rewriting the whole suffix, true
-///   with or without seq in the hash, since M0 carries no external signature);
+/// meaning; its integrity is enforced structurally by fsck (seq must be
+/// contiguous from 1, and the prev_hash chain binds every event to its exact
+/// position - rewriting a position forces rewriting the whole suffix, true
+/// with or without seq in the hash, since M0 carries no external signature);
 /// - the provenance fields `actor`, `session_id`, `lineage_id`: per the schema
-///   these are display/provenance-only and never decision input, so M0 does
-///   NOT make them tamper-evident. A rewrite of actor/session/lineage on a row
-///   passes fsck; that is an accepted M0 stance, not a covered field. (If
-///   provenance ever needs tamper-evidence, add it to the canonical then.)
+/// these are display/provenance-only and never decision input, so M0 does
+/// NOT make them tamper-evident. A rewrite of actor/session/lineage on a row
+/// passes fsck; that is an accepted M0 stance, not a covered field. (If
+/// provenance ever needs tamper-evidence, add it to the canonical then.)
 ///
 /// An empty-string parent_rev is normalized to "no parent" before hashing (see
 /// insert_event), so `None` and `Some("")` can never denote distinct events.
@@ -293,7 +293,7 @@ fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
     // `kind` is read through `get_ref` (a borrowed `&str` straight off the
     // column, no allocation) instead of `get::<_, String>` - the column value
     // exists only to be matched against `EventKind::from_name` and thrown away
-    // immediately after, so the allocation `get::<_, String>` used to do on
+    // immediately after, so the allocation `get::<_, String>` would do on
     // EVERY row (this runs once per row of the whole log, not just the head
     // set) was pure waste. Every other field is returned to the caller, so it
     // still needs its own owned `String`.
@@ -684,19 +684,19 @@ impl EventStore {
     ///
     /// WHY TWO SHAPES. A read-only SQLite connection to a WAL-mode store still
     /// creates the `-wal` and `-shm` companions when they are missing, and
-    /// leaves them behind (measured 2026-09-26 on a closed copy: two new files
+    /// leaves them behind (on a closed copy: two new files
     /// after one read). So:
     /// - no `-wal` beside the store: nothing is writing to it right now and
-    ///   every committed page is in the main file, so it is opened
-    ///   `immutable` - read straight from the file, no companion created. The
-    ///   price, stated rather than hidden: a writer that starts DURING this
-    ///   read is not seen, and in the worst case the read fails, which a
-    ///   hook caller treats as "nothing to say".
+    /// every committed page is in the main file, so it is opened
+    /// `immutable` - read straight from the file, no companion created. The
+    /// price, stated rather than hidden: a writer that starts DURING this
+    /// read is not seen, and in the worst case the read fails, which a
+    /// hook caller treats as "nothing to say".
     /// - a `-wal` present: another connection is live (or one was copied along
-    ///   with the store), so the companions already exist and are read
-    ///   through normally. Every reader of a live WAL store takes its read
-    ///   lock in the `-shm` index; that is SQLite's own coordination file,
-    ///   not store content, and it is the one file a read can still touch.
+    /// with the store), so the companions already exist and are read
+    /// through normally. Every reader of a live WAL store takes its read
+    /// lock in the `-shm` index; that is SQLite's own coordination file,
+    /// not store content, and it is the one file a read can still touch.
     pub fn open_read_only(path: &Path) -> anyhow::Result<Self> {
         anyhow::ensure!(path.is_file(), "no THOR store at {} - a read-only open never creates one", path.display());
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -1040,7 +1040,7 @@ impl EventStore {
     /// an aborted backfill). Cheap no-op when they already match. Append keeps
     /// them in lockstep in-transaction; this only heals a cold-open mismatch.
     ///
-    /// TWO BUGS FOUND LIVE (2026-09-02) in the previous shape of this
+    /// TWO BUGS FOUND LIVE in the previous shape of this
     /// function, on a store 73k rows behind: it kept a `Rows` cursor over
     /// `event` open for the whole reinsert loop while writing `event_fts` one
     /// row at a time on the SAME connection - SQLite will not actually commit
@@ -1178,7 +1178,7 @@ impl EventStore {
             // head_state itself is not caught up (a bypass writer); leave
             // item_binding unbuilt too and try again on the next open. The
             // read path already falls back to the full scan whenever
-            // heads_projection_current() is false, so nothing here is ever
+            // heads_projection_current is false, so nothing here is ever
             // relied on before it is genuinely ready.
             return Ok(());
         }
@@ -1729,7 +1729,7 @@ impl EventStore {
             }
         };
 
-        // A TOMBSTONE IS NOT A PARENT TO BUILD ON (2026-07-30, found by an audit
+        // A TOMBSTONE IS NOT A PARENT TO BUILD ON
         // swarm). Liveness is decided everywhere - recall, the guard's anchor
         // pass, consolidate - by the KIND of the current head, and nothing here
         // looked at that kind: a revise citing a retracted head fast-forwarded
@@ -1741,7 +1741,7 @@ impl EventStore {
         // leaves a create in the log where a resurrection left nothing.
         // ...but a RETRACT of an already-retracted fact is not a revival, it is
         // the same decision arriving twice, and the inbox drain is at-least-once
-        // by design (found by two adversarial verifiers, 2026-07-30: refusing it
+        // by design
         // made one replayed op fail its batch forever, so nothing the replica
         // captured afterwards ever reached the authority). It appends a second
         // tombstone, exactly as before, and the batch stays clean.
@@ -1790,12 +1790,12 @@ impl EventStore {
     /// write lock, so a concurrent writer process (another MCP server, a running
     /// `thor import`) cannot slip an equal fact between check and append:
     /// - the entity must not exist yet: a second parentless root would silently
-    ///   ADD a contested head (create is never an upsert);
+    /// ADD a contested head (create is never an upsert);
     /// - no live (non-retracted) head accepted by `is_dup` may exist; the caller
-    ///   supplies the near-duplicate predicate over
-    ///   (entity_id, effective_project, head_body).
-    ///   On conflict nothing is written and a typed MutateConflict names the
-    ///   blocking entity (reason "already exists" or "near-duplicate").
+    /// supplies the near-duplicate predicate over
+    /// (entity_id, effective_project, head_body).
+    /// On conflict nothing is written and a typed MutateConflict names the
+    /// blocking entity (reason "already exists" or "near-duplicate").
     pub fn append_created_unique<F>(
         &mut self,
         session_id: &str,
@@ -1915,7 +1915,7 @@ impl EventStore {
     /// Every event's `(kind, entity_id)` only, in log order - a far lighter
     /// read than `get_all_events` for a caller that only ever inspects those
     /// two fields. `serve::usefulness`'s two decay folds (`ever_marked_useful`,
-    /// `noise_counts`) used to call `get_all_events` and pay for a fully
+    /// `noise_counts`) must not call `get_all_events` and pay for a fully
     /// materialized `Event` - body, body_ch, both hashes, session/lineage/
     /// actor, parent_rev, all of it thrown away - on every row of the WHOLE
     /// log, twice per hook call. This selects only the two columns either
@@ -2583,7 +2583,7 @@ mod fts_integrity_tests {
 
     /// The load-bearing test. A damaged index block leaves the row count, the
     /// rowid set and the orphan set perfectly intact, so the row-set check
-    /// reports OK - which is exactly how fsck used to print "FTS projection: OK"
+    /// reports OK - which is exactly how fsck could print "FTS projection: OK"
     /// over a store whose search had silently gone lossy.
     #[test]
     fn a_damaged_index_block_passes_the_row_set_check_and_fails_the_integrity_check() {
@@ -2838,7 +2838,7 @@ mod tests {
     /// to stay after a checkpoint reclaims it - `journal_size_limit` is a
     /// per-connection setting SQLite does not persist to the database file,
     /// so it has to be set again on every open, not just the one that
-    /// created the store (measured live: a WAL that reached 3.4 GB against a
+    /// created the store
     /// 75 MB store because nothing ever capped it).
     #[test]
     fn new_and_open_existing_both_cap_the_wal_journal_size() {
@@ -2867,7 +2867,7 @@ mod tests {
             .collect()
     }
 
-    /// THE DEFECT THIS PREVENTS: a read-only SQLite connection to a closed
+    /// Why: a read-only SQLite connection to a closed
     /// WAL-mode store creates `-wal` and `-shm` beside it and leaves them there,
     /// so a caller that promised to change nothing in the store's directory
     /// still changed it. The directory also carries a space and a `#`, the two
@@ -3220,7 +3220,7 @@ mod tests {
         // Lock the wire format of the hash: this_hash = sha256(prev_hash ||
         // canonical(event)) where canonical(event) is the length-framed SEMANTIC
         // event and deliberately EXCLUDES the storage seq (design section 4).
-        // The framed format is spelled out here (NOT via frame()/canonical_repr)
+        // The framed format is spelled out here (NOT via frame/canonical_repr)
         // so a helper change cannot silently hide a wire-format regression; if
         // someone reintroduces seq or drops framing, this test fails loudly.
         let mut store = EventStore::in_memory().unwrap();
@@ -3261,12 +3261,12 @@ mod tests {
     #[test]
     fn test_seq_integrity_is_structural_not_hashed() {
         // Two independent claims, each with its own assertion (the earlier
-        // version asserted only is_err(), which passes whether or not seq is
+        // version asserted only is_err, which passes whether or not seq is
         // hashed - so it proved neither half):
-        //   (a) seq is NOT in the hash: the stored this_hash still equals a
-        //       recompute over the semantic fields after seq is changed;
-        //   (b) the tamper is nonetheless caught, specifically by the
-        //       contiguity check (not incidentally by a hash mismatch).
+        // (a) seq is NOT in the hash: the stored this_hash still equals a
+        // recompute over the semantic fields after seq is changed;
+        // (b) the tamper is nonetheless caught, specifically by the
+        // contiguity check (not incidentally by a hash mismatch).
         use crate::auditor::verify_chain_integrity;
         let mut store = EventStore::in_memory().unwrap();
         store
@@ -3412,7 +3412,7 @@ mod tests {
         assert_eq!(retrieved.unwrap().seq, 1);
     }
 
-    /// A retraction is a decision, not a pause (2026-07-30, found by an audit
+    /// A retraction is a decision, not a pause
     /// swarm). Liveness is read everywhere from the KIND of the current head,
     /// and nothing checked that kind before accepting a parent - so a revise
     /// citing a retracted head fast-forwarded off the tombstone like any other

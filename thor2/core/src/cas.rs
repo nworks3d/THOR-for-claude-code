@@ -76,13 +76,13 @@ pub fn compute_projects(events: &[Event]) -> HashMap<String, Option<String>> {
 ///
 /// - create: the new rev joins the entity head-set.
 /// - mutate (revise/supersede/retract): if parent_rev is a current head it is
-///   REPLACED by the new rev (fast-forward); in every other case the new rev
-///   is ADDED (branch). There is no rejection path that drops a write.
+/// REPLACED by the new rev (fast-forward); in every other case the new rev
+/// is ADDED (branch). There is no rejection path that drops a write.
 /// - resolve: a multi-head CAS, processed inline in seq order. It applies only
-///   when {keep_rev} union discarded[] equals the current head-set and
-///   keep_rev is itself a current head; then exactly the revs named in
-///   discarded[] are removed. An invalid resolve in the log is a no-op on
-///   heads: it can never remove a head it did not cite.
+/// when {keep_rev} union discarded[] equals the current head-set and
+/// keep_rev is itself a current head; then exactly the revs named in
+/// discarded[] are removed. An invalid resolve in the log is a no-op on
+/// heads: it can never remove a head it did not cite.
 ///
 /// A rev leaves the head-set ONLY via a fast-forward that cited it exactly or
 /// via a valid resolve that named it in discarded[]. No other removal path

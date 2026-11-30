@@ -14,7 +14,7 @@ pub mod process;
 pub mod sidecar;
 
 /// True when `arg` is either spelling of the version flag. THE GAP THIS
-/// CLOSES: verified 2026-09-08 by grepping every binary in the workspace for
+/// CLOSES: by grepping every binary in the workspace for
 /// `CARGO_PKG_VERSION` and finding it nowhere - no binary answered
 /// `--version`, `status` carried no version line, and MCP's own serverInfo
 /// showed only the SDK's version, so a client's tool list, a pasted bug

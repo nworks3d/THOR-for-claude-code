@@ -53,12 +53,12 @@ fn heads_before(
 /// Spec, restated as removal events on a graph:
 /// 1. every create/mutate event INTRODUCES its this_hash as a rev;
 /// 2. a rev is REMOVED at the seq of the first later same-entity mutation
-///    that cites it as parent_rev (a citation of a non-introduced or
-///    not-yet-introduced rev removes nothing: that write branched);
+/// that cites it as parent_rev (a citation of a non-introduced or
+/// not-yet-introduced rev removes nothing: that write branched);
 /// 3. a rev is REMOVED at the seq of a valid resolve naming it in
-///    discarded[]; a resolve is valid iff keep_rev is a head at that moment,
-///    keep_rev is not itself discarded, and {keep_rev} union discarded[]
-///    equals the head-set at that moment;
+/// discarded[]; a resolve is valid iff keep_rev is a head at that moment,
+/// keep_rev is not itself discarded, and {keep_rev} union discarded[]
+/// equals the head-set at that moment;
 /// 4. heads = introduced revs never removed.
 fn spec_heads_for_entity(events: &[&Event]) -> HashSet<String> {
     let mut introduced_at: HashMap<String, i64> = HashMap::new();
@@ -129,13 +129,10 @@ impl DifferentialAuditor {
         let mut per_entity: HashMap<String, Vec<&Event>> = HashMap::new();
         for event in events {
             match event.kind {
-                // Head-neutral kinds are excluded for the same reason the
-                // canonical fold never stores an entry for them: an entity whose
-                // only events are head-neutral (e.g. a stray reproject against an
-                // id that never existed) must yield NO entry on either side. The
-                // spec used to keep an EMPTY entry for such an entity while the
-                // canonical fold kept none - a representation mismatch reported
-                // as a false head error (hit live on 2026-07-10). Gate
+                // Head-neutral kinds are excluded for the same reason the canonical fold never stores
+                // an entry for them: an entity whose only events are head-neutral (e.g. a stray
+                // reproject against an id that never existed) must yield NO entry on either side, or
+                // the two representations differ and fsck reports a false head error. Gate
                 // telemetry (a refusal, a stand-aside, THOR's recorded
                 // verifications and its A4 cutoff record) says enforcement
                 // happened and never carries fact content: an entity holding
@@ -310,8 +307,8 @@ mod tests {
     fn test_reprojected_only_entity_is_consistent() {
         // A stray reproject against an id with no other events (CLI misuse, a
         // CRLF-mangled id) is head-neutral: BOTH derivations must omit the
-        // entity. The spec used to keep an empty entry while the canonical fold
-        // kept none, and fsck reported a false head error on a healthy log.
+        // entity. The spec keeps no entry for it, as the canonical fold keeps none: an empty
+        // entry here would make fsck report a false head error on a healthy log.
         let mut store = EventStore::in_memory().unwrap();
         store
             .append_event("s", "l", "a", EventKind::FactCreated, "real", None, "a fact")
@@ -361,7 +358,6 @@ mod tests {
         // entity with no fact at all. The canonical fold never stores an entry
         // for gate events; the spec kept an EMPTY one, and doctor printed
         // "CHAIN BROKEN" on a healthy log after the first `retest --apply`
-        // (step 19, measured on a store copy).
         let mut store = EventStore::in_memory().unwrap();
         store
             .append_event("s", "l", "a", EventKind::FactCreated, "real", None, "a fact")
