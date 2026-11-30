@@ -2713,6 +2713,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // A conversation in a folder of no project whose start never told the
             // assistant (a resumed one, or one whose start block is long gone) is
             // told at its first prompt, once.
+            serve::trace::point("prompt: before the no-project line");
             let eval_note = match (eval_note, no_project_prompt_line(&store, db_path, &payload, &session_id, folder_project.as_deref(), no_record || copy)) {
                 (Some(note), Some(line)) => Some(format!("{note}\n\n{line}")),
                 (None, Some(line)) => Some(line),
@@ -2722,6 +2723,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // assistant is told to propose a session there (`other_project`).
             // Said once per session and project: it used to come with every message that named
             // the other project. A run that records nothing says it without remembering.
+            serve::trace::point("prompt: before the other-project line");
             let other_note = serve::other_project::named_in_prompt(&store, prompt_text, session_project.as_deref()).and_then(|other| {
                 let line = serve::other_project::prompt_note(&other);
                 match no_record {
@@ -2738,6 +2740,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             };
             // The prompt names a subject that has notes but no folder: the assistant is told
             // to offer one, once per session per name (`other_project::folderless_line`).
+            serve::trace::point("prompt: before the folderless line");
             let folderless = if no_record || session_kind(&payload).headless || payload_is_from_a_subagent(&payload) {
                 None
             } else {
@@ -2755,6 +2758,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // block could not take, written on the owner's own go. Delivered whole here, at the
             // first prompt of each context, within the same size limit as a session start.
             let eval_note = {
+                serve::trace::point("prompt: before the overflow pins");
                 let overflow = serve::live::always_candidates(&store);
                 let decay = DecayContext::load(&store);
                 let (items, _) = session_start::split_for_session_start(
@@ -2787,11 +2791,13 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     _ => eval_note,
                 }
             };
+            serve::trace::point("prompt: before every note is read");
             let candidates = serve::live::live_items(&store);
             let mut input = prompt::resolve(prompt_text, &candidates);
             input.project = folder_project.clone();
             // A subject's own notes (bound to its project, not pinned) come up at the prompts
             // that share a word with them (`other_project::narrow_to_prompt`).
+            serve::trace::point("prompt: the prompt was matched");
             let in_topic_folder = session_cwd.as_deref().is_some_and(serve::other_project::is_topic_folder);
             let candidates = match folder_project.as_deref() {
                 Some(project) if in_topic_folder => serve::other_project::narrow_to_prompt(candidates, project, prompt_text, &mut input),

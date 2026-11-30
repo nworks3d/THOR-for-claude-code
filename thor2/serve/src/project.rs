@@ -83,26 +83,37 @@ fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
 /// still reads a kept answer, and writes none. A memory whose projection is not current, or
 /// that cannot be read, is worked out the old way every time.
 pub fn load_known_scopes_kept(db: &Path, keep: bool) {
-    let Ok(store) = thor_core::event_store::EventStore::open_read_only(db) else {
-        use_known_scopes(Vec::new());
-        return;
-    };
+    let scopes = thor_core::event_store::EventStore::open_read_only(db).map(|store| kept_scopes(&store, db, keep)).unwrap_or_default();
+    use_known_scopes(scopes);
+}
+
+/// The scopes of the memory `store` reads (`model::store::resolvable_scope_counts`), from the
+/// kept answer while it is still good. For a reader inside a hook call: the line about another
+/// project worked the scopes out again at every typed prompt (205 of 293 ms, measured
+/// 2026-11-30), although the start of the same call had just read them.
+pub fn scopes_of(store: &thor_core::event_store::EventStore) -> Vec<(String, i64)> {
+    match store.path() {
+        Some(db) => kept_scopes(store, &db, true),
+        None => model::store::resolvable_scope_counts(store),
+    }
+}
+
+fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool) -> Vec<(String, i64)> {
     let fingerprint = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten();
     let path = kept_scopes_path(db);
     if let Some(fingerprint) = fingerprint {
         let kept: Option<KeptScopes> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
         if let Some(kept) = kept.filter(|k| k.fingerprint == fingerprint) {
-            use_known_scopes(kept.scopes);
-            return;
+            return kept.scopes;
         }
     }
-    let scopes = model::store::resolvable_scope_counts(&store);
+    let scopes = model::store::resolvable_scope_counts(store);
     if let (Some(fingerprint), true) = (fingerprint, keep) {
         if let Ok(text) = serde_json::to_string(&KeptScopes { fingerprint, scopes: scopes.clone() }) {
             let _ = crate::store_dir::write(&path, text);
         }
     }
-    use_known_scopes(scopes);
+    scopes
 }
 
 /// May an item declared under `item_project` be served to a session sitting in

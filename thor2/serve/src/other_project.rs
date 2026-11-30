@@ -107,7 +107,7 @@ pub fn named_in_prompt(store: &EventStore, prompt: &str, session_project: Option
         return None;
     }
     let mut best: Option<OtherProject> = None;
-    for (name, _) in model::store::resolvable_scope_counts(store) {
+    for (name, _) in crate::project::scopes_of(store) {
         let key = fold(&name);
         if !words.names(&name) {
             continue;
@@ -243,6 +243,16 @@ pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
 /// `named_in_prompt`; never this session's own project; the longest name wins).
 pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<Folderless> {
     let spans = PromptWords::of(prompt).spans;
+    // Most prompts name no subject at all. Counting the notes of every subject reads every
+    // note of the memory, so that is done only when the prompt holds the name of a known one
+    // (the kept names, `project::scopes_of`): every subject with notes is among them.
+    let names_a_subject = crate::project::scopes_of(store).iter().any(|(name, _)| {
+        let key = fold(name);
+        key.chars().count() >= 4 && spans.contains(&key)
+    });
+    if !names_a_subject {
+        return None;
+    }
     folderless_projects(store)
         .into_iter()
         .filter(|f| {
@@ -365,7 +375,7 @@ pub fn ask_is_off(db: &std::path::Path) -> bool {
 pub fn known_folders(store: &EventStore, max: usize) -> Vec<KnownFolder> {
     let machine = model::machine::current_machine_id();
     let mut found: Vec<(Option<String>, KnownFolder)> = Vec::new();
-    for (name, _) in model::store::resolvable_scope_counts(store) {
+    for (name, _) in crate::project::scopes_of(store) {
         let Ok(folder) = model::checkout::registered_checkout(store, Some(&name)) else { continue };
         let at = model::store::registrations_for_machine(store, &name, &machine).pop().and_then(|r| r.at);
         found.push((at, KnownFolder { project: name, folder }));
