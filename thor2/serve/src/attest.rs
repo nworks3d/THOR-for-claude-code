@@ -1213,23 +1213,65 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
         if !more() {
             break;
         }
-        let Some(seen) = crate::transcript_cursor::stamp(&file) else { continue };
-        let start = cursors.start("hook_faults", &file);
-        let mut carry = cursors.carry("hook_faults", &file, start);
-        let now_ms = crate::time::now_unix().saturating_mul(1000);
-        let (faults, end) =
-            crate::hook_faults::faults_in_file_from(&file, start, &mut carry, now_ms, &crate::hook_faults::machine_was_stopping_near);
-        for found in faults {
-            let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
-            if matches!(written, Ok(Some(_))) {
-                recorded += 1;
-            }
-        }
-        cursors.set("hook_faults", &file, seen, end);
-        cursors.set_carry("hook_faults", &file, carry);
+        recorded += scan_hook_faults_file(store, session, &file, &mut cursors, crate::time::now_unix().saturating_mul(1000));
     }
     cursors.save();
     recorded
+}
+
+/// One transcript file of `session`, read from its cursor: the failures found are written to the
+/// log, the cursor (and what the next scan must know) is moved on.
+fn scan_hook_faults_file(store: &mut EventStore, session: &str, file: &Path, cursors: &mut crate::transcript_cursor::Cursors, now_ms: i64) -> usize {
+    let Some(seen) = crate::transcript_cursor::stamp(file) else { return 0 };
+    let start = cursors.start("hook_faults", file);
+    let mut carry = cursors.carry("hook_faults", file, start);
+    let (faults, end) =
+        crate::hook_faults::faults_in_file_from(file, start, &mut carry, now_ms, &crate::hook_faults::machine_was_stopping_near);
+    let mut recorded = 0;
+    for found in faults {
+        let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
+        if matches!(written, Ok(Some(_))) {
+            recorded += 1;
+        }
+    }
+    carry.session = session.to_string();
+    cursors.set("hook_faults", file, seen, end);
+    cursors.set_carry("hook_faults", file, carry);
+    recorded
+}
+
+/// The failures of THOR's own hooks that a scan held back for being too young to settle (see
+/// `hook_faults::faults_in_file_from`) and that have settled since, of ANY session: a failure that
+/// was the very last line of a session whose Stop never comes again is found by the next hook call
+/// of another session, a Stop or a session start, not only by its own session's next Stop. Cheap
+/// when nothing is held: the small cursor file is read and nothing else. Returns how many it recorded.
+pub fn record_held_hook_faults(store: &mut EventStore) -> usize {
+    record_held_hook_faults_with(store, crate::time::now_unix().saturating_mul(1000))
+}
+
+/// `record_held_hook_faults` at the time `now_ms` (milliseconds).
+pub fn record_held_hook_faults_with(store: &mut EventStore, now_ms: i64) -> usize {
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
+    let held = cursors.settled_holds("hook_faults", now_ms);
+    let mut recorded = 0;
+    for (file, session) in held {
+        recorded += scan_hook_faults_file(store, &session, &file, &mut cursors, now_ms);
+    }
+    cursors.save();
+    recorded
+}
+
+/// `record_held_hook_faults` for a call that has no store open: nothing is opened unless a held
+/// failure has settled.
+pub fn record_held_hook_faults_at(db: &Path) -> usize {
+    let cursors = crate::transcript_cursor::Cursors::load_beside(Some(db));
+    if cursors.settled_holds("hook_faults", crate::time::now_unix().saturating_mul(1000)).is_empty() {
+        return 0;
+    }
+    match crate::store_dir::open_existing(db) {
+        Ok(mut store) if !crate::store_dir::is_held(db) => record_held_hook_faults(&mut store),
+        _ => 0,
+    }
 }
 
 /// The lines of `file` that hold `needle`, as `fs::read_to_string(file)` followed

@@ -167,6 +167,14 @@ pub struct ScanCarry {
     /// The newest time (milliseconds) of any failure seen so far.
     #[serde(default)]
     pub newest_ms: i64,
+    /// The wall-clock time (milliseconds) from which a failure of THOR's that the last scan held back
+    /// is settled and can be recorded; 0 when none is held. A pending one is found by the sweep of any
+    /// later hook call (`attest::record_held_hook_faults`), not only by the next Stop of its session.
+    #[serde(default)]
+    pub held_until_ms: i64,
+    /// The session the scanned file belongs to, so that sweep can record for it.
+    #[serde(default)]
+    pub session: String,
 }
 
 /// `faults_in_file_with` that starts at byte `start` (the start of a line) with the `carry` the
@@ -231,10 +239,12 @@ pub fn faults_in_file_from(
         }
     }
     let mut settled = Vec::new();
+    let mut held_until = 0;
     for (line_start, mut scanned) in found {
         let at = millis_of_timestamp(&scanned.fault.at);
         if at.is_some_and(|at| now_ms.saturating_sub(at) <= HOST_WIDE_WINDOW_MS + SETTLE_MARGIN_MS) {
             end = end.min(line_start);
+            held_until = held_until.max(at.unwrap_or(0) + HOST_WIDE_WINDOW_MS + SETTLE_MARGIN_MS + 1);
             continue;
         }
         if let Some(at) = at {
@@ -248,6 +258,7 @@ pub fn faults_in_file_from(
     others.sort_unstable();
     carry.others = others;
     carry.newest_ms = newest;
+    carry.held_until_ms = held_until;
     (settled, end)
 }
 
@@ -550,6 +561,34 @@ mod tests {
         whole.sort();
         assert_eq!(got, whole, "the same as one scan from byte 0");
         assert_eq!(whole, vec![("after".into(), true), ("before".into(), true), ("lone".into(), false)]);
+    }
+
+    /// A failure that is the very last line of a session, held back for being too young to settle,
+    /// is recorded although that session never stops again: the next hook call of any session
+    /// finds it (`attest::record_held_hook_faults`).
+    #[test]
+    fn a_failure_held_back_at_the_end_of_a_session_is_recorded_by_a_later_call_of_another_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let now = crate::time::now_unix();
+        let line = failure_line_at(OURS, 126, "", "toolu-last", &crate::time::iso8601_from_unix(now - 1));
+        std::fs::write(project.join(format!("{SESSION}.jsonl")), line + "\n").unwrap();
+        let db = dir.path().join("thor.db");
+        let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+
+        // The session's last Stop: the failure is too young to settle and is held back.
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0);
+        let reader = thor_core::event_store::EventStore::new(&db).unwrap();
+        let events = || model::store::hook_faults_in(&reader.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap()).len();
+        assert_eq!(events(), 0);
+        // The session never stops again. A call of another session a moment later finds it still young...
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut store, now * 1000 + 2_000), 0);
+        // ... and one after it has settled records it, from a store the session itself never opened.
+        let mut other = thor_core::event_store::EventStore::new(&db).unwrap();
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 60_000), 1);
+        assert_eq!(events(), 1, "recorded for the session that never stopped again");
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 120_000), 0, "once only");
     }
 
     /// A line that was only half written at the last Stop is read whole at the next one.

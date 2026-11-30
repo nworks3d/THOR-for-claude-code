@@ -49,7 +49,12 @@ impl Cursors {
     /// The cursors saved beside `store`; empty (every scan from byte 0, nothing
     /// saved) when the store has no folder of its own or the file is unreadable.
     pub fn load(store: &EventStore) -> Cursors {
-        let path = store.path().and_then(|db| db.parent().map(|dir| dir.join(FILE_NAME)));
+        Self::load_beside(store.path().as_deref())
+    }
+
+    /// The cursors saved beside the store file `db`, read without opening the store.
+    pub fn load_beside(db: Option<&Path>) -> Cursors {
+        let path = db.and_then(|db| db.parent().map(|dir| dir.join(FILE_NAME)));
         let map = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -81,6 +86,17 @@ impl Cursors {
         if self.map.insert(Self::key(kind, file), cursor.clone()) != Some(cursor) {
             self.changed = true;
         }
+    }
+
+    /// The files whose last `kind` scan held back a failure that is settled by `now_ms`, with the
+    /// session each belongs to: what the sweep of a later hook call records (`attest::record_held_hook_faults`).
+    pub fn settled_holds(&self, kind: &str, now_ms: i64) -> Vec<(PathBuf, String)> {
+        let prefix = format!("{kind}|");
+        self.map
+            .iter()
+            .filter(|(_, cursor)| cursor.carry.held_until_ms > 0 && cursor.carry.held_until_ms <= now_ms && !cursor.carry.session.is_empty())
+            .filter_map(|(key, cursor)| key.strip_prefix(&prefix).map(|file| (PathBuf::from(file), cursor.carry.session.clone())))
+            .collect()
     }
 
     /// What the hook-fault scan that starts at `start` carries over from the one before it:

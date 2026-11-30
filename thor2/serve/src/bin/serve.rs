@@ -1644,6 +1644,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         serve::session_upkeep::touch(db_path, &session_id, now);
         if event_name == "SessionStart" {
             serve::session_upkeep::prune_if_due(db_path, now);
+            // A failure of THOR's own hook that was the last line of a session whose Stop never
+            // came again is recorded here, by any later session (`attest::record_held_hook_faults`).
+            serve::attest::record_held_hook_faults_at(db_path);
         }
     }
 
@@ -1718,6 +1721,8 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     if budget.allow(db_path, "hook faults", true) {
                         let more = || budget.allow(db_path, "hook faults", true);
                         serve::attest::record_hook_faults_until(&mut store, &session_id, serve::attest::transcripts_root().as_deref(), &more);
+                        // Failures an earlier scan of ANY session held back, now settled.
+                        serve::attest::record_held_hook_faults(&mut store);
                     }
                     // The notes this session read with `get`: a useful mark on a pinned note
                     // listed for a re-read counts only after one.
