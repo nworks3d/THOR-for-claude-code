@@ -1994,8 +1994,10 @@ fn time_at(handle: &mut std::fs::File, offset: u64) -> Option<i64> {
 /// it: the lines of a transcript are in time order, so the file is halved until the span left is
 /// `SEARCH_SPAN_BYTES`, and the start of that span is returned. 0 when the file cannot be read.
 fn offset_before(file: &Path, since_unix: i64) -> u64 {
+    use std::io::{Seek, SeekFrom};
     let Ok(mut handle) = std::fs::File::open(file) else { return 0 };
-    let (mut low, mut high) = (0u64, handle.metadata().map(|m| m.len()).unwrap_or(0));
+    let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
+    let (mut low, mut high) = (0u64, len);
     while high - low > SEARCH_SPAN_BYTES {
         let middle = low + (high - low) / 2;
         match time_at(&mut handle, middle) {
@@ -2003,11 +2005,54 @@ fn offset_before(file: &Path, since_unix: i64) -> u64 {
             _ => high = middle,
         }
     }
-    low
+    if low == 0 || handle.seek(SeekFrom::Start(low)).is_err() {
+        return low;
+    }
+    // The span starts inside a line: the scan starts at the next line, the one it cuts is before.
+    let mut cut = Vec::new();
+    let skipped = BufReader::new(handle).read_until(b'\n', &mut cut).unwrap_or(0) as u64;
+    (low + skipped).min(len)
 }
 
-/// Every whole line of `file` from byte `offset` (a line cut by it is skipped) to the end, one at
-/// a time, so a long file is never held in memory.
+/// The time and the working folder of the last line before byte `end` of `file` that has both,
+/// read backward from `end` in chunks until one is found. `None` when no line before `end` has.
+/// `end` is the start of a line.
+fn last_cwd_before(file: &Path, end: u64) -> Option<(i64, String)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut handle = std::fs::File::open(file).ok()?;
+    let finder = memchr::memmem::Finder::new(b"\"cwd\"");
+    // `buf` holds the bytes [pos, end); the last `examined` of them were looked at already.
+    let (mut pos, mut buf, mut examined) = (end, Vec::<u8>::new(), 0usize);
+    while pos > 0 {
+        let step = (256 * 1024u64).min(pos);
+        pos -= step;
+        let mut chunk = vec![0u8; step as usize];
+        handle.seek(SeekFrom::Start(pos)).ok()?;
+        handle.read_exact(&mut chunk).ok()?;
+        chunk.extend_from_slice(&buf);
+        buf = chunk;
+        // The first line of the buffer may be cut by `pos`: it is looked at once it is whole.
+        let from = if pos == 0 { 0 } else { buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1) };
+        let upto = buf.len() - examined;
+        if from < upto {
+            for line in buf[from..upto].split(|b| *b == b'\n').rev() {
+                if finder.find(line).is_none() {
+                    continue;
+                }
+                let Ok(fields) = serde_json::from_slice::<LineTimes>(line) else { continue };
+                let unix = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp);
+                if let (Some(unix), Some(cwd)) = (unix, fields.cwd) {
+                    return Some((unix, cwd));
+                }
+            }
+            examined = buf.len() - from;
+        }
+    }
+    None
+}
+
+/// Every whole line of `file` from byte `offset` (the start of a line) to the end, one at a
+/// time, so a long file is never held in memory.
 fn for_each_line_from(file: &Path, offset: u64, each: &mut dyn FnMut(&str)) {
     use std::io::{Seek, SeekFrom};
     let Ok(mut handle) = std::fs::File::open(file) else { return };
@@ -2016,9 +2061,6 @@ fn for_each_line_from(file: &Path, offset: u64, each: &mut dyn FnMut(&str)) {
     }
     let mut reader = BufReader::with_capacity(256 * 1024, handle);
     let mut raw = Vec::new();
-    if offset > 0 && !matches!(reader.read_until(b'\n', &mut raw), Ok(n) if n > 0) {
-        return;
-    }
     loop {
         raw.clear();
         if !matches!(reader.read_until(b'\n', &mut raw), Ok(n) if n > 0) {
@@ -2072,6 +2114,14 @@ fn timeline_of(root: &Path, session: &str, since_unix: Option<i64>, whole: bool)
         if !main && since_unix.is_some_and(|since| written_before(&file, since - TIMELINE_SINCE_MARGIN_SECS)) {
             continue;
         }
+        // Where a read after `since` starts. A read that starts midway still knows where the
+        // session was: the last working folder before the start is kept as a line of its own, so
+        // the first lines count for the project a read from byte 0 gives them. That line is older
+        // than `since`, so it counts no minute.
+        let from = since_unix.filter(|_| whole).map(|since| offset_before(&file, since));
+        if let Some((unix, cwd)) = from.and_then(|start| last_cwd_before(&file, start)) {
+            raw.push((unix, Some(cwd), false));
+        }
         let mut take = |line: &str| {
             let Ok(fields) = serde_json::from_str::<LineTimes>(line) else { return };
             let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { return };
@@ -2083,8 +2133,8 @@ fn timeline_of(root: &Path, session: &str, since_unix: Option<i64>, whole: bool)
                 && is_typed_prompt(line);
             raw.push((unix, fields.cwd, prompt));
         };
-        match since_unix.filter(|_| whole) {
-            Some(since) => for_each_line_from(&file, offset_before(&file, since), &mut take),
+        match from {
+            Some(start) => for_each_line_from(&file, start, &mut take),
             None => tail_lines(&file).iter().for_each(|line| take(line)),
         }
     }
@@ -4007,6 +4057,42 @@ mod clock_tests {
         }
         fixture::work_in(&root, S, &alpha, t0 + 21 * 60, 4);
         assert_eq!(session_minutes_from_transcript(&root, S, "alpha", None), 4, "the first 20 minutes sit before the tail");
+    }
+
+    /// A read that starts midway in a file sees first lines with no working folder; they belong to
+    /// the project of the last line before the start that has one, as in a read from byte 0.
+    #[test]
+    fn lines_without_a_folder_after_since_keep_the_project_of_the_line_before_the_start() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let _beta = project_dir(home.path(), "beta");
+        let t0 = 1_790_000_000;
+        let file = fixture::work_in(&root, S, &alpha, t0, 5);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            // 400 lines of about a kilobyte, one a second, none of which names a folder.
+            for second in 0..400 {
+                let line = serde_json::json!({
+                    "type": "assistant", "timestamp": crate::time::iso8601_from_unix(t0 + 10 * 60 + second), "pad": "x".repeat(1000),
+                });
+                writeln!(f, "{line}").unwrap();
+            }
+        }
+        assert!(std::fs::metadata(&file).unwrap().len() > 4 * SEARCH_SPAN_BYTES, "the search must start midway");
+        let since = t0 + 10 * 60 + 100;
+        let from_zero = session_timeline(&root, S);
+        let after = session_timeline_after(&root, S, since);
+        for project in ["alpha", "beta"] {
+            assert_eq!(
+                minutes_in(&after, project, Some(since)),
+                minutes_in(&from_zero, project, Some(since)),
+                "{project}: the same as a read from byte 0"
+            );
+        }
+        assert_eq!(minutes_in(&after, "alpha", Some(since)), 4);
+        assert_eq!(minutes_in(&after, "beta", Some(since)), 0, "the lines are alpha's, not every project's");
     }
 
     /// THE CROSS-CHECK READS EVERY LINE AFTER THE EVALUATION. A long session's file is far bigger
