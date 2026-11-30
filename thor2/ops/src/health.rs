@@ -165,6 +165,11 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
         }
     }
 
+    // EVERY call a rule let through because the owner himself asked for the step
+    // (`serve::owner_asked`): THOR proved the quoted words were his, never that they asked for
+    // that very call, so he sees each one. The last 30 days, newest first, five shown.
+    lines.extend(owner_asked_lines(db, serve::time::now_unix()));
+
     // What the person said no to is their choice, never a problem.
     for choice in [crate::choices::Choice::GitHooks, crate::choices::Choice::ReplyRules] {
         if crate::choices::is_off(db, choice) {
@@ -1369,6 +1374,23 @@ pub fn stale_left_alone_line(db: &Path) -> Option<String> {
 
 /// Component 5: how many fireable items (Rule/Orientation) still have no
 /// falsifier - the worklist number, in plain language.
+/// The lines of the short summary about calls a rule let through on the owner's own words in
+/// the last 30 days: the five newest, then how many more. None when there are none.
+fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
+    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let mut recent: Vec<_> = serve::owner_asked::passes(&store, 0, i64::MAX)
+        .into_iter()
+        // Each record carries its own time.
+        .filter(|pass| serve::time::unix_from_iso8601(&pass.at).is_some_and(|at| now - at < 30 * 86_400))
+        .collect();
+    recent.reverse();
+    let mut lines: Vec<String> = recent.iter().take(5).map(|pass| format!("  NOTE: {}", serve::owner_asked::line(pass))).collect();
+    if recent.len() > 5 {
+        lines.push(format!("  NOTE: {} more call(s) were let through on your own words in the last 30 days", recent.len() - 5));
+    }
+    lines
+}
+
 pub fn falsifier_line(db: &Path) -> String {
     let store = match EventStore::open_existing(db) {
         Ok(s) => s,
@@ -8096,6 +8118,28 @@ mod tests {
             lines.iter().any(|l| l.starts_with("provable rules:")),
             "the health check must report proof coverage every run: {lines:?}"
         );
+    }
+
+    /// A call a rule let through on the owner's own words is listed for him in the short summary.
+    #[test]
+    fn a_call_let_through_on_the_owners_words_is_listed_for_him() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        let now = serve::time::now_unix();
+        {
+            let mut s = EventStore::new(&db).unwrap();
+            assert!(owner_asked_lines(&db, now).is_empty(), "nothing to list yet");
+            for n in 0..7 {
+                let call = format!("acme-open report-{n}.html");
+                serve::owner_asked::record(&mut s, "0b0b0b0b-1111-4222-8333-555555555555", "keep-windows-hidden", &call, "open the report", None);
+            }
+        }
+        let lines = owner_asked_lines(&db, now);
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert!(lines[0].starts_with("  NOTE: 'keep-windows-hidden' let this through") && lines[0].contains("report-6.html"), "newest first: {}", lines[0]);
+        assert!(lines[0].contains("on the owner's words \"open the report\""), "{}", lines[0]);
+        assert_eq!(lines[5], "  NOTE: 2 more call(s) were let through on your own words in the last 30 days");
+        assert!(owner_asked_lines(&db, now + 31 * 86_400).is_empty(), "older than 30 days is not listed");
     }
 
     #[test]

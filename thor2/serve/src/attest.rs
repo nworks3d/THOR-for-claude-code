@@ -77,18 +77,7 @@ use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 /// ever found in a transcript, so no verdict cleared anything and no report counted, with no
 /// word said about why.
 pub fn transcripts_root() -> Option<PathBuf> {
-    transcripts_root_from(
-        std::env::var_os("CLAUDE_CONFIG_DIR"),
-        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")),
-    )
-}
-
-fn transcripts_root_from(config_dir: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    let config = match config_dir.filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(home?).join(".claude"),
-    };
-    Some(config.join("projects"))
+    crate::claude_dirs::projects_dir()
 }
 
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
@@ -3370,11 +3359,14 @@ mod write_tests {
     /// A person who moved Claude Code's folder is read from there; an empty value is no folder.
     #[test]
     fn the_transcripts_are_found_in_a_moved_config_folder() {
-        let os = |text: &str| Some(std::ffi::OsString::from(text));
-        assert_eq!(transcripts_root_from(os("/srv/cc"), os("/home/ann")), Some(PathBuf::from("/srv/cc").join("projects")));
-        assert_eq!(transcripts_root_from(os(""), os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
-        assert_eq!(transcripts_root_from(None, os("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
-        assert_eq!(transcripts_root_from(None, None), None);
+        // `transcripts_root` is `claude_dirs::projects_dir`, which reads the environment through this.
+        let root = |config: Option<&str>, home: Option<&str>| {
+            crate::claude_dirs::projects_dir_from(config.map(std::ffi::OsStr::new), home.map(std::ffi::OsStr::new))
+        };
+        assert_eq!(root(Some("/srv/cc"), Some("/home/ann")), Some(PathBuf::from("/srv/cc").join("projects")));
+        assert_eq!(root(Some(""), Some("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(root(None, Some("/home/ann")), Some(PathBuf::from("/home/ann").join(".claude").join("projects")));
+        assert_eq!(root(None, None), None);
     }
 
     /// A line that is not valid text never hides the calls after it.

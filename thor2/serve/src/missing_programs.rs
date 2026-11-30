@@ -228,15 +228,12 @@ pub fn find(
 /// scheduled-task query, which is too slow here). `None` when all is there,
 /// and it does not read Defender's history (a session start stays fast).
 pub fn session_line(db: &Path) -> Option<String> {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok().map(PathBuf::from)?;
+    // Where Claude Code really keeps the two files (`claude_dirs`: a config folder a person
+    // chose moves both).
+    let settings = crate::claude_dirs::settings_file()?;
+    let state = crate::claude_dirs::state_file()?;
     let bin_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let gone = find(
-        db,
-        Some(&home.join(".claude").join("settings.json")),
-        Some(&home.join(".claude.json")),
-        bin_dir.as_deref(),
-        None,
-    );
+    let gone = find(db, Some(&settings), Some(&state), bin_dir.as_deref(), None);
     words_for(&gone, &[], cfg!(windows))
 }
 

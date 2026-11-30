@@ -106,7 +106,8 @@ pub mod audit;
 pub mod bug_report;
 pub mod capture;
 pub mod changelog_flow;
-pub mod claude_dirs;
+/// Where Claude Code keeps its files (`model::claude_dirs`, shared with `model`).
+pub use model::claude_dirs;
 pub mod copy_eval;
 pub mod corpus;
 pub mod dead_anchor;

@@ -76,6 +76,11 @@ pub fn projects_dir_from(config_dir: Option<&OsStr>, home: Option<&OsStr>) -> Op
     config_dir_from(config_dir, home).map(|dir| dir.join("projects"))
 }
 
+/// `projects_dir_from`, from the environment.
+pub fn projects_dir() -> Option<PathBuf> {
+    projects_dir_from(config_dir_var().as_deref(), home_from_env().as_deref())
+}
+
 /// The owner's end-of-session routine, usable as `/thor-eval`:
 /// `<config folder>/commands/thor-eval.md`.
 pub fn eval_command_file_from(config_dir: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {

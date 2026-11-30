@@ -1244,9 +1244,17 @@ more rule(s), not listed here" means the same for the rest. EXAMPLE: remarks:
 binding; rule 'old-host-note' - the script only lives on a share with that
 name, left as it is".
 
+The first line it prints is the memory itself: `memory store: N events, chain
+intact`. WHAT IT MEANS: every event of the log still follows from the one
+before it. WHAT TO DO: when that line says anything else than `chain intact`,
+change nothing and judge nothing; tell the owner in one plain sentence that the
+memory's log is damaged and quote the line. DONE WHEN: the line reads `chain
+intact`, or the owner was told. EXAMPLE: remarks: "memory store: 347,410
+events, chain intact".
+
 The last line it prints says what it left out. For one of those lines (the
-store and chain line, the command anchors, the hook launch failures, the
-refusal outcomes, the open points) run the full check, the same command
+command anchors, the hook launch failures, the refusal outcomes, the open
+points) run the full check, the same command
 without `--eval`. It takes longer (about 20 seconds on that same store), so
 run it only for such a line, wait for it to end, and never file the report
 while it is still running:

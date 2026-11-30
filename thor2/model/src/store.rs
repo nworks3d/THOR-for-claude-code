@@ -10866,11 +10866,11 @@ pub struct OrderEvidence {
     pub body: serde_json::Value,
 }
 
-/// `<home>/.claude/projects` as `serve inventory` reads it, in the comparable
+/// Claude Code's transcripts folder as `serve inventory` reads it (`claude_dirs::projects_dir`:
+/// inside the config folder a person chose, else `<home>/.claude/projects`), in the comparable
 /// form of `norm_path`. `None` without a home folder.
 pub fn default_projects_dir_text() -> Option<String> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(norm_path(&PathBuf::from(home).join(".claude").join("projects")))
+    crate::claude_dirs::projects_dir().map(|dir| norm_path(&dir))
 }
 
 /// A path as text for comparing: forward slashes, no trailing slash, lower case.
