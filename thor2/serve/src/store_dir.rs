@@ -122,6 +122,9 @@ pub fn cannot_be_written(db_path: &Path) -> bool {
 /// loses the race) never sees half a file or one with extra text behind it.
 /// The rename is retried for a moment when the target is held open.
 pub fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    if writes_skipped() {
+        return Err(skipped_for_want_of_the_lock());
+    }
     if is_held(path) {
         return Ok(());
     }
@@ -135,6 +138,9 @@ pub fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
 /// costs nothing that is felt. The state THOR writes at every call is not flushed: it is
 /// rebuilt by itself when it is lost (`read_json_for_update`).
 pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    if writes_skipped() {
+        return Err(skipped_for_want_of_the_lock());
+    }
     if is_held(path) {
         return Ok(());
     }
@@ -145,6 +151,9 @@ pub fn write_durable(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result
 /// state (a copy holds its folder against every other write), a file the installer or the ship
 /// job writes. The same one-piece write, so a reader never sees half a file.
 pub fn write_always(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    if writes_skipped() {
+        return Err(skipped_for_want_of_the_lock());
+    }
     write_atomic(path, contents.as_ref())
 }
 
@@ -189,78 +198,146 @@ fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Resu
     last
 }
 
-/// How long a change waits for a state file's lock, held by ONE holder that does not let go,
-/// before it goes on without.
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
-/// The most a change waits in all, however often the lock changes hands meanwhile.
-const LOCK_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(10);
-/// A lock older than this was left by a hook that died.
+/// A lock file older than this was left by a hook that died. A writer holds the lock for
+/// milliseconds (a read, a change in memory, one file written); the longest hold measured was 1.1 s
+/// on a machine under heavy load, so ten seconds is nine times that and still short enough that
+/// the one hook that meets a dead holder's lock waits it out rather than stalls a session.
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(10);
+/// The most a change waits for the lock in all. It outlasts `LOCK_STALE`, so a lock left by a dead
+/// holder always turns stale inside the wait; only a live holder that keeps taking the lock again
+/// can outlast it, and then the update is SKIPPED, never written without the lock.
+const LOCK_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(15);
+/// A takeover claim older than this was left by a hook that died while taking a lock over.
+const CLAIM_STALE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// A lock file, removed when dropped. `None` inside means none was taken: the
-/// directory is held, or the lock stayed taken past the wait.
-pub struct FileLock(Option<PathBuf>);
+thread_local! {
+    /// How many locks of this thread were given up on (the wait ran out with a live holder).
+    /// While one is alive the thread writes nothing through this module (`write`).
+    static UNTAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The error of a write that is skipped because this thread's lock was not taken.
+fn skipped_for_want_of_the_lock() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::WouldBlock,
+        "the state file is locked by another process: this update was skipped, not written without the lock",
+    )
+}
+
+fn writes_skipped() -> bool {
+    UNTAKEN.with(|n| n.get() > 0)
+}
+
+/// A lock file, removed when dropped. Not taken means the directory is held (every write is
+/// skipped anyway) or the lock stayed with a live holder past the wait (`skipping`: every write of
+/// this thread through this module is refused until the guard is dropped, so nothing is changed
+/// beside the holder).
+pub struct FileLock {
+    path: Option<PathBuf>,
+    skipping: bool,
+}
 
 impl FileLock {
     /// Whether this lock was really taken (not given up on, and not skipped for a held folder).
     pub fn is_taken(&self) -> bool {
-        self.0.is_some()
+        self.path.is_some()
+    }
+
+    fn none() -> FileLock {
+        FileLock { path: None, skipping: false }
+    }
+
+    fn untaken() -> FileLock {
+        UNTAKEN.with(|n| n.set(n.get() + 1));
+        FileLock { path: None, skipping: true }
     }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        if let Some(path) = &self.0 {
+        if let Some(path) = &self.path {
             let _ = std::fs::remove_file(path);
+        }
+        if self.skipping {
+            UNTAKEN.with(|n| n.set(n.get().saturating_sub(1)));
         }
     }
 }
 
-/// The lock that guards a read-modify-write of one state file: `lock_path` is
-/// a file beside it (`lock_path_of`). Waits up to a second for ONE holder, then goes
-/// on without: a hook that is slow or a lock that is stuck must never hold a
-/// tool call or a turn end.
+/// Create the lock file and put this process's id in it, or `None` when it is there.
+fn create_lock(lock_path: &Path) -> Option<FileLock> {
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path).ok()?;
+    // The holder's process id, so a waiter of the same process knows who has it.
+    let _ = std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
+    Some(FileLock { path: Some(lock_path.to_path_buf()), skipping: false })
+}
+
+/// The age of the file `path` by its own modified time, `None` when it is not there or its time
+/// cannot be read (or lies in the future).
+fn age_of(path: &Path) -> Option<std::time::Duration> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()?.elapsed().ok()
+}
+
+/// The lock that guards a read-modify-write of one state file: `lock_path` is a file beside it
+/// (`lock_path_of`).
 ///
-/// THE WAIT STARTS AGAIN WHEN THE LOCK CHANGES HANDS. Ten hooks at once on a loaded machine take
-/// the lock one after the other, each for a few milliseconds, but the last of them could wait
-/// longer than a second in all, give up, and write beside the others: its update was lost (seen
-/// 2026-11-30, 4 of 250 runs of the ten-hooks test under load, every one with an expired wait).
-/// A lock that is taken by someone else meanwhile is not stuck, it is busy, so only a wait for
-/// the same holder counts towards the second, and `LOCK_WAIT_MAX` bounds the whole wait.
+/// NEVER WITHOUT THE LOCK. A holder keeps the lock for milliseconds; one that died leaves it for
+/// ever. So the lock file's own age decides: a lock younger than `LOCK_STALE` is waited for (short
+/// sleeps), an older one belongs to a holder that is gone and is taken over. Giving up after a
+/// second and writing beside the holder lost updates (seen 2026-11-30: a holder stalled for 1.1 s
+/// on a loaded machine). If the wait passes `LOCK_WAIT_MAX` with a lock that stays fresh (a live
+/// holder that keeps taking it again), the guard comes back NOT taken and every write of this
+/// thread through this module fails with `WouldBlock` until it is dropped: the callers write
+/// best effort (`let _ = write(..)`) and read the file again at the next call. In the ordinary case
+/// the lock is free or held for milliseconds and nothing here is slow.
 pub fn lock(lock_path: &Path) -> FileLock {
+    lock_with(lock_path, LOCK_STALE, LOCK_WAIT_MAX)
+}
+
+/// `lock` with the stale age and the longest wait passed in.
+fn lock_with(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::time::Duration) -> FileLock {
     if is_held(lock_path) {
-        return FileLock(None);
+        return FileLock::none();
     }
     let started = std::time::Instant::now();
-    let mut holder_since = started;
-    let mut holder_stamp: Option<std::time::SystemTime> = None;
     loop {
-        if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path) {
-            // The holder's process id, so a waiter of the same process knows who has it.
-            let _ = std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
-            return FileLock(Some(lock_path.to_path_buf()));
+        if let Some(taken) = create_lock(lock_path) {
+            return taken;
         }
-        // A lock held by another thread of THIS process is never stuck: a thread lets go of it
-        // when it ends, even when it panics. Such a holder can be slow (seen 2026-11-30: 1.1 s
-        // inside the critical section on a loaded machine, a file written to the disk under a scan)
-        // and then every waiter used to give up after a second and write beside it, losing its update.
+        // A lock held by another thread of THIS process is never dead: a thread lets go of it
+        // when it ends, even when it panics, however slow it is.
         let ours = std::fs::read_to_string(lock_path).is_ok_and(|text| text.trim() == std::process::id().to_string());
-        let modified = std::fs::metadata(lock_path).and_then(|m| m.modified()).ok();
-        if modified != holder_stamp {
-            holder_stamp = modified;
-            holder_since = std::time::Instant::now();
+        if !ours && age_of(lock_path).is_some_and(|age| age > stale_after) {
+            if let Some(taken) = take_over(lock_path, stale_after) {
+                return taken;
+            }
         }
-        let stale = modified.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > LOCK_STALE);
-        // A stale lock that cannot be removed (a folder that refuses deletes) is waited out like
-        // a held one: retrying at once made this loop spin without ever reaching the time limit.
-        if stale && std::fs::remove_file(lock_path).is_ok() {
-            continue;
-        }
-        if (!ours && holder_since.elapsed() > LOCK_WAIT) || started.elapsed() > LOCK_WAIT_MAX {
-            return FileLock(None);
+        if started.elapsed() > wait_max {
+            return FileLock::untaken();
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+/// Take over a lock that looks stale. Exactly one waiter at a time may remove it: the one that
+/// creates the claim file beside it. Under the claim the age is checked again, so a lock another
+/// waiter took over a moment ago (and so is fresh) is never removed, and the lock is created at
+/// once; a waiter that loses any of these goes back to waiting.
+fn take_over(lock_path: &Path, stale_after: std::time::Duration) -> Option<FileLock> {
+    let claim = lock_path.with_file_name(format!("{}.takeover", lock_path.file_name()?.to_string_lossy()));
+    if std::fs::OpenOptions::new().write(true).create_new(true).open(&claim).is_err() {
+        // Someone else is taking it over, or a claim was left behind by one that died doing it.
+        if age_of(&claim).is_some_and(|age| age > CLAIM_STALE) {
+            let _ = std::fs::remove_file(&claim);
+        }
+        return None;
+    }
+    if age_of(lock_path).is_some_and(|age| age > stale_after) {
+        let _ = std::fs::remove_file(lock_path);
+    }
+    let taken = create_lock(lock_path);
+    let _ = std::fs::remove_file(&claim);
+    taken
 }
 
 /// The lock file of the state file `state`: the same name with `.lock` added.
@@ -380,18 +457,114 @@ mod tests {
         assert!(waiter.join().unwrap(), "the waiter waited for the slow holder instead of writing beside it");
     }
 
-    /// A lock held by ANOTHER process that never lets go is still given up on after a second (a
-    /// hook that died must not hold a tool call).
+    const MS: fn(u64) -> std::time::Duration = std::time::Duration::from_millis;
+
+    /// A lock file as another process leaves it: a foreign process id, and a modified time `age` ago.
+    fn foreign_lock(path: &Path, age: std::time::Duration) {
+        std::fs::write(path, (std::process::id() + 1).to_string()).unwrap();
+        let old = std::time::SystemTime::now() - age;
+        std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(old).unwrap();
+    }
+
+    /// A lock left by a holder that died (a foreign process id, a modified time long ago) is taken
+    /// over, and the lock then belongs to the new holder alone.
     #[test]
-    fn a_waiter_still_gives_up_on_a_stuck_lock_of_another_process() {
+    fn a_stale_lock_of_another_process_is_taken_over() {
         let dir = tempfile::tempdir().unwrap();
         let lock_file = dir.path().join("state.json.lock");
-        std::fs::write(&lock_file, (std::process::id() + 1).to_string()).unwrap();
+        foreign_lock(&lock_file, std::time::Duration::from_secs(3600));
         let started = std::time::Instant::now();
-        let waited = lock(&lock_file);
-        assert!(!waited.is_taken());
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
-        assert!(lock_file.exists(), "a lock this call did not take is not removed");
+        let held = lock_with(&lock_file, MS(500), MS(5_000));
+        assert!(held.is_taken(), "a dead holder's lock is taken over");
+        assert!(started.elapsed() < MS(2_000), "at once, not after the whole wait: {:?}", started.elapsed());
+        assert_eq!(std::fs::read_to_string(&lock_file).unwrap(), std::process::id().to_string(), "the lock is ours now");
+        assert!(!lock_file.with_file_name("state.json.lock.takeover").exists(), "the claim is gone");
+    }
+
+    /// A lock of another process that is still fresh is waited for; when the wait runs out with the
+    /// lock still fresh the guard is not taken and nothing is written beside the holder: the write
+    /// is refused, and a later one, once the guard is gone, goes through.
+    #[test]
+    fn a_fresh_lock_of_another_process_is_waited_for_and_then_the_write_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("state.json.lock");
+        let state = dir.path().join("state.json");
+        foreign_lock(&lock_file, MS(0));
+        let started = std::time::Instant::now();
+        {
+            let held = lock_with(&lock_file, std::time::Duration::from_secs(60), MS(300));
+            assert!(!held.is_taken(), "a live holder's lock is not taken over");
+            assert!(started.elapsed() >= MS(300), "it was waited for first: {:?}", started.elapsed());
+            let refused = write(&state, "blind").unwrap_err();
+            assert_eq!(refused.kind(), std::io::ErrorKind::WouldBlock);
+            assert!(write_durable(&state, "blind").is_err() && write_always(&state, "blind").is_err());
+            assert!(!state.exists(), "nothing was written without the lock");
+            assert!(lock_file.exists(), "the holder's lock is untouched");
+        }
+        write(&state, "free").unwrap();
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), "free", "the guard is gone: writing works again");
+    }
+
+    /// Eight waiters meet a dead holder's lock at the same moment: exactly one at a time takes it
+    /// over and none ever holds it together with another.
+    #[test]
+    fn waiters_that_meet_a_stale_lock_together_take_it_one_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("state.json.lock");
+        foreign_lock(&lock_file, std::time::Duration::from_secs(3600));
+        let inside = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let (lock_file, inside, barrier) = (lock_file.clone(), inside.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let held = lock_with(&lock_file, MS(500), std::time::Duration::from_secs(20));
+                    let others = inside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    std::thread::sleep(MS(20));
+                    inside.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    (held.is_taken(), others)
+                })
+            })
+            .collect();
+        for handle in handles {
+            let (taken, others) = handle.join().unwrap();
+            assert!(taken, "every waiter got its turn");
+            assert_eq!(others, 0, "nobody held the lock together with another");
+        }
+    }
+
+    /// The child of `two_processes_never_lose_an_update`: adds one to a counter file 100 times,
+    /// each time under the lock. Does nothing unless the parent test started it.
+    #[test]
+    fn counter_child() {
+        let Ok(dir) = std::env::var("THOR_LOCK_TEST_DIR") else { return };
+        let state = Path::new(&dir).join("counter.json");
+        for _ in 0..100 {
+            let _held = lock(&lock_path_of(&state));
+            let n: u64 = std::fs::read_to_string(&state).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+            write(&state, (n + 1).to_string()).expect("the lock was taken, so the write is allowed");
+        }
+    }
+
+    /// Two real processes (this test binary, started twice) add to one counter file under the lock
+    /// at the same time and lose no update.
+    #[test]
+    fn two_processes_never_lose_an_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let spawn = || {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["store_dir::tests::counter_child", "--exact", "--test-threads=1"])
+                .env("THOR_LOCK_TEST_DIR", dir.path())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let (mut a, mut b) = (spawn(), spawn());
+        assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
+        let total: u64 = std::fs::read_to_string(dir.path().join("counter.json")).unwrap().trim().parse().unwrap();
+        assert_eq!(total, 200, "no update was lost");
     }
 
     #[test]
@@ -495,8 +668,8 @@ mod tests {
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         let _ = std::fs::File::open(&lock_path).and_then(|f| f.set_modified(old));
         let started = std::time::Instant::now();
-        let taken = lock(&lock_path);
-        assert!(taken.0.is_none(), "no lock was taken");
+        let taken = lock_with(&lock_path, std::time::Duration::from_secs(10), std::time::Duration::from_millis(800));
+        assert!(!taken.is_taken(), "no lock was taken");
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "and the wait ended: {:?}", started.elapsed());
     }
 
