@@ -134,6 +134,10 @@ fn main() -> ExitCode {
     let checkouts_root = ops::health::resolve_checkouts_root(cli.checkouts.as_deref(), &cwd);
     let checkouts = checkouts_root.as_path();
 
+    // The event log is read once for the whole run, not once per line: on a long log each reading
+    // takes seconds, and the short version, the chain line and the report all want all of it.
+    let _one_reading = ops::health::share_one_reading_of_the_log();
+
     // Hooks Claude Code could not start: read once (the transcripts of a week are slow), said
     // in the short version below as a PROBLEM and in the full report as its detailed line.
     // The fast `--eval` form prints neither.

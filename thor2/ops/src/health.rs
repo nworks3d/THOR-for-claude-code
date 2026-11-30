@@ -5,6 +5,7 @@
 //! than no health check.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thor_core::auditor::{verify_chain_integrity, DifferentialAuditor};
 use thor_core::event_store::{Event, EventStore};
@@ -109,6 +110,7 @@ pub struct SummaryInputs {
 
 /// `plain_summary` with its inputs. Every PROBLEM names the one next step.
 pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>, inputs: &SummaryInputs) -> Vec<String> {
+    let _one_reading = share_one_reading_of_the_log();
     let ask = "ask your assistant to run THOR's install again, then restart Claude Code";
     let mut lines = vec!["THOR check - the short version".to_string()];
 
@@ -557,6 +559,89 @@ fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnM
     }
 }
 
+// ------------------------------------------------ one reading of the log per report
+//
+// THE DEFECT THIS CLOSES (audit 10.3/10.9, measured with a counter): a full doctor read the whole event
+// log seven times - the short version, the chain line, the split items, the gate, the teeth, the
+// refusal outcomes and the falsifier count each opened the memory and asked for every event - and
+// on a long log each reading takes seconds, so the report took minutes. The log is only ever
+// appended to, so one reading is as good as seven as long as nothing was appended in between.
+
+thread_local! {
+    /// The reading the lines of one report share (`share_one_reading_of_the_log`). Per thread, so
+    /// two reports running side by side - the tests do - never see each other's.
+    static LOG_READING: std::cell::RefCell<LogReading> = std::cell::RefCell::new(LogReading::default());
+    /// How often this thread really read the whole log: what the tests count.
+    #[cfg(test)]
+    static WHOLE_LOG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Default)]
+struct LogReading {
+    /// Reports being put together on this thread. At 0 nothing is shared: every line reads the log itself.
+    open: usize,
+    /// The newest reading: the memory file it came from, the log's newest sequence number when it
+    /// was read, and every event.
+    latest: Option<(PathBuf, i64, Arc<Vec<Event>>)>,
+}
+
+/// Held while one report, or one whole doctor run, is put together: every line that needs the
+/// whole event log shares ONE reading of it. Dropped, the reading is forgotten. Holding it
+/// changes nothing a line prints.
+#[must_use = "the log is read once only while this is held"]
+pub struct OneReadingOfTheLog(());
+
+/// Start sharing one reading of the event log on this thread, until the returned guard is dropped.
+/// `report`, `eval_report` and `plain_summary_with` hold one for themselves; doctor holds one
+/// around all three, so the short version and the report share a reading as well.
+pub fn share_one_reading_of_the_log() -> OneReadingOfTheLog {
+    LOG_READING.with(|r| r.borrow_mut().open += 1);
+    OneReadingOfTheLog(())
+}
+
+impl Drop for OneReadingOfTheLog {
+    fn drop(&mut self) {
+        LOG_READING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.open -= 1;
+            if r.open == 0 {
+                r.latest = None;
+            }
+        });
+    }
+}
+
+/// Every event of the log of `store`, which is the memory at `db`.
+///
+/// Outside a report this is `get_all_events`, as it always was. Inside one, the first ask reads
+/// the log and the later ones get that same reading while the log's newest sequence number has
+/// not moved. An event is only ever appended (`EventStore::cache_fingerprint` is built on that),
+/// so a log that grew meanwhile is read again: no line is ever handed a log older than the one on
+/// disk. The number is taken BEFORE the reading, so an append between the two only costs a second
+/// reading, never a stale one.
+fn all_events(store: &EventStore, db: &Path) -> Result<Arc<Vec<Event>>, String> {
+    if LOG_READING.with(|r| r.borrow().open == 0) {
+        return read_the_whole_log(store).map(Arc::new);
+    }
+    let newest = store.cache_fingerprint().map_err(|e| e.to_string())?;
+    let shared = LOG_READING.with(|r| match &r.borrow().latest {
+        Some((path, seq, events)) if path == db && *seq == newest => Some(events.clone()),
+        _ => None,
+    });
+    if let Some(events) = shared {
+        return Ok(events);
+    }
+    let events = Arc::new(read_the_whole_log(store)?);
+    LOG_READING.with(|r| r.borrow_mut().latest = Some((db.to_path_buf(), newest, events.clone())));
+    Ok(events)
+}
+
+fn read_the_whole_log(store: &EventStore) -> Result<Vec<Event>, String> {
+    #[cfg(test)]
+    WHOLE_LOG_READS.with(|n| n.set(n.get() + 1));
+    store.get_all_events().map_err(|e| e.to_string())
+}
+
 /// Open `db` and read every event, or say why that could not be done (no "memory
 /// store: " prefix - the caller adds whatever prefix fits it). The one place that decides
 /// what "the store is not available" means: shared by `store_line` (which turns a failure
@@ -566,11 +651,11 @@ fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnM
 /// A file another program holds is tried again for `STORE_LOCK_PATIENCE` first, and a
 /// file on a drive or network place that does not answer is not "not found" but "could
 /// not be reached just now": nothing is damaged in either case.
-fn open_and_read(db: &Path) -> Result<Vec<Event>, StoreTrouble> {
+fn open_and_read(db: &Path) -> Result<Arc<Vec<Event>>, StoreTrouble> {
     open_and_read_with(db, STORE_LOCK_PATIENCE, STORE_LOCK_STEP)
 }
 
-fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<Vec<Event>, StoreTrouble> {
+fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<Arc<Vec<Event>>, StoreTrouble> {
     if !db.exists() {
         return Err(if place_is_missing(db) {
             StoreTrouble::Unreachable(format!("{} is on a drive or network place that does not answer", db.display()))
@@ -583,9 +668,9 @@ fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<V
             why: format!("found at {}, but could not be opened ({e})", db.display()),
             held: looks_like_a_held_file(&format!("{e:#}")),
         })?;
-        store.get_all_events().map_err(|e| ReadFailure {
+        all_events(&store, db).map_err(|e| ReadFailure {
             why: format!("found at {} but could not be read ({e})", db.display()),
-            held: looks_like_a_held_file(&e.to_string()),
+            held: looks_like_a_held_file(&e),
         })
     })
 }
@@ -3104,7 +3189,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
     store.cache_session_reads();
-    let Ok(events) = store.get_all_events() else {
+    let Ok(events) = all_events(&store, db) else {
         return "teeth: log unreadable, not checked".to_string();
     };
     let live = serve::live::live_items(&store);
@@ -3878,7 +3963,7 @@ pub fn gate_line(db: &Path) -> String {
     let Ok(store) = EventStore::open_existing(db) else {
         return "gate: store unreadable, not checked".to_string();
     };
-    let Ok(events) = store.get_all_events() else {
+    let Ok(events) = all_events(&store, db) else {
         return "gate: log unreadable, not checked".to_string();
     };
     let mut refused = 0usize;
@@ -3889,7 +3974,7 @@ pub fn gate_line(db: &Path) -> String {
     // Rules broken during a turn by a script and left broken after THOR asked
     // twice to undo it (`serve::turn_violation`): the owner's call.
     let mut left_standing: std::collections::BTreeMap<String, usize> = Default::default();
-    for event in &events {
+    for event in events.iter() {
         match event.kind {
             thor_core::event_store::EventKind::GateRefused => {
                 refused += 1;
@@ -3977,7 +4062,7 @@ fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String> {
     let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
     store.cache_session_reads();
-    let Ok(events) = store.get_all_events() else { return Vec::new() };
+    let Ok(events) = all_events(&store, db) else { return Vec::new() };
     let refused: std::collections::BTreeSet<&str> = events
         .iter()
         .filter(|e| e.kind == EventKind::GateRefused && e.actor == model::store::ASSISTANT_DELIVERY_ACTOR)
@@ -3988,7 +4073,7 @@ fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String> {
     }
     let mut at: std::collections::HashMap<i64, i64> = Default::default();
     let mut last: Option<i64> = None;
-    for e in &events {
+    for e in events.iter() {
         if matches!(e.kind, EventKind::ItemServed | EventKind::GateRefused | EventKind::GateStoodAside) {
             let body = serde_json::from_str::<serde_json::Value>(&e.body).unwrap_or(serde_json::Value::Null);
             let when = body.get("served_at").or_else(|| body.get("at")).and_then(|v| v.as_str());
@@ -4637,6 +4722,8 @@ pub fn report(
     // measurement taken any later would read it.
     let wal_size = wal_raw_size(db);
 
+    // One reading of the event log for every line below that needs all of it.
+    let _one_reading = share_one_reading_of_the_log();
     let mut lines = vec![store_line(db)];
     // Silent unless this store is a read-only copy of another machine's memory.
     lines.extend(crate::copy_health::lines(db, serve::time::now_unix()));
@@ -4746,6 +4833,7 @@ pub fn eval_report(
     full: bool,
     checkout_project: Option<&str>,
 ) -> Vec<String> {
+    let _one_reading = share_one_reading_of_the_log();
     let mut lines = Vec::new();
     lines.extend(ship_line(db));
     lines.extend([
@@ -9592,12 +9680,12 @@ mod summary_problem_tests {
         let quiet = plain_summary(&db, dir.path(), None, None);
         assert!(quiet.iter().all(|l| !l.contains("cannot write to your memory")), "{quiet:?}");
 
-        let mut permissions = std::fs::metadata(&db).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&db, permissions.clone()).unwrap();
+        let original = std::fs::metadata(&db).unwrap().permissions();
+        let mut read_only = original.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&db, read_only).unwrap();
         let lines = plain_summary(&db, dir.path(), None, None);
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&db, permissions).unwrap();
+        std::fs::set_permissions(&db, original).unwrap();
 
         let line = lines.iter().find(|l| l.contains("cannot write to your memory")).unwrap_or_else(|| panic!("{lines:?}"));
         assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step:"), "{line}");
@@ -9842,5 +9930,109 @@ mod summary_problem_tests {
         let problem = lines.iter().find(|l| l.contains("could not be reached just now")).unwrap_or_else(|| panic!("{lines:?}"));
         assert!(problem.starts_with("  PROBLEM: ") && problem.contains("Nothing is damaged") && problem.contains("Next step:"), "{problem}");
         assert!(!problem.contains("install again"), "no advice for a damaged file: {problem}");
+    }
+}
+
+/// Audit 10.3/10.9: a full doctor read the whole event log once per line (seven times). The
+/// lines of one report now share one reading, and none of them is told a log older than the
+/// one on disk.
+#[cfg(test)]
+mod one_reading_tests {
+    use super::*;
+    use thor_core::event_store::EventKind;
+
+    fn reads_so_far() -> usize {
+        WHOLE_LOG_READS.with(|n| n.get())
+    }
+
+    /// A memory with a little history in it, so the lines have something to read.
+    fn a_memory_with_history(dir: &Path) -> PathBuf {
+        let db = dir.join("thor.db");
+        crate::install::ensure_store(&db).unwrap();
+        let mut store = EventStore::open_existing(&db).unwrap();
+        for n in 0..3 {
+            store.append_event("s", "l", "hook", EventKind::ItemServed, "some-note", None, &format!("{{\"n\":{n}}}")).unwrap();
+        }
+        db
+    }
+
+    fn the_report(db: &Path, dir: &Path) -> Vec<String> {
+        report(db, None, None, None, None, Some(dir), false, None)
+    }
+
+    #[test]
+    fn a_report_reads_the_whole_log_once_and_each_line_is_what_it_prints_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+
+        // Outside a report nothing is shared: each line reads the log for itself.
+        let started = reads_so_far();
+        let alone = [store_line(&db), gate_line(&db), teeth_line(&db, false)];
+        assert_eq!(reads_so_far() - started, 3, "three lines on their own read the log three times");
+
+        let started = reads_so_far();
+        let lines = the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "the chain line, the split items, the gate, the teeth and the refusal outcomes share one reading");
+        for line in alone {
+            assert!(lines.contains(&line), "the report prints the very line it prints alone: {line}");
+        }
+    }
+
+    #[test]
+    fn the_short_version_and_the_report_share_one_reading_while_doctor_holds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+
+        let doctor_run = share_one_reading_of_the_log();
+        let started = reads_so_far();
+        let summary = plain_summary(&db, dir.path(), None, None);
+        let lines = the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "the short version and the whole report together");
+        assert!(summary.iter().any(|l| l.starts_with("  OK: your memory file is there")), "{summary:?}");
+        assert!(lines[0].starts_with("memory store: ") && lines[0].contains("chain intact"), "{lines:?}");
+
+        // Whoever holds it last lets go: the reading is forgotten, a later report reads afresh.
+        drop(doctor_run);
+        let started = reads_so_far();
+        the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "a new report reads the log again, once");
+    }
+
+    #[test]
+    fn a_log_that_grew_while_a_report_is_open_is_read_again_and_never_handed_out_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+        let _report_open = share_one_reading_of_the_log();
+        let mut store = EventStore::open_existing(&db).unwrap();
+
+        let started = reads_so_far();
+        let first = all_events(&store, &db).unwrap();
+        let second = all_events(&store, &db).unwrap();
+        assert_eq!(reads_so_far() - started, 1, "a log that did not move is read once");
+        assert!(Arc::ptr_eq(&first, &second));
+
+        store.append_event("s", "l", "hook", EventKind::ItemServed, "some-note", None, "{}").unwrap();
+        let grown = all_events(&store, &db).unwrap();
+        assert_eq!(grown.len(), first.len() + 1, "the event appended meanwhile is in what the next line reads");
+        assert_eq!(reads_so_far() - started, 2);
+
+        // Another memory file is never answered with this one's reading.
+        let other_dir = tempfile::tempdir().unwrap();
+        let other_db = other_dir.path().join("thor.db");
+        crate::install::ensure_store(&other_db).unwrap();
+        let other = all_events(&EventStore::open_existing(&other_db).unwrap(), &other_db).unwrap();
+        assert!(other.len() < grown.len(), "{} events in the other memory, {} here", other.len(), grown.len());
+    }
+
+    #[test]
+    fn outside_a_report_a_change_is_seen_by_the_next_line_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+        assert!(store_line(&db).contains("chain intact"));
+        {
+            let store = EventStore::open_existing(&db).unwrap();
+            store.conn().execute("UPDATE event SET body = 'tampered' WHERE seq = 1", []).unwrap();
+        }
+        assert!(store_line(&db).contains("CHAIN BROKEN"), "nothing is kept between two lines that are not in one report");
     }
 }
