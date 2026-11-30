@@ -197,6 +197,8 @@ fn literal_order(
 /// The full live-gate ranking: literal hits in fused (BM25+cosine) order
 /// (shared code) plus the semantic-only extras, flat floor + cap - exactly
 /// `search_best_effort_cached`'s own shape, because it is the SAME function.
+// An example's private helper; each argument is a different input of one ranking, and a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 fn rank_live(
     texts: &HashMap<String, String>,
     id2idx: &HashMap<String, usize>,

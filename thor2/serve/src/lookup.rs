@@ -1043,7 +1043,8 @@ fn bm25_raw_scores(pool_docs: &[Vec<String>], query_tokens: &[String]) -> Vec<f6
 fn bm25_min_max_normalize(scores: &[f64]) -> Vec<f64> {
     let max = scores.iter().cloned().fold(f64::MIN, f64::max);
     let min = scores.iter().cloned().fold(f64::MAX, f64::min);
-    if !(max > min) {
+    // Written with partial_cmp so a NaN still counts as "no spread", exactly as the negated comparison did.
+    if max.partial_cmp(&min) != Some(std::cmp::Ordering::Greater) {
         return vec![0.0; scores.len()];
     }
     scores.iter().map(|s| (s - min) / (max - min)).collect()
@@ -1065,8 +1066,8 @@ const BM25_B: f64 = 0.75;
 /// A pure-BM25 arm (lambda=0, isolating whether cosine reordering was
 /// ACTIVELY harmful) tied fusion on hold-out recall@1 and lost on recall@3
 /// - fusion (not lexical-only) is what ships, since it never underperforms
-/// lexical-only and keeps a semantic fallback for query shapes outside this
-/// battery.
+///   lexical-only and keeps a semantic fallback for query shapes outside this
+///   battery.
 #[cfg(feature = "semantic")]
 const BM25_LAMBDA: f64 = 2.5;
 
@@ -1163,6 +1164,8 @@ fn extras_above_floor(
 }
 
 #[cfg(feature = "semantic")]
+// Public and shared with the evaluation examples; each argument is a different input of one ranking, and a struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn rank_literal_and_extras(
     query: &str,
     query_vec: &[f32],

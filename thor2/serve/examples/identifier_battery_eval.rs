@@ -140,7 +140,8 @@ fn bm25_raw_scores(pool_docs: &[Vec<String>], query_tokens: &[String]) -> Vec<f6
 fn min_max_normalize(scores: &[f64]) -> Vec<f64> {
     let max = scores.iter().cloned().fold(f64::MIN, f64::max);
     let min = scores.iter().cloned().fold(f64::MAX, f64::min);
-    if !(max > min) {
+    // Written with partial_cmp so a NaN still counts as "no spread", exactly as the negated comparison did.
+    if max.partial_cmp(&min) != Some(std::cmp::Ordering::Greater) {
         return vec![0.0; scores.len()];
     }
     scores.iter().map(|s| (s - min) / (max - min)).collect()
