@@ -634,10 +634,12 @@ fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
     assert!(segments(&deep, Dialect::Sh).iter().any(|s| s.flat), "read flat as well");
     let hops = format!("{}{bad}", "ssh h ".repeat(MAX_DEPTH + 2));
     assert!(fb(&["docker exec"], PROD, &hops).1, "{hops}");
-    let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 1), ")".repeat(MAX_DEPTH - 1));
+    // `docker exec` is itself a wrapper now: its own command is one level deeper, so the deepest
+    // call that is still read in full sits one level higher than for a plain command.
+    let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 2), ")".repeat(MAX_DEPTH - 2));
     let segs = segments(&inside, Dialect::Sh);
     assert!(segs.iter().all(|s| !s.flat), "read in full: no flat reading");
-    assert!(segs.iter().any(|s| s.head_text() == bad && s.depth == MAX_DEPTH - 1), "{segs:?}");
+    assert!(segs.iter().any(|s| s.head_text() == bad && s.depth == MAX_DEPTH - 2), "{segs:?}");
 }
 
 /// Only a call that could not be read in full is read flat: an ordinary
