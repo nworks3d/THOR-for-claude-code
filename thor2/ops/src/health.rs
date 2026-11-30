@@ -353,7 +353,7 @@ pub fn meaning_search_words(mode: serve::semantic_paths::SearchMode, model_dir: 
             "  OK: search by meaning is on: notes are found by what they mean, not only by their words.".to_string()
         }
         SearchMode::ModelPresent => {
-            "  NOTE: search by meaning is not on yet: the model is on this computer, but no notes have been prepared for it (THOR prepares them in its hourly job). Until then notes are found by their words only. THOR works fully without it."
+            "  NOTE: search by meaning is not on yet: the model is on this computer, but no notes have been prepared for it. THOR prepares them by itself every hour, but only on a computer that sends its memory to another one. To prepare them now, ask your assistant to run THOR's vectors-refresh. Until then notes are found by their words only. THOR works fully without it."
                 .to_string()
         }
     }
@@ -9793,6 +9793,10 @@ mod summary_problem_tests {
         let no_vectors = meaning_search_words(SearchMode::ModelPresent, Some(dir), false);
         assert!(no_vectors.starts_with("  NOTE: search by meaning is not on yet") && no_vectors.contains("no notes have been prepared"), "{no_vectors}");
         assert!(no_vectors.contains("works fully without it"), "{no_vectors}");
+        // It must not promise what only a computer with the hourly copy job gets: the other kind
+        // is told the one command that prepares the notes now.
+        assert!(no_vectors.contains("only on a computer that sends its memory to another one"), "{no_vectors}");
+        assert!(no_vectors.contains("run THOR's vectors-refresh"), "{no_vectors}");
         let on = meaning_search_words(SearchMode::ModelPresent, Some(dir), true);
         assert!(on.starts_with("  OK: search by meaning is on"), "{on}");
         for line in [&off, &no_model, &no_vectors, &on] {
