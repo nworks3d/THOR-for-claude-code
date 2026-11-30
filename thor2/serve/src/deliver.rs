@@ -264,6 +264,13 @@ pub fn record_gate_outcome_for_call(
 }
 
 
+/// The hook's record of a call that a rule let through because the owner himself asked for the
+/// step (`crate::owner_asked`, which builds the body): one stood-aside event on the rule, by
+/// that module's own actor. Fail-silent, like every telemetry write here.
+pub fn record_owner_asked(store: &mut EventStore, session_id: &str, actor: &str, rule: &str, body: &str) {
+    let _ = store.append_event(session_id, session_id, actor, EventKind::GateStoodAside, rule, None, body);
+}
+
 /// COPY MODE twin of the delivery records: what `record_delivery*` would have
 /// appended to the log goes to the per-machine telemetry sidecar instead
 /// (`thor_core::copy_mode`). One line per call, the trigger redacted and cut

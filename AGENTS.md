@@ -1644,6 +1644,29 @@ second budget of the same size. A pin that would not fit there either is
 refused with the same text. Doctor's `pinned:` lines name the overflow pins per
 project, and its `pinned exceptions:` lines list every pin kept this way.
 
+**A rule yields when the owner himself asked for the step.** A rule exists to stop
+you from drifting, not to stop the person from getting what they asked for. So a
+refusal by a rule of the memory ends with one sentence saying how it yields: give
+the owner's WHOLE message behind the words `owner asked:`, between double quotes,
+on one line. There are two ways, and the refusal names both. A call with text of
+its own is run again with those words in it: a shell command carries them as a
+comment at the end of its line (`acme-open report.html # owner asked: "Open the
+report in a window, I want to see it."`), a helper's brief anywhere in its text.
+Any other call, such as a file edit, has no place for them, so first run a shell
+command that is nothing but the comment line (`# owner asked: "..."`, it runs
+nothing) and then repeat the refused call unchanged: the call this session had
+refused last goes through once, within half an hour. THOR compares the quote with
+what the owner typed in his last two messages (the same record an unpin on his
+words is checked against); the answer to the comment line says whether the words
+were his. Use it only when his message really asks for that very step: THOR
+proves the words are his, not what they ask for, and every call let through this
+way is written into the log and listed for the owner in the next evaluation, with
+the rule, the call and his words. A piece of a message, an older message or words
+he never typed change nothing. It never works for a rule that needs his go-word
+(see the next paragraph), nor for the wall around THOR's own files. Before you
+repeat the call, tell the person in one plain sentence what you are doing; never
+ask them to type anything for it.
+
 **The owner's go is his to type.** A rule that needs the owner's explicit go
 (tagged `owner-approval`) is answered only by his own message, this turn or
 the one before. Writing the word into your own call does not count, and

@@ -462,6 +462,20 @@ Words used once, in plain language:
 - You notice: a refusal with the real calls listed.
 - Refuse or change: narrow it, or accept_refusing with a reason.
 
+### B11b. A rule yields when you asked for the step yourself
+- What: a refusal by one of your rules says how it yields. Your assistant gives your whole message, quoted
+  behind the words `owner asked:`, either inside the repeated step (a command, a helper's brief) or, for a
+  step with no room for it such as a file edit, in a line of its own right before repeating the step
+  unchanged. THOR checks that the quote is one of the last two messages you typed and lets the step through,
+  once.
+- Why: on 2026-11-30 a rule "never start a visible window" stopped a login page its owner had just asked
+  to see. A rule is there to stop the assistant from drifting, not to stop you.
+- You notice: nothing extra is asked of you. Every step let through this way is listed in the next
+  weekly check and by `doctor`, with the rule, the step and your words, so you can see when your words
+  were used for something you did not ask.
+- Refuse or change: a rule tagged `owner-approval` (one that asks for your go-word) never yields this way,
+  and neither does the protection of THOR's own files.
+
 ### B12. No secret tokens in a note
 - What: every note (its text, falsifier, key, tags, anchors and check) and every other argument of a
   writing call (a reason, a disputed call, a place) is scanned for token shapes (Stripe-style keys, GitHub

@@ -1277,6 +1277,16 @@ fn machine_pass_until(
         }
     }
 
+    // WHAT A RULE LET THROUGH ON THE OWNER'S OWN WORDS (`crate::owner_asked`) since the previous
+    // report, every project's: the list is the owner's protection, so the first evaluation
+    // after one shows it, the newest first.
+    if let Some(signals) = machine.signals.as_mut() {
+        let mut passes = crate::owner_asked::passes(store, start.frozen.prev_report_seq, start.frozen.started_seq);
+        passes.reverse();
+        signals.owner_asked_more = passes.len().saturating_sub(model::store::OWNER_ASKED_LISTED);
+        signals.owner_asked = passes.iter().take(model::store::OWNER_ASKED_LISTED).map(crate::owner_asked::line).collect();
+    }
+
     let of = |outcome: MachineOutcome| -> Vec<String> {
         machine.items.iter().filter(|i| i.outcome == outcome).map(|i| i.id.clone()).collect()
     };
@@ -1682,6 +1692,7 @@ fn only_light_lists(frozen: &Frozen) -> bool {
     let quiet_signals = machine.signals.as_ref().map_or(true, |s| {
         s.sweep.is_empty()
             && s.false_blocks.is_empty()
+            && s.owner_asked.is_empty()
             && s.hook_failures == 0
             && s.skew_events == 0
             && s.host_wide_failures == 0
@@ -2316,6 +2327,31 @@ fn host_wide_words(count: usize, alongside: bool) -> String {
     meaning
 }
 
+/// The calls a rule let through because the owner himself asked for the step, for his list.
+/// Silent when there are none. It stands under the refusal outcomes, before their own lines.
+fn owner_asked_part(out: &mut String, signals: &model::store::SignalsSoFar) {
+    if signals.owner_asked.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "\n      LET THROUGH ON THE OWNER'S OWN WORDS since the previous report ({} call(s)): a rule refused each of these, \
+         the call was repeated with a whole message of the owner quoted, THOR found that message among the last two he \
+         typed, and the call went through.",
+        signals.owner_asked.len() + signals.owner_asked_more
+    ));
+    for line in &signals.owner_asked {
+        out.push_str(&format!("\n      - {line}"));
+    }
+    if signals.owner_asked_more > 0 {
+        out.push_str(&format!("\n      and {} older one(s) not listed here.", signals.owner_asked_more));
+    }
+    out.push_str(
+        "\n      WHAT TO DO: THOR checked that the words were his, not that they asked for that step. Name each one for \
+         the owner in your summary in one plain line (what was done, and on which words of his), and say plainly when \
+         his words do not ask for what was done. DONE WHEN: your report names each one listed.",
+    );
+}
+
 /// Section 3 of the start note: THOR's health and the refusal outcomes known
 /// at the start (`MachinePass::signals`), so the agent can act on them before
 /// it files. Each says what it means, the exact calls, when it is done and an
@@ -2354,6 +2390,7 @@ fn signals_section(out: &mut String, record: &str, signals: &model::store::Signa
         }
     }
     out.push_str(&format!("\n   b. {}", signals.refusals));
+    owner_asked_part(out, signals);
     if signals.false_blocks.is_empty() {
         out.push_str("\n      Nothing to do here.");
         return;

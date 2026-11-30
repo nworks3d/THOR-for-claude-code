@@ -171,6 +171,27 @@ pub fn pre_tool_in(
     cwd: Option<&Path>,
     owner: Option<absent_guard::OwnerWords>,
 ) -> Judgement {
+    let mut judged = judged_in(live, tool_name, tool_input, project, root, cwd, owner);
+    // A refusal that can yield to the owner's own request says how (`owner_asked`): every
+    // rule it names is a rule of the memory that needs no go-word.
+    if let Some(verdict) = judged.verdict.as_mut() {
+        let rule_ids: Vec<String> = absent_guard::rule_ids_of(&verdict.reason).into_iter().map(str::to_string).collect();
+        if crate::owner_asked::can_yield(live.store, &rule_ids) {
+            verdict.reason = crate::owner_asked::with_hint(std::mem::take(&mut verdict.reason));
+        }
+    }
+    judged
+}
+
+fn judged_in(
+    live: &Live,
+    tool_name: &str,
+    tool_input: Option<&Value>,
+    project: Option<&str>,
+    root: Option<&Path>,
+    cwd: Option<&Path>,
+    owner: Option<absent_guard::OwnerWords>,
+) -> Judgement {
     let file_path = tool_input.and_then(|t| t.get("file_path")).and_then(|v| v.as_str());
     let mut judged = file_write_in(live, tool_name, file_path, tool_input, project, root, cwd);
     if judged.verdict.is_some() {

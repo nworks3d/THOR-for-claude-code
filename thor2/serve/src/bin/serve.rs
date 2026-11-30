@@ -2953,6 +2953,19 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // answered only by the owner's own words in this session's main
             // transcript - read only when such a rule is reached.
             let owner_words = || owner_words_of(db_path, &payload, &session_id);
+            // A CALL THAT IS NOTHING BUT THE OWNER'S WORDS (`owner_asked::is_grant_call`): a
+            // comment line that runs nothing. When the quote is a whole message among his last
+            // two, the call a rule refused last in this session may be repeated unchanged, once.
+            // The answer says which of the three it is; a run that records nothing grants nothing.
+            if serve::owner_asked::is_grant_call(tool_input) && !copy {
+                let confirmed = owner_asked_words(tool_input, Some(&owner_words));
+                let waiting = match (&confirmed, no_record) {
+                    (Some(words), false) => serve::owner_asked::grant(db_path, &session_id, words, time::now_unix()),
+                    _ => false,
+                };
+                let note = serve::owner_asked::grant_note(confirmed.is_some(), waiting);
+                return Some(HookOutput::Context { event_name: event_name.clone(), block: note.to_string(), verdicts: Vec::new() });
+            }
             // The rules that refuse read every piece of a too long command as well.
             for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
                 if let Some(reason) = pre_tool_guard_block(
@@ -2967,6 +2980,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     actor,
                     payload.get("tool_use_id").and_then(|v| v.as_str()),
                     Some(&owner_words),
+                    tool_input,
                 ) {
                     return Some(HookOutput::Decision(serde_json::json!({
                         "decision": "block",
@@ -4960,6 +4974,7 @@ fn pre_tool_guard_block(
     actor: &str,
     tool_use_id: Option<&str>,
     owner: Option<serve::absent_guard::OwnerWords>,
+    quoted_in: Option<&Value>,
 ) -> Option<String> {
     let judgement = guard_verdict::pre_tool(store, tool_name, tool_input, project, root, cwd, owner);
     if let Some(file) = &judgement.pools.file {
@@ -4972,6 +4987,30 @@ fn pre_tool_guard_block(
     // One record per rule the refusal names: a combined "answer ALL" message
     // names several, and opens with no rule id of its own (step 31).
     let rule_ids: Vec<String> = absent_guard::rule_ids_of(&verdict.reason).into_iter().map(str::to_string).collect();
+    // A RULE YIELDS WHEN THE OWNER HIMSELF ASKED FOR THE STEP (`serve::owner_asked`): the call
+    // carries a whole message of his, behind `owner asked:`, and it is one of the last two he
+    // typed. The call goes through and is written down for his list; a rule that needs his
+    // go-word never yields this way, and neither does a copy, which records nothing.
+    // The same for a call with no room for the quote (a file edit): his words came in a call
+    // of their own right before it (`owner_asked::grant`), and this is that call, unchanged.
+    let can_yield = !serve::store_dir::is_copy(db_path) && serve::owner_asked::can_yield(store, &rule_ids);
+    let call = serve::owner_asked::call_digest(tool_name, quoted_in);
+    let now = time::now_unix();
+    let words = match can_yield {
+        true => owner_asked_words(quoted_in, owner).or_else(|| serve::owner_asked::take_grant(db_path, session_id, &call, now)),
+        false => None,
+    };
+    if let Some(words) = words {
+        if let Ok(mut log) = serve::store_dir::open_existing(db_path) {
+            for id in &rule_ids {
+                serve::owner_asked::record(&mut log, session_id, id, &verdict.target, &words, tool_use_id);
+            }
+        }
+        return None;
+    }
+    if can_yield {
+        serve::owner_asked::remember_refused(db_path, session_id, &call, now);
+    }
     let reason = match &verdict.repeat {
         Some(guard_verdict::RepeatKey::File(attempt)) => {
             with_repeat_wording(&absent_guard::default_marker_path(db_path), session_id, attempt, verdict.reason)
@@ -4985,6 +5024,17 @@ fn pre_tool_guard_block(
         record_gate(db_path, session_id, actor, true, id, &verdict.target, tool_use_id);
     }
     Some(reason)
+}
+
+/// The owner's message a call quotes behind `owner asked:`, when the quote is a whole message
+/// among his last two. `None` in every other case.
+fn owner_asked_words(quoted_in: Option<&Value>, owner: Option<serve::absent_guard::OwnerWords>) -> Option<String> {
+    let quotes = serve::owner_asked::quotes_in(quoted_in);
+    if quotes.is_empty() {
+        return None;
+    }
+    let typed = owner?().ok()?;
+    serve::owner_asked::confirmed(&quotes, &typed).map(str::to_string)
 }
 
 /// THE OWNER'S OWN WORDS for a rule marked owner-approval (step 26): his last

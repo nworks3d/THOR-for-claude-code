@@ -9064,7 +9064,18 @@ pub struct SignalsSoFar {
     /// evaluation started.
     #[serde(default)]
     pub sweep_partial: bool,
+    /// The calls a rule let through because the owner himself asked for the step (the hook's
+    /// own records, `serve::owner_asked`), one line each, at most `OWNER_ASKED_LISTED`. Listed
+    /// for the owner: THOR proved the quoted words were his, never that they asked for that step.
+    #[serde(default)]
+    pub owner_asked: Vec<String>,
+    /// How many more than `owner_asked` lists.
+    #[serde(default)]
+    pub owner_asked_more: usize,
 }
+
+/// How many calls let through on the owner's words one evaluation lists.
+pub const OWNER_ASKED_LISTED: usize = 12;
 
 /// `SignalsSoFar` for the events after log seq `prev_report_seq` (the project's
 /// previous report, 0 for none) up to `started_seq`. Every session's refused
