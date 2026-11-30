@@ -1087,16 +1087,22 @@ impl EventStore {
     fn sync_fts(conn: &Connection) -> SqlResult<()> {
         // THE QUICK LOOK at every open: the newest row of the log and the newest row of the index
         // (the index is keyed by the log's own `seq`). Both are a single step at the end of their
-        // table; the two full counts below cost 23 ms and 8 ms on a 400 MB log (measured
-        // 2026-11-30) at every hook call. An index that holds the newest event is left alone; one
-        // that does not, or whose newest row differs, goes through the full count and the heal.
-        // (A hole inside the index, with its newest row in place, is `fsck`'s to report: it opens
-        // the store without this heal and compares the counts.)
+        // table; the two full counts of `sync_fts_full` cost 23 ms and 8 ms on a 400 MB log
+        // (measured 2026-11-30) at every hook call. An index that holds the newest event is left
+        // alone here; one that does not, or whose newest row differs, goes through the full count
+        // and the heal. A hole in the MIDDLE of the index, with its newest row in place, is not seen
+        // by this look: `heal_fts_in_full` (once a day at a session start, and `doctor` through
+        // `verify_fts_projection`) finds and heals it.
         let newest_event: Option<i64> = conn.query_row("SELECT MAX(seq) FROM event", [], |r| r.get(0))?;
         let newest_indexed: Option<i64> = conn.query_row("SELECT MAX(rowid) FROM event_fts", [], |r| r.get(0))?;
         if newest_event == newest_indexed {
             return Ok(());
         }
+        Self::sync_fts_full(conn)
+    }
+
+    /// The whole check and heal: full counts, the incremental catch-up, the full rebuild.
+    fn sync_fts_full(conn: &Connection) -> SqlResult<()> {
         let events: i64 = conn.query_row("SELECT COUNT(*) FROM event", [], |r| r.get(0))?;
         let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM event_fts", [], |r| r.get(0))?;
         if events == indexed {
@@ -2383,6 +2389,21 @@ impl EventStore {
         Ok(IngestOutcome::Applied { applied, skipped, contiguous_seq: cseq, tip_hash: tip })
     }
 
+    /// The full check of the search index against the log (`verify_fts_projection`: counts, rows
+    /// missing from the index, rows in it that name no event) and, when it finds drift, the heal.
+    /// The open only looks at the newest rows (`sync_fts`), so a hole in the middle of the index
+    /// is found here instead. Returns whether the index was out of step and was healed.
+    pub fn heal_fts_in_full(&self) -> SqlResult<bool> {
+        if verify_fts_projection(&self.conn).is_ok() {
+            return Ok(false);
+        }
+        Self::sync_fts_full(&self.conn)?;
+        if verify_fts_projection(&self.conn).is_err() {
+            rebuild_fts(&self.conn).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        }
+        Ok(true)
+    }
+
     pub fn conn(&self) -> &Connection {
         &self.conn
     }
@@ -2637,6 +2658,31 @@ mod fts_integrity_tests {
         let found: i64 =
             store.conn.query_row("SELECT COUNT(*) FROM event_fts WHERE event_fts MATCH 'beta'", [], |r| r.get(0)).unwrap();
         assert_eq!(found, 40, "every event is searchable again");
+    }
+
+    /// A hole in the MIDDLE of the search index, its newest row in place, is not seen by the quick
+    /// look at open, and is found and healed by the full check (`heal_fts_in_full`, run once a day
+    /// at a session start) - not only by the manual `verify` tool.
+    #[test]
+    fn a_hole_in_the_middle_of_the_index_is_found_and_healed_by_the_full_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        {
+            let mut store = EventStore::new(&path).unwrap();
+            for i in 0..40 {
+                store
+                    .append_event("s", "l", "a", EventKind::FactCreated, &format!("e{i}"), None, &format!("alpha beta fact number {i} with words to index"))
+                    .unwrap();
+            }
+            store.conn.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn.execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 17", []).unwrap();
+            assert!(verify_fts_projection(&store.conn).is_err(), "fixture sanity: a middle row is missing");
+        }
+        let store = EventStore::new(&path).unwrap();
+        assert!(verify_fts_projection(&store.conn).is_err(), "the quick look at open does not see a middle hole");
+        assert!(store.heal_fts_in_full().unwrap(), "the full check finds it and says it healed");
+        assert!(verify_fts_projection(&store.conn).is_ok());
+        assert!(!store.heal_fts_in_full().unwrap(), "nothing to heal the second time");
     }
 
     /// A WAL under the size limit is left alone at open, a larger one is checkpointed.

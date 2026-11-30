@@ -222,6 +222,16 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     if let Some(words) = inputs.hook_failures.problem_words() {
         lines.push(format!("  PROBLEM: {words}"));
     }
+    // The search index against the log, in full: the open of the memory only looks at the newest
+    // rows, so a hole in the middle of the index shows up here. THOR heals it by itself at the
+    // next start of a conversation (once a day); until then doctor says so, with the one fix.
+    if let Ok(store) = EventStore::open_existing(db) {
+        if let Err(why) = thor_core::event_store::verify_fts_projection(store.conn()) {
+            lines.push(format!(
+                "  PROBLEM: the search index of the memory does not match the memory itself ({why}), so searching can miss notes. THOR repairs it by itself at the next start of a conversation. Next step if it stays: ask your assistant to run verify with --rebuild-fts."
+            ));
+        }
+    }
     lines.push(meaning_search_line(db, inputs.model_dir.as_deref()));
 
     // Silent unless a ship target is known and that machine does not answer.
@@ -6804,6 +6814,29 @@ mod tests {
         assert!(line.contains("FAILED"), "{line}");
         assert!(line.contains("receiver rejected the shared secret (401)"), "{line}");
         assert!(line.contains("last succeeded 5h ago"), "{line}");
+    }
+
+    /// A hole in the middle of the search index (its newest row in place) is not seen when the
+    /// memory is opened; the short summary of doctor finds it and names the one fix.
+    #[test]
+    fn a_hole_in_the_middle_of_the_search_index_is_a_problem_line_in_the_short_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        {
+            let mut store = EventStore::new(&db).unwrap();
+            for i in 0..30 {
+                store
+                    .append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, &format!("e{i}"), None, &format!("gamma delta fact {i}"))
+                    .unwrap();
+            }
+            let said = |db: &Path| plain_summary(db, dir.path(), None, None).join("\n");
+            assert!(!said(&db).contains("search index of the memory"), "a sound index is not mentioned");
+            store.conn().execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn().execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 9", []).unwrap();
+            let text = said(&db);
+            let line = text.lines().find(|l| l.contains("search index of the memory")).expect("a middle hole is a problem line");
+            assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step") && line.contains("--rebuild-fts"), "{line}");
+        }
     }
 
     /// A ship that failed for any reason other than "the other machine does not answer" is in the

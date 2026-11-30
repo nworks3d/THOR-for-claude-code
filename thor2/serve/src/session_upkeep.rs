@@ -98,7 +98,21 @@ pub fn prune_if_due(db: &Path, now: i64) -> usize {
     // The real-call record is otherwise cut only inside a sweep, so a machine that never
     // sweeps kept every call. Cheap: a file whose first line is still young is not read.
     crate::corpus::prune_if_old(db, now);
+    heal_search_index(db);
     removed
+}
+
+/// Once a day: the full check of the search index against the log, healed when it has drifted.
+/// Opening the store only looks at the newest rows (`EventStore::new`), so a hole in the middle
+/// of the index is found here. Nothing is done for a store that is not there or while the folder
+/// is held (a measurement run or a copy changes nothing beside the store).
+fn heal_search_index(db: &Path) {
+    if store_dir::is_held(db) {
+        return;
+    }
+    if let Ok(store) = thor_core::event_store::EventStore::open_existing(db) {
+        let _ = store.heal_fts_in_full();
+    }
 }
 
 /// A temporary file older than this was left by a write that never finished.
@@ -246,6 +260,31 @@ mod tests {
         assert_eq!(prune_if_due(&db, now + 3_600), 0);
         // 91 days later the unknown session, unused since, goes too.
         assert!(prune_if_due(&db, now + 91 * DAY) >= 1);
+    }
+
+    /// The open of the store only looks at the newest rows, so the daily upkeep checks the whole
+    /// search index and heals a hole in the middle of it.
+    #[test]
+    fn the_daily_upkeep_heals_a_hole_in_the_middle_of_the_search_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        {
+            let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+            for i in 0..30 {
+                store
+                    .append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, &format!("e{i}"), None, &format!("gamma delta fact {i}"))
+                    .unwrap();
+            }
+            store.conn().execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn().execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 12", []).unwrap();
+        }
+        let broken = |db: &Path| {
+            let store = thor_core::event_store::EventStore::open_existing(db).unwrap();
+            thor_core::event_store::verify_fts_projection(store.conn()).is_err()
+        };
+        assert!(broken(&db), "fixture sanity");
+        prune_if_due(&db, 1_800_000_000);
+        assert!(!broken(&db), "healed by the daily upkeep");
     }
 
     #[test]
