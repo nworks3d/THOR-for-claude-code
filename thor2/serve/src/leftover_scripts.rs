@@ -209,14 +209,23 @@ pub fn record_write_with(
 
     let _lock = lock_book(db);
     let mut book = read_book(db);
+    // What nothing will read again goes in the same write: old sessions, and the subagents
+    // that were last heard of longer ago than the notes are kept.
     book.retain(|_, record| now - record.at < KEEP_SECS);
+    for record in book.values_mut() {
+        record.agents.retain(|_, last| now - *last < KEEP_SECS);
+    }
     let record = book.entry(session_id.to_string()).or_default();
     record.at = now;
     let key = normalize(&absolute_text);
-    if record.files.len() < MAX_FILES_PER_SESSION && !record.files.iter().any(|known| normalize(known) == key) {
+    let mut known: Vec<String> = record.files.iter().map(|file| normalize(file)).collect();
+    if record.files.len() < MAX_FILES_PER_SESSION && !known.contains(&key) {
         record.files.push(absolute_text);
+        known.push(key.clone());
     }
-    // The latest writer of the file decides who it belongs to.
+    // The latest writer of the file decides who it belongs to. A writer is only of use for a
+    // file that is noted (the hold looks writers up by noted file), so there are never more
+    // writers than `MAX_FILES_PER_SESSION`.
     match agent.filter(|a| !a.is_empty()) {
         Some(agent) => {
             record.writers.insert(key, agent.to_string());
@@ -226,6 +235,7 @@ pub fn record_write_with(
             record.writers.remove(&key);
         }
     }
+    record.writers.retain(|file, _| known.contains(file));
     write_book(db, &book);
 }
 
@@ -557,6 +567,32 @@ mod tests {
         record_write_with(&fx.db, "new", None, "Write", Some(&input), None, NOW + KEEP_SECS + 1, &outside_git);
         let book = read_book(&fx.db);
         assert!(book.contains_key("new") && !book.contains_key("old"), "{:?}", book.keys().collect::<Vec<_>>());
+    }
+
+    /// The note file's writers and agents were never cut (the real file was 430 KB): a session
+    /// that wrote many files by subagents kept every one, and a subagent never heard of again
+    /// stayed for ever.
+    #[test]
+    fn writers_are_capped_and_old_agents_are_forgotten() {
+        let fx = fixture();
+        let by = |agent: &str, name: &str, at: i64| {
+            let input = json!({ "file_path": fx.scratch.join(name).display().to_string() });
+            record_write_with(&fx.db, "s1", Some(agent), "Write", Some(&input), None, at, &outside_git);
+        };
+        for n in 0..MAX_FILES_PER_SESSION + 20 {
+            by("busy", &format!("f{n}.py"), NOW);
+        }
+        let record = read_book(&fx.db).remove("s1").unwrap();
+        assert_eq!(record.files.len(), MAX_FILES_PER_SESSION);
+        assert_eq!(record.writers.len(), MAX_FILES_PER_SESSION, "a writer is kept only for a noted file");
+
+        by("old-agent", "o.py", NOW);
+        by("other", "p.py", NOW + KEEP_SECS - 1);
+        let agents = |at_least: &str| read_book(&fx.db).remove("s1").unwrap().agents.contains_key(at_least);
+        assert!(agents("old-agent"), "not old yet");
+        by("other", "q.py", NOW + KEEP_SECS + 1);
+        assert!(!agents("old-agent") && !agents("busy"), "agents older than the notes are kept are dropped");
+        assert!(agents("other"));
     }
 
     #[test]

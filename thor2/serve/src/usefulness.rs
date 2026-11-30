@@ -2076,9 +2076,9 @@ pub struct ProjectEvalState {
     /// tracking this project at all".
     #[serde(alias = "over_ceiling_since", default)]
     pub tracking_since: Option<i64>,
-    /// Every id this project has ever had for a live Report carrying the
-    /// `evaluation-report` tag, as of the most recent Stop that looked. Grows
-    /// only. A record of what was on file, nothing more: since step 16 a
+    /// Every id of a live Report of this project carrying the `evaluation-report`
+    /// tag, as of the most recent Stop that looked (a retracted report drops out
+    /// at the next one). A record of what is on file, nothing more: since step 16 a
     /// report on file silences nothing until THOR's validator says it counts
     /// (`last_evaluation_seen` below reads that from the log).
     #[serde(default)]
@@ -2299,7 +2299,9 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     }
     entry.last_evaluation_seen = seen;
     entry.last_evaluation_report_id = report_id;
-    entry.known_report_ids.extend(known_ids);
+    // Only what is on file NOW: nothing reads an id of a report that no longer exists, so the
+    // set no longer grows with every report a project ever filed.
+    entry.known_report_ids = known_ids.into_iter().collect();
     // THE ONE RESET (step 17): a valid evaluation filed after an accrual
     // began ends it - the project clock's and every session's of the
     // project. Read from the log here, never from the sidecar's own copy
@@ -3462,6 +3464,34 @@ mod eval_debt_state_tests {
         let state = update_eval_debt_state(&store, &db, Some("thor"), 10_000);
         assert_eq!((state.last_evaluation_seen, state.last_evaluation_report_id.as_deref()), (None, None), "put back from the log");
         assert_eq!(project_eval_state(&db, Some("thor")).last_evaluation_seen, None, "and written back");
+    }
+
+    /// The set of known report ids followed every report a project ever filed and never shrank.
+    /// It now holds only the reports on file.
+    #[test]
+    fn a_retracted_report_leaves_the_known_report_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        let mut store = EventStore::new(&db).unwrap();
+        declare_report(&mut store, "eval-thor-2026-09-01", "thor", &["evaluation-report"]);
+        declare_report(&mut store, "eval-thor-2026-09-02", "thor", &["evaluation-report"]);
+        let state = update_eval_debt_state(&store, &db, Some("thor"), 5_000);
+        assert_eq!(state.known_report_ids.len(), 2);
+        let head = store
+            .get_events_by_entity("eval-thor-2026-09-01")
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|e| e.kind == thor_core::event_store::EventKind::FactCreated)
+            .unwrap()
+            .this_hash
+            .clone();
+        store
+            .append_mutate_checked("s", "l", "t", thor_core::event_store::EventKind::FactRetracted, "eval-thor-2026-09-01", Some(&head), "[retracted: gone]")
+            .unwrap();
+        let state = update_eval_debt_state(&store, &db, Some("thor"), 6_000);
+        assert_eq!(state.known_report_ids.iter().map(String::as_str).collect::<Vec<_>>(), ["eval-thor-2026-09-02"]);
+        assert_eq!(read_eval_debt_state(&db).get("thor").unwrap().known_report_ids.len(), 1, "and the sidecar says so");
     }
 
     #[test]
