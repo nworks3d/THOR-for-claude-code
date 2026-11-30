@@ -117,7 +117,7 @@ pub enum Binding {
 /// section "check field - AbsentAll variant" for the backward-compatibility
 /// proof this requires): a single rule in the owner's head - his typography
 /// rule forbids the em dash, the en dash, the minus glyph, two kinds of
-/// curly quote and the ellipsis character, six literals, one rule - used to
+/// curly quote and the ellipsis character, six literals, one rule - must not
 /// need one `Absent` item PER literal, which is the exact same-topic-cluster
 /// shape the rest of this workspace spent effort learning to treat as one
 /// lead rather than six near-duplicates. `AbsentAll` carries the whole set
@@ -199,7 +199,7 @@ pub enum Check {
     /// case: "name a model" is satisfied by any of the cheap ones, and a rule
     /// that accepted only one of them would refuse the other.
     ///
-    /// THE CASE IT WAS BUILT FROM, measured 2026-08-31: twenty-four agents
+    /// THE CASE IT WAS BUILT FROM, twenty-four agents
     /// were spawned for title work, every one of them on the session's
     /// expensive model, because the field naming a cheap one was simply left
     /// out. The rule saying to name it had existed for weeks.
@@ -626,7 +626,7 @@ mod tests {
 
     // ----------------------------------------------------------- check field
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store was
+    // Why: every item already in a real store was
     // written before this field existed, so its stored body has no "check"
     // key at all. The canonical body is exactly what gets hashed into the
     // event log's chain (see `store::canonical_body`), and a hash is a pure
@@ -666,7 +666,7 @@ mod tests {
 
     #[test]
     fn a_fully_populated_item_without_a_check_serialises_byte_for_byte_as_a_golden_literal() {
-        // THE GAP THIS CLOSES: the two tests above prove the "check" key is
+        // Why: the two tests above prove the "check" key is
         // absent when unset, and that an old (pre-`check`, pre-`falsifier`)
         // body still parses - but neither one proves END TO END that a
         // COMPLETE item, every other field populated, still serialises to
@@ -761,7 +761,7 @@ mod tests {
 
     // ------------------------------------------- check field - AbsentAll variant
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store that
+    // Why: every item already in a real store that
     // carries a `Check::PathExists`/`Contains`/`Absent` was serialised
     // before `AbsentAll` existed. `Check` has no `#[serde(tag = ...)]` of
     // its own, so it uses serde's default externally-tagged representation
@@ -921,7 +921,7 @@ mod tests {
 
     // -------------------------------------------- check field - Forbidden variant
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store that
+    // Why: every item already in a real store that
     // carries a `Check::PathExists`/`Contains`/`Absent`/`AbsentAll` was
     // serialised before `Forbidden` existed. `Check` has no `#[serde(tag =
     // ...)]` of its own, so - exactly as the "AbsentAll variant" section
@@ -1007,7 +1007,7 @@ mod tests {
 
     #[test]
     fn forbidden_serialises_with_no_path_key_at_all() {
-        // THE DEFECT THIS PREVENTS: Forbidden is deliberately the one form
+        // Why: Forbidden is deliberately the one form
         // with nothing to anchor - if a future edit ever gave it a path
         // field (even one nothing reads), this catches it directly, rather
         // than relying on the golden-literal test below alone to notice a

@@ -1,6 +1,6 @@
-//! The model CLI cannot file an evaluation report (step 15, R15.2).
+//! The model CLI cannot file an evaluation report.
 //!
-//! MEASURED before step 15: `model.exe --db <store> declare --id
+//! Without the gate, `model.exe --db <store> declare --id
 //! eval-fxp-2026-09-28 --kind report --project fxp --tags evaluation-report
 //! --text 'TLDR' --session-id S1` printed "stored eval-fxp-2026-09-28 (seq 68)"
 //! with exit 0. A report written from a shell could never count - the Stop

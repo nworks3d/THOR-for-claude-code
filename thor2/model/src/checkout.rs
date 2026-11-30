@@ -3,7 +3,7 @@
 //! place. `serve::project` re-exports every name here, so each caller keeps the
 //! path it always used.
 //!
-//! WHY THIS LIVES IN `model` (step 9 of the two-tracks build). A rule's
+//! WHY THIS LIVES IN `model`. A rule's
 //! settlement (`store::settlement`) is read by the evaluation-filing gate,
 //! which runs inside `store`'s own write path, and by the Stop hook and doctor
 //! in the crates above it. A file-check rule is settled while its project has
@@ -15,11 +15,11 @@
 //!
 //! Resolution order, cheapest and most explicit first:
 //! 1. A marker file (see [`MARKER_FILE_NAMES`]) directly in the starting
-//!    directory - its first non-blank line, trimmed, IS the project key.
+//! directory - its first non-blank line, trimmed, IS the project key.
 //! 2. Otherwise the repository this directory belongs to, found by walking up
-//!    to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
-//!    at its main repository, and resolution follows it: a worktree is a
-//!    place you work, never a project of its own (see [`git_root`]).
+//! to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
+//! at its main repository, and resolution follows it: a worktree is a
+//! place you work, never a project of its own (see [`git_root`]).
 //! 3. That repository's own marker file, if it has one.
 //! 4. Otherwise that repository directory's basename.
 //! 5. Otherwise, no project: the caller falls back to the global layer only.
@@ -105,7 +105,7 @@ fn known_scope_for(name: &str) -> Option<String> {
 
 /// The key two spellings of one project name share: lower case, and every run
 /// of spaces and hyphens one hyphen ("Acme tool tracking", "Acme-tool-tracking"
-/// and "acme  Tool-Tracking" are one key). Outer separators are dropped.
+/// and "acme Tool-Tracking" are one key). Outer separators are dropped.
 /// Nothing else is folded: "acme_tool" is another name.
 pub fn project_match_key(name: &str) -> String {
     let mut key = String::new();
@@ -185,7 +185,7 @@ pub fn split_scopes(scopes: &[(String, i64)]) -> Vec<Vec<(String, i64)>> {
 /// build's own name; `.thor` is 1.0's, and it is honoured because it is the
 /// one that actually exists on disk.
 ///
-/// THE DEFECT THIS CLOSES, found by auditing the migration (2026-08-03).
+/// Why: found by auditing the migration.
 /// 2.0 invented a new marker name and nothing ever wrote it: a filesystem
 /// walk finds five `.thor` markers and zero `.thor-project`. So resolution
 /// always fell through to the git-root basename. For four of the five repos
@@ -232,7 +232,7 @@ fn read_marker(dir: &Path) -> Option<String> {
 /// happens in exactly one place (CONTRACT R6).
 /// A LINKED WORKTREE resolves to the repository it belongs to, not to itself.
 ///
-/// THE DEFECT THIS CLOSES, found by auditing the migration (2026-08-03). In a
+/// Why: found by auditing the migration. In a
 /// linked worktree `.git` is a FILE, not a directory, holding a line like
 /// `gitdir: <main>/.git/worktrees/<slug>`. The old walk stopped there and
 /// handed back the worktree directory, whose basename is a generated slug.
@@ -380,7 +380,7 @@ pub fn is_too_broad_folder_with(home: Option<&Path>, dir: &Path) -> bool {
 /// Exists for the one question `git_root` deliberately hides: "is the place
 /// I am working in a worktree, and where is it". Every check is judged
 /// against the main checkout (`git_root`), which is what doctor and the
-/// commit gates see - and measured on 2026-09-26, a session attached a
+/// commit gates see - and a session attached a
 /// `contains` check to code that existed only in its own worktree: stored
 /// without complaint, it then blocked every commit on main for eleven
 /// minutes. A caller that knows the worktree can refuse that before it is
@@ -425,7 +425,7 @@ fn main_root_of_worktree(dot_git_file: &Path) -> Option<PathBuf> {
     let content = std::fs::read_to_string(dot_git_file).ok()?;
     let gitdir = content.lines().find_map(|l| l.trim().strip_prefix("gitdir:"))?.trim();
     let gitdir = Path::new(gitdir);
-    // <main>/.git/worktrees/<slug>  ->  <main>
+    // <main>/.git/worktrees/<slug> -> <main>
     let worktrees = gitdir.parent()?;
     if worktrees.file_name()? != "worktrees" {
         return None;
@@ -740,11 +740,11 @@ pub fn binds_the_file(item: &Item, path: &str) -> bool {
     })
 }
 
-/// `Blocker::AnchorFull` for a contains or absent check on `path` (step 24)
+/// `Blocker::AnchorFull` for a contains or absent check on `path`
 /// that the rule is not anchored to, when the file is really in the
 /// registered checkout `root` and the one fix - anchoring the rule to it - is
 /// refused because that place already holds the most facts a place ever
-/// shows, AND no fact there honestly gives way (step 26: every one is a rule
+/// shows, AND no fact there honestly gives way (every one is a rule
 /// whose check can refuse and is heavier). The same rule `crowded_path_anchor`
 /// applies to a `path_exists` check: the rule keeps its true check and is
 /// counted apart. With an honest exit the place is the agent's to clear
@@ -758,7 +758,7 @@ pub fn crowded_file_anchor(store: &EventStore, item: &Item, root: &Path, path: &
 /// The full place a contains or absent check on `path` needs as its anchor
 /// (the rule is not anchored to it, the file is really in the registered
 /// checkout `root`), with its occupants and whether an honest exit exists -
-/// `None` while the place has room (step 26). With an exit, making room is
+/// `None` while the place has room. With an exit, making room is
 /// the AGENT's (`FullPlace::agent_line`); without one, it is THOR's own point
 /// (`crowded_file_anchor`).
 pub fn full_file_place(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<crate::store::FullPlace> {
@@ -781,7 +781,7 @@ pub fn is_file_check(check: &Check) -> bool {
 /// 26: every occupant is a rule whose check can refuse and is heavier). `None`
 /// for any other state: a file that is gone is a rotten check with a different
 /// fix, and a place with room - or a full one with an honest exit - is the
-/// agent's to make (step 22, C3b B4; step 26).
+/// agent's to make.
 pub fn crowded_path_anchor(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<Blocker> {
     full_path_place(store, item, root, path)
         .filter(|place| !place.honest_exit)
@@ -790,7 +790,7 @@ pub fn crowded_path_anchor(store: &EventStore, item: &Item, root: &Path, path: &
 
 /// `full_file_place` for a `path_exists` check on `path` whose literal the
 /// text does not name (A4 refuses it): the full place, its occupants and
-/// whether an honest exit exists - `None` while it has room (step 26).
+/// whether an honest exit exists - `None` while it has room.
 pub fn full_path_place(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<crate::store::FullPlace> {
     if crate::gate::unnamed_literals(item).is_empty() || !root.join(path).exists() {
         return None;
@@ -834,15 +834,15 @@ pub fn check_root(store: &EventStore, item: &Item) -> Result<PathBuf, RootProble
 /// same way `serve::teeth::retest` judges it, so a reader never demands a
 /// retest whose answer is "blocked" (F9):
 /// - `NoWorkingCopy` - a file check of a project whose registered working
-///   copy cannot be used (`registered_checkout` fails: none registered, the
-///   folder gone, not a checkout top, a linked worktree, or resolving to
-///   another project). A rule with NO project whose check reads a file is
-///   `Blocker::global_rules` (step 20, K10): it has no working copy anywhere,
-///   and giving it a project would narrow a rule meant for every repository.
+/// copy cannot be used (`registered_checkout` fails: none registered, the
+/// folder gone, not a checkout top, a linked worktree, or resolving to
+/// another project). A rule with NO project whose check reads a file is
+/// `Blocker::global_rules`: it has no working copy anywhere,
+/// and giving it a project would narrow a rule meant for every repository.
 /// - `WorkingTreeDiffers` - a `contains` check whose literals the text names
-///   (A4 holds, which the retest asks first), whose file is in the registered
-///   checkout without the literal, while the default branch's HEAD still has
-///   it: the owner's checkout is mid-change or on another branch.
+/// (A4 holds, which the retest asks first), whose file is in the registered
+/// checkout without the literal, while the default branch's HEAD still has
+/// it: the owner's checkout is mid-change or on another branch.
 ///
 /// Reads the log and the filesystem; runs `git show` only for a contains
 /// check whose file lacks its literal. `None` for every item nothing blocks.
@@ -854,7 +854,7 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return None;
     }
     // A rule with no project has no working copy at all to try a file check
-    // in (step 20, K10): blocked, counted apart, the owner's to decide.
+    // in: blocked, counted apart, the owner's to decide.
     let Some(project) = crate::normalize::normalize_project(item.project.as_deref()) else {
         return Some(Blocker::global_rules());
     };
@@ -866,7 +866,7 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return crowded_path_anchor(store, item, &root, path);
     }
     // A contains or absent check the rule is not anchored to, on a place that
-    // is already full (step 24): the owner's decision, as for path_exists.
+    // is already full: the owner's decision, as for path_exists.
     if let Check::Contains { path, .. } | Check::Absent { path, .. } | Check::AbsentAll { path, .. } = check {
         if let Some(blocker) = crowded_file_anchor(store, item, &root, path) {
             return Some(blocker);

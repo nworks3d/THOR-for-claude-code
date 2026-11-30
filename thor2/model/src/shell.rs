@@ -5,7 +5,7 @@
 //! "docker exec") and forbids a literal in the call, or requires an answer in
 //! it. Until this module the anchor was compared with the FIRST words of the
 //! whole line, and the literal was looked for anywhere in it. Measured on the
-//! owner's own transcripts (2026-09-28): about half of the real calls a rule
+//! owner's own transcripts: about half of the real calls a rule
 //! was written for never reached it - `cd /srv && docker exec ...`, a command
 //! over `ssh`, a commit message fed on a heredoc, a loop, `sudo -u root ...` -
 //! while a literal that merely sat in a LATER, unrelated command of the same
@@ -37,11 +37,11 @@
 //! `)` - so does this scanner.
 //!
 //! THE HEAD (`Segment::head`). The words with shell syntax taken off the
-//! front: reserved words (`do`, `then`, `if`, `!`, `{` ...), `NAME=value`
+//! front: reserved words (`do`, `then`, `if`, `!`, `{`...), `NAME=value`
 //! assignments, and the pass-through prefixes `sudo`, `env`, `nohup`, `exec`,
 //! `command`, `builtin`, `nice`, `timeout` with their own options; then the
 //! first word loses its directory and a `.exe` suffix, and git's own global
-//! options (`-C dir`, `-c k=v`, `--git-dir`, `--no-pager` ...) are removed.
+//! options (`-C dir`, `-c k=v`, `--git-dir`, `--no-pager`...) are removed.
 //! An anchor reaches a segment when its words are a prefix of the segment's
 //! words as typed or of its head, compared case-insensitively. An anchor is
 //! tokenized once with the PowerShell dialect (a backslash is literal, so a
@@ -460,7 +460,7 @@ fn cd_effect(words: &[String], head: &[String], d: Dialect) -> CdEffect {
     }
 }
 
-/// bash's `cd [-L|[-P [-e]]] [dir]` (measured against Git Bash 5.3, where
+/// bash's `cd [-L|[-P [-e]]] [dir]`
 /// `-@` is refused): options only from `L`, `P` and `e`, then `--` or one
 /// folder at most.
 fn sh_cd(args: &[String]) -> CdEffect {
@@ -925,8 +925,8 @@ impl Groups {
     /// Close the innermost open group of `kind` (and every group opened
     /// inside it): the folder goes back to what it was when the group opened
     /// - for a subshell the any-cd folder and the `cd` text too, since
-    ///   nothing done in one outlives it - and the and-or list around the group
-    ///   picks up where it was. `false` when no such group is open.
+    /// nothing done in one outlives it - and the and-or list around the group
+    /// picks up where it was. `false` when no such group is open.
     fn close(&mut self, kind: GroupKind, place: &mut Place, undo: &mut Option<Undo>) -> bool {
         if self.count.get(&kind).copied().unwrap_or(0) == 0 {
             return false;
@@ -1274,7 +1274,7 @@ fn is_assignment(w: &str) -> bool {
 /// A PowerShell variable assignment typed without spaces: `$name='...'`,
 /// `$env:NAME=...`, `$name+=...` (`${name}=` is cut into three words by the
 /// scanner before it gets here, and is not handled). The word is the assignment,
-/// never the program - `$src='C:\tools\install.exe'` runs nothing (field test
+/// never the program - `$src='C:\tools\install.exe'` runs nothing
 /// 14, H2). A spaced `$name = ...` needs no help: its first word is `$name`.
 fn is_ps_assignment(w: &str) -> bool {
     let Some(rest) = w.strip_prefix('$') else { return false };
@@ -3123,8 +3123,8 @@ pub fn bounds_a_loop(anchor: &str, seg: &Segment) -> bool {
 /// subcommand word such as `up` in `docker compose up --help`), before a bare
 /// `--`. That is how a program is asked for its help. A script given other
 /// arguments first (`node tools/push.mjs 10.0.0.9 --help`) or another flag first
-/// (`--live --help`) may ignore the flag and run, so it stays judged (field test
-/// 15, collect 19c: the exemption used to trust `--help` anywhere in a segment).
+/// (`--live --help`) may ignore the flag and run, so it stays judged
+/// the exemption must not trust `--help` anywhere in a segment).
 fn asks_for_help_first(anchor: &str, seg: &Segment) -> bool {
     let Some(rest) = rest_after(anchor, seg) else { return false };
     let rest: Vec<&String> = rest.iter().take_while(|w| *w != "--").collect();

@@ -1,4 +1,4 @@
-//! A working folder of 32,000 characters used to cost tens of seconds per hook (one walk up
+//! A working folder of 32,000 characters would cost tens of seconds per hook (one walk up
 //! thousands of parents, several times). Such a folder is now no folder, at once.
 
 use std::path::Path;

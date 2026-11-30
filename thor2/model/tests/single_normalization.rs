@@ -1,6 +1,6 @@
 //! R6 enforcement: path comparison, case handling and target-value
 //! normalisation must live in exactly ONE function in the whole workspace
-//! (`model::normalize::normalize_target`). On 2026-07-30 two places in 1.0
+//! (`model::normalize::normalize_target`). On two places in 1.0
 //! built the same key differently and two checks disagreed about what "the
 //! same target" meant; this test greps every crate's source for a second
 //! definition and fails if one appears.

@@ -2,7 +2,7 @@
 //! ONE function, used everywhere a target value must be compared against
 //! something else (the item's own text, a bare-role-name check).
 //!
-//! On 2026-07-30 two places in 1.0 built the same key differently and two
+//! On two places in 1.0 built the same key differently and two
 //! checks disagreed about what "the same target" meant. `model/tests/
 //! single_normalization.rs` greps the whole workspace for a second
 //! definition of this function and fails if one appears.
@@ -34,7 +34,7 @@ const NOT_A_PROJECT: &[&str] = &["global", "none", "null", "-"];
 /// that MEANS the global tier collapses onto it. Trims, and treats an empty
 /// or whitespace-only value as absent.
 ///
-/// THE DEFECT THIS CLOSES, caught before it shipped (2026-08-03). Target
+/// Why: caught before it shipped. Target
 /// identity had a normalisation from the start; project identity had none, so
 /// whatever a source happened to write became the value. 1.0 spells the
 /// global tier as the literal word `global` in its footer, and the migration
@@ -109,7 +109,7 @@ pub fn extension_of(token: &str) -> Option<&str> {
 
 /// Every file the command NAMES, as an anchor value.
 ///
-/// THE DEFECT THIS CLOSES, measured on 2026-08-07 in two places. A fact
+/// Why: in two places. A fact
 /// anchored at a file fired when that file was opened with a file tool, and
 /// stayed silent when a shell command read the very same file. Reproduced
 /// here: three facts fired for `thor2/model/src/gate.rs` as a file and zero
@@ -229,7 +229,7 @@ mod dir_anchor_tests {
     use super::*;
     use crate::item::TargetKind;
 
-    /// THE DEFECT THIS CLOSES, from a real session 2026-08-19: a rule anchored
+    /// Why: from a real session a rule anchored
     /// at `/tmp` stayed silent while a file was written to `/tmp/data.json`,
     /// and spoke only for the bare word `/tmp`. A directory anchor that
     /// reaches nothing inside it is a rule nobody can ever receive.
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(normalize_target("src/Main.RS"), "src/main.rs");
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the owner's real store: a fact
+    /// Why: measured on the owner's real store: a fact
     /// describing an offline backup folder had fired 51 times against the
     /// local git checkout that happened to end in the same directory name.
     /// Comparing only the final segment collapsed every path to its filename.
@@ -353,7 +353,7 @@ mod tests {
 /// its filename, so `a/orders.js` matched `b/orders.js`, and an anchor on a
 /// backup folder matched any checkout ending in the same directory name.
 ///
-/// Measured on the owner's store, 2026-08-09: a fact describing an offline
+/// a fact describing an offline
 /// backup folder had fired 51 times against the local git checkout of the same
 /// name. The fact was true, the anchor looked reasonable, and the matcher put
 /// it somewhere it had no business being. Nothing reported it - it took a
@@ -369,7 +369,7 @@ pub fn target_matches(item_kind: crate::item::TargetKind, item_value: &str, in_k
     // A DIRECTORY ANCHOR REACHES WHAT IS INSIDE IT, which is the only reading
     // of a directory that means anything.
     //
-    // THE DEFECT THIS CLOSES, reported from a real session 2026-08-19: a rule
+    // Why: a rule
     // anchored at `/tmp` - do not write intermediate files there - stayed
     // silent while a file was written to `/tmp/data.json`, and spoke only for
     // the bare word `/tmp`. Every comparison here was equality or a SUFFIX,
@@ -457,21 +457,21 @@ pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
 ///
 /// THE THREE RULES:
 /// 1. The touched file is INSIDE `root`: a RELATIVE anchor is resolved
-///    against that SAME root (`root.join(item_value)`) and compared EXACTLY
-///    from there - a `Path` anchor must now equal the file, a `Dir` anchor
-///    must contain it on a segment boundary (`path_is_or_contains`, the same
-///    comparison the location guard above already uses) - never a suffix.
-///    Consequence: "README.md" does not also match "docs/README.md" - that is a
-///    DIFFERENT file, and a suffix match could never tell the two apart.
+/// against that SAME root (`root.join(item_value)`) and compared EXACTLY
+/// from there - a `Path` anchor must now equal the file, a `Dir` anchor
+/// must contain it on a segment boundary (`path_is_or_contains`, the same
+/// comparison the location guard above already uses) - never a suffix.
+/// Consequence: "README.md" does not also match "docs/README.md" - that is a
+/// DIFFERENT file, and a suffix match could never tell the two apart.
 /// 2. The touched file is OUTSIDE `root`: a relative anchor is relative to a
-///    root the file is not even in. An item SCOPED to a project
-///    (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
-///    item (`item_project: None`) keeps today's suffix reach unchanged -
-///    there is no root to resolve it against, and a global rule about
-///    "README.md" is meant everywhere, not only inside one checkout.
+/// root the file is not even in. An item SCOPED to a project
+/// (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
+/// item (`item_project: None`) keeps today's suffix reach unchanged -
+/// there is no root to resolve it against, and a global rule about
+/// "README.md" is meant everywhere, not only inside one checkout.
 /// 3. `root` is `None` (never resolved for this session): behaviour is
-///    entirely unchanged - every comparison falls straight through to
-///    `target_matches`.
+/// entirely unchanged - every comparison falls straight through to
+/// `target_matches`.
 ///
 /// An ABSOLUTE (root-anchored) anchor compares as today in every case,
 /// inside or outside `root` alike: it already names one exact location, so

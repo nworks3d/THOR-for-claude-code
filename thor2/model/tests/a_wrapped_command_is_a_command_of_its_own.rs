@@ -1,5 +1,5 @@
 //! A command behind a wrapper (`timeout 5 deploy-prod`, `env -i FOO=1 deploy-prod`, `echo x |
-//! xargs deploy-prod`, `find . -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
+//! xargs deploy-prod`, `find. -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
 //! about `deploy-prod` binds to it exactly as if it ran bare. Ordinary look-alikes that only carry or
 //! mention other programs stay free.
 

@@ -17,17 +17,17 @@
 //! `Kind::can_fire` and `normalize::normalize_target`. `serve/examples/
 //! stale_anchors.rs` cannot be edited from here (out of this change's scope
 //! - see the task report this module was built for); it still carries its
-//!   own independent copy of the same env-template/route-like/extension
-//!   primitives today, and should be pointed at this module instead.
+//! own independent copy of the same env-template/route-like/extension
+//! primitives today, and should be pointed at this module instead.
 //!
 //! Three shapes only - a deliberate SUBSET of the census's seven classes,
 //! exactly the ones a write-time refusal needs:
-//!   - `EnvTemplate` - an unexpanded `%NAME%`/`$NAME`/`${NAME}` placeholder,
-//!     which is never how a real path is stored on disk.
-//!   - `Route` - a single leading forward slash with no further separator,
-//!     which on this platform is a web route, never a filesystem path.
-//!   - `BareWord` - no path separator at all, and no file extension: a bare
-//!     word, never a real file or directory.
+//! - `EnvTemplate` - an unexpanded `%NAME%`/`$NAME`/`${NAME}` placeholder,
+//! which is never how a real path is stored on disk.
+//! - `Route` - a single leading forward slash with no further separator,
+//! which on this platform is a web route, never a filesystem path.
+//! - `BareWord` - no path separator at all, and no file extension: a bare
+//! word, never a real file or directory.
 //!
 //! A UNC path, a POSIX-absolute path and a Windows-absolute path are never
 //! refused here - see `unmatchable`'s own doc comment for exactly where
@@ -125,7 +125,7 @@ fn is_route_like(v: &str) -> bool {
 /// The handful of top-level directories that exist on every unix-shaped
 /// machine, Git Bash on Windows included.
 ///
-/// THE DEFECT THIS CLOSES, found 2026-08-19 while repairing a real rule: "do
+/// Why: while repairing a real rule: "do
 /// not write intermediate files to /tmp" could not be anchored at `/tmp` at
 /// all, because the route heuristic reads a single leading slash with nothing
 /// after it as a web route and refuses it as a place. `/tmp` is not a route on
@@ -174,41 +174,41 @@ fn has_path_separator(v: &str) -> bool {
 /// `serve/examples/stale_anchors.rs`'s own `classify` gives the equivalent
 /// classes (env-template is checked well before route-like there too, so a
 /// value that happens to fit both reads as the more specific reason):
-///   1. `EnvTemplate` - see `has_env_template`.
-///   2. `Route` - see `is_route_like`.
-///   3. `BareWord` - no path separator anywhere AND no file extension.
+/// 1. `EnvTemplate` - see `has_env_template`.
+/// 2. `Route` - see `is_route_like`.
+/// 3. `BareWord` - no path separator anywhere AND no file extension.
 ///
 /// NEVER refused by this function (see `gate::check_target_binding`'s own
 /// ground 15, where this matters): a UNC path (`\\server\share` - no
 /// leading forward slash, so never `Route`, and always carries a `\`
 /// separator, so never `BareWord`); a Windows-absolute path (`C:\Users\...`
 /// - same reasoning); a POSIX-absolute path WITH MORE THAN ONE SEGMENT
-///   (`/etc/crontab`, `/srv/x` - the further separator after the leading
-///   slash rules out `Route`, and the separator itself rules out `BareWord`).
+/// (`/etc/crontab`, `/srv/x` - the further separator after the leading
+/// slash rules out `Route`, and the separator itself rules out `BareWord`).
 ///
 /// KNOWN, DELIBERATE GAPS, in both directions - see the task report this
 /// function was built for, which asked for exactly this trade-off rather
 /// than a filesystem-perfect classifier:
-///   - a single-segment POSIX-absolute path (`/etc`, `/tmp`, nothing after
-///     it) is lexically identical to a single-segment route, so it IS
-///     refused as `Route` - the same boundary `stale_anchors.rs` already
-///     draws (its own `classify` sorts a bare `/etc` into `route-like` for
-///     the identical reason: its `posix-absolute` class requires "at least
-///     one further separator").
-///   - a multi-segment web route (`/admin/orders/:id`) is lexically
-///     identical to a multi-segment POSIX-absolute path, so it is NOT
-///     refused at all - the same gap, the other direction.
-///   - a bare, directory-unqualified real filename with no extension
-///     (`LICENSE`, `Makefile`, `Dockerfile`) IS refused as `BareWord`,
-///     indistinguishable here from a genuinely non-path bare word (`gate`,
-///     a symbol name mistyped as a path) - the third shape is exactly as
-///     literally specified, no narrower.
-///   - a slash-joined list that is not a path at all but happens to carry
-///     separators (a ticker list like `AAPL/MSFT/GOOG`) is NOT refused: it
-///     has a path separator, so it fails the `BareWord` test, and it is
-///     the one census "not-a-path" shape this module deliberately does not
-///     cover (`stale_anchors.rs`'s own `not-a-path` class also matches this
-///     via a second, ticker-specific heuristic this module does not port).
+/// - a single-segment POSIX-absolute path (`/etc`, `/tmp`, nothing after
+/// it) is lexically identical to a single-segment route, so it IS
+/// refused as `Route` - the same boundary `stale_anchors.rs` already
+/// draws (its own `classify` sorts a bare `/etc` into `route-like` for
+/// the identical reason: its `posix-absolute` class requires "at least
+/// one further separator").
+/// - a multi-segment web route (`/admin/orders/:id`) is lexically
+/// identical to a multi-segment POSIX-absolute path, so it is NOT
+/// refused at all - the same gap, the other direction.
+/// - a bare, directory-unqualified real filename with no extension
+/// (`LICENSE`, `Makefile`, `Dockerfile`) IS refused as `BareWord`,
+/// indistinguishable here from a genuinely non-path bare word (`gate`,
+/// a symbol name mistyped as a path) - the third shape is exactly as
+/// literally specified, no narrower.
+/// - a slash-joined list that is not a path at all but happens to carry
+/// separators (a ticker list like `AAPL/MSFT/GOOG`) is NOT refused: it
+/// has a path separator, so it fails the `BareWord` test, and it is
+/// the one census "not-a-path" shape this module deliberately does not
+/// cover (`stale_anchors.rs`'s own `not-a-path` class also matches this
+/// via a second, ticker-specific heuristic this module does not port).
 pub fn unmatchable(value: &str) -> Option<UnmatchableAnchor> {
     let v = value.trim();
     if has_env_template(v) {
@@ -349,12 +349,10 @@ mod tests {
 
     #[test]
     fn a_single_segment_posix_absolute_path_outside_the_known_roots_is_still_a_route() {
-        // The gap this used to pin was total: every single-segment absolute
-        // path, "/etc" and "/tmp" included, was refused as a route, so a rule
-        // about the temp directory could not be anchored at the temp
-        // directory. Since 2026-08-19 the handful of directories that exist on
-        // every unix-shaped machine are read as places (see
-        // is_a_root_directory); everything else keeps the old reading, because
+        // Every single-segment absolute path outside the known roots is a route, but the
+        // handful of directories that exist on every unix-shaped machine ("/etc", "/tmp")
+        // are read as places (see is_a_root_directory), so a rule about the temp directory
+        // can be anchored at it; everything else keeps the route reading, because
         // "/workspace" really is lexically indistinguishable from a route.
         assert_eq!(unmatchable("/etc"), None);
         assert_eq!(unmatchable("/workspace"), Some(UnmatchableAnchor::Route));

@@ -1,6 +1,6 @@
 //! FALSE BLOCKS AS A NUMBER, read from THOR's own log and nothing else.
 //!
-//! THE GAP THIS CLOSES. THOR counted refusals and never asked what happened
+//! Why: THOR counted refusals and never asked what happened
 //! to the rule that made them. A rule that refused real calls and was then
 //! weakened or retracted is the false block the doctrine fears most, and
 //! until now that sequence existed in the log but in no number.
@@ -10,12 +10,12 @@
 //! pass the proof they already use), the first thing that happened to that
 //! rule afterwards, inside a window the caller also decides:
 //! - a RETRACT, or a WEAKENING (`gate::weakenings_widened`: check cleared or
-//!   changed, severity lowered, binding dropped, taken off the rule track,
-//!   and the rest of that list) by anyone but THOR itself: a probable false
-//!   block;
+//! changed, severity lowered, binding dropped, taken off the rule track,
+//! and the rest of that list) by anyone but THOR itself: a probable false
+//! block;
 //! - else a NOISE mark: listed, never counted, because `mark` is callable by
-//!   the very agent that was refused (`serve::decay`, the self-judging
-//!   channel it closed);
+//! the very agent that was refused (`serve::decay`, the self-judging
+//! channel it closed);
 //! - else nothing: unchanged.
 //!
 //! A PROXY, NOT A VERDICT. A rule can be retracted because it went stale, or

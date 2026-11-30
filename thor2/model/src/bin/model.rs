@@ -123,7 +123,7 @@ enum Command {
     /// write) and one already archived. See `store::archive`.
     ///
     /// The one runnable entry point to `store::archive`, which until
-    /// 2026-08-14 existed only in tests - so the one session that needed it
+    /// Existed only in tests - so the one session that needed it
     /// had to read the raw SQLite to do by hand what this now does.
     Archive {
         #[arg(long)]
@@ -159,11 +159,9 @@ fn parse_target_arg(s: &str) -> Result<Binding, String> {
 // `mcp/src/lib.rs`'s tools both call, right beside `check_check` and
 // `parse_moment` there (see `parse_moment_arg` above, which already calls
 // `gate::parse_moment` rather than re-deciding the action vocabulary here).
-// It used to be a byte-for-byte duplicated copy in each of the two binaries
-// (gate.rs was locked at the time); now that it is not, both call sites were
-// moved onto the one real function instead - `--check-literals` (added for
-// the `absent_all` set form) went through that same one function too, never
-// a second copy of its argument-shape rules here.
+// It is shared by the two binaries, not copied into each; `--check-literals`
+// (the `absent_all` set form) goes through that same function too, never a
+// second copy of its argument-shape rules here.
 
 /// The checkout this command was run in, for the write gate's neighbourhood
 /// toll (`store::declare_in`), or `None` outside one.
@@ -246,7 +244,7 @@ fn main() {
             };
             let item = Item { id, kind, text, bindings, severity, project, tags, expires, key, falsifier, check };
             // An evaluation report is filed only through a THOR tool call
-            // Claude Code made (step 15): a report written from a shell could
+            // Claude Code made: a report written from a shell could
             // never count, so it is refused here, before a store is opened,
             // with the very sentence the tool server gives. The store refuses
             // it too (`store::declare` carries no filing context).
@@ -318,8 +316,7 @@ mod tests {
     // `build_check`'s own pure-logic test set (every accepted/refused
     // argument combination) now lives once, canonically, in `model/src/
     // gate.rs`'s own `tests` module, beside the function itself - this file
-    // used to carry a byte-for-byte duplicate of that same test set (see
-    // this task's own report). What stays here is what only this CLI can
+    // does not duplicate that same test set. What stays here is what only this CLI can
     // prove: the clap flag wiring below, and the end-to-end store round trip
     // further down.
 
@@ -379,7 +376,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: `--check-literals` is a repeatable flag
+    /// Why: `--check-literals` is a repeatable flag
     /// (see `Check::AbsentAll` and `gate::build_check`'s own doc comment for
     /// why a repeatable flag was chosen over a delimited single string) - if
     /// it were accidentally wired with `value_delimiter` instead of plain
@@ -522,7 +519,7 @@ mod tests {
     fn declare_with_a_refused_check_combination_writes_nothing() {
         let db = thor_core::event_store::EventStore::in_memory().unwrap();
         // path_exists + a literal: refused by gate::build_check before an
-        // Item is even constructed - main() exits 1 before ever calling
+        // Item is even constructed - main exits 1 before ever calling
         // open_store, let alone store::declare. Reproduced here at the
         // build_check layer (nothing to write yet) plus a direct proof the
         // store stays empty.
@@ -534,7 +531,7 @@ mod tests {
 
     // ------------------------------------------------- absent_all (the CLI)
     //
-    // THE DEFECT THIS PREVENTS: `Check::AbsentAll` existed on the model, and
+    // Why: `Check::AbsentAll` existed on the model, and
     // `gate::build_check` could construct one, but nothing on this CLI's own
     // `--check-literals` flag had ever been proven to reach a real stored
     // item through the same path `main`'s `Command::Declare` arm takes - see
@@ -590,7 +587,7 @@ mod tests {
 
     // -------------------------------------------------- forbidden (the CLI)
     //
-    // THE DEFECT THIS PREVENTS: `Check::Forbidden` existed on the model, and
+    // Why: `Check::Forbidden` existed on the model, and
     // `gate::build_check` could construct one, but nothing on this CLI's own
     // flags had ever been proven to reach a real stored item through the
     // SAME path `main`'s `Command::Declare` arm takes - mirrors

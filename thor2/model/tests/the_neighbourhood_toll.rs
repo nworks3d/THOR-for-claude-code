@@ -11,11 +11,11 @@
 //!
 //! What keeps it from becoming a tax people route around is how narrow it
 //! is, and each of the three limits below has its own test here:
-//!   - only the target you are touching, never a backlog elsewhere
-//!   - only `declare`, never `revise`/`retract`, which ARE the maintenance
-//!   - only a check that actually came out false, never one that could not
-//!     run - "the file is not here" is a different checkout, not a defect,
-//!     and the doctrine has always said an unresolvable anchor may not block
+//! - only the target you are touching, never a backlog elsewhere
+//! - only `declare`, never `revise`/`retract`, which ARE the maintenance
+//! - only a check that actually came out false, never one that could not
+//! run - "the file is not here" is a different checkout, not a defect,
+//! and the doctrine has always said an unresolvable anchor may not block
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use model::store;
@@ -63,7 +63,7 @@ fn store_with(items: &[Item]) -> EventStore {
     s
 }
 
-/// THE DEFECT THIS PREVENTS: a fact being added right next to one whose
+/// Why: a fact being added right next to one whose
 /// proof has already gone false, so the target quietly accumulates rot while
 /// every individual write looks fine.
 #[test]
@@ -110,7 +110,7 @@ fn settling_the_neighbour_lets_the_write_through_unchanged() {
     assert!(store::show(&s, "the-new-one").is_ok());
 }
 
-/// THE DEFECT THIS PREVENTS: the toll turning into a global chore. A rotten
+/// Why: the toll turning into a global chore. A rotten
 /// fact on some OTHER target is not this write's business, and charging for
 /// it is how a gate teaches people to stop writing.
 #[test]
@@ -128,7 +128,7 @@ fn rot_on_a_different_target_is_not_this_writes_problem() {
         .expect("a write must not pay for rot on a target it never touches");
 }
 
-/// THE DEFECT THIS PREVENTS, and the one that would make this whole idea
+/// Why: and the one that would make this whole idea
 /// backfire: charging people for the very act of maintenance. Correcting or
 /// removing a fact must never be tolled, or the cheapest way to satisfy the
 /// gate becomes to write nothing at all.
@@ -162,7 +162,7 @@ fn revising_and_retracting_are_never_tolled() {
     let _ = root;
 }
 
-/// THE DEFECT THIS PREVENTS: the toll firing on every write made from the
+/// Why: the toll firing on every write made from the
 /// wrong directory. A check that cannot run says "I do not know", and 2.0's
 /// doctrine has always been that an unresolvable anchor is reported, never
 /// blocking. If this ever starts refusing, every session in an unrelated
@@ -235,11 +235,11 @@ fn a_write_with_no_target_binding_is_never_tolled() {
         .expect("a fact bound to an action shares no target and cannot be tolled");
 }
 
-/// THE DEFECT THIS PREVENTS: a path is only unique inside a project.
+/// Why: a path is only unique inside a project.
 /// `README.md` names a different file in every checkout, so a fact about one
 /// repository's README would otherwise hold a write to another's hostage -
 /// and its check, run against the wrong root, reports a failure that says
-/// nothing about the file being written. Found on 2026-08-06, one revise
+/// nothing about the file being written. one revise
 /// after the first real checks were attached, before it could bite.
 #[test]
 fn rot_in_another_project_never_tolls_this_one() {

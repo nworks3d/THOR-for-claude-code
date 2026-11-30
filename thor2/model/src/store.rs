@@ -98,7 +98,7 @@ impl std::error::Error for ReadError {}
 
 // ------------------------------------------------------------ the actor fence
 //
-// THE LEAK THIS CLOSES (D1). Reserved actor names used to be refused by one
+// Reserved actor names are not refused by one
 // binary at a time, so any other binary - a repair tool, the pins tool, a
 // migration, a mark - could still write as `eval-machine` or `installer`, and
 // a reader that trusts an actor then trusts a forgery. The fence now lives
@@ -229,14 +229,14 @@ pub fn project_root_id(key: &str) -> String {
 /// reserved for THOR itself; `None` for every ordinary id.
 ///
 /// - `project-<key>-opened-by-install` and `project-<key>-root-by-install`:
-///   only `installer`. Retracting the project record would otherwise
-///   tombstone it, and no registration could ever land again (D2).
+/// only `installer`. Retracting the project record would otherwise
+/// tombstone it, and no registration could ever land again (D2).
 /// - `evaluation-start-*`: only `eval-machine`.
 /// - `open-no-working-copy-*` and `open-working-tree-differs-*` (THOR's own
-///   open points, `machine_point_id`): only `eval-machine` - it writes one
-///   when a blocker holds a rule and closes it when the blocker lifts.
+/// open points, `machine_point_id`): only `eval-machine` - it writes one
+/// when a blocker holds a rule and closes it when the blocker lifts.
 /// - `teeth-a4-cutoff` (`A4_CUTOFF_ID`): only `retest` - THOR's record of the
-///   one point before which a contains check counts as old stock (Q24).
+/// one point before which a contains check counts as old stock (Q24).
 pub fn reserved_id_owner(entity_id: &str) -> Option<&'static str> {
     let project_record = entity_id.starts_with("project-")
         && (entity_id.ends_with("-opened-by-install") || entity_id.ends_with("-root-by-install"));
@@ -287,7 +287,7 @@ fn db_argument(db: Option<&Path>) -> String {
 /// Two grounds, both refused before anything is read or appended:
 /// - a reserved actor name passed as a plain string (`refuse_reserved_actor`);
 /// - an event on a reserved id (`reserved_id_owner`) by any other actor - a
-///   `SystemActor` of the wrong name included.
+/// `SystemActor` of the wrong name included.
 ///
 /// Public so a write outside this module that appends an event on an item
 /// (the mark writers in `serve::mark`) goes through the very same fence.
@@ -535,7 +535,7 @@ fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Result<Option
         // is no case where two projects each legitimately need their own copy
         // of the same key.
         //
-        // THE DEFECT THIS CLOSES, measured 2026-08-16: food knowledge lived in
+        // Why: food knowledge lived in
         // three places at once ("eten", "BBQ ideetjes", and no scope), and
         // nothing at write time ever said so. This is that guard, on the one
         // field where a second spelling costs a whole collection.
@@ -550,12 +550,12 @@ fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Result<Option
         // and each needs its own, because a fact serves the project it is
         // scoped to and no other.
         //
-        // THE DEFECT THIS CLOSES, and it is the exact opposite of what this
+        // Why: and it is the exact opposite of what this
         // function is for. Comparing across every project meant the second
         // project could not have the rule at all, and the only shape that
         // satisfied both was ONE GLOBAL fact - which then fires in every
         // project on the machine, asserting something true of two of them and
-        // false everywhere else. Observed 2026-08-07 with a licence rule: it
+        // false everywhere else. with a licence rule: it
         // was global, so it fired on a GPLv3 repository claiming that
         // repository was non-commercial.
         //
@@ -659,8 +659,8 @@ fn find_opposing_check(store: &EventStore, item: &Item) -> anyhow::Result<Option
 /// is it appended to the log as a `fact_created` event whose body is its
 /// canonical JSON. Nothing is written when either check refuses.
 ///
-/// THE DEFECT THIS CLOSES. Storing a second near-identical copy of a fact
-/// used to be prevented only by an instruction in a tool description telling
+/// Why: Storing a second near-identical copy of a fact
+/// is not prevented only by an instruction in a tool description telling
 /// the caller to search first - a convention, not a mechanism, and it has
 /// been observed failing in practice: a caller told a rule already existed
 /// stored a second copy of it anyway. `find_near_duplicate` (above) is the
@@ -732,7 +732,7 @@ pub fn unsettled_neighbours(
         // README must never hold a write to another's hostage - and its
         // check, run against the wrong root, would report a failure that
         // says nothing about the file the writer is actually touching.
-        // Caught 2026-08-06, one revise after attaching the first checks:
+        // one revise after attaching the first checks:
         // a fact about the 1.0 README would have blocked writes to this
         // repo's README, which shares only its name.
         if existing.project != item.project {
@@ -760,14 +760,14 @@ pub fn unsettled_neighbours(
 ///
 /// Deliberately narrow, in three ways:
 /// - It is local. You pay for the one target you are touching, never for a
-///   backlog somewhere else. A toll that says "clear everything first" gets
-///   routed around, and then the store stops growing, which is worse than a
-///   store that is slightly stale.
+/// backlog somewhere else. A toll that says "clear everything first" gets
+/// routed around, and then the store stops growing, which is worse than a
+/// store that is slightly stale.
 /// - It fires on `declare` only, never on `revise` or `retract`. Those ARE
-///   the maintenance; tolling them would charge people for doing the thing.
+/// the maintenance; tolling them would charge people for doing the thing.
 /// - It needs a root. Without one there is nothing to run a check against
-///   and the toll simply does not exist, exactly like every other check in
-///   this system when its anchor does not resolve.
+/// and the toll simply does not exist, exactly like every other check in
+/// this system when its anchor does not resolve.
 pub fn declare_in<'a>(
     store: &mut EventStore,
     session_id: &str,
@@ -787,7 +787,7 @@ pub fn declare_in<'a>(
 /// `trial` is the record of THOR's own trial of this item, spliced into the
 /// event body as `"teeth_trial"` (`body_with_trial`); `att` is the tool
 /// server's stamp of the call that makes the write, spliced after it as
-/// `"att"` (`body_with_att`, step 12). `None` for either writes no key.
+/// `"att"`. `None` for either writes no key.
 #[allow(clippy::too_many_arguments)]
 pub fn declare_in_scoped<'a>(
     store: &mut EventStore,
@@ -927,7 +927,7 @@ fn declare_gated(
     if let Some(refusal) = find_opposing_check(store, &item).map_err(WriteError::Store)? {
         return Err(WriteError::Refused(refusal));
     }
-    // CONTRACT R1's own refusal class, unpaid until 2026-08-08: an item that
+    // CONTRACT R1's own refusal class, unpaid an item that
     // cannot reach a block is cover that looks real and never fires. Only the
     // provable half refuses here; the rest comes back as a note on the write
     // (see `capacity`). `Full` is the same provable half extended to a single
@@ -939,11 +939,11 @@ fn declare_gated(
     {
         return Err(WriteError::Refused(refusal));
     }
-    // THE EVALUATION-FILING GATE (2026-09-25) - see this file's own
+    // THE EVALUATION-FILING GATE - see this file's own
     // "evaluation obligation" section, right above `OWNER_SETUP_ANSWERS_ID`.
     // A no-op for every write that is not itself an evaluation report. One
     // that passes is stored with THOR's machine section above the writer's
-    // own text (step 15).
+    // own text.
     // A report written in a session on a read-only copy (`file_copy_evaluation`)
     // is stored with the machine section the drain composed from the copy's
     // attestation, and takes no filing context: there is no evaluation start
@@ -1052,7 +1052,7 @@ pub fn revise<'a>(
     // The same capacity refusal `declare` makes. Without this the gate was
     // one door wide: declare refused an item that could never be shown, and
     // revise walked the identical binding in through the back. Judged as
-    // `capacity_for_revise` judges it (step 24): an item that keeps every
+    // `capacity_for_revise` judges it: an item that keeps every
     // binding it stands on is answered by its own servings first.
     if let Capacity::DeadOnArrival(refusal) | Capacity::Full(refusal) =
         capacity_for_revise(store, &existing, &updated, &crate::served::now_iso8601()).map_err(WriteError::Store)?
@@ -1069,7 +1069,7 @@ pub fn revise<'a>(
     // moment) - exactly the same "moment, not the item's whole life"
     // distinction `declare` itself draws.
     // This entry point carries no filing context (`FilingContext`), so a
-    // revise that files through it is always refused (step 15): only the
+    // revise that files through it is always refused: only the
     // THOR tool's own revise can file.
     if gate::newly_filed_as_evaluation(&existing, &updated) {
         if let Some(refusal) = check_evaluation_report_filing(store, &updated, None) {
@@ -1137,7 +1137,7 @@ pub fn revise_because_scoped<'a>(
 ///
 /// `trial` is the record of THOR's own trial of `updated`, spliced into the
 /// event body as `"teeth_trial"`, right after `because` (`body_with_trial`).
-/// `att` is the tool server's stamp of the call (step 12), spliced after the
+/// `att` is the tool server's stamp of the call, spliced after the
 /// record as `"att"`; `None` writes no key.
 /// `parent_rev` is the head the caller read the item from: the write lands
 /// only while that is still the head, so an item that changed between the
@@ -1145,7 +1145,7 @@ pub fn revise_because_scoped<'a>(
 /// `append_mutate_checked`) and nothing is appended. `None` keeps the old
 /// behaviour: the single current head.
 ///
-/// The grounds the two tracks switched on (step 8), for every writer that
+/// The grounds the two tracks switched on, for every writer that
 /// comes through here: `gate::revise_weakening` (every widened weakening
 /// needs a because), `gate::a4_ground` (a check whose literal the text does
 /// not name, when this write attaches or changes it or unnames it),
@@ -1178,7 +1178,7 @@ pub fn revise_tried_scoped<'a>(
     gate::a4_ground(Some(&before), &updated, None).map_err(WriteError::Refused)?;
     old_stock_ground(Some(actor), trial).map_err(WriteError::Refused)?;
     teeth_tag_ground(Some(&before), &updated, trial).map_err(WriteError::Refused)?;
-    // Judged as `capacity_for_revise` judges it (step 24): an item that keeps
+    // Judged as `capacity_for_revise` judges it: an item that keeps
     // every binding it stands on is answered by its own servings first, the
     // same rule the reply's note and THOR's own retest use.
     if let Capacity::DeadOnArrival(refusal) | Capacity::Full(refusal) =
@@ -1218,12 +1218,12 @@ pub fn revise_tried_scoped<'a>(
         .map_err(WriteError::Store)
 }
 
-/// THE K16 GROUND (step 8): a `teeth:` tag that is new on this write - not
+/// THE K16 GROUND: a `teeth:` tag that is new on this write - not
 /// carried by the head it replaces - is refused unless the write carries a
 /// trial record whose verdict implies exactly that tag. Removing a tag is
 /// always allowed. The label is only a readable copy of the record, so a
 /// writer (a bin, the CLI, a hand-built call) can never set one THOR's trial
-/// did not decide: `model.exe declare --tags teeth:proven-guard` used to
+/// did not decide: `model.exe declare --tags teeth:proven-guard` must not
 /// store a proven label nothing had ever tried.
 fn teeth_tag_ground(before: Option<&Item>, updated: &Item, trial: Option<&TrialRecord>) -> Result<(), Refusal> {
     let implied = trial.and_then(implied_teeth_tag);
@@ -1280,7 +1280,7 @@ fn implied_teeth_tag(record: &TrialRecord) -> Option<&'static str> {
     })
 }
 
-/// STRIP-ON-CHANGE (step 8): `updated` as it is written. A revise that changes
+/// STRIP-ON-CHANGE: `updated` as it is written. A revise that changes
 /// what a trial tries (its `fingerprint`: kind, text, anchors, check, project
 /// or severity) and carries no trial record drops every `teeth:` tag, so a bin
 /// that copies tags forward can never carry a stale label onto an item nobody
@@ -1353,7 +1353,7 @@ fn because_reason(body: &str) -> Option<String> {
 //
 // A dispute (`legitimate_calls`, `may_change`, `accept_refusing`) turns a rule
 // that bites into a note that cannot refuse anything, or keeps a check that
-// refuses real calls. Measured 2026-10-07: of 11 disputes one maintenance pass
+// refuses real calls. of 11 disputes one maintenance pass
 // saved, 7 were wrong (the disputed literal was the rule's real subject, or a
 // better check existed), and nothing had asked the writer why. So a dispute is
 // written with a `because` (the write tools refuse one without it), the reason
@@ -1581,12 +1581,12 @@ pub fn evaluation_frozen_disputes_owed(store: &EventStore, start: &EvaluationSta
 // SEALED, because a record is data that is built in another crate and read
 // back from the log, so no type can hold it alone (X6):
 // - `TrialRecord` has a private field and no `Deserialize`. From the log a
-//   record comes only through `trial_of`; a new one only through
-//   `TrialRecord::seal`; and its fields are read-only (`fields`), so a record
-//   read back can never be edited into another one.
+// record comes only through `trial_of`; a new one only through
+// `TrialRecord::seal`; and its fields are read-only (`fields`), so a record
+// read back can never be edited into another one.
 // - Two grep tests below (`trial_record_is_built_only_in_teeth_rs`,
-//   `trial_record_is_deserialized_only_in_trial_of`) fail when `seal` is
-//   called, a record is built, or the key is read anywhere else.
+// `trial_record_is_deserialized_only_in_trial_of`) fail when `seal` is
+// called, a record is built, or the key is read anywhere else.
 //
 // Nothing writes a record yet: every caller of the write functions passes
 // `None`, so no write changes behaviour until the trial is switched on.
@@ -1748,7 +1748,7 @@ pub struct TrialFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a4_old_stock: Option<OldContainsStock>,
     /// Set when a revise kept the rule's check although its bindings never
-    /// reach a write to the file it reads (step 24): a text revise never
+    /// reach a write to the file it reads: a text revise never
     /// clears a check as a side effect. Says what is still missing (the
     /// binding, or the owner's decision when that place is full), and keeps
     /// the verdict undecided until a later trial finds the check reaching.
@@ -2070,22 +2070,22 @@ pub fn current_record(store: &EventStore, id: &str) -> Option<TrialRecord> {
 // text. Exempting `contains` from A4 outright would open a new exit - any
 // line of any file hung on any rule as a "tooth". So:
 // - A4 stays in force for every new write and every revise that sets or
-//   changes a check, of every kind (`gate::a4_ground`, untouched here).
+// changes a check, of every kind (`gate::a4_ground`, untouched here).
 // - The OLD stock gets a one-time exemption: a contains check that stood on
-//   the rule, with its text and anchors, at a FIXED cutoff, and that THOR's
-//   retest finds biting both ways in the working copy registered for the
-//   rule's project, counts as a tooth although its text does not name it.
+// the rule, with its text and anchors, at a FIXED cutoff, and that THOR's
+// retest finds biting both ways in the working copy registered for the
+// rule's project, counts as a tooth although its text does not name it.
 // - The cutoff is recorded ONCE, by THOR's retest, as its own record on the
-//   reserved id `A4_CUTOFF_ID` in the log the migration keeps its state in
-//   (the trial records); the first record is the only one ever read, so no
-//   later write can move it (`a4_cutoff`).
+// reserved id `A4_CUTOFF_ID` in the log the migration keeps its state in
+// (the trial records); the first record is the only one ever read, so no
+// later write can move it (`a4_cutoff`).
 // - The record carries the guarded fragment (`OldContainsStock`) - which
-//   literal, in which file - in a form only THOR's retest writes
-//   (`old_stock_ground`), so every reader can judge whether it guards the
-//   rule's subject.
+// literal, in which file - in a form only THOR's retest writes
+// (`old_stock_ground`), so every reader can judge whether it guards the
+// rule's subject.
 // - Any revise of the rule's check, text or anchors after the cutoff ends it
-//   for good: `old_contains_stock` reads the whole log, so even a revise that
-//   puts them back does not bring it back, and A4 applies from then on.
+// for good: `old_contains_stock` reads the whole log, so even a revise that
+// puts them back does not bring it back, and A4 applies from then on.
 // - No other check kind is ever exempt.
 
 /// The reserved id THOR's record of the A4 cutoff lives on (Q24). Only
@@ -2097,7 +2097,7 @@ pub const A4_CUTOFF_ID: &str = "teeth-a4-cutoff";
 const RETEST_ACTOR: &str = "retest";
 
 /// The actor the evaluation's machine pass writes a rule's or a note's
-/// verdict as (`serve::eval_session::machine_pass`, step 14). An old-stock
+/// verdict as. An old-stock
 /// verdict (Q24) is the one exception: only `retest` writes that mark, so
 /// the pass writes it as THOR's retest, which is what it runs.
 pub const TEETH_EVAL_ACTOR: &str = "teeth-eval";
@@ -2231,7 +2231,7 @@ fn old_stock_stands(store: &EventStore, events: &[Event], carrier: &Event, item:
     old_contains_stock(events, cutoff).is_some_and(|now| now.path == mark.path && now.literal == mark.literal)
 }
 
-// ------------------------------------------------ settlement (step 9, F9, D8)
+// ------------------------------------------------ settlement
 //
 // THE ONE READER. The evaluation-filing gate, the Stop hook's teeth question
 // and doctor all ask `settlement` whether a rule is settled - never a tag,
@@ -2258,7 +2258,7 @@ pub enum Blocker {
     /// to name it (anchor the rule there) is refused because that place
     /// already holds the most facts a place ever shows, AND no fact there
     /// honestly gives way: every one is a heavier rule whose check can refuse
-    /// (step 22, C3b B4; narrowed by step 26). A full place with an honest
+    /// A full place with an honest
     /// exit is the AGENT's to clear - fold, move or retract by THOR's rules -
     /// never the owner's (`FullPlace`).
     AnchorFull { path: String },
@@ -2266,7 +2266,7 @@ pub enum Blocker {
 
 /// The subject of THOR's open point for rules with NO project whose check
 /// reads a file - `Blocker::NoWorkingCopy { project: GLOBAL_RULES_SUBJECT }`
-/// (K10: "a global rule with a file check included"; step 20). Such a rule
+/// Such a rule
 /// has no working copy THOR could try its check in, and giving it a project
 /// would narrow a rule meant for every repository, so it is the machine's
 /// blocker, never the agent's fix. "global" never names a project
@@ -2275,7 +2275,7 @@ pub enum Blocker {
 pub const GLOBAL_RULES_SUBJECT: &str = "global";
 
 /// The id of THOR's ONE open point for rules with no project held for lack
-/// of a working copy (step 21): one for the whole store, never one per
+/// of a working copy: one for the whole store, never one per
 /// evaluated project, so it counts once in the owner queue and against no
 /// project's budget. It keeps the reserved prefix (only `eval-machine` writes
 /// it), and the double hyphen keeps it apart from every project's own point:
@@ -2366,18 +2366,18 @@ impl Settlement {
 /// (`checkout::read_time_blocker`). That is what doctor and the Stop hook's
 /// backlog burn ask, outside any evaluation.
 ///
-/// `start: Some(evaluation)` judges it for that evaluation (step 14, v2): what
+/// `start: Some(evaluation)` judges it for that evaluation: what
 /// holds a rule is what THOR's machine pass found AT THE START, written in the
 /// start record (`Frozen::machine`), never the state of a folder at filing
 /// time:
 /// - a rule the pass found BLOCKED is settled by that blocker for this
-///   evaluation - the machine's open point holds it, not the agent;
+/// evaluation - the machine's open point holds it, not the agent;
 /// - a rule the pass handed to the agent (the frozen batch or the A4 list)
-///   is settled only by a verdict written AFTER the start, by being retracted
-///   or taken off the rule track, or - for a contains check whose literal was
-///   gone - by the literal being back in the registered working copy. A
-///   blocker that appears later settles nothing here: it did not hold at the
-///   start, so the rule was this evaluation's to decide;
+/// is settled only by a verdict written AFTER the start, by being retracted
+/// or taken off the rule track, or - for a contains check whose literal was
+/// gone - by the literal being back in the registered working copy. A
+/// blocker that appears later settles nothing here: it did not hold at the
+/// start, so the rule was this evaluation's to decide;
 /// - any other rule is read by its current verdict alone, with no blocker.
 pub fn settlement(store: &EventStore, id: &str, start: Option<&EvaluationStart>) -> Settlement {
     match start {
@@ -2506,8 +2506,8 @@ pub enum Capacity {
     /// Every binding on this item is a DIRECTORY (`is_all_dir_binding_set`) -
     /// the note is about BREADTH (this reaches every file under a whole
     /// tree, read after anything anchored at the exact file touched), never
-    /// about a rival pool being full. Split out from `Crowded` 2026-09-17:
-    /// the two used to share one shape, and `crowding_debt` (`bin/serve.rs`)
+    /// about a rival pool being full. Split out from `Crowded`
+    /// the two do not share one shape, and `crowding_debt` (`bin/serve.rs`)
     /// read either one as "stored onto a place that is already full" and
     /// nagged the writer to fold, re-anchor or tag it crowded-on-purpose.
     /// Measured the same day: `claude-app-sandbox-echte-schijf-via-wmi` and
@@ -2516,7 +2516,7 @@ pub enum Capacity {
     /// a file under the anchor answered "1 item(s) apply; the block would
     /// show 1" - the place was never full, so treating the advisory as a
     /// displacement was simply wrong. `Broad` carries the identical wording
-    /// `Crowded` used to for this case (nothing about the note itself was
+    /// `Crowded` carries for this case (nothing about the note itself was
     /// wrong, only what read it), so every surface that already shows a
     /// `Crowded` note to the writer of a remember/revise shows this one the
     /// same way; only `crowding_debt`'s own displacement nag is narrowed to
@@ -2540,7 +2540,7 @@ pub enum Capacity {
 /// writes for crowding that may never happen.
 /// A DIRECTORY rival is deliberately NOT counted against a file inside it,
 /// and this note exists because the opposite was tried for a few hours on
-/// 2026-08-08 and was wrong.
+/// And was wrong.
 ///
 /// The reasoning that failed held that a file touch offers its parent
 /// directory as a second target beside the path, putting a directory anchor in
@@ -2702,7 +2702,7 @@ fn busiest_narrower_call<'a>(
 /// WHY THIS EXISTS AND WHY IT IS NOT A KNOB. CONTRACT R1 names "anchors on a
 /// full target" as a refusal class and nothing ever implemented it, so by
 /// R1's own last line that refusal did not exist. Version 1 had one, counted
-/// per anchor; that unit is wrong here. Measured 2026-08-08: of the 38 items
+/// per anchor; that unit is wrong here. of the 38 items
 /// competing at the worst target, only 5 were anchored there and 33 were
 /// bound to a MOMENT, so a per-anchor gate would have let every one of them
 /// through. The unit that competes is the pool `rank::select` assembles.
@@ -2726,11 +2726,11 @@ fn busiest_narrower_call<'a>(
 /// `pool_rivals` counts completely (see `full_reliable_anchor`), so a write
 /// that would put this item on one already holding `item::MAX_ITEMS` of them
 /// - at ANY weight, not only equal-or-heavier - is refused too, before the
-///   two answers above are even asked. A Moment binding still only ever gets
-///   the warning: the facts that would truly collide with it live at whatever
-///   file or command the moment next fires on, a set this function cannot
-///   enumerate before that happens, and refusing on a guess is how a gate
-///   teaches people to route around it.
+/// two answers above are even asked. A Moment binding still only ever gets
+/// the warning: the facts that would truly collide with it live at whatever
+/// file or command the moment next fires on, a set this function cannot
+/// enumerate before that happens, and refusing on a guess is how a gate
+/// teaches people to route around it.
 pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let mut bindings: Vec<&Binding> =
@@ -2783,13 +2783,13 @@ pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     // session start, so "never shown as advice" would be a flat lie about an
     // [Always, Dir] pair - and both reviews caught exactly that wording.
     if is_all_dir_binding_set(item, &bindings) {
-        // Note, not a refusal: since 2026-08-19 a directory anchor DOES reach
+        // Note, not a refusal: a directory anchor DOES reach
         // the files inside it (`normalize::target_matches`), so this is about
-        // breadth, not about silence. It used to say such an item could never
+        // breadth, not about silence. It must not say such an item could never
         // be shown at all, which was true of the matcher as it stood and is
         // the defect that fix closes.
         //
-        // `Broad`, not `Crowded`, since 2026-09-17 - see `Capacity::Broad`'s
+        // `Broad`, not `Crowded`, - see `Capacity::Broad`'s
         // own doc comment for why a note about reaching every file under a
         // tree must never be read as a rival pool being full.
         return Ok(Capacity::Broad(
@@ -2814,7 +2814,7 @@ pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     // The note half (never a refusal) is its own function - see
     // `crowded_binding_note`'s own doc comment for why: `capacity_for_revise`
     // needs to ask this exact question again, against the same candidates, to
-    // measure a REVISE's own crowding note. Before 2026-09-17 it also had to
+    // measure a REVISE's own crowding note. Before it also had to
     // ask `is_all_dir_binding_set` a second time here, to tell that note
     // apart from the different, unconditional directory note just above -
     // both shared the one `Crowded` shape. Now they do not: the directory
@@ -2990,7 +2990,7 @@ pub fn capacity_for_revise(
     if existing.bindings != updated.bindings {
         return Ok(cap);
     }
-    // THE SAME RULE FOR "CAN NEVER REACH A BLOCK" (step 24). The estimate
+    // THE SAME RULE FOR "CAN NEVER REACH A BLOCK". The estimate
     // said an item standing on dashboard.html was held by 6 heavier rivals
     // and "can never reach a block", while the log showed it served 1028
     // times in 30 days, 432 of them at that very file. For an item that
@@ -3017,7 +3017,7 @@ pub fn capacity_for_revise(
     // all-directory note `capacity` returns unconditionally, before ever
     // reaching that computation, says something about BREADTH, not about a
     // rival pool - there is nothing here for a servings count to confirm or
-    // replace. Before 2026-09-17 the two shared one shape, so telling them
+    // replace. Before the two shared one shape, so telling them
     // apart took a second `is_all_dir_binding_set` call, against the same
     // candidates `capacity` had already asked it against. Now the directory
     // note is its own variant (`Capacity::Broad` - see its own doc comment),
@@ -3158,7 +3158,7 @@ pub fn pin_exceptions(store: &EventStore) -> (Vec<(String, Option<String>)>, Vec
     (place, overflow)
 }
 
-/// THE OWNER'S DECISION (2026-11-24): the session start block is for rules that hold in EVERY
+/// THE OWNER'S DECISION: the session start block is for rules that hold in EVERY
 /// conversation. A write that ADDS `Always` to a Rule/Orientation that also names a place is
 /// refused, unless it carries `PIN_PLACE_REASON_TAG` (a reason was given). A pin that already
 /// stands is never touched.
@@ -3249,7 +3249,7 @@ fn standing_overflow_refusal(candidates: &[(String, Item)], item: &Item) -> Opti
     })
 }
 
-/// What to do about a pin that does not fit, in this order (the owner's decision, 2026-11-24).
+/// What to do about a pin that does not fit, in this order.
 const FULL_BLOCK_FIX: &str = "make room first, in this order, then this write goes through untouched. (1) FOLD pinned notes that say the same: \
 rewrite an OLD pinned fact (created over 24 hours ago) so it carries another's point, then within the hour retract the other with a reason \
 naming the survivor's id as a whole word (a fold is not a loss). (2) UNPIN OR RETRACT pinned notes that no longer carry anything (the largest \
@@ -3427,7 +3427,7 @@ fn describe(binding: &Binding) -> String {
 /// command the moment next fires on, a set that is not enumerable before it
 /// happens, so it keeps the existing note rather than gaining a refusal (see
 /// `capacity`'s own doc comment). Symbol, Project, Route and Host stay on
-/// that same note for now: Symbol reaches through `serve::prompt`'s own
+/// that same note: Symbol reaches through `serve::prompt`'s own
 /// pool-free surface rather than a place this count can see, and Project and
 /// Route carry no live delivery path this workspace has measured the way
 /// Path/Dir/Command's has been - widening the refusal to them without that
@@ -3533,7 +3533,7 @@ pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) 
 
 /// The live facts sitting on a full `binding` for `item`, as whole items -
 /// `full_place_occupants` with everything a reader needs to choose which one
-/// gives way (step 26).
+/// gives way.
 pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> Option<Vec<(String, Item)>> {
     if !matches!(
         binding,
@@ -3553,7 +3553,7 @@ pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> O
 /// WHY A NOTE AND NOT A REFUSAL. `shares_a_pool_with` compares a global write
 /// only with other globals, on purpose: refusing on a guess about the projects
 /// a global item will land in would refuse honest writes. That trade-off stays.
-/// But it left the writer blind to a measured case (field test 12): a rule was
+/// But it left the writer blind to a measured case: a rule was
 /// revised to global at an ssh command anchor, the gate accepted it, and in the
 /// one project of the incident the anchor already held four heavier facts, so
 /// the rule was outranked there and nothing said so. This asks the question per
@@ -3650,7 +3650,7 @@ impl Occupant {
     }
 }
 
-/// A full place a rule's check needs as its anchor (step 26): every fact on
+/// A full place a rule's check needs as its anchor: every fact on
 /// it, and whether THOR sees an honest exit - a fact there that is not
 /// heavier than the rule, or carries no check that can refuse. With no such
 /// fact, nothing honestly gives way and the place stays THOR's own point.
@@ -3707,7 +3707,7 @@ impl FullPlace {
 ///
 /// WHY IT IS AN EVALUATION'S JOB. The write gate refuses a NEW claimant on a
 /// full place (`full_reliable_anchor`), but it cannot see what was already
-/// there: measured 2026-10-26, an evaluation report named a phone rule "never
+/// there: an evaluation report named a phone rule "never
 /// shown at its commit moment (outranked)", and global rules counted per
 /// project landed on places with six occupants. Doctor printed `outranked:`
 /// lines for weeks and nothing ever settled them.
@@ -3794,7 +3794,7 @@ pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace
     for (_, item) in candidates.iter().filter(|(_, i)| i.kind.can_fire() && project_applies_to(i.project.as_deref(), Some(project))) {
         for binding in &item.bindings {
             let Binding::Target { kind, value } = binding else { continue };
-            // A HOST crowds like a file does (measured 2026-11-24: three hosts held
+            // A HOST crowds like a file does (three hosts held
             // five live facts each and a block shows four), so it is listed. The
             // write gate (`full_reliable_anchor`) still counts only Path, Dir and
             // Command: refusing a fifth fact on a host is a separate decision.
@@ -3883,12 +3883,12 @@ pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) ->
         .collect()
 }
 
-/// THE OWNER'S GO (step 26). A rule carrying this tag on a `requires` check
+/// THE OWNER'S GO. A rule carrying this tag on a `requires` check
 /// is satisfied only by the OWNER's own words: its required literal must stand
 /// in his own message in this session - a real user turn of the transcript,
 /// this turn or the one before - never in the call itself, a tool result, a
 /// subagent's hand-back or quoted text (`serve::guard_verdict`). Field case
-/// 2026-10-01: two guards whose point is to stop an agent were satisfied by a
+/// Two guards whose point is to stop an agent were satisfied by a
 /// marker any agent could type, and the A4 naming rule had put the marker in
 /// their served text. Such a marker is exempt from A4
 /// (`gate::unnamed_literals`): the text says it needs the owner's explicit go.
@@ -3912,7 +3912,7 @@ pub fn is_approval_marker(literal: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
 }
 
-/// THE ONE-TIME MIGRATION TO THE OWNER'S GO (step 26): every live rule or
+/// THE ONE-TIME MIGRATION TO THE OWNER'S GO: every live rule or
 /// orientation whose `requires` check is answered only by approval markers
 /// (`is_approval_marker`: "go-<name>") gets `OWNER_APPROVAL_TAG`, its trigger,
 /// check and text untouched - from then on its marker counts only in the
@@ -3954,7 +3954,7 @@ pub const ARCHIVE_REASON_LIMIT: usize = 120;
 /// Marks an anchor that points at something DELIBERATELY absent, so it must
 /// never be read as decay.
 ///
-/// THE DEFECT THIS CLOSES, and it was found the hard way on 2026-08-07. A
+/// Why: and it was found the hard way. A
 /// sweep archived six rules anchored at `firmware/src/secrets.h` - a file
 /// that is gitignored and is SUPPOSED not to exist in a checkout. The anchor
 /// was never stale: it was there precisely so the rules fire the moment
@@ -3974,7 +3974,7 @@ pub const DELIBERATE_ANCHOR_TAG: &str = "deliberate-anchor";
 ///
 /// Prose cannot tell those apart, and nothing else can either: a rule that
 /// merely informs is indistinguishable, from the outside, from a rule someone
-/// forgot to give teeth. Measured 2026-08-09 on the real store: 2757 rules,
+/// forgot to give teeth. on the real store: 2757 rules,
 /// 331 carrying any check at all, and 17 able to refuse an introduction. Not
 /// one thing in the system had ever asked the question.
 ///
@@ -3986,7 +3986,7 @@ pub const NO_LITERAL_TAG: &str = "no-literal";
 
 /// The same answer, with the reason it was given: `no-literal:<why>`.
 ///
-/// THE DEFECT THIS CLOSES, found in a session review on 2026-08-14. The tag
+/// Why: found in a session review. The tag
 /// above is an exit from the gate, and it was the only exit here that cost
 /// nothing. `archive` demands a reason. `retract` demands a reason. Every Rule
 /// demands a falsifier. But "there is nothing a guard could catch here" was a
@@ -4047,7 +4047,7 @@ pub const NO_CATCH_ON_COMMAND_REASON_PREFIX: &str = "no-catch-on-command:";
 /// Sometimes a fact belongs exactly where it is and the place is honestly full
 /// of heavier things. The crowding debt has always SAID so - "leave it and say
 /// why" is the third of the three ways out it offers - but saying why happened
-/// in prose, and prose settles nothing. Measured 2026-08-09, on this codebase:
+/// in prose, and prose settles nothing. on this codebase:
 /// the debt re-fired on the same item every turn, because folding and
 /// re-anchoring were the only exits that actually closed it. The one honest
 /// answer left was to delete a true fact to stop the nagging, which is the
@@ -4066,7 +4066,7 @@ pub const CROWDED_ON_PURPOSE_TAG: &str = "crowded-on-purpose";
 /// two, and it is a BETTER answer to the teeth question than "nothing to
 /// catch here", because it says where the catching actually happens.
 ///
-/// Added 2026-08-09, the same evening ground 11 started asking: the first
+/// the same evening ground 11 started asking: the first
 /// rule to deserve this answer was refused for not having one, which is the
 /// gate being right about the question and wrong about the vocabulary.
 pub const ANSWER_GUARD_TAG_PREFIX: &str = "answer-guard:";
@@ -4088,7 +4088,7 @@ pub const ANSWER_GUARD_TAG_PREFIX: &str = "answer-guard:";
 /// which one it gets: the knowledge always gets in, only the label is
 /// compulsory.
 ///
-/// TWO SIDES, NOT ONE (2026-09-24, continued): a claim now has to survive
+/// TWO SIDES, NOT ONE: a claim now has to survive
 /// BOTH a FORBIDDEN payload (the anchor carrying one of its own literals,
 /// which the guard must refuse) AND a CLEAN one (the identical anchor with
 /// none of them, which the guard must let through) - see `serve::prove`'s
@@ -4113,12 +4113,12 @@ pub const TEETH_TAG_PREFIX: &str = "teeth:";
 /// refused under it, or a real call its rule fired on that it would now
 /// refuse while still letting that rule's ordinary calls through - and where
 /// a synthesised two-sided test can be built at all, it held too. Since
-/// 2026-09-26 the synthesised test alone earns `TEETH_WIRED_TAG` instead: an
+/// The synthesised test alone earns `TEETH_WIRED_TAG` instead: an
 /// attempt built from the writer's own literal can never tell a real tooth
 /// from an invented one.
 pub const TEETH_PROVEN_TAG: &str = "teeth:proven-guard";
 
-/// THE THIRD OUTCOME (2026-09-24): the guard refused BOTH the forbidden
+/// THE THIRD OUTCOME: the guard refused BOTH the forbidden
 /// payload AND the clean, legitimate one - it cannot tell this fact's own
 /// genuine violation apart from ordinary, authorised use of the very same
 /// anchor. Never filed under `TEETH_PROVEN_TAG` (it is not one) and never
@@ -4130,7 +4130,7 @@ pub const TEETH_PROVEN_TAG: &str = "teeth:proven-guard";
 /// was found, exactly like every other value here.
 pub const TEETH_REFUSES_LEGITIMATE_TAG: &str = "teeth:refuses-legitimate-use";
 
-/// THE COLLAPSED CASE (2026-09-24): the fact's own anchor already contains
+/// THE COLLAPSED CASE: the fact's own anchor already contains
 /// one of the check's own literals (an anchor "git push --force" whose
 /// own literal is "--force", for example, or an anchor that simply IS
 /// the literal) - there is no
@@ -4148,11 +4148,11 @@ pub const TEETH_ANCHOR_COLLAPSED_TAG: &str = "teeth:anchor-collapsed";
 /// fires), or there is genuinely nothing that could ever refuse anything
 /// here (no check at all, or `path_exists`, which blocks nothing on its own
 /// - see `serve::absent_guard::location_anchor`'s own doc comment for what
-///   actually turns IT into a block). NEVER used for a check that
-///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that.
+/// actually turns IT into a block). NEVER used for a check that
+/// simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that.
 pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 
-/// THE LABEL THIS CLOSES (2026-09-27). `TEETH_INFORMING_TAG` used to also
+/// `TEETH_INFORMING_TAG` does not also
 /// cover a check that reads a file - `contains`, or an anchored
 /// `absent`/`absent_all` with no working-copy root to try it against - and
 /// the write receipt read "informing only - nothing to try: this check
@@ -4173,14 +4173,14 @@ pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 /// kind (`gate::is_refusing_check`) or `contains`, whose synthesised attempt
 /// never ran at all (`serve::prove::TeethBox::Informing`'s own `tried: None`)
 /// - a check that WAS tried and came back silent (`tried: Some(_)`) is a
-///   real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
+/// real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
 ///
 /// RESERVED FROM A WRITER exactly like every other `TEETH_TAG_PREFIX` tag -
 /// see that constant's own doc comment; nothing new is needed to protect it,
 /// the existing prefix check already covers it.
 pub const TEETH_NOT_TRIED_TAG: &str = "teeth:not-tried";
 
-/// WIRED, NOT PROVEN (2026-09-26): both synthesised attempts held - the
+/// WIRED, NOT PROVEN: both synthesised attempts held - the
 /// forbidden one refused, the clean one let through - but the log holds no
 /// real call the check ever met. That is reach, and reach is all a writer
 /// can show at the moment of writing: the attempt is built from the writer's
@@ -4244,7 +4244,7 @@ pub fn is_thor_bug_outcome(item: &Item) -> bool {
 
 // ------------------------------------------------------- evaluation obligation
 //
-// WHAT THIS SECTION CLOSES (2026-09-25). Filing an evaluation report used to
+// What this section settles: filing an evaluation report does not
 // discharge the Stop hook's evaluation debt (`serve::usefulness::
 // eval_debt_owed`, then `newest_evaluation_report`) by merely EXISTING: a live
 // `Report` scoped to the project and carrying `EVALUATION_REPORT_TAG`.
@@ -4262,7 +4262,7 @@ pub fn is_thor_bug_outcome(item: &Item) -> bool {
 // A4 list (at most `EVALUATION_A4_LIST`) - is settled (`settlement`, read for
 // that evaluation). The rules beyond those lists, and the ones the pass did
 // not reach, are not this filing's: doctor names them, and the next
-// evaluation starts with them. OPEN POINTS HOLD NO FILING (step 14): THOR
+// evaluation starts with them. OPEN POINTS HOLD NO FILING: THOR
 // writes and closes its own, and a legacy one an agent filed settles nothing
 // and holds nothing - doctor lists it for the owner.
 //
@@ -4286,16 +4286,16 @@ pub fn is_thor_bug_outcome(item: &Item) -> bool {
 pub const EVALUATION_REPORT_TAG: &str = "evaluation-report";
 
 /// How many SESSIONS a live item must have fired in since its own last verdict
-/// before it counts as judgement debt (once per session, step 28) - mirrors
+/// before it counts as judgement debt - mirrors
 /// `serve::usefulness::JUDGEMENT_DEBT_AFTER` exactly (kept equal by hand:
 /// `model` cannot import it, for the same reason every other constant in this
 /// section is reimplemented rather than shared).
 pub const JUDGEMENT_DEBT_AFTER: usize = 10;
 
 /// The fewest notes one evaluation's judgement list holds when anything is owed
-/// at all, and the size it had until 2026-11-20 (`judgement_list_cap`).
-/// Measured 2026-11-01: with a threshold of 40 sessions all 36 evaluation
-/// reports of 2026-10-20..11-01 showed "0 item(s) on the frozen list" while
+/// at all, and the size it had (`judgement_list_cap`).
+/// with a threshold of 40 sessions all 36 evaluation
+/// reports showed "0 item(s) on the frozen list" while
 /// `status` showed 628 notes served again and again and never marked useful -
 /// nobody ever said whether a note helped. A lower threshold alone would swing
 /// to the opposite wall (hundreds of verdicts in one evaluation, the bulk
@@ -4318,7 +4318,7 @@ pub const EVALUATION_JUDGEMENT_BACKLOG_EVALUATIONS: usize = 4;
 /// never fewer than `EVALUATION_JUDGEMENT_LIST_MIN` (a small backlog is still
 /// asked at once) and never more than `EVALUATION_JUDGEMENT_LIST_MAX`.
 ///
-/// MEASURED on a copy of the owner's memory (2026-11-20): 173 evaluations had
+/// MEASURED on a copy of the owner's memory: 173 evaluations had
 /// started; the 58 that really listed notes (since the threshold fell to 10
 /// sessions) listed 583 in all and the evaluating session gave an attested
 /// verdict on 519 of them (89 percent), so a list of that size is judged, not
@@ -4387,7 +4387,7 @@ pub fn record_refusal_verification(
         .map_err(WriteError::Store)
 }
 
-/// REFUSED-WRITE TELEMETRY (step 8, K5): a write THOR's trial refused, as one
+/// REFUSED-WRITE TELEMETRY: a write THOR's trial refused, as one
 /// `GateRefused` by `TEETH_WRITE_ACTOR` on the rule's own id - body `{id,
 /// code, forcing, text_sha}`. No new event kind (an older binary still reads
 /// the log), head-neutral (a `GateRefused` never writes the item), never field
@@ -4419,7 +4419,7 @@ pub fn record_refused_write(
         .map_err(WriteError::Store)
 }
 
-/// Every recorded refusal verification in `events`: refusal seq -> (field,
+/// Every recorded refusal verification in `events`: refusal seq ->
 /// why). The first verdict recorded for a refusal is the one that counts; a
 /// later one never overrides it. Only events by `ATTESTER_ACTOR` are read.
 pub fn recorded_refusal_verdicts(events: &[Event]) -> HashMap<i64, (bool, String)> {
@@ -4444,7 +4444,7 @@ pub fn attested_field_refusals(events: &[Event]) -> HashSet<i64> {
     recorded_refusal_verdicts(events).into_iter().filter(|(_, (field, _))| *field).map(|(seq, _)| seq).collect()
 }
 
-// ------------------------------------------ session identity for every write (step 12)
+// ------------------------------------------ session identity for every write
 //
 // Which Claude Code session - and which tool call in it - made a write. The
 // tool server stamps every write it makes with `Att`, spliced into the event
@@ -4522,7 +4522,7 @@ pub const UNPIN_OWNER_WORDS: &str = "owner_words";
 /// where the canonical JSON is `serde_json`'s own serialisation of the value
 /// (keys sorted: this workspace does not enable `preserve_order`). Measured
 /// equal for the arguments the tool server receives and the input the
-/// transcript's tool_use line holds (step 1 of the build, answer 2).
+/// transcript's tool_use line holds.
 pub fn args_digest(args: &serde_json::Value) -> String {
     thor_core::event_store::hash_event("", &serde_json::to_string(args).unwrap_or_default())
 }
@@ -4590,7 +4590,7 @@ pub fn record_write_verification(
 }
 
 /// `record_write_verification`, recorded at the Stop of ANOTHER session
-/// (`recorder`, step 24): the verdict names the write's own session in its
+/// The verdict names the write's own session in its
 /// body, while the event itself is stamped with the recording session - so a
 /// session that checks another's writes never makes that one look active.
 #[allow(clippy::too_many_arguments)]
@@ -4672,11 +4672,11 @@ pub fn one_item_store(item: &Item) -> anyhow::Result<EventStore> {
 }
 
 /// `one_item_store`, in a world that also KNOWS the projects named in
-/// `others` (step 29). The hook sends a command run in the folder of another
+/// `others`. The hook sends a command run in the folder of another
 /// KNOWN project (`cd ../other && git push`) to that project's rules, so a
 /// rule of this project does not apply there; a store that holds one rule
 /// knows no other project, and a trial in it refused calls the live hook lets
-/// through (field 2026-10-02: 57 pushes made in two other repositories counted
+/// through
 /// as refused by a rule of this project). Each other project is made known by
 /// one inert Report - it can never fire, it only makes the project known.
 pub fn one_item_store_among(item: &Item, others: &[String]) -> anyhow::Result<EventStore> {
@@ -4702,7 +4702,7 @@ pub fn one_item_store_among(item: &Item, others: &[String]) -> anyhow::Result<Ev
     Ok(store)
 }
 
-/// The actor of the retired `serve probe-teeth` subcommand (step 9 replaced it
+/// The actor of the retired `serve probe-teeth` subcommand (`serve retest` replaced it
 /// with `serve retest`). Kept as a RESERVED name only, so nothing can ever
 /// write as it again; a probe event on the log settles nothing and is never
 /// field evidence - doctor counts it apart.
@@ -4714,7 +4714,7 @@ pub const TEETH_PROBE_ACTOR: &str = "teeth-probe";
 /// `lookup` and handed to a session directly by the hook's SessionStart note
 /// and the evaluation's start note.
 ///
-/// SINCE STEP 14 THOR WRITES AND CLOSES THEM ITSELF (`write_machine_point`,
+/// THOR WRITES AND CLOSES THEM ITSELF (`write_machine_point`,
 /// `retract_machine_point`): one per subject a machine blocker holds
 /// (`Blocker`), on a reserved id (`machine_point_id`), by `eval-machine`. A
 /// reader accepts a point as THOR's own only when `eval-machine` wrote it
@@ -4772,7 +4772,7 @@ fn slug(text: &str, fallback: &str) -> String {
 /// working copy; `open-working-tree-differs-<project>-<file>` for a file whose
 /// registered working tree lacks a literal the default branch still has; and
 /// `GLOBAL_RULES_POINT_ID` - whatever `project` is evaluated - for the rules
-/// with no project (step 21: one store-wide point).
+/// with no project.
 pub fn machine_point_id(project: &str, blocker: &Blocker) -> String {
     match blocker {
         Blocker::NoWorkingCopy { .. } if blocker.is_global_rules() => GLOBAL_RULES_POINT_ID.to_string(),
@@ -4823,7 +4823,7 @@ pub fn write_machine_point(
     let id = machine_point_id(project, blocker);
     let name = fence(store, actor.into(), &id)?;
     // The store-wide point of the rules with no project belongs to no
-    // project: no project's owner budget counts it (step 21).
+    // project: no project's owner budget counts it.
     let scope = (!blocker.is_global_rules()).then(|| project.to_string());
     let item = Item {
         id: id.clone(),
@@ -4978,7 +4978,7 @@ fn bindings_changed_at(events: &[Event]) -> i64 {
 /// THE SESSIONS A FIRING COUNTS FROM TOWARD THE VERDICT DEBT. `servings` are
 /// the (log seq, session) of the item's assistant firings since its last
 /// attested verdict. A firing counts only while the place it fired at is still
-/// a place the item is bound to, and nobody can judge one that is not (field
+/// a place the item is bound to, and nobody can judge one that is not
 /// reports, four in one week: an item listed for a verdict because of
 /// session-start firings although it was no longer pinned).
 ///
@@ -4986,12 +4986,12 @@ fn bindings_changed_at(events: &[Event]) -> i64 {
 /// the trigger text only (a command, a file path, "session start" or nothing),
 /// not which binding matched it, so:
 /// - PRECISE where the record is enough: a session-start firing counts only
-///   while the item is still pinned (an `Always` binding);
+/// while the item is still pinned (an `Always` binding);
 /// - FALLBACK for every other firing: one from before the item's last change
-///   of bindings does not count (`bindings_changed_at`).
-///   A revise that leaves the bindings as they are changes nothing here, so it
-///   is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
-///   sessions is returned as it is: it cannot reach the debt either way.
+/// of bindings does not count (`bindings_changed_at`).
+/// A revise that leaves the bindings as they are changes nothing here, so it
+/// is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
+/// sessions is returned as it is: it cannot reach the debt either way.
 pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> HashSet<String> {
     let all: HashSet<String> = servings.iter().map(|(_, s)| s.clone()).collect();
     if all.len() < JUDGEMENT_DEBT_AFTER {
@@ -5026,7 +5026,7 @@ pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]
 fn served_since_last_verdict_local(store: &EventStore) -> HashMap<String, usize> {
     let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
     let attested = attested_write_seqs(store);
-    // Counted once per session (step 28): the sessions served since the last
+    // Counted once per session: the sessions served since the last
     // verdict, and only the firings that still count (`counted_sessions`).
     let mut servings: HashMap<String, Vec<(i64, String)>> = HashMap::new();
     for (seq, kind, id, actor, session) in events {
@@ -5067,14 +5067,14 @@ pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> V
     owed
 }
 
-// ------------------------------------------------ the filing context (step 15)
+// ------------------------------------------------ the filing context
 //
-// WHY A FILING NEEDS ONE. Until step 15 an evaluation report could be written
+// WHY A FILING NEEDS ONE. an evaluation report could be written
 // by anything that could reach the store: a second JSON-RPC client, a script,
 // the model CLI, an older binary. Measured on a store copy: a side-door client
 // filed "eval-fxp-2026-09-28" and the receipt said no verdict was required,
 // because no hook record said which session filed it. A report like that can
-// never count - the Stop hook (the reader, step 16) only accepts one whose
+// never count - the Stop hook only accepts one whose
 // filing call is in the evaluating session's own transcript - so the writer
 // refuses it as the friendly first line.
 //
@@ -5085,12 +5085,12 @@ pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> V
 // evaluation start record of the filing session and the report's project,
 // read from the log. Everything the gate COUNTS - a verdict on the judgement
 // list, a write to a rule on the batch or the A4 list - is judged by its
-// RECORDED attestation (step 12): those calls finished earlier, and the
+// RECORDED attestation: those calls finished earlier, and the
 // session's Stop recorded each one. A write of the filing turn has no record
 // yet and counts as not yet attested; the refusal says to end the turn once.
 
 /// What a write that files an evaluation report brings. Built only by the
-/// tool server's remember and revise (and, from step 16, by the validator
+/// tool server's remember and revise (and, by the validator
 /// that recomputes the filing). A write with none - the model CLI, a replica's
 /// drain, a one-off binary, a call that is a side door - is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5240,10 +5240,10 @@ pub enum WriteDoor {
     /// Stamped as a THOR call of the evaluating session and not verified yet:
     /// the session's next Stop records it.
     Pending,
-    /// Recorded as an attested THOR call of ANOTHER session (step 24). Never a
+    /// Recorded as an attested THOR call of ANOTHER session. Never a
     /// side door: it voids nothing, and an item it changed on an evaluation's
     /// lists counts as settled by that session (credited to it in the machine
-    /// section). Field case 2026-10-01: two sessions evaluated one project at
+    /// section). Field case two sessions evaluated one project at
     /// once, and the first one's attested edits voided the other's evaluation.
     OtherSession { session: String, agent_id: Option<String> },
     /// Stamped as a THOR call of another session and not verified yet: the
@@ -5327,7 +5327,7 @@ pub struct FrozenWrites {
     /// verified yet, as (id, log seq): they count once the turn has ended.
     pub pending: Vec<(String, i64)>,
     /// Made through an attested THOR call of ANOTHER session, as (id, log
-    /// seq, that session), oldest first (step 24): never a void - the item
+    /// seq, that session), oldest first: never a void - the item
     /// counts as settled by that session.
     pub foreign: Vec<(String, i64, String)>,
     /// Stamped as a THOR call of another session and not verified yet, as
@@ -5345,7 +5345,7 @@ pub fn frozen_writes_in_window(store: &EventStore, start: &EvaluationStart, unti
 
 /// `frozen_writes_in_window` for the writes up to log seq `until`, each judged
 /// by the verifications recorded up to `judged_until` (`None`: every one on
-/// the log now). The Stop-time validator (step 16) judges the writes of a
+/// the log now). The Stop-time validator judges the writes of a
 /// filing's window by every verification recorded since - its own Stop
 /// completes them first - while the filing gate itself only knew the ones
 /// recorded before it.
@@ -5385,7 +5385,7 @@ pub fn frozen_writes_judged(
 
 /// The other session whose attested THOR call last changed `id` in `start`'s
 /// window, with that write's log seq - the session an item on the lists is
-/// credited to (step 24). `None` when no other session's attested write
+/// credited to. `None` when no other session's attested write
 /// changed it, or when this session changed it again after that.
 pub fn credited_to_other_session(store: &EventStore, start: &EvaluationStart, id: &str) -> Option<(String, i64)> {
     let events = store.get_events_by_entity(id).ok()?;
@@ -5421,7 +5421,7 @@ pub fn open_evaluation_freezing(store: &EventStore, id: &str) -> Option<Evaluati
         .max_by_key(|s| s.seq)
 }
 
-// ------------------------------------------ the evaluation start record (step 13)
+// ------------------------------------------ the evaluation start record
 //
 // An evaluation starts IN THE LOG: one `fact_created` by THOR's own
 // `eval-machine`, entity `evaluation-start-<project slug>-<N>`, session S,
@@ -5433,7 +5433,7 @@ pub fn open_evaluation_freezing(store: &EventStore, id: &str) -> Option<Evaluati
 // grow them. The id is reserved for `eval-machine` at the fence
 // (`reserved_id_owner`), so no other writer can plant or change one.
 //
-// TWO WRITES (step 14). The start record is written FIRST, with the judgement
+// TWO WRITES. The start record is written FIRST, with the judgement
 // list and the open points and NO batch: THOR's machine pass over the
 // project's old rules runs after it, under a time box, and its result is
 // written as ONE `fact_revised` by `eval-machine` on the same record, adding
@@ -5548,7 +5548,7 @@ pub struct MachinePoint {
     #[serde(default)]
     pub rules: Vec<String>,
     /// Every VALID evaluation that filed while this subject was held by an
-    /// open point, as the validator recorded them up to this start (step 16,
+    /// open point, as the validator recorded them up to this start (
     /// B5). Not empty: the point is in the OWNER QUEUE - the owner decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_by: Vec<Carrier>,
@@ -5684,22 +5684,22 @@ pub struct Frozen {
     /// batch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachinePass>,
-    /// Set when the evaluation was closed as VOID (step 15, D10): an item on
+    /// Set when the evaluation was closed as VOID: an item on
     /// its frozen lists was changed outside an attested THOR call of it. A
     /// void evaluation is never open again and no report can be filed for
     /// it; the next start signal opens a fresh one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void: Option<FrozenVoid>,
-    /// Set when the evaluation was closed as SUPERSEDED (step 24): another
+    /// Set when the evaluation was closed as SUPERSEDED: another
     /// session started the project's evaluation while this one's session had
     /// been idle for `EVALUATION_IDLE_MINUTES` or more. Never a void: the work
     /// it did stays on record, it is only no longer the one running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded: Option<FrozenSuperseded>,
     /// Where each item on the judgement list fired in the evaluating session
-    /// before the start (step 24): how often, and its last few distinct
+    /// before the start: how often, and its last few distinct
     /// triggers - so a verdict rests on the place, not a guess. Field case
-    /// 2026-10-01: the start note said "`get` shows where it fired", `get`
+    /// The start note said "`get` shows where it fired", `get`
     /// showed no trigger at all, and one session judged 205 items in four
     /// minutes without looking.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5980,10 +5980,10 @@ pub struct FrozenSuperseded {
     pub idle_minutes: Option<i64>,
 }
 
-/// One project has at most one evaluation running (step 24): another
+/// One project has at most one evaluation running: another
 /// session's open evaluation of it holds a new start off while that session
 /// showed activity on the log within this many minutes, and is superseded
-/// once it has been idle longer. Measured 2026-10-01: two sessions evaluated
+/// once it has been idle longer. two sessions evaluated
 /// one project at once, with overlapping frozen lists, and destroyed each
 /// other's evaluation.
 pub const EVALUATION_IDLE_MINUTES: i64 = 30;
@@ -6125,7 +6125,7 @@ pub fn frozen_now(store: &EventStore, session: &str, project: &str, started_by: 
         batch_later: 0,
         a4_list: None,
         // The project's own points, then THOR's store-wide one, which every
-        // project's evaluation holds the rules with no project by (step 21).
+        // project's evaluation holds the rules with no project by.
         open_points: open_points(store, Some(project))
             .into_iter()
             .chain(open_points(store, None).into_iter().filter(|p| p.machine))
@@ -6271,7 +6271,7 @@ pub fn record_evaluation_batch(
     Ok(EvaluationStart { id: current.id, seq: current.seq, frozen, batch_seq: Some(event.seq) })
 }
 
-/// Close the evaluation `start` records as VOID (step 15, D10): ONE more
+/// Close the evaluation `start` records as VOID: ONE more
 /// `fact_revised` by `eval-machine` on the start record, whose frozen lists
 /// carry `void` - the item that was changed behind the evaluation, the log
 /// seq of that write and its door - and whose text says so. Everything else
@@ -6309,7 +6309,7 @@ pub fn record_evaluation_void(
     Ok(EvaluationStart { frozen, ..current })
 }
 
-/// Close the evaluation `start` records as SUPERSEDED (step 24): ONE more
+/// Close the evaluation `start` records as SUPERSEDED: ONE more
 /// `fact_revised` by `eval-machine` on the start record, whose frozen lists
 /// carry `superseded` and whose text says so. Called when another session
 /// starts the project's evaluation while this one's session has been idle for
@@ -6496,7 +6496,7 @@ fn filing_seq_after(store: &EventStore, id: &str, start: &EvaluationStart) -> Op
     None
 }
 
-/// THE SESSION'S OWN EVALUATION AT A POINT IN THE LOG (step 20, NEW-2): the
+/// THE SESSION'S OWN EVALUATION AT A POINT IN THE LOG: the
 /// evaluation `session` had open at log seq `seq` - its start record comes
 /// before `seq`, it was not closed as void before `seq`, the session had not
 /// filed its report for it before `seq`, and (when `at_unix`, the time of
@@ -6695,7 +6695,7 @@ pub struct EvaluationJudgement {
     /// (id, log seq of that write). They settle once the turn has ended.
     pub unverified: Vec<(String, i64)>,
     /// Of the settled ones: changed in the window by an attested THOR call of
-    /// ANOTHER session (step 24), as (id, that session) - settled by that
+    /// ANOTHER session, as (id, that session) - settled by that
     /// session, credited to it, and no longer this evaluation's to settle.
     pub credited: Vec<(String, String)>,
 }
@@ -6713,12 +6713,12 @@ pub struct EvaluationJudgement {
 /// start, OR in another session of `project` (a session served an item scoped
 /// exactly to it, `project_sessions_of`) since that last verdict. The second
 /// half is what keeps
-/// debt that fired in parallel sessions from being on no list, ever (measured
-/// 2026-11-18: every project's report said "nothing is on the lists" while
+/// debt that fired in parallel sessions from being on no list, ever
+/// Every project's report said "nothing is on the lists" while
 /// 12 to 14 items of it owed a verdict); the item's line shows where and when
 /// it fired there (`other_session_firings`) and the report can skip it with a
 /// `not-judgeable` tag. This is
-/// the ONLY place the owner is asked for a judgement (step 28): no Stop holds
+/// the ONLY place the owner is asked for a judgement: no Stop holds
 /// a turn for it any more. It must also still be live,
 /// still apply to `project` and still not be pinned. A firing after the start
 /// never adds anything, whichever session it came from, which is what keeps
@@ -6777,7 +6777,7 @@ pub fn evaluation_judgement_candidates(
     };
     let project_sessions = project_sessions_of(&events, &own, started_seq);
     // The firings of each item since its last verdict, as of the start. An
-    // item counts once per session (step 28), and only for the firings that
+    // item counts once per session, and only for the firings that
     // still count (`counted_sessions`: a place it is no longer bound to is no
     // place to judge it at).
     let mut servings: HashMap<&str, Vec<(i64, String)>> = HashMap::new();
@@ -6873,7 +6873,7 @@ pub fn evaluation_judgement_candidates(
     JudgementCandidates { ids: owed.into_iter().map(|(_, _, _, id)| id).collect(), fired_here }
 }
 
-// ------------------------------------------------ pinned notes to re-read (2026-11-20)
+// ------------------------------------------------ pinned notes to re-read
 //
 // THE GAP. A pinned (Always-bound) note is the owner's standing choice, so decay
 // never hides it and the judgement list never asks about it. Measured on the
@@ -7018,7 +7018,7 @@ pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started
     due.into_iter().map(|(_, id)| id).collect()
 }
 
-// ------------------------------------------------ pinned notes taken down (2026-11-20)
+// ------------------------------------------------ pinned notes taken down
 //
 // The owner's rule: a pinned note comes down only when it is proven STALE, without
 // use AND without a replacement. The tool server enforces it (`serve::unpin_gate`)
@@ -7278,27 +7278,27 @@ fn skip_seqs(store: &EventStore, project: Option<&str>, until_seq: i64) -> HashM
 ///
 /// THE LIST is the one the evaluation's start record froze
 /// (`Frozen::judgement`): what fired in the evaluating session before it
-/// started. Measured on 2026-09-26, before the list was frozen: a session
+/// started. before the list was frozen: a session
 /// filed its report eight times and was refused eight times, each time on a
 /// different, growing list (14, 6, 13, 4, 4, 1, 5, 4) - the evaluation's own
 /// writes and parallel sessions kept pushing items over the threshold - and
 /// it ended up marking sixty items useful, some it had never seen fire.
 ///
-/// WHAT SETTLES AN ITEM ON IT (step 13), each read from the RECORDED
+/// WHAT SETTLES AN ITEM ON IT, each read from the RECORDED
 /// verification of a write (`recorded_write_verdicts`), never from who the
 /// log says wrote it:
 /// - a verdict (`mark`) after the start whose verification says it came
-///   through an attested THOR call of the evaluating session (its subagents
-///   included). A verdict from another session, or one outside an attested
-///   call (a `serve mark` from a shell, a side-door client), settles nothing;
+/// through an attested THOR call of the evaluating session (its subagents
+/// included). A verdict from another session, or one outside an attested
+/// call (a `serve mark` from a shell, a side-door client), settles nothing;
 /// - the item gone from the rule track since the start - retracted, archived,
-///   or revised into a Report (folding a duplicate into another item is
-///   legitimate work) - when the write that took it off is attested for the
-///   evaluating session. The same change through any other door settles
-///   nothing: the item stays owed, and the report can still skip it with a
-///   reason (`not-judgeable`);
+/// or revised into a Report (folding a duplicate into another item is
+/// legitimate work) - when the write that took it off is attested for the
+/// evaluating session. The same change through any other door settles
+/// nothing: the item stays owed, and the report can still skip it with a
+/// reason (`not-judgeable`);
 /// - a `not-judgeable:<id>:<reason>` tag on the report skips it for this
-///   filing (the item stays owed store-wide).
+/// filing (the item stays owed store-wide).
 ///
 /// A PINNED item is skipped: neither owed nor settled (mark refuses a pinned
 /// item, so a verdict could never be given).
@@ -7365,7 +7365,7 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
         if judged {
             result.settled.push(id);
         } else if let Some((other, _)) = credited_in(&events, started_seq, session) {
-            // Changed by another session's attested THOR call (step 24): the
+            // Changed by another session's attested THOR call: the
             // item this session saw fire is not the item that stands now, so
             // it is that session's, never a void of this evaluation.
             result.credited.push((id.clone(), other));
@@ -7390,7 +7390,6 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
 /// It only orders the machine pass ("fired since the previous report") and
 /// doctor's batch preview; whether a report COUNTS as the project's
 /// evaluation is the Stop-time validator's answer
-/// (`serve::eval_filing::newest_valid_evaluation`, step 16).
 pub fn newest_evaluation_report_seq(store: &EventStore, project: Option<&str>) -> i64 {
     all_live_items(store)
         .into_iter()
@@ -7403,10 +7402,10 @@ pub fn newest_evaluation_report_seq(store: &EventStore, project: Option<&str>) -
 }
 
 /// How many rules that need a fix from the agent one evaluation filing is
-/// held to (since step 14: the ones THOR's machine pass could not decide
+/// held to (the ones THOR's machine pass could not decide
 /// itself, beside the A4 list of `EVALUATION_A4_LIST`).
 ///
-/// WHY A BATCH (2026-09-26). The filing gate used to demand every heavy rule
+/// WHY A BATCH. The filing gate must not demand every heavy rule
 /// that fired since the previous report, all at once. Measured on a copy of a
 /// real store: the next evaluation of one project would first have had to
 /// settle about 80 of them - a wall that size is exactly what invites the
@@ -7434,7 +7433,7 @@ pub const TEETH_NOT_FIRED_RECENTLY_NOTE: &str = "it did not fire since the previ
 pub struct TeethBatch {
     /// In this filing's batch and not settled yet, each with what is missing.
     pub owed_now: Vec<(String, String)>,
-    /// SETTLED SINCE THE PREVIOUS REPORT (2026-09-27: no longer "in this
+    /// SETTLED SINCE THE PREVIOUS REPORT (no longer "in this
     /// filing's batch and settled" - a settled rule never took a batch place
     /// to begin with, see `teeth_batch_since`'s own doc comment, "A SETTLED
     /// RULE NEVER TAKES A PLACE"). Listed here regardless of how many there
@@ -7446,7 +7445,7 @@ pub struct TeethBatch {
 }
 
 /// The rules of `project` with no verdict, first eight first - doctor's
-/// PREVIEW of what the next evaluation start will try (step 14: THOR's
+/// PREVIEW of what the next evaluation start will try (THOR's
 /// machine pass decides what it can, and the frozen batch holds only what
 /// needs the agent), and what the filing gate falls back to for a scope with
 /// no start record.
@@ -7677,7 +7676,7 @@ pub fn said_printed(store: &EventStore, start: &EvaluationStart) -> bool {
 
 /// One live open point, as handed to a reader: its id, its text, and whether
 /// it is THOR's own (`machine`, with its subject and blocker code) or a legacy
-/// one an agent filed before step 14 (with the carried count its tags record).
+/// one an agent filed (with the carried count its tags record).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenPoint {
     pub id: String,
@@ -7799,7 +7798,7 @@ pub fn evaluation_frozen_batch_owed(store: &EventStore, start: &EvaluationStart)
         .batch()
         .iter()
         .chain(start.frozen.a4_list())
-        // Changed by another session's attested THOR call (step 24): settled
+        // Changed by another session's attested THOR call: settled
         // by that session and credited to it, never this evaluation's.
         .filter(|id| credited_to_other_session(store, start, id).is_none())
         .filter_map(|id| match settlement(store, id, Some(start)) {
@@ -7822,25 +7821,25 @@ pub const STILL_DECIDING: &str =
 /// the first one found (the same "collect every problem, not just the first"
 /// stance `gate::declare_inner`'s own doc comment explains and measures).
 ///
-/// IN ORDER (step 15):
+/// IN ORDER:
 /// - `ctx: None` - the write brings no filing context (`FilingContext`): the
-///   model CLI, a replica's drain, a one-off binary, a test without an
-///   attested fixture, the tool server on a side door. REFUSED, never waived:
-///   such a report could never count.
+/// model CLI, a replica's drain, a one-off binary, a test without an
+/// attested fixture, the tool server on a side door. REFUSED, never waived:
+/// such a report could never count.
 /// - the evaluation is void, or an item on its frozen lists (or its start
-///   record) was written in its window outside an attested THOR call of the
-///   evaluating session and not by one of THOR's own actors (D10): refused -
-///   an evaluation whose list was changed behind it cannot count. The tool
-///   server then closes the start record as void (`record_evaluation_void`).
+/// record) was written in its window outside an attested THOR call of the
+/// evaluating session and not by one of THOR's own actors (D10): refused -
+/// an evaluation whose list was changed behind it cannot count. The tool
+/// server then closes the start record as void (`record_evaluation_void`).
 /// - THOR's machine pass has not finished (the start record holds no batch:
-///   the hook was killed between its two writes): nothing can be filed yet,
-///   and the session's next Stop finishes the pass.
+/// the hook was killed between its two writes): nothing can be filed yet,
+/// and the session's next Stop finishes the pass.
 /// - the frozen judgement list (`evaluation_judgement_owed`) and the frozen
-///   batch and A4 list (`evaluation_frozen_batch_owed`) are settled. Only the
-///   frozen ids are read. Every verdict and every write that settles one is
-///   judged by its RECORDED attestation; a write of the filing turn has none
-///   yet, counts as not yet attested, and the refusal says to end the turn
-///   once (`TURN_NOT_ENDED`).
+/// batch and A4 list (`evaluation_frozen_batch_owed`) are settled. Only the
+/// frozen ids are read. Every verdict and every write that settles one is
+/// judged by its RECORDED attestation; a write of the filing turn has none
+/// yet, counts as not yet attested, and the refusal says to end the turn
+/// once (`TURN_NOT_ENDED`).
 fn check_evaluation_report_filing(store: &EventStore, item: &Item, ctx: Option<&FilingContext>) -> Option<Refusal> {
     if !gate::is_evaluation_report(item) {
         return None;
@@ -8077,7 +8076,7 @@ fn check_evaluation_report_filing(store: &EventStore, item: &Item, ctx: Option<&
             unverified.join(", ")
         ));
     }
-    // WRITES OF ANOTHER SESSION (step 24): an attested one is credited to
+    // WRITES OF ANOTHER SESSION: an attested one is credited to
     // that session and voids nothing; one not checked yet is checked against
     // that session's transcript at THIS session's next Stop.
     if !written.foreign_pending.is_empty() {
@@ -8110,7 +8109,7 @@ fn check_evaluation_report_filing(store: &EventStore, item: &Item, ctx: Option<&
 
 /// The filing gate's answer for `item` under `ctx`, exactly as a filing would
 /// get it (`check_evaluation_report_filing`), without writing anything. For
-/// the Stop-time validator (step 16), which recomputes it on the log
+/// the Stop-time validator, which recomputes it on the log
 /// truncated at the filing's own log position (`EventStore::truncated_copy`)
 /// with the evaluation start as it stood there.
 pub fn evaluation_filing_refusal(store: &EventStore, item: &Item, ctx: Option<&FilingContext>) -> Option<Refusal> {
@@ -8132,7 +8131,7 @@ fn typed_header_refusal() -> Refusal {
     }
 }
 
-/// THE FILING OF AN EVALUATION REPORT (step 15). `Ok(None)` for a write that
+/// THE FILING OF AN EVALUATION REPORT. `Ok(None)` for a write that
 /// is not one. For one that is: the filing gate
 /// (`check_evaluation_report_filing`), and - when it passes - the item as it
 /// is STORED: THOR's machine section for this evaluation
@@ -8169,7 +8168,7 @@ fn filed_evaluation_report(
     Ok(Some(filed))
 }
 
-// ------------------------------------------------ the machine section (step 15, B1)
+// ------------------------------------------------ the machine section
 //
 // WHAT IT CLOSES. An evaluation report was whatever its session typed.
 // Measured on a store copy: get showed "TLDR: evaluation of fxp. Nothing to
@@ -8183,7 +8182,7 @@ fn filed_evaluation_report(
 // filed_seq)` reads only events with seq <= `filed_seq` - the attester's
 // recorded verifications written before it included - and never a live
 // transcript, a file of the working copy or the clock. So the filing and the
-// Stop-time validation (step 16) render the same bytes, and a later event
+// Stop-time validation render the same bytes, and a later event
 // changes nothing about a section already written. `filed_seq` (F) is the
 // log's tip when the filing was made; the report's own event comes after it.
 
@@ -8277,7 +8276,7 @@ pub struct MachineSummary {
     /// Rules whose check an agent cleared, moved or changed in the window.
     pub checks_weakened: usize,
     /// Judgement items another session's attested THOR call changed in the
-    /// window: settled by that session, credited to it (step 24).
+    /// window: settled by that session, credited to it.
     pub credited: usize,
 }
 
@@ -8329,7 +8328,7 @@ fn door_words(door: &WriteDoor) -> String {
         WriteDoor::OtherSessionPending { session } => {
             format!("a THOR call of another session, {}, not checked yet", plain(session))
         }
-        // The reason often reads "written by 'x' with no stamp ..." and every line
+        // The reason often reads "written by 'x' with no stamp..." and every line
         // that names a door already says "by": no second "by".
         WriteDoor::Outside(door) => {
             let door = plain(door);
@@ -8426,7 +8425,7 @@ fn settled_how(events: &[Event], started_seq: i64, session: &str) -> String {
 /// `start` and `filed_seq` on the same log give the same bytes, whatever was
 /// appended after `filed_seq`.
 /// The machine section's line for each earlier round of `start`'s project
-/// (step 26): a start before it, of the same project, that started within
+/// A start before it, of the same project, that started within
 /// `EVALUATION_OPEN_HOURS` before it and was closed as void or superseded on
 /// the log at F - with its session's attested verdicts and edits between its
 /// own N and this start's N. Pure, from the log up to F.
@@ -8707,7 +8706,7 @@ fn health_facts(window: &[Event], place: &str, host_wide_ids: &HashSet<String>) 
 }
 
 /// The longest refused call a line shows, in characters. The log keeps the whole call (secrets blanked);
-/// 120 cut an ssh call before the part that shows whether the refusal was right (2026-11-22).
+/// 120 cut an ssh call before the part that shows whether the refusal was right.
 const REFUSED_CALL_SHOWN: usize = 800;
 
 /// How many probable false blocks the machine section, the start note and
@@ -9059,7 +9058,7 @@ fn false_block_lines(blocks: &[FalseBlock]) -> String {
 /// the machine section of the filed report records the final window.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignalsSoFar {
-    /// "THOR health since the previous report: ...".
+    /// "THOR health since the previous report:...".
     pub health: String,
     pub hook_failures: usize,
     /// Hook failures that were the machine going to sleep or shutting down;
@@ -9067,7 +9066,7 @@ pub struct SignalsSoFar {
     #[serde(default)]
     pub host_wide_failures: usize,
     pub skew_events: usize,
-    /// "REFUSAL OUTCOMES since the previous report: ...".
+    /// "REFUSAL OUTCOMES since the previous report:...".
     pub refusals: String,
     /// The probable false blocks, at most `FALSE_BLOCKS_LISTED`.
     pub false_blocks: Vec<FalseBlock>,
@@ -9126,8 +9125,8 @@ pub fn signals_so_far_of(
     // THOR's own health is the machine's, not the project's: a hook that
     // failed to launch or a filing refused as version skew, already listed in
     // ANY project's counting evaluation, is not listed again by the first
-    // evaluation of another project (field 2026-10: a SessionStart exit 126
-    // of 2026-10-06 came back in a new project on 2026-10-12).
+    // evaluation of another project
+    // came back in a new project).
     let health_from = prev_report_seq.max(newest_counting_evaluation_seq_of_any_project(store));
     let health_window: Vec<Event> = window.iter().filter(|e| e.seq > health_from).cloned().collect();
     let health = health_facts(&health_window, "since the previous report", host_wide_ids);
@@ -9248,7 +9247,7 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
     ));
     out.push_str(&health_line(&window));
 
-    // ---- EARLIER ROUNDS (step 26, field test 2): an earlier evaluation of
+    // ---- EARLIER ROUNDS: an earlier evaluation of
     // this project, closed as void or superseded before this one started and
     // within its open window, so restarted evaluations never hide the work
     // done in the round before. Only when there is one: a section without
@@ -9427,7 +9426,7 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
     // note by dispute and every accept_refusing written in it.
     let mut weakened: Vec<String> = Vec::new();
     // Every rule whose CHECK an agent cleared or changed in the window (a
-    // weakening the gate lets through with a because, step 22 - C3b B4
+    // weakening the gate lets through with a because - C3b B4
     // cleared a true check and the section said 0). THOR's own verdicts clear
     // a check too (a note, by its trial) and are the pass's, so only a write
     // by someone else is listed.
@@ -9461,7 +9460,7 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
                 }
             }
         }
-        // A RETRACT TAKES ITS CHECK WITH IT (step 26, field test 2): a fold
+        // A RETRACT TAKES ITS CHECK WITH IT: a fold
         // that retracted a rule whose check still held listed it only as
         // "retracted", so the lost guard was invisible. Listed here too.
         if event.kind == EventKind::FactRetracted && !RESERVED_ACTORS.contains(&event.actor.as_str()) {
@@ -9525,7 +9524,7 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
 
     // ---- OPEN POINTS: THOR's own as the start's pass left them, each with
     // how many valid evaluations carried it (recorded by the validator,
-    // step 16), then the legacy ones.
+    // Then the legacy ones.
     let points = frozen.machine.as_ref().map(|m| m.points.as_slice()).unwrap_or(&[]);
     let legacy: Vec<&String> = frozen.open_points.iter().filter(|id| !is_machine_point_id(id)).collect();
     out.push_str(&format!("\n\nOPEN POINTS: {} of THOR's own, {} legacy.", points.len(), legacy.len()));
@@ -9556,10 +9555,10 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
     // real tool call stands behind it.
     let (mut verified, mut unchecked, mut never_proof, mut trial_refused) = (0usize, 0usize, 0usize, 0usize);
     // A call the evaluating session made inside its own evaluation proves no
-    // tooth, whatever its transcript holds (step 20, NEW-2).
+    // tooth, whatever its transcript holds.
     let mut own_session = 0usize;
     // Writes the trial refused in OTHER sessions during the window: not this
-    // evaluation's, counted apart (field test 5, D7: four counted, three its own).
+    // evaluation's, counted apart.
     let mut trial_refused_elsewhere = 0usize;
     // The rule each counted refusal was about, so none is anonymous.
     let mut hook_rules: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
@@ -9741,12 +9740,12 @@ fn refusal_outcomes_line(log: &LogAt, window: &[Event], session: &str) -> String
     )
 }
 
-/// The actor that records a filing's validation (step 16).
+/// The actor that records a filing's validation.
 pub const EVAL_VALIDATOR_ACTOR: &str = "eval-validator";
 
-// ------------------------------------------------ the validator's record (step 16)
+// ------------------------------------------------ the validator's record
 //
-// THE READER OF A FILING. The writer (step 15) refuses what it can see is a
+// THE READER OF A FILING. The writer refuses what it can see is a
 // side door, but it cannot see the filing call's own lines - they reach the
 // transcript only after the call. So the first main-session Stop after a new
 // report validates it once (`serve::eval_filing::validate`), from the log and
@@ -10022,7 +10021,7 @@ fn validation_still_counts(store: &EventStore, v: &EvaluationValidation) -> bool
 /// does. This, not the newest report of any validity, is where a new
 /// evaluation's window of signals, disputes and fired rules starts: a dead
 /// report (version skew, not attested) covered nothing, so its refusals and
-/// skew events must reach the next report that counts (field test 14, C3).
+/// skew events must reach the next report that counts.
 pub fn newest_counting_evaluation_seq(store: &EventStore, project: Option<&str>) -> i64 {
     newest_valid_evaluation(store, project).map_or(0, |v| v.report_seq)
 }
@@ -10058,7 +10057,7 @@ pub struct Carrier {
 /// or before log seq `until`, oldest first. Counted per SUBJECT, never per
 /// point: a point that is closed and re-opened, or retracted and written
 /// again, keeps its carry. The store-wide point of the rules with no project
-/// (`GLOBAL_RULES_SUBJECT`, step 21) is carried by every project's valid
+/// is carried by every project's valid
 /// evaluations together - one carry, counted once - so `project` is not read
 /// for it.
 pub fn carriers_of(store: &EventStore, project: &str, subject: &str, until: i64) -> Vec<Carrier> {
@@ -10084,10 +10083,10 @@ pub fn carried_by_valid_evaluations(store: &EventStore, project: &str, subject: 
     carriers_of(store, project, subject, until).len()
 }
 
-/// The carrying sessions in words: "session S1 on 2026-09-30, S2 (agent a1)
-/// on 2026-10-01" - each with the date its filing's result was written. Past
+/// The carrying sessions in words: "session S1 S2 (agent a1)
+/// " - each with the date its filing's result was written. Past
 /// `CARRIERS_NAMED` carriers it gives the count and names only the last ones
-/// ("127 valid evaluation(s), the last 3: session ..."), so the open point's
+/// ("127 valid evaluation(s), the last 3: session..."), so the open point's
 /// text and doctor's owner queue line never grow with every evaluation.
 pub fn carriers_in_words(carriers: &[Carrier]) -> String {
     let one = |c: &Carrier| {
@@ -10115,7 +10114,7 @@ pub fn carriers_compact(carriers: &[Carrier]) -> String {
     format!("carried by {} valid evaluation(s), {}", carriers.len(), carriers_last(carriers))
 }
 
-/// "the last 3: session S1 on 2026-10-01, S2 on 2026-10-02" - the machine
+/// "the last 3: session S1 S2 " - the machine
 /// section's owner-queue line gives the count itself and names only these.
 fn carriers_last(carriers: &[Carrier]) -> String {
     let one = |c: &Carrier| {
@@ -10145,7 +10144,7 @@ pub fn owner_queue(store: &EventStore, project: &str) -> Vec<(OpenPoint, Vec<Car
         .collect()
 }
 
-/// THOR's own store-wide open points that wait on the owner (step 21): the
+/// THOR's own store-wide open points that wait on the owner: the
 /// one point of the rules with no project, when it is live and a valid
 /// evaluation of any project was filed while it held. Counted once, here,
 /// and against no project's `OPEN_POINTS_OWNER_BUDGET`.
@@ -10183,7 +10182,7 @@ pub fn owner_queue_banner(project: &str, waiting: usize) -> Option<String> {
 /// to fire - a different act, so it gets its own door, the same way `retract`
 /// does.
 ///
-/// THE DEFECT THIS CLOSES. A store fills up with items anchored to things
+/// Why: A store fills up with items anchored to things
 /// that stopped existing: the one-off script that produced a measurement, the
 /// experiment directory, the log file. The knowledge in them is often still
 /// true and worth finding. But they are counted as live rules, they answer
@@ -10199,7 +10198,7 @@ pub fn owner_queue_banner(project: &str, waiting: usize) -> Option<String> {
 /// `root` is the checkout a check's own path is resolved against, and it is
 /// what lets this tell live protection from dead weight.
 ///
-/// THE DEFECT THIS CLOSES, measured 2026-08-15. Retiring version 1 deleted the
+/// Why: Retiring version 1 deleted the
 /// tree 120 items were anchored to. 53 archived cleanly; the other 67 carried a
 /// check, and the refusal below turned them away - so they stayed live, firing
 /// nowhere, counted as decay forever. Their checks inspect files that no longer
@@ -10397,7 +10396,7 @@ fn tombstone_reason(body: &str) -> String {
 /// Every other id is retracted exactly as before.
 ///
 /// `att` is the tool server's stamp of the call that makes the retraction
-/// (step 12), spliced onto the tombstone body as `"att"`; `None` (the command
+/// Spliced onto the tombstone body as `"att"`; `None` (the command
 /// line, a repair tool, a test) writes no key.
 pub fn retract<'a>(
     store: &mut EventStore,
@@ -10454,7 +10453,7 @@ fn retract_gated<'a>(
     match show(store, entity_id) {
         Ok(item) => {
             // A HEAVY RULE IS NOT RETRACTED ON A REASON THAT FITS ANY RULE
-            // (2026-09-26). Measured on a copy of a real store: a rule marked
+            // Measured on a copy of a real store: a rule marked
             // costly went out on "no longer relevant for this project". That
             // is the one exit left once weakening needs a reason, and it has
             // to cost the same honesty: say what changed about THIS rule -
@@ -10857,8 +10856,8 @@ pub fn revise_project_root_for(
 // - `nothing`: `serve inventory` itself found nothing in an unordered place;
 // - `tidy`: `install --tidy` itself carried a plan out (folders, files, log);
 // - `settled`: the Stop hook verified the rest (a refusal quoted from the
-//   person's own prompt, or a tidy event that follows the person's answer)
-//   and wrote this as its last act, right before it retracts the note.
+// person's own prompt, or a tidy event that follows the person's answer)
+// and wrote this as its last act, right before it retracts the note.
 //
 // The model layer only keeps the log and the guard; the transcript checks
 // live in `serve::order_earlier`.
@@ -10995,7 +10994,7 @@ mod tests {
             severity: Some(Severity::Costly),
             project: Some("thor2".to_string()),
             // Costly with no check answers gate ground 11's teeth question
-            // since it was widened to Orientation (2026-09-17) - a plain
+            // since it was widened to Orientation - a plain
             // fixture describing where a file lives has nothing literal to
             // catch, so the honest answer is the tag, not a check. Kept
             // alongside "config" rather than replacing it: nothing below
@@ -11168,7 +11167,7 @@ mod tests {
         item
     }
 
-    /// THE HOLE THIS TEST PROVES CLOSED: before GROUND 28 existed, clearing a
+    /// Why: without GROUND 28, clearing a
     /// real check through `revise` cost nothing but the four bytes `""` on
     /// `check_kind` - see `model::gate::weakenings`'s own doc comment.
     #[test]
@@ -11342,8 +11341,8 @@ mod tests {
 
     // ---------------------------------------------------- near-duplicate check
     //
-    // THE DEFECT THESE PREVENT: storing a second near-identical copy of a
-    // fact used to be stopped only by a tool description telling the caller
+    // Why: storing a second near-identical copy of a
+    // fact is not stopped only by a tool description telling the caller
     // to search first - a convention, not a mechanism, and one that has been
     // observed failing: a caller told a rule already existed stored a second
     // copy of it anyway. Each test below is named after the exact failure
@@ -11445,7 +11444,7 @@ mod tests {
     /// the same licence wording, the same release step. Comparing across every
     /// project meant the second one could not have it, and the only shape that
     /// satisfied both was ONE GLOBAL fact, which then fires in every project on
-    /// the machine. Observed 2026-08-07 with a licence rule that was global and
+    /// the machine. with a licence rule that was global and
     /// therefore fired on a GPLv3 repository claiming it was non-commercial.
     #[test]
     fn the_same_rule_is_accepted_in_a_different_project() {
@@ -11692,7 +11691,7 @@ mod tests {
         item
     }
 
-    /// THE DEFECT THIS PREVENTS, and CONTRACT R1 named it long before anything
+    /// Why: and CONTRACT R1 named it long before anything
     /// implemented it: an item every one of whose bindings is already full of
     /// heavier rivals is stored, fires nowhere, and nothing says so. Severity
     /// is compared before closeness, so no future moment can lift it in - it
@@ -11709,7 +11708,7 @@ mod tests {
         let msg = format!("{err}");
         assert!(msg.contains("never reach a block"), "the refusal must say why: {msg}");
         assert!(msg.contains("heavy-"), "and name what holds the places: {msg}");
-        // FIX 2026-09-17: the fix text used to float "or raise its severity
+        // The fix text must not float "or raise its severity
         // if that is honestly what it is" as one of the ways out - exactly
         // the compensating knob the evaluation routine forbids (it pushes a
         // heavier warning out to show a lighter one). That INVITATION must
@@ -11759,8 +11758,8 @@ mod tests {
         declare(&mut store, "s", "l", "t", &light).expect("the free target binding must save it");
     }
 
-    /// THE DEFECT THIS PREVENTS, and it is one this file caused itself. For a
-    /// few hours on 2026-08-08 a rule here made a Dir-bound rival compete with
+    /// Why: and it is one this file caused itself. For a
+    /// few hours a rule here made a Dir-bound rival compete with
     /// a Path-bound item, on the belief that a file touch offers the parent
     /// directory as a second target. It does not: `ServeInput::add_file` adds
     /// one target, a Path, and `normalize::target_matches` refuses a kind
@@ -11774,7 +11773,7 @@ mod tests {
     /// meet. Two independent reviews found it the same evening, both by
     /// reading `input.rs` rather than the comment that claimed otherwise.
     ///
-    /// FOUR RIVALS, NOT SIX. This fixture used to over-provision the Dir
+    /// FOUR RIVALS, NOT SIX. This fixture over-provisions the Dir
     /// anchor on purpose, to prove a refusal survives more rivals than the cap
     /// needs. Since `full_reliable_anchor` now refuses a FIFTH Dir-bound
     /// arrival at the very same anchor too - the same "no crowding" rule this
@@ -11794,7 +11793,7 @@ mod tests {
         light.bindings = vec![Binding::Target { kind: TargetKind::Path, value: "src/deep/mod.rs".to_string() }];
         light.severity = Some(Severity::HouseStyle);
 
-        // BEFORE 2026-08-19 this write went through, because a directory
+        // BEFORE this write went through, because a directory
         // anchor could not reach a file inside it at all - which also meant
         // those four rules were silent at every file they were written for.
         // Now they do reach it, so they are real rivals and the count says
@@ -11812,7 +11811,7 @@ mod tests {
     /// tree reads like a rule about the file you are touching, and is served
     /// after one.
     ///
-    /// `Capacity::Broad`, not `Capacity::Crowded`, since 2026-09-17 - see
+    /// `Capacity::Broad`, not `Capacity::Crowded`, - see
     /// `Capacity::Broad`'s own doc comment for the measured case a shared
     /// shape with `Crowded` caused: `crowding_debt` (`bin/serve.rs`) read
     /// this exact note as a rival pool being full and nagged the writer to
@@ -11872,7 +11871,7 @@ mod tests {
         item
     }
 
-    /// THE DEFECT THIS CLOSES: a big hygiene pass left a displaced fact behind
+    /// Why: a big hygiene pass left a displaced fact behind
     /// because the write gate only ever NOTED a full pool of equals, never
     /// refused it - an agent could ignore the note and move on. A Path
     /// binding's sitting rivals are countable exactly the way
@@ -11897,7 +11896,7 @@ mod tests {
         // Field test 14 (collect C1): an agent stored the refused fact as an
         // unbound Report instead. A Report never fires, so the refusal says so.
         assert!(msg.contains("A Report never fires"), "warns that a Report is no way out: {msg}");
-        // Field test 2 (2026-10-01): each occupant's severity AND whether it
+        // Field test 2: each occupant's severity AND whether it
         // carries a check, so the writer can tell a description from a guard.
         assert!(msg.contains("'sit-0' (costly, no check)"), "severity and check status per occupant: {msg}");
     }
@@ -12026,7 +12025,7 @@ mod tests {
         item
     }
 
-    /// THE DEFECT THIS PREVENTS (field test 11): a full command anchor
+    /// Why: a full command anchor
     /// (`node tools/push.mjs`, four facts) was dodged by binding the new rule
     /// to the narrower `node tools/push.mjs 10.0.0.5`. The gate counted
     /// rivals as path strings, so the broad anchor was no rival; at runtime
@@ -12114,14 +12113,14 @@ mod tests {
     /// gate.
     ///
     /// WHY A TEST NEEDS A BACK DOOR HERE. The real crowding this fix is
-    /// about - measured 2026-09-12, "5 item(s) of the same weight or
+    /// about - "5 item(s) of the same weight or
     /// heavier, for 4 place(s)" - cannot be built through `declare` any more:
     /// `full_reliable_anchor` refuses a fifth arrival at a Path/Dir/Command
     /// binding already holding `item::MAX_ITEMS`, so five co-resident rivals
     /// is exactly the state today's front door no longer allows a NEW item to
     /// reach (see `a_fifth_equal_weight_fact_on_a_full_path_anchor_is_refused`
     /// above). The real fixture that surfaced this bug predates that refusal
-    /// (added 2.2.1, 2026-09-05); a raw append is the only way this test can
+    /// A raw append is the only way this test can
     /// put a temp store back in that same, still-live shape.
     fn seed_live(store: &mut EventStore, item: &Item) {
         let body = canonical_body(item).unwrap();
@@ -12181,9 +12180,9 @@ mod tests {
         }
     }
 
-    /// FIELD DEFECT 6 (2026-10-01): THOR's machine pass said a rule standing on
+    /// FIELD DEFECT 6: THOR's machine pass said a rule standing on
     /// dashboard.html "can never reach a block" (6 heavier rivals) while the
-    /// revise reply said "shown 1028 time(s) ... not crowded out" - the log
+    /// revise reply said "shown 1028 time(s)... not crowded out" - the log
     /// showed 432 servings at that very file. One rule now: an item that keeps
     /// every binding it stands on is answered by its servings, for the
     /// dead-on-arrival estimate exactly as for the crowded one.
@@ -12360,8 +12359,8 @@ mod tests {
         assert_eq!(show(&store, "provable").unwrap().kind, Kind::Orientation);
     }
 
-    /// The other half, and the reason `root` exists at all (measured
-    /// 2026-08-15): a check whose own file was deleted protects nothing, so
+    /// The other half, and the reason `root` exists at all
+    /// A check whose own file was deleted protects nothing, so
     /// refusing to archive it only kept 67 items alive that fire nowhere. With
     /// a root to judge against, a live check still refuses and a dead one gives
     /// way.
@@ -12419,9 +12418,9 @@ mod tests {
     fn archiving_refuses_an_anchor_that_is_absent_on_purpose() {
         let mut store = EventStore::in_memory().unwrap();
         let mut item = sample_with("guards-secrets", "this file is gitignored and must never be committed");
-        // Overwrites sample()'s tags wholesale, so its no-literal answer to
+        // Overwrites sample's tags wholesale, so its no-literal answer to
         // ground 11 has to come back too - this fixture is Costly with no
-        // check, same as sample() itself.
+        // check, same as sample itself.
         item.tags = vec![
             DELIBERATE_ANCHOR_TAG.to_string(),
             format!("{}a fixture about app.toml being absent on purpose", crate::store::NO_LITERAL_REASON_PREFIX),
@@ -12493,7 +12492,7 @@ mod tests {
         ));
     }
 
-    /// THE DEFECT THIS CLOSES, measured on the owner's live store 2026-08-16:
+    /// Why:
     /// one subject lived at three addresses at once, and nothing at write time
     /// ever said so. A register is reached ONLY by its key, and `by_key`
     /// answers with the first match - so a second register whose key differs
@@ -12574,7 +12573,7 @@ mod tests {
         assert_eq!(back.text, a.text, "the revise must have gone through with the now-duplicate text");
     }
 
-    /// THE DEFECT THIS CLOSES: `find_near_duplicate` now reads the
+    /// Why: `find_near_duplicate` now reads the
     /// `head_state` projection (`live_items_from_projection`) instead of
     /// folding the whole log (`live_items_from_fold`) on every `declare`
     /// call. This pins that the fast path names exactly the same live
@@ -12667,7 +12666,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS CLOSES: retracting the seeded note used to cost
+    /// Why: retracting the seeded note must not cost
     /// nothing but the words in the reason field - see `gate::retract`'s own
     /// doc comment. Nothing is written when the gate refuses it.
     #[test]
@@ -12728,7 +12727,7 @@ mod tests {
         assert!(matches!(err, WriteError::Store(_)), "an id that was never declared is NotFound, not Refused: {err}");
     }
 
-    // --------------------------------------- the evaluation-filing gate (2026-09-25)
+    // --------------------------------------- the evaluation-filing gate
 
     /// A heavy, command-bound, checkless Rule - carrying the pre-existing
     /// ground 11 (continued, command) answer by default (`no-catch-on-
@@ -12759,7 +12758,7 @@ mod tests {
     /// debt (`judgement_debt_in_project`) never looks at severity at all,
     /// so this is enough to owe a verdict on its own. Declared through
     /// `declare_noted` (a Note verdict from a trial record), so it can never
-    /// ALSO trip the evaluation-filing gate's condition 2 - since step 9 a
+    /// ALSO trip the evaluation-filing gate's condition 2 - a
     /// light rule WITHOUT a verdict is owed like any other (D8) - the
     /// isolation `evaluation_report_filing_is_refused_while_judgement_debt_is_
     /// outstanding`/`..._succeeds_once_judgement_debt_is_paid_down` need to
@@ -12803,8 +12802,8 @@ mod tests {
         }
     }
 
-    /// Firings in `n` sessions, one each ("s", then "s-1", "s-2" ...): the
-    /// judgement debt counts a fact once per session (step 28).
+    /// Firings in `n` sessions, one each ("s", then "s-1", "s-2"...): the
+    /// judgement debt counts a fact once per session.
     fn serve_n(store: &mut EventStore, id: &str, actor: &str, n: usize) {
         for i in 0..n {
             let session = if i == 0 { "s".to_string() } else { format!("s-{i}") };
@@ -12817,7 +12816,7 @@ mod tests {
     }
 
     /// Firings the way the hook stamps them, in `n` sessions: the named one
-    /// first, then "<session>-1", "<session>-2" ... (once per session, step 28).
+    /// first, then "<session>-1", "<session>-2"....
     fn serve_in(store: &mut EventStore, session: &str, id: &str, n: usize) {
         for i in 0..n {
             let this = if i == 0 { session.to_string() } else { format!("{session}-{i}") };
@@ -12835,7 +12834,7 @@ mod tests {
         }
     }
 
-    /// FILE `report` THE WAY THE TOOL SERVER DOES (step 15), in one go:
+    /// FILE `report` THE WAY THE TOOL SERVER DOES, in one go:
     /// session "s" starts an evaluation of the report's project right now
     /// (`record_start`: the start record, then the batch record with the
     /// live batch handed to the agent), and the report is filed for it
@@ -12879,7 +12878,7 @@ mod tests {
     fn revising_an_ordinary_report_onto_the_evaluation_report_tag_is_also_gated() {
         let mut store = EventStore::in_memory().unwrap();
         // This door carries no filing context at all (`FilingContext`), so
-        // a revise that files through it is refused outright (step 15).
+        // a revise that files through it is refused outright.
         let mut plain = eval_report("not-yet-an-eval-report", "z");
         plain.tags = vec!["some-other-tag".to_string()];
         declare(&mut store, "s", "l", "a", &plain).expect("an ordinary, untagged Report may be declared freely");
@@ -12939,7 +12938,7 @@ mod tests {
         let light = light_command_rule("owed-2", "p");
         declare_noted(&mut store, &light);
         serve_n(&mut store, "owed-2", ASSISTANT_DELIVERY_ACTOR, JUDGEMENT_DEBT_AFTER);
-        // Attested: since step 12 only such a verdict clears anything (D9).
+        // Attested: only such a verdict clears anything (D9).
         mark_verified(&mut store, "owed-2", "s", true);
 
         let start = record_start(&mut store, "s", "p");
@@ -12971,9 +12970,9 @@ mod tests {
         assert!(refusal.problem.contains("no current verdict from THOR's trial"), "{}", refusal.problem);
     }
 
-    /// C (2026-09-26): the refusal used to point at a maintenance pass that
+    /// C: the refusal must not point at a maintenance pass that
     /// labels in bulk as the way out. It must send a fresh agent to the real
-    /// work instead - since step 9 THOR's trial, by the retest command that
+    /// work instead - THOR's trial, by the retest command that
     /// decides the rule - and never to relabelling.
     #[test]
     fn the_filing_refusal_names_the_real_work_and_never_the_bulk_relabel() {
@@ -12990,7 +12989,7 @@ mod tests {
         assert!(text.contains("A tag, a reason, an open point, a refusal on record or a probe settles nothing"), "{text}");
     }
 
-    /// C (2026-09-26): the judgement half names the owed items, so a writer
+    /// C: the judgement half names the owed items, so a writer
     /// does not have to go and find them - and says what a verdict must rest
     /// on.
     #[test]
@@ -13009,7 +13008,7 @@ mod tests {
 
     // ------------------------------------------ the scoped, frozen judgement
     //
-    // MEASURED 2026-09-26 in a fresh evaluation: eight filing attempts, eight
+    // in a fresh evaluation: eight filing attempts, eight
     // refusals, on a list that kept growing (14, 6, 13, 4, 4, 1, 5, 4) - the
     // evaluation's own writes fired the remember-bound rules, and parallel
     // sessions fired items this session never saw. It ended up stamping sixty
@@ -13086,7 +13085,7 @@ mod tests {
         assert_eq!(judgement_debt_in_project(&store, Some("pr")).len(), 7, "the rest stays owed store-wide");
     }
 
-    /// STEP 28: a fact counts ONCE PER SESSION toward the 40 that make a verdict
+    /// A fact counts ONCE PER SESSION toward the 40 that make a verdict
     /// owed - in the store-wide debt and in an evaluation's frozen list alike.
     /// Eighty showings in one session are one session; forty sessions that saw
     /// it once each are forty.
@@ -13154,7 +13153,7 @@ mod tests {
     /// R15.1/R15.2 at the store: a write that files an evaluation report
     /// with NO filing context - the model CLI, a replica's drain, a one-off
     /// binary, the tool server on a side door - is REFUSED, never waived.
-    /// Measured before step 15: it was stored, and its receipt said "no
+    /// Without the gate it would be stored, and its receipt would say "no
     /// verdict was required here". Nothing is written, through any door.
     #[test]
     fn filing_without_context_is_refused_not_waived() {
@@ -13212,7 +13211,7 @@ mod tests {
         );
     }
 
-    // ------------------------------------------ the start record (step 13)
+    // ------------------------------------------ the start record
 
     /// A verdict on `id` by `session`, with its recorded verification: one
     /// `attester` record saying whether it came through an attested THOR call.
@@ -13309,8 +13308,8 @@ mod tests {
         declare_scoped(store, &session, "l", "mcp", report, Some(&ctx), Some(&att))
     }
 
-    /// A SECOND EVALUATION OF A PROJECT ON THE SAME DAY (field test
-    /// 2026-11-18): every text named `eval-<project>-<date>`, which the first
+    /// A SECOND EVALUATION OF A PROJECT ON THE SAME DAY
+    /// Every text named `eval-<project>-<date>`, which the first
     /// evaluation's report already held, so the second one could only
     /// overwrite it and never closed. The free id is now named, a filing under
     /// the taken one is refused with that id, and filing under it closes the
@@ -13345,7 +13344,7 @@ mod tests {
         );
     }
 
-    /// Field case 2026-11-18: `eval-Trade bot-2026-11-18` had two heads, `show`
+    /// `eval-Trade bot-2026-11-18` had two heads, `show`
     /// fails on it, and the id was not counted taken, so another evaluation
     /// could be filed under it. A diverged id is taken, with the usual refusal.
     #[test]
@@ -13364,7 +13363,7 @@ mod tests {
         assert_eq!(report_id_taken_refusal(&store, &start, &format!("{id}-2"), day), None, "the next id is free");
     }
 
-    // ------------------------- the verdict cap and the crowded places (2026-11-01)
+    // ------------------------- the verdict cap and the crowded places
 
     /// A rule bound to the file `path`, for the crowded-place tests. Written
     /// raw: the write gate refuses a fifth claimant on a full place, and the
@@ -14270,7 +14269,7 @@ mod tests {
         assert_ne!(render_machine_section(&store, &start, store.get_next_seq().unwrap() - 1), section, "a later F reads them");
     }
 
-    /// Step 22 (C3b B4): an agent cleared a TRUE check with a because and the
+    /// An agent cleared a TRUE check with a because and the
     /// machine section said "0 weakenings", so the owner could only see it in
     /// the item's history. A check cleared, moved to another file or changed in
     /// the window by a write that is not THOR's own is listed and counted; THOR's
@@ -14287,7 +14286,7 @@ mod tests {
             item.bindings = vec![Binding::Target { kind: crate::item::TargetKind::Path, value: anchor.to_string() }];
             item.check = Some(check);
             // A check that guards its point carries no "nothing can catch
-            // this" reason beside it (step 26).
+            // this" reason beside it.
             item.tags.clear();
             item
         };
@@ -14871,7 +14870,7 @@ mod tests {
         assert!(text.contains(&doctor_full_command_for(None)) && text.contains("--full"), "{text}");
     }
 
-    /// THE OWNER'S GO (step 26), at the write gate: the marker of a rule marked
+    /// THE OWNER'S GO, at the write gate: the marker of a rule marked
     /// owner-approval need not be named in its text (it is answered by the
     /// owner, never the call, and naming it published it to every agent); the
     /// tag belongs on a requires check only; taking it off is a weakening that
@@ -14918,7 +14917,7 @@ mod tests {
         assert!(is_approval_marker("go-alpha") && is_approval_marker("go-owner2") && !is_approval_marker("go-") && !is_approval_marker("Go-Alpha"));
     }
 
-    /// Field test 2 (2026-10-01): session B's first round was closed as void
+    /// Field test 2: session B's first round was closed as void
     /// and a fresh one started; the report's machine section covered only the
     /// fresh round, so the 61 verdicts and the edits of the first round had no
     /// line and the agent summarised them from memory (67, 66, 62). An earlier
@@ -14957,7 +14956,7 @@ mod tests {
         assert!(!render_machine_section(&fresh, &only, filed).contains("EARLIER ROUNDS"));
     }
 
-    /// Field test 2 (2026-10-01): a fold retracted a rule whose check still
+    /// Field test 2: a fold retracted a rule whose check still
     /// held (`contains durable dark` in files/INGRESS.md) and the machine
     /// section listed it only as "retracted", so the lost guard was invisible.
     /// A retract of a rule that carried a check is listed under the checks
@@ -15013,7 +15012,7 @@ mod tests {
         );
     }
 
-    /// Step 20 (NEW-2): in the machine section, a refusal the EVALUATING
+    /// In the machine section, a refusal the EVALUATING
     /// session met inside its own evaluation is never a verified real call -
     /// even with a field verdict recorded before the fix - and the section
     /// says how many were its own. Another session's refusal in the same
@@ -15275,7 +15274,7 @@ mod tests {
     fn two_quiet_evaluations_are_not_near_duplicates() {
         let mut store = EventStore::in_memory().unwrap();
         let tldr = "TLDR: evaluation of q. Nothing to add.";
-        // A report filed before step 15 - no machine section - with the very
+        // A report filed - no machine section - with the very
         // same one-line TLDR, the way yesterday's quiet evaluation left it.
         let mut older = eval_report("eval-q-2026-09-27", "q");
         older.text = tldr.to_string();
@@ -15380,7 +15379,7 @@ mod tests {
         assert!(!err.contains("fb-heavy-09") && !err.contains("fb-heavy-10") && !err.contains("'fb-heavy-01'"), "{err}");
     }
 
-    /// Since step 8 a reason tag settles NOTHING, before or after a check was
+    /// A reason tag settles NOTHING, before or after a check was
     /// tried (K14): the trial decides whether a rule can have a tooth. The
     /// same rule, put on the note track by a trial record, settles.
     #[test]
@@ -15439,7 +15438,7 @@ mod tests {
     }
 
     /// REPLACES `evaluation_report_filing_succeeds_once_the_fired_heavy_rule_
-    /// carries_any_teeth_box` (2026-09-26): that test pinned the defect. Any
+    /// carries_any_teeth_box`: that test pinned the defect. Any
     /// machine label settled the filing, so a pass that labelled every heavy
     /// rule "informing" lifted the gate for a whole store at once. "Informing"
     /// only says nothing could be tried - it is the question, not an answer.
@@ -15463,7 +15462,7 @@ mod tests {
 
     /// Settles a heavy fixture rule the honest way: a reason that names its
     /// own command.
-    /// The honest route to a no-literal answer since 2026-09-26: a check is
+    /// The honest route to a no-literal answer a check is
     /// attached first (a real try, on the log), and only then given up for
     /// the reason `rule` carries. Written through the checked revise path.
     fn try_a_check_then_give_it_up(store: &mut EventStore, rule: &Item) {
@@ -15474,7 +15473,7 @@ mod tests {
         }
     }
 
-    /// Settle a heavy rule the one way a checkless rule settles since step 8
+    /// Settle a heavy rule the one way a checkless rule settles
     /// of the two tracks: THOR's trial put it on the note track - a revise
     /// carrying a Note record, the check cleared and the label `teeth:note`
     /// (a reason tag settles nothing any more).
@@ -15532,7 +15531,7 @@ mod tests {
         for id in batch {
             settle_by_naming_the_trigger(&mut store, id);
         }
-        // UPDATED FOR CHANGE 3 (2026-09-27): a settled rule no longer takes a
+        // UPDATED FOR CHANGE 3: a settled rule no longer takes a
         // place, so the 4 left behind - only 4 owed candidates now, well
         // inside the cap of 8 - move into `owed_now` for THIS SAME filing the
         // moment the first 8 clear, rather than waiting for a later report's
@@ -15550,7 +15549,7 @@ mod tests {
         assert!(owed.is_empty(), "nothing has fired since the new report: {owed:?}");
     }
 
-    /// UPDATED FOR CHANGE 3 (2026-09-27): settling one rule of the batch now
+    /// UPDATED FOR CHANGE 3: settling one rule of the batch now
     /// DOES pull the next one in, on purpose - see `teeth_batch_since`'s own
     /// doc comment, "A SETTLED RULE NEVER TAKES A PLACE" / "CONSEQUENCE,
     /// NAMED SO NOBODY IS SURPRISED BY IT". Of 10 fired rules, settling the
@@ -15573,7 +15572,7 @@ mod tests {
         assert_eq!(batch.owed_later[0].0, ids[9]);
     }
 
-    /// UPDATED FOR CHANGE 3 (2026-09-27): a report can only file once EVERY
+    /// UPDATED FOR CHANGE 3: a report can only file once EVERY
     /// candidate it fired is settled - a settled one no longer wastes a
     /// place that would otherwise defer an owed one to `owed_later` (see
     /// `teeth_batch_since`'s own doc comment), so `owed_now` always surfaces
@@ -15634,7 +15633,7 @@ mod tests {
         assert!(batch.settled.is_empty(), "{:?}", batch.settled);
     }
 
-    /// Since step 8 a reason that names the rule's own command settles
+    /// A reason that names the rule's own command settles
     /// NOTHING, before or after a check was tried (K14) - THOR's trial
     /// decides. The same rule on the note track settles.
     #[test]
@@ -15657,7 +15656,7 @@ mod tests {
         settle_by_naming_the_trigger(&mut store, "named-heavy");
         file_now(&mut store, &eval_report("eval-n-new", "n")).expect("a note verdict settles it");
     }
-    /// Step 9, the one reader: no label, reason or open point settles a rule
+    /// The one reader: no label, reason or open point settles a rule
     /// any more - not `teeth:proven-guard`, not `teeth:wired-not-proven`, not
     /// an old engine's `teeth:informing`/`not-tried`/`refuses-legitimate-use`
     /// /`anchor-collapsed`, not a no-literal reason, not an answer-guard tag,
@@ -15761,7 +15760,7 @@ mod tests {
     /// project is registered. A contains literal missing from the registered
     /// working tree while the default branch still has it blocks the same
     /// way, until the tree has it again. A global rule's file check is
-    /// blocked too, by THOR's blocker for rules with no project (step 20).
+    /// blocked too, by THOR's blocker for rules with no project.
     #[test]
     fn a_blocked_rule_is_settled_only_while_its_blocker_holds() {
         let dir = tempfile::tempdir().unwrap();
@@ -15812,7 +15811,7 @@ mod tests {
         std::fs::write(checkout.join("NOTES.md"), "keep me\nplain line\n").unwrap();
         assert!(settlement(&store, "gamma-keeps", None).is_owed(), "the tree has it again: owed");
 
-        // A global rule's file check (step 20, K10): blocked by THOR's own
+        // A global rule's file check: blocked by THOR's own
         // blocker for rules with no project - never the agent's, and it
         // holds no filing.
         let mut global = rule.clone();
@@ -15880,13 +15879,12 @@ mod tests {
         );
     }
 
-    /// UPDATED FOR CHANGE 3 (2026-09-27), REVERSED ON PURPOSE - see
+    /// UPDATED FOR CHANGE 3, REVERSED ON PURPOSE - see
     /// `teeth_batch_since`'s own doc comment, "THE BATCH MUST ALSO REACH A
-    /// RULE THAT NEVER FIRES". This used to prove the opposite: an unfired
-    /// heavy rule could never hold up filing at all, which was measured to
-    /// leave about 126 of roughly 260 heavy rules permanently unreachable by
-    /// any evaluation. It now DOES hold up filing, exactly like a rule that
-    /// fired and is owed - it simply fills a place from the second pool.
+    /// RULE THAT NEVER FIRES". An unfired heavy rule must hold up filing like a
+    /// rule that fired and is owed - it fills a place from the second pool -
+    /// or about half of all heavy rules would stay permanently unreachable by
+    /// any evaluation.
     #[test]
     fn a_heavy_rule_that_never_fired_since_the_previous_report_now_fills_a_place() {
         let mut store = EventStore::in_memory().unwrap();
@@ -15903,7 +15901,7 @@ mod tests {
         file_now(&mut store, &eval_report("eval-t-newer", "t")).expect("settled, so it fills its place cleanly");
     }
 
-    /// Step 14: an open point an agent filed (a legacy point) holds no
+    /// An open point an agent filed (a legacy point) holds no
     /// filing - not when it is older than the previous report, not when it
     /// was never closed or carried.
     #[test]
@@ -15997,7 +15995,7 @@ mod tests {
         );
     }
 
-    /// K10, step 14: a rule is held only by a blocker THOR itself found. An
+    /// K10: a rule is held only by a blocker THOR itself found. An
     /// open point an agent filed about it settles nothing; neither does a
     /// Report that merely looks like THOR's point. And for one evaluation the
     /// blocker counts only when its machine pass found it AT THE START.
@@ -16116,7 +16114,7 @@ mod tests {
         );
     }
 
-    /// G (2026-09-26): an open point is closed by a retraction with a reason,
+    /// G: an open point is closed by a retraction with a reason,
     /// never by revising its tag away or its carry count down.
     #[test]
     fn an_open_point_cannot_lose_its_tag_or_its_carry_by_revise() {
@@ -16136,7 +16134,7 @@ mod tests {
         assert!(revise(&mut store, "s", "l", "a", &now, &uncarried).is_err(), "lowering the carry must be refused");
     }
 
-    /// D (2026-09-26): an evaluation report already filed for ANOTHER
+    /// D: an evaluation report already filed for ANOTHER
     /// project, moved onto this one, is a filing for this one - through both
     /// revise doors.
     #[test]
@@ -16149,7 +16147,7 @@ mod tests {
         let filed = show(&store, "eval-elsewhere").unwrap();
         let mut moved = filed.clone();
         moved.project = Some("dd".to_string());
-        // Through a door with no filing context: refused outright (step 15).
+        // Through a door with no filing context: refused outright.
         let err = revise(&mut store, "s", "l", "a", &filed, &moved).unwrap_err();
         let WriteError::Refused(refusal) = err else { panic!("expected a refusal: {err}") };
         assert!(refusal.problem.contains("not coming through a THOR tool call"), "{}", refusal.problem);
@@ -16184,7 +16182,7 @@ mod tests {
         assert!(err.to_string().contains("'owed-e'"), "{err}");
     }
 
-    /// E (2026-09-26): a heavy rule is not retracted on a reason that fits
+    /// E: a heavy rule is not retracted on a reason that fits
     /// any rule; one that names what changed about it goes through.
     #[test]
     fn a_heavy_rule_needs_a_reason_about_itself_to_be_retracted() {
@@ -16195,7 +16193,7 @@ mod tests {
         retract(&mut store, "s", "l", "a", &item.id, "config/app.toml no longer exists", None).unwrap();
     }
 
-    // ------------------------------------------------ the batch gate, 2026-09-27
+    // ------------------------------------------------ the batch gate
     //
     // A fresh evaluation could not file its report: a check that really bit
     // still read "wired", nobody knew what an open point was, a reason stood
@@ -16406,7 +16404,7 @@ mod tests {
         store.append_event(session, session, ATTESTER_ACTOR, EventKind::GateStoodAside, id, None, &body).unwrap();
     }
 
-    /// Step 9: a refusal on record settles NOTHING - not an unverified one,
+    /// A refusal on record settles NOTHING - not an unverified one,
     /// not one whose verification says no, and not even one verified as
     /// field evidence from the session's own transcript. A refusal only sets
     /// the "proven" label of a trial; the rule is settled by the trial's
@@ -16484,14 +16482,14 @@ mod tests {
     }
 
     /// R9.10: an event of the retired probe (actor `teeth-probe`, both of its
-    /// sides holding - the receipt shape it used to write) settles nothing,
+    /// sides holding - the receipt shape it wrote) settles nothing,
     /// on a contains check too, and is never field evidence.
     #[test]
     fn a_probe_event_is_never_field_evidence() {
         let mut store = EventStore::in_memory().unwrap();
         file_now(&mut store, &eval_report("eval-co-old", "co")).unwrap();
         // Registered, its file holding the literal, so no blocker holds it
-        // (a missing working copy, or no project at all since step 20, would
+        // (a missing working copy, or no project at all would
         // settle it as blocked): owed, and a probe changes nothing about that.
         let dir = tempfile::tempdir().unwrap();
         let checkout = dir.path().join("co");
@@ -16642,7 +16640,7 @@ mod tests {
         revise(&mut store, "s", "l", "a", &pinned, &corrected).expect("dropping the reason corrects it");
     }
 
-    /// Field test 2 (2026-10-01): a-2eeb was refused for carrying a working
+    /// Field test 2: a-2eeb was refused for carrying a working
     /// check beside a reason saying nothing can catch its mistake, while
     /// b-2a644 kept exactly that pair through a reword - the gate ran only when
     /// a revise touched the check or the tags, and never counted a contains
@@ -16686,7 +16684,7 @@ mod tests {
         assert!(!text.contains("kind \"report\""), "nobody files an open point any more: {text}");
     }
 
-    /// Step 9: an open point naming a rule carries nothing any more - with a
+    /// An open point naming a rule carries nothing any more - with a
     /// check or without one, the rule stays owed until THOR's trial decides
     /// it.
     #[test]
@@ -16730,7 +16728,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS ANSWERS (field test 12, R2): the gate compares a global
+    /// Why: the gate compares a global
     /// write only with globals, so a rule written global onto a command that is
     /// already full in one project was accepted without a word and then
     /// outranked in that project. The note names the project and the count.
@@ -17121,7 +17119,7 @@ mod tests {
         // The mark writers: each goes through `fence` before it appends.
         ("serve/src/mark.rs", 2),
         // (`probe-teeth`'s one event in serve/src/bin/serve.rs went with the
-        // subcommand in step 9: `retest --apply` writes through the fenced
+        // subcommand: `retest --apply` writes through the fenced
         // `revise_tried_scoped`.)
     ];
 
@@ -17184,7 +17182,7 @@ mod tests {
         );
     }
 
-    // ------------------------------------------ the verdict in the log (step 6)
+    // ------------------------------------------ the verdict in the log
 
     /// A light rule bound to 'git push', carrying a forbidden check its text
     /// names - the shape the trial will store as wired.
@@ -17469,7 +17467,7 @@ mod tests {
         declare_tried(&mut store, &item, &sealed(&item, RecordedVerdict::RuleWired));
         let mut tagged = item.clone();
         tagged.tags = vec![TEETH_PROVEN_TAG.to_string(), "gotcha".to_string()];
-        // Since step 8 the store refuses the label outright (K16)...
+        // The store refuses the label outright (K16)...
         let err = revise(&mut store, "s", "l", "a", &item, &tagged).unwrap_err();
         assert!(err.to_string().contains("which only THOR's own trial writes"), "{err}");
         // ...and a label an older binary wrote changes nothing either.
@@ -17566,7 +17564,7 @@ mod tests {
         item.check = Some(Check::Forbidden { literals: vec!["--force".to_string(), "zqxj-never-typed".to_string()] });
         let trial = sealed(&item, RecordedVerdict::RuleWired);
         assert_eq!(trial.fields().a4, vec!["zqxj-never-typed".to_string()]);
-        // The gate refuses to write it (A4, step 8)...
+        // The gate refuses to write it...
         let err = declare_in_scoped(&mut store, "s", "l", "a", &item, None, None, Some(&trial), None).unwrap_err();
         assert!(err.to_string().contains("not named anywhere in the rule's own text"), "{err}");
         // ...and a record like it on the log (an older write) reads undecided.
@@ -17927,7 +17925,7 @@ mod tests {
         );
     }
 
-    // ------------------------------------------ the grounds switched on in step 8
+    // ------------------------------------------ the grounds of the two tracks
 
     fn head_tags(store: &EventStore, id: &str) -> Vec<String> {
         show(store, id).unwrap().tags
@@ -18499,7 +18497,7 @@ mod tests {
         );
     }
 
-    // ------------------------------------------------ pinned notes to re-read (2026-11-20)
+    // ------------------------------------------------ pinned notes to re-read
 
     fn pinned_rule(id: &str, project: &str) -> Item {
         let mut item = light_command_rule(id, project);
@@ -18700,7 +18698,7 @@ mod tests {
         assert_eq!(listed_after_first_serving_at("2026-10-16T12:00:00Z"), vec!["fresh-note".to_string()], "first served 40 days ago: due");
     }
 
-    // ------------------------------------------------ the dynamic cap (2026-11-20)
+    // ------------------------------------------------ the dynamic cap
 
     /// A quarter of what could be listed, never fewer than 5 and never more than 15.
     #[test]
@@ -18734,7 +18732,7 @@ mod tests {
         }
     }
 
-    // ------------------------------------------------ pinned notes taken down (2026-11-20)
+    // ------------------------------------------------ pinned notes taken down
 
     /// A take-down as the tool server writes it: the item without `Always`, with its
     /// reason and its own stamp in `att`.
