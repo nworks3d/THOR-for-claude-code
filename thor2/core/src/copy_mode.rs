@@ -167,10 +167,27 @@ pub fn read_marker(db: &Path) -> Marker {
 
 /// Write the marker (atomically: a temporary file, then a rename).
 pub fn write_marker(db: &Path, marker: &Marker) -> std::io::Result<()> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // The renames of one process go one at a time (a rename over a file another writer is
+    // replacing at that instant is refused on Windows).
+    static RENAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let path = marker_path(db);
-    let tmp = path.with_extension("json.tmp");
+    // One temporary file per writer: a name every writer shared let two of them write into the
+    // same file and rename half of it over the marker.
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{MARKER}.{}.{unique}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string_pretty(marker).unwrap_or_else(|_| "{}".into()))?;
-    std::fs::rename(&tmp, &path)
+    let _turn = RENAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut last = Ok(());
+    for _ in 0..200 {
+        match std::fs::rename(&tmp, &path) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Err(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_file(&tmp);
+    last
 }
 
 /// Append one telemetry line: what a normal hook would have written to the log.
@@ -294,6 +311,35 @@ mod tests {
         assert!(!is_copy(&db));
         write_marker(&db, &Marker::default()).unwrap();
         assert!(is_copy(&db));
+    }
+
+    /// Two writers at once never leave half a file: every writer has a temporary file of its own,
+    /// and a reader (here the other thread, right after each write) always finds a whole marker.
+    #[test]
+    fn two_writers_never_leave_a_half_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let big = |tag: &str| Marker { scopes: (0..400).map(|n| format!("{tag}-{n}")).collect(), ..Marker::default() };
+        let writers: Vec<_> = ["a", "b"]
+            .into_iter()
+            .map(|tag| {
+                let db = db.clone();
+                let marker = big(tag);
+                std::thread::spawn(move || {
+                    for _ in 0..60 {
+                        write_marker(&db, &marker).unwrap();
+                        let text = std::fs::read_to_string(marker_path(&db)).unwrap();
+                        let read: Marker = serde_json::from_str(&text).expect("a whole marker");
+                        assert!(read.scopes.len() == 400 && read.scopes.iter().all(|s| s.starts_with(tag) || s.starts_with(if tag == "a" { "b-" } else { "a-" })));
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, vec![MARKER.to_string()], "no temporary file is left behind: {left:?}");
     }
 
     #[test]
