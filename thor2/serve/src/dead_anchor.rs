@@ -273,6 +273,9 @@ pub struct Judge<'a> {
     extensions: Vec<String>,
     /// The programs real calls ran, as `program_key` reads them.
     run: HashSet<String>,
+    /// The commands of the real calls, then of the refused calls, filed by
+    /// their first word; built when the first anchor is asked about.
+    reach: std::cell::OnceCell<shell::ReachIndex>,
 }
 
 impl<'a> Judge<'a> {
@@ -309,6 +312,7 @@ impl<'a> Judge<'a> {
             dirs,
             extensions: executable_extensions(),
             run,
+            reach: std::cell::OnceCell::new(),
         }
     }
 
@@ -316,9 +320,15 @@ impl<'a> Judge<'a> {
     /// item was served by the owner's own prompt on its phrase.
     fn fired_before(&self, anchor: &str) -> bool {
         let phrase = model::normalize::last_segment(&model::normalize::normalize_target(anchor)).to_string();
-        self.corpus.calls().iter().any(|c| c.reached_by(anchor))
-            || self.refused.iter().any(|segs| shell::reaches_any(anchor, segs))
-            || self.corpus.prompted(&phrase)
+        let calls = self.corpus.calls();
+        let index = self.reach.get_or_init(|| {
+            shell::ReachIndex::new(calls.iter().map(|c| c.segments.as_slice()).chain(self.refused.iter().map(Vec::as_slice)))
+        });
+        let commands_of = |n: usize| match calls.get(n) {
+            Some(call) => call.segments.as_slice(),
+            None => self.refused[n - calls.len()].as_slice(),
+        };
+        index.reaches_any(anchor, commands_of) || self.corpus.prompted(&phrase)
     }
 
     /// Whether `word` names an executable file in one of the folders.

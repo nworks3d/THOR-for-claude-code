@@ -2808,12 +2808,14 @@ fn word_eq(word: &str, anchor: &str) -> bool {
     if !word.contains(is_sep) && !anchor.contains(is_sep) {
         return false;
     }
-    let slashed = |text: &str| -> String {
-        text.chars().flat_map(char::to_lowercase).map(|c| if c == '\\' { '/' } else { c }).collect()
-    };
     let (word, anchor) = (slashed(word), slashed(anchor));
     let word = if anchor.starts_with("./") { word.as_str() } else { word.strip_prefix("./").unwrap_or(&word) };
     word == anchor
+}
+
+/// `text` as `word_eq` compares a path: lowercase, with one kind of separator.
+fn slashed(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).map(|c| if c == '\\' { '/' } else { c }).collect()
 }
 
 fn prefix(words: &[String], anchor: &[String]) -> bool {
@@ -2963,6 +2965,60 @@ pub fn anchor_reaches(anchor: &str, seg: &Segment) -> bool {
 pub fn reaches_any(anchor: &str, segs: &[Segment]) -> bool {
     let a = anchor_of(anchor);
     segs.iter().any(|s| rest_after_parsed(&a, anchor, s).is_some())
+}
+
+/// Where in a list of calls an anchor can only be found: the simple commands
+/// are filed under the first word of their head and of their words, so asking
+/// whether an anchor reaches ANY of many calls looks at the few commands that
+/// start with its first word instead of at every one. What it answers is what
+/// `reaches_any` over every call answers; only the commands that cannot be
+/// filed (a tool call, a flat segment) are always looked at, and an anchor
+/// that cannot be looked up by its first word (an `.exe`, a compound or empty
+/// one, a first word that is not ASCII) looks at every command.
+pub struct ReachIndex {
+    /// Under a first word as `word_eq` compares it, and under that word without
+    /// a leading `./`: (call, segment) of each command that starts with it.
+    by_first_word: HashMap<String, Vec<(usize, usize)>>,
+    /// The commands that are not filed by a first word.
+    unfiled: Vec<(usize, usize)>,
+    /// How many calls there are.
+    calls: usize,
+}
+
+impl ReachIndex {
+    /// Index the commands of `calls`, each call being a list of simple commands.
+    pub fn new<'s>(calls: impl IntoIterator<Item = &'s [Segment]>) -> Self {
+        let mut index = ReachIndex { by_first_word: HashMap::new(), unfiled: Vec::new(), calls: 0 };
+        for (call, segs) in calls.into_iter().enumerate() {
+            index.calls = call + 1;
+            for (at, seg) in segs.iter().enumerate() {
+                if seg.tool || seg.flat {
+                    index.unfiled.push((call, at));
+                    continue;
+                }
+                for first in [seg.head.first(), seg.words.first()].into_iter().flatten() {
+                    let word = slashed(first);
+                    if let Some(bare) = word.strip_prefix("./") {
+                        index.by_first_word.entry(bare.to_string()).or_default().push((call, at));
+                    }
+                    index.by_first_word.entry(word).or_default().push((call, at));
+                }
+            }
+        }
+        index
+    }
+
+    /// Whether `anchor` reaches any command of the calls this index was built
+    /// from; `call(n)` gives the n-th of them.
+    pub fn reaches_any<'s>(&self, anchor: &str, call: impl Fn(usize) -> &'s [Segment]) -> bool {
+        let a = anchor_of(anchor);
+        let first = a.words.first().filter(|w| w.is_ascii() && !a.compound && a.exe.is_none());
+        let Some(first) = first else {
+            return (0..self.calls).any(|c| call(c).iter().any(|seg| rest_after_parsed(&a, anchor, seg).is_some()));
+        };
+        let filed = self.by_first_word.get(&slashed(first)).map(Vec::as_slice).unwrap_or_default();
+        filed.iter().chain(&self.unfiled).any(|&(c, s)| rest_after_parsed(&a, anchor, &call(c)[s]).is_some())
+    }
 }
 
 /// The words that ask a program about itself and run nothing.
