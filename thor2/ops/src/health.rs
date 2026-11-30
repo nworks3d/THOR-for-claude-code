@@ -1011,6 +1011,7 @@ pub fn version_skew_words<S: AsRef<str>>(programs: &[(S, Option<String>)]) -> Op
 const HOOK_FAILURE_DAYS: i64 = 7;
 
 /// Whether a Windows Code Integrity message names one of THOR's programs.
+#[cfg(any(windows, test))]
 fn names_a_thor_program(message: &str) -> bool {
     let message = message.to_ascii_lowercase().replace('/', "\\");
     ["\\thor2\\", "\\serve.exe", "\\mcp.exe", "\\doctor.exe"].iter().any(|name| message.contains(name))
@@ -1018,6 +1019,7 @@ fn names_a_thor_program(message: &str) -> bool {
 
 /// The `unix|message` lines the Code Integrity reader prints, as the times of
 /// those inside the span that name a THOR program.
+#[cfg(any(windows, test))]
 fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i64> {
     text.lines()
         .filter_map(|line| {

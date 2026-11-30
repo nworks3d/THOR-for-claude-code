@@ -25,12 +25,18 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The hot paths (`where_used`, `search_code`, the refresh after a commit) start
 /// git several times per answer.
 fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    without_console_window(Command::new(program))
+}
+
+#[cfg(windows)]
+fn without_console_window(mut command: Command) -> Command {
+    use std::os::windows::process::CommandExt as _;
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+#[cfg(not(windows))]
+fn without_console_window(command: Command) -> Command {
     command
 }
 

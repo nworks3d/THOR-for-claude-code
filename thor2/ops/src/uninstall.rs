@@ -81,12 +81,18 @@ pub trait GitHooksPath {
 pub struct RealGit;
 
 fn git_command() -> std::process::Command {
-    let mut command = std::process::Command::new("git");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    without_console_window(std::process::Command::new("git"))
+}
+
+#[cfg(windows)]
+fn without_console_window(mut command: std::process::Command) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command
+}
+
+#[cfg(not(windows))]
+fn without_console_window(command: std::process::Command) -> std::process::Command {
     command
 }
 
