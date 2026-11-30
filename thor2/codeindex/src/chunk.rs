@@ -27,8 +27,7 @@ pub fn chunk_text(text: &str) -> Vec<Chunk> {
     }
     let lines: Vec<&str> = text.lines().collect();
     let mut chunks = Vec::new();
-    let mut chunk_index = 0i64;
-    for window_start in (0..lines.len()).step_by(LINES_PER_CHUNK) {
+    for (chunk_index, window_start) in (0i64..).zip((0..lines.len()).step_by(LINES_PER_CHUNK)) {
         let window_end = (window_start + LINES_PER_CHUNK).min(lines.len());
         let body = lines[window_start..window_end].join("\n");
         chunks.push(Chunk {
@@ -37,7 +36,6 @@ pub fn chunk_text(text: &str) -> Vec<Chunk> {
             end_line: window_end as i64,
             text: body,
         });
-        chunk_index += 1;
     }
     chunks
 }
