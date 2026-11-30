@@ -897,8 +897,23 @@ pub fn nudge_for_session(db: &Path, session: &str, now: i64) -> Option<String> {
 /// `doctor_line`, only while a candidate is waiting (new or presented): the
 /// evaluation routine reads it as a THOR health line.
 pub fn open_line(db: &Path) -> Option<String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    open_line_at(db, now)
+}
+
+/// A new candidate stays open for a week, a presented one until it was offered `MAX_PRESENTATIONS`
+/// times. After that nobody will be asked again, so it must not keep every project on the daily
+/// rhythm until the next install.
+pub const OPEN_NEW_FOR_SECONDS: i64 = 7 * 24 * 3600;
+
+pub fn open_line_at(db: &Path, now: i64) -> Option<String> {
     let book = load(db);
-    book.candidates.iter().any(|c| matches!(c.status, Status::New | Status::Presented)).then(|| doctor_line(db)).flatten()
+    let open = |c: &Candidate| match c.status {
+        Status::New => now - c.first_seen < OPEN_NEW_FOR_SECONDS,
+        Status::Presented => c.presentations < MAX_PRESENTATIONS,
+        _ => false,
+    };
+    book.candidates.iter().any(open).then(|| doctor_line(db)).flatten()
 }
 
 /// One line for doctor: the mode and the candidates by status. `None` when

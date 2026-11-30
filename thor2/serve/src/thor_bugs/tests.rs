@@ -441,6 +441,24 @@ fn a_candidate_nobody_reported_comes_back_once_after_a_day_and_then_never() {
     assert!(nudge_for_session(&fx.db, "s4", T0 + 3 * RENUDGE_AFTER_SECONDS).is_none(), "two offers are all it gets");
 }
 
+/// A candidate nobody will be asked about again must not keep the daily rhythm on for every
+/// project: a presented one counts as open only until its last offer, a new one for a week.
+#[test]
+fn a_candidate_that_will_not_be_offered_again_is_no_open_line() {
+    let mut fx = Fx::new();
+    fx.hook_fault("toolu-1", "SessionStart", 126, false);
+    write_mode(&fx.db, Mode::Release).unwrap();
+    let mut book = Book::default();
+    scan(&fx.db, &fx.store, &mut book, T0, "2.6.14 (build x)");
+    save(&fx.db, &book);
+    assert!(open_line_at(&fx.db, T0 + 3_600).is_some(), "new and fresh: open");
+    assert!(open_line_at(&fx.db, T0 + OPEN_NEW_FOR_SECONDS + 1).is_none(), "new for over a week: no longer open");
+    assert!(nudge_for_session(&fx.db, "s1", T0).is_some());
+    assert!(open_line_at(&fx.db, T0 + 3_600).is_some(), "presented once: it will be offered again");
+    assert!(nudge_for_session(&fx.db, "s2", T0 + RENUDGE_AFTER_SECONDS + 1).is_some());
+    assert!(open_line_at(&fx.db, T0 + RENUDGE_AFTER_SECONDS + 2).is_none(), "offered the last time: not open");
+}
+
 #[test]
 fn a_reported_candidate_is_not_offered_again() {
     let mut fx = Fx::new();
