@@ -1750,17 +1750,12 @@ fn language_gate_open(rule: &OptInRule, haystack_lower: &str, prompt_lower: &str
 // ask for one - that answer failed to do what was asked and must still be
 // challenged for its length, same as before this field existed.
 
-/// Whether trimmed line `line` opens with a markdown list marker: a bullet
-/// (`-`, `*`, `+`) followed by a space (or nothing but the bullet itself),
-/// or an ordered marker (one or more digits then `.` or `)`) followed by a
-/// space or nothing. A markdown table row (a line that opens with `|` and
-/// holds a second `|`) is a list line too: a table is the list an owner asks
-/// for when he says "per wallet" or "what do these hold" (34 of the 531 length
-/// holds of 30 days were tables, counted 2026-11-29). KNOWN NOT RECOGNISED,
-/// stated plainly rather than silently missed: a glossary-style
-/// `**term**: description` line, or a numbered marker using a different
-/// closing punctuation - see this section's own doc comment on the honest
-/// scope this was kept to.
+/// Whether trimmed line `line` opens with a list marker: a bullet (`-`, `*`, `+`) followed by a
+/// space (or nothing but the bullet itself), or an ordered marker (one or more digits then `.` or
+/// `)`, or one or two digits then `:`) followed by a space or nothing, or a glossary entry
+/// (`**term**: description` or `**term:** description`). A markdown table row (a line that opens
+/// with `|` and holds a second `|`) is a list line too: a table is the list an owner asks for when
+/// he says "per wallet" or "what do these hold".
 fn is_list_line(line: &str) -> bool {
     let t = line.trim();
     if let Some(row) = t.strip_prefix('|') {
@@ -1768,17 +1763,30 @@ fn is_list_line(line: &str) -> bool {
     }
     let mut chars = t.chars();
     match chars.next() {
-        Some('-') | Some('*') | Some('+') => return matches!(chars.next(), Some(' ') | None),
+        Some('-') | Some('*') | Some('+') => return matches!(chars.next(), Some(' ') | None) || is_glossary_entry(t),
         _ => {}
     }
     let after_digits = t.trim_start_matches(|c: char| c.is_ascii_digit());
     if after_digits.len() == t.len() {
         return false; // no leading digit at all
     }
-    if let Some(rest) = after_digits.strip_prefix('.').or_else(|| after_digits.strip_prefix(')')) {
+    // A colon closes a step number (`1:`, `12:`), not a year or an amount (`2026: the year`).
+    let digits = t.len() - after_digits.len();
+    let closers: &[char] = if digits <= 2 { &['.', ')', ':'] } else { &['.', ')'] };
+    if let Some(rest) = after_digits.strip_prefix(closers) {
         return rest.starts_with(' ') || rest.is_empty();
     }
     false
+}
+
+/// A glossary entry: `**term**: description` or `**term:** description`, with a term and a
+/// description after it.
+fn is_glossary_entry(t: &str) -> bool {
+    let Some(rest) = t.strip_prefix("**") else { return false };
+    let Some(close) = rest.find("**") else { return false };
+    let (term, after) = (&rest[..close], &rest[close + 2..]);
+    let described = |text: &str| text.strip_prefix(' ').is_some_and(|d| !d.trim().is_empty());
+    !term.trim().is_empty() && (after.strip_prefix(':').is_some_and(described) || (term.ends_with(':') && described(after)))
 }
 
 /// Whether `haystack_lower` reads as a LIST: at least three non-blank lines
@@ -3479,6 +3487,18 @@ mod tests {
         assert!(not_asked.block_reason.is_some(), "a table nobody asked for is still held for its length");
         assert!(!is_list_line("a | b"), "a pipe inside a sentence is no table row");
         assert!(!is_list_line("| alone"), "one pipe is no row");
+    }
+
+    /// A glossary entry and a numbered marker that closes with a colon are list lines; a bold
+    /// phrase inside a sentence, a bold line with no description and a bare number are not.
+    #[test]
+    fn a_glossary_entry_and_a_colon_numbered_marker_are_list_lines() {
+        for line in ["**wallet**: the account that holds the coins", "**wallet:** the account that holds the coins", "  **Wallet**: x", "1: first step", "12) second step", "3. third step"] {
+            assert!(is_list_line(line), "{line}");
+        }
+        for line in ["**wallet** is the account that holds the coins", "**wallet**:", "**wallet**: ", "****: nothing", "2026: the year", "1:2", "1", "plain prose: with a colon"] {
+            assert!(!is_list_line(line), "{line}");
+        }
     }
 
     /// THE DEFECT THIS PREVENTS (FALSE BLOCK A): a list the owner explicitly

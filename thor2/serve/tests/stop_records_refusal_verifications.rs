@@ -62,7 +62,7 @@ fn attester_events(db: &Path) -> usize {
 fn refuse(db: &Path, session: &str, target: &str, tool_use_id: &str) -> i64 {
     let mut store = EventStore::open_existing(db).unwrap();
     serve::deliver::record_delivery_with_trigger(&mut store, session, session, "hook", "2026-09-28T00:00:00Z", &["no-force".to_string()], Some(target));
-    serve::deliver::record_gate_outcome_for_call(&mut store, session, session, "hook", "2026-09-28T00:00:01Z", true, "no-force", target, Some(tool_use_id));
+    serve::deliver::record_gate_outcome(&mut store, &serve::deliver::GateOutcome { session_id: session, lineage_id: session, actor: "hook", at: "2026-09-28T00:00:01Z", refused: true, entity_id: "no-force", target, tool_use_id: Some(tool_use_id) });
     store.get_events_by_entity("no-force").unwrap().last().unwrap().seq
 }
 

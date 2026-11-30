@@ -3,6 +3,9 @@
 //! call in `main` being dropped. The transcripts folder is a throwaway sandbox
 //! (`USERPROFILE` and `HOME` point at it), never the real user's.
 
+mod common;
+use common::InHome;
+
 use std::process::Command;
 use thor_core::event_store::EventStore;
 
@@ -15,7 +18,7 @@ fn doctor_output(home: &std::path::Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(&db)
-        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home)
         .env("HOME", home)
         .output()
         .unwrap();

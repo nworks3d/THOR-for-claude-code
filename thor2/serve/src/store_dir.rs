@@ -378,8 +378,8 @@ mod tests {
     use super::*;
 
     /// A lock that keeps changing hands is busy, not stuck: six hooks that each hold it for 300 ms
-    /// (1.8 s in all) all take it for real. Waiting a second in all made the last ones give up and
-    /// write beside the others, losing their updates.
+    /// (1.8 s in all) all take it for real. A waiter that gave up after a second would write beside
+    /// the others and lose their updates.
     #[test]
     fn a_waiter_outlasts_a_lock_that_keeps_changing_hands() {
         let dir = tempfile::tempdir().unwrap();
@@ -399,8 +399,8 @@ mod tests {
         assert_eq!(taken, vec![true; 6], "every waiter got the lock for real");
     }
 
-    /// A holder of the same process that is slow (here 1.5 s, longer than the second a waiter gives
-    /// a stuck holder) is not stuck: the waiter still gets the lock for real.
+    /// A holder of the same process that is slow (here 1.5 s, far below `LOCK_WAIT_MAX`) is not
+    /// stuck: the waiter still gets the lock for real.
     #[test]
     fn a_waiter_outlasts_a_slow_holder_of_its_own_process() {
         let dir = tempfile::tempdir().unwrap();

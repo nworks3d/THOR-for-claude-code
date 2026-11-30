@@ -55,20 +55,18 @@ fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("install.ps1")
 }
 
-/// The script installs git and the C++ runtime when they are missing. A test must
-/// not install software, so on a machine that lacks either it does not run.
-fn machine_is_ready() -> bool {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+/// The script installs git and the C++ runtime when they are missing, and a test must not install
+/// software. So a machine that lacks either fails these tests with a plain message, instead of
+/// passing without having run the script.
+fn require_machine_is_ready() {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
     let system = Path::new(&root).join("System32");
     let runtime = ["vcruntime140.dll", "msvcp140.dll"].iter().all(|f| system.join(f).exists());
-    let git = thor_core::process::without_console_window(Command::new("git").arg("--version"))
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if !(runtime && git) {
-        eprintln!("skipped: git or the C++ runtime is missing here, and the script would install it");
-    }
-    runtime && git
+    let git = thor_core::process::without_console_window(Command::new("git").arg("--version")).output().map(|o| o.status.success()).unwrap_or(false);
+    assert!(
+        runtime && git,
+        "these tests run the real install.ps1, which installs git and the C++ runtime when they are missing; install both on this machine first (git on the PATH: {git}, C++ runtime: {runtime})"
+    );
 }
 
 fn powershell(command: &str, envs: &[(&str, &OsStr)]) -> Output {
@@ -252,9 +250,7 @@ fn hold_without_sharing(root: &Path, file: &Path) -> Guard {
 
 #[test]
 fn a_program_in_use_is_replaced_and_the_old_one_is_kept_aside_until_a_later_run() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -304,9 +300,7 @@ fn a_program_in_use_is_replaced_and_the_old_one_is_kept_aside_until_a_later_run(
 
 #[test]
 fn a_failure_halfway_puts_every_file_back_and_says_so() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -340,9 +334,7 @@ fn a_failure_halfway_puts_every_file_back_and_says_so() {
 
 #[test]
 fn a_folder_somebody_is_working_in_does_not_stop_the_update() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -360,9 +352,7 @@ fn a_folder_somebody_is_working_in_does_not_stop_the_update() {
 
 #[test]
 fn a_folder_that_is_a_link_to_another_folder_is_updated_through_the_link() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let real = root.path().join("where").join("real");
     let home = root.path().join("where").join("thor2");
@@ -386,9 +376,7 @@ fn a_folder_that_is_a_link_to_another_folder_is_updated_through_the_link() {
 
 #[test]
 fn an_earlier_install_that_is_not_running_is_replaced_whole_and_what_else_sat_there_stays() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -416,9 +404,7 @@ fn an_earlier_install_that_is_not_running_is_replaced_whole_and_what_else_sat_th
 
 #[test]
 fn leftovers_of_earlier_updates_are_deleted_and_nothing_else_is() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -444,9 +430,7 @@ fn leftovers_of_earlier_updates_are_deleted_and_nothing_else_is() {
 
 #[test]
 fn a_first_install_into_a_folder_that_does_not_exist_yet_works() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     let release = build_release(root.path(), "new");
@@ -465,9 +449,7 @@ fn a_first_install_into_a_folder_that_does_not_exist_yet_works() {
 
 #[test]
 fn a_download_that_cannot_be_unpacked_changes_nothing() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     earlier_install(&home);
@@ -486,9 +468,7 @@ fn a_download_that_cannot_be_unpacked_changes_nothing() {
 
 #[test]
 fn a_download_that_cannot_be_unpacked_leaves_no_folder_when_there_was_none() {
-    if !machine_is_ready() {
-        return;
-    }
+    require_machine_is_ready();
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("where").join("thor2");
     let release = build_broken_release(root.path());

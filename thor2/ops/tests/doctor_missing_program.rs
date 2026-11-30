@@ -3,6 +3,9 @@
 //! quarantined sync.exe and nothing said so for two days), and the ship line
 //! tells "never recorded" apart from "ran and failed".
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use thor_core::event_store::EventStore;
@@ -13,7 +16,7 @@ fn run_doctor(db: &Path, home: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(db)
-        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home)
         .env("HOME", home)
         // This fixture's own scheduled tasks; the machine's are never read.
         .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))

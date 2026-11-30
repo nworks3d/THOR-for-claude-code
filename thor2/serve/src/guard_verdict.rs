@@ -720,16 +720,22 @@ fn owned(pool: std::rc::Rc<Vec<LiveItem>>) -> Vec<LiveItem> {
     std::rc::Rc::try_unwrap(pool).unwrap_or_else(|shared| (*shared).clone())
 }
 
-/// The store's live items for one decision, and the projects they are filed
-/// under - each read from the store the first time it is asked, and never
-/// again: the project scope of a call and its `requires` arm share one read
-/// (one per hook call, or one for a whole replay of many calls).
 /// The checked rules as they were last read, with the state of the notes they were read from.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct KeptChecked {
     fingerprint: (i64, i64),
     items: Vec<model::item::Item>,
 }
+
+/// The store's live items for one decision, and the projects they are filed
+/// under - each read from the store the first time it is asked, and never
+/// again: the project scope of a call and its `requires` arm share one read
+/// (one per hook call, or one for a whole replay of many calls).
+/// The two lists of places a candidate pool is read for (`live::candidates_for`).
+type PoolKey = (Vec<String>, Vec<String>);
+
+/// A candidate pool, shared between the calls of a replay.
+type Pool = std::rc::Rc<Vec<LiveItem>>;
 
 pub struct Live<'a> {
     store: &'a EventStore,
@@ -743,10 +749,9 @@ pub struct Live<'a> {
     /// candidate pool (`live::candidates_for`) is read and parsed once, not
     /// once per call, and no staleness pool is copied out.
     replay: bool,
-    // A replay cache keyed by the two lists a pool is read for, used in this struct only; a named type would only rename it.
-    #[allow(clippy::type_complexity)]
-    pools: std::cell::RefCell<HashMap<(Vec<String>, Vec<String>), std::rc::Rc<Vec<LiveItem>>>>,
-    always: std::cell::RefCell<HashMap<Option<String>, std::rc::Rc<Vec<LiveItem>>>>,
+    /// A replay cache keyed by the two lists a pool is read for.
+    pools: std::cell::RefCell<HashMap<PoolKey, Pool>>,
+    always: std::cell::RefCell<HashMap<Option<String>, Pool>>,
 }
 
 impl<'a> Live<'a> {

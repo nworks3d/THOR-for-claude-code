@@ -40,8 +40,8 @@ pub struct Targets {
 }
 
 impl Targets {
-    /// The files THOR's install touched, found where Claude Code keeps them (4.8,
-    /// `serve::claude_dirs`): in the folder `config_dir` names when it is set and not
+    /// The files THOR's install touched, found where Claude Code keeps them
+    /// (`serve::claude_dirs`): in the folder `config_dir` names when it is set and not
     /// empty, else under `home`. `settings` and `claude_json` are the files a person
     /// named by hand (`--settings`, `--mcp-json`); they win. `None` when a file is
     /// neither named nor findable (no home folder at all).

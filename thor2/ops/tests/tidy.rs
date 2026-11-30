@@ -5,6 +5,9 @@
 //! throwaway sandbox, so no real file of the machine is ever opened. All file
 //! names and contents are invented.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use thor_core::event_store::EventStore;
@@ -37,7 +40,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.path("localappdata"));
         cmd.env("GIT_CONFIG_GLOBAL", self.path(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");

@@ -288,7 +288,7 @@ fn a_held_store_directory_takes_no_corpus_write() {
         let _hold = serve::store_dir::hold(&fx.db());
         let done = fx.record();
         assert_eq!(done.calls, 0);
-        corpus::record_reply(&fx.db(), &corpus::reply_row(NOW, SESSION, false, false, "/work", "a reply", "a prompt", &[], false, false, ""));
+        corpus::record_reply(&fx.db(), &corpus::reply_row(&corpus::ReplyJudged { t: NOW, session: SESSION, subagent: false, owner_reads: false, cwd: "/work", reply: "a reply", prompt: "a prompt", commands: &[], held: false, warn: false, why: "" }));
     }
     assert!(!corpus::calls_path(&fx.db()).exists(), "--no-record leaves the directory as it found it");
     assert!(!corpus::replies_path(&fx.db()).exists());
@@ -459,7 +459,7 @@ fn a_back_fill_of_replies_runs_once_and_a_reply_the_live_stop_also_recorded_coun
     ];
     fx.write(&lines);
     // The live Stop recorded the same reply a moment earlier.
-    corpus::record_reply(&fx.db(), &corpus::reply_row(now - 881, SESSION, false, false, "/work/demo", "all green", "status?", &[], false, false, ""));
+    corpus::record_reply(&fx.db(), &corpus::reply_row(&corpus::ReplyJudged { t: now - 881, session: SESSION, subagent: false, owner_reads: false, cwd: "/work/demo", reply: "all green", prompt: "status?", commands: &[], held: false, warn: false, why: "" }));
     let done = corpus::backfill(&fx.db(), &fx.root(), Duration::from_secs(30), now);
     assert_eq!(done.replies, 1);
     assert_eq!(corpus::load_replies(&fx.db(), now).len(), 1, "one reply, not two");
@@ -508,7 +508,7 @@ fn switching_recording_off_keeps_nothing_and_the_sweep_says_it_has_no_data() {
     assert!(!serve::plan::recording_on(&fx.db()));
 
     assert_eq!(fx.record().calls, 0, "no call is recorded at a Stop");
-    corpus::record_reply(&fx.db(), &corpus::reply_row(NOW, SESSION, false, false, "/work", "a reply", "a prompt", &[], false, false, ""));
+    corpus::record_reply(&fx.db(), &corpus::reply_row(&corpus::ReplyJudged { t: NOW, session: SESSION, subagent: false, owner_reads: false, cwd: "/work", reply: "a reply", prompt: "a prompt", commands: &[], held: false, warn: false, why: "" }));
     let filled = corpus::backfill(&fx.db(), &fx.root(), Duration::from_secs(30), NOW);
     assert_eq!((filled.calls, filled.replies), (0, 0), "and a back-fill records nothing either");
     assert!(!corpus::calls_path(&fx.db()).exists() && !corpus::replies_path(&fx.db()).exists(), "no file is even created");

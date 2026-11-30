@@ -2,6 +2,9 @@
 //! records it with its source in the mode sidecar, and lets the user correct
 //! it with `--set-plan`. All against a throwaway home folder.
 
+mod common;
+use common::InHome;
+
 use serve::plan::{read, Plan, PlanSource};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -12,7 +15,7 @@ fn install(home: &Path, args: &[&str]) -> Output {
         .current_dir(repo.path())
         .args(args)
         .env("HOME", home)
-        .env("USERPROFILE", home).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home)
         .env("LOCALAPPDATA", home.join("localappdata"))
         .env("GIT_CONFIG_GLOBAL", home.join(".gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")

@@ -6,6 +6,9 @@
 //! Every run has HOME, USERPROFILE, LOCALAPPDATA, APPDATA and the global git
 //! config pointed at a throwaway folder.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -32,7 +35,7 @@ impl Machine {
             .arg("--db")
             .arg(self.db())
             .env("HOME", &self.home)
-            .env("USERPROFILE", &self.home).env_remove("CLAUDE_CONFIG_DIR")
+            .in_home(&self.home)
             .env("LOCALAPPDATA", self.home.join("lad"))
             .env("APPDATA", self.home.join("ad"))
             .env("GIT_CONFIG_GLOBAL", self.home.join(".gitconfig"))

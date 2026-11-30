@@ -132,16 +132,3 @@ impl Cursors {
         self.changed = false;
     }
 }
-
-#[cfg(test)]
-thread_local! {
-    /// Bytes the scans of this thread read from transcript files (tests only).
-    pub static BYTES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Count `n` bytes read by a transcript scan (a no-op outside tests).
-pub fn count_read(n: usize) {
-    #[cfg(test)]
-    BYTES_READ.with(|c| c.set(c.get() + n as u64));
-    let _ = n;
-}

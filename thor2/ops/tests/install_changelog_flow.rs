@@ -5,6 +5,9 @@
 //! repeat, an older memory gets the flow notes when the answer is yes, and with
 //! "off" the notes are not selected in that project.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use thor_core::event_store::EventStore;
@@ -28,7 +31,7 @@ impl Sandbox {
             .current_dir(cwd)
             .args(args)
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+            .in_home(self.home.path())
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

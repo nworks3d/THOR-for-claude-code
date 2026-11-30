@@ -21,6 +21,9 @@
 //! tests are about the project marker and the code index, not the tool
 //! server registration `install_tool_server.rs`'s own tests already cover.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -46,7 +49,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         // Belt and braces beyond HOME/USERPROFILE: these two guarantee
         // `git config --global core.hooksPath ...` (the installer's one

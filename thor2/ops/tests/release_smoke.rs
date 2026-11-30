@@ -40,6 +40,9 @@
 //! OUTPUT: one `PASS`/`FAIL` line per step, then a panic (non-zero exit) if
 //! any step failed.
 
+mod common;
+use common::InHome;
+
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -209,7 +212,7 @@ impl Smoke {
         let home = self.home();
         let mut cmd = Command::new(self.exe(name));
         cmd.current_dir(self.elsewhere());
-        cmd.env("HOME", &home).env("USERPROFILE", &home).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.env("HOME", &home).in_home(&home);
         cmd.env("LOCALAPPDATA", home.join("localappdata")).env("APPDATA", home.join("appdata"));
         cmd.env("XDG_DATA_HOME", home.join("xdg-data")).env("XDG_CONFIG_HOME", home.join("xdg-config"));
         cmd.env("GIT_CONFIG_GLOBAL", home.join(".gitconfig")).env("GIT_CONFIG_NOSYSTEM", "1");
@@ -664,7 +667,7 @@ impl Smoke {
         let mut cmd = Command::new(&parts[0]);
         cmd.args(&parts[1..]);
         let home = self.home();
-        cmd.current_dir(self.elsewhere()).env("HOME", &home).env("USERPROFILE", &home).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.current_dir(self.elsewhere()).env("HOME", &home).in_home(&home);
         cmd.env("LOCALAPPDATA", home.join("localappdata")).env("XDG_DATA_HOME", home.join("xdg-data"));
         let payload = json!({
             "hook_event_name": "PreToolUse",
@@ -723,7 +726,7 @@ impl Smoke {
         let mut cmd = Command::new(&parts[0]);
         cmd.args(&parts[1..]);
         let home = self.home();
-        cmd.current_dir(cwd).env("HOME", &home).env("USERPROFILE", &home).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.current_dir(cwd).env("HOME", &home).in_home(&home);
         cmd.env("LOCALAPPDATA", home.join("localappdata")).env("XDG_DATA_HOME", home.join("xdg-data"));
         let out = run(cmd, Some(&payload.to_string()), Duration::from_secs(60))?;
         if !out.ok() {

@@ -1294,7 +1294,6 @@ fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<
         if reader.read_until(b'\n', &mut raw).ok()? == 0 {
             return Some((found, end));
         }
-        crate::transcript_cursor::count_read(raw.len());
         if raw.last() == Some(&b'\n') {
             end = at + raw.len() as u64;
         }
@@ -2546,17 +2545,7 @@ pub mod fixture {
             &[rule_id.to_string()],
             Some(target),
         );
-        crate::deliver::record_gate_outcome_for_call(
-            store,
-            session,
-            session,
-            ASSISTANT_DELIVERY_ACTOR,
-            "2026-09-28T00:00:01Z",
-            true,
-            rule_id,
-            target,
-            Some(tool_use_id),
-        );
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: ASSISTANT_DELIVERY_ACTOR, at: "2026-09-28T00:00:01Z", refused: true, entity_id: rule_id, target, tool_use_id: Some(tool_use_id) });
         let seq = store.get_events_by_entity(rule_id).expect("fixture log").last().expect("the refusal").seq;
         main_transcript(root, session).block(tool_use_id, tool, &input, &block_reason(rule_id, target)).write();
         record_refusal_verifications_in(store, session, Some(root));
@@ -2973,17 +2962,12 @@ mod tests {
         get_call(&file, "mcp__thor__get", "toolu_done", "the-note", Some((note, false)));
         get_call(&file, "mcp__thor__get", "toolu_running", "the-note", None);
         let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
-        let read = || crate::transcript_cursor::BYTES_READ.with(|c| c.get());
-        let before = read();
-        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1);
-        let first_pass = read() - before;
-        assert!(first_pass >= std::fs::metadata(&file).unwrap().len(), "the first Stop reads the whole file");
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1, "the first Stop reads the whole file");
 
         // The running call keeps the cursor in front of itself: it is looked at again, nothing before it.
-        let before = read();
-        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0);
-        let second_pass = read() - before;
-        assert!(second_pass < first_pass, "the finished call is not read again");
+        // The finished call is changed in place behind the cursor: a Stop that read it again would find a new read.
+        change_in_place(&file, "toolu_done", "toolu_swap");
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0, "the finished call is not read again");
 
         let answer = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_running",
             "content": [{"type": "text", "text": note}]}]}});
@@ -2993,9 +2977,18 @@ mod tests {
             writeln!(f, "{answer}").unwrap();
         }
         assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1, "the answer that arrived later counts");
-        let before = read();
-        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0);
-        assert_eq!(read() - before, 0, "now nothing is read twice");
+        change_in_place(&file, "toolu_swap", "toolu_swop");
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0, "now nothing is read twice");
+    }
+
+    /// Rewrite `from` as `to` in the transcript, in place: the file keeps its length, so a read
+    /// that starts behind the change never sees it, and one that starts at the front finds a
+    /// different call.
+    fn change_in_place(file: &Path, from: &str, to: &str) {
+        assert_eq!(from.len(), to.len());
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(file, text.replace(from, to)).unwrap();
     }
 
     fn absent_rule() -> Item {
@@ -3041,7 +3034,7 @@ mod tests {
     }
 
     fn refuse(store: &mut EventStore, session: &str, actor: &str, id: &str, target: &str, tool_use_id: Option<&str>) -> Event {
-        crate::deliver::record_gate_outcome_for_call(store, session, session, actor, "2026-09-28T00:00:01Z", true, id, target, tool_use_id);
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor, at: "2026-09-28T00:00:01Z", refused: true, entity_id: id, target, tool_use_id });
         store.get_events_by_entity(id).unwrap().last().unwrap().clone()
     }
 

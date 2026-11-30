@@ -242,14 +242,12 @@ pub fn start(db: &Path, store: &mut EventStore, session_id: &str, project: &str,
 
 /// Why a start signal started nothing (step 24).
 #[derive(Debug, Clone, PartialEq, Eq)]
-// RunningElsewhere carries the other evaluation's whole start record on purpose, and every caller matches on it; boxing it would change them all.
-#[allow(clippy::large_enum_variant)]
 pub enum StartRefused {
     /// ONE EVALUATION PER PROJECT: another session runs this project's
     /// evaluation and showed activity on the log within
     /// `model::store::EVALUATION_IDLE_MINUTES` - its start, and how many
     /// minutes it has been quiet.
-    RunningElsewhere { start: EvaluationStart, idle_minutes: i64 },
+    RunningElsewhere { start: Box<EvaluationStart>, idle_minutes: i64 },
     /// The log could not be read or written (a hook run that holds the store
     /// read-only included).
     Store,
@@ -260,8 +258,6 @@ pub enum StartRefused {
 }
 
 /// `start`, saying why it started nothing (`StartRefused`).
-// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
-#[allow(clippy::result_large_err)]
 pub fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     let end = Instant::now() + start_box();
     let began = try_begin_until(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref(), Some(end))?;
@@ -297,16 +293,12 @@ pub fn running_elsewhere_note(start: &EvaluationStart, idle_minutes: i64) -> Str
 /// while that session showed activity within
 /// `model::store::EVALUATION_IDLE_MINUTES`, and is closed as SUPERSEDED once
 /// it has been quiet longer - never voided: its verdicts and edits stay.
-// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
-#[allow(clippy::result_large_err)]
 pub fn try_begin(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     try_begin_in(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `try_begin`, reading the owner's messages (`crate::said`) from the session
 /// transcripts under `transcripts` instead of the real folder.
-// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
-#[allow(clippy::result_large_err)]
 pub fn try_begin_in(
     db: &Path,
     store: &mut EventStore,
@@ -320,8 +312,6 @@ pub fn try_begin_in(
 
 /// `try_begin_in`, finished by `end` when one is given: the owner's messages are read for no
 /// longer than what is left of it.
-// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
-#[allow(clippy::result_large_err)]
 pub fn try_begin_until(
     db: &Path,
     store: &mut EventStore,
@@ -353,7 +343,7 @@ pub fn try_begin_until(
     for other in &others {
         let idle = crate::usefulness::session_idle_minutes(store, &other.frozen.session, now, model::store::EVALUATION_IDLE_MINUTES);
         if let Some(idle_minutes) = idle {
-            return Err(StartRefused::RunningElsewhere { start: other.clone(), idle_minutes });
+            return Err(StartRefused::RunningElsewhere { start: Box::new(other.clone()), idle_minutes });
         }
     }
     // The owner's messages are read before anything is written, under a time
@@ -3078,7 +3068,7 @@ mod tests {
             "background words ".repeat(12),
             "and more trailing words ".repeat(12)
         );
-        crate::corpus::record_reply(&db, &crate::corpus::reply_row(now - 500, "sess", false, false, "/work", "a reply", &prompt, &[], false, false, ""));
+        crate::corpus::record_reply(&db, &crate::corpus::reply_row(&crate::corpus::ReplyJudged { t: now - 500, session: "sess", subagent: false, owner_reads: false, cwd: "/work", reply: "a reply", prompt: &prompt, commands: &[], held: false, warn: false, why: "" }));
         let started = start(&db, &mut store, "sess", "p", "stop-ask").unwrap();
         let note = start_note(&started.start);
         let line = note.lines().find(|l| l.contains("(prompt) ram")).expect("the place is listed");

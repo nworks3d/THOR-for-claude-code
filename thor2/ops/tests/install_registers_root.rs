@@ -17,6 +17,9 @@
 //! after `git init` (and every clone is made with it), so the machine's own
 //! shared git hooks never act on a throwaway repository.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use thor_core::event_store::{EventKind, EventStore};
@@ -36,7 +39,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");

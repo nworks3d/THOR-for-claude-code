@@ -405,7 +405,7 @@ fn write_rulebook(dir: &Path) {
 }
 
 fn reply(t: i64, text: &str, held: bool) -> ReplyRow {
-    corpus::reply_row(t, "0a0a0a0a-1111-4222-8333-444444444444", false, false, "", text, "a question", &[], held, false, if held { "[THOR] check it yourself first" } else { "" })
+    corpus::reply_row(&corpus::ReplyJudged { t, session: "0a0a0a0a-1111-4222-8333-444444444444", subagent: false, owner_reads: false, cwd: "", reply: text, prompt: "a question", commands: &[], held, warn: false, why: if held { "[THOR] check it yourself first" } else { "" } })
 }
 
 fn write_replies(db: &Path, rows: &[ReplyRow]) {

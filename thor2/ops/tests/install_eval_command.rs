@@ -10,6 +10,9 @@
 //! and LOCALAPPDATA all point at one throwaway directory, so this can never
 //! touch a real `~/.claude` on the machine actually running the suite.
 
+mod common;
+use common::InHome;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -32,7 +35,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         // Belt and braces beyond HOME/USERPROFILE, same as
         // `install_project_index.rs`'s own sandbox: keeps the installer's one

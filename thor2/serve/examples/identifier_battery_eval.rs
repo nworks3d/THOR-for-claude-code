@@ -57,7 +57,7 @@
 
 use serde::Deserialize;
 use serve::embed::Embedder;
-use serve::lookup::{rank_literal_and_extras, search_with_expired};
+use serve::lookup::{rank_literal_and_extras, search_with_expired, Embeddings, ExtraFloor};
 use serve::semantic_paths::{default_model_dir, default_vectors_path};
 use serve::vectors::VectorStore;
 use std::collections::{HashMap, HashSet};
@@ -310,7 +310,7 @@ fn main() -> anyhow::Result<()> {
         // own doc comment on why extras are out of scope here).
         let empty_texts: HashMap<String, String> = HashMap::new();
         let (lit_a, _) =
-            rank_literal_and_extras("", &qvec, &literal_ids, &[], &vectors, &empty_texts, f32::INFINITY, 0);
+            rank_literal_and_extras("", &qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &empty_texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });
         arm_a.record(&lit_a, &q.gold);
         let e = per_cat_a.entry(q.category.clone()).or_insert((0, 0));
         e.1 += 1;
@@ -337,7 +337,7 @@ fn main() -> anyhow::Result<()> {
         // evidence that lookup.rs's shipped copy is not a divergent one.
         let real_texts: HashMap<String, String> =
             idx.iter().map(|&i| (ids[i].clone(), hits[i].item.text.clone())).collect();
-        let (lit_d, _) = rank_literal_and_extras(&q.query, &qvec, &literal_ids, &[], &vectors, &real_texts, f32::INFINITY, 0);
+        let (lit_d, _) = rank_literal_and_extras(&q.query, &qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &real_texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });
         arm_d.record(&lit_d, &q.gold);
         let lit_b25 = rank_bm25_fused(&literal_ids, &pool_docs, &query_tokens, &qvec, &vectors, 2.5);
         if lit_d != lit_b25 {

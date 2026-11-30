@@ -3,6 +3,9 @@
 //! folder, `doctor` says what the copy is, and a later `sync pull` repeats the
 //! remembered selection by itself.
 
+mod common;
+use common::InHome;
+
 use model::item::{Binding, Item, Kind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -65,7 +68,7 @@ impl Fx {
         command
             .current_dir(self.home.path())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+            .in_home(self.home.path())
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

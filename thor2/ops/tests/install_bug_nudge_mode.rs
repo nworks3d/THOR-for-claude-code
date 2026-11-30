@@ -5,6 +5,9 @@
 //! The CLI runs with HOME, USERPROFILE and LOCALAPPDATA pointed at a
 //! throwaway folder, like the other install tests.
 
+mod common;
+use common::InHome;
+
 use ops::install::{settle_mode, ModeHow};
 use serve::bug_report::Mode;
 use serve::thor_bugs::read_mode;
@@ -34,7 +37,7 @@ fn set_mode(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_install"))
         .args(args)
         .env("HOME", home.path())
-        .env("USERPROFILE", home.path()).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home.path())
         .env("LOCALAPPDATA", home.path().join("localappdata"))
         .output()
         .unwrap()
@@ -89,7 +92,7 @@ fn a_full_install_from_a_build_in_a_checkout_writes_release_mode() {
         .current_dir(repo.path())
         .arg("--no-mcp")
         .env("HOME", home.path())
-        .env("USERPROFILE", home.path()).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home.path())
         .env("LOCALAPPDATA", home.path().join("localappdata"))
         .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")

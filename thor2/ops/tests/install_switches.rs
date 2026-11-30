@@ -5,6 +5,9 @@
 //! Every run has HOME, USERPROFILE, LOCALAPPDATA and the global git config
 //! pointed at a throwaway folder, so no real file of the machine is touched.
 
+mod common;
+use common::InHome;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -59,7 +62,7 @@ impl Sandbox {
             cmd.arg("--serve-exe").arg(bin.path().join(format!("serve{ext}")));
         }
         cmd.env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+            .in_home(self.home.path())
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.gitconfig())
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -120,7 +123,7 @@ fn doctor_calls_a_no_to_the_connections_a_choice_not_a_problem() {
         .arg("--db")
         .arg(sb.db())
         .env("HOME", sb.home.path())
-        .env("USERPROFILE", sb.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(sb.home.path())
         .env("LOCALAPPDATA", sb.home.path().join("localappdata"))
         .output()
         .unwrap();
@@ -302,7 +305,7 @@ fn a_no_to_the_connections_keeps_the_daily_safety_copy_and_leaves_no_empty_lists
         .arg("--db")
         .arg(sb.db())
         .env("HOME", sb.home.path())
-        .env("USERPROFILE", sb.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(sb.home.path())
         .env("LOCALAPPDATA", sb.home.path().join("localappdata"))
         .output()
         .unwrap();

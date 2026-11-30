@@ -4,6 +4,9 @@
 //! then present but dead. The installer launches the program once and refuses,
 //! in plain words, rather than writing hooks that can never speak.
 
+mod common;
+use common::InHome;
+
 use std::process::Command;
 
 #[test]
@@ -22,7 +25,7 @@ fn install_refuses_a_serve_program_that_cannot_be_started_and_writes_nothing() {
         .arg("--settings")
         .arg(&settings)
         .env("HOME", home.path())
-        .env("USERPROFILE", home.path()).env_remove("CLAUDE_CONFIG_DIR")
+        .in_home(home.path())
         .env("LOCALAPPDATA", home.path().join("localappdata"))
         .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")

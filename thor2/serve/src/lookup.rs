@@ -1163,19 +1163,35 @@ fn extras_above_floor(
     extras
 }
 
+/// The embeddings and the texts of the candidates being ranked (`rank_literal_and_extras`).
 #[cfg(feature = "semantic")]
-// Public and shared with the evaluation examples; each argument is a different input of one ranking, and a struct would change every caller.
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+pub struct Embeddings<'a> {
+    pub vectors: &'a HashMap<String, Vec<f32>>,
+    pub texts: &'a HashMap<String, String>,
+}
+
+/// Which candidates that are not literal hits are added, and how many (`rank_literal_and_extras`).
+#[cfg(feature = "semantic")]
+#[derive(Clone, Copy)]
+pub struct ExtraFloor {
+    /// The lowest cosine to the query that earns a place.
+    pub min_similarity: f32,
+    /// The most that are added.
+    pub max_extra: usize,
+}
+
+#[cfg(feature = "semantic")]
 pub fn rank_literal_and_extras(
     query: &str,
     query_vec: &[f32],
     literal_ids: &[String],
     all_candidate_ids: &[String],
-    vectors: &HashMap<String, Vec<f32>>,
-    texts: &HashMap<String, String>,
-    min_similarity: f32,
-    max_extra: usize,
+    embeddings: &Embeddings,
+    floor: &ExtraFloor,
 ) -> (Vec<String>, Vec<String>) {
+    let Embeddings { vectors, texts } = *embeddings;
+    let ExtraFloor { min_similarity, max_extra } = *floor;
     let mut lit: Vec<(f64, String)> = literal_ids
         .iter()
         .cloned()
@@ -1371,16 +1387,7 @@ pub fn search_best_effort_cached(
     // match, not the one with the smallest database id. A literal match is
     // already a strong signal, so NONE are dropped here - they are only
     // reordered.
-    let (lit_order, extra_order) = rank_literal_and_extras(
-        query,
-        &setup.query_vec,
-        &setup.literal_ids,
-        &setup.all_candidate_ids,
-        &setup.vectors,
-        &setup.texts,
-        MIN_SIMILARITY,
-        MAX_SEMANTIC_EXTRA,
-    );
+    let (lit_order, extra_order) = rank_literal_and_extras(query, &setup.query_vec, &setup.literal_ids, &setup.all_candidate_ids, &Embeddings { vectors: &setup.vectors, texts: &setup.texts }, &ExtraFloor { min_similarity: MIN_SIMILARITY, max_extra: MAX_SEMANTIC_EXTRA });
 
     let mut by_id = setup.by_id;
     let mut out = Vec::with_capacity(lit_order.len() + extra_order.len() + leg.id_hits.len());
@@ -1521,16 +1528,7 @@ pub fn explain_best_effort(
         };
     };
 
-    let (lit_order, extra_order) = rank_literal_and_extras(
-        query,
-        &setup.query_vec,
-        &setup.literal_ids,
-        &setup.all_candidate_ids,
-        &setup.vectors,
-        &setup.texts,
-        MIN_SIMILARITY,
-        MAX_SEMANTIC_EXTRA,
-    );
+    let (lit_order, extra_order) = rank_literal_and_extras(query, &setup.query_vec, &setup.literal_ids, &setup.all_candidate_ids, &Embeddings { vectors: &setup.vectors, texts: &setup.texts }, &ExtraFloor { min_similarity: MIN_SIMILARITY, max_extra: MAX_SEMANTIC_EXTRA });
     // The FULL (uncapped) extras ranking, so a cut-by-cap explanation can
     // count exactly how many outscored the named id - the same list
     // `rank_literal_and_extras` itself truncates to build `extra_order`.
@@ -2628,7 +2626,7 @@ mod rank_literal_and_extras_tests {
         v(&mut vectors, "strong", vec![0.99, 0.14]); // higher cosine to [1,0]
         let literal_ids = vec!["weak".to_string(), "strong".to_string()];
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(lit, vec!["strong".to_string(), "weak".to_string()], "the more similar literal hit must come first");
         assert!(extras.is_empty(), "an empty candidate pool yields no extras");
         let mut lit_sorted = lit.clone();
@@ -2651,7 +2649,7 @@ mod rank_literal_and_extras_tests {
         // "unscored" has no entry in `vectors` at all.
         let literal_ids = vec!["unscored".to_string(), "scored".to_string()];
         let texts = HashMap::new();
-        let (lit, _) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(lit, vec!["scored".to_string(), "unscored".to_string()], "with no BM25 signal, a hit with no vector never jumps ahead of a scored one");
     }
 
@@ -2668,7 +2666,7 @@ mod rank_literal_and_extras_tests {
         let literal_ids = vec!["lit1".to_string()];
         let all_ids: Vec<String> = vectors.keys().cloned().collect();
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &all_ids, &vectors, &texts, 0.5, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &all_ids, &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.5, max_extra: 10 });
         assert_eq!(lit, vec!["lit1".to_string()]);
         assert_eq!(extras.len(), 10, "the cap must never be exceeded");
         assert!(!extras.contains(&"lit1".to_string()), "a literal hit must never also appear as an extra");
@@ -2681,7 +2679,7 @@ mod rank_literal_and_extras_tests {
         let query_vec = vec![1.0, 0.0];
         v(&mut vectors, "far", vec![-1.0, 0.0]); // cosine -1.0
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &[], &["far".to_string()], &vectors, &texts, 0.45, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &[], &["far".to_string()], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.45, max_extra: 10 });
         assert!(lit.is_empty());
         assert!(extras.is_empty(), "a candidate scoring below the floor must never be added as an extra");
     }
@@ -2699,7 +2697,7 @@ mod rank_literal_and_extras_tests {
         let mut texts = HashMap::new();
         texts.insert("freq_hit".to_string(), "uniquetoken uniquetoken uniquetoken".to_string());
         texts.insert("single_hit".to_string(), "uniquetoken other unrelated padding words more".to_string());
-        let (lit, _) = rank_literal_and_extras("uniquetoken", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("uniquetoken", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(
             lit,
             vec!["freq_hit".to_string(), "single_hit".to_string()],
@@ -2721,7 +2719,7 @@ mod rank_literal_and_extras_tests {
         let mut texts = HashMap::new();
         texts.insert("no_vector_strong_bm25".to_string(), "rareterm rareterm rareterm rareterm rareterm".to_string());
         texts.insert("has_vector_weak_bm25".to_string(), "rareterm".to_string());
-        let (lit, _) = rank_literal_and_extras("rareterm", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("rareterm", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(
             lit,
             vec!["no_vector_strong_bm25".to_string(), "has_vector_weak_bm25".to_string()],

@@ -238,23 +238,26 @@ fn scrubbed(value: &Value, limit: usize, cut: &mut bool) -> Value {
     }
 }
 
+/// What the Stop knows of one reply the guard judged, for `reply_row`.
+#[derive(Clone, Copy)]
+pub struct ReplyJudged<'a> {
+    pub t: i64,
+    pub session: &'a str,
+    pub subagent: bool,
+    pub owner_reads: bool,
+    pub cwd: &'a str,
+    pub reply: &'a str,
+    pub prompt: &'a str,
+    pub commands: &'a [String],
+    pub held: bool,
+    pub warn: bool,
+    pub why: &'a str,
+}
+
 /// The reply row for one reply the guard judged. `reply`, `prompt` and
 /// `commands` are what the Stop already read; nothing is read again here.
-// Each argument is a different fact of the one reply the Stop judged, passed as its callers hold it; a struct would only move them.
-#[allow(clippy::too_many_arguments)]
-pub fn reply_row(
-    t: i64,
-    session: &str,
-    subagent: bool,
-    owner_reads: bool,
-    cwd: &str,
-    reply: &str,
-    prompt: &str,
-    commands: &[String],
-    held: bool,
-    warn: bool,
-    why: &str,
-) -> ReplyRow {
+pub fn reply_row(judged: &ReplyJudged) -> ReplyRow {
+    let ReplyJudged { t, session, subagent, owner_reads, cwd, reply, prompt, commands, held, warn, why } = *judged;
     let (reply, cut) = clip(reply, REPLY_CLIP);
     ReplyRow {
         t,
@@ -1054,7 +1057,7 @@ pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Ins
                     let t = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::eval_filing::unix_of_timestamp).unwrap_or(0);
                     let cwd = v.get("cwd").and_then(|c| c.as_str()).unwrap_or_default();
                     let sidechain = v.get("isSidechain").and_then(|s| s.as_bool()).unwrap_or(false);
-                    let mut row = reply_row(t, &ctx.session, ctx.agent || sidechain, false, cwd, &reply, &prompt, &commands, !said.is_empty(), false, &said.join("  ||  "));
+                    let mut row = reply_row(&ReplyJudged { t, session: &ctx.session, subagent: ctx.agent || sidechain, owner_reads: false, cwd, reply: &reply, prompt: &prompt, commands: &commands, held: !said.is_empty(), warn: false, why: &said.join("  ||  ") });
                     row.b.clear(); // read back from a transcript: the build that judged it is unknown
                     if !v.get("sessionId").and_then(|s| s.as_str()).unwrap_or_default().is_empty() {
                         row.s = v["sessionId"].as_str().unwrap_or_default().chars().take(8).collect();
@@ -1142,20 +1145,20 @@ fn folder_name(root: &Path, file: &Path) -> String {
         .to_string()
 }
 
+/// The settings of one recording pass (`record_files`).
+#[derive(Clone, Copy)]
+pub struct FilesPass<'a> {
+    pub fallback_project: Option<&'a str>,
+    pub build: &'a str,
+    /// How many bytes a file with no cursor yet is read from its end.
+    pub first_read_bytes: u64,
+    pub budget: Duration,
+}
+
 /// Record the new tool calls of `files` (transcript files under `root`),
 /// resuming each from its cursor, for at most `budget`.
-// Each argument is a different setting of one recording pass, passed as its two callers hold it; a struct would only move them.
-#[allow(clippy::too_many_arguments)]
-pub fn record_files(
-    db: &Path,
-    root: &Path,
-    files: &[PathBuf],
-    fallback_project: Option<&str>,
-    build: &str,
-    first_read_bytes: u64,
-    budget: Duration,
-    now: i64,
-) -> Recorded {
+pub fn record_files(db: &Path, root: &Path, files: &[PathBuf], pass: &FilesPass, now: i64) -> Recorded {
+    let FilesPass { fallback_project, build, first_read_bytes, budget } = *pass;
     let mut recorded = Recorded { complete: true, ..Default::default() };
     if crate::store_dir::is_held(&calls_path(db)) || !crate::plan::recording_on(db) {
         return recorded;
@@ -1227,7 +1230,7 @@ pub fn record_session(
             files.push(named.to_path_buf());
         }
     }
-    record_files(db, root, &files, fallback_project, crate::BUILD_ID, FIRST_READ_BYTES, Duration::from_millis(STOP_BUDGET_MS), now)
+    record_files(db, root, &files, &FilesPass { fallback_project, build: crate::BUILD_ID, first_read_bytes: FIRST_READ_BYTES, budget: Duration::from_millis(STOP_BUDGET_MS) }, now)
 }
 
 /// What a backfill did.
@@ -1263,7 +1266,7 @@ pub fn backfill(db: &Path, root: &Path, budget: Duration, now: i64) -> Backfille
             out.complete = false;
             break;
         }
-        let done = record_files(db, root, chunk, None, "", 256 * 1024 * 1024, left, now);
+        let done = record_files(db, root, chunk, &FilesPass { fallback_project: None, build: "", first_read_bytes: 256 * 1024 * 1024, budget: left }, now);
         out.files_read += done.files;
         out.calls += done.calls;
         if !done.complete {

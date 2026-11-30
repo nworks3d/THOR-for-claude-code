@@ -207,7 +207,6 @@ pub fn faults_in_file_from(
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
-        crate::transcript_cursor::count_read(raw.len());
         let line_start = at_line;
         at_line += raw.len() as u64;
         // A last line without its newline may still be growing: it is handled
@@ -473,8 +472,14 @@ mod tests {
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "the next Stop records it");
     }
 
-    fn bytes_read() -> u64 {
-        crate::transcript_cursor::BYTES_READ.with(|c| c.get())
+    /// Rewrite `from` as `to` in the transcript, in place: the file keeps its length, so a scan
+    /// that starts behind the change never sees it, and one that starts at the front finds a
+    /// different failure.
+    fn change_in_place(file: &std::path::Path, from: &str, to: &str) {
+        assert_eq!(from.len(), to.len());
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(file, text.replace(from, to)).unwrap();
     }
 
     /// THE STOP READS ONLY WHAT IS NEW. One main transcript was over 200 MB and every Stop read
@@ -489,32 +494,30 @@ mod tests {
         let first = [failure_line(OURS, 126, "", "toolu-1"), failure_line(OURS, 126, "", "toolu-2")].join("\n") + "\n";
         std::fs::write(&file, &first).unwrap();
         let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
-        let before = bytes_read();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2);
-        assert_eq!(bytes_read() - before, first.len() as u64, "the first Stop reads the whole file");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2, "the first Stop reads the whole file");
         assert!(dir.path().join(crate::transcript_cursor::FILE_NAME).exists(), "the cursor is kept beside the store");
 
-        let before = bytes_read();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0);
-        assert_eq!(bytes_read() - before, 0, "a second Stop reads no old bytes");
+        // A line changed behind the cursor is never looked at: a Stop that read the old bytes again would find a new failure.
+        change_in_place(&file, "toolu-1", "toolu-5");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "a second Stop reads no old bytes");
 
-        let more = [failure_line(OURS, 126, "", "toolu-3")].join("\n") + "\n";
+        let more = [failure_line(OURS, 126, "", "toolu-3")].join("
+") + "
+";
         {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
             f.write_all(more.as_bytes()).unwrap();
         }
-        let before = bytes_read();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new record");
-        assert_eq!(bytes_read() - before, more.len() as u64, "only the new bytes are read");
+        change_in_place(&file, "toolu-2", "toolu-6");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new bytes are read");
 
         // The file is replaced by a shorter one: read from byte 0 again.
-        let shorter = failure_line(OURS, 126, "", "toolu-9") + "\n";
+        let shorter = failure_line(OURS, 126, "", "toolu-9") + "
+";
         assert!(shorter.len() < first.len() + more.len());
         std::fs::write(&file, &shorter).unwrap();
-        let before = bytes_read();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
-        assert_eq!(bytes_read() - before, shorter.len() as u64, "a shrunk file is read from the start");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "a shrunk file is read from the start");
     }
 
     /// THE HOST-WIDE DECISION DOES NOT DEPEND ON WHERE A SCAN STARTS. A failure of another

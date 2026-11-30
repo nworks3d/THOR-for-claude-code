@@ -5,6 +5,9 @@
 //! never touches a hook that is not the backup, and can be undone.
 //! Everything runs against a throwaway home folder and a throwaway git config.
 
+mod common;
+use common::InHome;
+
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -39,7 +42,7 @@ impl Fx {
             .arg("--db")
             .arg(self.db())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR")
+            .in_home(self.home.path())
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             // No identity anywhere: the install must cope on its own.
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))

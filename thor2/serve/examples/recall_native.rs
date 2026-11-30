@@ -50,7 +50,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serve::embed::Embedder;
 use serve::live::live_items;
-use serve::lookup::rank_literal_and_extras;
+use serve::lookup::{rank_literal_and_extras, Embeddings, ExtraFloor};
 use serve::semantic_paths::{default_model_dir, default_vectors_path};
 use serve::vectors::VectorStore;
 use std::collections::{HashMap, HashSet};
@@ -190,7 +190,7 @@ fn literal_order(
     // Per query, exactly as `rank_live` does it - see `Item::parts`.
     let vectors = best_chunk_map(ids, items, qvec);
     let (lit_order, _extras) =
-        rank_literal_and_extras(qlower, qvec, &literal_ids, &[], &vectors, texts, f32::INFINITY, 0);
+        rank_literal_and_extras(qlower, qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });
     lit_order.iter().map(|id| id2idx[id]).collect()
 }
 
@@ -214,7 +214,7 @@ fn rank_live(
     // Built per query, never hoisted: see `Item::parts`.
     let vectors = best_chunk_map(ids, items, qvec);
     let (lit_order, extra_order) =
-        rank_literal_and_extras(qlower, qvec, &literal_ids, ids, &vectors, texts, min_similarity, max_extra);
+        rank_literal_and_extras(qlower, qvec, &literal_ids, ids, &Embeddings { vectors: &vectors, texts }, &ExtraFloor { min_similarity, max_extra });
     lit_order.into_iter().chain(extra_order).map(|id| id2idx[&id]).collect()
 }
 

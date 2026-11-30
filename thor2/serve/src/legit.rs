@@ -408,7 +408,7 @@ mod tests {
     }
 
     fn refused(store: &mut EventStore, session: &str, target: &str) {
-        crate::deliver::record_gate_outcome(store, session, session, "hook", "2026-09-28T00:00:01Z", true, "r", target);
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: "hook", at: "2026-09-28T00:00:01Z", refused: true, entity_id: "r", target, tool_use_id: None });
     }
 
     fn texts(corpus: &Corpus) -> Vec<&str> {

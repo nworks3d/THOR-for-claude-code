@@ -84,20 +84,6 @@ fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
         .is_some_and(|args| args.iter().filter_map(|a| a.as_str()).any(|a| wanted.contains(&folded(a))))
 }
 
-/// The short version of the report, in plain words: is the memory there, is
-/// it connected to Claude Code, can the assistant save notes, and is the
-/// folder this was run from a topic or project with its own memory. Nothing
-/// here uses THOR's own vocabulary, and each problem ends in one next step.
-///
-/// `settings` and `mcp_json` are the files Claude Code reads (the installer's
-/// defaults); `cwd` is the folder doctor was run from.
-///
-/// This form looks at nothing outside the memory's own folder and the machine's model
-/// folder; doctor itself calls `plain_summary_with`, handing in what it has read once.
-pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>) -> Vec<String> {
-    plain_summary_with(db, cwd, settings, mcp_json, &SummaryInputs::default())
-}
-
 /// What the short summary also states and doctor reads ONCE, because reading it is slow
 /// (the transcripts of a week) or because the person may have named it (`--model-dir`).
 #[derive(Default)]
@@ -108,7 +94,15 @@ pub struct SummaryInputs {
     pub model_dir: Option<PathBuf>,
 }
 
-/// `plain_summary` with its inputs. Every PROBLEM names the one next step.
+/// The short version of the report, in plain words: is the memory there, is
+/// it connected to Claude Code, can the assistant save notes, and is the
+/// folder this was run from a topic or project with its own memory. Nothing
+/// here uses THOR's own vocabulary, and each problem ends in one next step.
+///
+/// `settings` and `mcp_json` are the files Claude Code reads (the installer's
+/// defaults); `cwd` is the folder doctor was run from.
+///
+/// `inputs` is what doctor has read once (see `SummaryInputs`); every PROBLEM names the one next step.
 pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>, inputs: &SummaryInputs) -> Vec<String> {
     let _one_reading = share_one_reading_of_the_log();
     let ask = "ask your assistant to run THOR's install again, then restart Claude Code";
@@ -315,6 +309,12 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
 
     lines.push("Everything below is the detailed report, written for your assistant. You do not need to read it.".to_string());
     lines
+}
+
+/// `plain_summary_with` with nothing read beforehand: no hook failures, the default model folder.
+#[cfg(test)]
+fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>) -> Vec<String> {
+    plain_summary_with(db, cwd, settings, mcp_json, &SummaryInputs::default())
 }
 
 /// How long a state file that was set aside stays a PROBLEM of the short summary.
@@ -1071,22 +1071,6 @@ pub fn stop_budget_line(db: &Path) -> Option<String> {
         serve::time::iso8601_from_unix(skips.last_at),
         skips.last_step
     ))
-}
-
-/// THE FAILURE NOBODY COULD REPORT. A hook Claude Code cannot start (Windows
-/// Smart App Control or an antivirus blocking `serve.exe`, a permission, the
-/// wrong shell) leaves a record in the session's transcript and nothing in
-/// THOR, so the memory was silent with no error anywhere. This reads those
-/// records (`serve::hook_faults`) and the Windows Code Integrity log, and says
-/// so in one line. `None` at zero.
-pub fn hook_failures_line(now_unix: i64) -> Option<String> {
-    HookFailures::scan(now_unix).line()
-}
-
-/// `hook_failures_line` for transcripts under `root` and the block times
-/// already read.
-pub fn hook_failures_line_in(root: Option<&Path>, blocks: &[i64], now_unix: i64) -> Option<String> {
-    HookFailures::scan_in(root, blocks.to_vec(), now_unix).line()
 }
 
 /// The words of the finding, from the failures found and the Code Integrity
@@ -7394,12 +7378,12 @@ mod tests {
             // A hand-fed refusal from a session that is not a Claude Code
             // session, and one of the retired probe: never counted.
             serve::deliver::record_delivery(&mut s, "probe-1", "probe-1", "hook", "2026-09-29T00:00:00Z", &["labelled-only-fixture".to_string()]);
-            serve::deliver::record_gate_outcome(&mut s, "probe-1", "probe-1", "hook", "2026-09-29T00:00:01Z", true, "labelled-only-fixture", "git push --force origin main");
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "probe-1", lineage_id: "probe-1", actor: "hook", at: "2026-09-29T00:00:01Z", refused: true, entity_id: "labelled-only-fixture", target: "git push --force origin main", tool_use_id: None });
             s.append_event("cli", "cli", store::TEETH_PROBE_ACTOR, EventKind::GateRefused, "labelled-only-fixture", None, "{\"forbidden_holds\":true,\"clean_holds\":true}")
                 .unwrap();
             // An old refusal from a Claude Code session, recorded before THOR
             // kept a tool call id: it can never be checked, so it never counts.
-            serve::deliver::record_gate_outcome(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-20T00:00:00Z", true, "labelled-only-fixture", "git push --force origin main");
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "0de7dc52-1b97-4b66-948f-61e4438043b2", lineage_id: "l", actor: "hook", at: "2026-09-20T00:00:00Z", refused: true, entity_id: "labelled-only-fixture", target: "git push --force origin main", tool_use_id: None });
         }
         let line = teeth_line(&db, true);
         assert!(line.contains("1 rule(s) of any weight hold a field refusal"), "{line}");
@@ -7423,7 +7407,7 @@ mod tests {
             bitten.check = Some(model::item::Check::Forbidden { literals: vec!["--force".to_string()] });
             legacy_declare(&mut s, &bitten);
             serve::deliver::record_delivery(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-29T00:00:00Z", &["bitten-fixture".to_string()]);
-            serve::deliver::record_gate_outcome_for_call(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-29T00:00:01Z", true, "bitten-fixture", "git push --force origin main", Some("toolu_x"));
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "0de7dc52-1b97-4b66-948f-61e4438043b2", lineage_id: "l", actor: "hook", at: "2026-09-29T00:00:01Z", refused: true, entity_id: "bitten-fixture", target: "git push --force origin main", tool_use_id: Some("toolu_x") });
         }
         let line = teeth_line(&db2, true);
         assert!(line.contains("0 rule(s) of any weight hold a field refusal"), "{line}");
@@ -7474,9 +7458,7 @@ mod tests {
                 );
             }
             // A refusal no transcript backs: never counted.
-            serve::deliver::record_gate_outcome_for_call(
-                &mut s, serve::attest::fixture::SESSION, "l", "hook", "2026-09-28T00:00:02Z", true, "rule-same", "git push --force origin main", Some("toolu_5"),
-            );
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: serve::attest::fixture::SESSION, lineage_id: "l", actor: "hook", at: "2026-09-28T00:00:02Z", refused: true, entity_id: "rule-same", target: "git push --force origin main", tool_use_id: Some("toolu_5") });
             weaken(&mut s, "rule-weak");
             store::retract(&mut s, "s", "l", "mcp", "rule-gone", "the --force check blocked a legitimate push", None).unwrap();
             // Three weeks of other work go by before this one is weakened.
@@ -7749,7 +7731,7 @@ mod tests {
             }
             // A real session's hook refused a call under `ban-bitten`.
             serve::deliver::record_delivery(&mut s, session, "l", "hook", "2026-10-02T00:00:00Z", &["ban-bitten".to_string()]);
-            serve::deliver::record_gate_outcome_for_call(&mut s, session, "l", "hook", "2026-10-02T00:00:01Z", true, "ban-bitten", "ship-zz --zz-bitten", Some("toolu_x"));
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: session, lineage_id: "l", actor: "hook", at: "2026-10-02T00:00:01Z", refused: true, entity_id: "ban-bitten", target: "ship-zz --zz-bitten", tool_use_id: Some("toolu_x") });
         }
         let line = teeth_line(&db, true);
         assert!(line.contains("3 wired on the rule track"), "{line}");
@@ -9637,11 +9619,11 @@ mod launch_and_skew_tests {
         });
         std::fs::write(project.join("3f2ac470-767e-4df0-9ef3-2b89ed671524.jsonl"), record.to_string() + "\n").unwrap();
         let now = serve::time::now_unix();
-        let line = hook_failures_line_in(Some(dir.path()), &[], now).expect("the failure is found");
+        let line = HookFailures::scan_in(Some(dir.path()), Vec::new(), now).line().expect("the failure is found");
         assert!(line.contains("1 in the last 7 days"), "{line}");
         let far_future = now + 30 * 86_400;
-        assert_eq!(hook_failures_line_in(Some(dir.path()), &[], far_future), None, "a month later the file is older than the span");
-        assert_eq!(hook_failures_line_in(None, &[], now), None, "no transcripts folder, nothing to read");
+        assert_eq!(HookFailures::scan_in(Some(dir.path()), Vec::new(), far_future).line(), None, "a month later the file is older than the span");
+        assert_eq!(HookFailures::scan_in(None, Vec::new(), now).line(), None, "no transcripts folder, nothing to read");
     }
 }
 
@@ -9951,10 +9933,14 @@ mod summary_problem_tests {
     }
 
     #[test]
-    fn the_long_line_about_hooks_is_what_it_always_was_and_comes_from_the_same_scan() {
+    fn the_long_line_about_hooks_names_the_failure_and_the_next_step() {
         let failed = HookFailures { faults: vec![fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
-        assert_eq!(failed.line(), hook_failures_words(&failed.faults, &failed.blocks));
-        assert!(failed.line().unwrap().starts_with("hook launch failures: 1 in the last 7 days"));
+        assert_eq!(
+            failed.line().as_deref(),
+            Some(
+                "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that the person has to restart Claude Code once."
+            )
+        );
         assert_eq!(HookFailures::default().line(), None);
         assert_eq!(HookFailures::default().problem_words(), None);
     }

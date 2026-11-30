@@ -222,37 +222,8 @@ pub fn record_delivery_around_anchors(
 ///
 /// Fail-silent like every other telemetry write here: a log that cannot take
 /// a measurement must never cost a refusal.
-// Public and called from serve and ops with the values of one gate outcome; a parameter struct would change every caller.
-#[allow(clippy::too_many_arguments)]
-pub fn record_gate_outcome(
-    store: &mut EventStore,
-    session_id: &str,
-    lineage_id: &str,
-    actor: &str,
-    at: &str,
-    refused: bool,
-    entity_id: &str,
-    target: &str,
-) {
-    record_gate_outcome_for_call(store, session_id, lineage_id, actor, at, refused, entity_id, target, None);
-}
-
-/// `record_gate_outcome`, also carrying the id of the tool call the outcome
-/// was about (`tool_use_id` in the hook's payload), so the call can later be
-/// found in the session's own transcript (`serve::attest`). A refusal with no
-/// id can never be checked there, and is never counted as field evidence.
-#[allow(clippy::too_many_arguments)]
-pub fn record_gate_outcome_for_call(
-    store: &mut EventStore,
-    session_id: &str,
-    lineage_id: &str,
-    actor: &str,
-    at: &str,
-    refused: bool,
-    entity_id: &str,
-    target: &str,
-    tool_use_id: Option<&str>,
-) {
+pub fn record_gate_outcome(store: &mut EventStore, outcome: &GateOutcome) {
+    let GateOutcome { session_id, lineage_id, actor, at, refused, entity_id, target, tool_use_id } = *outcome;
     let mut body = serde_json::json!({ "at": at, "target": redact_secrets(target) });
     if let Some(id) = tool_use_id.filter(|id| !id.trim().is_empty()) {
         body["tool_use_id"] = serde_json::Value::String(id.to_string());
@@ -265,6 +236,25 @@ pub fn record_gate_outcome_for_call(
     let _ = store.append_event(session_id, lineage_id, actor, kind, entity_id, None, &body);
 }
 
+/// What the write guard did with one call, for `record_gate_outcome`.
+#[derive(Clone, Copy)]
+pub struct GateOutcome<'a> {
+    pub session_id: &'a str,
+    pub lineage_id: &'a str,
+    pub actor: &'a str,
+    /// When it happened (an ISO 8601 timestamp).
+    pub at: &'a str,
+    /// A refusal (`true`) or a stand-aside (`false`).
+    pub refused: bool,
+    /// The rule it was about, or the name of the guard that stood aside.
+    pub entity_id: &'a str,
+    /// The call, as the log keeps it (secrets blanked).
+    pub target: &'a str,
+    /// The id of the tool call (`tool_use_id` in the hook's payload), so the call can later be
+    /// found in the session's own transcript (`serve::attest`). A refusal with no id can never
+    /// be checked there, and is never counted as field evidence.
+    pub tool_use_id: Option<&'a str>,
+}
 
 /// The hook's record of a call that a rule let through because the owner himself asked for the
 /// step (`crate::owner_asked`, which builds the body): one stood-aside event on the rule, by
@@ -289,7 +279,7 @@ pub fn copy_telemetry_served(db: &std::path::Path, session_id: &str, actor: &str
     );
 }
 
-/// COPY MODE twin of `record_gate_outcome_for_call`.
+/// COPY MODE twin of `record_gate_outcome`.
 pub fn copy_telemetry_gate(db: &std::path::Path, session_id: &str, actor: &str, refused: bool, rule: &str, target: &str, tool_use_id: Option<&str>) {
     thor_core::copy_mode::telemetry(
         db,
@@ -474,7 +464,7 @@ mod tests {
     #[test]
     fn a_refused_command_is_stored_without_its_secret() {
         let mut store = EventStore::in_memory().unwrap();
-        record_gate_outcome(&mut store, "s", "l", "hook", "2026-10-02T00:00:00Z", true, "r1", "tool --password hunter2hunter2 --force");
+        record_gate_outcome(&mut store, &GateOutcome { session_id: "s", lineage_id: "l", actor: "hook", at: "2026-10-02T00:00:00Z", refused: true, entity_id: "r1", target: "tool --password hunter2hunter2 --force", tool_use_id: None });
         let events = store.get_events_by_entity("r1").unwrap();
         assert_eq!(events.len(), 1);
         assert!(!events[0].body.contains("hunter2hunter2"), "{}", events[0].body);

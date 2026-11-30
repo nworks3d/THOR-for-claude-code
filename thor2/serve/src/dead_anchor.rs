@@ -533,7 +533,7 @@ mod tests {
     fn a_call_its_own_session_had_refused_still_counts_as_reached() {
         let mut store = EventStore::in_memory().unwrap();
         served(&mut store, "sshpass -p x host");
-        crate::deliver::record_gate_outcome(&mut store, S1, S1, "hook", "2026-09-28T00:00:01Z", true, "r", "sshpass -p x host");
+        crate::deliver::record_gate_outcome(&mut store, &crate::deliver::GateOutcome { session_id: S1, lineage_id: S1, actor: "hook", at: "2026-09-28T00:00:01Z", refused: true, entity_id: "r", target: "sshpass -p x host", tool_use_id: None });
         let corpus = Corpus::load(&store);
         assert!(corpus.calls().is_empty() && corpus.refused().len() == 1);
         let judge = Judge::with_dirs(&corpus, &tails(), Vec::new());

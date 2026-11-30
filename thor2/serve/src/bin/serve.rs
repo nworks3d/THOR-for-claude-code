@@ -1105,19 +1105,7 @@ fn record_reply_in_corpus(
     }
     let cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or_default();
     let said = verdict.block_reason.as_deref().or(verdict.warn_reason.as_deref()).unwrap_or_default();
-    let row = serve::corpus::reply_row(
-        time::now_unix(),
-        session_id,
-        payload_is_from_a_subagent(payload),
-        payload_says_the_owner_reads_the_answer(payload),
-        cwd,
-        msg,
-        last_prompt,
-        commands,
-        verdict.block_reason.is_some(),
-        verdict.warn_reason.is_some(),
-        said,
-    );
+    let row = serve::corpus::reply_row(&serve::corpus::ReplyJudged { t: time::now_unix(), session: session_id, subagent: payload_is_from_a_subagent(payload), owner_reads: payload_says_the_owner_reads_the_answer(payload), cwd, reply: msg, prompt: last_prompt, commands, held: verdict.block_reason.is_some(), warn: verdict.warn_reason.is_some(), why: said });
     serve::corpus::record_reply(db_path, &row);
 }
 
@@ -4945,17 +4933,7 @@ fn record_gate(
         return;
     }
     let Ok(mut store) = serve::store_dir::open_existing(db_path) else { return };
-    deliver::record_gate_outcome_for_call(
-        &mut store,
-        session_id,
-        session_id,
-        actor,
-        &time::now_iso8601(),
-        refused,
-        &rule_id,
-        target,
-        tool_use_id,
-    );
+    deliver::record_gate_outcome(&mut store, &deliver::GateOutcome { session_id, lineage_id: session_id, actor, at: &time::now_iso8601(), refused, entity_id: &rule_id, target, tool_use_id });
 }
 
 

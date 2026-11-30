@@ -137,8 +137,8 @@ pub fn detect_in(path: &Path) -> Detection {
 }
 
 /// Claude Code's per-user state file, from the environment: `~/.claude.json`, or
-/// `.claude.json` in the folder `CLAUDE_CONFIG_DIR` names when it is set (4.8,
-/// `crate::claude_dirs`).
+/// `.claude.json` in the folder `CLAUDE_CONFIG_DIR` names when it is set
+/// (`crate::claude_dirs`).
 pub fn default_claude_json() -> Option<PathBuf> {
     crate::claude_dirs::state_file()
 }

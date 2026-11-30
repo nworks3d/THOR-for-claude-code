@@ -1480,7 +1480,7 @@ mod tests {
         item.tags = vec![];
         let created = model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
         crate::deliver::record_delivery_with_trigger(&mut store, "s", "l", "hook", "2026-09-26T00:00:00Z", &["r1".to_string()], Some("git push origin main"));
-        crate::deliver::record_gate_outcome(&mut store, "s", "l", "hook", "2026-09-26T00:00:02Z", true, "r1", "git push --force");
+        crate::deliver::record_gate_outcome(&mut store, &crate::deliver::GateOutcome { session_id: "s", lineage_id: "l", actor: "hook", at: "2026-09-26T00:00:02Z", refused: true, entity_id: "r1", target: "git push --force", tool_use_id: None });
         let r = reality(&store, "r1", item.check.as_ref());
         assert_eq!(r.check_since, created.seq);
         assert!(r.refusals.is_empty(), "an unverified refusal from a non-Claude Code session is no evidence");
@@ -1514,7 +1514,7 @@ mod tests {
         model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
         let session = "0de7dc52-1b97-4b66-948f-61e4438043b2";
         crate::deliver::record_delivery_with_trigger(&mut store, session, session, "hook", "2026-09-26T00:00:00Z", &["r1".to_string()], Some("git push"));
-        crate::deliver::record_gate_outcome_for_call(&mut store, session, session, "hook", "2026-09-26T00:00:01Z", true, "r1", "git push --force", Some("toolu_HAND"));
+        crate::deliver::record_gate_outcome(&mut store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: "hook", at: "2026-09-26T00:00:01Z", refused: true, entity_id: "r1", target: "git push --force", tool_use_id: Some("toolu_HAND") });
         // The session has a transcript, but not this call.
         crate::attest::fixture::main_transcript(root.path(), session)
             .let_through("toolu_OTHER", "Bash", &serde_json::json!({"command": "ls"}), "ctx", "ok")
