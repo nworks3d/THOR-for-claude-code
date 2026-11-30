@@ -194,7 +194,8 @@ fn log_files(dir: &Path) -> Vec<(String, u32, PathBuf)> {
 
 fn save_log(path: &Path, log: &UndoLog) -> Result<(), String> {
     let text = serde_json::to_string_pretty(log).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| format!("could not write the undo log {}: {e}", path.display()))
+    // In one piece: a log cut off halfway is the one thing that cannot put the files back.
+    serve::store_dir::write_always(path, text).map_err(|e| format!("could not write the undo log {}: {e}", path.display()))
 }
 
 /// Carry out a plan. Returns the plain lines to print. An `Err` means the

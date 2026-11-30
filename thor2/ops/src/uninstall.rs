@@ -294,10 +294,10 @@ fn remove_hooks(settings: &Path, connections_only: bool) -> anyhow::Result<usize
     serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))
         .map_err(|e| anyhow::anyhow!("the rewritten settings would not parse ({e}); nothing was changed"))?;
     backup_once(settings, &raw)?;
-    std::fs::write(settings, text)?;
+    crate::install::write_in_one_piece(settings, text)?;
     let after = std::fs::read_to_string(settings)?;
     if serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&after)).is_err() {
-        std::fs::write(settings, raw)?;
+        crate::install::write_in_one_piece(settings, raw)?;
         anyhow::bail!("the settings file did not parse after the change; the original was put back");
     }
     Ok(removed)
@@ -326,7 +326,7 @@ pub fn remove_thor_tool_server(claude_json: &Path) -> anyhow::Result<bool> {
     );
     serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))?;
     backup_once(claude_json, &raw)?;
-    std::fs::write(claude_json, text)?;
+    crate::install::write_in_one_piece(claude_json, text)?;
     Ok(true)
 }
 

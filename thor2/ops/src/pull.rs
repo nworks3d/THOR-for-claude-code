@@ -601,7 +601,8 @@ pub fn carry_rulebook(db: &Path, out_dir: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     std::fs::create_dir_all(out_dir)?;
-    std::fs::copy(&source, out_dir.join(RULEBOOK_FILE))?;
+    // In one piece (10.8): a copy cut off halfway would travel to every machine that pulls it.
+    serve::store_dir::write_always(&out_dir.join(RULEBOOK_FILE), std::fs::read(&source)?)?;
     Ok(true)
 }
 
@@ -613,7 +614,7 @@ pub fn restore_rulebook(db: &Path, backup_dir: &Path) -> std::io::Result<bool> {
     if !source.is_file() || dest.exists() {
         return Ok(false);
     }
-    std::fs::copy(&source, &dest)?;
+    serve::store_dir::write_always(&dest, std::fs::read(&source)?)?;
     Ok(true)
 }
 
@@ -628,9 +629,9 @@ fn install_rulebook(db: &Path, backup_dir: &Path) {
         if existing == wanted {
             return;
         }
-        let _ = std::fs::write(side(&dest, ".bak"), existing);
+        let _ = serve::store_dir::write_always(&side(&dest, ".bak"), existing);
     }
-    let _ = std::fs::write(&dest, wanted);
+    let _ = serve::store_dir::write_always(&dest, wanted);
 }
 
 /// When git refused a folder as "dubious ownership", the exact line that

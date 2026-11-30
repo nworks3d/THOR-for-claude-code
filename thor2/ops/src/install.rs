@@ -270,7 +270,7 @@ pub fn seed_response_rulebook(db: &Path) -> anyhow::Result<RulebookReport> {
             fs::create_dir_all(parent)?;
         }
     }
-    fs::write(&path, RESPONSE_RULEBOOK_TEMPLATE)?;
+    serve::store_dir::write_always(&path, RESPONSE_RULEBOOK_TEMPLATE)?;
     Ok(RulebookReport { outcome: RulebookOutcome::Written, path })
 }
 
@@ -511,7 +511,7 @@ pub fn seed_eval_command(path: &Path, bin_dir: &Path, db: &Path) -> anyhow::Resu
                 fs::create_dir_all(parent)?;
             }
         }
-        fs::write(path, &wanted)?;
+        write_in_one_piece(path, &wanted)?;
         write_eval_routine_record(db, &wanted_hash);
         return Ok(report(EvalCommandOutcome::Written, None));
     }
@@ -528,7 +528,7 @@ pub fn seed_eval_command(path: &Path, bin_dir: &Path, db: &Path) -> anyhow::Resu
     } else {
         Some(copy_eval_routine_aside(db, &existing)?)
     };
-    fs::write(path, &wanted)?;
+    write_in_one_piece(path, &wanted)?;
     write_eval_routine_record(db, &wanted_hash);
     let outcome = if backup.is_some() { EvalCommandOutcome::RefreshedKeepingCopy } else { EvalCommandOutcome::Refreshed };
     Ok(report(outcome, backup))
@@ -601,7 +601,7 @@ fn read_eval_routine_template(db: &Path) -> Option<String> {
 fn write_eval_routine_record(db: &Path, hash: &str) {
     let record = EvalRoutineRecord { hash: hash.to_string(), template: Some(eval_template_identity()) };
     if let Ok(json) = serde_json::to_string(&record) {
-        let _ = fs::write(eval_routine_record_path(db), json);
+        let _ = serve::store_dir::write_always(&eval_routine_record_path(db), json);
     }
 }
 
@@ -996,18 +996,37 @@ fn new_group(spec: &HookSpec, exec: bool) -> Value {
     group
 }
 
+/// Replace the whole file at `path` in ONE piece (10.8): the text goes to a
+/// temporary file in the same folder and is renamed over the target, so a crash
+/// or a full disk in the middle never leaves the person's file half written, and a
+/// reader (Claude Code reads its own settings whenever it likes) sees the old file
+/// or the new one, never a mixture. `std::fs::write` truncates the file first and
+/// writes after, and that is the window a half file lives in.
+///
+/// A file that is a link is replaced where it points and the link stays (a dotfiles
+/// manager keeps `settings.json` as a link, and a rename over the link itself would
+/// swap it for a plain file that no longer follows the repository it came from).
+/// The bytes are the caller's: the byte-order mark and the line endings are exactly
+/// what is handed in.
+pub fn write_in_one_piece(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    serve::store_dir::write_always(&target, contents)
+}
+
 /// Save `raw` (the file as it is NOW) to `<path>.bak`, but only when no backup
 /// exists yet. The first backup is the file as the user had it before THOR, and
 /// the "Remove THOR completely" steps rely on it: a later write (a second
 /// install, `--set-backup`, a replaced tool-server entry) must never replace
 /// it with a file THOR has already touched. Returns the path of the backup.
+/// Written in one piece: a copy cut off halfway would be kept for ever as "the
+/// file as the user had it".
 pub fn backup_once(path: &Path, raw: &str) -> std::io::Result<std::path::PathBuf> {
     let backup = path.with_extension(match path.extension().and_then(|e| e.to_str()) {
         Some(ext) => format!("{ext}.bak"),
         None => "bak".to_string(),
     });
     if !backup.exists() {
-        fs::write(&backup, raw)?;
+        write_in_one_piece(&backup, raw)?;
     }
     Ok(backup)
 }
@@ -1162,7 +1181,7 @@ pub fn install_hooks_as(path: &Path, specs: &[HookSpec], exec: bool) -> anyhow::
     }
 
     let pretty = serde_json::to_string_pretty(&root)?;
-    fs::write(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
+    write_in_one_piece(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
 
     Ok(InstallReport { results, backup_path, replaced })
 }
@@ -2325,7 +2344,7 @@ pub fn install_tool_server(
         .insert(name.to_string(), entry);
 
     let pretty = serde_json::to_string_pretty(&root)?;
-    fs::write(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
+    write_in_one_piece(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
 
     let replaced = previous
         .as_ref()
@@ -2405,7 +2424,7 @@ pub fn write_project_marker(dir: &Path, key: &str) -> anyhow::Result<MarkerOutco
         return Ok(MarkerOutcome::AlreadyThere);
     }
 
-    fs::write(&marker, format!("{key}\n"))?;
+    serve::store_dir::write_always(&marker, format!("{key}\n"))?;
     Ok(MarkerOutcome::Written)
 }
 

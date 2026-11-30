@@ -128,7 +128,7 @@ pub fn remove_backup_hook(settings: &Path, db: &Path) -> anyhow::Result<usize> {
         groups.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
     }
     crate::install::backup_once(settings, &original)?;
-    std::fs::write(settings, thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "\n", had_bom))?;
+    crate::install::write_in_one_piece(settings, thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "\n", had_bom))?;
     Ok(removed)
 }
 
