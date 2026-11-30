@@ -259,10 +259,13 @@ fn message(files: &[String], tools: &str) -> String {
 /// When the subagent `agent` of `session` last did anything, as its own
 /// transcript file (`agent-<id>.jsonl` under the session's folder, any depth)
 /// says, in unix seconds. `None` when no such file is found.
-fn agent_transcript_activity(root: Option<&Path>, session: &str, agent: &str) -> Option<i64> {
+///
+/// `transcripts` is the session's transcript listing (`attest::session_transcripts`), made once
+/// by the caller: a listing walks the whole transcripts folder, so it is never made per agent.
+fn agent_transcript_activity(transcripts: &[PathBuf], agent: &str) -> Option<i64> {
     let stem = format!("agent-{agent}");
-    crate::attest::session_transcripts(root?, session)
-        .into_iter()
+    transcripts
+        .iter()
         .filter(|file| file.file_stem().is_some_and(|s| s.to_string_lossy() == stem))
         .filter_map(|file| std::fs::metadata(file).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|since| since.as_secs() as i64)
@@ -275,7 +278,15 @@ fn agent_transcript_activity(root: Option<&Path>, session: &str, agent: &str) ->
 /// marked.
 pub fn hold_reason(db: &Path, session_id: &str, now: i64) -> Option<String> {
     let root = crate::attest::transcripts_root();
-    hold_reason_with(db, session_id, now, &|agent| agent_transcript_activity(root.as_deref(), session_id, agent))
+    hold_reason_listing(db, session_id, now, &|| root.as_deref().map(|root| crate::attest::session_transcripts(root, session_id)).unwrap_or_default())
+}
+
+/// `hold_reason` with the listing of the session's transcripts passed in. The listing is made
+/// at most once per call, the first time a subagent's activity is asked for, however many
+/// subagents the session has.
+pub fn hold_reason_listing(db: &Path, session_id: &str, now: i64, list_transcripts: &dyn Fn() -> Vec<PathBuf>) -> Option<String> {
+    let transcripts = std::cell::OnceCell::new();
+    hold_reason_with(db, session_id, now, &|agent| agent_transcript_activity(transcripts.get_or_init(list_transcripts), agent))
 }
 
 /// `hold_reason` with the subagents' last activity passed in (agent id to unix
@@ -745,11 +756,32 @@ mod tests {
         std::fs::write(folder.join("agent-abc123.jsonl"), "{}\n").unwrap();
         std::fs::write(folder.join("agent-other.jsonl"), "{}\n").unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let seen = agent_transcript_activity(Some(root.path()), session, "abc123").expect("its transcript exists");
+        let listing = crate::attest::session_transcripts(root.path(), session);
+        let seen = agent_transcript_activity(&listing, "abc123").expect("its transcript exists");
         assert!((now - seen).abs() < 60, "{now} {seen}");
-        assert_eq!(agent_transcript_activity(Some(root.path()), session, "abc"), None, "a prefix is not the agent");
-        assert_eq!(agent_transcript_activity(Some(root.path()), "not-a-session", "abc123"), None);
-        assert_eq!(agent_transcript_activity(None, session, "abc123"), None);
+        assert_eq!(agent_transcript_activity(&listing, "abc"), None, "a prefix is not the agent");
+        let other = crate::attest::session_transcripts(root.path(), "not-a-session");
+        assert_eq!(agent_transcript_activity(&other, "abc123"), None);
+        assert_eq!(agent_transcript_activity(&[], "abc123"), None);
+    }
+
+    /// THE LISTING IS MADE ONCE. A session with many subagents listed its transcripts folder
+    /// once per subagent at every turn end.
+    #[test]
+    fn many_subagents_cost_one_listing_of_the_transcripts() {
+        let fx = fixture();
+        for n in 0..5 {
+            let file = make_script(&fx.scratch, &format!("helper{n}.py"));
+            write_by(&fx, "s1", &format!("agent{n}"), &file, mtime(&file));
+        }
+        let listings = std::cell::Cell::new(0);
+        let list = || {
+            listings.set(listings.get() + 1);
+            Vec::new()
+        };
+        let late = NOW * 2;
+        assert!(hold_reason_listing(&fx.db, "s1", late, &list).is_some());
+        assert_eq!(listings.get(), 1, "five subagents, one listing");
     }
 
     /// The field case: a running agent writes scratch scripts all the time
