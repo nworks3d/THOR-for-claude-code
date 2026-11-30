@@ -2030,11 +2030,11 @@ fn switch_notes(
         let state = show(&store, &id);
         let change = match (on, state) {
             (true, Ok(_)) => HelperChange::AlreadyOn,
-            (true, Err(ReadError::NotFound(_))) => match declare(&mut store, "install", "install", installer(), &item) {
+            (true, Err(ReadError::NotFound(_))) => match declare(&mut store, "install", "install", installer(), item) {
                 Ok(_) => HelperChange::Stored,
                 Err(e) => HelperChange::Refused(e.to_string()),
             },
-            (true, Err(ReadError::Retracted(_))) => match declare(&mut store, "install", "install", installer(), &item) {
+            (true, Err(ReadError::Retracted(_))) => match declare(&mut store, "install", "install", installer(), item) {
                 Ok(created) => {
                     let events = store.get_events_by_entity(&id)?;
                     let heads = thor_core::cas::compute_head_sets(&events);
@@ -3186,7 +3186,7 @@ mod tests {
         let other = hook_spec(&old_exe, "C:/elsewhere/thor.db", "C:/elsewhere/backup-repo");
         install_hooks_as(&path, &[old, other], true).unwrap();
         let new = hook_spec(&new_exe, "C:/thor2/thor.db", "C:/thor2/backup-repo");
-        let report = install_hooks_as(&path, &[new.clone()], true).unwrap();
+        let report = install_hooks_as(&path, std::slice::from_ref(&new), true).unwrap();
         assert_eq!(report.results[0].1, HookOutcome::Replaced, "{:?}", report.results);
         let now: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let groups: Vec<&Value> = now["hooks"]["SessionStart"].as_array().unwrap().iter().flat_map(|g| g["hooks"].as_array().unwrap().iter()).collect();

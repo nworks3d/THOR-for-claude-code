@@ -2041,8 +2041,8 @@ pub fn unjudged_line(db: &Path) -> String {
     let alive: std::collections::HashSet<String> =
         serve::live::live_items(&store).into_iter().map(|li| li.id).collect();
     let owed = |id: &String| alive.contains(id) && !judged.contains(id) && !pinned.contains(id);
-    let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(*id)).count();
-    let total_unjudged = served.keys().filter(|id| owed(*id)).count();
+    let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(id)).count();
+    let total_unjudged = served.keys().filter(|id| owed(id)).count();
     if total_unjudged == 0 {
         return "unjudged: every item that has ever fired has been judged at least once".to_string();
     }
@@ -2470,7 +2470,7 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
         .map(|(_, v)| v)
         .filter(|v| v.valid && v.project.as_deref() == Some(project))
         .collect();
-    valid.sort_by(|a, b| b.report_seq.cmp(&a.report_seq));
+    valid.sort_by_key(|v| std::cmp::Reverse(v.report_seq));
     let problems = report_problem_lines(&store, project);
     let drift = serve::eval_filing::drift_recorded(&store);
     if valid.is_empty() && problems.is_empty() && !drift {
@@ -4727,6 +4727,8 @@ pub fn volume_lines(db: &Path) -> Vec<String> {
     serve::volume::lines(db, serve::time::now_unix())
 }
 
+// Public; each argument is one thing doctor was told on its command line, passed as it stands; a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 pub fn report(
     db: &Path,
     index_db: Option<&Path>,
@@ -5768,7 +5770,7 @@ mod tests {
                     vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-debt-command-{n:02}") }];
                 store::declare(&mut store, "s", "l", "a", &item).unwrap();
                 for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
                 }
             }
         }
@@ -5810,7 +5812,7 @@ mod tests {
                     vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-debt-command-{n:02}") }];
                 store::declare(&mut store, "s", "l", "a", &item).unwrap();
                 for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
                 }
             }
         }
@@ -5835,7 +5837,7 @@ mod tests {
                 vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-eval-command-{project}-{i:02}") }];
             store::declare(store, "s", "l", "a", &item).unwrap();
             for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                serve::deliver::record_delivery(store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                serve::deliver::record_delivery(store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
             }
         }
     }
@@ -9127,7 +9129,7 @@ mod tests {
             item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-judged-{id}") }];
             store::declare(store, "s", "l", "a", &item).unwrap();
             for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                serve::deliver::record_delivery(store, &serve::deliver::nth_session(session, i), session, serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                serve::deliver::record_delivery(store, &serve::deliver::nth_session(session, i), session, serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(id));
             }
         }
         let start = serve::attest::fixture::quiet_start(store, session, p);

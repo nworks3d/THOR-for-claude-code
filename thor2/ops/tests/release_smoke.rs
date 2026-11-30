@@ -732,27 +732,6 @@ impl Smoke {
         Ok(out.stdout)
     }
 
-    /// The SessionStart hook from `cwd`, expecting the stored note back.
-    fn session_start_in(&self, cwd: &Path, token: &str) -> StepResult {
-        let stdout = self.run_hook(
-            "SessionStart",
-            cwd,
-            json!({
-                "hook_event_name": "SessionStart",
-                "session_id": "release-smoke",
-                "cwd": cwd.display().to_string(),
-                "source": "startup"
-            }),
-        )?;
-        let parsed: Value =
-            serde_json::from_str(stdout.trim()).map_err(|e| format!("hook output is not JSON ({e}): {stdout}"))?;
-        let context = parsed["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or("");
-        if !context.contains(token) {
-            return Err(format!("SessionStart did not serve the stored note back. It served:\n{context}"));
-        }
-        Ok(format!("served {} characters, including the stored note", context.len()))
-    }
-
     // ------------------------------------------------ a plain topic folder
     //
     // The walk a person makes who wants THOR for a SUBJECT, not for code
