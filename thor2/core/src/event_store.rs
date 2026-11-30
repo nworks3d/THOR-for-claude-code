@@ -589,6 +589,16 @@ fn immutable_uri(path: &Path) -> String {
     format!("{prefix}{encoded}?immutable=1")
 }
 
+/// The size above which the write-ahead log of a store is checkpointed at open.
+const WAL_CHECKPOINT_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Whether the `-wal` file beside `path` is over `WAL_CHECKPOINT_BYTES`.
+fn wal_is_large(path: &Path) -> bool {
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    std::fs::metadata(std::path::PathBuf::from(wal)).is_ok_and(|m| m.len() > WAL_CHECKPOINT_BYTES)
+}
+
 impl EventStore {
     pub fn new(path: &Path) -> SqlResult<Self> {
         let conn = Connection::open(path)?;
@@ -622,7 +632,12 @@ impl EventStore {
         // use gets a chance to walk the WAL back down without a background
         // thread or timer. Errors are deliberately not propagated - a
         // checkpoint is a nicety, never a precondition for opening the store.
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE)");
+        // Only when the WAL has grown past what SQLite's own automatic checkpoint (1000 pages,
+        // about 4 MiB) leaves behind: a smaller one is walked back by the next writer's commit
+        // anyway, and the call is the dearest part of an open that has nothing to do.
+        if wal_is_large(path) {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE)");
+        }
         Ok(EventStore { conn, session_reads: Default::default() })
     }
 
@@ -1070,6 +1085,18 @@ impl EventStore {
     /// still standing, from either cause, falls through to the same full
     /// delete-all-and-rebuild.
     fn sync_fts(conn: &Connection) -> SqlResult<()> {
+        // THE QUICK LOOK at every open: the newest row of the log and the newest row of the index
+        // (the index is keyed by the log's own `seq`). Both are a single step at the end of their
+        // table; the two full counts below cost 23 ms and 8 ms on a 400 MB log (measured
+        // 2026-11-30) at every hook call. An index that holds the newest event is left alone; one
+        // that does not, or whose newest row differs, goes through the full count and the heal.
+        // (A hole inside the index, with its newest row in place, is `fsck`'s to report: it opens
+        // the store without this heal and compares the counts.)
+        let newest_event: Option<i64> = conn.query_row("SELECT MAX(seq) FROM event", [], |r| r.get(0))?;
+        let newest_indexed: Option<i64> = conn.query_row("SELECT MAX(rowid) FROM event_fts", [], |r| r.get(0))?;
+        if newest_event == newest_indexed {
+            return Ok(());
+        }
         let events: i64 = conn.query_row("SELECT COUNT(*) FROM event", [], |r| r.get(0))?;
         let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM event_fts", [], |r| r.get(0))?;
         if events == indexed {
@@ -2586,6 +2613,44 @@ mod fts_integrity_tests {
 
         assert!(verify_fts_projection(&store.conn).is_ok(), "the missing tail must be caught up");
         assert!(verify_fts_integrity(&store.conn).is_ok());
+    }
+
+    /// The open of a store on disk goes by the newest rows first (no full count), and an index
+    /// that misses the tail of the log is still healed by it, with its text searchable again.
+    #[test]
+    fn opening_a_store_whose_index_misses_its_tail_heals_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        {
+            let mut store = EventStore::new(&path).unwrap();
+            for i in 0..40 {
+                store
+                    .append_event("s", "l", "a", EventKind::FactCreated, &format!("e{i}"), None, &format!("alpha beta fact number {i} with words to index"))
+                    .unwrap();
+            }
+            store.conn.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn.execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <= 25", []).unwrap();
+            assert!(verify_fts_projection(&store.conn).is_err(), "fixture sanity: behind");
+        }
+        let store = EventStore::new(&path).unwrap();
+        assert!(verify_fts_projection(&store.conn).is_ok(), "the tail is back");
+        let found: i64 =
+            store.conn.query_row("SELECT COUNT(*) FROM event_fts WHERE event_fts MATCH 'beta'", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, 40, "every event is searchable again");
+    }
+
+    /// A WAL under the size limit is left alone at open, a larger one is checkpointed.
+    #[test]
+    fn a_wal_is_checkpointed_at_open_only_when_it_is_large() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        drop(EventStore::new(&path).unwrap());
+        let wal = dir.path().join("thor.db-wal");
+        assert!(!wal_is_large(&path));
+        std::fs::write(&wal, vec![0u8; WAL_CHECKPOINT_BYTES as usize + 1]).unwrap();
+        assert!(wal_is_large(&path));
+        std::fs::write(&wal, vec![0u8; 1024]).unwrap();
+        assert!(!wal_is_large(&path));
     }
 
     /// The genuinely-wrong shape of drift: an orphan rowid in `event_fts`
