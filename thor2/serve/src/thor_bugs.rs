@@ -711,11 +711,19 @@ pub(crate) fn start_findings(start: &EvaluationStart) -> Vec<Finding> {
 
 /// A refused call that is a file path, not a shell command: the target of an
 /// Edit or Write refusal is the file. The log keeps no tool name, so the shape
-/// decides: one token (no whitespace) holding a path separator. A command has
-/// at least a word and usually arguments, and is never grouped from a path.
+/// decides: one token (no whitespace) holding a path separator, or a bare file
+/// name whose extension is a file extension (`DEV-LOOP.md`), unless it is an
+/// executable one (`run.cmd` is a program). A command has at least a word and
+/// usually arguments, and is never grouped from a path.
 fn is_file_path_target(call: &str) -> bool {
     let call = call.trim();
-    !call.is_empty() && !call.contains(char::is_whitespace) && call.contains(['/', '\\'])
+    if call.is_empty() || call.contains(char::is_whitespace) {
+        return false;
+    }
+    if call.contains(['/', '\\']) {
+        return true;
+    }
+    model::normalize::extension_of(call).is_some_and(|ext| !["exe", "cmd", "bat", "ps1", "sh"].iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 /// The command word of the call a false-block line says was refused:

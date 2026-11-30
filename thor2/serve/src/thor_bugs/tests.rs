@@ -227,6 +227,10 @@ fn rules_loosened_after_refusing_edits_of_one_file_are_not_a_command_pattern() {
     };
     let edits = [block("r1", "C:\\work\\repo\\DEV-LOOP.md"), block("r2", "/home/u/repo/DEV-LOOP.md"), block("r3", "docs/DEV-LOOP.md")];
     assert!(false_block_patterns(&edits).is_empty(), "a file path is not a command word");
+    let bare = [block("r1", "DEV-LOOP.md"), block("r2", "DEV-LOOP.md"), block("r3", "Cargo.toml")];
+    assert!(false_block_patterns(&bare).is_empty(), "a bare file name is not a command word");
+    let programs = [block("r1", "run.cmd"), block("r2", "run.cmd"), block("r3", "setup.exe")];
+    assert!(!false_block_patterns(&programs).is_empty(), "an executable name is a command word");
     let commands = [block("r1", "foo --x"), block("r2", "foo --y")];
     let found = false_block_patterns(&commands);
     assert_eq!(found.len(), 1, "real command-word patterns still count");
