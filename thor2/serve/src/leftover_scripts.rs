@@ -855,12 +855,15 @@ mod tests {
     fn a_lock_left_by_a_dead_hook_does_not_stop_the_note() {
         let fx = fixture();
         let lock = fx.db.parent().unwrap().join(LOCK_FILE);
-        std::fs::write(&lock, "").unwrap();
-        // Not stale yet: the change waits a second, then goes on without the lock.
+        // A lock a hook that died left long ago (a foreign process id, a modified time an hour ago):
+        // its age says the holder is gone, so the note takes it over and is written.
+        std::fs::write(&lock, (std::process::id() + 1).to_string()).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::OpenOptions::new().write(true).open(&lock).unwrap().set_modified(old).unwrap();
         let started = std::time::Instant::now();
         write(&fx, "s1", "Write", &fx.scratch.join("fix.py"));
         assert_eq!(noted(&fx, "s1").len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(lock.exists(), "a lock this call did not take is not removed");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(!lock.exists(), "the lock this call took over is released again");
     }
 }
