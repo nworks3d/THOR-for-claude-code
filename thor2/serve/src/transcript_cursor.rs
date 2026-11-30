@@ -26,6 +26,9 @@ struct Cursor {
     len: u64,
     modified_ms: u128,
     offset: u64,
+    /// What the hook-fault scan needs from the part already read (`hook_faults::ScanCarry`).
+    #[serde(default)]
+    carry: crate::hook_faults::ScanCarry,
 }
 
 /// The cursors of one store, loaded once per Stop step and saved at its end.
@@ -73,9 +76,29 @@ impl Cursors {
     /// Remember that a `kind` scan of `file` reached `offset`, with the file as
     /// `seen` (taken BEFORE the scan opened it, so it never claims more than was read).
     pub fn set(&mut self, kind: &str, file: &Path, seen: (u64, u128), offset: u64) {
-        let cursor = Cursor { len: seen.0, modified_ms: seen.1, offset };
+        let carry = self.map.get(&Self::key(kind, file)).map(|c| c.carry.clone()).unwrap_or_default();
+        let cursor = Cursor { len: seen.0, modified_ms: seen.1, offset, carry };
         if self.map.insert(Self::key(kind, file), cursor.clone()) != Some(cursor) {
             self.changed = true;
+        }
+    }
+
+    /// What the hook-fault scan that starts at `start` carries over from the one before it:
+    /// nothing when it starts at byte 0.
+    pub fn carry(&self, kind: &str, file: &Path, start: u64) -> crate::hook_faults::ScanCarry {
+        match self.map.get(&Self::key(kind, file)) {
+            Some(saved) if start > 0 => saved.carry.clone(),
+            _ => Default::default(),
+        }
+    }
+
+    /// Keep `carry` with the cursor of a `kind` scan of `file` (after `set`).
+    pub fn set_carry(&mut self, kind: &str, file: &Path, carry: crate::hook_faults::ScanCarry) {
+        if let Some(cursor) = self.map.get_mut(&Self::key(kind, file)) {
+            if cursor.carry != carry {
+                cursor.carry = carry;
+                self.changed = true;
+            }
         }
     }
 

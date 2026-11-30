@@ -147,14 +147,42 @@ fn power_event_in_log(_from: &str, _to: &str) -> bool {
 /// `faults_in_file` with the machine's own log passed in (`true` = the
 /// machine logged a shutdown, restart or sleep near that unix second).
 pub fn faults_in_file_with(path: &Path, machine_stopping_near: &dyn Fn(i64) -> bool) -> Vec<Scanned> {
-    faults_in_file_from(path, 0, machine_stopping_near).0
+    faults_in_file_from(path, 0, &mut ScanCarry::default(), i64::MAX, machine_stopping_near).0
 }
 
-/// `faults_in_file_with` that starts at byte `start` (the start of a line) and
-/// also answers where the last COMPLETE line ends, which is where the next scan
-/// of the same file may start. A failure is marked host-wide from the lines
-/// read here only.
-pub fn faults_in_file_from(path: &Path, start: u64, machine_stopping_near: &dyn Fn(i64) -> bool) -> (Vec<Scanned>, u64) {
+/// How long after a failure a failure of another program may still be written for it to count
+/// as the same moment (the file is written in time order, give or take a moment).
+const SETTLE_MARGIN_MS: i64 = 5_000;
+/// The failures of other programs that are kept in a carry: those within this long of the newest
+/// failure seen, which is more than any later failure can still be near.
+const CARRY_KEEP_MS: i64 = 10_000;
+
+/// What a scan that starts in the middle of a file needs to know about the part already read to
+/// decide as a scan from byte 0 would: the failures of other programs near its end.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScanCarry {
+    /// (exit code, time in milliseconds) of a hook of another program.
+    #[serde(default)]
+    pub others: Vec<(i64, i64)>,
+    /// The newest time (milliseconds) of any failure seen so far.
+    #[serde(default)]
+    pub newest_ms: i64,
+}
+
+/// `faults_in_file_with` that starts at byte `start` (the start of a line) with the `carry` the
+/// scan before it left, and also answers where the next scan of the same file may start: the end
+/// of the last COMPLETE line, held back to the front of a failure of THOR's that is too recent to
+/// be settled (`now_ms` less its time is within the host-wide window plus a margin: a failure of
+/// another program for the same moment may still be written). An unsettled failure is not handed
+/// back; the next scan finds it again. `carry` is updated for that next scan, so the host-wide
+/// decision is the one a scan from byte 0 makes, wherever scans started.
+pub fn faults_in_file_from(
+    path: &Path,
+    start: u64,
+    carry: &mut ScanCarry,
+    now_ms: i64,
+    machine_stopping_near: &dyn Fn(i64) -> bool,
+) -> (Vec<Scanned>, u64) {
     use std::io::{Seek, SeekFrom};
     let Ok(mut file) = std::fs::File::open(path) else { return (Vec::new(), start) };
     if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
@@ -162,11 +190,12 @@ pub fn faults_in_file_from(path: &Path, start: u64, machine_stopping_near: &dyn 
     }
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let finder = memchr::memmem::Finder::new(MARK);
-    let mut found = Vec::new();
-    // (exit code, time in milliseconds) of every hook of another program.
-    let mut others: Vec<(i64, i64)> = Vec::new();
+    // Every failure of THOR's found here, with where its line starts.
+    let mut found: Vec<(u64, Scanned)> = Vec::new();
+    let mut others: Vec<(i64, i64)> = carry.others.clone();
+    let mut newest = carry.newest_ms;
     let mut raw = Vec::new();
-    let mut end = start;
+    let (mut at_line, mut end) = (start, start);
     loop {
         raw.clear();
         match reader.read_until(b'\n', &mut raw) {
@@ -174,10 +203,12 @@ pub fn faults_in_file_from(path: &Path, start: u64, machine_stopping_near: &dyn 
             Ok(_) => {}
         }
         crate::transcript_cursor::count_read(raw.len());
+        let line_start = at_line;
+        at_line += raw.len() as u64;
         // A last line without its newline may still be growing: it is handled
         // now (a record is written once) but the next scan starts at its front.
         if raw.last() == Some(&b'\n') {
-            end += raw.len() as u64;
+            end = at_line;
         }
         // The search runs on the raw bytes: turning an invalid byte into a
         // replacement character cannot make or break a match of ASCII text.
@@ -186,18 +217,38 @@ pub fn faults_in_file_from(path: &Path, start: u64, machine_stopping_near: &dyn 
         }
         let line = String::from_utf8_lossy(&raw);
         match failure_of(&line) {
-            Some(Failure::Thor(scanned)) => found.push(scanned),
-            Some(Failure::Other { exit_code, at }) => others.push((exit_code, at)),
+            Some(Failure::Thor(scanned)) => {
+                newest = newest.max(millis_of_timestamp(&scanned.fault.at).unwrap_or(0));
+                found.push((line_start, scanned));
+            }
+            Some(Failure::Other { exit_code, at }) => {
+                newest = newest.max(at);
+                if !others.contains(&(exit_code, at)) {
+                    others.push((exit_code, at));
+                }
+            }
             None => {}
         }
     }
-    for scanned in &mut found {
-        let Some(at) = millis_of_timestamp(&scanned.fault.at) else { continue };
-        scanned.fault.host_wide =
-            others.iter().any(|(exit, other)| *exit == scanned.fault.exit_code && (other - at).abs() <= HOST_WIDE_WINDOW_MS)
-                || machine_stopping_near(at.div_euclid(1000));
+    let mut settled = Vec::new();
+    for (line_start, mut scanned) in found {
+        let at = millis_of_timestamp(&scanned.fault.at);
+        if at.is_some_and(|at| now_ms.saturating_sub(at) <= HOST_WIDE_WINDOW_MS + SETTLE_MARGIN_MS) {
+            end = end.min(line_start);
+            continue;
+        }
+        if let Some(at) = at {
+            scanned.fault.host_wide =
+                others.iter().any(|(exit, other)| *exit == scanned.fault.exit_code && (other - at).abs() <= HOST_WIDE_WINDOW_MS)
+                    || machine_stopping_near(at.div_euclid(1000));
+        }
+        settled.push(scanned);
     }
-    (found, end)
+    others.retain(|(_, at)| *at >= newest - CARRY_KEEP_MS);
+    others.sort_unstable();
+    carry.others = others;
+    carry.newest_ms = newest;
+    (settled, end)
 }
 
 /// A transcript timestamp (`2026-10-06T04:18:12.231Z`) in milliseconds.
@@ -456,6 +507,49 @@ mod tests {
         let before = bytes_read();
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
         assert_eq!(bytes_read() - before, shorter.len() as u64, "a shrunk file is read from the start");
+    }
+
+    /// THE HOST-WIDE DECISION DOES NOT DEPEND ON WHERE A SCAN STARTS. A failure of another
+    /// program just before the old cursor, or one written just after a failure of THOR's that the
+    /// last scan already handed back, gave a different answer than one scan from byte 0.
+    #[test]
+    fn scans_that_start_midway_decide_host_wide_as_one_scan_from_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(format!("{SESSION}.jsonl"));
+        let at = |minute: u32, second: u32| format!("2026-10-06T22:{minute:02}:{second:02}.000Z");
+        let ms = |text: &str| millis_of_timestamp(text).unwrap();
+        let append = |lines: &[String]| {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).unwrap();
+            for line in lines {
+                writeln!(f, "{line}").unwrap();
+            }
+        };
+        let other = |minute: u32, second: u32| failure_line_at(NODE_HOOK, 66, "", &format!("o{minute}"), &at(minute, second));
+        let ours = |id: &str, minute: u32, second: u32| failure_line_at(OURS, 66, "", id, &at(minute, second));
+        let everything_settled = i64::MAX;
+        let (mut carry, mut start, mut got) = (ScanCarry::default(), 0, Vec::new());
+        let mut scan = |now_ms: i64, got: &mut Vec<(String, bool)>| {
+            let (found, end) = faults_in_file_from(&file, start, &mut carry, now_ms, &|_| false);
+            got.extend(found.into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)));
+            start = end;
+        };
+        // 1. An other-program failure, then the cursor.
+        append(&[other(29, 10)]);
+        scan(everything_settled, &mut got);
+        // 2. Its partner of THOR's lands after the cursor; and a failure of THOR's that an other
+        //    program's failure is about to follow (the scan is a moment after it was written).
+        append(&[ours("after", 29, 11), ours("before", 30, 10)]);
+        scan(ms(&at(30, 10)) + 1_000, &mut got);
+        assert_eq!(got, vec![("after".to_string(), true)], "the recent failure waits to be settled");
+        // 3. The other program's failure arrives; a lone failure of THOR's far from any.
+        append(&[other(30, 11), ours("lone", 31, 30)]);
+        scan(everything_settled, &mut got);
+        got.sort();
+        let mut whole = faults_in_file_with(&file, &|_| false).into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)).collect::<Vec<_>>();
+        whole.sort();
+        assert_eq!(got, whole, "the same as one scan from byte 0");
+        assert_eq!(whole, vec![("after".into(), true), ("before".into(), true), ("lone".into(), false)]);
     }
 
     /// A line that was only half written at the last Stop is read whole at the next one.

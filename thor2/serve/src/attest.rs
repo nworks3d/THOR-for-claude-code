@@ -1215,7 +1215,10 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
         }
         let Some(seen) = crate::transcript_cursor::stamp(&file) else { continue };
         let start = cursors.start("hook_faults", &file);
-        let (faults, end) = crate::hook_faults::faults_in_file_from(&file, start, &crate::hook_faults::machine_was_stopping_near);
+        let mut carry = cursors.carry("hook_faults", &file, start);
+        let now_ms = crate::time::now_unix().saturating_mul(1000);
+        let (faults, end) =
+            crate::hook_faults::faults_in_file_from(&file, start, &mut carry, now_ms, &crate::hook_faults::machine_was_stopping_near);
         for found in faults {
             let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
             if matches!(written, Ok(Some(_))) {
@@ -1223,6 +1226,7 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
             }
         }
         cursors.set("hook_faults", &file, seen, end);
+        cursors.set_carry("hook_faults", &file, carry);
     }
     cursors.save();
     recorded
