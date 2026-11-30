@@ -1207,17 +1207,24 @@ pub fn record_hook_faults_in(store: &mut EventStore, session: &str, root: Option
 pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Option<&Path>, more: &dyn Fn() -> bool) -> usize {
     let Some(root) = root else { return 0 };
     let mut recorded = 0;
+    // Each file is read from where the last Stop stopped (`transcript_cursor`).
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
     for file in session_transcripts(root, session) {
         if !more() {
             break;
         }
-        for found in crate::hook_faults::faults_in_file(&file) {
+        let Some(seen) = crate::transcript_cursor::stamp(&file) else { continue };
+        let start = cursors.start("hook_faults", &file);
+        let (faults, end) = crate::hook_faults::faults_in_file_from(&file, start, &crate::hook_faults::machine_was_stopping_near);
+        for found in faults {
             let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
             if matches!(written, Ok(Some(_))) {
                 recorded += 1;
             }
         }
+        cursors.set("hook_faults", &file, seen, end);
     }
+    cursors.save();
     recorded
 }
 
@@ -1229,21 +1236,32 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
 /// the needle is turned into a `String`.
 #[cfg(test)]
 fn lines_containing(file: &Path, needle: &[u8]) -> Option<Vec<String>> {
-    lines_containing_at(file, needle).map(|found| found.into_iter().map(|(_, line)| line).collect())
+    lines_containing_from(file, needle, 0).map(|(found, _)| found.into_iter().map(|(_, line)| line).collect())
 }
 
-/// `lines_containing`, each line with the byte position it starts at.
-fn lines_containing_at(file: &Path, needle: &[u8]) -> Option<Vec<(u64, String)>> {
-    let handle = std::fs::File::open(file).ok()?;
+/// `lines_containing`, each line with the byte position it starts at, from byte `start` (the start of a line), also answering
+/// where the last COMPLETE line ends: a last line without its newline may still
+/// be growing, so the next read starts at its front.
+fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<(u64, String)>, u64)> {
+    use std::io::{Seek, SeekFrom};
+    let mut handle = std::fs::File::open(file).ok()?;
+    if start > 0 {
+        handle.seek(SeekFrom::Start(start)).ok()?;
+    }
     let finder = memchr::memmem::Finder::new(needle);
     let mut reader = BufReader::with_capacity(256 * 1024, handle);
     let mut raw = Vec::new();
     let mut found = Vec::new();
-    let mut at = 0u64;
+    let mut at = start;
+    let mut end = start;
     loop {
         raw.clear();
         if reader.read_until(b'\n', &mut raw).ok()? == 0 {
-            return Some(found);
+            return Some((found, end));
+        }
+        crate::transcript_cursor::count_read(raw.len());
+        if raw.last() == Some(&b'\n') {
+            end = at + raw.len() as u64;
         }
         let text = std::str::from_utf8(&raw).ok()?;
         let line = text.strip_suffix('\n').unwrap_or(text);
@@ -1316,11 +1334,15 @@ pub fn record_note_reads_in(store: &mut EventStore, session: &str, root: Option<
 pub fn record_note_reads_until(store: &mut EventStore, session: &str, root: Option<&Path>, more: &dyn Fn() -> bool) -> usize {
     let Some(root) = root else { return 0 };
     let mut recorded = 0;
+    // Each file is read from where the last Stop stopped (`transcript_cursor`).
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
     for file in session_transcripts(root, session) {
         if !more() {
             break;
         }
-        let Some(candidates) = lines_containing_at(&file, b"__get") else { continue };
+        let Some(seen) = crate::transcript_cursor::stamp(&file) else { continue };
+        let start = cursors.start("note_reads", &file);
+        let Some((candidates, mut end)) = lines_containing_from(&file, b"__get", start) else { continue };
         let already: HashSet<String> = store
             .get_events_by_entity(&model::store::note_read_entity(session))
             .map(|events| model::store::note_reads_in(&events).into_iter().map(|r| r.tool_use_id).collect())
@@ -1351,22 +1373,27 @@ pub fn record_note_reads_until(store: &mut EventStore, session: &str, root: Opti
                 }
             }
         }
-        if fresh.is_empty() {
-            continue;
-        }
         // A `get` counts as a read only when its own result is THOR's answer: a note with that
         // very id. A `get` of another connector (any server may name a tool `get`), one that
         // failed, and one still running (its result is not on disk yet; the next Stop looks
         // again) read nothing.
         for (line_at, read) in &fresh {
-            if !results_after(&file, *line_at, &read.tool_use_id).iter().any(|(is_error, text)| !is_error && is_thor_note(text, &read.id)) {
+            let results = results_after(&file, *line_at, &read.tool_use_id);
+            // A call with no result yet keeps the cursor in front of it, as long as a result
+            // could still be found for it (`RESULT_WINDOW_BYTES`): the next Stop looks again.
+            if results.is_empty() && seen.0.saturating_sub(*line_at) < RESULT_WINDOW_BYTES {
+                end = end.min(*line_at);
+            }
+            if !results.iter().any(|(is_error, text)| !is_error && is_thor_note(text, &read.id)) {
                 continue;
             }
             if matches!(model::store::record_note_read(store, session, SystemActor::new(ATTESTER_ACTOR), read), Ok(Some(_))) {
                 recorded += 1;
             }
         }
+        cursors.set("note_reads", &file, seen, end);
     }
+    cursors.save();
     recorded
 }
 
@@ -2766,6 +2793,42 @@ mod tests {
         let mut ids: Vec<&str> = reads.iter().map(|r| r.tool_use_id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, vec!["toolu_renamed", "toolu_running"]);
+    }
+
+    /// THE STOP READS ONLY WHAT IS NEW, also for the notes a session read: a second Stop reads
+    /// no old bytes, and a `get` still running at one Stop is looked at again at the next.
+    #[test]
+    fn note_reads_are_looked_for_from_where_the_last_stop_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("C--Users-someone-dev-demo").join(format!("{S1}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let note = r#"{"id": "the-note", "kind": "rule", "text": "x", "falsifier": "y"}"#;
+        get_call(&file, "mcp__thor__get", "toolu_done", "the-note", Some((note, false)));
+        get_call(&file, "mcp__thor__get", "toolu_running", "the-note", None);
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let read = || crate::transcript_cursor::BYTES_READ.with(|c| c.get());
+        let before = read();
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1);
+        let first_pass = read() - before;
+        assert!(first_pass >= std::fs::metadata(&file).unwrap().len(), "the first Stop reads the whole file");
+
+        // The running call keeps the cursor in front of itself: it is looked at again, nothing before it.
+        let before = read();
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0);
+        let second_pass = read() - before;
+        assert!(second_pass < first_pass, "the finished call is not read again");
+
+        let answer = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_running",
+            "content": [{"type": "text", "text": note}]}]}});
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            writeln!(f, "{answer}").unwrap();
+        }
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1, "the answer that arrived later counts");
+        let before = read();
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0);
+        assert_eq!(read() - before, 0, "now nothing is read twice");
     }
 
     fn absent_rule() -> Item {

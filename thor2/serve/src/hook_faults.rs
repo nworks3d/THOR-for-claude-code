@@ -147,18 +147,37 @@ fn power_event_in_log(_from: &str, _to: &str) -> bool {
 /// `faults_in_file` with the machine's own log passed in (`true` = the
 /// machine logged a shutdown, restart or sleep near that unix second).
 pub fn faults_in_file_with(path: &Path, machine_stopping_near: &dyn Fn(i64) -> bool) -> Vec<Scanned> {
-    let Ok(file) = std::fs::File::open(path) else { return Vec::new() };
+    faults_in_file_from(path, 0, machine_stopping_near).0
+}
+
+/// `faults_in_file_with` that starts at byte `start` (the start of a line) and
+/// also answers where the last COMPLETE line ends, which is where the next scan
+/// of the same file may start. A failure is marked host-wide from the lines
+/// read here only.
+pub fn faults_in_file_from(path: &Path, start: u64, machine_stopping_near: &dyn Fn(i64) -> bool) -> (Vec<Scanned>, u64) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return (Vec::new(), start) };
+    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return (Vec::new(), start);
+    }
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let finder = memchr::memmem::Finder::new(MARK);
     let mut found = Vec::new();
     // (exit code, time in milliseconds) of every hook of another program.
     let mut others: Vec<(i64, i64)> = Vec::new();
     let mut raw = Vec::new();
+    let mut end = start;
     loop {
         raw.clear();
         match reader.read_until(b'\n', &mut raw) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        crate::transcript_cursor::count_read(raw.len());
+        // A last line without its newline may still be growing: it is handled
+        // now (a record is written once) but the next scan starts at its front.
+        if raw.last() == Some(&b'\n') {
+            end += raw.len() as u64;
         }
         // The search runs on the raw bytes: turning an invalid byte into a
         // replacement character cannot make or break a match of ASCII text.
@@ -178,7 +197,7 @@ pub fn faults_in_file_with(path: &Path, machine_stopping_near: &dyn Fn(i64) -> b
             others.iter().any(|(exit, other)| *exit == scanned.fault.exit_code && (other - at).abs() <= HOST_WIDE_WINDOW_MS)
                 || machine_stopping_near(at.div_euclid(1000));
     }
-    found
+    (found, end)
 }
 
 /// A transcript timestamp (`2026-10-06T04:18:12.231Z`) in milliseconds.
@@ -393,6 +412,66 @@ mod tests {
         let mut store = thor_core::event_store::EventStore::in_memory().unwrap();
         assert_eq!(crate::attest::record_hook_faults_until(&mut store, SESSION, Some(dir.path()), &|| false), 0);
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "the next Stop records it");
+    }
+
+    fn bytes_read() -> u64 {
+        crate::transcript_cursor::BYTES_READ.with(|c| c.get())
+    }
+
+    /// THE STOP READS ONLY WHAT IS NEW. One main transcript was over 200 MB and every Stop read
+    /// all of it again. A second Stop reads nothing, a grown file only its new lines, and a file
+    /// that shrank (rewritten) is read from the start again.
+    #[test]
+    fn a_stop_reads_a_transcript_from_where_the_last_one_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{SESSION}.jsonl"));
+        let first = [failure_line(OURS, 126, "", "toolu-1"), failure_line(OURS, 126, "", "toolu-2")].join("\n") + "\n";
+        std::fs::write(&file, &first).unwrap();
+        let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let before = bytes_read();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2);
+        assert_eq!(bytes_read() - before, first.len() as u64, "the first Stop reads the whole file");
+        assert!(dir.path().join(crate::transcript_cursor::FILE_NAME).exists(), "the cursor is kept beside the store");
+
+        let before = bytes_read();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0);
+        assert_eq!(bytes_read() - before, 0, "a second Stop reads no old bytes");
+
+        let more = [failure_line(OURS, 126, "", "toolu-3")].join("\n") + "\n";
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            f.write_all(more.as_bytes()).unwrap();
+        }
+        let before = bytes_read();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new record");
+        assert_eq!(bytes_read() - before, more.len() as u64, "only the new bytes are read");
+
+        // The file is replaced by a shorter one: read from byte 0 again.
+        let shorter = failure_line(OURS, 126, "", "toolu-9") + "\n";
+        assert!(shorter.len() < first.len() + more.len());
+        std::fs::write(&file, &shorter).unwrap();
+        let before = bytes_read();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
+        assert_eq!(bytes_read() - before, shorter.len() as u64, "a shrunk file is read from the start");
+    }
+
+    /// A line that was only half written at the last Stop is read whole at the next one.
+    #[test]
+    fn a_line_cut_at_the_old_end_is_read_whole_next_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{SESSION}.jsonl"));
+        let whole = failure_line(OURS, 126, "", "toolu-1");
+        let (front, back) = whole.split_at(whole.len() / 2);
+        std::fs::write(&file, front).unwrap();
+        let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "half a line is no record");
+        std::fs::write(&file, format!("{front}{back}\n")).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
     }
 
     #[test]
