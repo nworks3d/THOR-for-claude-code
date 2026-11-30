@@ -1959,6 +1959,71 @@ fn tail_lines(file: &Path) -> Vec<String> {
     lines
 }
 
+/// A search narrows the file to this many bytes before it reads on from there.
+const SEARCH_SPAN_BYTES: u64 = 64 * 1024;
+
+/// The time of the first line that has one at or after byte `offset` of `file` (a line cut by
+/// the offset is skipped), `None` when no such line follows.
+fn time_at(handle: &mut std::fs::File, offset: u64) -> Option<i64> {
+    use std::io::{Seek, SeekFrom};
+    handle.seek(SeekFrom::Start(offset)).ok()?;
+    let mut reader = BufReader::with_capacity(64 * 1024, handle);
+    let mut raw = Vec::new();
+    if offset > 0 {
+        reader.read_until(b'\n', &mut raw).ok()?;
+    }
+    // A line without a time (a snapshot, a summary) is passed over; a few are looked at, no more.
+    for _ in 0..64 {
+        raw.clear();
+        if reader.read_until(b'\n', &mut raw).ok()? == 0 {
+            return None;
+        }
+        let Ok(fields) = serde_json::from_slice::<LineTimes>(&raw) else { continue };
+        if let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) {
+            return Some(unix);
+        }
+    }
+    None
+}
+
+/// A byte offset in `file` at or before the first line timed at `since_unix` or later, close to
+/// it: the lines of a transcript are in time order, so the file is halved until the span left is
+/// `SEARCH_SPAN_BYTES`, and the start of that span is returned. 0 when the file cannot be read.
+fn offset_before(file: &Path, since_unix: i64) -> u64 {
+    let Ok(mut handle) = std::fs::File::open(file) else { return 0 };
+    let (mut low, mut high) = (0u64, handle.metadata().map(|m| m.len()).unwrap_or(0));
+    while high - low > SEARCH_SPAN_BYTES {
+        let middle = low + (high - low) / 2;
+        match time_at(&mut handle, middle) {
+            Some(unix) if unix < since_unix => low = middle,
+            _ => high = middle,
+        }
+    }
+    low
+}
+
+/// Every whole line of `file` from byte `offset` (a line cut by it is skipped) to the end, one at
+/// a time, so a long file is never held in memory.
+fn for_each_line_from(file: &Path, offset: u64, each: &mut dyn FnMut(&str)) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut handle) = std::fs::File::open(file) else { return };
+    if handle.seek(SeekFrom::Start(offset)).is_err() {
+        return;
+    }
+    let mut reader = BufReader::with_capacity(256 * 1024, handle);
+    let mut raw = Vec::new();
+    if offset > 0 && !matches!(reader.read_until(b'\n', &mut raw), Ok(n) if n > 0) {
+        return;
+    }
+    loop {
+        raw.clear();
+        if !matches!(reader.read_until(b'\n', &mut raw), Ok(n) if n > 0) {
+            return;
+        }
+        each(String::from_utf8_lossy(&raw).trim_end_matches(['\n', '\r']));
+    }
+}
+
 /// Every timed line of `session`'s transcripts under `root` (its main file
 /// and every subagent file, the tail of each), oldest first, each with the
 /// project it was written in. Empty for a session that is not UUID-shaped or
@@ -1983,22 +2048,40 @@ fn written_before(file: &Path, unix: i64) -> bool {
 /// finished helpers, and reading the tail of each cost 0.4 to 1.2 seconds at every Stop (measured
 /// 2026-11-29, 218 to 555 files). The main file is always read, and `None` reads every file.
 pub fn session_timeline_since(root: &Path, session: &str, since_unix: Option<i64>) -> Vec<TimedLine> {
+    timeline_of(root, session, since_unix, false)
+}
+
+/// `session_timeline_since` for a reader that must see EVERY line after `since_unix`, however long
+/// the file is (doctor's cross-check of the work clock). The Stop hook reads only the tail of a
+/// file (`TRANSCRIPT_TAIL_BYTES`) to stay quick; a long session's file is far bigger, so a count
+/// made from the tail alone is too low and doctor warned that the sidecar was wrong when it was
+/// right (sidecar 484 min against about 200). Here each file is read from the first line at or
+/// after `since_unix`, found by a binary search on the line times (`offset_before`).
+pub fn session_timeline_after(root: &Path, session: &str, since_unix: i64) -> Vec<TimedLine> {
+    timeline_of(root, session, Some(since_unix), true)
+}
+
+fn timeline_of(root: &Path, session: &str, since_unix: Option<i64>, whole: bool) -> Vec<TimedLine> {
     let mut raw: Vec<(i64, Option<String>, bool)> = Vec::new();
     for file in session_transcripts(root, session) {
         let main = file.file_stem().and_then(|s| s.to_str()) == Some(session);
         if !main && since_unix.is_some_and(|since| written_before(&file, since - TIMELINE_SINCE_MARGIN_SECS)) {
             continue;
         }
-        for line in tail_lines(&file) {
-            let Ok(fields) = serde_json::from_str::<LineTimes>(&line) else { continue };
-            let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { continue };
+        let mut take = |line: &str| {
+            let Ok(fields) = serde_json::from_str::<LineTimes>(line) else { return };
+            let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { return };
             let prompt = main
                 && fields.kind.as_deref() == Some("user")
                 && !fields.sidechain
                 && !fields.meta
                 && !fields.compact_summary
-                && is_typed_prompt(&line);
+                && is_typed_prompt(line);
             raw.push((unix, fields.cwd, prompt));
+        };
+        match since_unix.filter(|_| whole) {
+            Some(since) => for_each_line_from(&file, offset_before(&file, since), &mut take),
+            None => tail_lines(&file).iter().for_each(|line| take(line)),
         }
     }
     raw.sort_by_key(|(unix, _, _)| *unix);
@@ -3920,6 +4003,44 @@ mod clock_tests {
         }
         fixture::work_in(&root, S, &alpha, t0 + 21 * 60, 4);
         assert_eq!(session_minutes_from_transcript(&root, S, "alpha", None), 4, "the first 20 minutes sit before the tail");
+    }
+
+    /// THE CROSS-CHECK READS EVERY LINE AFTER THE EVALUATION. A long session's file is far bigger
+    /// than the tail the Stop reads, so a count from the tail was too low and doctor warned that
+    /// the sidecar was wrong when it was right. Read from the first line after `since`, the early
+    /// lines count; the Stop's tail read is unchanged.
+    #[test]
+    fn a_file_longer_than_the_tail_is_counted_from_the_first_line_after_since() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let t0 = 1_790_000_000;
+        let file = fixture::work_in(&root, S, &alpha, t0, 30);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            let pad = format!(
+                "{{\"type\":\"progress\",\"timestamp\":\"{}\",\"pad\":\"{}\"}}\n",
+                crate::time::iso8601_from_unix(t0 + 30 * 60),
+                "x".repeat(1000)
+            );
+            for _ in 0..(TRANSCRIPT_TAIL_BYTES / 1000 + 10) {
+                f.write_all(pad.as_bytes()).unwrap();
+            }
+        }
+        fixture::work_in(&root, S, &alpha, t0 + 31 * 60, 4);
+        assert!(std::fs::metadata(&file).unwrap().len() > TRANSCRIPT_TAIL_BYTES);
+        let since = t0 + 5 * 60;
+        let whole = session_timeline_after(&root, S, since);
+        // The 24 minutes from the line after `since` to the pad, the minute to the next prompt, and its 4.
+        assert_eq!(minutes_in(&whole, "alpha", Some(since)), 24 + 1 + 4);
+        let tail = session_timeline_since(&root, S, Some(since));
+        assert_eq!(minutes_in(&tail, "alpha", Some(since)), 1 + 4, "the Stop's quick tail read misses the early lines");
+        // Nothing before `since` is handed back that the search could have skipped: the whole
+        // file is not read when the evaluation is recent.
+        let late = session_timeline_after(&root, S, t0 + 31 * 60);
+        assert!(late.len() < whole.len() / 2, "{} against {}", late.len(), whole.len());
+        assert_eq!(minutes_in(&late, "alpha", Some(t0 + 31 * 60)), 3, "the prompt line itself is not after since");
     }
 }
 

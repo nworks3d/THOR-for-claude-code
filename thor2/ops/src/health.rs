@@ -2554,9 +2554,10 @@ const WORK_CLOCK_SESSIONS_READ: usize = 40;
 /// sidecar against what the transcripts of the project's sessions say, since
 /// its newest valid evaluation (or the last `EVAL_FLOOR_DAYS` days, whichever
 /// is later) - the sessions the sidecar holds for the project and the Claude
-/// Code sessions the log shows working in it, each transcript read to its
-/// tail (a helper's file finished before that window is not opened, see
-/// `serve::attest::session_timeline_since`), parallel minutes counted once. Silent unless the two differ by more
+/// Code sessions the log shows working in it, each transcript read from the
+/// first line after that moment to its end, however long the file is (a
+/// helper's file finished before that window is not opened, see
+/// `serve::attest::session_timeline_after`), parallel minutes counted once. Silent unless the two differ by more
 /// than `WORK_CLOCK_TOLERANCE_MINUTES`: a sidecar any local process can write
 /// is named when it has drifted from what really happened.
 pub fn work_clock_line(db: &Path, project: Option<&str>) -> Option<String> {
@@ -2589,7 +2590,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     let lines: Vec<serve::attest::TimedLine> = sessions
         .iter()
         .take(WORK_CLOCK_SESSIONS_READ)
-        .flat_map(|id| serve::attest::session_timeline_since(root, id, Some(since)))
+        .flat_map(|id| serve::attest::session_timeline_after(root, id, since))
         .collect();
     if lines.is_empty() {
         return None;
@@ -6164,6 +6165,46 @@ mod tests {
         };
         seed_eval_debt_state(&db, "thor", state);
         assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "40 min against the 45 of the main file: silent");
+    }
+
+    /// A long session's transcript is far bigger than the tail the Stop reads. The cross-check
+    /// must read from the evaluation to the end, or it counts too few minutes and warns that a
+    /// right sidecar is wrong (seen: sidecar 484 min against about 200).
+    #[test]
+    fn work_clock_line_does_not_warn_when_the_transcript_is_longer_than_the_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        drop(EventStore::new(&db).unwrap());
+        let root = dir.path().join("projects");
+        let checkout = dir.path().join("checkouts").join("thor");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".thor-project"), "thor\n").unwrap();
+        let session = "5e1f0c3a-0000-4000-8000-00000000d0c9";
+        let now = serve::time::now_unix();
+        let main = serve::attest::fixture::work_in(&root, session, &checkout, now - 200 * 60, 150);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&main).unwrap();
+            let pad = format!(
+                "{{\"type\":\"progress\",\"timestamp\":\"{}\",\"pad\":\"{}\"}}\n",
+                serve::time::iso8601_from_unix(now - 50 * 60),
+                "x".repeat(1000)
+            );
+            for _ in 0..(serve::attest::TRANSCRIPT_TAIL_BYTES / 1000 + 10) {
+                f.write_all(pad.as_bytes()).unwrap();
+            }
+        }
+        serve::attest::fixture::work_in(&root, session, &checkout, now - 49 * 60, 40);
+        assert!(std::fs::metadata(&main).unwrap().len() > serve::attest::TRANSCRIPT_TAIL_BYTES);
+        // The transcript holds 150 + 1 + 40 minutes of work; only the last 41 sit in the tail.
+        let work = serve::usefulness::SessionWorkState { anchor_unix: Some(now - 3 * 3600), accrued_secs: 190 * 60, last_event_unix: Some(now), ..Default::default() };
+        let state = serve::usefulness::ProjectEvalState {
+            sessions: std::collections::BTreeMap::from([(session.to_string(), work.clone())]),
+            work,
+            ..Default::default()
+        };
+        seed_eval_debt_state(&db, "thor", state);
+        assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "190 min against 191: silent");
     }
 
     /// Case named in the build brief (doctor tail): the most recently active
