@@ -189,14 +189,24 @@ fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Resu
     last
 }
 
-/// How long a change waits for a state file's lock before it goes on without.
+/// How long a change waits for a state file's lock, held by ONE holder that does not let go,
+/// before it goes on without.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+/// The most a change waits in all, however often the lock changes hands meanwhile.
+const LOCK_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 /// A lock older than this was left by a hook that died.
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A lock file, removed when dropped. `None` inside means none was taken: the
 /// directory is held, or the lock stayed taken past the wait.
 pub struct FileLock(Option<PathBuf>);
+
+impl FileLock {
+    /// Whether this lock was really taken (not given up on, and not skipped for a held folder).
+    pub fn is_taken(&self) -> bool {
+        self.0.is_some()
+    }
+}
 
 impl Drop for FileLock {
     fn drop(&mut self) {
@@ -207,29 +217,46 @@ impl Drop for FileLock {
 }
 
 /// The lock that guards a read-modify-write of one state file: `lock_path` is
-/// a file beside it (`lock_path_of`). Waits up to a second for it, then goes
+/// a file beside it (`lock_path_of`). Waits up to a second for ONE holder, then goes
 /// on without: a hook that is slow or a lock that is stuck must never hold a
 /// tool call or a turn end.
+///
+/// THE WAIT STARTS AGAIN WHEN THE LOCK CHANGES HANDS. Ten hooks at once on a loaded machine take
+/// the lock one after the other, each for a few milliseconds, but the last of them could wait
+/// longer than a second in all, give up, and write beside the others: its update was lost (seen
+/// 2026-11-30, 4 of 250 runs of the ten-hooks test under load, every one with an expired wait).
+/// A lock that is taken by someone else meanwhile is not stuck, it is busy, so only a wait for
+/// the same holder counts towards the second, and `LOCK_WAIT_MAX` bounds the whole wait.
 pub fn lock(lock_path: &Path) -> FileLock {
     if is_held(lock_path) {
         return FileLock(None);
     }
     let started = std::time::Instant::now();
+    let mut holder_since = started;
+    let mut holder_stamp: Option<std::time::SystemTime> = None;
     loop {
-        if std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path).is_ok() {
+        if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path) {
+            // The holder's process id, so a waiter of the same process knows who has it.
+            let _ = std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
             return FileLock(Some(lock_path.to_path_buf()));
         }
-        let stale = std::fs::metadata(lock_path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age > LOCK_STALE);
+        // A lock held by another thread of THIS process is never stuck: a thread lets go of it
+        // when it ends, even when it panics. Such a holder can be slow (seen 2026-11-30: 1.1 s
+        // inside the critical section on a loaded machine, a file written to the disk under a scan)
+        // and then every waiter used to give up after a second and write beside it, losing its update.
+        let ours = std::fs::read_to_string(lock_path).is_ok_and(|text| text.trim() == std::process::id().to_string());
+        let modified = std::fs::metadata(lock_path).and_then(|m| m.modified()).ok();
+        if modified != holder_stamp {
+            holder_stamp = modified;
+            holder_since = std::time::Instant::now();
+        }
+        let stale = modified.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > LOCK_STALE);
         // A stale lock that cannot be removed (a folder that refuses deletes) is waited out like
         // a held one: retrying at once made this loop spin without ever reaching the time limit.
         if stale && std::fs::remove_file(lock_path).is_ok() {
             continue;
         }
-        if started.elapsed() > LOCK_WAIT {
+        if (!ours && holder_since.elapsed() > LOCK_WAIT) || started.elapsed() > LOCK_WAIT_MAX {
             return FileLock(None);
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -313,6 +340,59 @@ pub fn open_for_hook(db_path: &Path) -> Option<EventStore> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lock that keeps changing hands is busy, not stuck: six hooks that each hold it for 300 ms
+    /// (1.8 s in all) all take it for real. Waiting a second in all made the last ones give up and
+    /// write beside the others, losing their updates.
+    #[test]
+    fn a_waiter_outlasts_a_lock_that_keeps_changing_hands() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("state.json.lock");
+        let handles: Vec<_> = (0..6)
+            .map(|_| {
+                let lock_file = lock_file.clone();
+                std::thread::spawn(move || {
+                    let held = lock(&lock_file);
+                    let taken = held.is_taken();
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    taken
+                })
+            })
+            .collect();
+        let taken: Vec<bool> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(taken, vec![true; 6], "every waiter got the lock for real");
+    }
+
+    /// A holder of the same process that is slow (here 1.5 s, longer than the second a waiter gives
+    /// a stuck holder) is not stuck: the waiter still gets the lock for real.
+    #[test]
+    fn a_waiter_outlasts_a_slow_holder_of_its_own_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("state.json.lock");
+        let held = lock(&lock_file);
+        assert!(held.is_taken());
+        let waiter = {
+            let lock_file = lock_file.clone();
+            std::thread::spawn(move || lock(&lock_file).is_taken())
+        };
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        drop(held);
+        assert!(waiter.join().unwrap(), "the waiter waited for the slow holder instead of writing beside it");
+    }
+
+    /// A lock held by ANOTHER process that never lets go is still given up on after a second (a
+    /// hook that died must not hold a tool call).
+    #[test]
+    fn a_waiter_still_gives_up_on_a_stuck_lock_of_another_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("state.json.lock");
+        std::fs::write(&lock_file, (std::process::id() + 1).to_string()).unwrap();
+        let started = std::time::Instant::now();
+        let waited = lock(&lock_file);
+        assert!(!waited.is_taken());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(lock_file.exists(), "a lock this call did not take is not removed");
+    }
 
     #[test]
     fn many_threads_writing_one_state_file_always_leave_one_whole_value() {
