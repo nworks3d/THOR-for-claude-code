@@ -192,6 +192,8 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
 /// read as "used at (0)" - the same undercount, from the other side. Only the
 /// definition line itself is left out (`calls_on_line`), so a definition is
 /// never a use of itself.
+// The (definitions, calls) pair of plain lists is what its callers and tests destructure; named types would only move the tuples.
+#[allow(clippy::type_complexity)]
 pub fn extract_chunk(
     text: &str,
     first_line: i64,

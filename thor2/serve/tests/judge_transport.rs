@@ -142,9 +142,9 @@ fn a_judge_answer_that_does_not_parse_never_blocks() {
 /// THE DEFECT THIS PREVENTS: the judge is invoked at UserPromptSubmit
 /// instead of Stop, paying its multi-second latency in front of every prompt
 /// - exactly what SPEC-ENFORCEMENT.md's redesign exists to avoid. Proven
-/// directly: the configured judge writes a sentinel file the instant it is
-/// invoked, at ANY mode. If UserPromptSubmit ever called it, the sentinel
-/// would exist right after that call; it must not.
+///   directly: the configured judge writes a sentinel file the instant it is
+///   invoked, at ANY mode. If UserPromptSubmit ever called it, the sentinel
+///   would exist right after that call; it must not.
 #[test]
 fn the_judge_is_never_invoked_at_user_prompt_submit() {
     let dir = fixture();

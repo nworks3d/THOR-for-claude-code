@@ -595,7 +595,7 @@ impl Session {
 
 /// The last event of `id` of `kind`.
 pub fn last_of(db: &Path, id: &str, kind: EventKind) -> thor_core::event_store::Event {
-    events_of(db, id).into_iter().filter(|e| e.kind == kind).last().unwrap_or_else(|| panic!("no {kind:?} on {id}"))
+    events_of(db, id).into_iter().rfind(|e| e.kind == kind).unwrap_or_else(|| panic!("no {kind:?} on {id}"))
 }
 
 /// The seq a reply names as "event seq N".

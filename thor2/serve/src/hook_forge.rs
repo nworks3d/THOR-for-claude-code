@@ -143,7 +143,7 @@ const VALUE_FLAGS: [&str; 12] = ["-u", "-g", "-s", "-k", "-n", "-c", "-p", "-C",
 
 /// A time limit or a count: `5`, `5s`, `10m`, `1.5h`.
 fn is_a_number_or_duration(word: &str) -> bool {
-    let body = word.trim_end_matches(|c: char| matches!(c, 's' | 'm' | 'h' | 'd'));
+    let body = word.trim_end_matches(['s', 'm', 'h', 'd']);
     !body.is_empty() && body.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 

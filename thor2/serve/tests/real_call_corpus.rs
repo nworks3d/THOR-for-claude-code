@@ -231,7 +231,7 @@ fn the_corpus_keeps_thirty_days_and_its_cap_and_drops_the_oldest_first() {
         .unwrap()
     };
     let day = 86_400;
-    let lines = vec![
+    let lines = [
         row("old", NOW - 31 * day),
         row("a", NOW - 5 * day),
         row("b", NOW - 4 * day),

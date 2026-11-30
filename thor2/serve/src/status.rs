@@ -200,8 +200,6 @@ mod tests {
             text: "do the thing".to_string(),
             bindings: if kind == Kind::Rule || kind == Kind::Orientation {
                 vec![Binding::Always]
-            } else if kind == Kind::Lookup {
-                vec![]
             } else {
                 vec![]
             },

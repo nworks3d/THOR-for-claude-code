@@ -46,7 +46,7 @@ fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, Path
     std::fs::write(subject.join(".thor-project"), "Cv\n").unwrap();
     let cwd = subject.display().to_string();
     let inv = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","cwd":cwd,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
-    let lines = vec![
+    let lines = [
         person("2026-03-02T10:00:00Z", "Help me with my CV", &cwd),
         assistant("2026-03-02T10:01:00Z", "Welcome. Shall I set it up like this?", &cwd),
         person("2026-03-02T10:02:00Z", "ja", &cwd),

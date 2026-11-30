@@ -336,7 +336,7 @@ impl Library {
         let all = self.rows("SELECT id, shelf, title, body, labels, added, updated, retired FROM entry WHERE shelf = ?1 COLLATE NOCASE AND retired = '' ORDER BY added, id", [shelf])?;
         let Some(label) = label.map(str::trim).filter(|l| !l.is_empty()) else { return Ok(all) };
         let want = label.to_lowercase();
-        Ok(all.into_iter().filter(|e| e.labels.iter().any(|l| *l == want)).collect())
+        Ok(all.into_iter().filter(|e| e.labels.contains(&want)).collect())
     }
 
     pub fn get(&self, id: i64) -> Result<Option<Entry>, String> {

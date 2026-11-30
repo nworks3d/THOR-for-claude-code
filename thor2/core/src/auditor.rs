@@ -41,7 +41,7 @@ fn heads_before(
     introduced_at
         .iter()
         .filter(|(_, &born)| born < seq)
-        .filter(|(rev, _)| removed_at.get(rev.as_str()).map_or(true, |&gone| gone >= seq))
+        .filter(|(rev, _)| removed_at.get(rev.as_str()).is_none_or(|&gone| gone >= seq))
         .map(|(rev, _)| rev.clone())
         .collect()
 }
@@ -95,7 +95,7 @@ fn spec_heads_for_entity(events: &[&Event]) -> HashSet<String> {
             Some(parsed) => parsed,
             None => continue,
         };
-        if discarded.iter().any(|rev| *rev == keep_rev) {
+        if discarded.contains(&keep_rev) {
             continue;
         }
         let current = heads_before(event.seq, &introduced_at, &removed_at);
@@ -274,7 +274,7 @@ pub fn detect_fork(events: &[Event]) -> Result<(), String> {
     for event in events {
         prev_hash_to_events
             .entry(event.prev_hash.clone())
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(event);
     }
 
@@ -512,7 +512,7 @@ mod tests {
 
         // a valid resolve: both folds must land on {A}
         store
-            .append_resolve("s1", "l1", "cli", "e1", &rev_a, &[rev_b.clone()])
+            .append_resolve("s1", "l1", "cli", "e1", &rev_a, std::slice::from_ref(&rev_b))
             .unwrap();
         let events = store.get_all_events().unwrap();
         assert!(DifferentialAuditor::verify_consistency(&events).is_ok());

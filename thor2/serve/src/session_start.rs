@@ -1005,8 +1005,10 @@ mod tests {
 
     #[test]
     fn the_hook_budget_stays_under_the_limit_claude_code_shows_whole() {
-        assert!(HOOK_OUTPUT_LIMIT_BYTES > 9_500);
-        assert!(HOOK_OUTPUT_LIMIT_BYTES <= 9_800, "10,000 characters is the line; 9,972 is the largest seen whole");
+        const {
+            assert!(HOOK_OUTPUT_LIMIT_BYTES > 9_500);
+            assert!(HOOK_OUTPUT_LIMIT_BYTES <= 9_800, "10,000 characters is the line; 9,972 is the largest seen whole");
+        }
     }
 
     /// The write gate (`model::store`) counts the block's bytes from numbers in

@@ -138,6 +138,8 @@ impl EventKind {
         }
     }
 
+    // Public and called as EventKind::from_str(s) -> Option<Self> from other crates; renaming it or returning a Result would change every caller.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s {
             "fact_created" => Some(EventKind::FactCreated),
@@ -441,6 +443,8 @@ fn query_events_by_entity(conn: &Connection, entity_id: &str) -> SqlResult<Vec<E
 /// write lock. seq and prev_hash are read on that same handle, inside the
 /// transaction: two writers can therefore never observe the same
 /// MAX(seq)/last hash and race each other. The caller commits.
+// Each argument is a different column of the one event row, and six call sites pass them as they are; a struct would only move them.
+#[allow(clippy::too_many_arguments)]
 fn insert_event(
     conn: &Connection,
     session_id: &str,
@@ -882,7 +886,7 @@ impl EventStore {
                         let rows = stmt.query_map(params![entity_id], |r| r.get::<_, String>(0))?;
                         rows.collect::<Result<_, _>>()?
                     };
-                    let keep_also_discarded = discarded.iter().any(|d| *d == keep_rev);
+                    let keep_also_discarded = discarded.contains(&keep_rev);
                     let mut cited: std::collections::HashSet<String> =
                         discarded.iter().cloned().collect();
                     cited.insert(keep_rev.clone());
@@ -1516,6 +1520,8 @@ impl EventStore {
         Ok(issues)
     }
 
+    // Public and called all over the workspace with these values; a parameter struct would change every caller.
+    #[allow(clippy::too_many_arguments)]
     pub fn append_event(
         &mut self,
         session_id: &str,
@@ -1628,6 +1634,8 @@ impl EventStore {
     /// diverged entity then rejects with "resolve first". This is the safe write
     /// path for agents (MCP): plain `append_event` stays the raw, branch-capable
     /// primitive.
+    // Public and called with the same values as append_event; a parameter struct would change every caller.
+    #[allow(clippy::too_many_arguments)]
     pub fn append_mutate_checked(
         &mut self,
         session_id: &str,
@@ -1746,8 +1754,8 @@ impl EventStore {
     /// - no live (non-retracted) head accepted by `is_dup` may exist; the caller
     ///   supplies the near-duplicate predicate over
     ///   (entity_id, effective_project, head_body).
-    /// On conflict nothing is written and a typed MutateConflict names the
-    /// blocking entity (reason "already exists" or "near-duplicate").
+    ///   On conflict nothing is written and a typed MutateConflict names the
+    ///   blocking entity (reason "already exists" or "near-duplicate").
     pub fn append_created_unique<F>(
         &mut self,
         session_id: &str,
@@ -1926,6 +1934,8 @@ impl EventStore {
     /// body names, when it names one. The body is read only for the rows that
     /// carry a place at all (a `LIKE` on the column), so a long log of plain
     /// verdicts costs no more than `event_kinds_of` did.
+    // One log row as a plain tuple, the shape its callers destructure; a named row type would change that signature.
+    #[allow(clippy::type_complexity)]
     pub fn verdict_places(&self) -> SqlResult<Vec<(i64, EventKind, String, Option<String>)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, CASE WHEN body LIKE '%\"place\"%' THEN body ELSE NULL END FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise') ORDER BY seq",
@@ -1975,6 +1985,8 @@ impl EventStore {
     /// WHICH session it fired (so a session is only asked about what it was
     /// there to see). Same scan shape as `event_kinds_with_actor`: three
     /// small columns more, still no bodies.
+    // One log row as a plain tuple, the shape its callers destructure; a named row type would change that signature.
+    #[allow(clippy::type_complexity)]
     pub fn firings_and_verdicts(&self) -> SqlResult<Vec<(i64, EventKind, String, String, String)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, actor, session_id FROM event \
@@ -2217,7 +2229,7 @@ impl EventStore {
             {
                 let mut read =
                     self.conn.prepare(&format!("SELECT {EVENT_COLUMNS} FROM event WHERE seq <= ? ORDER BY seq"))?;
-                let marks = vec!["?"; 12].join(", ");
+                let marks = ["?"; 12].join(", ");
                 let mut write = tx.prepare(&format!("INSERT INTO event ({EVENT_COLUMNS}) VALUES ({marks})"))?;
                 let mut rows = read.query([until_seq])?;
                 while let Some(row) = rows.next()? {
@@ -3122,7 +3134,7 @@ mod tests {
             "{}:{}{}:{}{}:{}{}:{}",
             "fact_revised".len(), "fact_revised",
             "e1".len(), "e1",
-            ev.this_hash.len(), &ev.this_hash,
+            ev.this_hash.len(), ev.this_hash,
             "next body".len(), "next body",
         );
         assert_eq!(ev2.this_hash, hash_event(&ev2.prev_hash, &canonical2));

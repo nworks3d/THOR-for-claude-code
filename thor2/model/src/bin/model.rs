@@ -24,6 +24,8 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+// Built once from the command line and matched once; boxing the big variant would change nothing a person sees.
+#[allow(clippy::large_enum_variant)]
 enum Command {
     /// Write a new item. Refuses loudly if the write gate rejects it: the
     /// reason and what to do instead go to stderr, exit code 1, nothing is

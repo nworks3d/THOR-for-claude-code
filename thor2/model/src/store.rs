@@ -1101,6 +1101,8 @@ pub fn revise<'a>(
 /// for every caller with nothing to explain - `pin`, `unpin`, every one-off
 /// repair binary, every test written before this existed. This is strictly
 /// additive.
+// Public and called from model, serve and ops; the values are the whole of one revision, and a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn revise_because<'a>(
     store: &mut EventStore,
     session_id: &str,
@@ -2161,7 +2163,7 @@ pub fn record_a4_cutoff(store: &mut EventStore, actor: SystemActor, cutoff: i64)
     .to_string();
     store
         .append_event(RETEST_ACTOR, RETEST_ACTOR, name, EventKind::GateStoodAside, A4_CUTOFF_ID, None, &body)
-        .map_err(|e| WriteError::Store(e.into()))?;
+        .map_err(WriteError::Store)?;
     Ok(cutoff)
 }
 
@@ -2198,12 +2200,12 @@ pub fn old_contains_stock(events: &[Event], cutoff: i64) -> Option<OldContainsSt
     let last = *before.last()?;
     let at_cutoff = shape(last)?;
     let Some(Check::Contains { path, literal }) = at_cutoff.0.clone() else { return None };
-    if after.iter().any(|e| shape(*e).as_ref() != Some(&at_cutoff)) {
+    if after.iter().any(|e| shape(e).as_ref() != Some(&at_cutoff)) {
         return None;
     }
     let mut set_at = last.seq;
     for e in before.iter().rev() {
-        match shape(*e) {
+        match shape(e) {
             Some((check, ..)) if check == at_cutoff.0 => set_at = e.seq,
             _ => break,
         }
@@ -2600,7 +2602,7 @@ fn pool_rivals<'a>(
     candidates
         .iter()
         .filter(|(id, other)| shares_a_pool_with(item, id, other))
-        .filter(|(_, other)| other.bindings.iter().any(|b| kind_match(b)))
+        .filter(|(_, other)| other.bindings.iter().any(kind_match))
         .collect()
 }
 
@@ -2716,11 +2718,11 @@ fn busiest_narrower_call<'a>(
 /// `pool_rivals` counts completely (see `full_reliable_anchor`), so a write
 /// that would put this item on one already holding `item::MAX_ITEMS` of them
 /// - at ANY weight, not only equal-or-heavier - is refused too, before the
-/// two answers above are even asked. A Moment binding still only ever gets
-/// the warning: the facts that would truly collide with it live at whatever
-/// file or command the moment next fires on, a set this function cannot
-/// enumerate before that happens, and refusing on a guess is how a gate
-/// teaches people to route around it.
+///   two answers above are even asked. A Moment binding still only ever gets
+///   the warning: the facts that would truly collide with it live at whatever
+///   file or command the moment next fires on, a set this function cannot
+///   enumerate before that happens, and refusing on a guess is how a gate
+///   teaches people to route around it.
 pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     let mut bindings: Vec<&Binding> =
         item.bindings.iter().filter(|b| !matches!(b, Binding::Always)).collect();
@@ -3129,6 +3131,8 @@ pub fn pin_block(store: &EventStore, item: &Item) -> Option<PinBlock> {
 
 /// The pins kept as exceptions, for doctor: (kept for every conversation although bound to a place,
 /// overflow pins), each as (id, project).
+// Two plain lists of (id, project) pairs, the shape its callers destructure; named types would change that signature.
+#[allow(clippy::type_complexity)]
 pub fn pin_exceptions(store: &EventStore) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
     let mut place = Vec::new();
     let mut overflow = Vec::new();
@@ -4128,9 +4132,9 @@ pub const TEETH_ANCHOR_COLLAPSED_TAG: &str = "teeth:anchor-collapsed";
 /// fires), or there is genuinely nothing that could ever refuse anything
 /// here (no check at all, or `path_exists`, which blocks nothing on its own
 /// - see `serve::absent_guard::location_anchor`'s own doc comment for what
-/// actually turns IT into a block). NEVER used any more for a check that
-/// simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that,
-/// added 2026-09-27 for exactly the shape this tag used to swallow.
+///   actually turns IT into a block). NEVER used any more for a check that
+///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that,
+///   added 2026-09-27 for exactly the shape this tag used to swallow.
 pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 
 /// THE LABEL THIS CLOSES (2026-09-27). `TEETH_INFORMING_TAG` used to also
@@ -4154,7 +4158,7 @@ pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 /// kind (`gate::is_refusing_check`) or `contains`, whose synthesised attempt
 /// never ran at all (`serve::prove::TeethBox::Informing`'s own `tried: None`)
 /// - a check that WAS tried and came back silent (`tried: Some(_)`) is a
-/// real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
+///   real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
 ///
 /// RESERVED FROM A WRITER exactly like every other `TEETH_TAG_PREFIX` tag -
 /// see that constant's own doc comment; nothing new is needed to protect it,
@@ -4365,7 +4369,7 @@ pub fn record_refusal_verification(
     store
         .append_event(session_id, session_id, name, EventKind::GateStoodAside, rule_id, None, &body)
         .map(Some)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// REFUSED-WRITE TELEMETRY (step 8, K5): a write THOR's trial refused, as one
@@ -4397,7 +4401,7 @@ pub fn record_refused_write(
     let body = serde_json::json!({ "id": id, "code": code, "forcing": forcing, "text_sha": text_sha }).to_string();
     store
         .append_event(session_id, session_id, name, EventKind::GateRefused, id, None, &body)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// Every recorded refusal verification in `events`: refusal seq -> (field,
@@ -4608,7 +4612,7 @@ pub fn record_write_verification_by(
     store
         .append_event(recorder, recorder, name, EventKind::GateStoodAside, entity_id, None, &body)
         .map(Some)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// Every recorded write verification in `events`: write seq -> verdict. The
@@ -4970,9 +4974,9 @@ fn bindings_changed_at(events: &[Event]) -> i64 {
 ///   while the item is still pinned (an `Always` binding);
 /// - FALLBACK for every other firing: one from before the item's last change
 ///   of bindings does not count (`bindings_changed_at`).
-/// A revise that leaves the bindings as they are changes nothing here, so it
-/// is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
-/// sessions is returned as it is: it cannot reach the debt either way.
+///   A revise that leaves the bindings as they are changes nothing here, so it
+///   is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
+///   sessions is returned as it is: it cannot reach the debt either way.
 pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> HashSet<String> {
     let all: HashSet<String> = servings.iter().map(|(_, s)| s.clone()).collect();
     if all.len() < JUDGEMENT_DEBT_AFTER {
@@ -5376,10 +5380,10 @@ pub fn credited_to_other_session(store: &EventStore, start: &EvaluationStart, id
 /// `credited_to_other_session` over one entity's events (oldest first).
 fn credited_in(events: &[Event], started_seq: i64, session: &str) -> Option<(String, i64)> {
     let verdicts = recorded_write_verdicts(events);
-    let last = events.iter().filter(|e| e.seq > started_seq && changes_an_item(e.kind)).filter(|e| {
+    let mut last = events.iter().filter(|e| e.seq > started_seq && changes_an_item(e.kind)).filter(|e| {
         !RESERVED_ACTORS.contains(&e.actor.as_str())
     });
-    match last.last().map(|e| (e.seq, write_door(e, &verdicts, session))) {
+    match last.next_back().map(|e| (e.seq, write_door(e, &verdicts, session))) {
         Some((seq, WriteDoor::OtherSession { session: other, .. })) => Some((other, seq)),
         _ => None,
     }
@@ -6201,6 +6205,8 @@ pub fn record_machine_filed_report(store: &mut EventStore, actor: SystemActor, s
 /// froze - the session, N, the judgement list, the open points - is carried
 /// over unchanged. Refused when the record already holds a batch: an
 /// evaluation's lists are written once.
+// Public and called from model and serve; each argument is a different part of the batch record, and a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn record_evaluation_batch(
     store: &mut EventStore,
     actor: SystemActor,
@@ -7101,7 +7107,7 @@ pub fn record_note_read(store: &mut EventStore, session_id: &str, actor: SystemA
     store
         .append_event(session_id, session_id, name, EventKind::GateStoodAside, &entity, None, &body)
         .map(Some)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// Every note read the attester recorded in `events` (one entity's events).
@@ -7202,9 +7208,7 @@ pub fn evaluation_reread_owed(store: &EventStore, start: &EvaluationStart) -> Ev
             .collect();
         let rewrote = rewritten.iter().any(|e| attested_for_session(&verified, e.seq, session));
         let marked = confirmed.iter().any(|e| attested_for_session(&verified, e.seq, session));
-        if rewrote || (marked && read_since_start(id)) {
-            result.settled.push(id.clone());
-        } else if credited_in(&events, started_seq, session).is_some() {
+        if rewrote || (marked && read_since_start(id)) || credited_in(&events, started_seq, session).is_some() {
             result.settled.push(id.clone());
         } else {
             if marked {
@@ -7304,7 +7308,7 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
             .iter()
             .filter(|e| e.seq <= started_seq && writes_the_item(e.kind))
             .filter_map(|e| parse_body(&e.body).ok())
-            .last()
+            .next_back()
             .map(|item| item.kind);
         let gone = match live_by_id.get(id.as_str()) {
             None => true,
@@ -8359,7 +8363,7 @@ impl<'a> LogAt<'a> {
 /// `before`: the body of its last write that parses as one. `None` when it
 /// had none, or its last write then was a retraction.
 fn item_before(events: &[Event], before: i64) -> Option<Item> {
-    let last = events.iter().filter(|e| e.seq < before && changes_an_item(e.kind)).next_back()?;
+    let last = events.iter().rfind(|e| e.seq < before && changes_an_item(e.kind))?;
     if last.kind == EventKind::FactRetracted {
         return None;
     }
@@ -8373,7 +8377,7 @@ fn settled_how(events: &[Event], started_seq: i64, session: &str) -> String {
     let window: Vec<&Event> = events.iter().filter(|e| e.seq > started_seq && changes_an_item(e.kind)).collect();
     let door = |e: &Event| door_words(&write_door(e, &verdicts, session));
     if let Some(gone) = window.iter().rev().find(|e| e.kind == EventKind::FactRetracted) {
-        if events.iter().filter(|e| changes_an_item(e.kind)).next_back().is_some_and(|last| last.seq == gone.seq) {
+        if events.iter().rfind(|e| changes_an_item(e.kind)).is_some_and(|last| last.seq == gone.seq) {
             return format!("retracted at log seq {} by {} - reason: {}", gone.seq, door(gone), plain(&tombstone_reason(&gone.body)));
         }
     }
@@ -8581,7 +8585,7 @@ pub fn record_hook_fault(
     store
         .append_event(session_id, session_id, name, EventKind::GateStoodAside, &entity, None, &body)
         .map(Some)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// Every hook failure the attester recorded in `events`.
@@ -8641,6 +8645,8 @@ struct HealthFacts {
 }
 
 fn health_facts(window: &[Event], place: &str, host_wide_ids: &HashSet<String>) -> HealthFacts {
+    // A local pair of lists of (flag, text) pairs, used on the next few lines only; a named type would add more than it names.
+    #[allow(clippy::type_complexity)]
     let (host_wide, faults): (Vec<(bool, String)>, Vec<(bool, String)>) = window
         .iter()
         .filter(|e| e.kind == EventKind::GateStoodAside && e.actor == ATTESTER_ACTOR)
@@ -9282,7 +9288,7 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
                 (Some(before), Some(now)) => before.kind != Kind::Report && now.kind == Kind::Report,
                 (None, Some(_)) => false,
             };
-            let last_write = events.iter().filter(in_window).filter(|e| changes_an_item(e.kind)).next_back();
+            let last_write = events.iter().filter(in_window).rfind(|e| changes_an_item(e.kind));
             match (off_track, last_write, &at_filing) {
                 (true, Some(event), _) if matches!(write_door(event, &verdicts, session), WriteDoor::Attested { .. }) => {
                     summary.gone += 1;
@@ -9332,15 +9338,14 @@ fn machine_section(store: &EventStore, start: &EvaluationStart, filed_seq: i64) 
             let verdicts = recorded_write_verdicts(&events);
             let at_start = item_before(&events, n + 1);
             let attested = |e: &&Event| matches!(write_door(e, &verdicts, session), WriteDoor::Attested { .. });
-            let confirmed = events.iter().filter(|e| e.seq > n && e.kind == EventKind::ItemMarkedUseful).filter(attested).next_back();
+            let confirmed = events.iter().filter(|e| e.seq > n && e.kind == EventKind::ItemMarkedUseful).rfind(attested);
             let rewritten = events
                 .iter()
                 .filter(|e| e.seq > n && e.kind == EventKind::FactRevised)
                 .filter(|e| {
                     item_before(&events, e.seq + 1).is_some_and(|now| at_start.as_ref().is_some_and(|before| before.text != now.text))
                 })
-                .filter(attested)
-                .next_back();
+                .rfind(attested);
             let still_pinned = item_before(&events, i64::MAX)
                 .is_some_and(|now| now.bindings.iter().any(|b| matches!(b, Binding::Always)));
             let read = reads.iter().any(|r| r.id == *id && r.at >= frozen.started_unix);
@@ -9841,7 +9846,7 @@ pub fn record_evaluation_validation(
     store
         .append_event(session, session, name, EventKind::GateStoodAside, &validation.report, None, &body)
         .map(Some)
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// A weekly-check report written in a session on a read-only COPY, ready to be
@@ -10597,6 +10602,8 @@ fn retract_would_lose_a_check(store: &EventStore, id: &str, item: &Item, reason:
 ///
 /// `att` is the tool server's stamp of the call that makes the resolve (step
 /// 12), spliced onto the body as `"att"`; `None` writes no key.
+// Public and called from the tool server and the installer with these values; a parameter struct would change every caller.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve<'a>(
     store: &mut EventStore,
     session_id: &str,
@@ -10890,7 +10897,7 @@ pub fn record_order_evidence(store: &mut EventStore, kind: &str, mut body: serde
     store
         .append_event(ORDER_ACTOR, ORDER_ACTOR, name, EventKind::GateStoodAside, ORDER_EVIDENCE_ID, None, &body.to_string())
         .map(|_| ())
-        .map_err(|e| WriteError::Store(e.into()))
+        .map_err(WriteError::Store)
 }
 
 /// Every piece of evidence, oldest first.
@@ -17027,7 +17034,7 @@ mod tests {
                     while k < lines.len() && lines[k] != "}" {
                         k += 1;
                     }
-                    out.extend(std::iter::repeat("").take(k + 1 - i));
+                    out.extend(std::iter::repeat_n("", k + 1 - i));
                     i = k + 1;
                     continue;
                 }
@@ -17473,6 +17480,8 @@ mod tests {
     }
     #[test]
     fn the_verdict_names_every_field_that_changed_since_the_trial() {
+        // A table of (name, change to apply, expected words) used by this test only; a named type would only rename it.
+        #[allow(clippy::type_complexity)]
         let cases: Vec<(&str, Box<dyn Fn(&mut Item)>, &str)> = vec![
             ("k", Box::new(|i: &mut Item| i.kind = Kind::Orientation), "its kind changed after its last trial"),
             (
@@ -17915,6 +17924,8 @@ mod tests {
     /// key keeps it.
     #[test]
     fn a_revise_without_a_record_that_changes_the_fingerprint_drops_every_teeth_label() {
+        // A table of (name, change to apply) used by this test only; a named type would only rename it.
+        #[allow(clippy::type_complexity)]
         let changes: Vec<(&str, Box<dyn Fn(&mut Item)>)> = vec![
             ("kind", Box::new(|i: &mut Item| i.kind = Kind::Orientation)),
             ("text", Box::new(|i: &mut Item| i.text = "Never run `git push --force` on main, ever.".to_string())),
@@ -17935,6 +17946,8 @@ mod tests {
             assert_eq!(head_tags(&store, &item.id), vec!["gotcha".to_string()], "{field}: the stale label is gone");
             assert!(matches!(current_verdict(&store, &item.id), CurrentVerdict::Undecided { .. }), "{field}");
         }
+        // A table of (name, change to apply) used by this test only; a named type would only rename it.
+        #[allow(clippy::type_complexity)]
         let keeps: Vec<(&str, Box<dyn Fn(&mut Item)>)> = vec![
             ("tags", Box::new(|i: &mut Item| i.tags.push("more".to_string()))),
             ("falsifier", Box::new(|i: &mut Item| i.falsifier = Some("A force push to main turns out harmless, twice.".to_string()))),

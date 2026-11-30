@@ -448,10 +448,8 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
                         first_prompt = clip(&text, PROMPT_CHARS);
                     }
                 }
-                Event::Tool { written: Some(p), .. } => {
-                    if Path::new(&p).is_absolute() && !files.contains(&p) {
-                        files.push(p);
-                    }
+                Event::Tool { written: Some(p), .. } if Path::new(&p).is_absolute() && !files.contains(&p) => {
+                    files.push(p);
                 }
                 _ => {}
             }

@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
     let mut withheld_total = 0usize;
     let mut worst: Vec<(usize, usize, String, String)> = Vec::new();
 
-    for ((project, path), _claimants) in &anchors {
+    for (project, path) in anchors.keys() {
         let mut input = ServeInput::default();
         input.add_file(path);
         // WITHOUT THIS the probe is worthless and looks fine. `rank::select`
@@ -162,7 +162,7 @@ fn main() -> anyhow::Result<()> {
     println!("  still structurally invisible                     : {}", invisible_at_alt.len());
     println!("  items shown summed over every anchor (was {})", alt_shown_total);
 
-    worst.sort_by(|a, b| b.0.cmp(&a.0));
+    worst.sort_by_key(|row| std::cmp::Reverse(row.0));
     println!("\nthe most crowded anchors:");
     for (all, shown, project, path) in worst.iter().take(10) {
         println!("  {all:>3} apply, {shown} shown  [{project}] {path}");

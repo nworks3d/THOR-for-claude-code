@@ -215,13 +215,13 @@ fn fixture_set_parses_exactly_as_labeled() {
         let mut matched = 0usize;
         for f in &in_class {
             let actual = parse_judge_output(f.raw);
-            let ok = match (&f.expect, &actual) {
-                (Expect::Block, Some(JudgeVerdict::Block(_))) => true,
-                (Expect::Warn, Some(JudgeVerdict::Warn(_))) => true,
-                (Expect::Allow, Some(JudgeVerdict::Allow)) => true,
-                (Expect::NoVerdict, None) => true,
-                _ => false,
-            };
+            let ok = matches!(
+                (&f.expect, &actual),
+                (Expect::Block, Some(JudgeVerdict::Block(_)))
+                    | (Expect::Warn, Some(JudgeVerdict::Warn(_)))
+                    | (Expect::Allow, Some(JudgeVerdict::Allow))
+                    | (Expect::NoVerdict, None)
+            );
             if ok {
                 matched += 1;
             } else {

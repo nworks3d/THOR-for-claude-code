@@ -53,12 +53,18 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// (git, a dozen times per backup) a window of its own: a black box that
 /// flashes in front of whatever the person was doing (9.6).
 fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    without_console_window(Command::new(program))
+}
+
+#[cfg(windows)]
+fn without_console_window(mut command: Command) -> Command {
+    use std::os::windows::process::CommandExt as _;
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+#[cfg(not(windows))]
+fn without_console_window(command: Command) -> Command {
     command
 }
 

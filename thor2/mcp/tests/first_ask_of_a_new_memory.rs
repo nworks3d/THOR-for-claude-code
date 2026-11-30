@@ -72,7 +72,7 @@ fn pinned_note(s: &Session) {
     seed_raw(&s.db, &item);
     let mut store = EventStore::open_existing(&s.db).unwrap();
     serve::teeth::fixture::decide(&mut store, &item.id);
-    serve::deliver::record_delivery(&mut store, "an-earlier-session", "an-earlier-session", "hook", &long_ago, &[item.id.clone()]);
+    serve::deliver::record_delivery(&mut store, "an-earlier-session", "an-earlier-session", "hook", &long_ago, std::slice::from_ref(&item.id));
 }
 
 fn blocks(out: &str) -> bool {

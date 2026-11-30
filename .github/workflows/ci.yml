@@ -6,10 +6,16 @@
 #   --features semantic = the dense score-fusion client path.
 # A change that only compiles under one of them is broken, so both gate.
 #
+# Clippy is gated: every warning is an error (see the "Clippy" step). The tree
+# is at zero under it for both feature sets, so a new remark fails the build
+# instead of piling up again. A remark that has to stay gets one
+# `#[allow(clippy::<lint>)]` on that one item, with a comment saying why - never
+# a crate-wide or module-wide allow.
+#
 # NOT gated here (deliberately, so this stays honest rather than decorative):
-# rustfmt and clippy. The tree is not currently clean under either, and running
-# `cargo fmt` across it would churn every file for no behaviour change. See
-# CONTRIBUTING.md - match the local style in your diff instead.
+# rustfmt. The tree is not formatted with it, and running `cargo fmt` across it
+# would churn every file for no behaviour change. See CONTRIBUTING.md - match
+# the local style in your diff instead.
 name: CI
 
 on:
@@ -52,6 +58,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: thor2
@@ -59,6 +67,13 @@ jobs:
       - name: Build
         working-directory: thor2
         run: cargo build --release ${{ matrix.features }}
+
+      # Every clippy remark is an error, over every program, test and example.
+      # The matrix runs one feature set per runner (default on Linux, semantic
+      # on Windows), so both feature sets are gated.
+      - name: Clippy (every warning is an error)
+        working-directory: thor2
+        run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
 
       # No embedding model and no store on a clean runner, which is the point:
       # every one of these has to pass without either. Measured 2026-08-08:

@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn noise_after_a_mark_of_usefulness_still_retires_it() {
         let mut verdicts = vec![true];
-        verdicts.extend(std::iter::repeat(false).take(NOISE_MARKS_BEFORE_STALE));
+        verdicts.extend(std::iter::repeat_n(false, NOISE_MARKS_BEFORE_STALE));
         assert!(
             judged("i1", &verdicts).is_stale(&bound("i1")),
             "a verdict from before must not outrank one made later with better information"

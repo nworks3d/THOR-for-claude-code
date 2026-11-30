@@ -51,8 +51,8 @@
 //! `retest`, the only name the store takes that mark from). A rule held by
 //! something only the owner can lift
 //! - no registered working copy, a working tree that is mid-change - goes to
-//! THOR's own open point for that subject, written and closed by
-//! `eval-machine`. Only what needs the agent is handed to the session.
+//!   THOR's own open point for that subject, written and closed by
+//!   `eval-machine`. Only what needs the agent is handed to the session.
 
 use crate::legit::Corpus;
 use crate::project;
@@ -242,6 +242,8 @@ pub fn start(db: &Path, store: &mut EventStore, session_id: &str, project: &str,
 
 /// Why a start signal started nothing (step 24).
 #[derive(Debug, Clone, PartialEq, Eq)]
+// RunningElsewhere carries the other evaluation's whole start record on purpose, and every caller matches on it; boxing it would change them all.
+#[allow(clippy::large_enum_variant)]
 pub enum StartRefused {
     /// ONE EVALUATION PER PROJECT: another session runs this project's
     /// evaluation and showed activity on the log within
@@ -258,6 +260,8 @@ pub enum StartRefused {
 }
 
 /// `start`, saying why it started nothing (`StartRefused`).
+// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     let end = Instant::now() + start_box();
     let began = try_begin_until(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref(), Some(end))?;
@@ -293,12 +297,16 @@ pub fn running_elsewhere_note(start: &EvaluationStart, idle_minutes: i64) -> Str
 /// while that session showed activity within
 /// `model::store::EVALUATION_IDLE_MINUTES`, and is closed as SUPERSEDED once
 /// it has been quiet longer - never voided: its verdicts and edits stay.
+// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn try_begin(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     try_begin_in(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref())
 }
 
 /// `try_begin`, reading the owner's messages (`crate::said`) from the session
 /// transcripts under `transcripts` instead of the real folder.
+// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn try_begin_in(
     db: &Path,
     store: &mut EventStore,
@@ -312,6 +320,8 @@ pub fn try_begin_in(
 
 /// `try_begin_in`, finished by `end` when one is given: the owner's messages are read for no
 /// longer than what is left of it.
+// StartRefused carries the other evaluation's start record and callers match on it; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn try_begin_until(
     db: &Path,
     store: &mut EventStore,
@@ -1682,14 +1692,14 @@ pub fn nothing_to_do(frozen: &Frozen) -> bool {
 }
 
 fn has_said(frozen: &Frozen) -> bool {
-    frozen.said.as_ref().map_or(false, |s| s.total > 0)
+    frozen.said.as_ref().is_some_and(|s| s.total > 0)
 }
 
 /// THOR has finished deciding and every list except the three light ones
 /// (judgement, pinned re-read, owner messages) is empty, with quiet signals.
 fn only_light_lists(frozen: &Frozen) -> bool {
     let Some(machine) = frozen.machine.as_ref().filter(|_| frozen.decided()) else { return false };
-    let quiet_signals = machine.signals.as_ref().map_or(true, |s| {
+    let quiet_signals = machine.signals.as_ref().is_none_or(|s| {
         s.sweep.is_empty()
             && s.false_blocks.is_empty()
             && s.owner_asked.is_empty()

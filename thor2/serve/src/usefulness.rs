@@ -1535,6 +1535,8 @@ pub fn project_due(
 
 /// What a main session's Stop decides about one project (step 17).
 #[derive(Debug, Clone, PartialEq, Eq)]
+// One value per Stop, matched by the Stop hook and the copy evaluation; boxing the Elsewhere record would change every match on it.
+#[allow(clippy::large_enum_variant)]
 pub enum StopDecision {
     /// Hold the turn with the evaluation ask.
     Ask(EvalClock),
@@ -3362,9 +3364,9 @@ mod eval_debt_state_tests {
     /// clock. A sidecar written before 2026-09-16, carrying the field under
     /// its old name, must still supply the same instant as `tracking_since`
     /// - the whole point of the `serde(alias)` on that field: the clock the
-    /// owner's machine already started keeps running under the new name
-    /// instead of silently resetting to `None` on the first read after the
-    /// upgrade.
+    ///   owner's machine already started keeps running under the new name
+    ///   instead of silently resetting to `None` on the first read after the
+    ///   upgrade.
     ///
     /// ALSO PROVES the same for `asked_count`/`first_asked_since_report`
     /// (added by the fourth rewrite, this file's own "evaluation debt"

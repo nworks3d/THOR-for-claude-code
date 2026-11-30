@@ -235,7 +235,7 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
             "only",
             serve::usefulness::ASSISTANT_DELIVERY_ACTOR,
             "2026-09-08T00:00:00Z",
-            &[id.clone()],
+            std::slice::from_ref(&id),
         );
     }
     assert_eq!(serve::usefulness::served_since_last_verdict(&store).get(&id), Some(&1));

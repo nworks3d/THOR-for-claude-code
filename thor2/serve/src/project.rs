@@ -251,7 +251,7 @@ pub fn registration_notice(
 /// to. The inventory `doctor` needs, because the two defects this module has
 /// now had are both of one shape - an item names a project nothing answers to
 /// - and neither was visible from any surface. A rule scoped out is
-/// indistinguishable from a rule that simply never matched.
+///   indistinguishable from a rule that simply never matched.
 ///
 /// `resolvable` is what the caller found by resolving every checkout it knows
 /// about; anything an item claims that is not in there is orphaned.

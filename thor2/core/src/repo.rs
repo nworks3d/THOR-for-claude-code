@@ -6,9 +6,9 @@
 //!   event_store.rs's tests via crate::repo::FactType::Gotcha);
 //! - `owner_project`, the birth-project derivation folded by
 //!   cas::compute_projects and mirrored by event_store::apply_projection_delta.
-//! Everything else in the 1.0 repo.rs (tracked_files, chunk_text, project_key,
-//! is_chunk_id, project_root, ...) is out of scope for the storage layer and
-//! is deliberately left out.
+//!   Everything else in the 1.0 repo.rs (tracked_files, chunk_text, project_key,
+//!   is_chunk_id, project_root, ...) is out of scope for the storage layer and
+//!   is deliberately left out.
 
 /// The constraint class of a hand-written fact, so the courier / guard / brief
 /// can label (and later prioritize) the facts that prevent drift. Only these

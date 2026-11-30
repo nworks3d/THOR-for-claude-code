@@ -115,10 +115,10 @@ pub fn fates(
                 }
                 EventKind::FactRevised if !by_thor => {
                     let (Some(before), Ok(after)) = (&snapshots[stood[j - 1]].0, parse_body(&later.body)) else { continue };
-                    let weakened = before.kind.can_fire().then(|| crate::gate::weakenings_widened(before, &after)).unwrap_or_default();
+                    let weakened = if before.kind.can_fire() { crate::gate::weakenings_widened(before, &after) } else { Default::default() };
                     // A weakening that only undoes a strengthening made after the
                     // refusal leaves the rule as it was when it refused: no outcome.
-                    let below_then = then_item.kind.can_fire().then(|| crate::gate::weakenings_widened(&then_item, &after)).unwrap_or_default();
+                    let below_then = if then_item.kind.can_fire() { crate::gate::weakenings_widened(&then_item, &after) } else { Default::default() };
                     if !weakened.is_empty() && !below_then.is_empty() {
                         let labels = weakened.iter().map(|w| w.label).collect::<Vec<_>>().join(", ");
                         fate.fate = Fate::Weakened(labels);

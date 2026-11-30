@@ -762,7 +762,7 @@ mod tests {
     /// before giving its real answer has that placeholder text misread as
     /// the verdict `BLOCK` (the first alphabetic run inside the placeholder)
     /// - or, worse, creates a spurious second distinct token that makes a
-    /// real, unambiguous answer look ambiguous.
+    ///   real, unambiguous answer look ambiguous.
     #[test]
     fn an_echoed_format_placeholder_does_not_shadow_the_real_answer() {
         let raw = "You asked me to answer in the format:\n\

@@ -8,7 +8,7 @@
 //!    does this; a caller may still name a project explicitly instead.
 //! 2. MOMENT OF ACTION - `serve()` below: `live::live_items` + `rank::select`
 //!    + `render::cap`/`render::render_text`, keyed to a real command/file
-//!    about to happen.
+//!      about to happen.
 //! 3. `prompt` - PER PROMPT: `prompt::resolve` turns a raw prompt into a
 //!    `ServeInput`, then the exact same select/cap/render pipeline as
 //!    surface 2. A prompt that resolves to nothing selects nothing; there is

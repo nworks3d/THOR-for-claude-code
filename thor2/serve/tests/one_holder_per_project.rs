@@ -101,7 +101,7 @@ fn due_for(db: &std::path::Path, project: &str, session: &str, minutes: i64) {
         model::store::declare(&mut store, "fixture", "fixture", "fixture", &item).unwrap();
         serve::teeth::fixture::decide(&mut store, &id);
         for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-            serve::deliver::record_delivery_with_trigger(&mut store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()], Some("git push origin main"));
+            serve::deliver::record_delivery_with_trigger(&mut store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id), Some("git push origin main"));
         }
     }
     drop(store);

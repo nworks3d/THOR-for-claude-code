@@ -15,17 +15,17 @@
 //! functions `serve::absent_guard` exports:
 //!   - `absent_guard::find_location_violation` (the location prohibition)
 //!   - `absent_guard::find_violation` (the content prohibition)
-//! composed by `decide` below in the SAME order the real caller uses:
-//! location first, content second, via `.or_else` - see
-//! `serve::guard_verdict::file_write`, which documents that ordering
-//! ("LOCATION FIRST, deliberately: it is the broader refusal"). That
-//! function is the hook's whole file guard - five arms, not two - so it is
-//! not what this corpus measures. `decide` below is a composition of the
-//! two real, already-tested, already-public decision
-//! functions in their documented order, never a reimplementation of either
-//! one's own matching, currency or ranking logic - that logic all still
-//! lives, unmodified, in `serve::absent_guard`, `serve::live` and
-//! `serve::rank`, exactly as it does for the real `hook` binary.
+//!     composed by `decide` below in the SAME order the real caller uses:
+//!     location first, content second, via `.or_else` - see
+//!     `serve::guard_verdict::file_write`, which documents that ordering
+//!     ("LOCATION FIRST, deliberately: it is the broader refusal"). That
+//!     function is the hook's whole file guard - five arms, not two - so it is
+//!     not what this corpus measures. `decide` below is a composition of the
+//!     two real, already-tested, already-public decision
+//!     functions in their documented order, never a reimplementation of either
+//!     one's own matching, currency or ranking logic - that logic all still
+//!     lives, unmodified, in `serve::absent_guard`, `serve::live` and
+//!     `serve::rank`, exactly as it does for the real `hook` binary.
 //!
 //! DELIBERATELY NOT MODELLED, and why that is still an honest measurement:
 //!   - The once-per-session-per-file marker file

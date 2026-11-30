@@ -127,7 +127,7 @@ fn main() -> anyhow::Result<()> {
     // Descending by times served. Vec::sort_by is stable and audit_rows
     // already hands rows in id-ascending order, so ties keep that order
     // rather than an arbitrary one.
-    population.sort_by(|a, b| b.times_served.cmp(&a.times_served));
+    population.sort_by_key(|row| std::cmp::Reverse(row.times_served));
 
     println!("population: {}", population.len());
 

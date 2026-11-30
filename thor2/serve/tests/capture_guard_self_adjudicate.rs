@@ -282,7 +282,7 @@ fn a_subagent_is_never_blocked_in_self_adjudicate_mode() {
         let text = std::fs::read_to_string(&marker_path).unwrap();
         let markers: std::collections::HashMap<String, serde_json::Value> =
             serde_json::from_str(&text).unwrap_or_default();
-        assert!(markers.get("sub1").is_none(), "a subagent's own prompt must never be flagged: {text}");
+        assert!(!markers.contains_key("sub1"), "a subagent's own prompt must never be flagged: {text}");
     }
 
     let stop_out = run_hook(&db, &subagent_stop_payload("sub1"));

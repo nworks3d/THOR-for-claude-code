@@ -259,7 +259,7 @@ fn blob_to_f32(b: &[u8]) -> Option<Vec<f32>> {
     if b.is_empty() || !b.len().is_multiple_of(4) {
         return None;
     }
-    Some(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Some(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
 /// A content fingerprint for staleness detection: two different texts almost
@@ -297,6 +297,8 @@ fn content_hash(text: &str) -> String {
 /// behaviour change nobody asked for, from a data migration. With the whole
 /// item at 0, an older binary behaves exactly as it always did, and only a
 /// binary that knows about parts sees the improvement.
+// One row per embedded part as (id, part, hash, vector), the tuple VectorStore::upsert_parts takes; a named type would only rename it.
+#[allow(clippy::type_complexity)]
 fn embed_rows(embedder: &mut Embedder, items: &[&LiveItem]) -> Result<Vec<(String, usize, String, Vec<f32>)>> {
     let mut flat_ids: Vec<(String, usize, String)> = Vec::new();
     let mut flat_texts: Vec<String> = Vec::new();
@@ -832,7 +834,7 @@ mod tests {
     /// and an incremental refresh) that quietly embedded the same text
     /// differently would be a split-brain no `report` count could ever catch
     /// - a search's ranking would silently depend on WHICH path happened to
-    /// write an item last.
+    ///   write an item last.
     #[test]
     fn refresh_embeds_missing_and_stale_but_leaves_unchanged_alone() {
         let Some(model_dir) = require_model() else {

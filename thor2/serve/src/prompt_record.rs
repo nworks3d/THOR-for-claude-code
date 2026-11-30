@@ -141,7 +141,7 @@ pub fn has_any(db: &Path, session: Option<&str>) -> bool {
 /// `session` in the record?
 pub fn holds_quote(db: &Path, session: Option<&str>, quote: &str, k: usize) -> bool {
     let wanted = key(quote);
-    recent_keys(db, session, k).iter().any(|r| *r == wanted)
+    recent_keys(db, session, k).contains(&wanted)
 }
 
 /// The owner's messages of the saved conversation that THOR's own record confirms, with the text

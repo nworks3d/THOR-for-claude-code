@@ -335,9 +335,11 @@ pub fn words_for(missing: &[PathBuf], detected: &[String], windows: bool) -> Opt
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     const SETTINGS: &str = r#"{"hooks":{
         "SessionStart":[{"hooks":[{"type":"command","command":"\"C:\\Users\\a\\thor2\\serve.exe\" --db \"C:\\x\\thor.db\" hook"}]}],
         "Stop":[{"hooks":[{"type":"command","command":"C:/other/tool.exe --db y hook"}]}]}}"#;
+    #[cfg(windows)]
     const MCP: &str = r#"{"mcpServers":{"thor":{"command":"C:\\Users\\a\\thor2\\mcp.exe","args":["--db","C:\\x\\thor.db"]},"other":{"command":"C:\\z\\serve.exe"}}}"#;
 
     // The fixtures use Windows paths, which only count as absolute on Windows.
