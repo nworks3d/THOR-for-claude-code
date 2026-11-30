@@ -94,6 +94,10 @@ pub fn prune_if_due(db: &Path, now: i64) -> usize {
     if let Ok(text) = serde_json::to_string(&state) {
         let _ = store_dir::write(&path, text);
     }
+    drop(_lock);
+    // The real-call record is otherwise cut only inside a sweep, so a machine that never
+    // sweeps kept every call. Cheap: a file whose first line is still young is not read.
+    crate::corpus::prune_if_old(db, now);
     removed
 }
 

@@ -250,6 +250,36 @@ fn the_corpus_keeps_thirty_days_and_its_cap_and_drops_the_oldest_first() {
     assert_eq!(ids, ["c", "d"], "the oldest went first: {ids:?}");
 }
 
+/// The record was cut by age only inside a sweep, so a machine that never swept kept every call.
+/// The once-a-day upkeep of a session start cuts it too, and only when the first line is old.
+#[test]
+fn the_daily_upkeep_cuts_old_calls_without_a_sweep() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let row = |id: &str, t: i64| {
+        serde_json::to_string(&CallRow {
+            k: "c".into(), id: id.into(), t, s: String::new(), a: false, tool: "Bash".into(), cwd: String::new(), p: None, d: None,
+            input: json!({"command": "ls"}), r: vec![], oth: false, ok: Some(true), h: false, cut: false, b: String::new(),
+        })
+        .unwrap()
+    };
+    let day = 86_400;
+    let path = corpus::calls_path(&db);
+    std::fs::write(&path, format!("{}\n{}\n", row("old", NOW - 31 * day), row("new", NOW - day))).unwrap();
+    serve::session_upkeep::prune_if_due(&db, NOW);
+    let ids: Vec<String> = corpus::load_calls(&db, NOW).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["new"], "the call older than 30 days went without a sweep");
+    let on_disk = std::fs::read_to_string(&path).unwrap();
+    assert!(!on_disk.contains("\"old\""), "gone from the file itself: {on_disk}");
+
+    // A file whose first line is young is not rewritten: a duplicate line, which only a real
+    // prune removes, is still there afterwards.
+    let young = format!("{}\n{}\n{}\n", row("a", NOW - day), row("b", NOW - day), row("b", NOW - day));
+    std::fs::write(&path, &young).unwrap();
+    serve::session_upkeep::prune_if_due(&db, NOW + 2 * day);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), young, "nothing old at the front: left alone");
+}
+
 #[test]
 fn a_held_store_directory_takes_no_corpus_write() {
     let fx = Fx::new();

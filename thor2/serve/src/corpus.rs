@@ -371,6 +371,22 @@ pub fn prune(db: &Path, now: i64) {
     prune_file(&replies_path(db), REPLIES_CAP_BYTES, now);
 }
 
+/// `prune` for a file that is only cut when it holds a line older than `KEEP_DAYS`, which the
+/// first line tells (lines are appended in time order): reading one line costs nothing, so a
+/// session start can ask it. A first line that is no corpus line counts as old.
+pub fn prune_if_old(db: &Path, now: i64) {
+    for (path, cap) in [(calls_path(db), CALLS_CAP_BYTES), (replies_path(db), REPLIES_CAP_BYTES)] {
+        let Ok(file) = std::fs::File::open(&path) else { continue };
+        let mut first = String::new();
+        if std::io::BufRead::read_line(&mut std::io::BufReader::new(file), &mut first).unwrap_or(0) == 0 {
+            continue;
+        }
+        if line_time(first.trim_end()).is_none_or(|t| t < now - KEEP_DAYS * 86_400) {
+            prune_file(&path, cap, now);
+        }
+    }
+}
+
 /// Every call of the corpus, oldest first, each with the late results already
 /// applied, a call written twice kept once. Calls older than `KEEP_DAYS` are
 /// left out.
