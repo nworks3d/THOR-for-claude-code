@@ -33,9 +33,9 @@ pub fn path_for(db: &Path) -> PathBuf {
 }
 
 /// Remember the receiver URL of a `sync ship` that WORKED. An address that never once
-/// answered is not remembered: a single ship to a mistyped address used to be recorded
-/// whatever came of it, and every session start then said that machine does not answer, for
-/// good (audit of 2026-11-29). A receiver that worked before and is down now is still the
+/// answered is not remembered: a single ship to a mistyped address would otherwise be recorded
+/// whatever came of it, and every session start would then say that machine does not answer,
+/// for good. A receiver that worked before and is down now is still the
 /// target, so the line it exists for is still said.
 pub fn record_target(db: &Path, url: &str) -> std::io::Result<()> {
     if read_target(db).as_deref().map(str::trim) == Some(url.trim()) {
@@ -94,7 +94,7 @@ pub fn down_host(db: &Path, limit: Duration) -> Option<String> {
 }
 
 /// The plain sentence for someone who has never run a second machine. It names no one way of
-/// running the receiver (it used to say "its THOR containers", which is one setup of several).
+/// running the receiver (not "its THOR containers", which is one setup of several).
 pub fn down_words(host: &str) -> String {
     format!(
         "THOR's copy on {host} does not answer, so your other devices (phone, laptop) have no memory connection. That machine may have restarted: if its data folder is encrypted, unlock it, then start THOR's programs on it again."

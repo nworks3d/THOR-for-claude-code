@@ -1,7 +1,7 @@
 //! A RULE YIELDS WHEN THE OWNER HIMSELF ASKED FOR THE STEP (`serve::owner_asked`), end to end
 //! through the real `serve hook` program.
 //!
-//! The owner's decision of 2026-11-30: a rule of the memory must not stop a step he asked
+//! A rule of the memory must not stop a step the owner asked
 //! for himself, and that holds for every rule. The assistant repeats the refused call with his
 //! whole message behind `owner asked:`; the hook checks the quote against what he typed in his
 //! last two messages (the saved conversation, confirmed by THOR's own record of his prompts)

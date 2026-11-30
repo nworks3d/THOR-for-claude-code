@@ -182,7 +182,7 @@ fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Resu
     // WRITERS OF ONE PROCESS TAKE TURNS. The retries are for a writer in ANOTHER process, which
     // is rare. Ten threads of one process renaming over the same file at once refuse each other
     // far more often, and on a loaded machine a thread could lose every one of its two hundred
-    // tries (seen 2026-11-30: "access denied" after a full second). Inside one process there is
+    // tries ("access denied" after a full second). Inside one process there is
     // nothing to gain from racing, so the renames of a process go one at a time.
     static RENAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = RENAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -284,8 +284,8 @@ fn age_of(path: &Path) -> Option<std::time::Duration> {
 /// NEVER WITHOUT THE LOCK. A holder keeps the lock for milliseconds; one that died leaves it for
 /// ever. So the lock file's own age decides: a lock younger than `LOCK_STALE` is waited for (short
 /// sleeps), an older one belongs to a holder that is gone and is taken over. Giving up after a
-/// second and writing beside the holder lost updates (seen 2026-11-30: a holder stalled for 1.1 s
-/// on a loaded machine). If the wait passes `LOCK_WAIT_MAX` with a lock that stays fresh (a live
+/// short wait and writing beside the holder would lose updates (a holder can stall for over a
+/// second on a loaded machine). If the wait passes `LOCK_WAIT_MAX` with a lock that stays fresh (a live
 /// holder that keeps taking it again), the guard comes back NOT taken and every write of this
 /// thread through this module fails with `WouldBlock` until it is dropped: the callers write
 /// best effort (`let _ = write(..)`) and read the file again at the next call. In the ordinary case
@@ -361,7 +361,7 @@ pub fn lock_path_of(state: &Path) -> PathBuf {
 /// NUL bytes, bytes that are no text) will never parse later either: writes
 /// are a rename, so nobody ever sees a file while it is being written. It is
 /// set aside as `<name>.corrupt` (the newest one is kept, for a person who
-/// wants to look) and the state starts again from nothing. Keeping it used to
+/// wants to look) and the state starts again from nothing. Keeping it would
 /// skip every later update for good, the same freeze as the NUL file.
 pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Option<T>> {
     let text = match std::fs::read(path) {

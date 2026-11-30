@@ -16,8 +16,8 @@
 //! letters never match, for the same reason. Both lines only ever add text to
 //! what the assistant reads: they never block anything and fail silent.
 //!
-//! NEVER ON AN ORDINARY WORD (4.9). A project called `Reizen` or `Budget` is also
-//! an everyday word, and the line fired on every prompt that used it. A project of
+//! NEVER ON AN ORDINARY WORD. A project called `Reizen` or `Budget` is also
+//! an everyday word, and the line must not fire on every prompt that uses it. A project of
 //! one plain word is named only by that word spelled exactly as the project
 //! spells it, capital letter included (`PromptWords::names`); names of several
 //! words, or with a digit, still match in any case. And the line is meant ONCE per
@@ -69,7 +69,7 @@ impl PromptWords {
     /// A name of several words ("Kitchen renovation"), or with a digit or a
     /// hyphen, is distinctive: the same words in any case name it. A name of ONE
     /// plain word ("Reizen", "Garden", "Budget") is an ordinary word as well, and
-    /// "ik wil reizen naar Spanje" is not about the folder called Reizen (4.9). Such
+    /// "ik wil reizen naar Spanje" is not about the folder called Reizen. Such
     /// a name is named only when the prompt spells it exactly as the project
     /// does AND the project's own spelling has a capital letter: the way a
     /// subject is written when it is meant, not the way a verb is typed. A
@@ -283,7 +283,7 @@ mod prompt_name_tests {
         PromptWords::of(prompt).names(project)
     }
 
-    /// 4.9: a project named like an ordinary word is not named by that word.
+    /// A project named like an ordinary word is not named by that word.
     #[test]
     fn a_project_named_like_an_ordinary_word_is_not_named_by_the_ordinary_word() {
         // "reizen" is the Dutch verb to travel; the project is the folder Reizen.

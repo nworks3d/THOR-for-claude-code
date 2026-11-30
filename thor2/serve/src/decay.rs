@@ -136,12 +136,11 @@ struct KeptFolds {
 
 /// `DecayContext::folds`, KEPT BETWEEN HOOK CALLS. Every hook call that offers notes loads this,
 /// and working it out reads every verdict of the log and the whole history of each note that
-/// sits at a threshold: measured 2026-11-30 on a memory of 400 MB, 94 of the 118 ms such a
-/// call still took. Nothing in it changes until a verdict is given or a note is written, and
+/// sits at a threshold, most of the time such a call takes on a large memory. Nothing in it changes until a verdict is given or a note is written, and
 /// both move a fingerprint, so the folds are kept beside the memory under those two
 /// (`<memory file>.verdict-folds.json`, one of the memory's own files) and worked out again
 /// only when one has moved. A store with no file, one whose projection is not current and one
-/// whose kept file cannot be read are worked out as before; a run that must leave the folder
+/// whose kept file cannot be read are worked out again; a run that must leave the folder
 /// as it is reads a kept answer and writes none (`store_dir::write`).
 fn kept_folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
     let Some(db) = store.path() else { return DecayContext::folds(store) };

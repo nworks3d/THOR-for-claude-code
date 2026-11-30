@@ -1323,9 +1323,9 @@ fn ps_assigned_command(words: &[String], text: &str) -> Option<Vec<String>> {
 /// list (`serve::hook_forge`); there is no second copy.
 pub const WRAPPER_PROGRAMS: &[&str] = &[
     "timeout", "env", "nice", "ionice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "command", "builtin", "call", "setsid", "xargs",
-    // Added 2026-11-29: each ran the wrapped command past every rule bound to it.
+    // Each runs the wrapped command, so it is looked through to reach every rule bound to it.
     "watch", "unbuffer", "taskset", "runuser", "flock", "chrt",
-    // Added 2026-11-30: they carry the command along as well (`wsl -- git push`, `parallel git push ::: a b`).
+    // They carry the command along as well (`wsl -- git push`, `parallel git push ::: a b`).
     "wsl", "parallel",
 ];
 
@@ -3706,15 +3706,15 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
     literal_at_boundary(&head, &short).then_some((head, short))
 }
 
-/// A FLAG IS READ ON ITS OWN COMMAND (audit of 2026-11-29, 2.6). A literal that is one flag
-/// (it starts with `-` and holds no whitespace) was looked for in the whole unit like any other
-/// literal, so a rule that forbids `-n` on `git commit` refused `git commit -m x 2>&1 | tail -n 3`
+/// A FLAG IS READ ON ITS OWN COMMAND. A literal that is one flag
+/// (it starts with `-` and holds no whitespace) is not looked for in the whole unit like any other
+/// literal, or a rule that forbids `-n` on `git commit` would refuse `git commit -m x 2>&1 | tail -n 3`
 /// (the flag of another command of the pipeline), `git commit -m "first -n second"` (text of a
 /// message) and a commit whose heredoc message holds the flag. A flag takes effect only as a
 /// word of the command it is typed on, so it is looked for there: in the segment's own words,
 /// a word that holds whitespace (a quoted text) left out.
 ///
-/// `false` (the unit is read, as before) whenever the flag could still reach this command from
+/// `false` (the unit is read) whenever the flag could still reach this command from
 /// elsewhere in the unit: a tool call, a word of the command that is expanded when it runs
 /// (`$F`, a backtick, PowerShell's `@args`), or `xargs`/`parallel` anywhere in the unit, which
 /// hand the command words from a pipe or a heredoc. `true` only when the literal is a flag and

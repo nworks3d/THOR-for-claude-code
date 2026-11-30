@@ -455,8 +455,8 @@ pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, en
         // The thread wrote through its own connection: read the record back on this one.
         Some(decided) => open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(decided),
         // A pass that finishes after this point would write a batch record whose note nobody is
-        // shown (measured 2026-11-29: the session was held on "still deciding" and never saw the
-        // decided lists). It writes nothing now, and the next Stop finishes it from the saved
+        // shown (the session would be held on "still deciding" and never see the
+        // decided lists). It writes nothing, and the next Stop finishes it from the saved
         // verdicts and shows the note. A record that landed before the flag was set is read back.
         None => {
             *given_up.lock().unwrap_or_else(|e| e.into_inner()) = true;
@@ -2616,8 +2616,8 @@ pub fn short_ask(store: &EventStore, start: &EvaluationStart, asked: u32, since:
         owed.push(format!("{} dispute(s) not verified, for example '{id}'", disputes.len()));
     }
     // While THOR has not finished its own pass over the old rules the batch is not known yet and
-    // a filing is refused: "nothing is left, file the report" then sent the session straight
-    // into that refusal (audit of 2026-11-29).
+    // a filing is refused, so "nothing is left, file the report" would send the session straight
+    // into that refusal.
     let owed = match (start.frozen.decided(), owed.is_empty()) {
         (false, _) => format!("- {}", model::store::STILL_DECIDING),
         (true, true) => "- nothing on the lists is left: file the report".to_string(),

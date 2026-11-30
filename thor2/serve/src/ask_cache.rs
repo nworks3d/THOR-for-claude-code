@@ -7,8 +7,8 @@
 //! again at every Stop.
 //!
 //! The answer is kept in one small file beside the store, per project and session (the newest
-//! eight; until 2026-11-29 there was ONE place, so two held conversations that ended their turns
-//! in turn each threw the other's answer away and both read the log again at every Stop), for
+//! eight, so two held conversations that end their turns in turn do not throw each other's
+//! answer away and read the log again at every Stop), for
 //! one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
 //!   candidates and the sweep): anything else that is written changes it, and the readings are
@@ -187,7 +187,7 @@ struct RotKept {
 }
 
 /// Whether `project` shows rot, from the answer kept in the last half hour, else worked out by
-/// `rot` and kept. A Stop used to work it out every time. A file that cannot be read or written
+/// `rot` and kept. A file that cannot be read or written
 /// only means it is worked out again.
 pub fn rot_kept(store: &EventStore, project: &str, now: i64, rot: impl FnOnce() -> bool) -> bool {
     let Some(db) = store.path() else { return rot() };

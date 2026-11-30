@@ -51,7 +51,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// holds that). The backup runs from a hook or a scheduled task, which have no
 /// console of their own, and Windows then gives each console program they start
 /// (git, a dozen times per backup) a window of its own: a black box that
-/// flashes in front of whatever the person was doing (9.6).
+/// flashes in front of whatever the person was doing.
 fn command(program: impl AsRef<OsStr>) -> Command {
     without_console_window(Command::new(program))
 }
@@ -75,8 +75,8 @@ const LOCAL_LIMIT: Duration = Duration::from_secs(60);
 /// How long a git command that talks to the backup's remote may take in a run
 /// nobody is waiting at by hand: the backup that starts with a session, which
 /// Claude Code stops at its own time limit (a minute). A NAS that is asleep or
-/// unreachable used to hold that start for as long as git cared to wait, which
-/// is for ever (9.9).
+/// unreachable would otherwise hold that start for as long as git cares to wait,
+/// which is for ever.
 const REMOTE_LIMIT: Duration = Duration::from_secs(45);
 
 /// The same for a run somebody asked for (`--force`, and the proof copy the
@@ -386,10 +386,10 @@ fn backup_inner(
         "backup subdirectory must be a single plain directory name, got {subdir:?}"
     );
 
-    // ONE BACKUP AT A TIME in one backup repository (9.9). The hourly task and
-    // the backup that starts with a session could run at the same moment, and
-    // two runs in one git folder stop each other at git's own index lock, which
-    // read as a failed backup. The second one says so and does nothing; the
+    // ONE BACKUP AT A TIME in one backup repository. The hourly task and the
+    // backup that starts with a session can run at the same moment, and two runs
+    // in one git folder stop each other at git's own index lock, which would read
+    // as a failed backup. The second one says so and does nothing; the
     // line starts with "backup is " like the debounce line, so the program
     // that prints it records no new copy and no failure.
     let _lock = match take_run_lock(repo) {
@@ -647,7 +647,7 @@ pub fn export_segments(store: &EventStore, dir: &Path, segment_bytes: usize) -> 
     Ok(lines.len())
 }
 
-/// Write a whole file in ONE piece (10.8): the text goes to a temporary file in the same
+/// Write a whole file in ONE piece: the text goes to a temporary file in the same
 /// folder and is renamed over the target, so a crash or a full disk in the middle leaves the
 /// old file or the new one, never half of it. The same thing `serve::store_dir::write_always`
 /// does; `core` cannot depend on `serve`, so it is written out here.
@@ -994,7 +994,7 @@ mod tests {
         assert!(restore_path(&mut dst, dir.path()).is_err(), "a gap in the segments must not restore quietly");
     }
 
-    /// 10.8: a segment is written in one piece. A reader that looks while it is being
+    /// A segment is written in one piece. A reader that looks while it is being
     /// replaced sees the old text or the new text, never part of either, and nothing is
     /// left beside it.
     #[test]
@@ -1035,7 +1035,7 @@ mod tests {
         assert_eq!(names, vec!["events-0001.jsonl".to_string()], "no temporary file is left behind");
     }
 
-    /// 10.8: what a run that was cut off in the middle of a write left behind is not part of
+    /// What a run that was cut off in the middle of a write left behind is not part of
     /// the backup: the next export deletes it (it would otherwise be committed), and deletes
     /// nothing that is not its own.
     #[test]
@@ -1470,7 +1470,7 @@ mod tests {
         assert_eq!(remote_url(&fx.work, "nas").as_deref(), Some(nas.to_str().unwrap()));
     }
 
-    // ------------------------------------- one backup at a time, and no hang (9.9)
+    // ------------------------------------- one backup at a time, and no hang
 
     /// The backup folder's lock file (what another running backup leaves).
     fn lock_of(repo: &Path) -> PathBuf {
@@ -1553,7 +1553,7 @@ mod tests {
         assert!(REMOTE_LIMIT_FORCED > REMOTE_LIMIT, "a run somebody asked for may wait longer");
     }
 
-    // --------------------------------------- no console window on Windows (9.6)
+    // --------------------------------------- no console window on Windows
 
     /// Every program this file starts goes through `command`, which hides the
     /// console window on Windows; the file may start one nowhere else.

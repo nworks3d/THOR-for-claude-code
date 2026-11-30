@@ -422,11 +422,10 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
         Ok(_) => gitutil::dirty_file_count(&root).ok(),
         Err(_) => None,
     };
-    // THE DEFECT THIS NAMES (12.4). A session in a linked worktree is judged
-    // against its own branch, but the index was read from the main checkout:
-    // "checkout matches" about the wrong folder is a stale answer that looks
-    // fresh. The numbers above are about `root`; this says when `root` is not
-    // where the index came from.
+    // A session in a linked worktree is judged against its own branch, but the index
+    // may have been read from the main checkout: "checkout matches" about the wrong
+    // folder is a stale answer that looks fresh. The numbers above are about `root`;
+    // this says when `root` is not where the index came from.
     let measured_at = root.to_string_lossy().into_owned();
     let other_checkout = store
         .repo_root()?
@@ -1045,7 +1044,7 @@ mod tests {
         assert_eq!(usage.referenced_at.iter().map(|s| s.line).collect::<Vec<_>>(), vec![3, 4], "{usage:?}");
     }
 
-    /// 12.3: a list cut at the limit says how many more exist, and every answer
+    /// A list cut at the limit says how many more exist, and every answer
     /// says what counts as a use here.
     #[test]
     fn a_where_used_list_cut_at_the_limit_says_how_many_more_exist() {
@@ -1095,7 +1094,7 @@ mod tests {
         assert!(!whole.more_exist && whole.note().is_none());
     }
 
-    /// 12.4: the index is read from the main checkout; a question about a linked
+    /// The index is read from the main checkout; a question about a linked
     /// worktree is measured against that worktree and says the index came from
     /// the other folder, instead of reading as "the checkout matches".
     #[test]

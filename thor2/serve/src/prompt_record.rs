@@ -211,8 +211,8 @@ mod tests {
     }
 
     /// What the hook receives for another session's message or a scheduled task is nobody's typing:
-    /// it is not recorded, a line an earlier build did record is not read, and the owner's go after
-    /// it is confirmed (2026-11-29: 27 of 100 recorded prompts were such lines, and a go was refused).
+    /// it is not recorded, a line recorded by an earlier build is not read, and the owner's go after
+    /// it is confirmed.
     #[test]
     fn another_sessions_message_and_a_scheduled_task_are_not_the_owners_prompts() {
         let dir = tempfile::tempdir().unwrap();

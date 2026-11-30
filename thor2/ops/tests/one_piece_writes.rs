@@ -1,7 +1,7 @@
-//! 10.8: the files THOR replaces as a whole - the person's Claude Code settings and
+//! The files THOR replaces as a whole - the person's Claude Code settings and
 //! state file, the safety copy of them, the reply rulebook, THOR's undo log, a
-//! segment of the backup - are written in ONE piece, and every byte written is the
-//! byte that was written before.
+//! segment of the backup - are written in ONE piece, and every byte written is
+//! exactly the byte the recipe gives.
 //!
 //! WHY. `std::fs::write` truncates the file and writes after. A crash or a full
 //! disk inside that window leaves the person's Claude Code settings half written,
@@ -11,10 +11,10 @@
 //! old file or the new one and nothing in between.
 //!
 //! WHAT IS PROVED HERE. (1) a reader never sees half a file while it is replaced;
-//! (2) the settings and the state file come out byte for byte as they did, byte-order
+//! (2) the settings and the state file come out byte for byte as the recipe gives, byte-order
 //! mark and trailing newline included (the exact text is written out below, so a
 //! change of the recipe shows); (3) the functions that hold these writes name no bare
-//! `fs::write` any more, which is how a later edit would put the window back.
+//! `fs::write`, which is how a later edit would put the window back.
 
 use ops::install::{install_hooks_as, install_tool_server, write_in_one_piece, HookSpec};
 use serde_json::{json, Value};
@@ -105,7 +105,7 @@ fn settings_after_the_install(bom: bool) -> String {
 }
 
 #[test]
-fn the_hooks_are_written_into_settings_json_byte_for_byte_as_before() {
+fn the_hooks_are_written_into_settings_json_with_the_bom_and_line_endings_kept() {
     for bom in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -125,7 +125,7 @@ fn the_hooks_are_written_into_settings_json_byte_for_byte_as_before() {
 }
 
 #[test]
-fn the_tool_server_is_written_into_the_state_file_byte_for_byte_as_before() {
+fn the_tool_server_is_written_into_the_state_file_with_the_bom_and_line_endings_kept() {
     let args = vec!["--db".to_string(), "C:/thor2/thor.db".to_string()];
     for bom in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -150,7 +150,7 @@ fn rewritten(value: &Value, bom: bool) -> String {
 }
 
 #[test]
-fn the_uninstall_rewrites_the_settings_and_the_state_file_byte_for_byte_as_before() {
+fn the_uninstall_rewrites_the_settings_and_the_state_file_with_the_bom_and_line_endings_kept() {
     let ours = json!({"type": "command", "command": "\"C:/thor2/serve.exe\" --db \"C:/thor2/thor.db\" hook"});
     let foreign = json!({"type": "command", "command": "other-tool"});
     for bom in [false, true] {
@@ -177,7 +177,7 @@ fn the_uninstall_rewrites_the_settings_and_the_state_file_byte_for_byte_as_befor
 }
 
 #[test]
-fn switching_the_backup_off_rewrites_the_settings_byte_for_byte_as_before() {
+fn switching_the_backup_off_rewrites_the_settings_with_the_bom_and_line_endings_kept() {
     let db = "C:/thor2/thor.db";
     let backup = json!({"type": "command", "command": "\"C:/thor2/backup.exe\" --db \"C:/thor2/thor.db\" --repo \"C:/thor2/backup-repo\""});
     let foreign = json!({"type": "command", "command": "other-tool"});

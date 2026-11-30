@@ -239,7 +239,7 @@ pub fn session_line(marker: &Marker) -> String {
 pub fn session_line_with(marker: &Marker, connected: bool) -> String {
     // A copy that names a backup to refresh from but has no `sync` program beside
     // the running one is never refreshed again, and `spawn_pull` fails without a
-    // word (9.10). Said here, at every session start, until it is put right.
+    // word. Said here, at every session start, until it is put right.
     let sync_missing = marker.repo.is_some() && std::env::current_exe().ok().and_then(|me| sync_program_beside(&me)).is_none();
     session_line_for(marker, connected, sync_missing)
 }
@@ -408,8 +408,8 @@ mod tests {
         assert!(line.contains("holds only: project alpha, general rules (no project)"), "{line}");
     }
 
-    /// 9.10: a copy whose `sync` program is missing used to say nothing: the
-    /// refresh simply never started, and the copy only got older.
+    /// A copy whose `sync` program is missing says so: otherwise the refresh
+    /// would simply never start, and the copy would only get older.
     #[test]
     fn a_copy_that_cannot_refresh_because_sync_is_missing_says_so_at_a_session_start() {
         let mut m = Marker { repo: Some("backup".into()), ..Default::default() };

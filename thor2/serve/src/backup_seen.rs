@@ -3,7 +3,7 @@
 //! The backup runs when a conversation starts. When it failed it said so on its
 //! own error output and nowhere an assistant reads: the reason stood only in the
 //! long health report, so a copy that stopped (a NAS that is off, a sign-in that
-//! ran out) could stay stopped for weeks with nobody told (audit of 2026-11-29).
+//! ran out) could stay stopped for weeks with nobody told.
 //! The backup already keeps what happened in a small file beside the memory
 //! (`backup-state.json`, written by `ops::backup_state`). This module reads that
 //! file and gives the one sentence that goes in front of the assistant at every

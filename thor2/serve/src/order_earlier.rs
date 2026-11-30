@@ -481,12 +481,10 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     if refusal_found && tidy_after {
         return Verdict::Settled("part carried out by install --tidy, part refused in the person's own words".to_string());
     }
-    // THE TIDY SETTLES IT (4.2). `install --tidy` ran after the person's answer:
-    // that is a carried-out answer, whatever words it held. Until 2026-11-29 a
-    // list of refusal words ("no", "niet", "geen", "non" ...) was read here, so a
-    // plain yes such as "ja, geen probleem" kept the end of every turn held
-    // until a Report quoted it as if it were a refusal - and the module's own
-    // text says there is no word list. What the person refused is told by the
+    // THE TIDY SETTLES IT. `install --tidy` ran after the person's answer:
+    // that is a carried-out answer, whatever words it held. No list of refusal words
+    // is read, or a plain yes such as "ja, geen probleem" would keep the end of every
+    // turn held until a Report quoted it as if it were a refusal. What the person refused is told by the
     // quote the assistant files (above), which names items or refuses all; a
     // refusal nobody quoted leaves those items exactly as they were, which is
     // what refusing them means.
@@ -546,7 +544,7 @@ mod tests {
         assert_eq!(confirm_with_record(&db, "s", forged), vec![proposal(2)]);
     }
 
-    /// 4.2: a yes that holds a word like "no", "niet", "geen" or "non" is a yes.
+    /// A yes that holds a word like "no", "niet", "geen" or "non" is a yes.
     /// The tidy that ran after it settles the step; no word of an answer is read
     /// as a refusal (the quote the assistant files is what says "no").
     #[test]

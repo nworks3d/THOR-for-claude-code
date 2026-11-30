@@ -1,5 +1,5 @@
 //! A project called like an everyday word does not send the assistant to its
-//! folder every time somebody uses that word (4.9), against the REAL compiled
+//! folder every time somebody uses that word, against the REAL compiled
 //! `serve` binary. The folder is called `Reizen`, which is also the Dutch for
 //! "to travel": "ik wil reizen naar Spanje" is about a holiday, not about the
 //! folder. Typed the way the folder is spelled, it still is.

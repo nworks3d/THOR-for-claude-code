@@ -69,7 +69,7 @@ fn resolve_code_index(root: &Path) -> Option<mcp::CodeIndexPaths> {
     serve::project::git_root(&cwd)?;
     // The checkout the session stands in, a linked worktree included: the answer is measured
     // against the files it really works on, and says so when the index was read from the main
-    // checkout (it used to measure the main checkout and read "checkout matches").
+    // checkout, instead of measuring the main checkout and reading "checkout matches".
     let repo = serve::project::checkout_top(&cwd);
     let index_db = root.join(format!("{project}.db"));
     index_db.exists().then_some(mcp::CodeIndexPaths { index_db, repo })

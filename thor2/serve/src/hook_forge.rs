@@ -91,7 +91,7 @@ fn unhidden(word: &str) -> String {
 /// Does a word among these carry one of the probe flags (the words may hold several arguments)?
 /// Only words the shell hands to the program count: from a word that starts with `#` on, the
 /// rest of the line is a comment, and `serve hook < p.json # --no-record` runs the hook for
-/// real (it passed as a probe until 2026-11-29).
+/// real.
 fn is_a_probe(words: &[String]) -> bool {
     words
         .iter()
@@ -295,7 +295,7 @@ pub fn refusal(tool_name: &str, tool_input: Option<&serde_json::Value>) -> Optio
 mod tests {
     use super::*;
 
-    /// THE HOLES OF 2026-11-29, each proven to pass before the fix: a probe flag that stands in
+    /// THE HOLES A FORGED HOOK COULD USE: a probe flag that stands in
     /// a comment, a scriptblock handed to a PowerShell command that runs it, and a one-line
     /// program that starts the hook as a child.
     #[test]
@@ -383,8 +383,8 @@ mod tests {
     }
 
     /// A word of the shell's own grammar in front of the program does not hide it: a loop, a
-    /// branch, a negation, a group. Until 2026-11-30 that word was taken for the program that
-    /// runs, so the hook started inside a `for` loop passed (it happened on a real run).
+    /// branch, a negation, a group. That word is not taken for the program that
+    /// runs, so a hook started inside a `for` loop is still seen.
     #[test]
     fn a_hook_run_behind_a_word_of_the_shell_is_refused() {
         for command in [

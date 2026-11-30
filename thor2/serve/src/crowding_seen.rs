@@ -29,9 +29,9 @@ pub struct Seen {
     pub pending: Vec<String>,
     /// Notes written above the session's start that belong to ANOTHER project than the one
     /// the session works in (`elsewhere_for`). They are not this session's to answer while it
-    /// stays there, so they are not read again at every Stop: on 2026-11-30 a day-long
-    /// conversation carried 360 of them and read each one from the store at the end of every
-    /// turn, more than a second. They are looked at again when the session's project changes.
+    /// stays there, so they are not read again at every Stop: a day-long
+    /// conversation can carry hundreds of them, and reading each from the store at the end of
+    /// every turn costs more than a second. They are looked at again when the session's project changes.
     #[serde(default)]
     pub elsewhere: Vec<String>,
     /// The project the session worked in when `elsewhere` was set aside.

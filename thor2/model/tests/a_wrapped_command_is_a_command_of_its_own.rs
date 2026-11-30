@@ -64,8 +64,8 @@ fn the_look_alikes_stay_free() {
     assert!(reaches("find . -name x -exec grep y {} \\;", "grep y"));
 }
 
-/// `su -c`, `script -qc`, `wsl`, `parallel` and `docker exec` carried a command past every rule bound
-/// to it (found 2026-11-30).
+/// `su -c`, `script -qc`, `wsl`, `parallel` and `docker exec` carry a command past every rule bound
+/// to it unless they are looked through.
 #[test]
 fn su_script_wsl_parallel_and_docker_exec_carry_the_command() {
     for command in [

@@ -1,11 +1,10 @@
 //! AFTER A COMPACTION, THE OWNER'S OWN LAST MESSAGES COME BACK.
 //!
 //! A compaction replaces the conversation by a summary, and a summary blurs
-//! what was asked. Field case, 2026-11-29: right after one, an assistant no
-//! longer had the owner's assignment, proposed again what he had refused, and
-//! he had to say "the question is still the same" twice. THOR already keeps
-//! what the owner typed, in his own words, in a record of its own
-//! (`prompt_record`); until now nothing handed it back.
+//! what was asked: right after one, an assistant no longer has the owner's
+//! assignment and may propose again what he refused. THOR keeps what the owner
+//! typed, in his own words, in a record of its own (`prompt_record`); this hands
+//! it back.
 //!
 //! The session start after a compaction has no room for it (its block is cut
 //! at Claude Code's limit and the standing rules fill it), so the start only

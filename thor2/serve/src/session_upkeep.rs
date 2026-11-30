@@ -119,8 +119,8 @@ fn heal_search_index(db: &Path) {
 const TEMP_STALE: std::time::Duration = std::time::Duration::from_secs(86_400);
 
 /// A state file is written as a temporary file beside it (`.<name>.<pid>.<n>.tmp`) and then
-/// renamed. A hook that is killed between the two leaves the temporary file, and nothing ever
-/// removed one (audit of 2026-11-29, 10.10). Those older than a day go; a younger one may
+/// renamed. A hook that is killed between the two leaves the temporary file, and nothing else
+/// removes one. Those older than a day go; a younger one may
 /// still be a write in progress. Only that exact shape of name is touched. Returns how many went.
 fn remove_stale_temp_files(db: &Path) -> usize {
     let dir = db.parent().unwrap_or_else(|| Path::new("."));

@@ -39,10 +39,9 @@ fn a_max_tier_in_claude_codes_file_is_recorded_as_detected_max() {
     assert_eq!(read(&db_of(home.path())), Some((Plan::Max, PlanSource::Detected)));
 }
 
-/// 4.8: where Claude Code is told to keep its files (`CLAUDE_CONFIG_DIR`), the
-/// installer writes the hooks there and reads the plan from the state file there.
-/// It used to use `~/.claude` and `~/.claude.json` whatever the variable said, so
-/// THOR was installed in a place Claude Code never read.
+/// Where Claude Code is told to keep its files (`CLAUDE_CONFIG_DIR`), the
+/// installer writes the hooks there and reads the plan from the state file there,
+/// whatever `~/.claude` and `~/.claude.json` hold.
 #[test]
 fn a_config_folder_named_by_claude_config_dir_gets_the_hooks_and_is_where_the_plan_is_read() {
     let home = tempfile::tempdir().unwrap();

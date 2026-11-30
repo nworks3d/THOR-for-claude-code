@@ -202,7 +202,7 @@ pub fn run(req: &Request) -> Result<Vec<String>, String> {
         }
     }
     // A copy that holds only part of the memory does not get the main machine's
-    // reply rules (9.5): they can name its owner and other projects. It keeps the
+    // reply rules: they can name its owner and other projects. It keeps the
     // small default file, which the line below says.
     let selective = selection.is_active();
     match seed_response_rulebook(&req.db) {
@@ -438,7 +438,7 @@ mod tests {
         assert!(!said.contains("carried no reply rulebook"), "{said}");
     }
 
-    /// 9.5: a copy that holds only part of the memory (the setup's own
+    /// A copy that holds only part of the memory (the setup's own
     /// fixture holds one project and the general rules) does NOT get the owner's
     /// reply rulebook, which can name him and the projects it leaves out; it
     /// gets the small default file, and the setup says why.

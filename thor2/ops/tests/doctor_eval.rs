@@ -160,8 +160,8 @@ fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_
     assert!(eval.iter().any(|l| l.starts_with("pinned: 2 item(s)")), "{}", eval.join("\n"));
 }
 
-/// 10.9: the fast form used to skip the chain check altogether, so an evaluation that only ever
-/// ran `doctor --eval` never learned that the event log's hash chain was broken. It prints the
+/// The fast form runs the chain check too, so an evaluation that only ever runs
+/// `doctor --eval` still learns that the event log's hash chain is broken. It prints the
 /// very line the plain doctor prints, whole.
 #[test]
 fn eval_runs_the_same_chain_check_as_the_plain_doctor() {

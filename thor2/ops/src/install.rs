@@ -25,8 +25,8 @@ mod seeding_retry_tests {
         crate::questionnaire::Paths { db: Some(db.to_path_buf()), ..Default::default() }
     }
 
-    /// 4.10: a seeding that failed used to be final. Now what did not get in is
-    /// written down and the next run tries again, once, and then never again.
+    /// What a failed seeding did not get in is written down and the next run tries
+    /// again, once, and then never again.
     #[test]
     fn a_seeding_that_stored_nothing_is_tried_again_by_the_next_run_and_then_left_alone() {
         let dir = tempfile::tempdir().unwrap();
@@ -137,10 +137,9 @@ fn home_dir() -> Option<PathBuf> {
 /// giving up the safety, which is the backup and the append-only writer, not
 /// the absence of a default.
 ///
-/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8), Claude Code keeps it there instead:
-/// `<that folder>/settings.json`. The installer used to write the hooks into
-/// `~/.claude` regardless, a file Claude Code never read, so on such a machine
-/// THOR was installed and silent. The rule is `serve::claude_dirs`, the one place
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET, Claude Code keeps it there instead:
+/// `<that folder>/settings.json`; hooks written into `~/.claude` would sit in a file
+/// Claude Code never reads. The rule is `serve::claude_dirs`, the one place
 /// that knows where Claude Code keeps its files.
 pub fn default_settings_path() -> Option<PathBuf> {
     serve::claude_dirs::settings_file()
@@ -152,12 +151,12 @@ pub fn default_settings_path() -> Option<PathBuf> {
 /// other key in that (large, stateful) file and backs it up first.
 ///
 /// Defaulted for the same reason as `default_settings_path`, and it matters
-/// more here: leaving the MCP target unset gave a newcomer a memory the agent
+/// more here: leaving the MCP target unset would give a newcomer a memory the agent
 /// could READ but never WRITE to - a THOR that quietly does half its job. The
 /// working default makes writing-back the normal outcome instead of the one
 /// you had to know to ask for.
 ///
-/// WHEN `CLAUDE_CONFIG_DIR` IS SET (4.8) this file moves into that folder as well
+/// WHEN `CLAUDE_CONFIG_DIR` IS SET this file moves into that folder as well
 /// (`<folder>/.claude.json`), exactly as Claude Code's own documentation says; it
 /// otherwise sits in the home folder, NOT inside `~/.claude`.
 pub fn default_user_mcp_path() -> Option<PathBuf> {
@@ -415,15 +414,14 @@ pub fn render_eval_command(bin_dir: &Path, db: &Path) -> String {
 }
 
 /// Claude Code's per-user commands folder: `<config folder>/commands`, the config
-/// folder being `CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise (4.8).
+/// folder being `CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise.
 /// Same base directory as `default_settings_path` - one documented per-user
 /// location, not a guess, so a file placed here is exactly where typing
 /// `/thor-eval` looks.
 ///
 /// The rule is `serve::claude_dirs::eval_command_file`, the very function the Stop
 /// hook's own evaluation debt (`serve::usefulness::default_eval_command_path`) reads
-/// to name this file: until 4.8 each crate carried its own copy of it, and a test
-/// had to prove the two copies agreed.
+/// to name this file, so the two can never disagree.
 pub fn default_eval_command_path() -> Option<PathBuf> {
     serve::claude_dirs::eval_command_file()
 }
@@ -996,7 +994,7 @@ fn new_group(spec: &HookSpec, exec: bool) -> Value {
     group
 }
 
-/// Replace the whole file at `path` in ONE piece (10.8): the text goes to a
+/// Replace the whole file at `path` in ONE piece: the text goes to a
 /// temporary file in the same folder and is renamed over the target, so a crash
 /// or a full disk in the middle never leaves the person's file half written, and a
 /// reader (Claude Code reads its own settings whenever it likes) sees the old file
@@ -2120,7 +2118,7 @@ fn starting_notes(claude_json: Option<&Path>, paths: &crate::questionnaire::Path
 }
 
 /// The file beside the store that lists the starting notes that did not get in
-/// (4.10). It exists only while some are owed. It is named after the memory file
+/// It exists only while some are owed. It is named after the memory file
 /// (`<memory file>.seed-pending.json`), like the other files that belong to one
 /// memory, so that the uninstall removes it together with the memory and needs no
 /// list of its own (`ops/tests/uninstall_removes_the_seeding_list.rs`).
@@ -2151,9 +2149,9 @@ fn note_what_is_owed(db: &Path, owed: &[String]) {
 /// Store the starting notes (all of them, or only those in `only`) and remember
 /// which could not be stored.
 ///
-/// A SEEDING THAT FAILED USED TO BE FINAL (4.10). It ran only for a store the run
-/// had just created, printed what was refused, and never looked at it again: the
-/// next install saw a store that was already there. Now whatever did not get in is
+/// A SEEDING THAT FAILS IS NOT FINAL. The seeding runs for a store the run has just
+/// created, and the next install sees a store that is already there, so whatever
+/// did not get in is
 /// written to `<memory file>.seed-pending.json` beside the store, and the next run
 /// tries those again (`retry_owed_seeding`).
 fn seed_items(
@@ -2234,7 +2232,7 @@ pub fn ensure_and_seed_store(db: &Path) -> anyhow::Result<BootstrapReport> {
     let store = ensure_store(db)?;
     let seeded = match store {
         StoreOutcome::Created => seed_working_contract(db)?,
-        // Only what an earlier run could not store (4.10); a complete memory is never seeded again.
+        // Only what an earlier run could not store; a complete memory is never seeded again.
         StoreOutcome::AlreadyThere => {
             let claude_json = default_user_mcp_path();
             retry_owed_seeding(db, claude_json.as_deref(), &crate::questionnaire::Paths { db: Some(db.to_path_buf()), ..Default::default() })?

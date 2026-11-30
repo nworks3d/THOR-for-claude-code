@@ -1,4 +1,4 @@
-//! Where Claude Code keeps its files, in ONE place (4.8).
+//! Where Claude Code keeps its files, in ONE place.
 //!
 //! Claude Code keeps its settings (`settings.json`), its commands folder and its
 //! transcripts (`projects`) in a "config folder", and its state file
@@ -7,10 +7,10 @@
 //! `CLAUDE_CONFIG_DIR` when a person set it (and it is not empty), else
 //! `<home>/.claude`.
 //!
-//! Until 2026-11-29 the installer, `serve plan`, the inventory, `/thor-eval` and
-//! the uninstall each assumed `~/.claude`. On a machine with the variable set THOR
-//! wrote its hooks into a file Claude Code never read: installed, healthy by every
-//! check THOR had, and silent.
+//! The installer, `serve plan`, the inventory, `/thor-eval` and the uninstall all
+//! ask here instead of assuming `~/.claude`: on a machine with the variable set,
+//! hooks written into `~/.claude` would sit in a file Claude Code never reads,
+//! installed, healthy by every check, and silent.
 //!
 //! Every function comes in two shapes. `..._from(config_dir, home)` is pure: the two
 //! environment values are handed in, so a test says what they hold and never
@@ -100,7 +100,7 @@ mod tests {
         Some(OsStr::new(text))
     }
 
-    /// 4.8: where Claude Code keeps its files depends on `CLAUDE_CONFIG_DIR`.
+    /// Where Claude Code keeps its files depends on `CLAUDE_CONFIG_DIR`.
     #[test]
     fn claude_codes_files_follow_claude_config_dir_and_otherwise_sit_in_the_home_folder() {
         let home = os("/home/ann");

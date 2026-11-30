@@ -154,9 +154,8 @@ fn plain_op(capture: &str, id: &str, text: &str) -> InboxOp {
     op
 }
 
-/// 9.7: one damaged line in the queue used to fail every drain for ever, with a
-/// bare 500, and park every write behind it. It is now set aside, said, and
-/// kept; the writes around it land.
+/// One damaged line in the queue does not fail the drain with a bare 500 or park
+/// every write behind it: it is set aside, said, and kept; the writes around it land.
 #[test]
 fn a_damaged_line_in_the_queue_is_set_aside_and_said_and_the_rest_still_lands() {
     use std::io::Write as _;
@@ -179,7 +178,7 @@ fn a_damaged_line_in_the_queue_is_set_aside_and_said_and_the_rest_still_lands() 
     assert!(ok, "the next drain finds nothing wrong: {out}");
 }
 
-/// 9.7: a queue that holds nothing but a damaged line is still reported and cleared.
+/// A queue that holds nothing but a damaged line is still reported and cleared.
 #[test]
 fn a_queue_of_only_a_damaged_line_is_reported_once_and_cleared() {
     use std::io::Write as _;
@@ -192,7 +191,7 @@ fn a_queue_of_only_a_damaged_line_is_reported_once_and_cleared() {
     assert!(ok, "reported once, then clean: {out}");
 }
 
-/// 9.7: a batch served again because its ack never arrived must not be applied
+/// A batch served again because its ack never arrived must not be applied
 /// twice. The second serving here is the same call, with the same capture id.
 #[test]
 fn a_batch_served_again_after_a_failed_ack_is_not_applied_twice() {

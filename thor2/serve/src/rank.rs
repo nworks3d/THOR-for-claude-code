@@ -356,18 +356,16 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
             //    else is true of it. This band is what makes the rest of this
             //    ordering safe to change at all.
             .then_with(|| irreversible(&a.item).cmp(&irreversible(&b.item)))
-            // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. Measured on
-            //    the owner's store, 2026-08-09: opening the busiest file in it
-            //    showed four general warnings about deploying and none of the
-            //    twelve facts about that very file, because severity decided
-            //    everything and closeness was never consulted across bands. A
+            // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. If severity decided
+            //    everything and closeness were never consulted across bands, opening the
+            //    busiest file would show general warnings about deploying and none of the
+            //    facts about that very file. A
             //    general rule still reaches you at the moment it is about; the
             //    specific one has only this one chance. This holds for files,
             //    folders AND commands: a note bound to the very command being
             //    run (`git tag`) is read before the notes that only reach the
-            //    call through the broad moment it maps to (commit). Measured on
-            //    the same store on 2026-11-30 at `git tag` and `robocopy`: the
-            //    notes bound to the command itself were never shown.
+            //    call through the broad moment it maps to (commit); otherwise the
+            //    notes bound to the command itself are never shown.
             .then_with(|| {
                 let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
                 at_a_place(b).cmp(&at_a_place(a))
@@ -1286,9 +1284,8 @@ mod tests {
         select(items, input).into_iter().map(|h| h.id).collect()
     }
 
-    /// THE DEFECT, measured on the owner's store 2026-11-30: at `git tag` (a
-    /// commit moment) the notes bound to the `git tag` command were never
-    /// shown, outranked on id order by notes that only reach the call through
+    /// At `git tag` (a commit moment) the notes bound to the `git tag` command must be
+    /// shown, not outranked on id order by notes that only reach the call through
     /// the broad moment. Its id sorts last on purpose.
     #[test]
     fn a_note_bound_to_the_very_command_comes_before_moment_notes() {

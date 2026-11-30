@@ -86,7 +86,7 @@ pub struct InboxPullResponse {
     #[serde(default)]
     pub ops: Vec<InboxOp>,
     /// How many lines of the queue were damaged and so could not be replayed
-    /// (9.7). They are kept on the receiver; the drain says so.
+    /// They are kept on the receiver; the drain says so.
     #[serde(default)]
     pub unreadable: usize,
     /// Where the receiver keeps those lines (a path on the receiver's machine).
@@ -208,7 +208,7 @@ async fn inbox_pull_handler(
     let Some(path) = st.inbox.clone() else {
         return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new(), unreadable: 0, set_aside_in: String::new() }));
     };
-    // A failure carries its reason in the answer: a bare 500 told nobody what to look at (9.7).
+    // A failure carries its reason in the answer: a bare 500 would tell nobody what to look at.
     let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not read its capture inbox: {e}"));
     let kept_in = inbox::unreadable_path(&path);
     let batch = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
@@ -386,8 +386,8 @@ pub fn ack_inbox(base: &str, token: &str) -> anyhow::Result<()> {
 /// The most bytes of events one shipment carries. The receiver takes a request
 /// body of about 2 MiB (axum's default, which it never changes), and the JSON
 /// around the events adds to what they weigh, so a shipment stays at half of it.
-/// A count alone was not enough (9.8): 256 events of a few KB fit, but 256 events
-/// of a long evaluation report did not, and the receiver then answered 413 to
+/// A count alone is not enough: 256 events of a few KB fit, but 256 events
+/// of a long evaluation report do not, and the receiver would answer 413 to
 /// the same batch every hour for ever.
 pub const MAX_BATCH_BYTES: usize = 1_000_000;
 
@@ -737,10 +737,10 @@ mod tests {
         server.abort();
     }
 
-    /// 9.8: events that together weigh more than the receiver's request limit
-    /// (about 2 MiB) used to go in one shipment because the batch was cut by
-    /// count alone, so the receiver answered 413 to the same batch for ever. A
-    /// shipment is now cut by weight too, and the replica ends identical.
+    /// Events that together weigh more than the receiver's request limit (about
+    /// 2 MiB) do not go in one shipment: a batch is cut by weight as well as by
+    /// count, so the receiver never answers 413 to the same batch, and the replica
+    /// ends identical.
     #[tokio::test]
     async fn a_backlog_heavier_than_the_receivers_request_limit_ships_in_several_batches() {
         let replica = Arc::new(Mutex::new(EventStore::in_memory().unwrap()));
@@ -969,7 +969,7 @@ mod tests {
         server.abort();
     }
 
-    /// 9.7: a damaged line comes back as a count and a place, not as a failure,
+    /// A damaged line comes back as a count and a place, not as a failure,
     /// and a queue the receiver cannot read at all says why instead of a bare 500.
     #[tokio::test]
     async fn a_damaged_line_is_counted_and_an_unreadable_queue_says_why() {

@@ -84,11 +84,11 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 /// `move_file` with what the file system does handed in (`rename`, then for a
 /// copy `remove` of the original), so a test can make either one fail.
 ///
-/// WHEN THE ORIGINAL CANNOT BE REMOVED (4.10) - the file is open in another
+/// WHEN THE ORIGINAL CANNOT BE REMOVED - the file is open in another
 /// program, or the folder is read only - the copy that was just made is taken
-/// back. Before, it stayed, and the file was in two places: the move was reported
-/// as failed, the person's file was still where it was, and a second copy sat in
-/// the subject folder, to be moved again (and copied again) on the next run.
+/// back. Otherwise the file would be in two places: the move is reported as
+/// failed, the person's file is still where it was, and a second copy sits in the
+/// subject folder, to be moved again (and copied again) on the next run.
 fn move_with(
     from: &Path,
     to: &Path,
@@ -365,7 +365,7 @@ mod move_tests {
         Err(std::io::Error::other("a rename cannot cross disks"))
     }
 
-    /// 4.10: when the original cannot be removed after the copy, the copy goes
+    /// When the original cannot be removed after the copy, the copy goes
     /// again and the file stays in one place (where it was).
     #[test]
     fn a_copy_whose_original_cannot_be_removed_is_taken_back_and_leaves_one_file() {

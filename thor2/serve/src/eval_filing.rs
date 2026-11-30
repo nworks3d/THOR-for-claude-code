@@ -896,7 +896,7 @@ pub fn note_tool_server_build(db: &Path, session: &str, started: i64, renderer: 
         return;
     }
     let path = db.with_file_name(BUILDS_FILE);
-    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // Read and rewritten under the file's lock: two sessions doing this at
     // the same moment each wrote the file from its own reading, and one entry was lost.
     let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut all: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -1058,7 +1058,7 @@ fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: 
     disputes.first().map(|(id, _)| format!("{} dispute(s) not verified, for example '{id}'", disputes.len()))
 }
 
-/// WHETHER `project` SHOWS ROT, for the weekly cadence (step 17), from the log
+/// WHETHER `project` SHOWS ROT, for the weekly cadence, from the log
 /// only: why it does, or `None` for a clean project. Rot is any of: no valid
 /// evaluation at all; the newest valid evaluation left something of its frozen
 /// lists open (a verdict, a re-read, a teeth batch or A4 rule, a dispute);
@@ -1066,7 +1066,7 @@ fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: 
 /// of the project outside an attested THOR call, a live rule of the project
 /// that `settlement` calls owed, an open THOR bug candidate, or a rule of the
 /// project the false-block sweep flags. The backlog of verdicts that no
-/// evaluation listed is NOT rot (the owner's decision of 2026-11-29, see below).
+/// evaluation listed is NOT rot (see below).
 pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     let Some(valid) = newest_valid_evaluation(store, Some(project)) else {
         return Some("no evaluation of it counts".to_string());
@@ -1096,10 +1096,10 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     if let Some(li) = rot {
         return Some(format!("the rule '{}' has no verdict (rot)", li.id));
     }
-    // THE BACKLOG OF VERDICTS IS NO ROT (the owner's decision, 2026-11-29). Until then any item
-    // that owed a verdict and was shown again kept the project on the daily rhythm. An
-    // evaluation lists at most fifteen and notes are shown every day, so that backlog never
-    // emptied and the daily check never went back to weekly. What the last evaluation LISTED and
+    // THE BACKLOG OF VERDICTS IS NO ROT. An item that owes a verdict and is shown again does
+    // not keep the project on the daily rhythm: an evaluation lists at most fifteen and notes
+    // are shown every day, so that backlog never empties and the daily check would never go
+    // back to weekly. What the last evaluation LISTED and
     // left without a verdict is rot above (`left_open`); the rest waits for the weekly check.
     // THE SIGNALS THOR KEEPS BESIDE THE STORE (part G): a THOR bug candidate
     // waiting, or a rule of this project the last false-block sweep found

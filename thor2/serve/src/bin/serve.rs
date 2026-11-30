@@ -2722,7 +2722,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             };
             // The prompt names ANOTHER project that has its own folder: the
             // assistant is told to propose a session there (`other_project`).
-            // Said once per session and project: it used to come with every message that named
+            // Said once per session and project, not with every message that names
             // the other project. A run that records nothing says it without remembering.
             serve::trace::point("prompt: before the other-project line");
             let other_note = serve::other_project::named_in_prompt(&store, prompt_text, session_project.as_deref()).and_then(|other| {
@@ -2933,7 +2933,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 }
             }
             // A probe (`--no-record`) writes nothing, the record of the owner's go included: a
-            // probe that hook_forge lets through must not be a way to leave one (audit of 2026-11-29).
+            // probe that hook_forge lets through must not be a way to leave one.
             if !no_record && (serve::unpin_gate::is_gated_call(tool_name) || serve::unpin_gate::is_pin_call(tool_name)) {
                 serve::unpin_gate::witness(db_path, &payload, time::now_unix());
             }
@@ -3248,7 +3248,7 @@ fn changelog_flow_line(db_path: &Path, session_id: &str, project: Option<&str>, 
 /// comment.
 fn capture_flag(store: &thor_core::event_store::EventStore, db_path: &Path, session_id: &str, prompt_text: &str) {
     // `Off` disables the whole capture guard: nothing reads the marker then, so nothing is
-    // written either (until 2026-11-29 the prompt was still kept for 30 days).
+    // written either.
     if load_capture_mode(db_path) == capture::CaptureMode::Off {
         return;
     }
@@ -3541,7 +3541,7 @@ fn record_session_watermark(db_path: &Path, session_id: &str) {
     let Ok(store) = serve::store_dir::open_existing(db_path) else { return };
     let Ok((tip, _)) = store.contiguous_tip() else { return };
     let path = watermark_path(db_path);
-    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // Read and rewritten under the file's lock: two sessions doing this at
     // the same moment each wrote the file from its own reading, and one entry was lost.
     let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
     let mut marks: std::collections::BTreeMap<String, i64> = std::fs::read_to_string(&path)
@@ -3782,7 +3782,7 @@ fn crowding_debt_within(
         if let (Some(cur), Some(p)) = (current_project, item.project.as_deref()) {
             if cur != p {
                 // Not this session's as long as it works in `cur`; kept, so a
-                // session that moves to `p` is still asked, as before - set aside, so it is
+                // session that moves to `p` is still asked - set aside, so it is
                 // not read from the store again at every Stop until then.
                 elsewhere.push(id);
                 continue;
@@ -4172,8 +4172,8 @@ fn said_once_keyed(db_path: &Path, session_id: &str, key: &str, line: String) ->
     mark.announced.push(key);
     let skip = mark.announced.len().saturating_sub(ANNOUNCED_KEEP);
     mark.announced.drain(..skip);
-    // "ONCE" NEEDS ITS MEMORY (audit of 2026-11-29, 10.2). When the mark cannot be written
-    // (a read-only folder, a full disk), nothing remembers that the line was said, and it came
+    // "ONCE" NEEDS ITS MEMORY. When the mark cannot be written
+    // (a read-only folder, a full disk), nothing remembers that the line was said, and it would come
     // back at the end of every turn; for a line that holds the turn that is a hold without
     // end. A line whose "once" cannot be kept is not said. The memory that cannot be written
     // is said by its own line (`store_dir::cannot_be_written`), which needs no memory.
@@ -4915,8 +4915,7 @@ fn capture_sink_check(
 ///   Head-neutral either way, so neither can ever create or move an item.
 ///   `actor` is the REAL actor this hook run is stamped with (`hook_once`'s own
 ///   `actor` argument - "hook" for a normal Claude Code run, whatever
-///   `--actor` validated otherwise) - never the literal `"hook"` this function
-///   used to hardcode regardless of who actually called it.
+///   `--actor` validated otherwise) - never a hardcoded `"hook"`.
 ///
 /// THE DEFECT THIS CLOSES (2026-09-27). Piping a hand-built payload into
 /// `serve hook --actor probe` produced a real refusal, and the log recorded
@@ -6572,10 +6571,8 @@ mod evaluation_debt_tests {
 
     /// A `SessionWorkState` fixture carrying `minutes` worth of accrued work
     /// - `evaluation_debt` reads accrued seconds directly from this struct
-    ///   since the fifth rewrite (2026-09-17, `usefulness`'s own "evaluation
-    ///   debt" section), rather than measuring wall-clock elapsed time from a
-    ///   served item the way the retired `session_first_served_in_project`
-    ///   did, so a test only needs to build one of these directly instead of
+    ///   (`usefulness`'s own "evaluation debt" section), rather than measuring
+    ///   wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
     ///   making real wall-clock time pass.
     fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
         usefulness::SessionWorkState {

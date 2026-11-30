@@ -777,9 +777,8 @@ impl<'a> Live<'a> {
     /// `live::candidates_for` for `input`, read once per pool. A pool depends on the kinds of
     /// place an input names, never on their values (`live::candidate_pool_key`), and a `Live`
     /// judges one store that does not change under it, so the same pool is never read twice.
-    /// Until 2026-11-30 only a replay kept its pools: a hook call read the pool again for
-    /// EVERY file a command writes, 12 ms each on a large memory, so a command of 600 writes
-    /// took 8 seconds and one of 2,000 took 25.
+    /// Without that, a hook call would read the pool again for EVERY file a command writes,
+    /// milliseconds each on a large memory, so a command of hundreds of writes would take seconds.
     fn candidates(&self, input: &ServeInput) -> std::rc::Rc<Vec<LiveItem>> {
         let key = live::candidate_pool_key(input);
         if let Some(known) = self.pools.borrow().get(&key) {
@@ -852,13 +851,12 @@ impl<'a> Live<'a> {
     /// what they are handed.
     ///
     /// KEPT BETWEEN HOOK CALLS. Reading every live item costs a parse of the whole memory at
-    /// every tool call (measured 2026-11-30 on a memory of 400 MB: 76 of the 200 ms of a call
-    /// with nothing to judge), for a list that only a few hundred items are on and that
+    /// every tool call (a large part of the time of a call with nothing to judge), for a list that only a few hundred items are on and that
     /// changes only when a note is created, revised, retracted or resolved. It is kept beside
     /// the memory under the fingerprint of its notes (`<memory file>.checked-rules.json`, one
     /// of the memory's own files, behind the same wall) and read again from the store only
     /// when that fingerprint has moved. A replay (`for_replay`), a store with no file of its
-    /// own and a store whose projection is not current read the store, as before; a run that
+    /// own and a store whose projection is not current read the store; a run that
     /// must leave the folder as it is reads a kept list and writes none (`store_dir::write`).
     pub fn checked(&self) -> &[LiveItem] {
         self.checked.get_or_init(|| {

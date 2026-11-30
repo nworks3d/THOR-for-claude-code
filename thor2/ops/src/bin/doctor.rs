@@ -174,7 +174,7 @@ fn main() -> ExitCode {
         lines.into_iter().flatten().for_each(|line| say!("{line}"));
     }
     if cli.eval {
-        // The same chain check the plain doctor runs (10.9): an evaluation that only ever ran the
+        // The same chain check the plain doctor runs: an evaluation that only ever ran the
         // fast form never learned that the event log's hash chain was broken. Printed apart from
         // `eval_report`'s lines, which are the ones the routine is checked against.
         say!("{}", ops::health::store_line(&cli.db));

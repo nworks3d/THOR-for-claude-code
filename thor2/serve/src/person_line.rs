@@ -70,8 +70,8 @@ pub const STORE_UNWRITABLE_MARKER: &str = "memory file cannot be written";
 /// counts when nothing more specific is there.
 pub fn classify(event: &str, reason: &str) -> Hold {
     // A reply hold quotes the owner's own prompt. Those are HIS words, not the name of a hold:
-    // a prompt that said "evaluation" or "durable decision" made a length hold read as "your
-    // assistant is tidying the memory" or "storing a decision" (audit of 2026-11-29). The
+    // a prompt that said "evaluation" or "durable decision" would make a length hold read as "your
+    // assistant is tidying the memory" or "storing a decision". The
     // quote runs to the end of its line and is left out.
     let lower: String = reason
         .lines()

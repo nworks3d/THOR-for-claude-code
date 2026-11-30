@@ -565,8 +565,8 @@ pub fn writes_protected(
         "edit" | "write" | "multiedit" | "notebookedit" => names_a_protected_file(),
         // THOR's own tools write the memory through the tool server, never a file of their own.
         _ if lower.starts_with("mcp__thor__") => false,
-        // EVERY OTHER TOOL (audit of 2026-11-29: only Bash and PowerShell were read, so the same
-        // command through a terminal tool, a monitor or another server's file writer passed).
+        // EVERY OTHER TOOL, not only Bash and PowerShell: the same
+        // command through a terminal tool, a monitor or another server's file writer must not pass.
         // A tool that takes a `command` runs it in a shell, whatever the tool is called. A tool
         // whose own name says it changes a file is a file write on the path it is given; a tool
         // that only reads (Read, Grep, a search) is never refused here.
@@ -752,7 +752,7 @@ const DOTNET_WRITES: [&str; 12] = [
 ];
 /// The .NET calls that take a whole FOLDER away: naming a protected folder itself is enough.
 const DOTNET_FOLDER_WRITES: [&str; 2] = ["io.directory]::delete", "io.directory]::move"];
-/// The same writes as a METHOD of a file object (audit of 2026-11-29, 2.4):
+/// The same writes as a METHOD of a file object:
 /// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(...)`. The object stands
 /// in brackets, which the reader below takes for a command of its own, so these are looked
 /// for in the statement as it was written (`method_call_writes_protected`).
@@ -907,8 +907,8 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
 /// The commands inside every `$( ... )`, `<( ... )` and `>( ... )` of `command`, nested ones
 /// included, as texts of their own. A shell runs them wherever they stand, also inside double
 /// quotes; inside single quotes they are plain text. The word tokenizer keeps `$(` glued to the
-/// word around it, so `x=$(echo {} >> <file>)` and `echo "$(rm <file>)"` were never read as a
-/// write (audit of 2026-11-29: both passed against the record of the owner's prompts).
+/// word around it, so `x=$(echo {} >> <file>)` and `echo "$(rm <file>)"` must be read as a
+/// write.
 ///
 /// Bounded, and never by calling itself: a crafted nest of thousands of `$(` must cost a moment
 /// and can never crash the hook. At most `SUBSTITUTIONS_READ` bodies are read, nested at most
@@ -996,7 +996,7 @@ const READS_A_HEREDOC_AS_COMMANDS: [&str; 4] = ["xargs", "parallel", "sqlite3", 
 
 /// `command` without the text of every heredoc that is only data. `cat > notes.txt <<'EOF'`
 /// hands its lines to `cat` as text: a line in there that looks like a write is not one, and
-/// reading it as one refused harmless notes and tests about THOR itself (audit of 2026-11-29).
+/// reading it as one would refuse harmless notes and tests about THOR itself.
 /// A heredoc that feeds a shell, an interpreter or `xargs` is kept: there the lines are run.
 /// The command line itself, with its redirects, is always kept.
 fn without_data_heredocs(command: &str) -> String {
@@ -1489,8 +1489,7 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
 /// Whether every call of the .NET method `method` (one of `DOTNET_WRITES`, lower case) in `text`
 /// only READS the protected file it names. Two do: `[IO.File]::OpenRead(...)` and `OpenText(...)`
 /// open a file for reading, and `[IO.File]::Copy(<from>, <to>)` changes only `<to>`, so a copy
-/// of the memory to another folder is a read. Both were refused as writes (audit of
-/// 2026-11-29), against the rule that copying a protected file elsewhere stays free.
+/// of the memory to another folder is a read. Neither is a write: copying a protected file elsewhere stays free.
 fn dotnet_call_only_reads(p: &Protected, method: &str, text: &str, cwd: Option<&str>) -> bool {
     let lower = text.to_ascii_lowercase();
     match method {
@@ -1914,8 +1913,8 @@ mod tests {
         }
     }
 
-    /// THE HOLES OF 2026-11-29, each one proven to pass before the fix: a write inside a command
-    /// substitution or a process substitution, wherever it stands.
+    /// A write inside a command substitution or a process substitution is refused,
+    /// wherever it stands.
     #[test]
     fn a_write_inside_a_command_substitution_is_refused() {
         for command in [

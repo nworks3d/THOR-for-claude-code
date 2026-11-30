@@ -589,10 +589,10 @@ fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Result<Option
     Ok(None)
 }
 
-/// THE SAME RULE FOR ANOTHER PLACE IS ANOTHER RULE (audit of 2026-11-29, 7.9). A long rule
+/// THE SAME RULE FOR ANOTHER PLACE IS ANOTHER RULE. A long rule
 /// written once per file, command or host ("never restart `api` on this host without a
 /// drain", then the same for `worker`) differs from its twin in one name, so its word overlap
-/// is far past the threshold and it was refused as the same fact told twice. It is not: each
+/// is far past the threshold, but it is not the same fact told twice. Each
 /// one fires somewhere else. Two texts count as such twins when each holds one or two words
 /// the other lacks (a name swapped for another, never words only added), and the two items
 /// are bound to different places. A paraphrase on the SAME bindings is still a near-duplicate,
@@ -998,10 +998,10 @@ fn near_duplicate_refusal(store: &EventStore, item: &Item) -> anyhow::Result<Opt
     }))
 }
 
-/// THE CHEAP REFUSALS OF A NEW RULE, BEFORE ITS TRIAL (audit of 2026-11-29, 7.5). A new rule
+/// THE CHEAP REFUSALS OF A NEW RULE, BEFORE ITS TRIAL. A new rule
 /// is tried before it is stored, and the trial is the expensive part of a write. A rule whose
-/// id is already in use, or that says what a live rule already says, was tried first and
-/// refused only afterwards by `declare`, with the same words as here. `declare` still makes
+/// id is already in use, or that says what a live rule already says, is refused here, before
+/// the trial, with the same words `declare` uses. `declare` still makes
 /// both checks itself: this only says them sooner.
 pub fn refusal_before_trial(store: &EventStore, item: &Item) -> Result<(), WriteError> {
     let item = normalized(item);
@@ -4148,9 +4148,8 @@ pub const TEETH_ANCHOR_COLLAPSED_TAG: &str = "teeth:anchor-collapsed";
 /// fires), or there is genuinely nothing that could ever refuse anything
 /// here (no check at all, or `path_exists`, which blocks nothing on its own
 /// - see `serve::absent_guard::location_anchor`'s own doc comment for what
-///   actually turns IT into a block). NEVER used any more for a check that
-///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that,
-///   added 2026-09-27 for exactly the shape this tag used to swallow.
+///   actually turns IT into a block). NEVER used for a check that
+///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that.
 pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 
 /// THE LABEL THIS CLOSES (2026-09-27). `TEETH_INFORMING_TAG` used to also
@@ -8908,8 +8907,8 @@ struct RefusalOutcomes {
 /// what became of each refusing rule before the log position `log` reads to.
 ///
 /// `project`, when given, leaves out the rules of ANOTHER project: an evaluation of one project
-/// listed every project's weakened rules as probable false blocks, so the same one came back
-/// in the evaluation of each project in turn (audit of 2026-11-29, 11.2). A rule of no project
+/// must not list every project's weakened rules as probable false blocks, or the same one
+/// would come back in the evaluation of each project in turn. A rule of no project
 /// applies everywhere and is always read.
 fn refusal_outcomes(log: &LogAt, window: &[Event], except_session: Option<&str>, project: Option<&str>) -> RefusalOutcomes {
     let in_window: HashSet<i64> = window
@@ -9732,7 +9731,7 @@ fn false_block_sweep_line(frozen: &Frozen) -> String {
 /// F, by a weakening or retract of the refusing rule - a probable false
 /// block (`crate::refusal_outcome`). Derived from the log, never typed.
 fn refusal_outcomes_line(log: &LogAt, window: &[Event], session: &str) -> String {
-    // Every project's rules, as before: this line is part of the machine section, which the
+    // Every project's rules: this line is part of the machine section, which the
     // checker compares byte for byte with its own rendering.
     let outcomes = refusal_outcomes(log, window, Some(session), None);
     format!(

@@ -360,7 +360,7 @@ pub fn prune_file(path: &Path, cap: u64, now: i64) {
         out.push_str(line);
         out.push('\n');
     }
-    // Written through `store_dir::write` (audit of 2026-11-29, 10.8): one temporary file per
+    // Written through `store_dir::write`: one temporary file per
     // writer and a rename, so two writers never share a temporary file and no reader sees half.
     let _ = crate::store_dir::write(path, out);
 }

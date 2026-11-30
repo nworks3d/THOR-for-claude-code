@@ -312,9 +312,8 @@ pub fn plain_root(start_dir: &Path) -> Option<PathBuf> {
 /// person is told. ONE list for both questions about a broad folder: the yes or
 /// no here (`is_too_broad_folder`, which `plain_root` needs) and the naming of
 /// it for a person (`serve::inventory::broad_place_with`) read it, so the two can
-/// never disagree about a folder (4.5). Until 2026-11-29 this side knew only
-/// English and Dutch, and a German person's `Dokumente` was a subject folder here
-/// while the inventory refused it.
+/// never disagree about a folder: a German person's `Dokumente` is a broad folder
+/// for both.
 pub const BROAD_FOLDER_NAMES: [(&str, &str); 17] = [
     ("desktop", "Desktop"),
     ("bureaublad", "Desktop"),
@@ -887,7 +886,7 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
 mod broad_folder_tests {
     use super::*;
 
-    /// 4.5, model side: every name of the one list is too broad directly in the home
+    /// Model side: every name of the one list is too broad directly in the home
     /// folder, in any case, also inside a OneDrive folder there, and nowhere else.
     #[test]
     fn every_broad_folder_name_of_every_language_is_too_broad_in_the_home_folder() {

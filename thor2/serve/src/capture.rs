@@ -274,7 +274,7 @@ fn rule_fires(rule: &CaptureRule, haystack_lower: &str) -> bool {
     let mut adapted = to_respond_rule(rule);
     if rule.at_sentence_start {
         // Only the phrases that open a sentence are triggers; the rest of the rule (all_of,
-        // none_of, min_chars) is read by the one matcher as before.
+        // none_of, min_chars) is read by the one matcher.
         adapted.any_of.retain(|phrase| phrase_begins_a_sentence(haystack_lower, &phrase.to_lowercase()));
         if adapted.any_of.is_empty() {
             return false;
@@ -589,7 +589,7 @@ pub fn flag_marker_text_at(
         session_id.to_string(),
         Marker {
             // Kept beside the store for up to 30 days: a secret typed in a prompt is blanked
-            // first, as in THOR's other records of what was typed (until 2026-11-29 it was not).
+            // first, as in THOR's other records of what was typed.
             prompt: crate::deliver::redact_secrets(prompt),
             seq_at_flag,
             blocked_once: false,

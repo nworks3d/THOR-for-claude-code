@@ -72,7 +72,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
              --inbox <file>) before relying on remote writes."
         );
     }
-    // Lines of the queue that were too damaged to read (9.7): the receiver kept
+    // Lines of the queue that were too damaged to read: the receiver kept
     // them aside. They count as writes that did not land, and the drain says so.
     let damaged_line = (pulled.unreadable > 0).then(|| {
         format!(
@@ -147,7 +147,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     // are held until they meet (`serve::copy_eval`).
     let mut pending = copy_eval::Pending::read(db);
     // The captures an earlier drain already applied: a batch served again
-    // because its ack never reached the receiver must not be applied twice (9.7).
+    // because its ack never reached the receiver must not be applied twice.
     let already: std::collections::HashSet<String> = read_drained(db).into_iter().collect();
     let (applied, not_applied, mut lines, mut stranded) = runtime.block_on(async {
         let mut applied = 0usize;
@@ -247,8 +247,7 @@ pub fn drained_path(db: &Path) -> std::path::PathBuf {
 }
 
 /// The capture ids an earlier drain handled, oldest first. A missing or
-/// unreadable file is an empty list: then nothing is skipped, which is how it
-/// always was.
+/// unreadable file is an empty list: then nothing is skipped.
 fn read_drained(db: &Path) -> Vec<String> {
     std::fs::read_to_string(drained_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }

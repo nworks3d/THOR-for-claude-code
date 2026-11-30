@@ -175,9 +175,9 @@ fn a_repository_with_no_commit_gets_no_record() {
     );
 }
 
-/// 12.1: a first read that failed must be tried again by the next install. It
-/// used to leave an empty index file behind, so the next run said "already read"
-/// and searching the code stayed empty for ever.
+/// A first read that failed must be tried again by the next install: it leaves no
+/// empty index file behind that would make the next run say "already read" and
+/// leave searching the code empty for ever.
 #[test]
 fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
     let base = tempfile::tempdir().unwrap();
@@ -202,7 +202,7 @@ fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
     assert!(index_db.exists());
 }
 
-/// 12.1, for a memory an older install already damaged: an index file with no
+/// For a memory an older install already damaged: an index file with no
 /// commit on record is not a finished read, and the next install reads again.
 #[test]
 fn an_empty_index_an_older_install_left_behind_is_read_again() {

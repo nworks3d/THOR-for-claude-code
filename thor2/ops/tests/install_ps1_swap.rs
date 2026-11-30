@@ -1,14 +1,12 @@
-//! 4.6: install.ps1 updates an earlier install while its programs are running,
+//! install.ps1 updates an earlier install while its programs are running,
 //! and never leaves a folder with programs of two versions.
 //!
-//! WHY. The script used to unpack the download straight over the earlier
-//! install. Claude Code keeps THOR's note-saving program running while it is
-//! open, Windows will not overwrite or delete a running program, and
-//! `Expand-Archive -Force` stopped at that one file with the others already
-//! replaced: a folder holding programs of two versions that do not fit
-//! together, with a "done" printed on top (the first version of this fix stopped
-//! with a message and asked the person to paste a line in PowerShell, which the
-//! owner ruled out: the person never pastes anything).
+//! WHY. Claude Code keeps THOR's note-saving program running while it is open and
+//! Windows will not overwrite or delete a running program, so unpacking the
+//! download straight over the earlier install (`Expand-Archive -Force`) would stop
+//! at that one file with the others already replaced: a folder holding programs of
+//! two versions that do not fit together, with a "done" printed on top. The person
+//! never pastes anything, so the script cannot ask for that either.
 //!
 //! Windows does let a running program be RENAMED. So every file that is replaced
 //! is first renamed aside (`<name>.old-<date>-<time>`), the new file is moved in,

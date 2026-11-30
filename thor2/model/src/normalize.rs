@@ -444,15 +444,15 @@ pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
 /// is comparing two anchors to each other, not an anchor to a place someone
 /// is about to write.
 ///
-/// THE DEFECT THIS CLOSES, measured in a real session (2026-09-08). A Rule
+/// WHY A ROOT MATTERS. A Rule
 /// scoped to project "The-AI-memory-bible", bound to `Target{Path,
-/// "README.md"}` with a forbidden-literal check, refused an `Edit` of a
+/// "README.md"}` with a forbidden-literal check, would refuse an `Edit` of a
 /// cloned FOREIGN repository's own `README.md`, sitting under a scratch
 /// directory entirely outside the project. `target_matches` compares by
 /// equality OR by SUFFIX on a segment boundary with no notion of a root at
 /// all, so a bare, repo-relative anchor like "README.md" matches every path
 /// on the machine that happens to end in "/readme.md" - the anchor was only
-/// ever meant to reach the one file inside the one project it was written
+/// meant to reach only the one file inside the one project it was written
 /// for.
 ///
 /// THE THREE RULES:
@@ -460,9 +460,8 @@ pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
 ///    against that SAME root (`root.join(item_value)`) and compared EXACTLY
 ///    from there - a `Path` anchor must now equal the file, a `Dir` anchor
 ///    must contain it on a segment boundary (`path_is_or_contains`, the same
-///    comparison the location guard above already uses) - never a suffix any
-///    more. Consequence, stated rather than left to be rediscovered:
-///    "README.md" no longer also matches "docs/README.md" - that is a
+///    comparison the location guard above already uses) - never a suffix.
+///    Consequence: "README.md" does not also match "docs/README.md" - that is a
 ///    DIFFERENT file, and a suffix match could never tell the two apart.
 /// 2. The touched file is OUTSIDE `root`: a relative anchor is relative to a
 ///    root the file is not even in. An item SCOPED to a project
@@ -547,7 +546,7 @@ impl Drop for MatchRoot {
 
 /// For as long as the returned guard lives, the places counted on this thread (`store::pool_rivals`)
 /// read a relative `Path`/`Dir` anchor against `root`, the project's registered working copy, the
-/// way delivery does (`scoped_target_matches`); `None` reads them root-blind, as before. The count
+/// way delivery does (`scoped_target_matches`); `None` reads them root-blind. The count
 /// that decides a refusal, doctor's crowded places and the route probe then agree with what is
 /// really served: "README.md" and "docs/README.md" are two places, not one.
 pub fn scoped_match_root(root: Option<std::path::PathBuf>) -> MatchRoot {

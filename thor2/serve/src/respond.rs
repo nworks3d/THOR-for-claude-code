@@ -383,8 +383,8 @@ fn rule_matches(rule: &Rule, haystack_lower: &str) -> bool {
 
 /// The length of a reply as its reader sees it: the ADDRESS of a markdown link
 /// (`[label](address)`) is not read, so it is not counted - the label and one bracket are.
-/// Counted on the real replies of 30 days (2026-11-29): 27 of the 542 replies held for length
-/// were under the limit once their link addresses were left out. An address is what stands
+/// A reply that is under the limit once its link addresses are left out is not held for
+/// length. An address is what stands
 /// between `](` and its closing bracket with no white space in it (one pair of brackets inside
 /// it allowed); anything else is counted as written.
 pub fn visible_chars(text: &str) -> usize {
@@ -422,7 +422,7 @@ pub fn visible_chars(text: &str) -> usize {
 /// that counts only the assistant's own claims (see "reported speech").
 fn trigger_holds(rule: &Rule, haystack_lower: &str, present: &dyn Fn(&str) -> bool) -> bool {
     // LONGER than the limit: a reply of exactly 1000 characters was held with "this answer is
-    // over 1000 characters" (audit of 2026-11-29).
+    // over 1000 characters".
     if rule.min_chars > 0 && visible_chars(haystack_lower) <= rule.min_chars {
         return false;
     }
@@ -620,10 +620,8 @@ pub struct OptInRule {
     /// `true` makes a trigger term count only where a word begins: the
     /// character before it is no letter and no digit. "commit " then matches
     /// "commit 3ab9" and "de commit staat", not "gecommit " or "ongecommit ".
-    /// Counted on the real replies of 30 days (2026-11-29): 32 of the 55 holds
-    /// that fired on "commit " alone were such a longer word or a negation.
-    /// Missing, `false` or malformed all mean a term matches anywhere, as
-    /// before this field existed.
+    /// Most holds that fire on "commit " alone are such a longer word or a negation.
+    /// Missing, `false` or malformed all mean a term matches anywhere.
     pub word_start: bool,
     /// `true` marks a rule whose trigger words are a PHRASE the assistant must
     /// not use ("nog te controleren"): where the phrase sits inside quotation
@@ -3737,10 +3735,9 @@ mod tests {
     const WORD_START_RULE: &str = r#"[{"id":"no-tldr","tier":"block","word_start":true,"affirmative_only":true,
         "any_of":["commit ","gepusht"],"none_of":["tldr"],"reminder":"open with a summary"}]"#;
 
-    /// THE FIELD CASE (counted 2026-11-29): the summary rule fired on "commit "
-    /// inside "gecommit" and "ongecommit". With `word_start` a term counts only
-    /// where a word begins; the real marker still fires, and without the field
-    /// a term matches anywhere as before.
+    /// The summary rule must not fire on "commit " inside "gecommit" and "ongecommit".
+    /// With `word_start` a term counts only where a word begins; the real marker still
+    /// fires, and without the field a term matches anywhere.
     #[test]
     fn a_trigger_inside_a_longer_word_does_not_count_with_word_start() {
         for msg in ["Alles is gecommit en staat klaar.", "Er staat nog ongecommit werk in de map.", "Er is niets gecommit of uitgerold."] {

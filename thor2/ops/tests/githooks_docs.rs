@@ -1,10 +1,9 @@
-//! 4.7: the pages say, in plain words, what THOR's machine-wide git hooks do to a
+//! The pages say, in plain words, what THOR's machine-wide git hooks do to a
 //! repository's own hooks and to a repository that has its own hooks folder.
 //!
-//! WHY A TEST FOR PAGES. The hooks folder used to hold dispatchers for nine kinds
-//! of hook and the pages said "nothing already there stops working", which was
-//! false for every other kind (12.5 made it true by covering all 26), and nothing
-//! anywhere said that a repository with its own `core.hooksPath` is not served at
+//! WHY A TEST FOR PAGES. The pages say "nothing already there stops working", which
+//! holds only because the hooks folder dispatches every kind of hook git has, and
+//! they must say that a repository with its own `core.hooksPath` is not served at
 //! all. A page that states a number and two exceptions drifts the moment the code
 //! changes, so the numbers come from the code here, and the behaviour the pages
 //! describe is tried with real git in `ops::githooks`' own tests.

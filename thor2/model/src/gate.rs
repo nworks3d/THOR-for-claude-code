@@ -686,7 +686,7 @@ const PATH_REQUIRED_EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "ts
 /// tool: `python manage.py migrate`, `pip install` reading `setup.py`, cargo running
 /// `build.rs`. Written with no folder, such a name is a convention, not one repository's
 /// source, so a note for every project may name it ("run `manage.py migrate` before the
-/// tests" was refused as naming a file "which exists in only one", audit of 2026-11-29).
+/// tests" must not be refused as naming a file "which exists in only one").
 const CONVENTIONAL_FILE_NAMES: &[&str] =
     &["setup.py", "manage.py", "conftest.py", "__init__.py", "__main__.py", "noxfile.py", "build.rs"];
 
@@ -1041,8 +1041,7 @@ pub fn is_unbound(item: &Item) -> bool {
 }
 
 /// Ground 27: a real secret token anywhere a note keeps text: its text, its falsifier, its
-/// key, a tag, the value of an anchor, or its check (until 2026-11-29 only the first two were
-/// read, so a token in a command anchor or a tag went into the log).
+/// key, a tag, the value of an anchor, or its check, so a token in a command anchor or a tag never goes into the log.
 ///
 /// The log is append-only, a retract keeps history and the backup is that log
 /// pushed to a remote, so a token that gets in can only be rotated, never
@@ -1321,7 +1320,7 @@ pub fn declare(item: &Item) -> Result<(), Refusal> {
 /// leave a dead rule live.
 pub fn declare_carried(item: &Item) -> Result<(), Refusal> {
     teeth_answer_contradictions(None, item)?;
-    // Both are said in ONE refusal, as a revise does (audit of 2026-11-29, 7.2): a note that
+    // Both are said in ONE refusal, as a revise does: a note that
     // was too long AND had a check whose literal its text did not name was refused for the
     // first, rewritten, and then refused for the second.
     match (declare_inner(item, false, false, None), a4_ground(None, item, None)) {

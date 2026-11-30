@@ -639,8 +639,7 @@ pub fn phase_two(
 mod tests {
     /// THE LIST FOLLOWS THE CODE. Every state file the programs declare by name (a constant whose
     /// name ends in `FILE`, holding a `.json`, `.jsonl`, `.lock` or `.stamp` name) is one the
-    /// uninstall removes. The list is kept by hand, and it missed the owner's typed prompts and
-    /// five more files (found 2026-11-29): a new state file now fails this test until it is added.
+    /// uninstall removes. The list is kept by hand: a new state file fails this test until it is added.
     #[test]
     fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
         fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -732,7 +731,7 @@ mod tests {
         }
     }
 
-    /// 4.8: the uninstall finds Claude Code's files where Claude Code keeps them.
+    /// The uninstall finds Claude Code's files where Claude Code keeps them.
     #[test]
     fn the_uninstall_finds_claude_codes_files_in_the_config_folder_when_one_is_set() {
         use std::ffi::OsStr;
@@ -753,8 +752,8 @@ mod tests {
         assert!(Targets::found(None, None, None, None, db).is_none());
     }
 
-    /// 4.8, end to end: THOR's hooks in a settings file that sits in a moved config folder are
-    /// found and removed (the uninstall used to look in `~/.claude` and find nothing).
+    /// End to end: THOR's hooks in a settings file that sits in a moved config folder are
+    /// found and removed, not only those in `~/.claude`.
     #[test]
     fn hooks_in_a_moved_config_folder_are_found_and_removed() {
         let dir = tempfile::tempdir().unwrap();

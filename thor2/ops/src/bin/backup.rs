@@ -104,10 +104,8 @@ fn main() -> ExitCode {
             Ok(n) => {
                 println!("restored {n} events into {}", cli.db.display());
                 // The backup carries the personal library and the reply rulebook beside the
-                // log, and a dead disk takes those too: they come back with it. Until
-                // 2026-11-29 a restore brought back the log alone, and the one command that
-                // read the library back was in no guide and in a program the download does
-                // not hold. Neither ever replaces a file that is already there.
+                // log, and a dead disk takes those too: they come back with it, not
+                // the log alone. Neither ever replaces a file that is already there.
                 let folder = if from.is_dir() { from.clone() } else { from.parent().map(PathBuf::from).unwrap_or_default() };
                 restore_library(&cli.db, &folder);
                 match ops::pull::restore_rulebook(&cli.db, &folder) {

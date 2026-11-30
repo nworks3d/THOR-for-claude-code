@@ -352,10 +352,10 @@ fn state_files_set_aside(db: &Path, now_unix: i64) -> Vec<String> {
     names
 }
 
-/// The one line of the short summary about search by meaning (12.6): whether it is on, and
+/// The one line of the short summary about search by meaning: whether it is on, and
 /// when it is not, why - and that THOR works without it. The installer never fetches the
 /// model, and the notes are prepared for it only by THOR's hourly job, so on most machines
-/// it is off, and until now nothing said so.
+/// it is off, and this line says so.
 pub fn meaning_search_words(mode: serve::semantic_paths::SearchMode, model_dir: Option<&Path>, vectors_built: bool) -> String {
     use serve::semantic_paths::SearchMode;
     match mode {
@@ -390,7 +390,7 @@ fn meaning_search_line(db: &Path, model_dir: Option<&Path>) -> String {
 /// What the session transcripts and the Windows Code Integrity log say about hooks Claude
 /// Code could not start in the last `HOOK_FAILURE_DAYS` days. Read ONCE per doctor run (the
 /// transcripts of a week are slow to read) and used twice: the short summary says PROBLEM
-/// with the next step, and the long report keeps its detailed line (10.3).
+/// with the next step, and the long report keeps its detailed line.
 #[derive(Default)]
 pub struct HookFailures {
     faults: Vec<serve::hook_faults::Scanned>,
@@ -504,7 +504,7 @@ pub fn work_folders_report(db: &Path) -> serve::work_folders::DoctorLines {
 }
 
 /// How long a memory file that another program holds is tried again before it is
-/// called a problem (10.9): a backup, a scanner or another THOR program has it for a
+/// called a problem: a backup, a scanner or another THOR program has it for a
 /// moment, and a check that cried PROBLEM at that moment taught people to ignore it.
 pub const STORE_LOCK_PATIENCE: Duration = Duration::from_secs(2);
 const STORE_LOCK_STEP: Duration = Duration::from_millis(100);
@@ -580,10 +580,9 @@ fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnM
 
 // ------------------------------------------------ one reading of the log per report
 //
-// THE DEFECT THIS CLOSES (audit 10.3/10.9, measured with a counter): a full doctor read the whole event
-// log seven times - the short version, the chain line, the split items, the gate, the teeth, the
-// refusal outcomes and the falsifier count each opened the memory and asked for every event - and
-// on a long log each reading takes seconds, so the report took minutes. The log is only ever
+// A full doctor would otherwise read the whole event log seven times - the short version, the
+// chain line, the split items, the gate, the teeth, the refusal outcomes and the falsifier count
+// each open the memory and ask for every event - and on a long log each reading takes seconds. The log is only ever
 // appended to, so one reading is as good as seven as long as nothing was appended in between.
 
 thread_local! {
@@ -638,7 +637,7 @@ impl Drop for OneReadingOfTheLog {
 
 /// Every event of the log of `store`, which is the memory at `db`.
 ///
-/// Outside a report this is `get_all_events`, as it always was. Inside one, the first ask reads
+/// Outside a report this is `get_all_events`. Inside one, the first ask reads
 /// the log and the later ones get that same reading while the log's newest sequence number has
 /// not moved. An event is only ever appended (`EventStore::cache_fingerprint` is built on that),
 /// so a log that grew meanwhile is read again: no line is ever handed a log older than the one on
@@ -1179,7 +1178,7 @@ fn backup_target_text(state: &crate::backup_state::BackupState) -> String {
 
 /// A copy with no remote named stays on this computer (`install --set-backup local`):
 /// it protects against a damaged memory file and not against a dead disk, and the line
-/// says so (9.11). The same line used to read as if every copy were off-site.
+/// says so, so it never reads as if every copy were off-site.
 fn backup_line_at(db: &Path, now: u64) -> Option<String> {
     let state = crate::backup_state::read(db)?;
     let target = backup_target_text(&state);
@@ -6145,8 +6144,8 @@ mod tests {
 
     /// The cross-check counts work since the last evaluation (or the last week), so a helper's
     /// file that was last written long before that is not opened. A long conversation has hundreds
-    /// of finished helpers, and reading the tail of each took 17 of doctor's 49 seconds on a large
-    /// memory (measured 2026-11-30). The file here would add an hour if it were read.
+    /// of finished helpers, and reading the tail of each takes most of doctor's time on a large
+    /// memory. The file here would add an hour if it were read.
     #[test]
     fn work_clock_line_does_not_open_a_helper_file_finished_before_the_window() {
         let dir = tempfile::tempdir().unwrap();
@@ -6938,7 +6937,7 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("remote nas: //nas/share/acme-backup")), "{lines:#?}");
     }
 
-    /// 9.11: a copy that stays on this computer is worded differently from one that goes
+    /// A copy that stays on this computer is worded differently from one that goes
     /// to another place, and says in one clause that it does not survive a dead disk.
     #[test]
     fn backup_line_says_a_copy_that_stays_on_this_computer_does_not_survive_a_dead_disk() {
@@ -9848,7 +9847,7 @@ mod plain_summary_tests {
     }
 }
 
-/// 10.3, 10.9 and 12.6: what the short summary says PROBLEM about (a memory that cannot be
+/// What the short summary says PROBLEM about (a memory that cannot be
 /// written, a state file set aside, a hook that could not start), how it reads a memory file
 /// that is held for a moment or that sits on a place that does not answer, and the one line
 /// about search by meaning.
@@ -10134,9 +10133,8 @@ mod summary_problem_tests {
     }
 }
 
-/// Audit 10.3/10.9: a full doctor read the whole event log once per line (seven times). The
-/// lines of one report now share one reading, and none of them is told a log older than the
-/// one on disk.
+/// The lines of one report share one reading of the event log, and none of them is told a
+/// log older than the one on disk.
 #[cfg(test)]
 mod one_reading_tests {
     use super::*;

@@ -152,10 +152,10 @@ const SECRET_SCAN_OF_THE_GATE: [&str; 12] = [
     "check_path",
 ];
 
-/// A REAL SECRET IN WHAT A CALL SAYS BESIDE THE NOTE (audit of 2026-11-29, 7.6). A reason
+/// A REAL SECRET IN WHAT A CALL SAYS BESIDE THE NOTE. A reason
 /// (`because`, `reason`), a disputed call (`legitimate_calls`, `accept_refusing`), a place and
-/// every other argument is kept in the log for good, exactly like the note's own text, and
-/// none of them was read for a token. `Some(refusal)` when one holds a real secret token; the
+/// every other argument is kept in the log for good, exactly like the note's own text, so
+/// each of them is read for a token. `Some(refusal)` when one holds a real secret token; the
 /// call then writes and queues nothing. The value is never said back.
 fn secret_in_arguments(raw: &RawArgs) -> Option<String> {
     fn walk(name: &str, value: &serde_json::Value, hits: &mut Vec<String>) {
@@ -1749,10 +1749,9 @@ struct RevisePlan {
 fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String> {
     // EACH KIND OF BINDING IS REPLACED ON ITS OWN. A revise that gives `moments` replaces the
     // moments and keeps the targets; one that gives `targets` replaces the targets and keeps the
-    // moments; an empty list removes that kind. Until 2026-11-29 giving one kind emptied the
-    // other in silence, while the tool said "a field left unmentioned keeps its current value":
-    // a revise with `moments: []` on a note with one target left it with no binding at all and
-    // was refused as "can never fire", and one with `moments` alone took a rule's files away.
+    // moments; an empty list removes that kind. The tool says "a field left unmentioned keeps its current
+    // value", so giving one kind must never empty the other: a revise with `moments: []` on a
+    // note with one target would leave it with no binding at all.
     let bindings = if args.moments.is_some() || args.targets.is_some() || args.always.is_some() {
         let given = build_bindings(args.moments.as_deref().unwrap_or(&[]), args.targets.as_deref().unwrap_or(&[]), false)
             .map_err(|e| format!("invalid binding: {e}"))?;
@@ -2955,7 +2954,7 @@ pub struct HistoryArgs {
 }
 
 /// The most characters one `history` answer holds. A rule with a hundred refusals printed its
-/// whole life, tens of thousands of characters, to read one stretch of it (report of 2026-11-25).
+/// whole life, tens of thousands of characters, to read one stretch of it.
 const HISTORY_MAX_CHARS: usize = 20_000;
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -4880,9 +4879,9 @@ pub fn is_refusal_text(text: &str) -> bool {
 
 tokio::task_local! {
     /// Set by `blocking` when the tool's own work answered with an error: an argument that
-    /// cannot be used, an id that does not exist, a mark that is not taken. Until 2026-11-29 only
-    /// an answer that opened with the word REFUSED was flagged, so "invalid 'kind'", "cannot
-    /// revise" and a mark that was not recorded all reached the client as a call that worked.
+    /// cannot be used, an id that does not exist, a mark that is not taken. Every such answer
+    /// is flagged, not only one that opens with the word REFUSED, so "invalid 'kind'", "cannot
+    /// revise" and a mark that was not recorded reach the client as failed calls.
     static CALL_FAILED: std::cell::Cell<bool>;
 }
 
@@ -5128,8 +5127,8 @@ fn history_line(rev: &model::store::Revision) -> String {
 /// count and the date range; every other event stays in full.
 /// `lookup_hit_lines` for a query that IS the first hit's own id. Whoever types a whole id wants
 /// that item: it is shown first and as whole as the limit allows, and every other hit (an item
-/// that merely mentions the id) is shown short. Before this, one such lookup brought the item
-/// and then some 20,000 characters of long reports that named it (seen 2026-11-29).
+/// that merely mentions the id) is shown short. Otherwise one such lookup brings the item
+/// and then some 20,000 characters of long reports that name it.
 fn lookup_lines_for(hits: &[(String, String, String)], budget: usize, exact_first: bool) -> (String, usize) {
     if !exact_first || hits.len() < 2 {
         return lookup_hit_lines(hits, budget);
@@ -6155,8 +6154,7 @@ mod tests {
         assert!(item.check.is_none(), "a pending check is never on the item");
         assert!(item.tags.iter().any(|t| t == model::store::TEETH_NOTE_TAG), "{:?}", item.tags);
     }
-    /// A revise that gives `moments` replaces the moments and keeps the targets (it used to
-    /// empty the targets in silence), an empty list removes that kind, and the reply says
+    /// A revise that gives `moments` replaces the moments and keeps the targets, an empty list removes that kind, and the reply says
     /// which bindings went and which stayed.
     #[tokio::test]
     async fn a_revise_that_gives_moments_says_which_bindings_it_removed_and_kept() {

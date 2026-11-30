@@ -163,9 +163,8 @@ fn the_windows_script_checks_the_c_runtime_before_it_runs_anything() {
     assert!(text.contains("winget"), "install.ps1 does not print the command that installs the runtime");
 }
 
-/// 4.10: AGENTS.md cited the starting notes as `install.rs:923-1145`, which had
-/// stopped being the right lines. A page an assistant follows names a function,
-/// never a range of lines in a file that changes with every release.
+/// A page an assistant follows names a function, never a range of lines in a
+/// file that changes with every release.
 #[test]
 fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
     for page in ["AGENTS.md", "README.md"] {

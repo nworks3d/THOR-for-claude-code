@@ -310,9 +310,9 @@ pub fn dirty_file_count(repo_root: &Path) -> Result<usize, GitError> {
 
 #[cfg(test)]
 mod tests {
-    /// 12.9: git was started without CREATE_NO_WINDOW, so every `where_used` or
-    /// `search_code` could flash a console window on Windows. All of them go
-    /// through `command`, and this file may start a program nowhere else.
+    /// Git started without CREATE_NO_WINDOW would flash a console window on Windows for
+    /// every `where_used` or `search_code`. All of them go through `command`, and this
+    /// file may start a program nowhere else.
     #[test]
     fn every_program_this_file_starts_goes_through_the_one_place_that_hides_the_window() {
         let source = include_str!("gitutil.rs");

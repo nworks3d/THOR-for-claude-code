@@ -41,9 +41,9 @@ use crate::install::HookOutcome;
 /// has no dispatcher here would be silently skipped once `core.hooksPath` is
 /// set, so this list is a safety floor, not a convenience: it is every hook
 /// event git documents (`githooks(5)`, git 2.55), except the two in
-/// `NOT_DISPATCHED`. Until 2026-11-29 it held nine, and a repository's own
+/// `NOT_DISPATCHED`. A missing event would stop a repository's own
 /// `pre-merge-commit`, `update`, `post-receive` or `reference-transaction`
-/// hook, to name four, stopped running without a word.
+/// hook, to name four, without a word.
 pub const DISPATCHED_EVENTS: &[&str] = &[
     "pre-commit",
     "prepare-commit-msg",
@@ -395,7 +395,7 @@ pub fn install_git_hooks(
 
         // Compare as bytes: a stray BOM or CRLF from an earlier hand-edit must
         // read as "different", not as "already fine".
-        // Written in one piece (10.8): a dispatcher cut off before its last lines would let
+        // Written in one piece: a dispatcher cut off before its last lines would let
         // every git command of every repository on the machine fail, or skip the
         // repository's own hook.
         let outcome = match fs::read(&path) {
@@ -701,7 +701,7 @@ mod tests {
 
     /// The list is a safety floor: an event missing here is a repository hook
     /// git silently stops calling. Checked against ALL of git's documented
-    /// events (12.5: the earlier test looked at five), in both directions:
+    /// events, in both directions:
     /// nothing documented is missing, nothing is listed twice, and the events
     /// left out are named with a reason.
     #[test]
@@ -870,7 +870,7 @@ mod tests {
         }
     }
 
-    /// 12.5, end to end with real git: events outside the first nine. A
+    /// End to end with real git: events outside the first nine. A
     /// repository's own `pre-merge-commit` and `reference-transaction` hooks
     /// still run under the machine-wide hooks folder.
     #[test]
@@ -925,7 +925,7 @@ mod tests {
         }
     }
 
-    /// 4.7, end to end with real git: the shared hooks are the MACHINE-wide
+    /// End to end with real git: the shared hooks are the MACHINE-wide
     /// setting, and a repository's own `core.hooksPath` wins over it. In such a
     /// repository none of THOR's hooks run (no media check, no refresh of the
     /// code reading) and the repository's own folder is the one that is used.
@@ -944,7 +944,7 @@ mod tests {
         repo.stage_all();
         assert_refused(&repo.commit("under the shared hooks"));
 
-        // Now the repository sets its own hooks folder, as a tool that manages hooks would.
+        // The repository sets its own hooks folder, as a tool that manages hooks would.
         let own = repo.root.path().join("own-hooks");
         let marker = repo.root.path().join("own-hook-ran.txt");
         write_hook(&own.join("pre-commit"), &format!("#!/bin/sh\necho ran >> \"{}\"\nexit 0\n", slashes(&marker)));

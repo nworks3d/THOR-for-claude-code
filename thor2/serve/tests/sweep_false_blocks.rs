@@ -436,8 +436,8 @@ fn commit_rules() -> Vec<Item> {
     vec![rule("no-attribution-line", None, &["git commit"], forbidden(&["Generated-By"]), &[])]
 }
 
-/// `git commit --dry-run` makes no commit: a forbidden rule on a commit never refuses it
-/// (refused until 2026-11-29). A real commit, `-n` (which skips the hooks of a real commit) and
+/// `git commit --dry-run` makes no commit: a forbidden rule on a commit never refuses it.
+/// A real commit, `-n` (which skips the hooks of a real commit) and
 /// a `--dry-run` that is only the message of a real commit are still refused.
 #[test]
 fn a_commit_that_only_shows_what_it_would_hold_is_not_refused() {
@@ -449,8 +449,8 @@ fn a_commit_that_only_shows_what_it_would_hold_is_not_refused() {
     assert!(fx.bash("git commit -m --dry-run -m \"x Generated-By y\""), "there --dry-run is the message");
 }
 
-/// A program that only carries another one along does not carry it past a rule: the wrappers
-/// added on 2026-11-29 each let the wrapped command through before.
+/// A program that only carries another one along does not carry it past a rule: each of
+/// these wrappers is looked through.
 #[test]
 fn more_programs_that_only_carry_a_command_along_are_looked_through() {
     let fx = Fx::new(&push_rules());
@@ -473,9 +473,9 @@ fn more_programs_that_only_carry_a_command_along_are_looked_through() {
 
 // ------------------------------------------------------------ a flag is read on its own command
 
-/// A rule that forbids a flag reads it on the command it is typed on. Until 2026-11-29 the flag
+/// A rule that forbids a flag reads it on the command it is typed on: the flag
 /// of ANOTHER command of the same pipeline, a flag written inside a quoted message and one in a
-/// heredoc message were each taken for the command's own flag. The flag still counts wherever it
+/// heredoc message are not the command's own flag. The flag still counts wherever it
 /// can really reach the command: as its own word in any spelling, inside a wrapper, and handed
 /// over by `xargs`.
 #[test]

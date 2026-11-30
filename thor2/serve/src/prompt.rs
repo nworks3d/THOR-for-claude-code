@@ -166,11 +166,9 @@ fn names_target(words: &PromptWords, kind: model::item::TargetKind, value: &str)
 /// reminder. This is the form the UserPromptSubmit hook receives; the saved
 /// conversation words some of them differently, and `attest::owner_own_text`
 /// reads both forms, so THOR's record of what the owner typed and the saved
-/// conversation stay in step (2026-11-29: 27 of the 100 recorded prompts were
-/// another session's or a scheduled task's, and the owner's go after one of
-/// them was refused). Field case
-/// 2026-10-01: such texts were read as the owner's prompts and drew prod-data
-/// and deploy facts for words some other party wrote.
+/// conversation stay in step. Such texts must not be read as the owner's prompts: they
+/// would draw prod-data and deploy facts for words some other party wrote, and the owner's
+/// go after one of them would be refused.
 const NOT_THE_OWNERS: &[&str] = &[
     "<cross-session-message",
     "<scheduled-task",

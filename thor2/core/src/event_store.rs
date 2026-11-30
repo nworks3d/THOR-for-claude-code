@@ -1088,7 +1088,7 @@ impl EventStore {
         // THE QUICK LOOK at every open: the newest row of the log and the newest row of the index
         // (the index is keyed by the log's own `seq`). Both are a single step at the end of their
         // table; the two full counts of `sync_fts_full` cost 23 ms and 8 ms on a 400 MB log
-        // (measured 2026-11-30) at every hook call. An index that holds the newest event is left
+        // at every hook call. An index that holds the newest event is left
         // alone here; one that does not, or whose newest row differs, goes through the full count
         // and the heal. A hole in the MIDDLE of the index, with its newest row in place, is not seen
         // by this look: `heal_fts_in_full` (once a day at a session start, and `doctor` through

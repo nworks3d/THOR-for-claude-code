@@ -1147,8 +1147,7 @@ fn a_week_after_a_report_the_ask_comes_and_names_the_rhythm() {
 
 /// The plan decides: the same store with a Max plan on record and rot (a
 /// later report that does not count) is asked after two days, and the ask
-/// says it is daily. A backlog of owed verdicts alone is no rot any more
-/// (the owner's decision, 2026-11-29): see `a_backlog_of_verdicts_alone_keeps_max_on_weekly`.
+/// says it is daily. A backlog of owed verdicts alone is no rot: see `a_backlog_of_verdicts_alone_keeps_max_on_weekly`.
 #[test]
 fn on_max_rot_brings_the_ask_back_after_a_day() {
     let dir = tempfile::tempdir().unwrap();
@@ -2917,9 +2916,9 @@ fn an_empty_evaluation_is_settled_by_thor_without_a_hold() {
     assert!(!is_block(&next), "quiet until the project is due again: {next}");
 }
 
-/// THE OWNER'S DECISION OF 2026-11-29: a backlog of owed verdicts keeps no project on the daily
-/// rhythm. Notes are shown every day and an evaluation lists at most fifteen, so that backlog
-/// never emptied and the "daily while something is wrong" check never went back to weekly. Two
+/// A backlog of owed verdicts keeps no project on the daily rhythm. Notes are shown every day
+/// and an evaluation lists at most fifteen, so that backlog never empties and the "daily while
+/// something is wrong" check would never go back to weekly. Two
 /// days after a report that counts, with owed verdicts shown again since, a Max plan is NOT asked.
 #[test]
 fn a_backlog_of_verdicts_alone_keeps_max_on_weekly() {

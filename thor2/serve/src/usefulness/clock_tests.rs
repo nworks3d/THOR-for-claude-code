@@ -310,7 +310,7 @@ fn serve_to(store: &mut EventStore, session: &str, id: &str) {
 /// A verdict debt that fired nowhere since the project's last counting
 /// evaluation started keeps no project on the daily rhythm: no evaluation can
 /// be handed it. One that fired only in sessions that never touched the
-/// project is no better. Since 2026-11-29 one that fired in a session of the project is no rot
+/// project is no better. One that fired in a session of the project is no rot
 /// either: it waits for the weekly check.
 #[test]
 fn debt_nobody_can_be_handed_is_not_rot() {
@@ -355,10 +355,9 @@ fn debt_nobody_can_be_handed_is_not_rot() {
         &["fx-global".to_string()],
         Some("git push origin main"),
     );
-    // The owner's decision of 2026-11-29: a verdict that is owed keeps no project on the daily
-    // rhythm, also when the note fired in a session of the project since the evaluation. It
-    // waits for the weekly check, which lists it. (Until then this was rot, and because notes
-    // fire every day the daily check never went back to weekly.)
+    // A verdict that is owed keeps no project on the daily rhythm, also when the note fired in a
+    // session of the project since the evaluation. It waits for the weekly check, which lists
+    // it: notes fire every day, so otherwise the daily check would never go back to weekly.
     assert_eq!(crate::eval_filing::project_rot(&store, "fxp"), None, "the backlog of verdicts is no rot");
     // doctor's own count is untouched: the verdict is still owed
     assert_eq!(judgement_debt_counts(&store, Some("fxp")).1, 1);

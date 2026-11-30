@@ -1328,7 +1328,7 @@ fn sibling(name: &str) -> Option<PathBuf> {
 
 
 /// Say which starting notes the gate refused, with its own words, and that the
-/// next install run tries them again (4.10).
+/// next install run tries them again.
 fn say_which_starting_notes_were_refused(db: &Path, seeded: &[ops::install::SeededItem]) {
     for s in seeded.iter().filter(|s| !s.stored) {
         let why = s.refusal.as_deref().unwrap_or("no reason given");
@@ -1347,12 +1347,12 @@ fn say_which_starting_notes_were_refused(db: &Path, seeded: &[ops::install::Seed
 /// index to refresh. `Ok(None)` when a finished read already exists: reading it
 /// again would throw away the commit it is at for no gain.
 ///
-/// A FILE IS NOT A FINISHED READ (12.1). Opening the index creates its file,
-/// and a read that then failed (a project with no commit yet, git refusing the
-/// folder) left that empty file behind: the next install saw a file, said "already
-/// read", and searching the code stayed empty for ever. Now a failed read removes
-/// the file it made, and a file with no commit on record (what an older install
-/// left behind) counts as not read yet and is read again.
+/// A FILE IS NOT A FINISHED READ. Opening the index creates its file, and a read
+/// that then fails (a project with no commit yet, git refusing the folder) would
+/// leave that empty file behind: the next install would see a file, say "already
+/// read", and searching the code would stay empty for ever. So a failed read removes
+/// the file it made, and a file with no commit on record counts as not read yet
+/// and is read again.
 fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Result<Option<usize>> {
     let db = index_root.join(format!("{key}.db"));
     if db.exists() {
@@ -1393,10 +1393,9 @@ fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Res
 fn restart_lines(because: &[&str], code_read_now: bool) -> Vec<String> {
     if because.is_empty() {
         if code_read_now {
-            // The tool server looks up the code index once, when it starts. These two
-            // lines used to read "Nothing is left for you to do" and then "searching
-            // starts the next time Claude Code is opened": a closing that contradicted
-            // itself (4.10). Now the first line does not say nothing is left.
+            // The tool server looks up the code index once, when it starts. The first line
+            // must not say nothing is left to do, because the second says searching
+            // starts the next time Claude Code is opened.
             return vec![
                 "Done. Your notes work at once, and nothing that Claude Code loads when it starts was changed, so you do not need to restart it for them.".to_string(),
                 "One more thing, only if you want your assistant to search this project's code: that starts working the next time Claude Code is opened in this folder (a new conversation there is enough).".to_string(),
@@ -1945,7 +1944,7 @@ fn run(cli: Cli) -> ExitCode {
             }
         }
         Ok(StoreOutcome::AlreadyThere) => {
-            // A starting note an earlier run could not store is tried again (4.10). Only
+            // A starting note an earlier run could not store is tried again. Only
             // those: a memory that was complete is never seeded again.
             let owed = ops::install::seeding_owed(&db);
             if owed.is_empty() {
@@ -2342,7 +2341,7 @@ mod restart_tests {
         assert!(some.contains("connections in Claude Code's settings changed"), "{some}");
     }
 
-    /// 4.10: a closing that says "Nothing is left for you to do" and, in the next
+    /// A closing that says "Nothing is left for you to do" and, in the next
     /// breath, that code search starts the next time Claude Code is opened,
     /// contradicts itself. When the code was just read, something IS left (only for
     /// code search), and the closing says so without the word "nothing".

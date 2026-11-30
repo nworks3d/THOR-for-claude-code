@@ -215,9 +215,8 @@ fn lines_between(
         lines.push(format!("[THOR] The setting file {name} {what} since the last session start. It now says: {said}"));
     }
     // ONE FILE the installer wrote is said with what it now holds. SEVERAL files written by one
-    // run are one line that names them: a plain install that renews THOR's git helpers wrote 17
-    // files, and each got a line of its own quoting the start of a shell script (seen after the
-    // install of 2026-11-30: six such lines and "11 more" in doctor's short summary).
+    // run are one line that names them: a plain install that renews THOR's git helpers writes 17
+    // files, and each would get a line of its own quoting the start of a shell script.
     for (switch, files) in by_switch {
         match files.as_slice() {
             [(name, said)] => lines.insert(0, format!("[THOR] THOR's setting {name} was changed with {switch} (now: {said})")),

@@ -1,11 +1,9 @@
 //! EVERY TOOL CALL A TEXT SPELLS OUT USES ARGUMENTS THE TOOL REALLY HAS.
 //!
 //! THOR's refusals, holds and notes tell the assistant the exact call to make
-//! next, written out as `mcp__thor__revise(id: "...", targets: [...])`. Two of
-//! those texts named an argument that does not exist (`bindings:`), so the
-//! assistant that followed them was refused a second time (audit of
-//! 2026-11-29). The tools refuse an unknown argument, so a text that names one
-//! is a dead end. This test walks the source of the three crates that hold
+//! next, written out as `mcp__thor__revise(id: "...", targets: [...])`. The tools
+//! refuse an unknown argument, so a text that names one is a dead end: the
+//! assistant that follows it is refused a second time. This test walks the source of the three crates that hold
 //! such texts and checks every argument name of every spelled-out call
 //! against the tool's own argument list.
 

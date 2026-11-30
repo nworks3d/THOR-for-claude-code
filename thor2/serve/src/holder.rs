@@ -104,7 +104,7 @@ pub fn holder_of(store: &EventStore, db: &Path, project: &str, session: &str, no
 /// `session` is held for `project`'s debt now: it holds the lease (taken
 /// over from a quiet holder when need be). Best effort, like every sidecar.
 pub fn claim(db: &Path, project: &str, session: &str, now_unix: i64) {
-    // Read and rewritten under the file's lock (audit of 2026-11-29): two sessions doing this at
+    // Read and rewritten under the file's lock: two sessions doing this at
     // the same moment each wrote the file from its own reading, and one entry was lost.
     let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path(db)));
     let mut all = leases(db);

@@ -90,8 +90,7 @@ fn shrink_text(text: &mut String) {
 
 /// The command of a tool call when it is too long to be read in one piece, exactly as it came
 /// in. Taken BEFORE `clamp_payload` cuts the payload: the cut keeps the two ends and drops the
-/// middle, and a write that stood in the middle then passed every guard (proven 2026-11-29:
-/// 1.9 MB with a protected write in the middle was refused, 2.2 MB was let through).
+/// middle, and a write that stands in the middle would then pass every guard.
 pub fn uncut_command(payload: &serde_json::Value) -> Option<String> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
     (command.len() > MAX_TOOL_TEXT_BYTES).then(|| command.to_string())

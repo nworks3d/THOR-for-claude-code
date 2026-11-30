@@ -122,8 +122,8 @@ pub fn append(path: &Path, op: &InboxOp) -> anyhow::Result<()> {
 /// A blank line is skipped. An unparseable line is a HARD error here: this
 /// strict reader is for a caller that must see the file exactly as it is (a
 /// test, a person looking at the queue). The DRAIN does not read this way: one
-/// damaged line used to fail every hourly drain for ever and park every capture
-/// behind it (9.7), so `rotate_and_read` sets such a line aside, says so, and
+/// damaged line would fail every hourly drain for ever and park every capture
+/// behind it, so `rotate_and_read` sets such a line aside, says so, and
 /// carries on with the rest.
 pub fn read_all(path: &Path) -> anyhow::Result<Vec<InboxOp>> {
     let f = std::fs::File::open(path)?;
@@ -187,7 +187,7 @@ pub fn unreadable_path(inbox: &Path) -> PathBuf {
 /// is recoverable, dropping one is not. Returns an empty batch when there is
 /// nothing on either side, which is the normal hourly answer.
 ///
-/// A damaged line is not an error (9.7): it comes back in `Batch::unreadable`,
+/// A damaged line is not an error: it comes back in `Batch::unreadable`,
 /// so the drain can say so, and it is KEPT - `drop_draining` writes it to
 /// `unreadable_path` before the batch goes. Nothing is dropped without a copy.
 pub fn rotate_and_read(inbox: &Path) -> anyhow::Result<Batch> {
@@ -304,9 +304,9 @@ mod tests {
         assert!(path.exists(), "the newer capture stays queued until the old batch is acked");
     }
 
-    /// 9.7: one damaged line used to fail every drain for ever. It is now set
-    /// aside and said, the calls around it still arrive, and the damaged text is
-    /// kept (once) when the batch is acked.
+    /// One damaged line does not fail the drain: it is set aside and said, the
+    /// calls around it still arrive, and the damaged text is kept (once) when the
+    /// batch is acked.
     #[test]
     fn a_damaged_line_is_set_aside_and_kept_and_does_not_stop_the_rest() {
         let dir = tempfile::tempdir().unwrap();

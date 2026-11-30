@@ -2,8 +2,7 @@
 //!
 //! Every tool call starts the hook program, and three things it needs were read from the whole
 //! memory each time: the project names, the rules that can refuse a call, and the verdicts
-//! (measured 2026-11-30 on a memory of 400 MB: 411 ms for a call with nothing to judge, about
-//! 20 ms once the three are kept). Each is kept beside the memory under the state of the notes
+//! (on a memory of 400 MB that is most of the time of a call with nothing to judge). Each is kept beside the memory under the state of the notes
 //! it was read from. A kept list that outlived a change would let a new rule sleep or keep a
 //! retracted one refusing, so this runs the real `serve hook` around every kind of change.
 

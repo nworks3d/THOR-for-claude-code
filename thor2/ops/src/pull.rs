@@ -89,7 +89,7 @@ fn remove_store_files(db: &Path) {
 }
 
 /// The one next step when a copy and its backup no longer fit together: build
-/// the copy again from the backup. `--rebuild` always existed; no error said so (9.4).
+/// the copy again from the backup, with `--rebuild`.
 fn rebuild_step(db: &Path) -> String {
     format!("Next step: run sync pull --rebuild --db \"{}\" to build the copy again from the backup; nothing on the main machine changes.", db.display())
 }
@@ -210,9 +210,8 @@ fn pull_whole(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker: 
     // A copy is a prefix of its source. One that is AHEAD of it, or that ends in
     // another event than the source holds at the same place, is not "up to
     // date": the source went back (the main memory was restored from an older
-    // backup) and the copy holds what the main memory no longer has (9.4). Until
-    // 2026-11-29 any source no longer than the copy was called up to date
-    // without a look at the last event.
+    // backup) and the copy holds what the main memory no longer has. A source
+    // no longer than the copy is only up to date when its last event is the copy's.
     if !rebuild && source_last < tip {
         bail!(
             "this copy is ahead of its backup (the copy is at event {tip}, the backup at {source_last}): the main memory was probably restored from an older backup. {}",
@@ -405,7 +404,7 @@ fn pull_selective(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, mark
         return Ok(PullOutcome::UpToDate { tip: if db.is_file() { copy_tip(db)?.0 } else { 0 } });
     };
     let dir = source.root.join(subdir);
-    // NO reply rulebook here (9.5): the owner's own reply rules name him and his
+    // NO reply rulebook here: the owner's own reply rules name him and his
     // projects, which is exactly what a copy that holds only part of the memory
     // is chosen to leave out. Only a copy of the whole memory gets them
     // (`pull_whole`); this one keeps the small default file the setup wrote.
@@ -601,7 +600,7 @@ pub fn carry_rulebook(db: &Path, out_dir: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     std::fs::create_dir_all(out_dir)?;
-    // In one piece (10.8): a copy cut off halfway would travel to every machine that pulls it.
+    // In one piece: a copy cut off halfway would travel to every machine that pulls it.
     serve::store_dir::write_always(&out_dir.join(RULEBOOK_FILE), std::fs::read(&source)?)?;
     Ok(true)
 }
@@ -897,7 +896,7 @@ mod tests {
         main
     }
 
-    /// 9.4: the main memory was restored from an OLDER backup, so the backup is
+    /// The main memory was restored from an OLDER backup, so the backup is
     /// shorter than the copy. That is not "up to date": the copy holds events the
     /// main memory no longer has, and the way out is named.
     #[test]
@@ -921,7 +920,7 @@ mod tests {
         assert_eq!(copy_mode::read_marker(&w.copy).last_error, "");
     }
 
-    /// 9.4: the same length but another history at the end: the copy and the
+    /// The same length but another history at the end: the copy and the
     /// backup do not fit together either.
     #[test]
     fn a_copy_and_a_backup_of_the_same_length_with_another_history_are_not_called_up_to_date() {
@@ -1339,7 +1338,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "marker");
     }
 
-    /// 9.5: the owner's reply rulebook names him and his projects. A copy that
+    /// The owner's reply rulebook names him and his projects. A copy that
     /// holds only part of the memory must not get it; a copy of the whole memory does.
     #[test]
     fn a_selective_copy_never_gets_the_owners_reply_rulebook_and_a_whole_one_does() {

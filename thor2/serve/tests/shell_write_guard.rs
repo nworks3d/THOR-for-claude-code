@@ -421,8 +421,7 @@ fn named(item: &model::item::Item) -> model::item::Item {
 //
 // A command over the size limit is cut for everything that only matches text: its two ends
 // stay, its middle goes. The guards that refuse read it piece by piece instead, so a write that
-// stands in the middle is still refused (it passed until 2026-11-29: 1.9 MB was refused, 2.2 MB
-// was let through), and a long harmless command stays free.
+// stands in the middle is still refused (whatever its size), and a long harmless command stays free.
 
 #[test]
 fn a_write_in_the_middle_of_a_very_long_command_is_still_refused() {

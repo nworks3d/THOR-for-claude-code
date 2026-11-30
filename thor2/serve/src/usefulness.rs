@@ -1515,7 +1515,7 @@ pub fn project_due(
         return None;
     }
     // WHETHER THE PROJECT SHOWS ROT costs a walk of the whole log (2 seconds on 340,000 events,
-    // measured 2026-11-29 at every Stop). It is read only when it can change the answer: with
+    // at every Stop). It is read only when it can change the answer: with
     // rot the project is due and without it is not. In the first day after an evaluation nothing
     // is due whatever it says, and after a week the project is due whatever it says. When it is
     // read, the answer is used again for half an hour (`ask_cache::rot_kept`).
@@ -2078,7 +2078,7 @@ pub struct ProjectEvalState {
     pub tracking_since: Option<i64>,
     /// Every id of a live Report of this project carrying the `evaluation-report`
     /// tag, as of the most recent Stop that looked (a retracted report drops out
-    /// at the next one). A record of what is on file, nothing more: since step 16 a
+    /// at the next one). A record of what is on file, nothing more: a
     /// report on file silences nothing until THOR's validator says it counts
     /// (`last_evaluation_seen` below reads that from the log).
     #[serde(default)]
@@ -2300,7 +2300,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     entry.last_evaluation_seen = seen;
     entry.last_evaluation_report_id = report_id;
     // Only what is on file NOW: nothing reads an id of a report that no longer exists, so the
-    // set no longer grows with every report a project ever filed.
+    // set does not grow with every report a project ever filed.
     entry.known_report_ids = known_ids.into_iter().collect();
     // THE ONE RESET (step 17): a valid evaluation filed after an accrual
     // began ends it - the project clock's and every session's of the

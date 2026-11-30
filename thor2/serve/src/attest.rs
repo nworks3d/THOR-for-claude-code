@@ -73,9 +73,8 @@ use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 /// the one `CLAUDE_CONFIG_DIR` names when a person moved it there, else `<home>/.claude` from
 /// `USERPROFILE`, else `HOME`. `None` when none of them is set.
 ///
-/// Until 2026-11-29 the moved folder was not looked at: for such a person no tool call was
-/// ever found in a transcript, so no verdict cleared anything and no report counted, with no
-/// word said about why.
+/// The moved folder must be looked at: otherwise no tool call is ever found in a transcript,
+/// no verdict clears anything and no report counts, with no word said about why.
 pub fn transcripts_root() -> Option<PathBuf> {
     crate::claude_dirs::projects_dir()
 }
@@ -898,10 +897,10 @@ pub fn check_call_in_flight(
         return InFlight::SideDoor("no CLAUDE_CODE_SESSION_ID in the server's environment".to_string());
     };
     let Some(root) = root else { return InFlight::Unseen };
-    // A CALL IN FLIGHT WAS WRITTEN DOWN MOMENTS AGO (audit of 2026-11-29, 8.5). Its line is at
+    // A CALL IN FLIGHT WAS WRITTEN DOWN MOMENTS AGO. Its line is at
     // the end of a file that was just written, so only the files written in the last ten
-    // minutes are read, and only their last part. Every file of the session used to be read
-    // whole at every write, inside the store's lock: 360 files and over a gigabyte in one real
+    // minutes are read, and only their last part. Reading every file of the session whole at every write, inside the
+    // store's lock, would cost hundreds of files and over a gigabyte in a long
     // conversation. A call that is not found this way is `Unseen`, as when it is not on disk
     // yet; the end of the turn reads everything and has the last word either way.
     let files = written_within(session_transcripts(root, session), IN_FLIGHT_WINDOW);
@@ -1018,7 +1017,7 @@ pub(crate) fn names_seq(text: &str, seq: i64) -> bool {
 /// The lines of a file as text, each with the number of bytes it took in the file (its line end
 /// included). A line that is not valid UTF-8 is read with its bad bytes replaced; it never ends
 /// the file. `BufRead::lines` stops at such a line, and every tool call after it then read as
-/// "not in the transcript", an answer that is recorded for good (audit of 2026-11-29).
+/// "not in the transcript", an answer that is recorded for good.
 pub(crate) fn text_lines_with_len<R: std::io::BufRead>(reader: R) -> impl Iterator<Item = (String, u64)> {
     reader.split(b'\n').map_while(Result::ok).map(|mut bytes| {
         let len = bytes.len() as u64 + 1;
@@ -1062,12 +1061,12 @@ fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttest
     if call.results.is_empty() {
         return None;
     }
-    // CUT OFF BY THE OWNER (field case 2026-11-27): he stopped the call while it ran. Claude Code
+    // CUT OFF BY THE OWNER: he stopped the call while it ran. Claude Code
     // then saves its own rejection text as the result and no hook line at all, while THOR's tool
     // server had already made the write. The call stands in the transcript with exactly these
-    // arguments, so it is the session's own call and no side door: counting it as one voided a
-    // whole evaluation, which then came back. Only Claude Code's own wording counts; a result
-    // with any other text is judged as before.
+    // arguments, so it is the session's own call and no side door: counting it as one would void a
+    // whole evaluation. Only Claude Code's own wording counts; a result
+    // with any other text is judged normally.
     if call.results.iter().all(|(is_error, text)| *is_error && CUT_OFF_WORDS.iter().any(|words| text.contains(words))) {
         return Some(WriteAttestation::Attested { session: session.clone(), agent_id: call.agent_id, file: call.file });
     }
@@ -2133,8 +2132,7 @@ fn written_before(file: &Path, unix: i64) -> bool {
 /// `session_timeline`, for a reader that only counts what happened after `since_unix` (the
 /// evaluation the work is counted from). A helper's file that was last written more than an hour
 /// before that holds nothing it counts, so it is not opened: a long conversation has hundreds of
-/// finished helpers, and reading the tail of each cost 0.4 to 1.2 seconds at every Stop (measured
-/// 2026-11-29, 218 to 555 files). The main file is always read, and `None` reads every file.
+/// finished helpers, and reading the tail of each costs seconds at every Stop. The main file is always read, and `None` reads every file.
 pub fn session_timeline_since(root: &Path, session: &str, since_unix: Option<i64>) -> Vec<TimedLine> {
     timeline_of(root, session, since_unix, false)
 }
@@ -2380,7 +2378,7 @@ pub mod fixture {
         }
 
         /// The copy of a tool call Claude Code keeps of what it sent to the API, in the shape
-        /// it really has on disk (looked at on 2026-11-30 in a real conversation): type
+        /// it really has on disk: type
         /// `api-request-blob`, a `hash`, the session id and the message - and NO `uuid` and no
         /// `timestamp`, which every other line has.
         pub fn api_request_copy(&mut self, id: &str, tool: &str, input: &Value) -> &mut Self {
@@ -3212,7 +3210,7 @@ mod tests {
         assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_F"), Found::Conflicting);
     }
 
-    /// THE REAL SHAPE OF THE SECOND COPY (audit of 2026-11-29, 8.4). The tests around this one
+    /// THE REAL SHAPE OF THE SECOND COPY. The tests around this one
     /// write both copies of a call as ordinary lines with a `uuid`. On disk the api-request
     /// copy has none, so it sorts in front of the real line and is the copy that stands for
     /// the call. Whichever copy comes first in the file, and however often the api-request
@@ -3717,9 +3715,9 @@ mod write_tests {
         assert_eq!(read.iter().map(|(_, len)| len).sum::<u64>(), bytes.len() as u64 + 1, "the lengths add up to the file (the last line has no end)");
     }
 
-    /// THE FIELD CASE of 2026-11-27: the owner stopped a remember while it ran. The write was
-    /// made, Claude Code saved its own rejection text as the result and no hook line. That call
-    /// is the session's own and counts; an error result with any other text is judged as before.
+    /// The owner stops a remember while it runs. The write was made, Claude Code saved its own
+    /// rejection text as the result and no hook line. That call is the session's own and
+    /// counts; an error result with any other text is judged normally.
     #[test]
     fn a_write_the_owner_cut_off_counts_and_another_error_does_not() {
         let root = tempfile::tempdir().unwrap();

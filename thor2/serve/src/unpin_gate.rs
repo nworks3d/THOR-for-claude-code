@@ -453,15 +453,15 @@ pub fn owner_quote_matches_among(because: &str, id: &str, pairs: &[(String, Stri
 
 /// `owner_quote_matches_among` for what the call asks his go for. A plain yes counts only after
 /// a question about that very thing: a question that asks to PIN the note for a pin, one that
-/// asks to take it down for a take-down. Until 2026-11-30 every question was held to the
-/// take-down verbs, so the owner's yes to "should this come along in every conversation?" was
-/// refused, and a pin on his word needed him to type the note's id.
+/// asks to take it down for a take-down. A question is not held to the take-down
+/// verbs for a pin, so the owner's yes to "should this come along in every conversation?" is
+/// accepted and a pin on his word does not need him to type the note's id.
 pub fn owner_quote_matches_for(asked: Asked, because: &str, id: &str, pairs: &[(String, String)], live_ids: &[String]) -> bool {
     let quotes = crate::order_earlier::quote_candidates(because);
     pairs.iter().any(|(message, before)| {
         // An answer that does not name the note counts as a go only when it is no refusal.
         // The id is the same id in any case: a phone writes the first letter of a message as a
-        // capital, and a go that began with the note's id was refused for it (audit of 2026-11-29).
+        // capital, and a go that began with the note's id must not be refused for it.
         let named = names_as_a_token(&normalised(message), &normalised(id));
         let about_this_note = named || (is_a_go(message) && asks_only_about(asked, before, id, live_ids));
         about_this_note && quotes.iter().any(|q| crate::order_earlier::plain(message) == *q)

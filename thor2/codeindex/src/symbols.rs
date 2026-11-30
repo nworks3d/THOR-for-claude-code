@@ -179,19 +179,16 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
 /// per LINE - the same name twice on one line is one site, the same name on
 /// two lines is two.
 ///
-/// 1.0 deduped per CHUNK instead, keeping only the first line a name appeared
-/// on. Measured on this repository that turned 8 real call sites of one
-/// function into 4 reported ones, because several sat in the same chunk. For a
-/// "what breaks if I change this" answer an undercount is the worst possible
-/// error: it reads as a complete list and is not one. Every occurrence is
-/// recorded here, and the caller's limit does the trimming visibly.
+/// Deduping per CHUNK instead, keeping only the first line a name appeared on,
+/// would turn several real call sites of one function in the same chunk into one
+/// reported site. For a "what breaks if I change this" answer an undercount is the
+/// worst possible error: it reads as a complete list and is not one. Every
+/// occurrence is recorded here, and the caller's limit does the trimming visibly.
 ///
-/// A call of a name that is DEFINED in the same chunk is a use like any other.
-/// Until 2026-11-29 such calls were dropped ("a name defined here is not an
-/// outgoing call"), so a function defined and called within the same 200 lines
-/// read as "used at (0)" - the same undercount, from the other side. Only the
-/// definition line itself is left out (`calls_on_line`), so a definition is
-/// never a use of itself.
+/// A call of a name that is DEFINED in the same chunk is a use like any other:
+/// dropping it would let a function defined and called within the same 200 lines
+/// read as "used at (0)". Only the definition line itself is left out
+/// (`calls_on_line`), so a definition is never a use of itself.
 // The (definitions, calls) pair of plain lists is what its callers and tests destructure; named types would only move the tuples.
 #[allow(clippy::type_complexity)]
 pub fn extract_chunk(
@@ -486,8 +483,8 @@ mod tests {
         assert_eq!(by_name("mut"), None, "the mut keyword is not a name");
     }
 
-    /// 12.2: a function defined and called inside the same chunk used to read
-    /// as unused, because every call of a name defined in the chunk was dropped.
+    /// A function defined and called inside the same chunk is used: a call of a
+    /// name defined in the chunk is not dropped.
     #[test]
     fn a_call_of_a_name_defined_in_the_same_chunk_is_still_a_use() {
         let text = "fn helper() {}\nfn main() {\n    helper();\n    helper();\n}\n";

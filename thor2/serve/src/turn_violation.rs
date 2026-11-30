@@ -438,8 +438,8 @@ pub fn stop_check(db: &Path, session_id: &str, items: &[LiveItem], project: Opti
     }
     let watched = watched(items, project);
     // A violation whose rule is gone, or whose check was changed, is over: nothing can settle
-    // it any more. It used to stay open for good, so every later Stop of the session came here
-    // for it (audit of 2026-11-29); `snapshot` already drops it the same way.
+    // it any more. Left open it would bring every later Stop of the session here
+    // for it; `snapshot` already drops it the same way.
     record.open.retain(|id, open| watched.get(id.as_str()).is_some_and(|(_, check)| *check == open.check));
     let mut found = Found::default();
     let mut to_hold: Vec<Broken> = Vec::new();

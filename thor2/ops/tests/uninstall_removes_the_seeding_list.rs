@@ -1,4 +1,4 @@
-//! 4.10: the list of starting notes still owed to a memory goes with the memory.
+//! The list of starting notes still owed to a memory goes with the memory.
 //!
 //! WHY. A seeding that could not store some starting notes leaves a small list
 //! beside the memory so that the next install run can try again. The uninstall

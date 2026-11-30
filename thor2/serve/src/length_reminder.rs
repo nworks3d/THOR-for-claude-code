@@ -1,17 +1,16 @@
 //! THE LENGTH REMINDER ON EVERY PROMPT THE OWNER TYPES.
 //!
-//! FOUND IN REAL EVALUATIONS (reports of 2026-10-20, 10-21 and 10-28): the
+//! The
 //! reply guard's length rule holds a reply over the limit, and the assistant
 //! then writes the whole answer a second time, so the owner reads it twice. A
 //! Stop runs after the reply, so the guard cannot warn first. What can be done
 //! is to say the limit to the assistant BEFORE it writes: one short line in the
 //! context of the prompt.
 //!
-//! IT USED TO BE SAID ONCE, on a session's first prompt. Counted on the real
-//! replies of 30 days (2026-11-29): 540 length holds in 7,648 replies, about 18
-//! a day, and no difference between the replies right after that one line and
-//! the later ones (8.1 against 6.7 percent held). One conversation ran to 2,580
-//! replies; a line at its start reaches none of them. After a hold the next
+//! IT IS NOT SAID ONCE, on a session's first prompt: counted on real replies, there
+//! is no difference between the replies right after that one line and the later
+//! ones, and one conversation can run to thousands of replies, none of which a
+//! line at its start reaches. After a hold the next
 //! reply is in order 98 times in 100, so the limit works while it is fresh. The
 //! line is therefore said at every prompt the owner types.
 //!

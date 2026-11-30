@@ -229,11 +229,11 @@ try {
 
     # The archive is flat. It is unpacked into a NEW folder inside the install
     # folder, so that every file then moves into place by a rename on the same disk,
-    # and only a complete unpacking is used (4.6). It used to be unpacked straight
-    # over the earlier install: when a program of it was running (Claude Code keeps
-    # the note-saving program running while it is open), Windows refused to replace
-    # that one file, the unpacking stopped halfway, and the folder held programs of
-    # two versions that did not fit together, with a "done" printed on top.
+    # and only a complete unpacking is used. Unpacking straight over the earlier
+    # install would fail when a program of it is running (Claude Code keeps the
+    # note-saving program running while it is open): Windows refuses to replace that
+    # one file, the unpacking stops halfway, and the folder holds programs of two
+    # versions that do not fit together, with a "done" printed on top.
     #
     # A running program cannot be overwritten or deleted, but Windows lets it be
     # RENAMED. So every file that is replaced is first renamed aside (its name plus

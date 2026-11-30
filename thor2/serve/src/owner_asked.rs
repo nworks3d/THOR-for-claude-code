@@ -1,9 +1,8 @@
 //! A RULE YIELDS WHEN THE OWNER HIMSELF ASKED FOR THE STEP.
 //!
-//! THE OWNER'S DECISION (2026-11-30). He asked his assistant to open a login page in the
-//! browser. His own rule "never start a visible window" refused the call, the assistant gave
-//! up and handed him a link to click. His words: a rule is too hard when it stops what he
-//! asked for himself, and that holds for every rule.
+//! WHY. A rule is too hard when it stops what the owner asked for himself, and that holds
+//! for every rule: his own rule "never start a visible window" must not refuse a login page
+//! he asked his assistant to open in the browser.
 //!
 //! THOR cannot tell what a sentence asks for (no word list, no model), so the judgement is the
 //! assistant's and the proof is the owner's own words:
@@ -18,14 +17,14 @@
 //! - the hook compares the quote with what the owner typed in his last two messages, read
 //!   from the session's main conversation and confirmed by THOR's own record of his prompts
 //!   (`prompt_record`), the same check a take-down on his words passes. A quote that is not a
-//!   whole message of his changes nothing: the call is refused as before;
+//!   whole message of his changes nothing: the call is refused;
 //! - a call let through is written into the log (`record`), and every one is listed for the
 //!   owner in the next evaluation and in doctor (`passes`). The list is the protection: THOR
 //!   proves the words are his and recent, never that they ask for this very step.
 //!
 //! WHAT NEVER YIELDS: the wall around THOR's own files and the forged-hook guard (they are no
 //! rules of the memory and are decided before any rule is read), and a rule that needs the
-//! owner's go-word (`owner-approval`): that one is answered by its word, as before.
+//! owner's go-word (`owner-approval`): that one is answered by its word.
 
 use serde_json::Value;
 use thor_core::event_store::{EventKind, EventStore};

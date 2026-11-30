@@ -205,7 +205,7 @@ fn the_longer_reminder_still_fits_the_session_start_budget() {
 }
 
 /// A safety copy that is failing is said at the start of every conversation of
-/// the main session (it used to stand only in the long health report), and
+/// the main session (not only in the long health report), and
 /// nothing is said once the copy works again.
 #[test]
 fn a_failing_safety_copy_is_said_at_the_session_start() {
@@ -273,9 +273,8 @@ fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str)
 }
 
 /// AFTER A COMPACTION THE OWNER'S OWN LAST MESSAGES COME BACK, with the first
-/// hook call that can carry them, once: the field case of 2026-11-29 (an
-/// assistant that lost the assignment in the summary and proposed again what
-/// the owner had refused). Without a compaction nothing is handed back, and
+/// hook call that can carry them, once, so an assistant that lost the assignment in the summary does not propose again
+/// what the owner refused. Without a compaction nothing is handed back, and
 /// another session's message is never among them.
 #[test]
 fn after_a_compaction_the_first_tool_call_carries_the_owners_last_messages_once() {

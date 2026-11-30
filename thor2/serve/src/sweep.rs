@@ -1022,10 +1022,10 @@ fn build_report(store: &EventStore, state: &State) -> Report {
     let mut calls: Vec<RuleLine> = Vec::new();
     for (id, hits) in per_rule {
         let item = &rules[&id];
-        // A RULE THAT CHANGED SINCE IT WAS SWEPT IS NOT JUDGED ON WHAT IT WAS (audit of
-        // 2026-11-29, 11.4). The hits on file are those of the rule as the sweep read it. Once
-        // a session narrowed it, they kept flagging the rule (and kept its project on the daily
-        // check) until some later sweep got to it, and nothing a session did could clear it.
+        // A RULE THAT CHANGED SINCE IT WAS SWEPT IS NOT JUDGED ON WHAT IT WAS. The hits on file
+        // are those of the rule as the sweep read it. Once a session narrows it, they would keep
+        // flagging the rule (and keep its project on the daily check) until some later sweep
+        // got to it, and nothing a session did could clear it.
         // The next sweep tries the changed rule again and says what it refuses now.
         if state.calls.fps.get(&id).is_some_and(|swept| *swept != fingerprint(item)) {
             continue;

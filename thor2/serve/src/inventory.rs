@@ -198,7 +198,7 @@ pub fn broad_place_with(home: &Path, dir: &Path, system_folds_case: bool) -> Opt
         parent.strip_prefix(&format!("{h}/")).is_some_and(|rest| !rest.contains('/') && rest.to_lowercase().starts_with("onedrive"));
     if under_home || under_onedrive {
         // The names of the broad folders are ONE list, in `model::checkout`, which the
-        // yes-or-no question `is_too_broad_folder` reads too (4.5).
+        // yes-or-no question `is_too_broad_folder` reads too.
         if let Some(label) = model::checkout::broad_folder_label(&name) {
             return Some(label.to_string());
         }
@@ -475,7 +475,7 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
 
 /// Where Claude Code keeps the transcripts: `<config folder>/projects`, the
 /// config folder being `CLAUDE_CONFIG_DIR` when it is set and `<home>/.claude`
-/// otherwise (4.8, `crate::claude_dirs`). The variable counts only when `home`
+/// otherwise (`crate::claude_dirs`). The variable counts only when `home`
 /// is this process's own home folder: a home named by hand (`--home`, a test)
 /// is looked at as it is, and never at the transcripts of whoever runs the program.
 pub fn default_projects_dir(home: &Path) -> PathBuf {
@@ -670,18 +670,18 @@ fn moved_by_a_tidy(db: &Path) -> std::collections::HashSet<String> {
 }
 
 /// How long after the install a vanished loose file keeps "nothing to order" away
-/// (4.3). The snapshot exists so that nobody can empty the loose files and then
+/// The snapshot exists so that nobody can empty the loose files and then
 /// declare the step done without the person's answer. But a file also vanishes
 /// for ordinary reasons (the desktop app clears its scratch workspace, a person
-/// deletes one), and it was then asked about for ever, as a proposal about files
-/// that no longer exist. The first weeks are when the tidy step is answered; after
+/// deletes one), and a proposal about files that no longer exist must not be asked
+/// about for ever. The first weeks are when the tidy step is answered; after
 /// that a gone file is simply gone. Fourteen days: long enough for the first
 /// sessions, short enough that a cleared scratch folder does not hold a person
 /// for ever.
 pub const VANISHED_COUNTS_FOR: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
 
 /// How old the snapshot is: how long ago THOR was installed. `None` when it cannot be
-/// told, which counts as young (the old behaviour).
+/// told, which counts as young.
 fn snapshot_age(db: &Path) -> Option<std::time::Duration> {
     std::fs::metadata(snapshot_path(db)).and_then(|m| m.modified()).ok()?.elapsed().ok()
 }
@@ -899,7 +899,7 @@ mod tests {
         assert!(render_text(&inventory_of(vec![])).contains("Nothing to order: no earlier sessions found."));
     }
 
-    /// 4.3: a loose file that was there at the install and has vanished keeps
+    /// A loose file that was there at the install and has vanished keeps
     /// "nothing to order" away for the first weeks, and not for ever: a cleared
     /// scratch folder must not hold a person to a proposal about files that no
     /// longer exist.
@@ -951,7 +951,7 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Documents/Cv en werk zoeken")), None);
     }
 
-    /// 4.5: the three broad folders under the names of every language the
+    /// The three broad folders under the names of every language the
     /// product offers (nl, en, de, fr, es, it) are too broad to be one subject,
     /// directly in the home folder and below a OneDrive folder.
     #[test]
@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
     }
 
-    /// 4.8: the transcripts folder follows `CLAUDE_CONFIG_DIR`, and a home folder named by
+    /// The transcripts folder follows `CLAUDE_CONFIG_DIR`, and a home folder named by
     /// hand is looked at as it is.
     #[test]
     fn the_transcripts_folder_follows_the_config_folder_and_a_home_named_by_hand_is_taken_as_it_is() {
@@ -994,10 +994,10 @@ mod tests {
         assert_eq!(default_projects_dir(not_mine), not_mine.join(".claude").join("projects"));
     }
 
-    /// 4.5, one list for two questions: for every name of `model::checkout::BROAD_FOLDER_NAMES`
+    /// One list for two questions: for every name of `model::checkout::BROAD_FOLDER_NAMES`
     /// the inventory names the folder (with the word the list gives) and the yes-or-no question
     /// of `model::checkout::is_too_broad_folder_with` says broad, and for a name that is not on
-    /// the list neither does. The two can no longer disagree.
+    /// the list neither does. The two never disagree.
     #[test]
     fn the_naming_and_the_yes_or_no_question_read_the_same_list() {
         let home = Path::new("C:/Users/ann");

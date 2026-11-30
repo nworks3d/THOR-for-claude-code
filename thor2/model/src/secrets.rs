@@ -34,8 +34,7 @@ pub struct Found {
 impl Found {
     /// The least that tells the writer WHICH token this is without handing any of it
     /// back: the four characters every token of its shape starts with, and its length
-    /// (until 2026-11-29 the first six and the last two, which gave away up to four
-    /// characters of the value). A PEM header is public by nature and has no value to
+    /// (more of the value would give characters of it away). A PEM header is public by nature and has no value to
     /// hide, so it carries no hint at all.
     pub fn hint(&self, text: &str) -> Option<String> {
         let token = &text[self.start..self.end];

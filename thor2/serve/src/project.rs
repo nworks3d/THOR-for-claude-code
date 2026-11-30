@@ -75,13 +75,13 @@ fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
 }
 
 /// `load_known_scopes`, kept between calls. EVERY hook call starts here, and working the
-/// scopes out reads every note of the memory: measured 2026-11-30 on a memory of 400 MB, 217
-/// of the 411 ms of a hook call that had nothing to judge. The scopes change only when a note
+/// scopes out reads every note of the memory, over half of the time of a hook call that has nothing to
+/// judge on a large memory. The scopes change only when a note
 /// is created, revised, retracted or resolved, which is exactly when the fingerprint of the
 /// notes moves, so the answer is kept beside the memory under that fingerprint and worked out
 /// again only when it has moved. `keep` false (a run that must leave the folder as it is)
 /// still reads a kept answer, and writes none. A memory whose projection is not current, or
-/// that cannot be read, is worked out the old way every time.
+/// that cannot be read, is worked out from the store every time.
 pub fn load_known_scopes_kept(db: &Path, keep: bool) {
     let scopes = thor_core::event_store::EventStore::open_read_only(db).map(|store| kept_scopes(&store, db, keep)).unwrap_or_default();
     use_known_scopes(scopes);
@@ -89,8 +89,8 @@ pub fn load_known_scopes_kept(db: &Path, keep: bool) {
 
 /// The scopes of the memory `store` reads (`model::store::resolvable_scope_counts`), from the
 /// kept answer while it is still good. For a reader inside a hook call: the line about another
-/// project worked the scopes out again at every typed prompt (205 of 293 ms, measured
-/// 2026-11-30), although the start of the same call had just read them.
+/// project would otherwise work the scopes out again at every typed prompt, although the
+/// start of the same call has just read them.
 pub fn scopes_of(store: &thor_core::event_store::EventStore) -> Vec<(String, i64)> {
     match store.path() {
         Some(db) => kept_scopes(store, &db, true),
