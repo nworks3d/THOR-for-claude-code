@@ -587,16 +587,17 @@ struct LogReading {
 
 /// Held while one report, or one whole doctor run, is put together: every line that needs the
 /// whole event log shares ONE reading of it. Dropped, the reading is forgotten. Holding it
-/// changes nothing a line prints.
+/// changes nothing a line prints. It belongs to the thread that took it (the reading lives in a
+/// thread-local), so it cannot be sent to another one.
 #[must_use = "the log is read once only while this is held"]
-pub struct OneReadingOfTheLog(());
+pub struct OneReadingOfTheLog(std::marker::PhantomData<*const ()>);
 
 /// Start sharing one reading of the event log on this thread, until the returned guard is dropped.
 /// `report`, `eval_report` and `plain_summary_with` hold one for themselves; doctor holds one
 /// around all three, so the short version and the report share a reading as well.
 pub fn share_one_reading_of_the_log() -> OneReadingOfTheLog {
     LOG_READING.with(|r| r.borrow_mut().open += 1);
-    OneReadingOfTheLog(())
+    OneReadingOfTheLog(std::marker::PhantomData)
 }
 
 impl Drop for OneReadingOfTheLog {
