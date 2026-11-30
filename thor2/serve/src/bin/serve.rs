@@ -1506,9 +1506,7 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
             let mut notes = handback.unwrap_or_default();
             if !waiting.is_empty() {
                 if !notes.is_empty() {
-                    notes.push_str("
-
-");
+                    notes.push_str("\n\n");
                 }
                 notes.push_str(&serve::next_turn::render(&waiting));
             }
@@ -1545,9 +1543,7 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
         // A refusal is never touched.
         ("PreToolUse", out @ (None | Some(HookOutput::Context { .. }) | Some(HookOutput::ContextWithNotice { .. }))) => {
             let Some(handback) = serve::compact_handback::take(db_path, &session_id, serve::time::now_unix()) else { return out };
-            let with = |block: String| if block.is_empty() { handback.clone() } else { format!("{handback}
-
-{block}") };
+            let with = |block: String| if block.is_empty() { handback.clone() } else { format!("{handback}\n\n{block}") };
             Some(match out {
                 None => HookOutput::Context { event_name: event_name.to_string(), block: handback, verdicts: Vec::new() },
                 Some(HookOutput::Context { event_name, block, verdicts }) => HookOutput::Context { event_name, block: with(block), verdicts },
@@ -2732,9 +2728,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 }
             });
             let eval_note = match (eval_note, other_note) {
-                (Some(note), Some(other)) => Some(format!("{note}
-
-{other}")),
+                (Some(note), Some(other)) => Some(format!("{note}\n\n{other}")),
                 (None, Some(other)) => Some(other),
                 (note, None) => note,
             };

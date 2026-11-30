@@ -156,6 +156,9 @@ fn read_pending(db: &Path) -> Vec<(String, Option<Seen>)> {
         .unwrap_or_default()
 }
 
+/// How many file names a line about several files written by one run of the installer names.
+const GROUP_NAMES: usize = 3;
+
 /// What changed in `new` compared with `old`, in words: the whole text when it is short, else the
 /// changed stretch (a little before it, at most `EXCERPT_CHARS` of it) and where it starts.
 fn describe(old: Option<&str>, new: &str) -> String {
@@ -190,6 +193,8 @@ fn lines_between(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let mut warned = false;
+    // The files one run of the installer wrote, per switch, in the order they are met.
+    let mut by_switch: Vec<(String, Vec<(String, String)>)> = Vec::new();
     // What the installer last wrote to a file (`None`: it removed it) and with which switch.
     let by_installer = |name: &str, sha: Option<&str>| installer.get(name).filter(|w| Some(w.sha256.as_str()) == sha.or(Some(REMOVED)));
     for (name, seen) in now {
@@ -200,11 +205,31 @@ fn lines_between(
         };
         let said = describe(before.get(name).map(|o| o.text.as_str()), &seen.text);
         if let Some(wrote) = by_installer(name, Some(&seen.sha256)) {
-            lines.push(format!("[THOR] THOR's setting {name} was changed with {} (now: {said})", wrote.switch));
+            match by_switch.iter_mut().find(|(switch, _)| *switch == wrote.switch) {
+                Some((_, files)) => files.push((name.clone(), said)),
+                None => by_switch.push((wrote.switch.clone(), vec![(name.clone(), said)])),
+            }
             continue;
         }
         warned = true;
         lines.push(format!("[THOR] The setting file {name} {what} since the last session start. It now says: {said}"));
+    }
+    // ONE FILE the installer wrote is said with what it now holds. SEVERAL files written by one
+    // run are one line that names them: a plain install that renews THOR's git helpers wrote 17
+    // files, and each got a line of its own quoting the start of a shell script (seen after the
+    // install of 2026-11-30: six such lines and "11 more" in doctor's short summary).
+    for (switch, files) in by_switch {
+        match files.as_slice() {
+            [(name, said)] => lines.insert(0, format!("[THOR] THOR's setting {name} was changed with {switch} (now: {said})")),
+            _ => {
+                let named: Vec<&str> = files.iter().take(GROUP_NAMES).map(|(name, _)| name.as_str()).collect();
+                let more = match files.len() > GROUP_NAMES {
+                    true => format!(" and {} more", files.len() - GROUP_NAMES),
+                    false => String::new(),
+                };
+                lines.insert(0, format!("[THOR] {} of THOR's own files were changed with {switch}: {}{more}. Nothing to do.", files.len(), named.join(", ")));
+            }
+        }
     }
     for (name, old) in before {
         if !now.contains_key(name) {
@@ -392,6 +417,31 @@ mod tests {
         let before = snapshot(db);
         write();
         record_installer_change(db, switch, &before);
+    }
+
+    /// Several files written by one run of the installer are ONE line that names them, with
+    /// nothing quoted from them; a file somebody else changed still gets its own line.
+    #[test]
+    fn several_files_the_installer_wrote_in_one_run_are_one_line() {
+        let (dir, db) = fixture();
+        let hooks = dir.path().join("githooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        assert!(session_start_lines(&db, true).is_empty());
+        installer_run(&db, "install", || {
+            for name in ["post-commit", "post-merge", "post-rewrite", "pre-commit", "pre-push"] {
+                std::fs::write(hooks.join(name), format!("#!/bin/sh\n# Installed by THOR: {name}\n")).unwrap();
+            }
+        });
+        let said = session_start_lines(&db, true);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(
+            said[0],
+            "[THOR] 5 of THOR's own files were changed with install: githooks/post-commit, githooks/post-merge, githooks/post-rewrite and 2 more. Nothing to do."
+        );
+        // A hand edit of one of them afterwards is a warning of its own.
+        std::fs::write(hooks.join("pre-push"), "#!/bin/sh\nexit 0\n").unwrap();
+        let doctor = changed_lines(&db).join("\n");
+        assert!(doctor.contains("The setting file githooks/pre-push changed") && doctor.contains("did not ask for these changes"), "{doctor}");
     }
 
     #[test]

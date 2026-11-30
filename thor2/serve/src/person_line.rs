@@ -77,8 +77,7 @@ pub fn classify(event: &str, reason: &str) -> Hold {
         .lines()
         .map(|line| line.find(crate::respond::OWNER_REQUEST_LEAD).map_or(line, |at| &line[..at]))
         .collect::<Vec<_>>()
-        .join("
-")
+        .join("\n")
         .to_lowercase();
     if event == "Stop" {
         let specific: [(String, Hold); 11] = [
@@ -315,9 +314,7 @@ mod tests {
             assert_eq!(classify("Stop", &reason), Hold::Neutral, "{reason}");
         }
         let riding = format!(
-            "[THOR] This answer is over 1000 characters. {}\"keep it short\".
-
-[THOR] The evaluation of 'x' is still open",
+            "[THOR] This answer is over 1000 characters. {}\"keep it short\".\n\n[THOR] The evaluation of 'x' is still open",
             crate::respond::OWNER_REQUEST_LEAD
         );
         assert_eq!(classify("Stop", &riding), Hold::TidyUp, "a real ask on a later line still counts");
