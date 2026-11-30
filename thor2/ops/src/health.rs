@@ -227,6 +227,10 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // Silent unless a ship target is known and that machine does not answer.
     if let Some(words) = serve::replica_reach::down_line(db) {
         lines.push(format!("  PROBLEM: {words}"));
+    } else if let Some(words) = serve::ship_seen::problem_words(db, serve::time::now_unix()) {
+        // Silent unless the last ship failed for another reason than "the other machine does not
+        // answer" (that one is named above) and something still tries.
+        lines.push(format!("  PROBLEM: {words}"));
     }
     // Silent unless a safety copy was set up and its last attempt failed.
     if let Some(words) = serve::backup_seen::problem_words(db, serve::time::now_unix()) {
@@ -6800,6 +6804,31 @@ mod tests {
         assert!(line.contains("FAILED"), "{line}");
         assert!(line.contains("receiver rejected the shared secret (401)"), "{line}");
         assert!(line.contains("last succeeded 5h ago"), "{line}");
+    }
+
+    /// A ship that failed for any reason other than "the other machine does not answer" is in the
+    /// short summary a person reads, with the one next step; it is silent once the ship works again
+    /// and once nothing has tried for two days.
+    #[test]
+    fn a_failed_ship_is_a_problem_line_in_the_short_summary_and_goes_quiet_when_it_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        EventStore::new(&db).unwrap();
+        let now = serve::time::now_unix() as u64;
+        let said = |db: &Path| plain_summary(db, dir.path(), None, None).join("\n");
+        assert!(!said(&db).contains("send the memory to the other machine"), "never shipped: silent");
+
+        crate::ship_state::record_success_at(&db, 5, now - 5 * 3600).unwrap();
+        crate::ship_state::record_failure_at(&db, "receiver rejected the shared secret (401)", now - 60).unwrap();
+        let text = said(&db);
+        let line = text.lines().find(|l| l.contains("send the memory to the other machine")).expect("a failed ship is a problem line");
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("shared secret (401)") && line.contains("Next step"), "{line}");
+
+        crate::ship_state::record_success_at(&db, 6, now).unwrap();
+        assert!(!said(&db).contains("send the memory to the other machine"), "the ship works again: silent");
+
+        crate::ship_state::record_failure_at(&db, "connection refused", now - 3 * 86_400).unwrap();
+        assert!(!said(&db).contains("send the memory to the other machine"), "nothing tried for three days: silent");
     }
 
     /// The edge of the alarm case: a machine whose FIRST EVER attempt

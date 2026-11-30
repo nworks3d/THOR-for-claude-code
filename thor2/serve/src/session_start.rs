@@ -413,6 +413,8 @@ pub struct SharedExtras {
     replica_down: Option<String>,
     /// The safety copy of the memory is failing (`backup_seen`).
     backup_problem: Option<String>,
+    /// The ship to the other machine failed for a reason other than "it does not answer" (`ship_seen`).
+    ship_problem: Option<String>,
     /// The setting files edited by hand that differ from the last session start (`serve::mode_files`).
     mode_changes: Vec<String>,
 }
@@ -439,13 +441,18 @@ pub fn shared_extras(db: &std::path::Path, f: &ExtrasFor) -> SharedExtras {
         )
         .into_lines(),
     };
+    let replica_down = (!f.subagent).then(|| crate::replica_reach::down_line(db)).flatten();
+    // A receiver that does not answer is named by its own line; a ship that failed for any other
+    // reason is named here.
+    let ship_problem = (!f.subagent && replica_down.is_none()).then(|| crate::ship_seen::session_line(db, now)).flatten();
     SharedExtras {
         copy_line,
         reminder: compact_reminder(f.source, f.subagent),
         missing_program: (!f.subagent).then(|| crate::missing_programs::session_line(db)).flatten(),
         work_folders,
-        replica_down: (!f.subagent).then(|| crate::replica_reach::down_line(db)).flatten(),
+        replica_down,
         backup_problem: (!f.subagent).then(|| crate::backup_seen::session_line(db, crate::time::now_unix())).flatten(),
+        ship_problem,
         // Only a session the owner reads moves the record (`f.record`, never headless).
         mode_changes: match f.subagent {
             true => Vec::new(),
@@ -490,7 +497,7 @@ pub fn start_extras(
 }
 
 fn assemble_extras(shared: SharedExtras, registration: Option<String>, open_points: Option<String>) -> Vec<String> {
-    [shared.copy_line, shared.reminder, registration, open_points, shared.missing_program, shared.replica_down, shared.backup_problem]
+    [shared.copy_line, shared.reminder, registration, open_points, shared.missing_program, shared.replica_down, shared.ship_problem, shared.backup_problem]
         .into_iter()
         .flatten()
         .chain(shared.work_folders)

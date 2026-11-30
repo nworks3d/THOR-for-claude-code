@@ -233,6 +233,30 @@ fn a_failing_safety_copy_is_said_at_the_session_start() {
     assert!(!String::from_utf8(stdout).unwrap().contains("safety copy"), "a copy that works is not mentioned");
 }
 
+/// A ship to the other machine that failed for a reason other than "it does not answer" is said at
+/// the start of a conversation, with its reason; nothing is said once it works, and nothing when
+/// nothing has tried for more than two days.
+#[test]
+fn a_failed_ship_is_said_at_the_session_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let now = serve::time::now_unix();
+    let state = |error: Option<&str>, attempt: i64| {
+        serde_json::json!({ "completed_unix": now - 5 * 86_400, "last_attempt_unix": attempt, "last_attempt_error": error }).to_string()
+    };
+    let payload = session_start_payload(serde_json::json!({"source": "startup"}));
+    let start = |text: String| {
+        std::fs::write(dir.path().join("sync-ship-state.json"), text).unwrap();
+        String::from_utf8(run_hook(&db_path, &payload).1).unwrap()
+    };
+    let out = start(state(Some("receiver rejected the shared secret (401)"), now - 60));
+    assert!(out.contains("failed on 20") && out.contains("shared secret (401)") && out.contains("Next step"), "{out}");
+    assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
+    assert!(!start(state(None, now - 60)).contains("to the other machine failed"), "a ship that works is not mentioned");
+    assert!(!start(state(Some("x"), now - 3 * 86_400)).contains("to the other machine failed"), "nothing has tried for days");
+}
+
 fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
         .arg("--db")

@@ -176,6 +176,7 @@ pub mod trace;
 pub mod turn_violation;
 pub mod unpin_gate;
 pub mod session_upkeep;
+pub mod ship_seen;
 pub mod write_guard;
 pub mod usefulness;
 #[cfg(feature = "semantic")]
