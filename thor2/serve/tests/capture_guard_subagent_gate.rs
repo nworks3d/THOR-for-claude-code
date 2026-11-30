@@ -1,5 +1,5 @@
 //! Lane C's capture guard must NEVER fire inside a Task-tool subagent - fixed
-//! 2026-08-05 after Claude Code's own hooks documentation confirmed:
+//! After Claude Code's own hooks documentation confirmed:
 //! `SessionStart` fires ONLY in the main session, but `UserPromptSubmit`,
 //! `Stop` and `PreToolUse` all DO fire inside a subagent, and only in that
 //! case do their payloads carry `agent_id`/`agent_type`. A subagent's own
@@ -99,7 +99,7 @@ fn subagent_pretool_write_payload(session_id: &str, cwd: &Path, file_path: &str)
     .to_string()
 }
 
-/// THE DEFECT THIS PREVENTS: a subagent's own delegated task prompt (full of
+/// Why: a subagent's own delegated task prompt (full of
 /// "always"/"never"/"from now on", written by an orchestrating agent, not
 /// the owner) creates a capture debt exactly like the owner's own prompt
 /// would - C1's whole job, misapplied to the wrong author.
@@ -122,7 +122,7 @@ fn a_subagent_prompt_never_creates_a_capture_debt() {
     // that nothing was flagged.
 }
 
-/// THE DEFECT THIS PREVENTS: a subagent's Stop is blocked over a "decision"
+/// Why: a subagent's Stop is blocked over a "decision"
 /// it never made, deadlocking the exact delegated-task workflow this project
 /// runs on. Proven even when a debt SOMEHOW exists for that session id
 /// (crafted directly here, bypassing C1 entirely) - defense in depth: the

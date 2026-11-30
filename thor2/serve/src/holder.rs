@@ -1,23 +1,23 @@
-//! ONE HOLDER PER PROJECT (step 26).
+//! ONE HOLDER PER PROJECT.
 //!
-//! The owner's decision, 2026-10-01: never two sessions in the same
+//! The owner's never two sessions in the same
 //! repository owe judgement at once. Field case that day, in one business project: two
 //! sessions in one checkout were both held for the same project's judgement
 //! debt and evaluation, and both did the same work - one of them voided the
 //! other's evaluation, the other judged items the first had just judged.
 //!
-//! Step 24 already ran one EVALUATION per project. This extends the same rule
+//! Already ran one EVALUATION per project. This extends the same rule
 //! to every Stop hold that is DEBT about the project rather than about the
 //! session's own writes: the judgement debt ("N item(s) have fired
 //! repeatedly"), the rule upkeep (teeth) question and the evaluation ask. Per
 //! project, the HOLDER is:
 //!
-//! 1. the session that runs the project's open evaluation (step 24's rule,
-//!    read from the log), else
+//! 1. the session that runs the project's open evaluation (the one-evaluation-per-project rule,
+//! read from the log), else
 //! 2. the session currently held for the project's debt - a lease in a small
-//!    sidecar beside the store, written when a Stop holds a session for the
-//!    project's debt and released at a Stop of that session that holds it for
-//!    nothing, else
+//! sidecar beside the store, written when a Stop holds a session for the
+//! project's debt and released at a Stop of that session that holds it for
+//! nothing, else
 //! 3. the first session asked: it takes the lease.
 //!
 //! Another session working in the same project is not held for any of those

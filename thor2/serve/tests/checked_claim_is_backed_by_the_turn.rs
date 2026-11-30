@@ -1,10 +1,10 @@
 //! The shipped `checked-claim-needs-evidence` rule against replies from real
-//! sessions (field sweep of 2026-10-09): a claim of having checked something is
+//! sessions: a claim of having checked something is
 //! backed by what the turn itself looked at, not by a path and a line number
 //! the owner's short-answer rule forbids in a reply to him. A claim made with
 //! nothing looked at in the turn is still held.
 //!
-//! THE FALSE BLOCK (owner, acme-shop session, 2026-10-09): "Zelf nagekeken.
+//! THE FALSE BLOCK (owner, acme-shop session): "Zelf nagekeken.
 //! Dev draait 1.0.151, en ik heb de scripts van de admin-pagina zelf
 //! gecontroleerd: alle drie in orde. Ingelogd heb ik het niet gezien, dus dat
 //! stukje moet jij bevestigen." was held for "no evidence" after the turn had

@@ -3,8 +3,8 @@
 //! (case, spaces and hyphens), so a folder of one spelling is served the notes
 //! filed under the other, and a plain folder with no repository and no marker
 //! belongs to the project of its own name. Without this a folder opened a second
-//! scope, or "belonged to no project" (field reports of 2026-10-22 and
-//! 2026-10-28). Runs the real `serve` hook.
+//! scope, or "belonged to no project"
+//! Runs the real `serve` hook.
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;

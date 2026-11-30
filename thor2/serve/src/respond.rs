@@ -5,8 +5,8 @@
 //! the Stop hook, blocks a reply that breaks one so the model reconsiders
 //! before yielding.
 //!
-//! THE DEFECT THIS EXISTS TO UNDO, and it is the sharpest one of the whole
-//! rebuild (found by the owner, 2026-08-03). 1.0 ran this guard on a Stop
+//! Why this exists, and the sharpest reason of the whole
+//! rebuild (found by the owner). 1.0 ran this guard on a Stop
 //! hook. 2.0 was built with three of 1.0's four hook surfaces and this one -
 //! the only one that watches the assistant's own behaviour - was left out
 //! entirely. So for a full session of building 2.0, replies full of commit
@@ -132,8 +132,8 @@ const STOP_HOOK_FEEDBACK_PREFIX: &str = "Stop hook feedback:";
 /// "no signal" exactly like "the prompt did not ask for a list": the rule it
 /// guards keeps firing exactly as it did before this function existed.
 ///
-/// THE DEFECT THIS PREVENTS (FALSE BLOCK A, reported by the owner from other
-/// sessions, fixed 2026-09-07): the length rule
+/// Why: (FALSE BLOCK A, reported by the owner from other
+/// sessions,): the length rule
 /// (`checked-claim-needs-evidence`'s sibling `answer-is-too-long`) blocked a
 /// reply that was a list the owner had explicitly asked for. There was no
 /// way for the guard to see the PROMPT at all - only the reply
@@ -145,7 +145,7 @@ const STOP_HOOK_FEEDBACK_PREFIX: &str = "Stop hook feedback:";
 /// plain STRING. A line with an ARRAY `content` is Claude Code's own shape
 /// for a tool result being fed back as a "user" turn - not the owner
 /// speaking - UNLESS that array itself also carries a plain
-/// `{"type":"text",...}` block (a real prompt that also attaches an image,
+/// `{"type":"text", ...}` block
 /// say), so an array is read that far and no further. Scanned from the END
 /// and returns the FIRST real prompt found that way, because the guard only
 /// ever cares about the prompt that led to the reply it is judging right
@@ -351,7 +351,7 @@ fn claim_text(lower: &str, triggers: &[String]) -> String {
 /// rules marked `backed_by_turn_tools`): some call of the turn - a command, a
 /// read, a search, a page - shares a naming word with the claim (its file name,
 /// its command words, its address). A call that has nothing to do with the claim
-/// does not back it (field test 14, collect 17b: any look in the turn used to).
+/// does not back it.
 /// The trigger words of the rule themselves do not count as naming anything.
 fn turn_backs_claim(rule: &Rule, haystack_lower: &str, turn_commands: &[String]) -> bool {
     let skip: HashSet<String> = rule
@@ -466,7 +466,7 @@ pub fn block_reason(rulebook_text: Option<&str>, message: &str) -> Option<String
 // POSITION-aware escape, and a WARN tier. Not wired into `block_reason`
 // itself and not used by any caller yet - a rulebook has to opt in by
 // adding a `before` and/or `tier` key before either does anything, and
-// today's live rulebook adds neither (proven, not assumed - see
+// today's live rulebook adds neither
 // `serve/tests/response_guard_live_rulebook_unchanged.rs`).
 //
 // WHY A NEW TYPE (`OptInRule`) INSTEAD OF NEW FIELDS ON `Rule` ITSELF: this
@@ -487,24 +487,24 @@ pub fn block_reason(rulebook_text: Option<&str>, message: &str) -> Option<String
 // rule's own `any_of`), and why over two alternatives considered:
 //
 // - A fixed "opening window" (does term X occur within the first N
-//   characters), independent of where the trigger term sits. Rejected: it
-//   cannot tell "TLDR: ... commit ..." (compliant) apart from "commit ...
-//   TLDR: ..." (not compliant) when both markers land inside the same
-//   window - it checks presence-in-a-region, not ORDER, and the defect this
-//   exists to fix (RESPONSE-GUARD-BLIND.md's b01 false block) and this
-//   task's own required tests are both specifically about order: the same
-//   two words, swapped, must flip the verdict. A window check cannot
-//   express that on its own.
+// characters), independent of where the trigger term sits. Rejected: it
+// cannot tell "TLDR:... commit..." (compliant) apart from "commit...
+// TLDR:..." (not compliant) when both markers land inside the same
+// window - it checks presence-in-a-region, not ORDER, and the defect this
+// exists to fix (RESPONSE-GUARD-BLIND.md's b01 false block) and this
+// task's own required tests are both specifically about order: the same
+// two words, swapped, must flip the verdict. A window check cannot
+// express that on its own.
 // - A fully general "A before B" primitive taking two independently-named
-//   term lists, rather than reusing `any_of`. More reusable in the
-//   abstract, but it is a second vocabulary to read, validate and default
-//   on every rule, for a relation this rulebook shape already has half of:
-//   `any_of` already IS "the trigger vocabulary" for any rule that has one.
-//   Anchoring `before` to `any_of`'s own earliest hit reuses that instead of
-//   naming the same terms twice, and is the smaller shape for the one case
-//   this task asks to fix. A fully general two-list version could still be
-//   added later without breaking this one - the same way this one was added
-//   without breaking `Rule`.
+// term lists, rather than reusing `any_of`. More reusable in the
+// abstract, but it is a second vocabulary to read, validate and default
+// on every rule, for a relation this rulebook shape already has half of:
+// `any_of` already IS "the trigger vocabulary" for any rule that has one.
+// Anchoring `before` to `any_of`'s own earliest hit reuses that instead of
+// naming the same terms twice, and is the smaller shape for the one case
+// this task asks to fix. A fully general two-list version could still be
+// added later without breaking this one - the same way this one was added
+// without breaking `Rule`.
 //
 // `before` empty (every rulebook shipped so far, since the field does not
 // exist in any of them) means no positional constraint at all - the rule
@@ -628,7 +628,7 @@ pub struct OptInRule {
     /// marks or inline code it is mentioned, not used, whoever is speaking -
     /// even in the assistant's own first-person sentence ('what I would once
     /// have written as "nog te controleren"'). Missing, `false` or malformed
-    /// all mean quotes are read as before (field test 15, collect 17c).
+    /// all mean quotes are read as before.
     pub quotes_exempt: bool,
     /// `true` marks a rule whose trigger term only counts OUTSIDE a fenced
     /// code block. Inline backticks and plain quotes do not exempt it: the
@@ -643,7 +643,7 @@ pub struct OptInRule {
     /// never worth a hold.
     pub expected_language: Option<String>,
     /// Terms whose presence in the OWNER'S OWN LAST PROMPT means he asked for
-    /// what the rule's reminder tells the writer to leave out (step 29: the
+    /// what the rule's reminder tells the writer to leave out (the
     /// length rule says "no test counts", and the prompt may be "give me the
     /// real test result"). Then `reminder_if_asked` is said instead of the
     /// reminder. Empty, or no prompt that could be read: the reminder as ever.
@@ -652,7 +652,7 @@ pub struct OptInRule {
     /// owner's prompt.
     pub reminder_if_asked: Option<String>,
     /// What this rule says when another rule of the same tier fires on the same
-    /// reply (step 33): each requirement once, short, instead of two full
+    /// reply: each requirement once, short, instead of two full
     /// reminders that repeat each other. Absent: the reminder as ever.
     pub short_reminder: Option<String>,
     /// `true` marks a rule about a claim of having looked at something ("checked",
@@ -799,7 +799,7 @@ fn positionally_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
 // ------------------------------------------------------- pattern escapes
 //
 // FALSE BLOCK B, reported by the owner from other sessions, fixed
-// 2026-09-07: `checked-claim-needs-evidence` refused an answer that named
+// `checked-claim-needs-evidence` refused an answer that named
 // five real commit shas ("commits a2770f8e (...), be1e8b3b (...), ...") and
 // two real files, because its `none_of` escape is pure literal-substring
 // matching and named the trigger word as "commit " (a trailing space) - this
@@ -828,7 +828,7 @@ fn positionally_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
 /// deliberately - see its own README) has no lookaround, so "at least one of
 /// each" cannot be expressed as part of the pattern; checked this way it is
 /// exact rather than approximated, and needs no lookaround to begin with.
-/// This is what tells "a2770f8e" (a real short sha: five digits, three
+/// This is what tells "a2770f8e"
 /// letters) apart from an all-digit run (a count, a version, a phone number -
 /// no letters at all) or an all-letter run (an ordinary word - `facade` and
 /// `deedbead` are both valid hex-alphabet words with no digit at all).
@@ -879,7 +879,7 @@ fn pattern_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
 
 // ------------------------------------------------------- checked evidence
 //
-// THE ESCAPE THIS CLOSES (found 2026-09-26). `checked-claim-needs-evidence`
+// THE ESCAPE THIS CLOSES. `checked-claim-needs-evidence`
 // accepts a `path:line` citation as evidence, twice over: the `path_line`
 // pattern above, and literal `none_of` terms such as ".rs:". Both only look at
 // the SHAPE, so an answer could type any file name and any line number, never
@@ -901,15 +901,15 @@ fn pattern_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
 // all through the ".rs:" literal. When the caller can look, each of them now
 // counts only when it is real, the way a citation does:
 // - a sha-shaped token, and the literal "commit", count only when a token names
-//   a commit that exists in the working directory's git repository. Where no
-//   repository answers (no git, no repository there), a sha cannot be looked up
-//   and is judged by its shape, as before - the same stance as a citation with
-//   no working directory to look in;
+// a commit that exists in the working directory's git repository. Where no
+// repository answers (no git, no repository there), a sha cannot be looked up
+// and is judged by its shape, as before - the same stance as a citation with
+// no working directory to look in;
 // - the literals "line"/"regel" count only for a line number that a file named
-//   on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
-//   van src/lib.rs", "src/lib.rs, line 3");
+// on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
+// van src/lib.rs", "src/lib.rs, line 3");
 // - an extension literal such as ".rs:" counts only inside a citation that
-//   checked out.
+// checked out.
 // Everything else stays as it was: the honest escapes ("not checked"), and a
 // rule that names neither `path_line` nor `commit_sha` among its
 // `none_of_patterns` - it never treated a citation or a sha as evidence, so
@@ -1119,7 +1119,7 @@ fn none_of_escaped_checked(rule: &Rule, checked: &CheckedEvidence) -> bool {
 
 // -------------------------------------------------------- reported speech
 //
-// THE FALSE BLOCK THIS CLOSES (reported by the owner, 2026-09-26). The rule
+// Why: The rule
 // that demands "verify before claiming you cannot" held an answer in which the
 // assistant QUOTED what another model had said ("het model meldde geen toegang
 // te hebben") and claimed nothing itself. Its trigger is a plain substring, so
@@ -1131,16 +1131,16 @@ fn none_of_escaped_checked(rule: &Rule, checked: &CheckedEvidence) -> bool {
 // still reads every word, whoever said it). For such a rule, one occurrence of
 // a trigger term does not count when it sits in another party's words:
 // - REPORTED: earlier in the same sentence a reporting word ("meldde", "zei",
-//   "volgens", "said", "reported", "according to", ...) introduces it, with no
-//   clause boundary (a comma, a semicolon, "en", "maar", "and", "but", ...)
-//   between that word and the trigger, and no first-person word ("ik", "we",
-//   "I", "my", ...) in the clause of the reporting word - nor in the trigger
-//   itself, unless a colon after the reporting word has opened the other
-//   party's own words ("the agent said: I don't have access");
+// "volgens", "said", "reported", "according to", ...) introduces it, with no
+// clause boundary (a comma, a semicolon, "en", "maar", "and", "but", ...)
+// between that word and the trigger, and no first-person word ("ik", "we",
+// "I", "my", ...) in the clause of the reporting word - nor in the trigger
+// itself, unless a colon after the reporting word has opened the other
+// party's own words ("the agent said: I don't have access");
 // - QUOTED: it sits inside quotation marks, inline code, a blockquote or a
-//   fenced block, and the words framing the quote (the clause before it, or an
-//   attribution right after it such as '"...", zei ik') carry no first-person
-//   word.
+// fenced block, and the words framing the quote (the clause before it, or an
+// attribution right after it such as '"...", zei ik') carry no first-person
+// word.
 // Everything else is the assistant's own voice, and the rule fires on it as
 // before. The rule fires when at least one occurrence is in the assistant's
 // own voice, so a report next to a real claim still fires.
@@ -1394,7 +1394,7 @@ fn trigger_fires(rule: &OptInRule, haystack_lower: &str) -> bool {
 
 // -------------------------------------------------------- negated claims
 //
-// THE FALSE BLOCK THIS CLOSES (field test 2026-10-01). The rule that demands
+// Why: The rule that demands
 // "name the VERSION whenever you say something is pushed, deployed or now
 // running" held a reply that said "niets gecommit, gepusht of gedeployd" - a
 // plain substring match cannot tell the claim from its opposite.
@@ -1501,21 +1501,21 @@ fn inside_quotes(hay: &str, at: usize) -> bool {
 
 // ----------------------------------------------------------- reply language
 //
-// FOUND IN A REAL EVALUATION (report of 2026-10-30): the closing
+// FOUND IN A REAL EVALUATION: the closing
 // messages of a session came out in English for an owner who writes Dutch, and
 // nothing in the guard looked at the language at all.
 //
 // A rule opts in with `expected_language: "nl"` (also "de", "fr", "es"). It
 // then fires only when ALL of this holds, and stays silent on any doubt:
-//   - the reply's plain prose is at least `LANGUAGE_MIN_PROSE_CHARS` long
-//     (fenced code, inline code, blockquotes and quoted text are left out);
-//   - that prose clearly reads as English: at least a fifth of its words are
-//     English function words that are no word of the expected language, and
-//     the expected language's own words are rare in it;
-//   - the owner's last prompt shows the expected language: at least two of its
-//     words, and more than it has English ones. A prompt that is short, in
-//     English, mixed or unreadable never fires the rule, so an owner who
-//     switches to English for a moment is never answered with a reminder.
+// - the reply's plain prose is at least `LANGUAGE_MIN_PROSE_CHARS` long
+// (fenced code, inline code, blockquotes and quoted text are left out);
+// - that prose clearly reads as English: at least a fifth of its words are
+// English function words that are no word of the expected language, and
+// the expected language's own words are rare in it;
+// - the owner's last prompt shows the expected language: at least two of its
+// words, and more than it has English ones. A prompt that is short, in
+// English, mixed or unreadable never fires the rule, so an owner who
+// switches to English for a moment is never answered with a reminder.
 // A language with no word list (or "en") never fires. Words, not guesses: a
 // reply is judged on function-word counts only, so a wrong verdict needs a
 // reply that is mostly English function words inside a conversation the owner
@@ -1736,7 +1736,7 @@ fn language_gate_open(rule: &OptInRule, haystack_lower: &str, prompt_lower: &str
 // --------------------------------------------------------- list exemption
 //
 // FALSE BLOCK A, reported by the owner from other sessions, fixed
-// 2026-09-07: `answer-is-too-long` blocked a reply that was a list the owner
+// `answer-is-too-long` blocked a reply that was a list the owner
 // had explicitly asked for - its only two escapes (a quoted blockquote, a
 // code fence) have nothing to do with an ordinary markdown list, so a long,
 // entirely compliant list had no way to pass. The fix is deliberately
@@ -1826,7 +1826,7 @@ fn list_exempted(rule: &OptInRule, prompt_lower: &str, haystack_lower: &str) -> 
 
 /// Whether the owner's prompt explicitly asked for a summary or an overview
 /// (`overview_request_any_of`) and the reply is still within the longer
-/// allowance that earns (`overview_max_chars`). Found 2026-10-09 by the
+/// allowance that earns (`overview_max_chars`). by the
 /// answer-guard sweep: the owner asked "Kan je eens samenvatten wat de nieuwe
 /// gebruiker te zien krijgt", and the reply WAS that overview, about 1,100
 /// characters of structured prose; the length rule held it because
@@ -1842,7 +1842,7 @@ fn overview_allowed(rule: &OptInRule, prompt_lower: &str, haystack_lower: &str) 
 
 // ------------------------------------------------- the first-session list
 //
-// THE DEFECT THIS CLOSES (blind test of a new user's first session, 2026-10-10).
+// Why:
 // The first reply of a new install MUST show the numbered list of everything the
 // install arranged (`ops::questionnaire::render_list`, twelve lines, about 2,900
 // characters). The user did not ask for an overview, so the style rules about the
@@ -1887,7 +1887,7 @@ pub fn is_setup_list_reply(haystack_lower: &str) -> bool {
 
 // ------------------------------------------------------- reader scope
 //
-// THE DEFECT THIS FIELD FIXES, decided by the owner 2026-09-09, the same day
+// Why: the same day
 // `serve/src/bin/serve.rs` first gave a subagent's Stop a blanket exemption
 // from this whole guard. That exemption was all-or-nothing: EVERY rule in
 // the rulebook stopped applying to a subagent's own reply, the moment the
@@ -1987,14 +1987,14 @@ fn with_owner_request(text: &str, rule: &OptInRule, prompt: &str) -> String {
     text.replace(OWNER_REQUEST_PLACEHOLDER, &quote).replace("  ", " ")
 }
 
-/// Said once after the short reminders when two rules of one tier fire (step 33).
+/// Said once after the short reminders when two rules of one tier fire.
 /// A guard's note about a refused edit or a change it forced is not padding, and
 /// the length rule must not make a writer drop it.
 const COMBINED_HOLD_TAIL: &str =
     "Keep any one-line note that a guard refused an edit or forced a change to your work: that is not cut.";
 
 /// A reminder that cannot know what the owner asked for says so with this
-/// placeholder; the hold then carries his own words instead of a guess (step 32:
+/// placeholder; the hold then carries his own words instead of a guess (
 /// "the owner asked for the test result" made an agent drop the "what you
 /// changed" the same prompt also asked for).
 const OWNER_REQUEST_PLACEHOLDER: &str = "{owner_request}";
@@ -2092,7 +2092,7 @@ fn prompt_sentences(prompt: &str) -> Vec<&str> {
 
 /// `text` without a store id in brackets: a block message is read by a writer
 /// who has no use for "(mcp-0a1b2c3d)" or "(alpha:mem-0a1b2c3d)" - the
-/// reminder says what to do, never which stored note says so (step 29). Only a
+/// reminder says what to do, never which stored note says so. Only a
 /// bracket holding nothing but such an id is removed, with the space before it.
 pub fn without_internal_ids(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -2163,7 +2163,7 @@ fn evaluate_opt_in_checked(
                 return None;
             }
             // A check the turn really ran, or one the answer names, is evidence of
-            // a claim of checking (step 33): whoever reads the claim can test it.
+            // a claim of checking: whoever reads the claim can test it.
             if takes_evidence(r) && (turn_commands.iter().any(|c| names_a_check(&c.to_lowercase())) || names_a_check(haystack_lower)) {
                 return None;
             }
@@ -2195,7 +2195,7 @@ fn evaluate_opt_in_checked(
         })
         .collect();
     // Two rules of one tier on one reply: each says its requirement once, in its
-    // short form, and the tail is said once (step 33). A rule without a short
+    // short form, and the tail is said once. A rule without a short
     // form keeps its full reminder.
     let mut out: Vec<(Tier, String)> = Vec::new();
     for (i, (rule, reminder, said_len)) in fired.iter().enumerate() {
@@ -2237,7 +2237,7 @@ fn names_a_check(lower: &str) -> bool {
 /// this matcher can ever produce - ALLOW is simply both fields `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardVerdict {
-    /// Same shape, same "[THOR] ... || ..." formatting, as `block_reason`'s
+    /// Same shape, same "[THOR]... ||..." formatting, as `block_reason`'s
     /// own return value - built only from `Tier::Block` fires. `Some` means
     /// exactly what it always meant: stop the reply.
     pub block_reason: Option<String>,
@@ -2324,7 +2324,7 @@ mod tests {
         format!("{marker} {}", "x".repeat(700))
     }
 
-    /// THE DEFECT THIS PREVENTS: a long technical answer with a commit hash and
+    /// Why: a long technical answer with a commit hash and
     /// no TLDR goes out unchallenged. It was true for a whole session.
     #[test]
     fn a_long_technical_answer_without_tldr_is_blocked() {
@@ -2340,7 +2340,7 @@ mod tests {
     }
 
     /// The min_chars floor: a two-line status note with one technical word is
-    /// not a report and must not be blocked (measured defect in 1.0: a
+    /// not a report and must not be blocked
     /// 230-char closing line blocked for the word "pushed").
     #[test]
     fn a_short_technical_note_is_below_the_floor_and_passes() {
@@ -2400,7 +2400,7 @@ mod tests {
         format!("{} {marker}", "detail ".repeat(100))
     }
 
-    /// THE DEFECT THIS PREVENTS: a summary that genuinely comes first, before
+    /// Why: a summary that genuinely comes first, before
     /// any jargon, still trips a summary-first rule - the shape of the b01
     /// false block (RESPONSE-GUARD-BLIND.md), fixed here at the position
     /// level instead of by growing the escape vocabulary.
@@ -2460,7 +2460,7 @@ mod tests {
        "reminder":"an unrecognized tier value - must still behave like block"}
     ]"#;
 
-    /// THE DEFECT THIS PREVENTS: a rule the owner has explicitly marked WARN
+    /// Why: a rule the owner has explicitly marked WARN
     /// (SPEC-ENFORCEMENT.md 1.1 - "emit text, never stop the action") still
     /// ends up stopping the reply, because `respond.rs` parsed the tier and
     /// then discarded it.
@@ -2524,7 +2524,7 @@ mod tests {
     ]"#;
 
     /// THE EXACT ANSWER that was wrongly blocked (FALSE BLOCK B, reported by
-    /// the owner from other sessions, fixed 2026-09-07): five real commit
+    /// the owner from other sessions,): five real commit
     /// shas named after the plural "commits" (the rule's own escape said
     /// "commit " - singular, trailing space - so it never matched), and two
     /// real files with no line number attached. `none_of_patterns` must let
@@ -2560,7 +2560,7 @@ mod tests {
         assert!(v.block_reason.is_none(), "{:?}", v.block_reason);
     }
 
-    // ------------------------------------------ checked citations (2026-09-26)
+    // ------------------------------------------ checked citations
 
     /// The caller's lookup, stood in for: only `src/real.rs` exists, and it
     /// has ten lines.
@@ -2643,7 +2643,7 @@ mod tests {
         assert!(v.block_reason.is_none(), "{:?}", v.block_reason);
     }
 
-    // ---------------------------------- commits, line numbers (2026-09-26)
+    // ---------------------------------- commits, line numbers
 
     /// A repository whose one commit's short form is all digits (about one
     /// commit in forty-three is like that).
@@ -2656,7 +2656,7 @@ mod tests {
         guard_verdict(Some(EVIDENCE_RULEBOOK), msg, "", false, Some(&lookup)).block_reason
     }
 
-    /// THE FLAKE (step 31 report): a real sha whose first eight characters are
+    /// THE FLAKE: a real sha whose first eight characters are
     /// all digits was not looked up at all, so "commit 12345678" never counted.
     #[test]
     fn a_real_commit_written_as_eight_digits_counts_when_it_is_named_as_a_commit() {
@@ -2745,7 +2745,7 @@ mod tests {
         assert!(!held("Verified: the pipeline, although line 30 is not checked."));
     }
 
-    // ------------------------------------------ reported speech (2026-09-26)
+    // ------------------------------------------ reported speech
 
     /// Mirrors the owner's own `claim-no-access-without-checking` rule, with
     /// the new field set, and a twin without it.
@@ -2761,7 +2761,7 @@ mod tests {
         guard_verdict(Some(OWN_CLAIMS_RULEBOOK), msg, "", false, None).block_reason.is_some()
     }
 
-    /// THE FALSE BLOCK THIS CLOSES, in the shapes a report takes.
+    /// Why: in the shapes a report takes.
     #[test]
     fn another_partys_reported_or_quoted_words_do_not_fire() {
         for msg in [
@@ -2817,7 +2817,7 @@ mod tests {
     }
 
     /// The owner's `claim-no-access-without-checking` rule as narrowed on
-    /// 2026-10-02: the bare "geen toegang" is gone, only first-person forms
+    /// The bare "geen toegang" is gone, only first-person forms
     /// remain. (The repo ships no copy of this rule in its example rulebook,
     /// so this is an inline copy of the live rule.)
     const NARROWED_NO_ACCESS_RULEBOOK: &str = r#"[
@@ -2833,8 +2833,8 @@ mod tests {
         guard_verdict(Some(NARROWED_NO_ACCESS_RULEBOOK), msg, "", false, None).block_reason.is_some()
     }
 
-    /// FALSE FIRE SEEN LIVE 2026-10-02: a sentence about a third party's
-    /// permission scope ("De assistent ... geen toegang tot ...") is not the
+    /// FALSE FIRE a sentence about a third party's
+    /// permission scope ("De assistent... geen toegang tot...") is not the
     /// assistant claiming it cannot reach something.
     #[test]
     fn a_third_partys_permission_scope_does_not_fire_the_no_access_rule() {
@@ -2878,7 +2878,7 @@ mod tests {
         assert!(contains_commit_sha("commits a2770f8e en BE1E8B3B"));
     }
 
-    // ------------------------------------------- step 29: the reminder's words
+    // The reminder's words
 
     #[test]
     fn an_internal_id_in_a_bracket_is_not_part_of_the_message() {
@@ -2935,7 +2935,7 @@ mod tests {
         assert!(!reason.contains("no test counts"), "{reason}");
     }
 
-    // ------------------------------- step 32: the length hold does not guess the request
+    // The length hold does not guess the request
 
     const QUOTING_RULEBOOK: &str = r#"[
       {"id":"answer-is-too-long","tier":"block","owner_reading_only":true,
@@ -2948,7 +2948,7 @@ mod tests {
     const TWO_ITEM_PROMPT: &str = "Maak het lettertype in de widget een keer laadbaar. Draai daarna alle tests. \
                                    Geef op het einde kort wat je veranderde en de echte testuitslag. Verder niets.";
 
-    /// THE DEFECT (field test 7): the hold said "give the test result and the
+    /// THE DEFECT: the hold said "give the test result and the
     /// count", so the agent dropped "what you changed", which the prompt also
     /// asked for. The hold now quotes the owner's own sentence instead.
     #[test]
@@ -3025,7 +3025,7 @@ mod tests {
 
     /// THE SECOND ROUND (found while replaying field test 7): after a hold, Claude
     /// Code writes the hold's own text into the transcript as a user line
-    /// (`isMeta`, "Stop hook feedback: ..."). It is not something the owner
+    /// (`isMeta`, "Stop hook feedback:..."). It is not something the owner
     /// typed, and must never be read as his prompt - or the next hold would
     /// quote THOR's own words as his request.
     #[test]
@@ -3045,7 +3045,7 @@ mod tests {
         );
     }
 
-    // ------------------------------- step 33: a claim backed by a tool call of the turn
+    // A claim backed by a tool call of the turn
 
     const CLAIM_RULEBOOK: &str = r#"[
       {"id":"checked-claim-needs-evidence","tier":"block",
@@ -3066,7 +3066,7 @@ mod tests {
 ")
     }
 
-    /// THE DEFECT (field test 8): "Gecontroleerd: de syntaxcontrole is geslaagd" after a
+    /// THE DEFECT: "Gecontroleerd: de syntaxcontrole is geslaagd" after a
     /// real `sh -n` in the same turn was held for "no evidence".
     #[test]
     fn a_claim_backed_by_a_check_run_in_the_same_turn_passes() {
@@ -3110,9 +3110,9 @@ mod tests {
         assert_eq!(turn_commands(&transcript), vec!["[tool] Read a".to_string(), "ls".to_string()]);
     }
 
-    // -------------- step 59: the turn's own tool calls back a claim, for a rule that opts in
+    // The turn's own tool calls back a claim, for a rule that opts in
     //
-    // THE FALSE BLOCK (owner, 2026-10-09): "Zelf nagekeken ... ik heb de scripts van de
+    // THE FALSE BLOCK (owner): "Zelf nagekeken... ik heb de scripts van de
     // admin-pagina zelf gecontroleerd: alle drie in orde. Ingelogd heb ik het niet gezien"
     // was held for "no evidence" although the turn had run curl, git and a node check. The
     // reminder asked for a path:line, which the owner's short-answer rule forbids. A rule
@@ -3189,7 +3189,7 @@ mod tests {
         }
     }
 
-    /// Collect 17b: any look in the turn used to back any claim of checking. A
+    /// Any look in the turn must not back any claim of checking. A
     /// look at something the claim does not name - another file, a listing, a
     /// folder - does not.
     #[test]
@@ -3409,7 +3409,7 @@ mod tests {
         assert!(unreadable.warn_reason.is_some(), "no prompt to read: the rule keeps applying");
     }
 
-    // ------------------------------------- step 33: one short hold when two rules fire
+    // One short hold when two rules fire
 
     const TWO_FIRE_RULEBOOK: &str = r#"[
       {"id":"no-tldr","tier":"block","any_of":["gepusht"],"none_of":["tldr"],"min_chars":600,
@@ -3462,7 +3462,7 @@ mod tests {
     }
 
     /// A long reply with NO list shape at all - plain running prose, also
-    /// well past `min_chars`, used to prove the exemption is for the LIST,
+    /// well past `min_chars`, proves the exemption is for the LIST,
     /// not merely for "a reply that follows a list-asking prompt".
     fn long_prose_reply() -> String {
         format!(
@@ -3501,7 +3501,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS (FALSE BLOCK A): a list the owner explicitly
+    /// Why: (FALSE BLOCK A): a list the owner explicitly
     /// asked for was blocked purely for its length. Prompt asks for one
     /// ("lijst", "alle"), reply genuinely is one - must pass.
     #[test]
@@ -3548,7 +3548,7 @@ mod tests {
         s.chars().take(chars).collect()
     }
 
-    /// THE CASE FOUND 2026-10-09: "Kan je eens samenvatten ..." answered with a
+    /// THE CASE "Kan je eens samenvatten..." answered with a
     /// ~1,100 character overview in prose. It was held; it must pass.
     #[test]
     fn an_overview_the_owner_asked_to_have_summarised_may_run_longer() {
@@ -3626,7 +3626,7 @@ mod tests {
         assert_eq!(last_user_prompt(jsonl).as_deref(), Some("echte vraag van de eigenaar"));
     }
 
-    /// An array-shaped `content` that DOES carry a plain text block (a real
+    /// An array-shaped `content` that DOES carry a plain text block
     /// prompt that also attached an image, say) is read that far.
     #[test]
     fn last_user_prompt_reads_the_text_block_of_an_array_shaped_turn() {
@@ -3671,7 +3671,7 @@ mod tests {
 
     // ------------------------------------------------------- reader scope
     //
-    // `owner_reading_only` (2026-09-09): proves the matcher-level contract
+    // `owner_reading_only`: proves the matcher-level contract
     // this file's own "reader scope" doc comment (above `evaluate_opt_in`)
     // states, independent of the hook wiring - `serve/tests/
     // response_guard_subagent_gate.rs` and `serve/tests/
@@ -3687,7 +3687,7 @@ mod tests {
        "reminder":"this rule carries no owner_reading_only key at all"}
     ]"#;
 
-    /// THE DEFECT THIS PREVENTS: a rule the owner has explicitly marked as
+    /// Why: a rule the owner has explicitly marked as
     /// being about his own reading of a reply must not catch a subagent -
     /// the field genuinely doing what it says, not merely existing.
     #[test]
@@ -3738,7 +3738,7 @@ mod tests {
         assert!(v.block_reason.is_some(), "a malformed value must be treated as not-marked, so it still catches a subagent");
     }
 
-    // ------------------------------------------------- negated claims (step 27)
+    // ------------------------------------------------- negated claims
 
     const VERSION_RULE: &str = r#"[{"id":"no-version-number-on-ship","tier":"block","affirmative_only":true,
         "any_of":["gepusht","gedeployed","pushed","deployed"],"none_of":["versie","version"],

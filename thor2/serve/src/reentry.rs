@@ -17,32 +17,32 @@
 //! rule: behavior that only a convention protects is a design defect):
 //!
 //! - `THOR_JUDGE_DEPTH` is an ordinary environment variable - the one
-//!   mechanism the OS itself guarantees is inherited by an entire child
-//!   process tree, on every platform this workspace targets. It carries NO
-//!   private data, just a small non-negative integer.
+//! mechanism the OS itself guarantees is inherited by an entire child
+//! process tree, on every platform this workspace targets. It carries NO
+//! private data, just a small non-negative integer.
 //! - `judge::run_judge_command` marks the ONE child it spawns (the
-//!   configured judge command, e.g. `claude`) one level deeper than this
-//!   process' own depth (`mark_child`, called exactly once, in exactly that
-//!   one place). Every process that command goes on to start - the `claude`
-//!   binary itself, any hook IT fires (including another `serve hook`
-//!   invocation), any MCP server it registers - inherits that same
-//!   environment variable, whether or not each of those children
-//!   individually knows anything about THOR at all.
+//! configured judge command, e.g. `claude`) one level deeper than this
+//! process' own depth (`mark_child`, called exactly once, in exactly that
+//! one place). Every process that command goes on to start - the `claude`
+//! binary itself, any hook IT fires (including another `serve hook`
+//! invocation), any MCP server it registers - inherits that same
+//! environment variable, whether or not each of those children
+//! individually knows anything about THOR at all.
 //! - `serve/src/bin/serve.rs`'s `cmd_hook` (the ONLY entry point Claude Code
-//!   itself ever invokes, via the hooks THOR installs) checks this mark
-//!   FIRST, before the store is opened or any surface runs: present at all
-//!   (depth >= 1) means "this process is a descendant of a judge call", and
-//!   the correct behavior is to do NOTHING - the same shape as every other
-//!   fail-open path in this hook (exit 0, never speak, never write).
+//! itself ever invokes, via the hooks THOR installs) checks this mark
+//! FIRST, before the store is opened or any surface runs: present at all
+//! (depth >= 1) means "this process is a descendant of a judge call", and
+//! the correct behavior is to do NOTHING - the same shape as every other
+//! fail-open path in this hook (exit 0, never speak, never write).
 //! - `judge::run_judge_command` ALSO checks the mark on ITSELF, before
-//!   spawning anything, as a second, independent line of defense: if this
-//!   process is somehow already running under the mark (a future caller of
-//!   `run_judge`/`run_judge_command` that is not `cmd_hook`, a bug in the
-//!   first guard, anything at all), it refuses to spawn and returns `None` -
-//!   which every existing caller already treats as "no verdict", the same
-//!   fail-open fallback path as a judge command that cannot be spawned or a
-//!   run that times out. It never blocks; a nested judge call is refused
-//!   explicitly, not silently guessed at.
+//! spawning anything, as a second, independent line of defense: if this
+//! process is somehow already running under the mark (a future caller of
+//! `run_judge`/`run_judge_command` that is not `cmd_hook`, a bug in the
+//! first guard, anything at all), it refuses to spawn and returns `None` -
+//! which every existing caller already treats as "no verdict", the same
+//! fail-open fallback path as a judge command that cannot be spawned or a
+//! run that times out. It never blocks; a nested judge call is refused
+//! explicitly, not silently guessed at.
 //!
 //! A depth COUNTER, not a boolean, costs nothing here (one more environment
 //! variable write, one more integer parse) and buys real observability: "how
@@ -128,7 +128,7 @@ pub fn mark_child(command: &mut Command) {
 mod tests {
     use super::*;
 
-    /// THE DEFECT THIS PREVENTS: an ordinary hook invocation - no
+    /// Why: an ordinary hook invocation - no
     /// `THOR_JUDGE_DEPTH` anywhere in its environment at all - is ever read
     /// as reentrant. This must be the invisible, default case: absent parses
     /// to depth 0, and depth 0 is not reentrant.

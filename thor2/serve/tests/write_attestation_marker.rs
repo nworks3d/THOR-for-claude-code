@@ -1,4 +1,4 @@
-//! The write marker (step 12), end to end through the real compiled `serve
+//! The write marker, end to end through the real compiled `serve
 //! hook` binary: a THOR write the PreToolUse hook lets through gets one more
 //! line of context, "[THOR] write attested: <tool_use_id> <16 hex>", naming
 //! the call and the digest of its arguments. Claude Code records that context

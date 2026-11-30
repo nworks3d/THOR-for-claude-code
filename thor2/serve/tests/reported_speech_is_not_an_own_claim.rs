@@ -2,7 +2,7 @@
 //! binary on a Stop payload: a rule about the assistant's OWN claims does not
 //! fire on what the assistant reports another party said.
 //!
-//! THE FALSE BLOCK THIS CLOSES (2026-09-26): the rule that demands "verify
+//! Why: the rule that demands "verify
 //! before claiming you cannot" held an answer that only quoted another model
 //! ("het model meldde geen toegang te hebben") and claimed nothing itself. A
 //! real "I cannot", in either language, still has to be held.

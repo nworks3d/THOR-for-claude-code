@@ -1,6 +1,6 @@
 //! A THOR program that something calls but that is not on disk.
 //!
-//! THE DEFECT THIS CLOSES. On 2026-10-11 Windows Defender quarantined THOR's
+//! Why: On Windows Defender quarantined THOR's
 //! sync program as a false positive. The hourly ship task then failed for two
 //! days and nothing said why, because nothing checked that the program a hook,
 //! the tool server entry or a scheduled task calls is actually there. This

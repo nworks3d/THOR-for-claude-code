@@ -40,7 +40,7 @@ const RULEBOOK_WITHOUT_THE_NEW_FIELDS: &str = r#"[
   }
 ]"#;
 
-/// THE DEFECT THIS PREVENTS: a change meant to be purely additive silently
+/// Why: a change meant to be purely additive silently
 /// changing how many rules a rulebook parses to.
 #[test]
 fn a_rulebook_without_the_new_fields_parses_to_the_same_count_through_both_paths() {
@@ -66,7 +66,7 @@ fn a_rule_asking_for_neither_field_defaults_to_no_position_and_block() {
     }
 }
 
-/// THE DEFECT THIS PREVENTS: adding `before`/`tier` support changing what an
+/// Why: adding `before`/`tier` support changing what an
 /// untouched rulebook actually blocks. For a battery built from the
 /// fixture's own trigger vocabulary plus a compliant reply, an empty reply
 /// and a below-the-floor reply, the old path and the new path must agree

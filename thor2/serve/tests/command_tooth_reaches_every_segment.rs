@@ -3,8 +3,8 @@
 //! unit on token boundaries, and judges each segment under the project it
 //! runs in.
 //!
-//! THE DEFECT THIS CLOSES, measured on the owner's own transcripts
-//! (2026-09-28): a rule bound to `docker exec` refused only the bare
+//! Why: measured on the owner's own transcripts
+//! A rule bound to `docker exec` refused only the bare
 //! `docker exec <container> node -e ...`, and let the same call through
 //! after `cd /srv &&`, behind `ssh host "..."`, in `$(...)`, in a loop or
 //! under `sudo -u root` - about half of the real calls it was written for.
@@ -432,7 +432,7 @@ fn a_segment_run_in_another_checkout_is_judged_by_that_checkouts_rules() {
 /// project of its own), and so is a folder whose marker names a project this
 /// store has never heard of: neither is a project the memory knows, so
 /// neither silences alpha's rules - alpha's irreversible container rule still
-/// refuses there. Since 2026-10-09 the price is lower for `git` alone, which
+/// refuses there. the price is lower for `git` alone, which
 /// acts on the repository that holds its folder: a push in such a repository
 /// is not a push of alpha (a scratch repository, or another repository the
 /// memory knows nothing of). A folder in no repository at all keeps the
@@ -475,7 +475,7 @@ fn the_stated_price_a_folder_of_no_known_project_is_judged_under_the_session() {
 }
 
 /// A `cd` that did not take effect never moves a command out of the
-/// session's project - the measured exit (2026-09-28): `(cd ../beta) && git
+/// session's project - the measured exit: `(cd../beta) && git
 /// push` pushed alpha, was judged as run in beta, and alpha's push ban only
 /// advised. A `cd` in a subshell ends with it, a `cd` in a pipeline or sent
 /// to the background never takes effect, a `cd` after `&&`/`||` or inside an
@@ -532,7 +532,7 @@ fn the_place_of_a_cd_reaches_into_a_wrapper_and_ends_with_its_subshell() {
     green(&fx, &a, "Bash", "(cd //nas-share/docker/acme-prod && ls) && git reset --hard origin/main");
 }
 
-/// The measured crash (2026-09-28): two thousand `$(` after a forbidden
+/// The measured crash: two thousand `$(` after a forbidden
 /// command overflowed the hook's stack, the hook exited with a crash code,
 /// and a hook that crashes lets the call through. Through the real hook: it
 /// exits 0 and refuses, with the nest before or after the command, and a
@@ -553,7 +553,7 @@ fn a_crafted_nest_never_crashes_the_hook() {
 
 /// A `cd` the shell refuses moves nothing, and a work tree names no
 /// repository - each form measured against Git Bash 5.3 and Windows
-/// PowerShell 5.1 (2026-09-28): every call here pushes alpha, so alpha's
+/// PowerShell 5.1: every call here pushes alpha, so alpha's
 /// push ban refuses it. Before, each was judged as run in beta. The same
 /// folder named the way the shell takes it still moves the push into beta.
 #[test]
@@ -597,8 +597,8 @@ fn a_cd_the_shell_refuses_or_a_work_tree_never_moves_a_command_out_of_the_sessio
     }
 }
 
-/// Arithmetic hides no command from the hook (measured against Git Bash
-/// 5.3, 2026-09-28): a `<<` in `((...))`, `$[...]` or `for ((...))` is a
+/// Arithmetic hides no command from the hook
+/// 5.3): a `<<` in `((...))`, `$[...]` or `for ((...))` is a
 /// shift, never a heredoc, a command inside arithmetic runs, and `$((cmd) )`
 /// is a command substitution. Before, the first three hid the next line.
 #[test]
@@ -625,7 +625,7 @@ ls");
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

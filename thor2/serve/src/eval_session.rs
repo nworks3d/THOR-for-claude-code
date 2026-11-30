@@ -1,9 +1,9 @@
 //! Where an evaluation starts: in the log, with the lists its report is held
-//! to frozen inside the start record (step 13 of the watertight teeth build),
+//! to frozen inside the start record,
 //! and with THOR deciding the project's old rules itself before anything is
-//! asked of the session (step 14).
+//! asked of the session.
 //!
-//! WHY THE LOG AND NOT A SIDECAR. Until step 13 the hook handed the start
+//! WHY THE LOG AND NOT A SIDECAR. the hook handed the start
 //! over to the tool server in a small file beside the store
 //! (`evaluation-sessions.json`). Any local process could write that file:
 //! editing it moved the start, emptied the list, or tied a filing to a
@@ -17,20 +17,20 @@
 //! WHAT STARTS ONE. Three signals, all in the hook (`bin/serve.rs`):
 //! - the Stop hook asking for the evaluation;
 //! - the owner typing the routine's command as the first word of a prompt
-//!   (`/t-eval` or `/thor-eval`, or a name listed in `extra_names_path`) -
-//!   always, whether or not the evaluation is due yet, and never from a
-//!   prompt a subagent receives;
+//! (`/t-eval` or `/thor-eval`, or a name listed in `extra_names_path`) -
+//! always, whether or not the evaluation is due yet, and never from a
+//! prompt a subagent receives;
 //! - a `Skill` (or `SlashCommand`) call naming the routine, but ONLY while
-//!   the evaluation is actually due (the Stop hook would ask for it now).
-//!   Otherwise that call starts nothing and gets one of two plain answers
-//!   (`not_due_note`, `continue_note`).
+//! the evaluation is actually due (the Stop hook would ask for it now).
+//! Otherwise that call starts nothing and gets one of two plain answers
+//! (`not_due_note`, `continue_note`).
 //!
 //! An evaluation stays open until its own report is on the log (or it grows
 //! older than `model::store::EVALUATION_OPEN_HOURS`), so a second signal - an
 //! ask on a later turn, the command typed again - never moves the start and
 //! never grows the lists: it gets the open one back.
 //!
-//! THE MACHINE DECIDES THE OLD RULES AT THE START (step 14). `start` writes
+//! THE MACHINE DECIDES THE OLD RULES AT THE START. `start` writes
 //! the start record FIRST (the judgement list and the open points), then
 //! runs `machine_pass` under a time box, then writes ONE more event on the
 //! same record - the batch record - with what is left for the session: the
@@ -51,8 +51,8 @@
 //! `retest`, the only name the store takes that mark from). A rule held by
 //! something only the owner can lift
 //! - no registered working copy, a working tree that is mid-change - goes to
-//!   THOR's own open point for that subject, written and closed by
-//!   `eval-machine`. Only what needs the agent is handed to the session.
+//! THOR's own open point for that subject, written and closed by
+//! `eval-machine`. Only what needs the agent is handed to the session.
 
 use crate::legit::Corpus;
 use crate::project;
@@ -123,8 +123,8 @@ pub fn open_evaluation(store: &EventStore, session_id: &str, project: &str) -> O
     })
 }
 
-/// READ-TIME FALLBACK FOR WHERE IT FIRED (step 26, field test 2 defect 1): a
-/// start record written by a build before step 24 carries no frozen places
+/// READ-TIME FALLBACK FOR WHERE IT FIRED: a
+/// start record written by a build carries no frozen places
 /// (`Frozen::fired`), and its note said "where it fired was not recorded" for
 /// every item although the log held each firing. Such a start gets the places
 /// computed now, from the log, exactly as a start freezes them: the evaluating
@@ -240,7 +240,7 @@ pub fn start(db: &Path, store: &mut EventStore, session_id: &str, project: &str,
     try_start(db, store, session_id, project, started_by).ok()
 }
 
-/// Why a start signal started nothing (step 24).
+/// Why a start signal started nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartRefused {
     /// ONE EVALUATION PER PROJECT: another session runs this project's
@@ -748,7 +748,7 @@ fn a4_call(store: &EventStore, id: &str) -> String {
 /// THE STILL-OWED ANSWER to a write that changed nothing. A bare
 /// `revise(id)` on a rule that an open evaluation owes on its batch or its A4
 /// list changes nothing a trial reads, so the trial runs none and the reply
-/// used to read "teeth unchanged" as if the rule were settled. This says
+/// must not read "teeth unchanged" as if the rule were settled. This says
 /// plainly that it is NOT, and prints the line the start note shows for it
 /// with its exits (a demotion's two exits, a batch item's fix and call).
 /// `None` when no open evaluation of the item's project owes it.
@@ -826,7 +826,7 @@ fn try_one(store: &mut EventStore, db: Option<&Path>, candidate: &Candidate, cor
             ..machine_item(id, MachineOutcome::Blocked, format!("blocked: {blocker}"))
         },
         Maintenance::NeedsAgent(why) if tried.a4_only => {
-            // The room the rewording has (step 24): field case 2026-10-01, five
+            // The room the rewording has: field case five
             // appends refused for running past the limit, never retried.
             let used = model::store::show(store, id).map(|item| item.text.chars().count()).unwrap_or(0);
             let max = model::gate::MAX_TEXT_CHARS;
@@ -999,7 +999,7 @@ fn point_text_of(store: &EventStore, project: &str, blocker: &Blocker, rules: &[
                 .and_then(|item| model::store::full_place_occupants(store, &item, &anchor))
                 .unwrap_or_default();
             let shown = occupants.iter().map(|(id, text)| format!("'{id}' ({})", first_words(text))).collect::<Vec<_>>().join("; ");
-            // STEP 26: this point exists only while no fact on the place
+            // This point exists only while no fact on the place
             // honestly gives way - every one a heavier rule whose check can
             // refuse. A place with an honest exit is the agent's (its batch
             // line names the occupants and the exits), never the owner's.
@@ -1063,7 +1063,7 @@ fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Option<String
 
 /// The live rules of `project` whose check reads the full place `path` without
 /// being anchored to it, and that no fact there honestly gives way for (the
-/// step 26 rule): the rules THOR's open point for that place holds.
+/// Rule): the rules THOR's open point for that place holds.
 fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::path::Path) -> Vec<String> {
     crate::live::live_items(store)
         .into_iter()
@@ -1075,7 +1075,7 @@ fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::
                         model::checkout::crowded_path_anchor(store, &li.item, root, path).is_some()
                     }
                     // A contains or absent check the rule is not anchored
-                    // to, on that same full place (step 24).
+                    // to, on that same full place.
                     Some(Check::Contains { path: p, .. } | Check::Absent { path: p, .. } | Check::AbsentAll { path: p, .. })
                         if p == path =>
                     {
@@ -1088,7 +1088,7 @@ fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::
         .collect()
 }
 
-/// The words a full-place point had before step 26 (2.5), when the owner
+/// The words a full-place point had when the owner
 /// "decided which fact gives way". A point still carrying them was written by
 /// an older build and is judged again under the current rule.
 /// The session id THOR's own writes at a session start carry: no session's.
@@ -1096,7 +1096,7 @@ pub const MACHINE_SESSION: &str = "machine";
 
 const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives way";
 
-/// THE POINTS AN OLDER BUILD LEFT (step 27, D4). A full-place open point written
+/// THE POINTS AN OLDER BUILD LEFT. A full-place open point written
 /// before 2.5 still says the owner decides which fact gives way, and went on
 /// saying so until some evaluation started in its project. Judged again here,
 /// at the first start of a session in that project: closed when no rule is held
@@ -1106,8 +1106,8 @@ const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives way";
 /// does nothing the second time. Written as THOR's eval-machine, like every
 /// machine point; returns the ids it closed or reworded.
 ///
-/// NO SESSION ID (step 29): THOR's own housekeeping at a session start is not
-/// the session's work. Written under the agent's session id (field 2026-10-02:
+/// NO SESSION ID: THOR's own housekeeping at a session start is not
+/// the session's work. Written under the agent's session id
 /// a retraction by eval-machine under a headless agent's session), it read as
 /// something that session did. It is written under `MACHINE_SESSION`.
 pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> Vec<String> {
@@ -1198,7 +1198,7 @@ fn machine_pass_until(
     }
     let reached_all = machine.not_reached == 0;
     for (blocker, rules) in &held {
-        // THE OWNER QUEUE (step 16, B5): a subject a valid evaluation already
+        // THE OWNER QUEUE: a subject a valid evaluation already
         // filed past, still blocked now, is the owner's to decide - the
         // point says so, naming every carrying session with its date.
         let carried_by = model::store::carriers_of(store, project, blocker.subject(), i64::MAX);
@@ -1214,7 +1214,7 @@ fn machine_pass_until(
     // A point of an earlier start that this pass found no rule blocked by:
     // closed when its blocker no longer holds, kept when it does (the pass
     // may not have reached its rules). The project's own points, and THOR's
-    // store-wide one for the rules with no project (step 21).
+    // store-wide one for the rules with no project.
     let earlier: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))
         .into_iter()
         .chain(model::store::open_points(store, None))
@@ -1227,7 +1227,7 @@ fn machine_pass_until(
         let (Some(code), Some(subject)) = (point.blocker.clone(), point.subject.clone()) else { continue };
         let blocker = MachineBlocker { code, subject };
         // A per-project point for the rules with no project, the shape the
-        // build before step 21 wrote: the one store-wide point replaces it.
+        // build wrote: the one store-wide point replaces it.
         if blocker.to_blocker().is_global_rules() && point.id != model::store::GLOBAL_RULES_POINT_ID {
             let reason = format!("replaced by THOR's one store-wide point '{}'", model::store::GLOBAL_RULES_POINT_ID);
             if model::store::retract_machine_point(store, eval_machine(), &session, &point.id, &reason).is_ok() {
@@ -1495,7 +1495,7 @@ fn quoted(ids: &[String]) -> String {
 /// How much of the start note the session is shown at most, in bytes: Claude
 /// Code keeps a hook output over `HOOK_OUTPUT_LIMIT_BYTES` in a file and shows
 /// the agent only its first 2 KB, and a cut at that limit lost whole sections
-/// without a word (field 2026-10-07: the signals never arrived). The margin
+/// without a word (the signals never arrived). The margin
 /// is for the cut's own line; what rides in front of the note (the Stop ask,
 /// the continue line) is taken off the budget (`start_note_after`).
 pub const START_NOTE_BUDGET: usize = 9_300;
@@ -1855,7 +1855,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
     if frozen.judgement.is_empty() {
         out.push_str("no item that fired in this session, or in another session of this project, owes a verdict, so the report is held to no judgement.");
     } else {
-        // WHERE IT FIRED, under each item (step 24): the last distinct places
+        // WHERE IT FIRED, under each item: the last distinct places
         // this session served it, frozen with the list. A long list shows one
         // place per item, so the note stays bounded.
         let per_item = if frozen.judgement.len() > model::store::FIRED_FULL_LIST_MAX { 1 } else { model::store::FIRED_TRIGGERS };
@@ -1900,7 +1900,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
                 out.push_str(&format!("\n   - '{item}'{}", compact_fired_line(frozen.fired.get(item))));
                 continue;
             }
-            // CHECK TRUTH FIRST, on every line (step 26): field test 2 saw
+            // CHECK TRUTH FIRST, on every line: field test 2 saw
             // ten verdicts given in five seconds with no look at whether the
             // items were still true; the advice stood once, above the list.
             out.push_str(&format!(
@@ -1919,7 +1919,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
         ));
     }
 
-    // THE PINNED NOTES TO RE-READ (2026-11-20): shown only when the evaluation
+    // THE PINNED NOTES TO RE-READ: shown only when the evaluation
     // listed any. A re-read, never an unpin.
     if !frozen.reread.is_empty() {
         out.push_str(&format!(
@@ -2477,7 +2477,7 @@ fn false_blocks_part(out: &mut String, record: &str, signals: &model::store::Sig
 }
 
 /// Section 4 of the start note: THOR's own open points (nothing for the
-/// agent to do), then the legacy ones an agent filed before step 14.
+/// agent to do), then the legacy ones an agent filed earlier.
 fn open_points_section(out: &mut String, frozen: &Frozen, caps: &Caps) {
     // THOR's own: as the machine pass left them once it has run; before
     // that, the ones that were open at the start.
@@ -2488,7 +2488,7 @@ fn open_points_section(out: &mut String, frozen: &Frozen, caps: &Caps) {
                 .iter()
                 .map(|p| {
                     // The store-wide point says so: one for every project,
-                    // never this project's own (step 21).
+                    // never this project's own.
                     let store_wide = p.id == model::store::GLOBAL_RULES_POINT_ID;
                     let held = match (p.rules.len(), store_wide) {
                         (0, false) => format!("'{}'", p.id),
@@ -2690,7 +2690,7 @@ pub fn call_starts_evaluation(tool_name: &str, tool_input: Option<&serde_json::V
         .is_some_and(|v| is_eval_command(v, names))
 }
 
-/// Close the evaluation `start` records as VOID (step 15, D10): `outside` is
+/// Close the evaluation `start` records as VOID: `outside` is
 /// the write to one of its frozen items that came from outside an attested
 /// THOR call of it. One more `fact_revised` by `eval-machine` on the start
 /// record (`model::store::record_evaluation_void`); from then on it is no
@@ -2828,7 +2828,7 @@ mod tests {
         assert!(!again.fresh);
         assert_eq!(again.start, first.start, "the start never moves while the evaluation is open");
         assert_eq!(start_records(&store).len(), 2, "no second record: still the start and its batch record");
-        // ONE PROJECT, ONE EVALUATION (step 24): "sess" is active (its start
+        // ONE PROJECT, ONE EVALUATION: "sess" is active (its start
         // is a minute old), so another session starts none beside it.
         assert_eq!(start(&db, &mut store, "other-sess", "p", "skill"), None, "another session starts none beside it");
         assert_eq!(start_records(&store).len(), 2, "nothing written for the refused start");
@@ -2872,7 +2872,7 @@ mod tests {
     /// A project's served item, fired `n` times in `session` at `at` (unix),
     /// on `trigger` - assistant deliveries, the ones the judgement list counts.
     /// `n` firings in `n` sessions (the debt counts a fact once per session,
-    /// step 28): `session` first, then "<session>-1" ...
+    /// `session` first, then "<session>-1"...
     fn fire(store: &mut EventStore, session: &str, id: &str, n: usize, at: i64, trigger: Option<&str>) {
         let at = crate::time::iso8601_from_unix(at);
         for i in 0..n {
@@ -2929,7 +2929,7 @@ mod tests {
         crate::teeth::fixture::decide(store, id);
     }
 
-    /// FIELD DEFECT 1 (2026-10-01): two sessions evaluated one project at once,
+    /// FIELD DEFECT 1: two sessions evaluated one project at once,
     /// with overlapping frozen lists. Now a second session's start is refused
     /// while the first one's session is active - whatever the first start's
     /// age - and the refusal names that session and how long it has been
@@ -3028,7 +3028,7 @@ mod tests {
         assert_eq!(old.projectless, 0);
     }
 
-    /// FIELD DEFECT 4 (2026-10-01): the start note said "`get` shows where it
+    /// FIELD DEFECT 4: the start note said "`get` shows where it
     /// fired" and nothing showed it. Each judgement item now carries this
     /// session's last distinct places, the part around its own anchor first.
     #[test]
@@ -3091,7 +3091,7 @@ mod tests {
         assert!(note.contains("(prompt) ram") && !note.contains("how much RAM"), "{note}");
     }
 
-    /// FIELD TEST 2, defect 1 (2026-10-01): an evaluation started by an older
+    /// FIELD TEST 2, defect 1: an evaluation started by an older
     /// build carries no frozen places, and its note said "where it fired was
     /// not recorded" for every item although the log held each firing. The
     /// places are now computed at read time from the log, the same way the
@@ -3218,7 +3218,7 @@ mod tests {
         let filed = model::store::show(&store, "eval-p-earlier").unwrap();
         let mut fixed = filed.clone();
         // Below the machine section THOR wrote: the only part a revise may
-        // change (step 15).
+        // change.
         fixed.text = filed.text.replace("its batch and its list.", "its batch and its whole list.");
         assert_ne!(fixed.text, filed.text, "fixture sanity");
         model::store::revise(&mut store, "sess", "l", "a", &filed, &fixed).unwrap();
@@ -3405,7 +3405,7 @@ mod tests {
         assert!(!short_evaluation(&started.start.frozen), "an empty evaluation is the other short path");
     }
 
-    /// FIELD TEST 2026-11-18: a second evaluation of a project on the same day
+    /// a second evaluation of a project on the same day
     /// was told `eval-<project>-<date>`, which the first one's report already
     /// held. The start now freezes the first FREE id and every text names it.
     #[test]
@@ -3449,7 +3449,7 @@ mod tests {
         assert!(nothing_to_do_line(&second).unwrap().contains(&format!("id: \"{plain}\",")));
     }
 
-    /// FIELD TEST 2026-11-18: an item that fired in another session only at
+    /// an item that fired in another session only at
     /// its session start, or on a typed prompt, showed a place that gave the
     /// evaluator nothing to judge, so every one was skipped.
     #[test]

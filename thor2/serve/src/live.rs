@@ -24,12 +24,12 @@ pub struct LiveItem {
 /// than one head) or a body that fails to parse is skipped, never reported as
 /// an error - this is a read path, not a write path.
 ///
-/// THE DEFECT THIS CLOSES (2026-08-03). This is called on EVERY tool call (the
+/// Why: This is called on EVERY tool call (the
 /// PreToolUse hook in serve/src/bin/serve.rs) and on every session start, and
-/// it used to call `store.get_all_events()` - the WHOLE event log, tens of
+/// it must not call `store.get_all_events()` - the WHOLE event log, tens of
 /// thousands of events - and fold it with `compute_head_sets` from scratch on
 /// every single call. That full-log fold was the diagnosed cost of the
-/// moment-of-action hook (measured ~104ms p50, against 1.0's ~17ms, which read
+/// moment-of-action hook
 /// a projection table instead of folding the log). The store already
 /// maintains that same fold incrementally as it writes, in the `head_state`
 /// table (see `core/src/event_store.rs`), kept current in the SAME
@@ -128,7 +128,7 @@ fn target_kind_wire(kind: TargetKind) -> String {
 /// unconditional fallback (`candidates_for` below), exactly like
 /// `live_items`'s own relationship with `heads_projection_current`.
 ///
-/// THE DEFECT THIS CLOSES (2026-08-03). `live_items` already reads
+/// Why: `live_items` already reads
 /// `head_state` instead of folding the whole log, but it still PARSES every
 /// one of the store's ~3800 live items into a full `Item` on every call -
 /// the head fold was never the remaining cost on the moment-of-action hook,
@@ -178,7 +178,7 @@ pub fn candidate_pool_key(input: &ServeInput) -> (Vec<String>, Vec<String>) {
     let moments: Vec<String> = input.moments.iter().map(|a| a.as_str().to_string()).collect();
     let mut target_kinds: Vec<String> = input.targets.iter().map(|(k, _)| target_kind_wire(*k)).collect();
     // A FILE TOUCH MUST ALSO FETCH THE DIRECTORY RULES ABOVE IT. Since
-    // 2026-08-19 a Dir anchor reaches the files inside it
+    // A Dir anchor reaches the files inside it
     // (`normalize::target_matches`), but this narrowing asks the projection
     // only for the kinds the input literally carries - a Path - so every
     // directory rule was dropped before `rank::select` could match it, and
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn projection_read_matches_fold_over_plain_revised_retracted_and_diverged() {
-        // THE DEFECT THIS CLOSES (2026-08-03): live_items now reads the
+        // Why: live_items now reads the
         // head_state projection (live_items_from_projection) instead of
         // folding the whole log (live_items_from_fold) on every call. This
         // pins that the fast path returns EXACTLY what the fold would, across

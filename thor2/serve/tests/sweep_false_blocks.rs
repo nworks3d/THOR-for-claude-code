@@ -1,5 +1,5 @@
 //! Calls that do nothing harmful and were refused, found by replaying 145,976
-//! real tool calls of 30 days through the guard (2026-10-09): a shell program
+//! real tool calls of 30 days through the guard: a shell program
 //! anchor reaching a Claude tool's pseudo-segment, a bounded Monitor loop, a
 //! dry run or a help request, a repository reached through a variable or
 //! made by the call itself, and an exported sandbox variable. Each case has
@@ -392,7 +392,7 @@ fn only_an_assignment_that_certainly_ran_in_this_shell_answers() {
 
 // ------------------------------------------------ inert calls that are not inert
 
-/// Attack of 2026-11-25: a word that looks like a dry-run flag, handed to a
+/// Attack a word that looks like a dry-run flag, handed to a
 /// program as a VALUE, made the whole call inert and so slipped past every
 /// lock. Each case here must still be refused; the documented inert calls
 /// stay inert.

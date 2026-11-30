@@ -1,6 +1,6 @@
 //! Does THOR's copy on the other machine answer at all?
 //!
-//! THE DEFECT THIS CLOSES. On 2026-10-25 the machine that holds a user's
+//! Why: On the machine that holds a user's
 //! read-only copy rebooted after an automatic update and its encrypted data
 //! folder stayed locked, so the copy's containers could not start. The phone
 //! and laptop connection was dead for eleven hours and nothing said so in

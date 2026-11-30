@@ -1,5 +1,5 @@
 //! ONE-OFF working tool for the identifier-battery measurement (LANE-A,
-//! 2026-08-05). Dumps the exact corpus `search`/`search_best_effort_cached`
+//! Dumps the exact corpus `search`/`search_best_effort_cached`
 //! serve (non-Lookup, non-expired, via the same public `search_with_expired`
 //! the live surface calls) to a JSON file, so a battery can be built by
 //! reading real fact text for query/gold selection.

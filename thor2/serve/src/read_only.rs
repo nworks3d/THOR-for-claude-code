@@ -3,7 +3,7 @@
 //! only through a file it names on such a call when the fact is about the
 //! reading itself (see `readers_of` and `rank::skipped_on_a_read_only_call`).
 //!
-//! THE DEFECT THIS CLOSES (field test 7, 2026-10-02): `cat server/package.json |
+//! Why: `cat server/package.json |
 //! grep test` served four facts about restarts, version stamps and the
 //! changelog, all anchored at that file and all about CHANGING it.
 //!
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn a_redirect_to_the_bit_bucket_or_a_descriptor_still_only_reads() {
-        // The exact call of field test 8 (2026-10-02): `2>/dev/null` is no write.
+        // The exact call of field test 8: `2>/dev/null` is no write.
         let field = r#"cd /c/work/acme-app; ls docker-compose*; grep -n "container_name\|^  [a-z0-9-]*:$\|profiles" docker-compose.dev.yml; grep -rn "tailscale-dev\|mainsail-dev" --include=* -I . 2>/dev/null | grep -v "^./node_modules\|CHANGELOG" | head -30; sed -n 520,560p files/deploy.sh"#;
         for command in [
             field,

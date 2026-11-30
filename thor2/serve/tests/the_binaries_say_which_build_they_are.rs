@@ -39,7 +39,7 @@ fn the_renderer_revision_is_read_back_from_a_version_line() {
     assert_eq!(serve::renderer_in(&serve::version_line("serve")), Some(model::gate::MACHINE_RENDERER_REV));
 }
 
-/// The filing format rides on the same line (2026-11-20): a tool server reads both numbers
+/// The filing format rides on the same line: a tool server reads both numbers
 /// from the installed checker, and a program that prints none is judged on the renderer alone.
 #[test]
 fn the_filing_format_is_read_back_from_a_version_line() {

@@ -2,7 +2,7 @@
 //! command carries it - the live guard and the write-time proof must see it
 //! the same way.
 //!
-//! THE PHANTOM TOOTH THIS PINS DOWN (2026-09-27). A rule bound to `curl -s
+//! THE PHANTOM TOOTH THIS PINS DOWN. A rule bound to `curl -s
 //! http://<host>:3002/health` with the trigger "/health" came back wired at
 //! write time and could never refuse the one call it was written for: the
 //! live guard matched the trigger only as a word of its own, and inside the
@@ -75,7 +75,7 @@ fn a_trigger_glued_to_the_port_inside_a_url_is_caught_by_the_live_guard() {
     assert!(blocked(&out), "the real call carries /health inside its URL: {out}");
     let out = run_bash(&db, dir.path(), "curl -s http://10.0.0.5:3002/health -H 'X-Proof: docker inspect app'");
     assert!(!blocked(&out), "the call that carries the start time itself passes: {out}");
-    // Step 29: the answer must sit in the command that trips the rule, not in
+    // The answer must sit in the command that trips the rule, not in
     // another command of the same line.
     let out = run_bash(&db, dir.path(), "curl -s http://10.0.0.5:3002/health && docker inspect app");
     assert!(blocked(&out), "a different command on the same line is no answer: {out}");
@@ -125,7 +125,7 @@ fn the_proof_never_calls_a_trigger_the_live_guard_cannot_see_wired() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

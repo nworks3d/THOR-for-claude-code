@@ -8,23 +8,23 @@
 //! should not linger, and the threshold was documented from the start as NOT
 //! MEASURED, with "revisit once real serving numbers exist".
 //!
-//! THE MEASUREMENT, on the first real day of use (2026-08-03). Real numbers
+//! THE MEASUREMENT, on the first real day of use. Real numbers
 //! now exist, and they falsify it outright:
 //!
 //! - Marks of usefulness recorded in a full day of real work: ZERO. Not few.
-//!   None. Nothing in any surface asks for one, and an agent with work to do
-//!   does not stop to press a button. So "never marked useful" is not a
-//!   signal about the item - it is a constant.
+//! None. Nothing in any surface asks for one, and an agent with work to do
+//! does not stop to press a button. So "never marked useful" is not a
+//! signal about the item - it is a constant.
 //! - With that constant, the rule degenerates into an unconditional timer:
-//!   every item that fires often enough disappears, whatever it says.
+//! every item that fires often enough disappears, whatever it says.
 //! - It therefore retires the MOST relevant items first, because firing often
-//!   is what relevance looks like. Backwards by construction.
+//! is what relevance looks like. Backwards by construction.
 //! - Observed after ONE day: four rules had already gone silent. All four
-//!   bound to the `prod_data` moment, three of severity `costly`, one
-//!   `irreversible`. Rules about not testing a write path against the real
-//!   store, and about not running a reseed inside the live container. The
-//!   mechanism's first act in production was to remove the owner's data-loss
-//!   protection, silently, on the day he started using it.
+//! bound to the `prod_data` moment, three of severity `costly`, one
+//! `irreversible`. Rules about not testing a write path against the real
+//! store, and about not running a reseed inside the live container. The
+//! mechanism's first act in production was to remove the owner's data-loss
+//! protection, silently, on the day he started using it.
 //!
 //! WHAT CHANGED. Silence no longer removes anything from an injection
 //! surface. The counters stay, and `status`/`doctor` report "served N times,
@@ -53,7 +53,7 @@
 //! a mark of usefulness still clears every noise mark recorded before it. A
 //! serving count decides nothing.
 //!
-//! TWO LIMITS ADDED LATER (found on a live rule, 2026-10-09). A noise mark
+//! TWO LIMITS ADDED LATER (found on a live rule). A noise mark
 //! judged the version served when it was given, so a revision that changes the
 //! rule's text, check or bindings clears the marks before it
 //! (`usefulness::noise_since_last_change`). And a rule whose check can refuse
@@ -61,9 +61,9 @@
 //! refuses with it regardless, and a refusal must not come from a rule the
 //! user is never shown.
 //!
-//! WHAT THAT LAST SENTENCE USED TO SAY, AND THE DEFECT IT CARRIED. Until
-//! 2026-08-08 one mark of usefulness made an item immortal: `is_stale`
-//! returned false forever after it, and no operation anywhere undoes a
+//! WHY A MARK DOES NOT MAKE AN ITEM IMMORTAL.
+//! One mark of usefulness must not make an item immortal (`is_stale` returning
+//! false forever after it): no operation anywhere undoes a
 //! verdict. The judgement debt asks first about the items served most often -
 //! the ones already winning every place they can - so the only maintenance
 //! loop in the system was quietly freezing exactly the items that dominate,
@@ -232,7 +232,7 @@ impl DecayContext {
     /// unpin, and that is the owner's own act (the evaluation re-reads a pinned
     /// note and has it confirmed or rewritten, never unpinned).
     ///
-    /// MEASURED, ON THE FIRST REAL DAY (2026-08-03), so this is not a
+    /// MEASURED, ON THE FIRST REAL DAY, so this is not a
     /// precaution: the owner runs several Claude Code sessions at once, and
     /// every one of them fires SessionStart. His first restart on 2.0 opened
     /// four sessions inside ten seconds, so all thirteen of his standing
@@ -332,7 +332,7 @@ impl DecayContext {
 /// `serve::guard_verdict`'s `file_write`/`command`/`requires`, which the
 /// hook runs) is not a fourth one: it decides whether a write is
 /// REFUSED outright, and it must never route its own candidate pool through
-/// this function. Investigated 2026-09-08 against another memory server's
+/// this function. Investigated against another memory server's
 /// own rule ("an agent cannot write its own success story"): `mark::
 /// record_noise` is callable by the very agent a block just refused, and
 /// `NOISE_MARKS_BEFORE_STALE` calls to it is all `is_stale` above needs. Had
@@ -455,8 +455,8 @@ mod tests {
         assert!(called_noise("i1", NOISE_MARKS_BEFORE_STALE).is_stale(&bound("i1")));
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the first real day (2026-08-03).
-    /// Decay used to retire on a SERVING count with no mark of usefulness.
+    /// Why: measured on the first real day.
+    /// Decay must not retire on a SERVING count with no mark of usefulness.
     /// Zero marks occur in real use, so that was a timer, and it retired the
     /// most-used rules first - four `prod_data` rules, one of them
     /// irreversible, were gone after one day. Firing often is what relevance
@@ -504,8 +504,8 @@ mod tests {
         assert!(!judged("i1", &verdicts).is_stale(&bound("i1")), "a later verdict settles it");
     }
 
-    /// THE DEFECT THIS PREVENTS, found independently by two reviews on
-    /// 2026-08-08. "Ever marked useful" made one verdict permanent, and the
+    /// Why: found independently by two reviews on
+    /// "Ever marked useful" made one verdict permanent, and the
     /// judgement debt asks first about the items served most often - the ones
     /// already winning every place. So the only maintenance loop in the
     /// system quietly made the dominant items immortal, and the cheapest
@@ -757,7 +757,7 @@ mod tests {
         assert!(!judged("i1", &verdicts).is_stale(&bound("i1")));
     }
 
-    // ---------------------------------------------------- noise per place (2026-11-20)
+    // ---------------------------------------------------- noise per place
 
     fn two_files() -> Item {
         let mut item = item_of(

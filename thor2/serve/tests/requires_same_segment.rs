@@ -1,7 +1,7 @@
 //! A `requires` check looks for its required literals in the SAME command
-//! segment as the call that triggers it, not anywhere in the line (step 29).
+//! segment as the call that triggers it, not anywhere in the line.
 //!
-//! Field 2026-10-02: `git log ... -- x.test.js && cd server && node --test
+//! Field `git log... -- x.test.js && cd server && node --test
 //! 2>&1 | tail -25` was not refused by the rule that wants `node --test` to
 //! carry a reporter, a timeout or a `.test.js` file, because the `.test.js`
 //! in the `git log` part satisfied it. A different command on the same line

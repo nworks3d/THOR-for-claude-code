@@ -6,7 +6,7 @@
 //! PreToolUse hook refuses, with nothing done, a call that WRITES to
 //!
 //! (a) a saved conversation: a `.jsonl` file under the `projects` folder of Claude Code's
-//!     folder (the home folder's `.claude`, or `CLAUDE_CONFIG_DIR`);
+//! folder (the home folder's `.claude`, or `CLAUDE_CONFIG_DIR`);
 //! (b) THOR's memory file or any file in the folder it lives in;
 //! (c) THOR's own programs (the folder the running program sits in).
 //!
@@ -38,7 +38,7 @@ pub struct Protected {
     pub programs_dir: Option<String>,
     /// Claude Code's folders: where saved conversations are kept (`<dir>/projects`).
     pub claude_dirs: Vec<String>,
-    /// (variable name in lower case, value) pairs used to expand a path.
+    /// (variable name in lower case, value) pairs for expanding a path.
     vars: Vec<(String, String)>,
     /// File names kept wherever they live, in lower case (`with_name_lock`): a write aimed at a path
     /// ending in one of them is refused, whatever folder it is spelled into and however the name is
@@ -141,7 +141,7 @@ impl Protected {
         })
     }
 
-    /// Whether the text names a locked file where the lock holds (a one-line .NET write).
+    /// Whether the text names a locked file where the lock holds (a one-line.NET write).
     fn mention_in_lock_folder(&self, text: &str, cwd: Option<&str>) -> bool {
         match &self.name_dir {
             None => true,
@@ -356,7 +356,7 @@ impl Protected {
     }
 
     /// Whether anything in a whole command text names a protected path (used for the one-line
-    /// .NET and `New-Item` style writes, where the target is not a plain argument).
+    /// NET and `New-Item` style writes, where the target is not a plain argument).
     /// Whether a text mentions a protected folder or file at all, with a trailing slash or not.
     fn mentions_any(&self, text: &str) -> bool {
         let folded = self.expand(text);
@@ -749,7 +749,7 @@ const DOTNET_WRITES: [&str; 12] = [
     "io.directory]::delete",
     "io.directory]::move",
 ];
-/// The .NET calls that take a whole FOLDER away: naming a protected folder itself is enough.
+/// The.NET calls that take a whole FOLDER away: naming a protected folder itself is enough.
 const DOTNET_FOLDER_WRITES: [&str; 2] = ["io.directory]::delete", "io.directory]::move"];
 /// The same writes as a METHOD of a file object:
 /// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(...)`. The object stands
@@ -1103,7 +1103,7 @@ pub(crate) fn script_blocks(command: &str) -> Vec<String> {
 }
 
 /// Whether a command that prints text is piped into a shell that reads it as a script: `printf
-/// 'rm x' | sh`, `echo ... | bash`, `Write-Output ... | iex`.
+/// 'rm x' | sh`, `echo... | bash`, `Write-Output... | iex`.
 fn feeds_a_shell(words: &[String], next: Option<&[String]>) -> bool {
     let (Some((printer, _)), Some(next)) = (leader_of(words), next) else { return false };
     // A string in a pipeline (`'Remove-Item x' | powershell`) prints itself.
@@ -1478,7 +1478,7 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
             in_place || awk_in_place || awk_to_its_input || interp::writes_protected(p, n, source, cwd, depth)
         }
         _ => {
-            // A one-line .NET or `New-Item` write names its target inside a longer argument.
+            // A one-line.NET or `New-Item` write names its target inside a longer argument.
             let whole = words[at..].join(" ").to_ascii_lowercase();
             let links = ["symboliclink", "junction", "hardlink"].iter().any(|m| whole.contains(m));
             let text = words[at..].join(" ");
@@ -1492,7 +1492,7 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
     }
 }
 
-/// Whether every call of the .NET method `method` (one of `DOTNET_WRITES`, lower case) in `text`
+/// Whether every call of the.NET method `method` (one of `DOTNET_WRITES`, lower case) in `text`
 /// only READS the protected file it names. Two do: `[IO.File]::OpenRead(...)` and `OpenText(...)`
 /// open a file for reading, and `[IO.File]::Copy(<from>, <to>)` changes only `<to>`, so a copy
 /// of the memory to another folder is a read. Neither is a write: copying a protected file elsewhere stays free.
@@ -1868,7 +1868,7 @@ mod tests {
         }
     }
 
-    /// A .NET call that only reads a protected file is free: a copy of it to another folder, and
+    /// A.NET call that only reads a protected file is free: a copy of it to another folder, and
     /// opening it for reading. The same calls aimed AT a protected file are still refused.
     #[test]
     fn a_dotnet_copy_away_and_an_open_for_reading_are_free() {

@@ -1,11 +1,11 @@
 //! The four channels over the one serving path (`serve` crate's `lib.rs`):
 //!
-//!   hook   Claude Code PreToolUse: JSON on stdin, JSON on stdout, ALWAYS
-//!          exit 0, silent on any failure (R5's "read and inject" policy).
-//!   check  human-facing: what would fire for a given command/file/target.
-//!   why    everything that applies, including what the block would withhold.
-//!   audit  declared items vs. their ItemServed history - "declared, never
-//!          delivered" as a query, not a thing read off a report by eye.
+//! hook Claude Code PreToolUse: JSON on stdin, JSON on stdout, ALWAYS
+//! exit 0, silent on any failure (R5's "read and inject" policy).
+//! check human-facing: what would fire for a given command/file/target.
+//! why everything that applies, including what the block would withhold.
+//! audit declared items vs. their ItemServed history - "declared, never
+//! delivered" as a query, not a thing read off a report by eye.
 //!
 //! check/why/audit are diagnostic tools for a person and are allowed to
 //! report a real error (R5's "write and declare" policy does not apply here
@@ -330,7 +330,7 @@ enum Command {
     /// Record that a served item actually helped. Recorded in the log and
     /// reported by `status`; it does NOT decide whether anything fires - see
     /// `serve::decay`'s own doc comment for why silence stopped removing
-    /// things on 2026-08-03. Never a ranking nudge either.
+    /// things. Never a ranking nudge either.
     Mark {
         id: String,
         /// Record the OPPOSITE judgement: this item did not belong where it
@@ -401,7 +401,7 @@ struct TargetArgs {
     /// shortest form of `--file` below, and the one a new user reaches for
     /// first.
     ///
-    /// THE DEFECT THIS CLOSES. A hint this binary used to print for a withheld
+    /// Why: A hint this binary must not print for a withheld
     /// item read "run `serve why`" with nothing after it - not a flag this
     /// parser accepted. The block now names the hidden ids instead (step
     /// 29), but this positional stays, so the shortest thing a new user
@@ -423,7 +423,7 @@ struct TargetArgs {
     #[arg(long = "moment", value_parser = parse_moment_arg)]
     moments: Vec<Action>,
     /// Machine-readable output in place of the prose form: a JSON array on
-    /// stdout and nothing else (no "detected: ..." line, no prose), one
+    /// stdout and nothing else (no "detected:..." line, no prose), one
     /// object per item, each with exactly these keys - "id" (string),
     /// "kind" (string), "severity" (string, or null when the item carries
     /// none), "verdict" ("prohibition" or "advice" - see this binary's own
@@ -491,7 +491,7 @@ fn build_input(args: &TargetArgs) -> ServeInput {
 
 fn main() {
     serve::trace::point("process start");
-    // THE GAP THIS CLOSES: verified 2026-09-08, no binary in the workspace
+    // Why: no binary in the workspace
     // answered `--version` - checked here, before `Cli::parse()`, so this
     // still answers even if some future required top-level arg would
     // otherwise make clap's own `#[command(version)]` path harder to reason
@@ -579,7 +579,7 @@ fn current_project_from_cwd() -> Option<String> {
 /// What a hook run produces. THREE shapes, because the Response Guard's own
 /// two verdicts each speak a different language from the injection surfaces,
 /// and from each other: the surfaces hand the model `additionalContext`, a
-/// BLOCK hands it a `decision`, and a WARN (added 2026-08-06) hands the
+/// BLOCK hands it a `decision`, and a WARN hands the
 /// OWNER a top-level `systemMessage` and the model an `additionalContext`,
 /// both carrying the same text, never a `decision` - see `Warn`'s own doc
 /// comment below for what Claude Code's own hooks documentation confirms
@@ -610,7 +610,7 @@ fn sibling(name: &str) -> Option<PathBuf> {
 }
 
 /// The one line to say instead of an evaluation ask or hold when this
-/// session's tool server is older than the installed one (field test 14, H1).
+/// session's tool server is older than the installed one.
 /// The installed tool server is the `mcp` program beside this checker.
 fn stale_tool_server_line(session_id: &str, db_path: &Path) -> Option<String> {
     tool_server_gap(session_id, db_path).filter(|gap| !gap.counts).map(|gap| gap.line)
@@ -766,7 +766,7 @@ fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) -> Option<Str
 /// `shown` (added alongside the fix that makes every row build from `served.
 /// all`, never only `served.selection.shown` - see `check_rows`'s own doc
 /// comment below) is a PLAIN ADDITION, never a rename or removal: an existing
-/// reader that only ever looked at the six keys this row used to carry sees
+/// reader that only ever looked at the six keys this row carries sees
 /// them completely unchanged, plus one more it can ignore. That is what makes
 /// this safe to add without a version bump - see this file's own
 /// `json_rows_carry_exactly_the_documented_keys` test for the exact key set,
@@ -791,7 +791,7 @@ struct CheckRow {
 /// the classifier itself decided, or from each other about which items it
 /// ever even asks the question of.
 ///
-/// THE DEFECT THIS CLOSES. Before this, `check --json` and `hook`'s own
+/// Why: Before this, `check --json` and `hook`'s own
 /// `verdicts` built their rows from `served.selection.shown` alone - at most
 /// `model::item::MAX_ITEMS` (4) rows, the same cap the injected context
 /// block itself is held to. A rule that really would refuse the very command
@@ -866,7 +866,7 @@ mod check_rows_json_tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a program reading `--json` is the "door" the
+    /// Why: a program reading `--json` is the "door" the
     /// task's own instructions name - its shape has to be boring and stable.
     /// Proves the exact key SET the task documents, both ways: a prohibition
     /// row carries `matched_literal`, an advice row does not carry the key AT
@@ -955,7 +955,7 @@ enum HookOutput {
     /// An injection surface's block, wrapped by the caller as
     /// `hookSpecificOutput.additionalContext`.
     ///
-    /// `verdicts` (added 2026-09-19) is a SEPARATE, top-level sibling of that
+    /// `verdicts` is a SEPARATE, top-level sibling of that
     /// same JSON, never mixed into `block`/`additionalContext` itself - see
     /// `hook_output_json`'s own doc comment for why the two must never touch:
     /// `additionalContext` is what Claude Code hands the model verbatim, and
@@ -1000,9 +1000,9 @@ enum HookOutput {
     /// for the OWNER, never `hookSpecificOutput.additionalContext`, and never
     /// a `"decision"` key - a WARN must not be readable as a block.
     ///
-    /// WHY NO `additionalContext` (field, 2026-10-01, session 615bdf12): at
+    /// WHY NO `additionalContext`: at
     /// `Stop` Claude Code documents that field as "non-error feedback that
-    /// continues the conversation ... so Claude can act on the feedback". A
+    /// continues the conversation... so Claude can act on the feedback". A
     /// Stop line that said "this Stop does not hold the turn again" went out
     /// with it, exit 0, and every Stop was answered by another model turn
     /// and another Stop, nine times, until Claude Code overrode the hook
@@ -1022,10 +1022,10 @@ enum HookOutput {
 /// distinguish subagent hook calls from main-thread calls." No other field is
 /// used, and none is inferred: a check that misfires on the owner's OWN main
 /// session would silently blind it, which is worse than the gap this closes
-/// (see INJECTION-FRAMING.md's step 3 for what else was checked and ruled
+/// (see INJECTION-FRAMING.md for what else was checked and ruled
 /// out).
 ///
-/// Confirmed 2026-08-05 against Claude Code's own hooks documentation:
+/// Confirmed against Claude Code's own hooks documentation:
 /// `SessionStart` fires ONLY in the main session (it never fires for a
 /// subagent at all, so a subagent gate on that arm would be dead code - see
 /// `INJECTION-FRAMING.md`'s own addendum); `PreToolUse`, `UserPromptSubmit`
@@ -1054,7 +1054,7 @@ enum HookOutput {
 /// the owner dealt with it himself, though he never read the item at all - a
 /// false record, worse than the gap silence leaves - and it would spend a
 /// whole agent run on upkeep the owner himself will never see asked or
-/// answered. Measured 2026-09-09: agents working among themselves are not
+/// answered. agents working among themselves are not
 /// held by any of this; it applies only to what is addressed to the owner.
 /// Each of these gates decides its own scope independently, at its own call
 /// site, rather than sharing one early return - see the comments there for
@@ -1069,7 +1069,7 @@ fn payload_is_from_a_subagent(payload: &Value) -> bool {
 /// it). Only a literal JSON `true` counts; absent, `false` or anything else
 /// reads as "no".
 ///
-/// WHY IT EXISTS (2026-09-26). An agent's answer is normally read by the
+/// WHY IT EXISTS. An agent's answer is normally read by the
 /// session that spawned it, so a Stop that carries `agent_id` skips every
 /// rulebook rule marked `owner_reading_only` (short, a plain summary first, no
 /// reflexive disclaimers). A program that drives a local model for the owner
@@ -1131,8 +1131,8 @@ fn turn_view_from_payload(payload: &Value) -> (String, Vec<String>) {
 /// a value made up fresh for this one process, never shared with any other
 /// call.
 ///
-/// THE DEFECT THIS CLOSES, measured against a copy of the live store on
-/// 2026-09-08. The old fallback was the bare literal `"hook"`, shared by
+/// Why: measured against a copy of the live store on
+/// The old fallback was the bare literal `"hook"`, shared by
 /// EVERY call that ever reached it: a scratch probe over a copy of the real
 /// store (never the live one) found 27 distinct items already served under
 /// the literal session_id `"hook"` - proof this fallback has already fired
@@ -1203,8 +1203,8 @@ mod resolve_session_id_tests {
         assert_eq!(resolve_session_id(&payload), "abc-123");
     }
 
-    /// THE DEFECT THIS PREVENTS, measured against a copy of the live store on
-    /// 2026-09-08: the old fallback was the bare literal `"hook"`, shared by
+    /// Why: measured against a copy of the live store on
+    /// The old fallback was the bare literal `"hook"`, shared by
     /// every call that ever reached it - a scratch probe over a copy of the
     /// real store found 27 distinct items already served under that one
     /// literal session_id, proof this path has fired for real and every
@@ -1427,7 +1427,7 @@ const BUG_NUDGE_ROOM_BYTES: usize = 3_500;
 ///
 /// One hook call: `hook_inner` decides what the surfaces say, and this hands a
 /// Stop notice that does not hold the turn on to the session's next turn
-/// (step 26, `serve::next_turn`). Since 2.5 such a notice goes out at Stop as
+/// Since 2.5 such a notice goes out at Stop as
 /// `systemMessage` only - for the owner, never waking the model - so the agent
 /// would otherwise never learn it: it is queued once, and the session's next
 /// `UserPromptSubmit` opens with it as context. Never for a subagent, never on
@@ -1450,7 +1450,6 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
     let out = with_line_for_the_person(&event_name, hook_inner(db_path, Some(raw), actor, no_record), language.as_deref());
     serve::trace::point("after the hook itself");
     // Every Stop and whether it held the turn, for doctor's volume line
-    // (`serve::volume`, step 28).
     if let (true, "Stop", Some(p)) = (!no_record, event_name.as_str(), payload.as_ref()) {
         serve::volume::record_stop(db_path, &resolve_session_id(p), matches!(out, Some(HookOutput::Decision(_))));
     }
@@ -1549,7 +1548,7 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
 /// where it fired (`deliver::record_delivery_around_anchors`).
 /// Where a PROMPT fired an item, for the log: "(prompt)" and the anchor or
 /// moment words of the item that this prompt matched - never the prompt's own
-/// text, which is the owner's and must not land in an append-only log (step 28).
+/// text, which is the owner's and must not land in an append-only log.
 fn prompt_place(bindings: &[model::item::Binding], input: &ServeInput) -> String {
     let mut words: Vec<String> = Vec::new();
     for binding in bindings {
@@ -1672,10 +1671,10 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // it can still be given. The main session's Stop also covers its
         // subagents' files (`serve::attest`'s reader walks them).
         // The same for every WRITE of this session through THOR's tool
-        // server (step 12): verified against the transcript once every line
+        // server: verified against the transcript once every line
         // of the call is on disk, and recorded once - the only thing a
         // judgement-debt reader ever counts a verdict by.
-        // AN EVALUATION WHOSE MACHINE PASS WAS CUT OFF (step 14, F10): a start
+        // AN EVALUATION WHOSE MACHINE PASS WAS CUT OFF: a start
         // record with no batch means the hook that started the evaluation
         // was killed between its two writes. This Stop finishes the pass and
         // writes the batch record before anything else, and the session is
@@ -1698,7 +1697,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 }
                 if !payload_is_from_a_subagent(&payload) {
                     // ANOTHER SESSION'S WRITES on this session's open
-                    // evaluation lists (step 24): checked here, so a filing
+                    // evaluation lists: checked here, so a filing
                     // never waits on a session that went quiet.
                     if budget.allow(db_path, "foreign write verifications", true) {
                         serve::attest::record_foreign_write_verifications(&mut store, &session_id);
@@ -1718,7 +1717,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                         let more = || budget.allow(db_path, "note reads", true);
                         serve::attest::record_note_reads_until(&mut store, &session_id, serve::claude_dirs::projects_dir().as_deref(), &more);
                     }
-                    // THE READER OF A FILING (step 16): every evaluation
+                    // THE READER OF A FILING: every evaluation
                     // report on file whose filing has no validator record
                     // yet is validated once - after the verifications above,
                     // which it reads - and the answer recorded.
@@ -1730,7 +1729,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     }
                 }
             }
-            // The evaluation's old handover file is gone for good (step 13):
+            // The evaluation's old handover file is gone for good:
             // the start lives in the log now, and nothing reads the file.
             serve::eval_session::retire_handover_sidecar(db_path);
             // THE REAL-CALL CORPUS (`serve::corpus`): the tool calls this
@@ -1784,7 +1783,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // the rulebook carries its own optional `owner_reading_only` field
         // deciding whether THAT rule is exempt for a subagent payload - see
         // `respond.rs`'s own "READER SCOPE" doc comment, right above
-        // `evaluate_opt_in`, for the field, its default, and the 2026-09-09
+        // `evaluate_opt_in`, for the field, its default, and the
         // measurement (15 of 25 real agent reports refused on style rules
         // alone, zero on the honesty rules) that decided it.
         //
@@ -1825,7 +1824,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             respond::EvidenceLookup { line_exists: &look_up_citation, real_commits: &look_up_commits };
         let citation_lookup: Option<&respond::EvidenceLookup> =
             if evidence_root.is_some() { Some(&evidence_lookup) } else { None };
-        // THE DEFECT THIS CLOSES, reported by the owner on 2026-08-09: "my
+        // Why: "my
         // TLDR rules worked an hour ago and now they are gone."
         //
         // `stop_hook_active` means a Stop hook already held this turn once.
@@ -1855,8 +1854,8 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             }
             // A Stop that already held this turn once may not hold it again
             // (loop safety): a resumed note still arrives, as a warning.
-            // ONE EXCEPTION (step 24): the evaluation this session owes. Field
-            // case 2026-10-01: both sessions did their evaluation work inside
+            // ONE EXCEPTION: the evaluation this session owes. Field
+            // case both sessions did their evaluation work inside
             // the turn the ask held, ended it to "file next turn", and this
             // branch let both go silently - no next turn ever came. So while
             // this session's evaluation is open and unfiled (or was just
@@ -1881,9 +1880,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 verdict.block_reason.or(verdict.warn_reason)
             });
             let guard_text = guard_text.flatten();
-            // THE LEASE GOES BACK WHEN THE DEBT IS PAID (step 27). The retry
+            // THE LEASE GOES BACK WHEN THE DEBT IS PAID. The retry
             // Stop that follows a paid debt returns here and never reaches the
-            // release at the end of the first-pass arm: field case 2026-10-01,
+            // release at the end of the first-pass arm: field case
             // a session kept the project's lease 34 minutes after it had
             // paid, and any other session owing there was told "held
             // elsewhere" for as long.
@@ -1940,10 +1939,10 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // a `cd` into a scratch folder silences every debt the session still
         // owes there.
         let stop_project = project::session_project(db_path, &session_id, stop_root.as_deref());
-        // EVERY FIRST-PASS STOP IS COUNTED (step 20, NEW-1), whoever holds
+        // EVERY FIRST-PASS STOP IS COUNTED, whoever holds
         // it: a Stop the Response Guard (or any debt below) holds is still a
         // Stop of this session, and the first-Stop gate (Q10) reads this
-        // count. It used to be taken only when nothing earlier had returned,
+        // count. It must not be taken only when nothing earlier had returned,
         // so a session whose replies the guard always held was never counted
         // and never reached its second Stop. A subagent's Stop is work of its
         // session, never a Stop that counts or can be held.
@@ -1986,14 +1985,14 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             );
             record_reply_in_corpus(db_path, &payload, &session_id, msg, &last_prompt, &commands, &verdict, no_record);
             if let Some(reason) = verdict.block_reason {
-                // THE GUARD NEVER STARVES THE EVALUATION ASK (step 20,
+                // THE GUARD NEVER STARVES THE EVALUATION ASK (
                 // NEW-1). The guard's block holds this turn once and the
                 // retry cannot hold it again, so an ask that waited for a
                 // Stop the guard let through would never come to a session
                 // whose replies are always too long or lack a summary. The
                 // ask - with the start note of the evaluation it starts -
                 // rides with the guard's block instead, the way a resumed
-                // machine pass's note does (step 14): the guard is never
+                // machine pass's note does: the guard is never
                 // skipped, and neither is the ask.
                 let text = match is_subagent {
                     true => reason,
@@ -2049,7 +2048,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // this arm once had - the shape that also swallowed the Response
         // Guard's own subagent behaviour (see the rule about a loop guard
         // blinding a whole hook, and `is_subagent`'s own doc comment above).
-        // THE EVALUATION ASK RIDES WITH THESE BLOCKS TOO (step 21), as it
+        // THE EVALUATION ASK RIDES WITH THESE BLOCKS TOO, as it
         // rides with the Response Guard's: setup, the capture check and the
         // crowding question below each hold the turn once, and an ask that
         // waited for a Stop none of them held could wait for good. The block
@@ -2095,7 +2094,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // computed after this early Stop branch returns). It routes the
         // crowding nag to the session whose project the fact belongs to (see
         // crowding_debt). (`teeth_debt` no longer takes
-        // the folder: since step 9 it reads `model::store::settlement`, which
+        // the folder: it reads `model::store::settlement`, which
         // judges a rule against its project's REGISTERED working copy, never
         // the folder a Stop ran in.)
         // GATED ON `is_subagent`: a fact landing on an already-full anchor is
@@ -2160,9 +2159,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             turn_covered = found.covered;
         }
 
-        // THE EVALUATION DEBT (2026-09-12, moved ahead of the judgement debt
+        // THE EVALUATION DEBT (moved ahead of the judgement debt
         // below; its own trigger rewritten SEVEN TIMES, three of them on
-        // 2026-09-16, three on 2026-09-17 - see `usefulness`'s own
+        // Three - see `usefulness`'s own
         // "evaluation debt" section for the full story). Everything below
         // this asks about ONE item at a time - the busiest owed one,
         // batched, still one item's own verdict per `mark` call. This asks a
@@ -2181,7 +2180,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // different one.
         //
         // THE ACCRUAL ITSELF (`usefulness::record_hook_event`, fifth
-        // rewrite, 2026-09-17) RUNS UNCONDITIONALLY FOR EVERY STOP OF A
+        // rewrite) RUNS UNCONDITIONALLY FOR EVERY STOP OF A
         // CHECKOUT THAT RESOLVES TO A PROJECT, subagent included - a
         // subagent's own Stop still counts as work of ITS session (see that
         // function's own doc comment), it simply can never be the Stop that
@@ -2190,7 +2189,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // never the store itself, so it costs nothing close to what
         // `update_eval_debt_state` below does.
         //
-        // ASKED BEFORE `judgement_debt` BELOW, ON PURPOSE, since 2026-09-16:
+        // ASKED BEFORE `judgement_debt` BELOW, ON PURPOSE,
         // an evaluation settles the judgement debt anyway - it is the same
         // backlog, judged in bulk instead of one item at a time - so asking
         // for one more single item first would waste the very turn that was
@@ -2212,7 +2211,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // changed underneath it. NEVER RUN AT ALL WHEN `stop_project` IS
         // `None` - see the `stop_project.is_some()` paragraph below for why.
         //
-        // NO LONGER GATED ONCE PER SESSION (retired 2026-09-16, fourth
+        // NO LONGER GATED ONCE PER SESSION (fourth
         // rewrite - decision by the owner: he does not want to ever have to
         // run an evaluation himself, and a debt that could be waited out
         // once per session was not enough). `evaluation_debt` below now
@@ -2241,7 +2240,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // above is NOT: see that paragraph above for why the two differ.
         //
         // ALSO GATED ON `stop_project.is_some()`, at this same call site,
-        // since 2026-09-16: silencing this debt for good needs a live Report
+        // silencing this debt for good needs a live Report
         // tagged `evaluation-report`, and `model::gate`'s ground 21
         // (`NO_SCOPE_PROBLEM`) refuses to declare a Report - or any other
         // archive-kind item - with no project at all (see that constant's
@@ -2260,7 +2259,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // guard a second time, on purpose (see its own doc comment), so the
         // rule still holds even if a future caller reaches it some other
         // way.
-        // STEP 17 (B8, D11, D12, F14, Q10): the clock is the PROJECT's, and
+        // The clock is the PROJECT's, and
         // the ask follows the work - every project this session worked in
         // since that project's newest valid evaluation, the folder's own
         // first - but lands only on a session with ten minutes of its own
@@ -2275,7 +2274,6 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // project too - while the no-project key itself is still never
         // written.
         // The Stop itself was counted above, before the Response Guard
-        // (step 20).
         let mut elsewhere_note: Option<String> = None;
         if !is_subagent && budget.allow(db_path, "evaluation ask", true) {
             match stop_eval_decision(db_path, &session_id, stop_root.as_deref(), stop_project.as_deref(), drift_note.is_none(), no_record) {
@@ -2292,10 +2290,10 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         let mut riders: Vec<String> =
             drift_note.map(str::to_string).into_iter().chain(elsewhere_note).chain(turn_say).collect();
 
-        // NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK HERE (step 28). The owner's
-        // decision, 2026-10-02: "1x per sessie is meer dan voldoende" and
+        // NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK HERE. The owner's
+        // "1x per sessie is meer dan voldoende" and
         // "liever 1 blok dan random continu lopen zeuren - daar dient de eval
-        // voor". What used to hold a turn here - the items that fired
+        // voor". What does not hold a turn here - the items that fired
         // repeatedly since they were last judged, and the rules the trial has
         // not decided - is asked inside the project's evaluation only: its
         // frozen judgement list, its batch and its A4 list (`serve::
@@ -2326,7 +2324,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         }
         serve::trace::point("after the stale-rule guard");
         // Held for no debt in this Stop: every lease this session holds goes
-        // back, so the next session asked holds (step 26).
+        // back, so the next session asked holds.
         if !is_subagent && !no_record {
             serve::holder::release(db_path, &session_id);
         }
@@ -2379,7 +2377,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
     let folder_project = session_cwd.as_deref().and_then(project::resolve_project);
 
     // THE EVALUATION DEBT'S OWN ACCRUAL (`usefulness::record_hook_event`,
-    // fifth rewrite, 2026-09-17 - see `usefulness`'s own "evaluation debt"
+    // fifth rewrite - see `usefulness`'s own "evaluation debt"
     // section): every hook event of a session inside a project counts
     // toward how long it has worked there, not only `Stop` (which also
     // calls this same function, in its own arm above) - `SessionStart`,
@@ -2392,7 +2390,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
     // `EventStore::new` below - which is what keeps this affordable on
     // EVERY `PreToolUse` call rather than only at `Stop`.
     //
-    // THE RISK CLASSIFICATION (sixth rewrite, 2026-09-17 - see `usefulness`'s
+    // THE RISK CLASSIFICATION (sixth rewrite - see `usefulness`'s
     // own "the repeat's own risk" doc comment) is decided here, straight off
     // the raw payload, before the match below ever parses `tool_name`/
     // `file_path` for its own purposes: `usefulness::classify_hook_event`
@@ -2464,7 +2462,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // own working directory.
             //
             // No subagent gate on the standing-rules block below: confirmed
-            // 2026-08-05 against Claude Code's own hooks documentation that
+            // Against Claude Code's own hooks documentation that
             // `SessionStart` fires ONLY in the main session and never inside
             // a subagent at all, so a subagent check on that block can never
             // execute - it was removed as dead code that looked like
@@ -2485,7 +2483,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             if remember_shown {
                 serve::repeat::reset(db_path, &serve::repeat::key_for(&session_id, None));
             }
-            // THE OWNER'S GO, once (step 26): a rule whose requires check is
+            // THE OWNER'S GO, once: a rule whose requires check is
             // answered by an approval marker ("go-<name>") is marked so that
             // only the owner's own message answers it from now on. A write by
             // THOR itself, idempotent, never again once a rule carried the tag.
@@ -2505,9 +2503,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             if !no_record {
                 serve::volume::record_entrypoint(db_path, &session_id, &kind.entrypoint, kind.from, kind.headless, &left_out);
             }
-            // THE BLOCK STAYS UNDER WHAT CLAUDE CODE SHOWS WHOLE (step 29). A
+            // THE BLOCK STAYS UNDER WHAT CLAUDE CODE SHOWS WHOLE. A
             // hook output over 10,000 characters is kept in a file and the
-            // agent sees only its first 2 KB; THOR used to count every rule of
+            // agent sees only its first 2 KB; THOR must not count every rule of
             // such a block as shown. So the standing rules take their room first
             // (`STANDING_BLOCK_LIMIT_BYTES`, which keeps a reserve for the two lines
             // that must always be shown), the extras (compaction reminder,
@@ -2520,7 +2518,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // went through a compaction (see `session_start::compact_
             // reminder`'s own doc comment).
             let source = payload.get("source").and_then(|v| v.as_str());
-            // THE FULL-PLACE POINTS AN OLDER BUILD LEFT (step 27, D4): judged
+            // THE FULL-PLACE POINTS AN OLDER BUILD LEFT: judged
             // again under the current rule before they are counted - see
             // `eval_session::refresh_old_anchor_full_points`.
             if !no_record && !payload_is_from_a_subagent(&payload) {
@@ -2568,7 +2566,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     let _ = said_once_keyed(db_path, &session_id, NO_PROJECT_LINE_KEY, String::new());
                 }
             }
-            // What this project's own sessions used lately ranks first (step 31).
+            // What this project's own sessions used lately ranks first.
             let recent = session_start::recent_in_project(db_path, folder_project.as_deref(), time::now_unix());
             let rules = session_start::render_within_ranked(
                 &items,
@@ -2651,7 +2649,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // comment) - a subagent's own task prompt is not the owner
             // stating anything - and never for a prompt that is another
             // session's message, a hand-back or a task notification
-            // (`prompt::is_owners_own_text`, step 28): no decision of HIS is
+            // No decision of HIS is
             // stated there either.
             if !payload_is_from_a_subagent(&payload) && serve::prompt::is_owners_own_text(prompt_text) {
                 capture_flag(&store, db_path, &session_id, prompt_text);
@@ -2677,7 +2675,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                             true => serve::eval_session::start_note(&started.start),
                             false => serve::eval_session::continue_note(&started.start, true),
                         }),
-                        // One project runs one evaluation at a time (step 24).
+                        // One project runs one evaluation at a time.
                         Err(serve::eval_session::StartRefused::RunningElsewhere { start, idle_minutes }) => {
                             Some(serve::eval_session::running_elsewhere_note(&start, idle_minutes))
                         }
@@ -2688,10 +2686,10 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 None
             };
 
-            // WHOSE WORDS THESE ARE (step 27). A prompt that is a message from
+            // WHOSE WORDS THESE ARE. A prompt that is a message from
             // another session, a subagent's hand-back, a task notification or
             // a local-command echo is not something the owner typed: its words
-            // draw no facts here (a real tool call it leads to still does,
+            // draw no facts here
             // through its own command and file anchors). Only the owner's own
             // typing also draws facts.
             let reader = serve::repeat::key_for(&session_id, payload.get("agent_id").and_then(|v| v.as_str()));
@@ -2741,7 +2739,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 (None, Some(line)) => Some(line),
                 (note, None) => note,
             };
-            // THE OVERFLOW PINS (owner's decision, 2026-11-24): pinned notes the full session start
+            // THE OVERFLOW PINS: pinned notes the full session start
             // block could not take, written on the owner's own go. Delivered whole here, at the
             // first prompt of each context, within the same size limit as a session start.
             let eval_note = {
@@ -2812,7 +2810,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             };
             // The place a prompt fired an item is "(prompt)" and the anchor or
             // moment word that matched - never the owner's own words: the log
-            // is append-only and keeps no prompt text (step 28).
+            // is append-only and keeps no prompt text.
             if !no_record {
                 for ranked in &selection.shown {
                     let place = prompt_place(&ranked.item.bindings, &input);
@@ -2954,7 +2952,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 session_project.as_deref(),
             );
             serve::trace::point("before the rules");
-            // THE OWNER'S GO (step 26): a rule marked owner-approval is
+            // THE OWNER'S GO: a rule marked owner-approval is
             // answered only by the owner's own words in this session's main
             // transcript - read only when such a rule is reached.
             let owner_words = || owner_words_of(db_path, &payload, &session_id);
@@ -2995,7 +2993,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             }
 
             serve::trace::point("after the rules");
-            // THE WRITE MARKER (step 12): a THOR write this hook lets through
+            // THE WRITE MARKER: a THOR write this hook lets through
             // gets one more line of context, naming the call and the digest of
             // its arguments. Claude Code records it in the transcript as a
             // hook attachment of that call, after the tool finished; the Stop
@@ -3081,8 +3079,8 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 serve::trace::point("before the notes are chosen");
                 let served = serve::serve(&store, &input);
                 serve::trace::point("the notes were chosen");
-                // WHAT THIS CONTEXT HAS NOT SEEN YET (step 27, one showing
-                // since step 28): a fact already shown in full to this
+                // WHAT THIS CONTEXT HAS NOT SEEN YET (one showing
+                // per context): a fact already shown in full to this
                 // session or subagent is not shown again. Display only -
                 // every refusal above ran before this and does not know of it.
                 let reader = serve::repeat::key_for(&session_id, payload.get("agent_id").and_then(|v| v.as_str()));
@@ -3145,7 +3143,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 let trigger = absent_guard::proposed_command(tool_input).or(file_path).or(searched);
                 // A call with neither command nor file (an Agent or MCP call)
                 // fired the item by its tool name: say so, instead of leaving
-                // the place blank (step 27, D9).
+                // the place blank.
                 let trigger = trigger.or(Some(tool_name).filter(|t| !t.is_empty()));
                 if !no_record {
                     // A fact reached only through a script is recorded with its
@@ -3217,7 +3215,7 @@ fn changelog_flow_line(db_path: &Path, session_id: &str, project: Option<&str>, 
 // write the marker file back) and translate the result into `hook_once`'s
 // own `HookOutput` shape.
 
-/// C1 (SPEC-ENFORCEMENT.md 2.1, redesigned 2026-08-05 - see
+/// C1 (SPEC-ENFORCEMENT.md 2.1, redesigned - see
 /// `JUDGE-TRANSPORT.md` and `capture`'s own doc comment): cheap about
 /// BLOCKING, deliberately - no judge call happens here, ever (that would pay
 /// its multi-second latency in front of every single prompt, before the
@@ -3225,7 +3223,7 @@ fn changelog_flow_line(db_path: &Path, session_id: &str, project: Option<&str>, 
 /// the raw prompt text and the store's current max event seq for THIS
 /// session, unconditionally, on every non-empty prompt. It DOES also read
 /// the fallback rulebook and pass it through - `flag_marker_text` stores that
-/// match as a PROVISIONAL signal only (restored 2026-08-05 so C3 has
+/// match as a PROVISIONAL signal only (so C3 has
 /// something to warn on within the same turn); it can never reach the
 /// AUTHORITATIVE `tier` field, which stays `None` here regardless and is
 /// Stop's alone to fill in, via the judge (`capture_stop_check`). Every
@@ -3283,7 +3281,7 @@ fn capture_flag(store: &thor_core::event_store::EventStore, db_path: &Path, sess
 /// `paid` first saves a real judge round trip on every turn where the model
 /// already did the right thing.
 /// Returns the block's reason; the caller holds the Stop with it (and the
-/// evaluation ask rides along, step 21).
+/// evaluation ask rides along).
 fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<String> {
     // `Off` is checked before anything else here is even read - the cheapest
     // possible "never blocks anything" (OPTION4-IMPLEMENTATION.md): no marker
@@ -3343,7 +3341,7 @@ fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<String> {
 /// (`model::store::SETUP_NOTE_ID`, `ops::install::working_contract`'s
 /// `walk-through-the-answer-guard-once`) is still live.
 ///
-/// THE DEFECT THIS CLOSES. That note asks, in its own words, for a first
+/// Why: That note asks, in its own words, for a first
 /// session to raise AGENTS.md's setup questions before other work and then
 /// retract it - and until now that request WAS the entire enforcement:
 /// prose in a Rule's body, read or skipped exactly like any other sentence a
@@ -3558,7 +3556,7 @@ fn session_watermark(db_path: &Path, session_id: &str) -> Option<i64> {
 /// Does this item ACTUALLY reach a block at one of its own bindings, as the
 /// real ranker decides it?
 ///
-/// THE DEFECT THIS CLOSES. `model::store::capacity` counts rivals of the same
+/// Why: `model::store::capacity` counts rivals of the same
 /// weight or heavier and calls the pool full at `MAX_ITEMS`. That is right for
 /// a WRITE-time note: it is a warning, deliberately pessimistic, and the gate
 /// itself refuses only when every rival is strictly HEAVIER - see `capacity`'s
@@ -3568,7 +3566,7 @@ fn session_watermark(db_path: &Path, session_id: &str) -> Option<i64> {
 /// so an item can sit third of four in the real block while the estimate still
 /// calls its pool full.
 ///
-/// Measured 2026-08-13: a fact was folded out of a 24-claimant pool into the
+/// a fact was folded out of a 24-claimant pool into the
 /// shown four, `why` put it third of four, and the debt went on demanding an
 /// answer about it every turn. That is the one shape of message this system is
 /// least allowed to have - a report that no longer matches what is true. Worse,
@@ -3620,7 +3618,7 @@ fn reaches_a_block(store: &EventStore, id: &str, item: &model::item::Item) -> bo
 /// itself. (1) A write by one of THOR's own actors (`RESERVED_ACTORS`: the
 /// retest pass, repair, migration, the machine's notes) is never the
 /// session's work, even when it ran from inside the session: measured
-/// 2026-10-01, the install ran `serve retest --all --apply` from a session and
+/// The install ran `serve retest --all --apply` from a session and
 /// its 1586 revisions (session id "retest") were then named one per turn as
 /// "stored this session". (2) A write stamped with a DIFFERENT real session id
 /// is another session's. The two shared constants a write carries when it has
@@ -3655,8 +3653,8 @@ fn written_by_a_session_write(event: &thor_core::event_store::Event, session_id:
 /// (`mcp::SESSION_ID`), never the caller's own session, so the Stop hook -
 /// which does know the real one - matched nothing and the debt never fired.
 /// Its unit tests passed because they handed the same id to both sides. Found
-/// by a real session running the test end to end and reporting that step 2
-/// simply did not block. (Since step 12 the tool server stamps a write with
+/// by a real session running the test end to end and reporting that a write
+/// simply did not block. (the tool server stamps a write with
 /// its `CLAUDE_CODE_SESSION_ID` when it has one - a hint fixed when the server
 /// started, still "mcp" without one - so the watermark stays the boundary.)
 ///
@@ -3671,7 +3669,7 @@ fn written_by_a_session_write(event: &thor_core::event_store::Event, session_id:
 /// It only ever asks about what THIS session made. A session that stores
 /// nothing never sees it, and it never becomes a backlog nag about older mess.
 /// THE THING THE OWNER ASKED FOR THREE DAYS RUNNING, and did not have until
-/// 2026-08-09: the system finding, by itself, which facts deserve to reach the
+/// The system finding, by itself, which facts deserve to reach the
 /// gate.
 #[cfg(test)]
 fn crowding_debt(
@@ -3740,7 +3738,7 @@ fn crowding_debt_within(
     }
 
     // Notes still owed an answer, in the order they were written: in debt, or
-    // (for now) another project's, or not yet looked at.
+    // another project's, or not yet looked at.
     let mut owed: Vec<String> = Vec::new();
     let mut message: Option<String> = None;
     let mut queue = written.into_iter();
@@ -3764,7 +3762,7 @@ fn crowding_debt_within(
         // crowded fact in repo Y that another session actually wrote. So the
         // nag is routed by project - this session hears only about facts in its
         // own project, or global ones (no project), which belong to everyone.
-        // Measured 2026-08-14: a business-repo fact nagged a THOR-dev session
+        // a business-repo fact nagged a THOR-dev session
         // twice. When this session's own project cannot be resolved, nothing is
         // filtered - the watermark stands alone, exactly as before.
         if let (Some(cur), Some(p)) = (current_project, item.project.as_deref()) {
@@ -3793,7 +3791,7 @@ fn crowding_debt_within(
         // already holds one is read correctly all the same.
         //
         // ONLY `Crowded` IS DEBT - `Capacity::Broad` (the all-directory case,
-        // since 2026-09-17) never matches this pattern and falls straight to
+        // Never matches this pattern and falls straight to
         // `continue` below, exactly like `Capacity::Fine` always did. See
         // `Capacity::Broad`'s own doc comment for the measured case this
         // separated: a directory-only item's note is about BREADTH, not
@@ -3839,14 +3837,14 @@ fn crowded_hold_text(id: &str, place: &str, names: &[String]) -> String {
 }
 
 /// What a `Skill` (or `SlashCommand`) call opening the evaluation routine
-/// is told, and whether it starts an evaluation (step 13, F16). In order:
+/// is told, and whether it starts an evaluation. In order:
 /// - an evaluation of `project` already open in THIS session: named again,
-///   "continue it", with its start note - nothing new is written;
+/// "continue it", with its start note - nothing new is written;
 /// - the evaluation is due now (`evaluation_debt` would ask for it at this
-///   session's Stop): it starts here, one start record in the log, and the
-///   answer is its start note. Never for a subagent: the Stop never asks one;
+/// session's Stop): it starts here, one start record in the log, and the
+/// answer is its start note. Never for a subagent: the Stop never asks one;
 /// - an evaluation of `project` open in ANOTHER session: where, and since
-///   when - nothing starts;
+/// when - nothing starts;
 /// - otherwise: none is due - nothing starts.
 ///
 /// A hook run that records nothing (`no_record`) starts nothing either.
@@ -3873,7 +3871,7 @@ fn skill_call_answer(
         };
         return serve::eval_session::continue_note(&open, true);
     }
-    // Due as the Stop would ask THIS session (step 17: the project's clock,
+    // Due as the Stop would ask THIS session (the project's clock,
     // ten minutes of the session's own work, no evaluation running
     // elsewhere) - except that opening the routine is the session's own
     // choice, so its first Stop not having come yet does not hold it back.
@@ -3916,7 +3914,7 @@ fn skill_call_answer(
 }
 
 /// Ask for the WHOLE end-of-session evaluation, or nothing - BLOCKS THE
-/// FIRST STOP OF EVERY TURN while the obligation holds (2026-09-16, fourth
+/// FIRST STOP OF EVERY TURN while the obligation holds (fourth
 /// rewrite: the owner does not want to ever have to run an evaluation
 /// himself), not merely once per session. The subagent exclusion lives at
 /// this function's own call site (above, in `hook_once`'s `Stop` arm); the
@@ -3928,14 +3926,14 @@ fn skill_call_answer(
 /// refreshed moments earlier at that same call site.
 ///
 /// SCOPED TO THIS CHECKOUT AND THIS SESSION, every part of the condition -
-/// but, since the fifth rewrite (2026-09-17, `usefulness`'s own "evaluation
+/// but, since the fifth rewrite (`usefulness`'s own "evaluation
 /// debt" section), through `work: &usefulness::SessionWorkState` handed in
 /// by the call site rather than measured here: `usefulness::record_hook_
 /// event` already folded this very Stop's own event into it moments
 /// earlier, so this function stays a pure translation of "accrued seconds"
 /// into "does the debt hold, and what does it say" - no session id, no
 /// store read for "how long has this session worked here" (the retired
-/// `session_first_served_in_project` used to answer that here; that
+/// `session_first_served_in_project` is retired; that
 /// question no longer has an answer this function computes at all).
 /// `usefulness::project_eval_state` reads this exact project's own sidecar
 /// facts, and `usefulness::eval_debt_owed` is the one shared predicate
@@ -3948,7 +3946,7 @@ fn skill_call_answer(
 ///
 /// TWO DIFFERENT MESSAGES, depending on `usefulness::eval_report_covers`: no
 /// evaluation covering this project yet names how many times it has been
-/// asked and since when, exactly as before the fifth rewrite (2026-09-17
+/// asked and since when, exactly as before the fifth rewrite (
 /// renamed this branch's own trigger from "today" to "the last
 /// `usefulness::EVAL_REPORT_COVERS_HOURS` hours" - seventh rewrite,
 /// `usefulness`'s own "evaluation debt" section); one that still covers (so
@@ -3970,14 +3968,14 @@ fn skill_call_answer(
 ///
 /// NEVER SPEAKS FOR `current_project: None`, EVEN THOUGH THE CALL SITE
 /// ALREADY GUARDS THIS TOO (`hook_once`'s `Stop` arm, `stop_project.is_
-/// some()`) - a second, independent guard on purpose, not a redundant one:
+/// some`) - a second, independent guard on purpose, not a redundant one:
 /// a checkout with no project can never file the Report that would silence
 /// this (`model::gate`'s ground 21, `NO_SCOPE_PROBLEM`), so asking would
 /// have no honest way out regardless of which caller reaches this function.
 /// Repeating the check here means that stays true even if some future
 /// caller forgets, or bypasses, the call site's own gate.
 ///
-/// STEP 17: the Stop no longer calls this. It decides WHO is asked about
+/// The Stop no longer calls this. It decides WHO is asked about
 /// WHICH project in `eval_stop_ask` (`usefulness::stop_decision`) and words
 /// the ask with `evaluation_ask`. This stays as the unit tests' door to the
 /// project half: `work` is the PROJECT's clock, and this session's own
@@ -4025,7 +4023,7 @@ fn with_eval_ask(
 }
 
 /// What a Stop inside an already-held turn says about the evaluation this
-/// session owes (step 24, `evaluation_after_a_hold`).
+/// session owes.
 enum Rehold {
     /// Hold the turn again, with this reason.
     Hold(String),
@@ -4187,17 +4185,17 @@ fn session_did_something_since(store: &EventStore, session_id: &str, at_seq: i64
     })
 }
 
-/// THE EVALUATION OWED INSIDE AN ALREADY-HELD TURN (step 24, field defect 2).
+/// THE EVALUATION OWED INSIDE AN ALREADY-HELD TURN.
 /// `None`: this session owes no evaluation report now. Otherwise:
 /// - its evaluation is open and its report not filed: hold again, saying to
-///   file it now (the writes of this turn were just checked at this Stop),
-///   with what is still owed;
+/// file it now (the writes of this turn were just checked at this Stop),
+/// with what is still owed;
 /// - its newest evaluation of a project was closed as VOID and none is open:
-///   the fresh evaluation the void promised starts now when the project is
-///   still due here - or one line says which session runs it, or that none is
-///   due;
+/// the fresh evaluation the void promised starts now when the project is
+/// still due here - or one line says which session runs it, or that none is
+/// due;
 /// - and never a hold when nothing was done since the last one, or after
-///   `REHOLD_MAX` holds in this turn: then one line says it is still owed.
+/// `REHOLD_MAX` holds in this turn: then one line says it is still owed.
 fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) -> Option<Rehold> {
     let store = serve::store_dir::open_existing(db_path).ok()?;
     let now = time::now_unix();
@@ -4247,7 +4245,7 @@ fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) ->
     if let Some(start) = open.first() {
         let project = &start.frozen.project;
         // A session whose tool server is older than the installed one cannot
-        // file a report that counts: no hold for it (field test 14, H1). Said
+        // file a report that counts: no hold for it. Said
         // once per session, like the same line at the first-pass Stop: it used
         // to ride along on every Stop of every held turn.
         if let Some(line) = stale_tool_server_line(session_id, db_path) {
@@ -4337,7 +4335,7 @@ fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) ->
     }
 }
 
-/// THE ROUTINE CHANGED SINCE IT WAS READ (step 26, field test 2): one line
+/// THE ROUTINE CHANGED SINCE IT WAS READ: one line
 /// per routine file the session read before and that changed since
 /// (`serve::attest::routine_reread_lines`), each followed by a blank line -
 /// empty when there is none, no routine is installed, or no transcript of the
@@ -4351,7 +4349,7 @@ fn routine_changed_lines(session_id: &str) -> String {
 
 /// A Stop that cannot hold again (`stop_hook_active`) frees the session's lease
 /// once the evaluation it was claimed for is no longer open: filed, voided or
-/// timed out (step 27, D5; since step 28 the evaluation is the only debt that
+/// timed out (the evaluation is the only debt that
 /// claims one). Reads only: nothing is released while an evaluation of that
 /// project is still open in this session.
 fn release_lease_when_paid(db_path: &Path, session_id: &str) {
@@ -4367,7 +4365,7 @@ fn release_lease_when_paid(db_path: &Path, session_id: &str) {
     }
 }
 
-/// What the Stop decided about the evaluation (step 17, `eval_stop_ask`).
+/// What the Stop decided about the evaluation.
 enum EvalStop {
     /// Hold the turn: the ask, with the start note of the evaluation it
     /// starts.
@@ -4378,7 +4376,7 @@ enum EvalStop {
     Quiet,
 }
 
-/// THE STOP'S EVALUATION DECISION (step 17). Reads this session's own
+/// THE STOP'S EVALUATION DECISION. Reads this session's own
 /// transcript once (`attest::session_timeline`, bounded to each file's
 /// tail), then walks every project the session worked in
 /// (`usefulness::projects_of_session`: the folder's own project first),
@@ -4401,7 +4399,7 @@ struct EvalStopAt<'a> {
 /// The Stop's evaluation decision for a main session (`eval_stop_ask`), with
 /// the store opened here: `stop_root` is the Stop's folder, `stop_project`
 /// the project it was counted in. Asked from two places - the Response
-/// Guard's block, which the ask rides with (step 20), and the Stop's own
+/// Guard's block, which the ask rides with, and the Stop's own
 /// turn when the guard had no block - and never twice in one Stop.
 fn stop_eval_decision(
     db_path: &Path,
@@ -4476,7 +4474,7 @@ fn eval_stop_ask(
         match usefulness::stop_decision(store, &state, &project, session_id, &timeline, stop_here, true, now, usefulness::cadence_in(db_path)) {
             usefulness::StopDecision::Ask(clock) => {
                 // A NEW ASK WAITS WHILE THE FIRST TURN ONLY READS (report of
-                // 2026-10-19): a session that typed one prompt and has
+                // A session that typed one prompt and has
                 // done nothing but read files is still taking in what it was
                 // handed, often a long routine. The ask comes at the next
                 // Stop. An evaluation this session already opened is never
@@ -4486,15 +4484,15 @@ fn eval_stop_ask(
                     continue;
                 }
                 // A REPORT THIS SESSION FILED WAS REFUSED AS VERSION SKEW and
-                // the session has not been restarted since (field test 13,
+                // the session has not been restarted since
                 // D2): its tool server is still the old build, so a fresh
                 // evaluation would end in a second dead report and the hold
                 // would leave no other way out. One plain line, no hold.
                 // The same for a session that started before the installed tool
-                // server was replaced (field test 14, H1): no dead report is
+                // server was replaced: no dead report is
                 // needed first, and no ask is made.
                 // Said once per report (or install) and session, then quiet
-                // until the line changes (field test 14, C5).
+                // until the line changes.
                 if let Some(line) = stale_tool_server_line(session_id, db_path) {
                     elsewhere = elsewhere.or_else(|| said_once(db_path, session_id, line));
                     continue;
@@ -4506,7 +4504,7 @@ fn eval_stop_ask(
                     elsewhere = elsewhere.or_else(|| said_once(db_path, session_id, line));
                     continue;
                 }
-                // ONE HOLDER PER PROJECT (step 26): a session that is not the
+                // ONE HOLDER PER PROJECT: a session that is not the
                 // project's holder is not asked while the holder is active -
                 // one line names it instead.
                 if let serve::holder::Holder::Other { session, idle_minutes, why } =
@@ -4542,7 +4540,7 @@ fn eval_stop_ask(
                             Some(started)
                         }
                         // Another session started it between the decision and
-                        // this start (step 24): one line, no hold.
+                        // this start: one line, no hold.
                         Err(serve::eval_session::StartRefused::RunningElsewhere { start, idle_minutes }) => {
                             elsewhere.get_or_insert_with(|| serve::eval_session::running_elsewhere_note(&start, idle_minutes));
                             continue;
@@ -4594,7 +4592,7 @@ fn eval_stop_ask(
 }
 
 /// How many verdicts the evaluation about to start will hold the report to, and
-/// how many items are owed one that it will NOT list (field test 15, collect
+/// how many items are owed one that it will NOT list
 /// 19b: the ask always said "1 item owed a verdict", which no evaluation lists).
 /// The evaluation lists what fired in the asked session or in another session
 /// of the project (at most the cap). An item owed a verdict that fired in no
@@ -4624,7 +4622,7 @@ fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> St
 }
 
 /// The reports of `project` on file that do not count, for the top of the
-/// ask (field test 14, C2): the newest first with its reason, then each older
+/// ask: the newest first with its reason, then each older
 /// dead one, then which report is the last that COUNTS, so a dead report is
 /// never taken for a counted one. Empty when every report on file counts.
 fn not_counted_words(store: &EventStore, project: &str) -> String {
@@ -4697,7 +4695,7 @@ fn evaluation_ask(
              project. The ask below is about '{project}'.\n\n"
         ),
     };
-    // A REPORT ON FILE THAT DOES NOT COUNT (step 16): named first, with the
+    // A REPORT ON FILE THAT DOES NOT COUNT: named first, with the
     // validator's reason, so a session that filed one - through an older
     // binary, a script, or a call its transcript does not hold - learns why
     // it is still asked.
@@ -4838,8 +4836,8 @@ fn load_capture_mode(db_path: &Path) -> capture::CaptureMode {
 /// fallback. See `judge`'s own doc comment and `JUDGE-TRANSPORT.md` for the
 /// whole fallback ladder. Only ever called from `capture_stop_check` (Stop)
 /// - never from `capture_flag` (UserPromptSubmit), which is the whole point
-///   of moving classification here (SPEC: "the judge runs at Stop, never at
-///   UserPromptSubmit").
+/// of moving classification here (SPEC: "the judge runs at Stop, never at
+/// UserPromptSubmit").
 fn classify_capture(db_path: &Path, prompt_text: &str) -> Option<capture::FlagDecision> {
     let judge_config_text = std::fs::read_to_string(judge::default_judge_config_path(db_path)).ok();
     if let Some(config) = judge_config_text.as_deref().and_then(judge::parse_judge_config) {
@@ -4851,7 +4849,7 @@ fn classify_capture(db_path: &Path, prompt_text: &str) -> Option<capture::FlagDe
     capture::fallback_decision(rulebook_text.as_deref(), prompt_text)
 }
 
-/// C3 (SPEC-ENFORCEMENT.md 2.3, restored 2026-08-05 - see `capture::sink_verdict`'s
+/// C3 (SPEC-ENFORCEMENT.md 2.3, - see `capture::sink_verdict`'s
 /// own doc comment): decide what happens to a write at a mirror sink. Reuses
 /// the store `hook_once` already has open for this PreToolUse call (unlike
 /// C2, this arm never returns before the store is opened, so there is no
@@ -4882,7 +4880,7 @@ fn capture_sink_check(
 
 /// Write down what the gate just DID.
 ///
-/// This is the measurement that did not exist until 2026-08-08. Every other
+/// This is the measurement that did not exist. Every other
 /// part of 2.0 was counted - items, checks, dead anchors, crowding - and the
 /// one capability the whole version was built for, refusing a wrong write,
 /// had no number at all. Nobody could say how often the gate fired, and
@@ -4897,14 +4895,14 @@ fn capture_sink_check(
 /// `subject` is the id the outcome is filed under: a rule id for a real
 /// prohibition (read back out of the wording with `absent_guard::rule_id_of`
 /// - for the PreToolUse guards by `serve::guard_verdict`, into
-///   `Verdict::rule_id`), or the NAME of a
-///   guard when what stood aside was the guard itself rather than any one rule.
-///   Head-neutral either way, so neither can ever create or move an item.
-///   `actor` is the REAL actor this hook run is stamped with (`hook_once`'s own
-///   `actor` argument - "hook" for a normal Claude Code run, whatever
-///   `--actor` validated otherwise) - never a hardcoded `"hook"`.
+/// `Verdict::rule_id`), or the NAME of a
+/// guard when what stood aside was the guard itself rather than any one rule.
+/// Head-neutral either way, so neither can ever create or move an item.
+/// `actor` is the REAL actor this hook run is stamped with (`hook_once`'s own
+/// `actor` argument - "hook" for a normal Claude Code run, whatever
+/// `--actor` validated otherwise) - never a hardcoded `"hook"`.
 ///
-/// THE DEFECT THIS CLOSES (2026-09-27). Piping a hand-built payload into
+/// Why: Piping a hand-built payload into
 /// `serve hook --actor probe` produced a real refusal, and the log recorded
 /// it with actor `"hook"` anyway - the flag never reached this write. Since a
 /// refusal on record newer than a rule's last revision settles that rule
@@ -4943,14 +4941,14 @@ fn record_gate(
 /// decision:
 ///
 /// - the staleness sidecar (`record_absent_guard_staleness`,
-///   `record_command_guard_staleness`), recorded from the SAME candidate pools
-///   the decision was made on - never a second fetch - for each arm that got
-///   as far as fetching them, whether or not anything is refused. Observation
-///   only: it never influences the refusal;
+/// `record_command_guard_staleness`), recorded from the SAME candidate pools
+/// the decision was made on - never a second fetch - for each arm that got
+/// as far as fetching them, whether or not anything is refused. Observation
+/// only: it never influences the refusal;
 /// - the once-per-session marker, which changes only the WORDING of a refusal
-///   (`with_repeat_wording`), never whether it happens;
+/// (`with_repeat_wording`), never whether it happens;
 /// - the refusal's record in the log (`record_gate`), under the rule the
-///   refusal names.
+/// refusal names.
 ///
 /// In that order, as when the hook decided these itself: the staleness
 /// sidecar stamps its findings with the store's current last seq, and the
@@ -4982,7 +4980,7 @@ fn pre_tool_guard_block(
     }
     let verdict = judgement.verdict?;
     // One record per rule the refusal names: a combined "answer ALL" message
-    // names several, and opens with no rule id of its own (step 31).
+    // names several, and opens with no rule id of its own.
     let rule_ids: Vec<String> = absent_guard::rule_ids_of(&verdict.reason).into_iter().map(str::to_string).collect();
     // A RULE YIELDS WHEN THE OWNER HIMSELF ASKED FOR THE STEP (`serve::owner_asked`): the call
     // carries a whole message of his, behind `owner asked:`, and it is one of the last two he
@@ -5034,7 +5032,7 @@ fn owner_asked_words(quoted_in: Option<&Value>, owner: Option<serve::absent_guar
     serve::owner_asked::confirmed(&quotes, &typed).map(str::to_string)
 }
 
-/// THE OWNER'S OWN WORDS for a rule marked owner-approval (step 26): his last
+/// THE OWNER'S OWN WORDS for a rule marked owner-approval: his last
 /// two messages of this session - this turn's and the one before - from the
 /// session's MAIN transcript (a subagent's payload names its own file, whose
 /// "user" lines are the orchestrator's brief, never the owner). `Err` says
@@ -5060,7 +5058,7 @@ fn owner_words_of(db: &Path, payload: &Value, session_id: &str) -> Result<Vec<St
 /// and a first attempt is marked so that its repeat will. Keyed per ATTEMPT
 /// (`absent_guard::attempt_key`), never per file or per rule alone.
 ///
-/// THE MARKER NEVER DECIDES WHETHER, ONLY WHAT IT SAYS. Until 2026-08-08 the
+/// THE MARKER NEVER DECIDES WHETHER, ONLY WHAT IT SAYS. the
 /// marker was read before any rule was, and an attempt it recognised passed
 /// unexamined - the file arm keyed on the file and the command arm on the
 /// anchor, so ONE refusal disarmed that rule for the whole session. A repeat
@@ -5173,9 +5171,9 @@ fn record_command_guard_staleness(
 /// Settlement is decided per item: for every entry in the stale sidecar,
 /// this reads that ONE item's own history (`EventStore::get_events_by_entity`
 /// - the same call `model::store::show`/`history` already use), filters it
-///   to events after that entry's own `seq_at_record`, and asks
-///   `stale_guard::item_settled` (built on the same kind-membership approach
-///   `capture::debt_paid` already uses for its own, unrelated debt).
+/// to events after that entry's own `seq_at_record`, and asks
+/// `stale_guard::item_settled` (built on the same kind-membership approach
+/// `capture::debt_paid` already uses for its own, unrelated debt).
 ///
 /// Every failure - no stale sidecar (nothing has ever gone stale), an
 /// unreadable/malformed sidecar or marker, a store that will not open, a
@@ -5200,7 +5198,7 @@ fn stale_guard_stop_check(
     let marker_text = std::fs::read_to_string(&marker_path).ok();
     let blocked = marker_text.as_deref().map(stale_guard::read_blocked).unwrap_or_default();
     // The marker is READ here and acted on at the bottom, after the debt is
-    // known. It used to return right here, recording a stand-aside before
+    // known. It must not return right here, recording a stand-aside before
     // anything had established there was something to withhold - so every
     // Stop after the first nudge logged one, including turns with an empty
     // sidecar and nothing to say, plus a store write per turn. Both reviews
@@ -5339,7 +5337,7 @@ const MCP_REVISE_TOOL: &str = "revise"; // mirrors mcp::Mcp::revise
 /// The file or folder a Grep or Glob call searches, when it names one: those
 /// two tools carry it in `path`, never in the `file_path` Read, Write and Edit
 /// carry - so until this existed no search ever fired a rule anchored at the
-/// place it searched (measured 2026-09-26: no shape of either did). Used ONLY
+/// place it searched (no shape of either did). Used ONLY
 /// for the informing surface: it is never handed to a guard, so a search is
 /// never refused, whatever is anchored there. `None` for every other tool, and
 /// for a search that names no path (the session's own directory).
@@ -5407,7 +5405,7 @@ mod decay_notice_tests {
         model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
     }
 
-    /// THE DEFECT THIS CLOSES, and it is a mechanism defect rather than a
+    /// Why: and it is a mechanism defect rather than a
     /// bug. This scan is the only thing that looks at EVERY fact of a
     /// project, including ones whose file nobody touched all session. It used
     /// to print a count and stop there, while the two Stop-time guards that
@@ -5468,7 +5466,7 @@ mod decay_notice_tests {
         model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
     }
 
-    /// THE DEFECT THIS CLOSES, measured on 2026-10-06. Two rules anchored at
+    /// Why: Two rules anchored at
     /// the gitignored `firmware/src/secrets.h` carry the `deliberate-anchor`
     /// tag: the file is SUPPOSED to be absent, the anchor is there so the rule
     /// fires the moment someone touches it. Doctor's decay line skips them,
@@ -5504,8 +5502,8 @@ mod decay_notice_tests {
         assert!(notice.contains("Some-Project: 1 note(s) point at a file that has moved or gone"), "{notice}");
     }
 
-    /// THE DEFECT THIS CLOSES: doctor's decay line counts a dead DIRECTORY
-    /// anchor as well as a dead file anchor (since 2026-08-14); this
+    /// Why: doctor's decay line counts a dead DIRECTORY
+    /// anchor as well as a dead file anchor; this
     /// session-start line counted only files, so a project whose directory
     /// had gone was told nothing while doctor said it was rotten. An anchor
     /// at a directory that still exists is not decay, and the deliberate-
@@ -5606,7 +5604,7 @@ mod setup_debt_tests {
         }
     }
 
-    /// THE DEFECT THIS CLOSES: until now the only thing asking a first
+    /// Why: until now the only thing asking a first
     /// session to walk the owner through setup was the note's own prose.
     #[test]
     fn the_debt_appears_while_the_note_is_live() {
@@ -5622,7 +5620,7 @@ mod setup_debt_tests {
         assert!(reason.to_lowercase().contains("does not want"), "{reason}");
     }
 
-    /// THE DEFECT THIS CLOSES (zero-touch install, 2026-10-09): the session
+    /// Why: (zero-touch install): the session
     /// that holds this debt is the first one AFTER the restart, and it is
     /// usually a fresh agent that never read AGENTS.md. A message that only
     /// points at a page it cannot open leaves that agent asking the person
@@ -5772,11 +5770,11 @@ mod crowding_debt_tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS. `capacity` used to count only rivals of the
+    /// Why: `capacity` must not count only rivals of the
     /// same weight or heavier and call the pool full - correct as a
     /// deliberately pessimistic WRITE-time warning, wrong as the debt's
     /// verdict, because equal weight outranks nothing and closeness settles
-    /// those ties at serve time. Measured 2026-08-13 on a fact that had just
+    /// those ties at serve time. on a fact that had just
     /// been folded INTO the shown four and was still asked about every turn,
     /// with the `crowded-on-purpose` tag as the only offered exit - so
     /// answering it honestly meant recording a decision that was false.
@@ -5850,8 +5848,8 @@ mod crowding_debt_tests {
         );
     }
 
-    /// RETIRED 2026-09-17, AND HERE IS WHY THAT IS SAFE RATHER THAN A QUIET
-    /// LOSS OF COVERAGE. This test used to stand for "an item that really
+    /// AND HERE IS WHY THAT IS SAFE RATHER THAN A QUIET
+    /// LOSS OF COVERAGE. This test stands for "an item that really
     /// cannot appear still holds the turn", proven with a DIRECTORY binding
     /// as the one fixture its own author could find for "the estimate calls
     /// it crowded and the real ranker agrees it is unreachable" - a plain
@@ -5862,8 +5860,8 @@ mod crowding_debt_tests {
     /// estimate and the ranker agree, and the debt is owed".
     ///
     /// That premise is the exact misconception Fix 1 (`Capacity::Broad`,
-    /// 2026-09-17) closes: a directory anchor has reached the files inside
-    /// it since 2026-08-19 (`normalize::target_matches`), so an all-directory
+    /// Closes: a directory anchor has reached the files inside
+    /// it (`normalize::target_matches`), so an all-directory
     /// item is not the unreachable case this test needed - it is BROAD, and
     /// `crowding_debt` now never asks `reaches_a_block` about one at all (see
     /// `Capacity::Broad`'s own doc comment for the measured case: `serve why
@@ -5899,7 +5897,7 @@ mod crowding_debt_tests {
         assert!(asked.chars().count() <= 700, "it stays short: {} chars", asked.chars().count());
     }
 
-    /// Measured 2026-10-01: the install ran `serve retest --all --apply` from
+    /// the install ran `serve retest --all --apply` from
     /// inside a Claude session. Its revisions (actor and session id "retest")
     /// landed above that session's watermark, so every Stop named one of them
     /// as "stored this session". A write by THOR's own machine is never the
@@ -6022,7 +6020,7 @@ mod crowding_debt_tests {
         assert!(crowding_debt(&store, &db, "now", None).is_none(), "a place with room settles it");
     }
 
-    /// The cross-session leak this closes, measured 2026-08-14: two Claude
+    /// The cross-session leak this closes, two Claude
     /// sessions share one store, every tool-server write is stamped the
     /// constant "mcp", so the second session's writes land above the first's
     /// watermark and read as the first's own. The item's PROJECT is the signal
@@ -6072,7 +6070,7 @@ mod crowding_debt_tests {
         );
     }
 
-    /// The THIRD way out, and until 2026-08-09 the only one the message
+    /// The THIRD way out, and the only one the message
     /// promised without the code honouring it. Saying "it belongs here" in a
     /// reply settled nothing, so the debt re-fired every turn and the only
     /// escape left was deleting a true fact.
@@ -6096,7 +6094,7 @@ mod crowding_debt_tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS, measured 2026-08-15 in a session that had just
+    /// Why: in a session that had just
     /// thinned 39 crowded facts: the tag is matched WHOLE, so writing it with a
     /// reason attached settles nothing and the debt asks again every turn. The
     /// worker had every reason to attach one - the neighbouring `no-literal`
@@ -6126,7 +6124,7 @@ mod crowding_debt_tests {
     }
 
     /// THE CONTRADICTION THIS CLOSES, reported by a session evaluation on
-    /// 2026-08-16: the owner's standing requirement is zero crowding, while this
+    /// The owner's standing requirement is zero crowding, while this
     /// message offered "sometimes the place is honestly full of heavier things"
     /// as an unconditional third exit. Both cannot be true, and a worker who
     /// follows the message ends up in breach of the requirement.
@@ -6196,7 +6194,7 @@ mod crowding_debt_tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17, Printer-stuff session):
+    /// Why: (Printer-stuff session):
     /// `claude-app-sandbox-echte-schijf-via-wmi` and `nas-naar-prullenbak-
     /// via-rename-naar-recycle`, both bound to a directory only, were nagged
     /// at Stop although `serve why --file` on a file under the anchor
@@ -6392,7 +6390,7 @@ mod evaluation_debt_tests {
             check: None,
         };
         // Filed through THOR's remember tool, the way Claude Code files one
-        // (step 15), and validated the way the next Stop validates it (step
+        // And validated the way the next Stop validates it (step
         // 16) - by the shared fixture.
         let transcripts = tempfile::tempdir().unwrap();
         let session = serve::attest::fixture::SESSION;
@@ -6469,12 +6467,12 @@ mod evaluation_debt_tests {
         assert_eq!(said_once(&db, "s1", changed.clone()), Some(changed), "a new report is said again");
     }
 
-    /// Served under `usefulness::ASSISTANT_DELIVERY_ACTOR` (2026-09-19), same
+    /// Served under `usefulness::ASSISTANT_DELIVERY_ACTOR`, same
     /// reason as `judgement_debt_tests`'s own `serve_as`: `owe` below claims
     /// to build real judgement debt for the context line's own count, and
     /// only an assistant-attributed firing counts as one any more.
     ///
-    /// One firing per session (step 28): the debt counts sessions, so `times`
+    /// One firing per session: the debt counts sessions, so `times`
     /// sessions are served the item.
     fn serve_it(store: &mut EventStore, id: &str, times: usize) {
         for i in 0..times {
@@ -6529,7 +6527,7 @@ mod evaluation_debt_tests {
 
     /// An instant `usefulness::eval_report_covers` will always agree still
     /// covers, relative to the real "now" - replaces the retired
-    /// `start_of_today_utc` (seventh rewrite, 2026-09-17: the UTC-calendar-
+    /// `start_of_today_utc` (seventh rewrite the UTC-calendar-
     /// day rule it measured against is gone, and reusing it under the new
     /// rolling window would be wrong at least once a day, whenever the test
     /// suite happened to run within `usefulness::EVAL_REPORT_COVERS_HOURS`
@@ -6548,9 +6546,9 @@ mod evaluation_debt_tests {
 
     /// A `SessionWorkState` fixture carrying `minutes` worth of accrued work
     /// - `evaluation_debt` reads accrued seconds directly from this struct
-    ///   (`usefulness`'s own "evaluation debt" section), rather than measuring
-    ///   wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
-    ///   making real wall-clock time pass.
+    /// (`usefulness`'s own "evaluation debt" section), rather than measuring
+    /// wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
+    /// making real wall-clock time pass.
     fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
         usefulness::SessionWorkState {
             anchor_unix: Some(time::now_unix()),
@@ -6561,7 +6559,7 @@ mod evaluation_debt_tests {
     }
 
     /// The identical fixture as `work_minutes` above, plus the two risk
-    /// counters the sixth rewrite (2026-09-17) added - see `usefulness`'s
+    /// counters the sixth rewrite added - see `usefulness`'s
     /// own "the repeat's own risk" doc comment. Needed by every "repeat
     /// fires" test below: accrued time alone is no longer enough.
     fn work_minutes_with_risk(minutes: i64, edits_since_test: u32, compacted_since_anchor: bool) -> usefulness::SessionWorkState {
@@ -6570,18 +6568,18 @@ mod evaluation_debt_tests {
 
     // --------------------------------------------------------- evaluation_debt
     //
-    // REWRITTEN 2026-09-16 (fourth rewrite, `usefulness`'s own "evaluation
+    // (fourth rewrite, `usefulness`'s own "evaluation
     // debt" section) from a rolling 24-hour window measured against
     // `tracking_since`/`last_evaluation_seen` to a UTC calendar day measured
     // against `last_evaluation_seen` alone - `seed_eval_state` writes that
-    // field directly. REWRITTEN AGAIN 2026-09-17 (seventh rewrite): the UTC
+    // field directly.: the UTC
     // calendar day gave way to a rolling `usefulness::EVAL_REPORT_COVERS_
     // HOURS`-hour window (`usefulness::eval_report_covers`); `recently_
     // covered`/`no_longer_covered` build a fixture instant safely inside or
     // outside that window, relative to the REAL wall clock this function
     // reads - simpler than the retired `start_of_today_utc`, which had to
     // dodge a real calendar-day boundary this rule no longer has.
-    // REWRITTEN AGAIN 2026-09-17 (fifth rewrite): "how long has this session
+    // "how long has this session
     // worked here" moved from a store-derived timestamp
     // (`session_first_served_in_project`, retired) to `work_minutes` above,
     // a plain `usefulness::SessionWorkState` fixture handed straight to
@@ -6616,7 +6614,7 @@ mod evaluation_debt_tests {
         assert!(asked.contains("After that it is quiet for 7 day(s)"), "{asked}");
     }
 
-    /// Step 14: the ask itself no longer carries a batch computed live - a
+    /// The ask itself no longer carries a batch computed live - a
     /// list that could name a rule the evaluation is not held to. The start
     /// note that rides with it says what THOR decided itself at the start
     /// and what is left for the session, from the start record alone.
@@ -6835,7 +6833,7 @@ mod evaluation_debt_tests {
 
     // ------------------------------------------------- evaluation_debt: rhythm
     //
-    // Part G (2026-10-09): ONE evaluation per week per project; on Max, daily
+    // Part G: ONE evaluation per week per project; on Max, daily
     // while rot is found. There is no repeat ask any more, whatever the work
     // or the risk after a report.
 
@@ -6915,10 +6913,10 @@ mod evaluation_debt_tests {
 mod remember_moment_tests {
     use super::*;
 
-    /// THE DEFECT THIS PREVENTS: a namespaced call to this memory's own
+    /// Why: a namespaced call to this memory's own
     /// `remember` tool is not recognised at all, so `intent::Action::Remember`
     /// - which nothing else can ever derive - never fires on the one call it
-    ///   exists for.
+    /// exists for.
     #[test]
     fn a_namespaced_remember_call_is_detected() {
         assert!(is_remember_moment("mcp__47d4a877-5022-48ae-b05f-dfbe635261fc__remember"));
@@ -6930,7 +6928,7 @@ mod remember_moment_tests {
         assert!(is_remember_moment("mcp__47d4a877-5022-48ae-b05f-dfbe635261fc__revise"));
     }
 
-    /// THE DEFECT THIS PREVENTS: matching the WHOLE "mcp__<server>__<tool>"
+    /// Why: matching the WHOLE "mcp__<server>__<tool>"
     /// string, or hardcoding one particular server name, so a rename of the
     /// server in the user's own Claude Code config (already happened once in
     /// this project's own history) would silently stop detection working.
@@ -6942,7 +6940,7 @@ mod remember_moment_tests {
         assert!(is_remember_moment("mcp__thor2__revise"));
     }
 
-    /// THE DEFECT THIS PREVENTS: the suffix match is so loose it fires on any
+    /// Why: the suffix match is so loose it fires on any
     /// tool at all - a built-in tool with no namespace, and a namespaced call
     /// to a DIFFERENT tool on this very server, must both come back false.
     #[test]
@@ -6980,7 +6978,7 @@ mod remember_moment_tests {
 /// instead of silence: `Ok(())` means this run can look, `Err(line)` says why
 /// it cannot in one sentence.
 ///
-/// WHY THIS EXISTS (asked for 2026-09-19 by the first program that drives this
+/// WHY THIS EXISTS (asked for by the first program that drives this
 /// boundary itself). `hook` prints nothing and exits 0 on every failure,
 /// deliberately: an assistant must never be broken by its own memory. But from
 /// outside, that silence is identical to "no rule applies here", and a program
@@ -7141,7 +7139,7 @@ mod hook_actor_and_no_record_tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: the actor recorded on a delivery was the
+    /// Why: the actor recorded on a delivery was the
     /// bare literal "hook" at every one of the three `deliver::record_
     /// delivery*` call sites - `--actor` has to actually reach the one this
     /// run's SessionStart delivery is stamped with, not just validate a flag
@@ -7167,7 +7165,7 @@ mod hook_actor_and_no_record_tests {
         assert_eq!(served, vec!["probe-actor"], "the delivery must be stamped with the given actor, not the default");
     }
 
-    /// THE DEFECT THIS PREVENTS: a measurement run has to be able to call
+    /// Why: a measurement run has to be able to call
     /// this boundary hundreds of times with invented questions and leave NO
     /// trace - `--no-record` must write no `item_served` event at all, while
     /// producing byte-for-byte the same stdout as the identical payload
@@ -7315,7 +7313,7 @@ mod copy_mode_tests {
         (block, refused)
     }
 
-    /// THE DEFECT THIS PREVENTS: a laptop's hooks appended to its copy of the
+    /// Why: a laptop's hooks appended to its copy of the
     /// log and forked the chain from the main machine's.
     #[test]
     fn a_full_session_on_a_copy_leaves_the_store_byte_for_byte_and_keeps_its_telemetry_beside_it() {
@@ -7349,7 +7347,7 @@ mod copy_mode_tests {
         );
     }
 
-    /// AN OVERFLOW PIN (owner's decision, 2026-11-24) is not in the session start block, but the first
+    /// AN OVERFLOW PIN is not in the session start block, but the first
     /// prompt of each context carries it whole, once; a new session start (or a resume) resets that.
     #[test]
     fn an_overflow_pin_is_left_out_of_the_start_block_and_delivered_whole_at_the_first_prompt_once() {
@@ -7557,7 +7555,7 @@ mod hook_verdicts_tests {
     use super::*;
     use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 
-    /// THE DEFECT THIS PREVENTS: a future edit wiring `verdicts` through the
+    /// Why: a future edit wiring `verdicts` through the
     /// same string `additionalContext` carries, instead of a separate JSON
     /// key - which would mean Claude Code's own model reads a "[PROHIBITS]"
     /// marker it never asked for, in text the owner never wrote. Drives
@@ -7632,7 +7630,7 @@ mod hook_verdicts_tests {
     /// whose own content carries the literal, and the hook's own `verdicts`
     /// field must say so, all while `additionalContext` - the actual text
     /// the model reads - stays exactly what `render::render_text` alone
-    /// already produces (proven directly above at the JSON-assembly level;
+    /// already produces
     /// this proves the same thing end to end, through the real store and
     /// the real `hook_once`, including the verdict computation that reads
     /// the SAME `served.selection.shown`/`input` the block was built from).
@@ -7922,7 +7920,7 @@ mod prose_marking_tests {
 
     // ------------------------------------------------- check's own marking
 
-    /// THE DEFECT THIS PREVENTS: `render_text` is the one shared renderer
+    /// Why: `render_text` is the one shared renderer
     /// for `check`, `hook` and `prompt` alike (see `mark_prohibitions`'s own
     /// doc comment) - marking INSIDE it would leak straight into the hook's
     /// own `additionalContext`, which must never change. `mark_prohibitions`
@@ -7969,7 +7967,7 @@ mod prose_marking_tests {
 
     /// THE EXACT DEFECT THIS CLOSES: a rule that really would refuse the
     /// command being asked about, but lost its place in the shown block to
-    /// heavier items, used to be invisible to `check`'s own prose - a
+    /// heavier items, must not be invisible to `check`'s own prose - a
     /// reader of that prose was told nothing was wrong. Four
     /// heavier, unrelated items fill `MAX_ITEMS`; a fifth, lighter one
     /// carries a real `Forbidden` check matching the command but never makes
@@ -8971,7 +8969,7 @@ mod subagent_detection_tests {
 
 #[cfg(test)]
 mod search_explain_tests {
-    /// THE DEFECT THIS CLOSES, reported 2026-09-19 by the first program that
+    /// Why: by the first program that
     /// drives this boundary itself: `hook` prints nothing and exits 0 whether
     /// it looked and found nothing or could not look at all, and a program whose
     /// job is to stop a wrong action cannot tell those apart. Both real cases
@@ -9031,7 +9029,7 @@ mod search_explain_tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: an `--explain`/`--explain-id` flag that
+    /// Why: an `--explain`/`--explain-id` flag that
     /// altered the normal answer (reordered a hit, dropped one, changed a
     /// line) would make the diagnostic surface itself untrustworthy - a
     /// caller could never be sure what they saw was the real ranking, only
@@ -9050,7 +9048,7 @@ mod search_explain_tests {
         assert_ne!(explained, plain, "explain must actually add something when there are hits to explain");
     }
 
-    /// THE DEFECT THIS PREVENTS: a kind-filtered search that finds nothing
+    /// Why: a kind-filtered search that finds nothing
     /// reads exactly like an empty memory unless it also says how many hits
     /// of OTHER kinds the same ranking found - a bare "no matches" there is
     /// a lie by omission.

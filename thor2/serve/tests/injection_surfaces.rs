@@ -4,18 +4,18 @@
 //! hide an overlap between them:
 //!
 //! - `a_report_never_appears_on_any_injection_surface` - a Report is archive;
-//!   it must never reach session start, the moment surface, or the prompt
-//!   surface, no matter how closely its text resembles what is happening.
+//! it must never reach session start, the moment surface, or the prompt
+//! surface, no matter how closely its text resembles what is happening.
 //! - `adding_five_hundred_archive_items_changes_no_injection_block_at_all` -
-//!   "your store may grow without getting louder": the exact rendered output
-//!   of all three injection surfaces must be byte-identical before and after
-//!   500 archive items are declared.
+//! "your store may grow without getting louder": the exact rendered output
+//! of all three injection surfaces must be byte-identical before and after
+//! 500 archive items are declared.
 //! - `a_prompt_that_resolves_to_nothing_gets_an_empty_block` - an ordinary
-//!   prompt naming no action and no declared target renders to zero bytes,
-//!   never a "closest N" fallback.
+//! prompt naming no action and no declared target renders to zero bytes,
+//! never a "closest N" fallback.
 //! - `a_heavy_note_ranks_exactly_as_the_same_rule_did` - a rule THOR's trial
-//!   puts on the note track (step 8) keeps its severity and ranks exactly
-//!   where the same rule ranked before its trial.
+//! puts on the note track keeps its severity and ranks exactly
+//! where the same rule ranked before its trial.
 
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity, TargetKind};
@@ -218,7 +218,7 @@ fn a_prompt_that_resolves_to_nothing_gets_an_empty_block() {
     assert_eq!(block.map(|s| s.len()).unwrap_or(0), 0, "zero bytes, not almost zero");
 }
 
-/// Step 8: a heavy rule whose trial finds no working tooth becomes a note -
+/// A heavy rule whose trial finds no working tooth becomes a note -
 /// stored without a check, labelled `teeth:note`, its severity kept. A note
 /// still arrives at its moment, ranked by its severity: it must rank exactly
 /// where the same rule ranked before its trial, among heavier and lighter

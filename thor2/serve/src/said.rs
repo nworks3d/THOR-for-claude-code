@@ -10,20 +10,20 @@
 //!
 //! WHAT THIS MODULE DOES, in the order the evaluation uses it:
 //! 1. `freeze` - at the evaluation start, collects the owner-typed prompts of
-//!    the project's main sessions in a window (after the project's cursor, or
-//!    the last 7 days when it has none) and keeps only the window and the
-//!    counts (`model::store::SaidFrozen`). The words themselves are never
-//!    written to the log.
+//! the project's main sessions in a window (after the project's cursor, or
+//! the last 7 days when it has none) and keeps only the window and the
+//! counts (`model::store::SaidFrozen`). The words themselves are never
+//! written to the log.
 //! 2. `render` and `plan` - what `serve said --project <name>` prints: the same
-//!    window read again from the transcripts, oldest first, one line each with
-//!    its date, capped at `PRINT_CAP_CHARS`; the last line says how many newer
-//!    messages wait for the next evaluation.
+//! window read again from the transcripts, oldest first, one line each with
+//! its date, capped at `PRINT_CAP_CHARS`; the last line says how many newer
+//! messages wait for the next evaluation.
 //! 3. `record_print_evidence` - when the filing is made, THOR reads this
-//!    session's own transcript and, if the print command ran after the start,
-//!    writes `model::store::SAID_PRINTED_KIND` on the log. The filing gate and
-//!    the machine section read that record, never a live transcript.
+//! session's own transcript and, if the print command ran after the start,
+//! writes `model::store::SAID_PRINTED_KIND` on the log. The filing gate and
+//! the machine section read that record, never a live transcript.
 //! 4. `advance_cursor` - only when a report that counts is filed, the cursor
-//!    moves to the last message that was printed, so nothing is dropped.
+//! moves to the last message that was printed, so nothing is dropped.
 //!
 //! WHAT THIS CANNOT PROVE. THOR can show that the list existed and was printed.
 //! It cannot tell whether the assistant read it well or stored the right
@@ -180,7 +180,7 @@ fn tail_cwds(file: &Path) -> std::io::Result<Vec<String>> {
 /// the same tail the work clock reads, so the list follows the work as the
 /// ask does. A conversation that began in a folder of no project (the desktop
 /// app's temporary one) and moved to a project later names that project only
-/// further on: measured 2026-11-27, none of 228 messages of such a session
+/// further on: none of 228 messages of such a session
 /// reached its project's list while the first folder alone decided.
 fn session_of(file: &Path, project: &str, resolved: &mut HashMap<String, bool>) -> std::io::Result<bool> {
     let mut ours = |cwds: Vec<String>| {
@@ -272,27 +272,27 @@ pub fn collect_in_full(root: &Path, project: &str, since_ms: i64, until_ms: i64)
 //
 // WHAT IS DIFFERENT FROM `collect_in_full`, AND WHY THE LIST IS THE SAME.
 // 1. A file is streamed line by line instead of being read whole and turned
-//    into one big string. Lines are cut at the same `\n` (a trailing `\r` goes,
-//    as `str::lines` does) and converted with the same lossy rule, so every line
-//    is the same text.
+// into one big string. Lines are cut at the same `\n` (a trailing `\r` goes,
+// as `str::lines` does) and converted with the same lossy rule, so every line
+// is the same text.
 // 2. A raw-byte test comes before any JSON parsing: `owner_text` only accepts a
-//    line whose `type` is the string "user", which holds the bytes `"user"`, or
-//    a message typed while a turn ran, an attachment of type `queued_command`,
-//    which holds the bytes `"queued_command"` (the writer, JSON.stringify, never
-//    escapes an ASCII letter). A line with neither is skipped unparsed. This is
-//    the one assumption.
+// line whose `type` is the string "user", which holds the bytes `"user"`, or
+// a message typed while a turn ran, an attachment of type `queued_command`,
+// which holds the bytes `"queued_command"` (the writer, JSON.stringify, never
+// escapes an ASCII letter). A line with neither is skipped unparsed. This is
+// the one assumption.
 // 3. The window's upper end is applied when the list is assembled, not per
-//    line, so what a file gave can be kept and reused (see 4); the assembly
-//    filters, sorts and de-duplicates exactly as `collect_in_full` does, and
-//    that result does not depend on the order files or lines were met in.
+// line, so what a file gave can be kept and reused (see 4); the assembly
+// filters, sorts and de-duplicates exactly as `collect_in_full` does, and
+// that result does not depend on the order files or lines were met in.
 // 4. A time box. Every Stop that starts an evaluation reads under a deadline.
-//    When it runs out, the progress (per file: the byte offset up to the last
-//    whole line read, a hash of the first and of the last bytes before it, and
-//    the messages found so far) goes to a sidecar file and the evaluation is not
-//    started; the next Stop goes on from there. A file that shrank, or whose
-//    guarded bytes changed, is read again from its start. The sidecar is only
-//    ever used for the same window start and is removed when the list is whole,
-//    so no partial list is ever frozen.
+// When it runs out, the progress (per file: the byte offset up to the last
+// whole line read, a hash of the first and of the last bytes before it, and
+// the messages found so far) goes to a sidecar file and the evaluation is not
+// started; the next Stop goes on from there. A file that shrank, or whose
+// guarded bytes changed, is read again from its start. The sidecar is only
+// ever used for the same window start and is removed when the list is whole,
+// so no partial list is ever frozen.
 
 /// How long one Stop may spend reading transcripts for the list.
 pub const TIME_BOX: Duration = Duration::from_secs(10);

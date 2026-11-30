@@ -1,6 +1,6 @@
 //! KEEPING THE PER-SESSION STATE FILES SMALL.
 //!
-//! Five files beside the memory hold one entry per session and used to grow for ever (one real
+//! Five files beside the memory hold one entry per session and must not grow for ever (one real
 //! machine: 336 entries in one of them, 221 older than 30 days): the session watermark, the
 //! evaluation's turn marks, and the three "this attempt was already refused once" markers of
 //! the guards. A session that has had no hook call for `KEEP_DAYS` days is over, so its

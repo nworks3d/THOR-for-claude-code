@@ -1,4 +1,4 @@
-//! ONE-OFF working tool (2026-08-06): attach a machine-runnable check to
+//! ONE-OFF working tool: attach a machine-runnable check to
 //! items that were declared with prose alone.
 //!
 //! WHY A TOOL AND NOT A HUNDRED TOOL CALLS. Proof coverage on the owner's
@@ -17,8 +17,8 @@
 //!
 //! Dry run by default. Set ATTACH_APPLY=1 to write.
 //!
-//!   ATTACH_PLAN=plan.json ATTACH_DB=<copy of thor.db> \
-//!     cargo run --release -p serve --example attach_checks
+//! ATTACH_PLAN=plan.json ATTACH_DB=<copy of thor.db> \
+//! cargo run --release -p serve --example attach_checks
 
 use model::item::{Binding, Check, TargetKind};
 use model::store;
@@ -57,7 +57,7 @@ struct Repair {
     /// never be corrected in place until the number is gone.
     #[serde(default)]
     to_text: Option<String>,
-    /// Bindings to ADD, never replacing what is there. Used to merge a pair
+    /// Bindings to ADD, never replacing what is there. For merging a pair
     /// that says the same thing twice - one bound to a target, one to a
     /// moment - into a single item carrying both. Two items with identical
     /// text fill two of the four slots a block has with one sentence.

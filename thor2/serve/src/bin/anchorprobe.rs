@@ -1,6 +1,6 @@
 //! Does this anchor actually fire? Read-only, against the real store.
 //!
-//! THE GAP THIS CLOSES, found the hard way on 2026-08-09. A command anchor was
+//! Why: found the hard way. A command anchor was
 //! easy to test - pipe a PreToolUse payload into `serve hook` and read the
 //! decision. A PATH anchor had no such route, and the two workarounds both
 //! lie: `Test-Path` proves the file exists and nothing about whether the fact
@@ -13,10 +13,10 @@
 //! So this asks `serve::serve` directly, the same function the hook calls,
 //! against the real store opened read-only. No payload, no copy, and - unlike
 //! the hook - no delivery event and no gate event, so probing never inflates
-//! the serving counts or the gate counter it is being used to check.
+//! the serving counts or the gate counter it checks.
 //!
-//!   anchorprobe <db> --file <path> [--project <key>]
-//!   anchorprobe <db> --command "<command line>" [--project <key>]
+//! anchorprobe <db> --file <path> [--project <key>]
+//! anchorprobe <db> --command "<command line>" [--project <key>]
 //!
 //! It prints every item that reaches that place, capped exactly as a real
 //! block would be, and marks which ones are shown versus crowded out.
@@ -38,7 +38,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     // "How do I know the system actually put an important fact behind the
-    // gate?" - asked by the owner on 2026-08-09. Until now the only answer was
+    // gate?" - asked by the owner. Until now the only answer was
     // a count in the health report, which says how many and never which. This
     // prints the list itself, with the one distinction that matters: a rule
     // that has actually refused something is proven, and a rule that has not
@@ -172,7 +172,7 @@ fn list_armed(db: &std::path::Path) -> anyhow::Result<()> {
     // A rule about what gets SAID can never carry a check: a check reaches
     // file writes and commands, and an answer is neither. Its enforcement
     // lives in the response rulebook, a file the store knows nothing about -
-    // so until 2026-08-09 the two were separate copies of one rule with no
+    // so the two were separate copies of one rule with no
     // link, and editing either left the other silently stale. A tag naming
     // the rulebook entry is that link, and this block is where it becomes
     // visible: including, loudly, when the entry it names is gone.

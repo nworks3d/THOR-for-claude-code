@@ -1,4 +1,4 @@
-//! Lane A identifier battery (2026-08-05): measures whether a BM25-fused
+//! Lane A identifier battery: measures whether a BM25-fused
 //! literal-hit ranking beats the current live cosine-only reorder, on SHORT
 //! identifier-style queries (function/config names, file paths, commands,
 //! flags, error/quoted strings) - the query shape `lookup`'s own
@@ -38,22 +38,22 @@
 //!
 //! Arms:
 //! - A (live, unchanged): `serve::lookup::rank_literal_and_extras`'s own
-//!   literal-hit reorder - pure cosine to the query.
+//! literal-hit reorder - pure cosine to the query.
 //! - B (BM25 fused): literal hits ranked by `bm_norm + lambda*max(cos,0)`, an
-//!   own from-scratch BM25 (standard defaults k1=1.2, b=0.75; smoothed idf,
-//!   min-max normalized) computed over the QUERY'S OWN literal-hit pool -
-//!   the only pool available without a second corpus-wide lexical index, and
-//!   the natural reading of LANE-A-RESULTS.md's "own smoothed idf, min-max
-//!   normalized over the pool". Rebuilt to that spec; the original A2/A3
-//!   code no longer exists to copy verbatim (implemented and reverted in an
-//!   uncommitted working tree, never committed - see that file's own "A2/A3"
-//!   section).
+//! own from-scratch BM25 (standard defaults k1=1.2, b=0.75; smoothed idf,
+//! min-max normalized) computed over the QUERY'S OWN literal-hit pool -
+//! the only pool available without a second corpus-wide lexical index, and
+//! the natural reading of LANE-A-RESULTS.md's "own smoothed idf, min-max
+//! normalized over the pool". Rebuilt to that spec; the original A2/A3
+//! code no longer exists to copy verbatim (implemented and reverted in an
+//! uncommitted working tree, never committed - see that file's own "A2/A3"
+//! section).
 //! - C (lexical only): the same fused function at lambda=0.0, isolating
-//!   whether cosine reordering is actively HARMFUL on this query shape (the
-//!   review's literal claim, distinct from "BM25 fusion helps").
+//! whether cosine reordering is actively HARMFUL on this query shape (the
+//! review's literal claim, distinct from "BM25 fusion helps").
 //!
 //! Run: IDB_DB=<copy of thor.db> IDB_BATTERY=<tune-or-holdout.json> \
-//!      cargo run --release --features semantic --example identifier_battery_eval
+//! cargo run --release --features semantic --example identifier_battery_eval
 
 use serde::Deserialize;
 use serve::embed::Embedder;

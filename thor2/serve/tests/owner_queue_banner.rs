@@ -1,4 +1,4 @@
-//! THE OWNER QUEUE AT SESSION START (step 16 of the watertight teeth build,
+//! THE OWNER QUEUE AT SESSION START (the watertight teeth build,
 //! B5 and B6), end to end through the real `serve hook` binary.
 //!
 //! A subject THOR's own open point holds - here a file whose registered
@@ -99,7 +99,7 @@ fn owner_queue_of(n: usize) -> Fx {
         store.append_event("legacy", &rule.id, "migration", EventKind::FactCreated, &rule.id, None, &body).unwrap();
     }
     let decide = |store: &mut EventStore, session: &str| {
-        // One project runs one evaluation at a time (step 24): the earlier
+        // One project runs one evaluation at a time: the earlier
         // session's evaluation is closed as superseded first, the way a start
         // finds one whose session went quiet.
         serve::attest::fixture::supersede_others(store, session, "fxp");
@@ -195,7 +195,7 @@ fn subagent_never_gets_the_owner_banner() {
     assert!(owner.contains("wait on YOU"), "fixture sanity, the owner's own start shows it: {owner}");
 }
 
-/// Step 31: the open-points count line is shown at most once a day per project;
+/// The open-points count line is shown at most once a day per project;
 /// the banner for an owner queue over its budget is not - it says something
 /// that needs the owner, so it stays at every start.
 #[test]

@@ -1,4 +1,4 @@
-//! Step 17 (B8, cadence, D13): the project's work clock, the cadence switch
+//! (B8, cadence, D13): the project's work clock, the cadence switch
 //! and the weekly floor.
 
 use super::*;

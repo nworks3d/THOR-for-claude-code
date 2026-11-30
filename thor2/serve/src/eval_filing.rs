@@ -1,8 +1,8 @@
-//! The Stop hook validates an evaluation report (step 16 of the watertight
+//! The Stop hook validates an evaluation report (the watertight
 //! teeth build: Z1 reader, Z10, Z11, D10, D14).
 //!
 //! WHY A READER. The tool server refuses a filing that is plainly a side
-//! door (step 15), but while the filing call runs its own lines are not in
+//! door, but while the filing call runs its own lines are not in
 //! the transcript yet, so the writer can only refuse on positive evidence.
 //! And a report can reach the log without passing the writer at all: an
 //! older binary, a repair tool, a store written by hand. Measured on a store
@@ -12,17 +12,17 @@
 //! transcript only:
 //!
 //! 1. the event that filed the report is an attested THOR call of its session
-//!    S - the three lines `attest::verify_write` demands, now on disk;
+//! S - the three lines `attest::verify_write` demands, now on disk;
 //! 2. an evaluation start record of (S, project) began at the log position
-//!    the report's machine section names, is not void, and its start note is
-//!    in S's transcript (a Stop ask, the typed command, or the skill call);
+//! the report's machine section names, is not void, and its start note is
+//! in S's transcript (a Stop ask, the typed command, or the skill call);
 //! 3. the filing gate, run again on the log as it stood at the filing
-//!    (`EventStore::truncated_copy`), lets it through;
+//! (`EventStore::truncated_copy`), lets it through;
 //! 4. the machine block is byte for byte the one THOR derives from that log;
 //! 5. the filing call's result carries a transcript timestamp (`filed_at`);
 //! 6. no item on the evaluation's frozen lists was written in its window
-//!    from outside an attested call of S (D10), judged by every verification
-//!    recorded since - this same Stop records them first.
+//! from outside an attested call of S (D10), judged by every verification
+//! recorded since - this same Stop records them first.
 //!
 //! THE ANSWER IS RECORDED ONCE: one `gate_stood_aside` by `eval-validator`
 //! per filing (`model::store::record_evaluation_validation`). Every later
@@ -61,12 +61,12 @@ pub const DRIFT_LINE: &str = "[THOR] this Claude Code version writes its transcr
 /// not count.
 pub const NOT_ATTESTED: &str = "not filed through an attested THOR tool call";
 
-/// Why a report filed before THOR checked filings does not count (step 24),
+/// Why a report filed before THOR checked filings does not count,
 /// in the words a reader needs: the rule stands - such a report never counts
-/// - but it was not written by another program. Field case 2026-10-01: a
-///   report filed through the THOR tool itself at 06:36, before the checking
-///   build was installed, was described as "written by another program (the
-///   command line, a repair tool or an older build)".
+/// - but it was not written by another program. Field case a
+/// report filed through the THOR tool itself at 06:36, before the checking
+/// build was installed, was described as "written by another program (the
+/// command line, a repair tool or an older build)".
 pub const FILED_BEFORE_CHECKS: &str = "filed before THOR 2.5 checked filings; does not count after the upgrade";
 
 /// The log seq of the first write THOR's attester ever verified as an
@@ -84,7 +84,7 @@ fn filed_before_checks(store: &EventStore, event: &Event) -> bool {
 }
 
 /// The reason a validator record gives, in today's words: a record written
-/// before step 24 for a report filed before checked filings began says
+/// For a report filed before checked filings began says
 /// `FILED_BEFORE_CHECKS` instead of "written by another program".
 pub fn why_in_words(store: &EventStore, v: &EvaluationValidation) -> String {
     let unstamped = v.why.starts_with(NOT_ATTESTED) && v.why.contains("carries no stamp of THOR's tool server");
@@ -627,7 +627,7 @@ fn shares(log: &EventStore, start: &EvaluationStart, filed_seq: i64, project: &s
                     shares.unattested += 1;
                 }
             }
-            // Another session's verdict (step 24): that session's own share,
+            // Another session's verdict: that session's own share,
             // never this evaluation's and never a side door.
             WriteDoor::Machine | WriteDoor::Pending | WriteDoor::OtherSession { .. } | WriteDoor::OtherSessionPending { .. } => {}
         }
@@ -756,7 +756,7 @@ pub fn newest_invalid_report(store: &EventStore, project: Option<&str>) -> Optio
         .find_map(|(id, _, v)| v.filter(|v| !v.valid).map(|v| (id, why_in_words(store, &v))))
 }
 
-/// What the evaluation ask says about the project's reports (field test 14,
+/// What the evaluation ask says about the project's reports
 /// C2): the id of the newest report that COUNTS (`None` when none does), and
 /// every report on file after it that does not, newest first, each with the
 /// validator's reason. `newest_invalid_report` names only the newest dead one,
@@ -774,7 +774,7 @@ pub fn reports_not_counted(store: &EventStore, project: &str) -> (Option<String>
 
 // ------------------------------------------------------- version skew, before and after
 
-/// THE REFUSAL OF A FILING THAT CANNOT COUNT (field test 13, D1). A tool server
+/// THE REFUSAL OF A FILING THAT CANNOT COUNT. A tool server
 /// renders the machine section with its own build of the renderer; the
 /// checker (`serve.exe`, run by the Stop hook) compares it byte for byte with
 /// its own. When the two renderer revisions differ the report is on file but
@@ -845,7 +845,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
 }
 
 /// A report of `project` that THIS session filed was refused as version skew,
-/// and the session has not been restarted since (field test 13, D2). The Stop
+/// and the session has not been restarted since. The Stop
 /// then must not start a fresh evaluation and hold the turn for it: the
 /// session's tool server is still the old build, so the second report would be
 /// dead the same way and the hold would leave no other way out. Returns the
@@ -858,7 +858,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
 pub fn skew_awaiting_restart(store: &EventStore, project: &str, session: &str, root: Option<&Path>) -> Option<String> {
     let valid_seq = newest_valid_evaluation(store, Some(project)).map_or(0, |v| v.report_seq);
     // THIS session's newest skew-refused report: another session's newer dead
-    // report of the project must not hide it (field test 14, H1).
+    // report of the project must not hide it.
     let (id, skew) = reports_of_project(store, project)
         .into_iter()
         .filter(|(_, seq, _)| *seq > valid_seq)
@@ -931,7 +931,7 @@ pub struct ServerGap {
     pub counts: bool,
 }
 
-/// THIS SESSION'S TOOL SERVER IS AN OLDER BUILD THAN THE INSTALLED ONE (field test 14,
+/// THIS SESSION'S TOOL SERVER IS AN OLDER BUILD THAN THE INSTALLED ONE
 /// H1): the session's last `SessionStart:startup` or `SessionStart:resume` in
 /// its transcript is older than the modification time of the installed tool
 /// server (`mcp_exe`). A tool server loads only when Claude starts. When it
@@ -1116,7 +1116,7 @@ pub fn drift_recorded(store: &EventStore) -> bool {
 }
 
 /// The one-way flag (B7): at least this many verdicts on an evaluation's
-/// list, every one the same way. A whole judgement list: since 2026-11-01 an
+/// list, every one the same way. A whole judgement list: an
 /// evaluation lists as few as `EVALUATION_JUDGEMENT_LIST_MIN` items, so the old
 /// floor of ten could not be reached by a small list and the flag would have
 /// died silently.

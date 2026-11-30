@@ -5,7 +5,7 @@
 //! `capture_guard_self_adjudicate.rs` for Lane C, `stale_guard_stop_hook.rs`
 //! for the maintenance guard).
 //!
-//! THE DEFECT THIS WHOLE FILE EXISTS TO PREVENT: before this wiring, a
+//! Why: before this wiring, a
 //! rulebook rule could carry `"tier":"warn"` and `respond::guard_verdict`
 //! would faithfully compute its text into `GuardVerdict::warn_reason` - and
 //! then nothing ever read that field. The tier looked like a real capability
@@ -136,7 +136,7 @@ const WARN_MESSAGE: &str = "ik zou liever dit anders zien, maar het is jouw proj
 
 // -------------------------------------------------------------------- warn
 
-/// THE DEFECT THIS PREVENTS: a rule marked `tier: "warn"` fires and its text
+/// Why: a rule marked `tier: "warn"` fires and its text
 /// is simply lost - the exact gap this task exists to close. A matching
 /// reply with nothing else pending must produce visible text, on the `Stop`
 /// event, that carries no `"decision"` key at all (see `HookOutput::Warn`'s
@@ -158,7 +158,7 @@ fn a_warn_tier_rule_produces_visible_text_and_does_not_block() {
     assert!(text.contains("preference"), "{text}");
 }
 
-/// THE DEFECT THIS PREVENTS (field, 2026-10-01): a Stop warn that carried
+/// Why: a Stop warn that carried
 /// `hookSpecificOutput.additionalContext` made Claude Code CONTINUE the
 /// conversation ("The conversation continues so Claude can act on the
 /// feedback"), so a notice that said "this Stop does not hold the turn" held
@@ -183,7 +183,7 @@ fn a_warn_emits_a_top_level_system_message_and_never_carries_additional_context(
     assert!(system_message.contains("preference"), "{system_message}");
 }
 
-/// THE DEFECT THIS PREVENTS: a warn-tier match at Stop silently eats a real,
+/// Why: a warn-tier match at Stop silently eats a real,
 /// unpaid Lane-C capture debt instead of merely riding along in front of it -
 /// the ordering guarantee this task's whole wiring exists to keep for the
 /// capture check specifically.
@@ -223,7 +223,7 @@ fn a_warn_does_not_delay_the_maintenance_guards_block() {
 
 // ------------------------------------------------------------------- block
 
-/// THE DEFECT THIS PREVENTS: introducing the warn path anywhere weakens the
+/// Why: introducing the warn path anywhere weakens the
 /// existing guarantee that a BLOCK returns immediately - either by letting a
 /// later surface's block overwrite or merge with it, or by letting Lane C /
 /// the maintenance guard run at all when they should never even be reached.
@@ -258,7 +258,7 @@ fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
     );
 }
 
-/// THE DEFECT THIS PREVENTS: switching `hook_once` from `respond::block_reason`
+/// Why: switching `hook_once` from `respond::block_reason`
 /// to `respond::guard_verdict` silently changes behaviour for the ordinary,
 /// untiered rule shape every rulebook shipped before this task actually uses
 /// (`respond.rs`'s own `an_unknown_or_missing_tier_defaults_to_block` proves
@@ -277,7 +277,7 @@ fn a_rule_with_no_tier_still_blocks_exactly_as_today() {
 
 // ---------------------------------------------------------------- subagent
 
-/// THE DEFECT THIS PREVENTS, decided by the owner 2026-09-09: the Response
+/// Why: the Response
 /// Guard's rulebook judges the SHAPE of a reply for the OWNER's own reading
 /// (length, a summary first, evidence for a claim). An agent's reply is read
 /// by the MAIN SESSION, not by him, and is judged there - so a rule marked
@@ -319,7 +319,7 @@ fn the_owners_own_main_session_still_gets_the_pending_warn() {
     assert!(text.contains("preference"), "{text}");
 }
 
-/// THE DEFECT THIS PREVENTS: an UNMARKED warn-tier rule (no
+/// Why: an UNMARKED warn-tier rule (no
 /// `owner_reading_only` key at all) must still reach a subagent's own Stop -
 /// the warn tier's own proof of `response_guard_subagent_gate.rs`'s
 /// `a_subagent_reply_that_breaks_an_unmarked_rule_is_still_blocked`, which
@@ -348,7 +348,7 @@ fn an_unmarked_warn_tier_rule_still_reaches_a_subagents_stop() {
 
 // -------------------------------------------------------- other surfaces
 
-/// THE DEFECT THIS PREVENTS: giving `Warn` its own top-level `systemMessage`
+/// Why: giving `Warn` its own top-level `systemMessage`
 /// by editing the wrong match arm in `cmd_hook`, so it leaks onto `Context`
 /// too - the shape `SessionStart`, `UserPromptSubmit` and `PreToolUse` all
 /// still share (see `HookOutput::Context`'s own doc comment). All three
@@ -417,7 +417,7 @@ fn context_of(out: &str) -> String {
         .unwrap_or_default()
 }
 
-/// STEP 26: a Stop warning is the owner's line at Stop (it may not wake the
+/// A Stop warning is the owner's line at Stop (it may not wake the
 /// model), but the agent still has to learn it. It is queued once and handed
 /// to the same session as context when its next turn starts - at most three,
 /// never twice, never to another session.

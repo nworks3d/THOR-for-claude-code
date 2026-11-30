@@ -6,7 +6,7 @@
 //! were already there when that rule arrived, or that entered before it. They
 //! cost twice: two items say one thing, and a block shows at most a handful,
 //! so a duplicate takes a slot a different fact could have had. Measured
-//! 2026-08-08: 66 of 225 anchors have more applying than the block can show,
+//! 66 of 225 anchors have more applying than the block can show,
 //! and 257 items are eligible at their own anchor and never once shown.
 //!
 //! ONE DEFINITION, NOT A SECOND ONE. It calls `model::store`'s own
@@ -24,7 +24,7 @@
 //!
 //! Read-only: `open_existing`, SELECT-only reads, no writes anywhere.
 //!
-//!   DUP_DB=<copy> cargo run --release -p serve --example duplicate_pairs
+//! DUP_DB=<copy> cargo run --release -p serve --example duplicate_pairs
 
 use model::store::{jaccard_similarity, normalize_for_comparison, word_set, NEAR_DUPLICATE_JACCARD_THRESHOLD};
 use std::collections::BTreeMap;

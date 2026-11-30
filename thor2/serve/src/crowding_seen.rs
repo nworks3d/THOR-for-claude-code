@@ -1,7 +1,7 @@
 //! What the crowding check has already looked at, per session.
 //!
 //! The crowding check (`crowding_debt` in the serve binary) asks about the notes
-//! a session wrote. Looking at one costs tens of milliseconds, and it used to
+//! a session wrote. Looking at one costs tens of milliseconds, and it must not
 //! look at every note written since the session began at every Stop, so a long
 //! session paid more with each note it wrote. This keeps, per session, the
 //! highest log position already examined and the notes that were found in debt

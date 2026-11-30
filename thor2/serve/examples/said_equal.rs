@@ -10,10 +10,10 @@
 //! plan (how many are shown and the cursor it would set). Any difference makes
 //! it exit 1. Read-only: it never writes a transcript or a store.
 //!
-//! Usage: said_equal <transcripts-folder> <project> [<project> ...]
-//!   --days 7,3,1   window starts, in days before now (default 7,3,1)
-//!   --db <store copy>  the store whose project names are used to tell sessions apart
-//!   --box-ms 40    the tiny deadline of the continuation run (default 40)
+//! Usage: said_equal <transcripts-folder> <project> [<project>...]
+//! --days 7,3,1 window starts, in days before now (default 7,3,1)
+//! --db <store copy> the store whose project names tell sessions apart
+//! --box-ms 40 the tiny deadline of the continuation run (default 40)
 
 use serve::said;
 use std::time::{Duration, Instant};

@@ -2,7 +2,7 @@
 //! end to end: stored through the real write gate, enforced by the real
 //! compiled `serve hook` binary.
 //!
-//! THE CATCH THIS MAKES POSSIBLE (2026-09-26): "a dev docker compose over ssh
+//! THE CATCH THIS MAKES POSSIBLE: "a dev docker compose over ssh
 //! must carry -f docker-compose.dev.yml". The call that runs is `ssh`, and the
 //! only thing that marks it as the dev stack is a literal deep inside it
 //! (`-p acme-dev`). While a trigger had to name one of the rule's own
@@ -101,7 +101,7 @@ fn every_other_ssh_call_passes() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

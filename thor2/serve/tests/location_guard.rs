@@ -57,7 +57,7 @@ fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str
 /// `absent_check_guard.rs`'s own twin of this helper for why: the touched
 /// file may still carry the same item as an ordinary `Target` binding, which
 /// the pre-existing informational surface (surface 2) renders as context
-/// regardless of this guard. Only a real `{"decision":"block",...}` counts
+/// regardless of this guard. Only a real `{"decision":"block", ...}` counts
 /// as this guard (or anything else) actually blocking the call.
 fn assert_not_blocked(out: &str) {
     if out.trim().is_empty() {
@@ -147,7 +147,7 @@ fn a_write_outside_the_protected_directory_is_never_blocked() {
     assert_not_blocked(&out);
 }
 
-/// THE GAP THIS CLOSES, and it was a documented one: this test used to
+/// Why: and it was a documented one: this test does not
 /// assert that an identical repeat into a frozen directory went THROUGH,
 /// because the content arm's marker returned before the location check ever
 /// ran. A location prohibition does not care what a write carries - the way
@@ -176,7 +176,7 @@ fn an_identical_repeat_write_into_a_frozen_directory_is_still_refused() {
     assert!(v["reason"].as_str().unwrap().contains("ALREADY been refused"), "{second}");
 }
 
-/// THE DEFECT THIS PREVENTS, and it was pinned by the test above asserting
+/// Why: and it was pinned by the test above asserting
 /// something wider than its own doc comment claimed. A location rule says the
 /// directory is frozen. Under a marker keyed on the file alone, one block
 /// disarmed the rule for that file for the rest of the session, so a second
@@ -310,7 +310,7 @@ fn the_content_guard_still_fires_on_its_own_when_no_location_rule_applies() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

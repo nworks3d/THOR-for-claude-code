@@ -21,7 +21,7 @@
 //! as everything else, `history` walks them, and a later mark of usefulness
 //! clears the ones recorded before it without anything to undo.
 //!
-//! NOT RUN, AND HERE IS WHY - the measurement that stopped it (2026-08-03).
+//! NOT RUN, AND HERE IS WHY - the measurement that stopped it.
 //! A dry run said 599 items, 998 judgements, 194 taken past the retirement
 //! line. Applied to a COPY and inspected, those 194 included 153 fireable
 //! rules and orientations, and among them THREE of severity `irreversible`
@@ -53,8 +53,8 @@
 //! difference.
 //!
 //! Usage:
-//!     import_noise --db <2.0 store> --ledger <1.0 ledger.db>
-//!     ... --apply     to write
+//! import_noise --db <2.0 store> --ledger <1.0 ledger.db>
+//! ... --apply to write
 
 use clap::Parser;
 use std::collections::BTreeMap;

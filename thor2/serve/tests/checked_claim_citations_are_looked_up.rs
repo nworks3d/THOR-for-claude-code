@@ -3,7 +3,7 @@
 //! evidence only when that file exists under the session's working directory
 //! and has that line.
 //!
-//! THE ESCAPE THIS CLOSES (2026-09-26): the rule accepted any text shaped like
+//! THE ESCAPE THIS CLOSES: the rule accepted any text shaped like
 //! `name.ext:NN`, so an answer could claim to have verified something, type a
 //! file name and a line number nobody opened, and pass.
 
@@ -73,7 +73,7 @@ fn a_citation_of_a_real_line_under_the_working_directory_counts() {
     assert!(!blocked(&out), "an absolute path under the working directory must count: {out}");
 }
 
-/// A Windows short (8.3) name such as `C:\Users\RUNNER~1\AppData\Local\Temp` is
+/// A Windows short name such as `C:\Users\RUNNER~1\AppData\Local\Temp` is
 /// how a CI runner's temp directory is spelled: the `~` is part of the path, so
 /// an absolute citation through it must be read whole (it was cut at the `~`).
 #[test]
@@ -114,7 +114,7 @@ fn without_a_working_directory_a_citation_counts_by_its_shape() {
     assert!(!blocked(&out), "{out}");
 }
 
-// ------------------------------------------- commits and line numbers (2026-09-26)
+// ------------------------------------------- commits and line numbers
 //
 // THE ESCAPES THIS CLOSES: after citations were looked up, the rule still let an
 // unchecked claim through on the literal words "commit ", "line " and "regel "

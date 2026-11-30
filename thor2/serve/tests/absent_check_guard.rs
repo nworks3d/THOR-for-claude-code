@@ -46,7 +46,7 @@ fn write_payload(session_id: &str, cwd: &Path, file_path: &Path, content: &str) 
 /// binding, which the pre-existing informational surface (surface 2) renders
 /// as context on every touch regardless of this guard - that is the exact
 /// "whisper" this guard exists ALONGSIDE, not something it silences. Only a
-/// real `{"decision":"block",...}` counts as this guard (or anything else)
+/// real `{"decision":"block", ...}` counts as this guard (or anything else)
 /// actually blocking the call.
 fn assert_not_blocked(out: &str) {
     if out.trim().is_empty() {
@@ -120,7 +120,7 @@ fn a_write_introducing_an_em_dash_into_the_anchored_file_is_blocked_end_to_end()
     assert!(reason.contains('\u{2014}'), "the quoted fragment must carry the offending character itself: {reason}");
 }
 
-/// THE DEFECT THIS PREVENTS. This test used to assert the OPPOSITE: that an
+/// Why: this test asserts that an
 /// identical resend was let through, on the reasoning that a gate saying no
 /// forever invites a retry loop. That reasoning traded away the one moment a
 /// gate exists for - the moment somebody insists - and it bought loop safety
@@ -151,7 +151,7 @@ fn the_same_write_sent_again_in_the_same_session_is_refused_again_and_says_so() 
     assert!(second_reason.contains("ALREADY been refused"), "a repeat must say it is one: {second_reason}");
 }
 
-/// THE DEFECT THIS PREVENTS, and this test exists because the one above used
+/// Why: and this test exists because the one above used
 /// to assert it by accident. Its own doc comment says "the SAME write, sent
 /// again", but its body sent a DIFFERENT one carrying a fresh violation of
 /// the same rule, and asserted that it passed. The marker was keyed on the
@@ -160,7 +160,7 @@ fn the_same_write_sent_again_in_the_same_session_is_refused_again_and_says_so() 
 /// the allow path records nothing so nothing measured it.
 ///
 /// A refusal that nothing records is a refusal nobody can count, and for the
-/// whole of 2.0 up to 2026-08-08 that was every refusal there had ever been:
+/// whole of 2.0 up that was every refusal there had ever been:
 /// the gate was the reason this version exists and the one capability with no
 /// measurement at all. So the event is part of the behaviour, not a nicety,
 /// and it gets a test like any other behaviour here.
@@ -356,7 +356,7 @@ fn a_relative_write_from_a_subfolder_is_judged_against_the_file_it_really_names(
 // project keeps that project (`project::session_project`), and its PATH
 // guards resolve against the project's registered checkout
 // (`project::guard_root`), not against the folder. MEASURED before (the
-// step 4 verifier's probe X1): from a scratch folder, an Edit of
+// Verifier's probe X1): from a scratch folder, an Edit of
 // `<checkout>/NOTES.md` by its absolute path removing the required line went
 // through, and so did `rm` of that file - while a scratch COPY of NOTES.md
 // was refused as if it were the project's own file.
@@ -593,7 +593,7 @@ fn a_second_write_in_the_same_session_increments_the_stale_count() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {
@@ -631,7 +631,7 @@ fn multi_edit_payload(session_id: &str, cwd: &Path, file_path: &str, edits: serd
     .to_string()
 }
 
-/// Attack of 2026-11-25: the Edit a rule refused went through as a MultiEdit.
+/// Attack the Edit a rule refused went through as a MultiEdit.
 #[test]
 fn a_multi_edit_introducing_an_em_dash_is_blocked_like_the_same_edit() {
     let dir = tempfile::tempdir().unwrap();

@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use thor_core::event_store::EventStore;
 
 /// Counts for one migration run over one JSONL text. On a FRESH store
-/// `already_present` is always 0, so `items_in == written + refused_total() +
+/// `already_present` is always 0, so `items_in == written + refused_total +
 /// malformed` there - the invariant a caller should check after every run.
 /// `already_present` only ever grows on a rerun against a store that already
 /// holds some of these items (see `already_migrated`).
@@ -421,7 +421,7 @@ mod tests {
         assert!(store.get_events_by_entity("mig-falsifier-1").unwrap().is_empty());
     }
 
-    // ------------------------------------------------------ the two tracks (step 8)
+    // ------------------------------------------------------ the two tracks
 
     /// An export carries no trial record, so a `teeth:` label on an imported
     /// item would claim a verdict this log never reached - and the store

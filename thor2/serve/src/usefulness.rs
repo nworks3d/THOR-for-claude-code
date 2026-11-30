@@ -86,11 +86,11 @@ mod tests {
 
 /// How many SESSIONS an item must have fired in, since its last verdict, before
 /// it is owed one - asked about inside the project's evaluation only, never at
-/// a turn's end (step 28). It counts once per session, however often the item
-/// was shown there (the owner's decision, 2026-10-02: the number then means
+/// a turn's end. It counts once per session, however often the item
+/// was shown there (the owner's the number then means
 /// that many sessions). One number shared by the evaluation's judgement list, the filing
 /// gate and doctor, so none of them can drift from it. It was 40 until
-/// 2026-11-01, which was too high to ever ask anything: every evaluation report
+/// Which was too high to ever ask anything: every evaluation report
 /// of the previous two weeks listed 0 items while hundreds of notes were served
 /// again and again and never judged. The evaluation lists at most
 /// `model::store::judgement_list_cap` of the owed notes, most-served first, so the
@@ -99,7 +99,7 @@ mod tests {
 /// "SINCE its last verdict", not "with no verdict ever", and the difference
 /// is the whole point. A lifetime judged-set meant one answer settled an
 /// item for good, which is the same defect `decay::is_stale` carried until
-/// 2026-08-08: a verdict given once, about an item that has since drifted,
+/// A verdict given once, about an item that has since drifted,
 /// outranked a reader who would answer differently today. It also made the
 /// cheap answer the damaging one, because the debt asks first about the
 /// items that fire most - exactly the ones whose bindings are worth
@@ -107,7 +107,7 @@ mod tests {
 pub const JUDGEMENT_DEBT_AFTER: usize = 10;
 
 /// The fewest notes one evaluation lists for a verdict when anything is owed,
-/// most-served first - the owner's decision of 2026-11-01; since 2026-11-20 the
+/// most-served first - the owner's the
 /// list grows with the backlog up to `model::store::EVALUATION_JUDGEMENT_LIST_MAX`
 /// (`model::store::judgement_list_cap`). Mirrors
 /// `model::store::EVALUATION_JUDGEMENT_LIST_MIN` (kept equal by a test).
@@ -117,7 +117,7 @@ pub const EVALUATION_JUDGEMENT_LIST_MIN: usize = 5;
 /// a real assistant session - and the ONLY actor whose firings ever become
 /// judgement debt (`served_since_last_verdict` below).
 ///
-/// WHY THIS IS THE RULE, NOT A PREFERENCE (2026-09-19). A program that is
+/// WHY THIS IS THE RULE, NOT A PREFERENCE. A program that is
 /// not an assistant can now drive this memory's own moment boundary too - it
 /// asks `hook` what applies before a LOCAL model acts - and its firings are
 /// recorded exactly like an assistant's: same event kind, same log. Every
@@ -137,7 +137,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// How many times each item has fired since its own last verdict - a mark of
 /// usefulness OR noise resets its running count back to zero, same as a
 /// verdict resets `judgement_debt`'s own question about that item. Extracted
-/// (2026-09-08) from `bin/serve.rs`'s `judgement_debt`, which used to fold
+/// From `bin/serve.rs`'s `judgement_debt`, which does not fold
 /// this inline: that left `ops::health` with no honest way to report the
 /// same backlog the Stop hook actually acts on short of hand-rolling a
 /// second copy of this exact fold and risking it drift from the real one.
@@ -145,7 +145,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// below).
 ///
 /// COUNTS ONLY A SERVING WHOSE ACTOR IS `ASSISTANT_DELIVERY_ACTOR`
-/// (2026-09-19 - see that constant's own doc comment for why). A verdict
+/// (- see that constant's own doc comment for why). A verdict
 /// still resets the count regardless of who was served in between: a
 /// verdict is about the ITEM, not about the audience, so `ItemMarkedUseful`/
 /// `ItemMarkedNoise` are never filtered by actor here, only `ItemServed` is.
@@ -154,7 +154,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// what keeps it out of `owed_items` below, and so out of the judgement debt
 /// entirely.
 ///
-/// ONLY AN ATTESTED VERDICT RESETS THE COUNT (step 12, D9). Measured: a
+/// ONLY AN ATTESTED VERDICT RESETS THE COUNT. Measured: a
 /// `serve mark` typed into a shell cleared an item's debt exactly as a
 /// verdict of the session that saw it fire did, so the debt could be paid by
 /// anything that can run a program. A verdict resets its item's count here
@@ -168,7 +168,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
     let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
     let attested = model::store::attested_write_seqs(store);
-    // Counted once per session (step 28): the sessions served since the last
+    // Counted once per session: the sessions served since the last
     // verdict, and only the firings that still count (`counted_sessions`).
     let mut servings: HashMap<String, Vec<(i64, String)>> = HashMap::new();
     for (seq, kind, id, actor, session) in events {
@@ -225,7 +225,7 @@ pub fn served_to_other_actors(store: &EventStore) -> HashMap<String, usize> {
 mod assistant_delivery_actor_tests {
     use super::*;
 
-    /// THE DEFECT THIS PREVENTS (2026-09-19): a program that is not an
+    /// Why: a program that is not an
     /// assistant now drives this memory's moment boundary too, and its own
     /// firings are recorded under a DIFFERENT actor - they must never count
     /// toward the judgement debt, since no assistant session was ever there
@@ -289,7 +289,7 @@ mod assistant_delivery_actor_tests {
     }
 }
 
-/// D9 (step 12): only a verdict whose call a Stop verified as an attested
+/// D9: only a verdict whose call a Stop verified as an attested
 /// THOR call clears judgement debt.
 #[cfg(test)]
 mod attested_verdict_tests {
@@ -397,15 +397,15 @@ struct Owed {
 }
 
 /// Every live, non-pinned item served `JUDGEMENT_DEBT_AFTER`+ times since its
-/// own last verdict, unscoped by project. Extracted (2026-09-12) out of
+/// own last verdict, unscoped by project. Extracted out of
 /// `judgement_debt_counts`'s own body so `judgement_debt_named` can share the
 /// exact same "owed" definition instead of re-deriving it and risking a
 /// second copy that silently drifts from the first - the same reasoning
 /// `served_since_last_verdict`'s own doc comment already gives for why it is
 /// one fold with two callers rather than two folds.
 ///
-/// PINNED (`Always`-bound) ITEMS EXCLUDED HERE, since 2026-09-12 - reversed
-/// back from the brief window (2026-09-08 to today) where `judgement_debt`
+/// PINNED (`Always`-bound) ITEMS EXCLUDED HERE, - reversed
+/// back from the brief window (to today) where `judgement_debt`
 /// counted them on purpose (see that function's own doc comment for the full
 /// history of both defects). `serve::decay::DecayContext::is_stale` already
 /// ignores a verdict on an `Always`-bound item outright ("an Always-bound
@@ -519,7 +519,7 @@ pub struct JudgementDebtItem {
     pub last_trigger: Option<String>,
 }
 
-/// THE GAP THIS CLOSES. `judgement_debt_counts` above tells `doctor` how big
+/// Why: `judgement_debt_counts` above tells `doctor` how big
 /// the backlog is, but never which items make it up - an end-of-session
 /// evaluation meant to settle "did it belong where it fired" had only a
 /// number to work from, never a list to walk, and the only other route was
@@ -573,7 +573,7 @@ mod judgement_debt_counting_tests {
         model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
     }
 
-    /// Served under `ASSISTANT_DELIVERY_ACTOR` (2026-09-19): `served_since_
+    /// Served under `ASSISTANT_DELIVERY_ACTOR`: `served_since_
     /// last_verdict` now counts only that actor's own firings toward the
     /// judgement debt (see that constant's own doc comment), so a fixture
     /// meant to actually cross the threshold has to serve under it - the
@@ -586,7 +586,7 @@ mod judgement_debt_counting_tests {
     }
 
     /// `model` cannot import this crate's constants, so it keeps its own copies;
-    /// they must never drift apart (the owner's numbers, 2026-11-01).
+    /// they must never drift apart (the owner's numbers).
     #[test]
     fn the_judgement_numbers_are_the_same_in_model_and_serve() {
         assert_eq!(JUDGEMENT_DEBT_AFTER, model::store::JUDGEMENT_DEBT_AFTER);
@@ -648,7 +648,7 @@ mod judgement_debt_counting_tests {
         declare(&mut store, "settled", None);
         serve_n(&mut store, "settled", JUDGEMENT_DEBT_AFTER);
         assert_eq!(judgement_debt_counts(&store, None).0, 1);
-        // A verdict from the command line pays nothing (step 12, D9) ...
+        // A verdict from the command line pays nothing...
         crate::mark::record_useful(&mut store, "s", "s", "t", "2026-09-08T00:00:00Z", "settled", None).unwrap();
         assert_eq!(judgement_debt_counts(&store, None).0, 1);
         // ... one made through an attested THOR call does.
@@ -716,11 +716,11 @@ mod judgement_debt_counting_tests {
         model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
     }
 
-    /// THE DEFECT THIS PREVENTS. An Always-bound item's own verdicts are
+    /// Why: An Always-bound item's own verdicts are
     /// already inert - `decay::DecayContext::is_stale` never reads them for
     /// a pinned item ("an Always-bound item is NEVER stale... it is what
     /// Always means") - so asking for one, and spending a whole evaluation
-    /// judging one, is pure waste. Measured 2026-09-12: an evaluation was
+    /// judging one, is pure waste. an evaluation was
     /// spent judging more than thirty of these for nothing, two of them
     /// pinned by the owner on purpose.
     #[test]
@@ -781,7 +781,7 @@ mod judgement_debt_counting_tests {
 /// WHY THE "EVER" FORM WAS WRONG. `ever_marked_useful` made a single useful
 /// verdict permanent: no amount of later evidence could ever retire that
 /// item again, and there is no operation anywhere in this system that undoes
-/// one. Two independent reviews found the same consequence on 2026-08-08:
+/// one. Two independent reviews found the same consequence
 /// the judgement debt asks first about the items served most often, which
 /// are exactly the ones already winning every place, so the only maintenance
 /// loop in the system was quietly making the dominant items immortal - and
@@ -808,7 +808,7 @@ pub fn noise_since_last_useful(store: &EventStore) -> HashMap<String, usize> {
 }
 
 /// The noise recorded about one item since its last useful mark and its last
-/// change of text, check or bindings, split by PLACE (2026-11-20).
+/// change of text, check or bindings, split by PLACE.
 ///
 /// A noise mark names the place it is about when it can (`model::marked::
 /// place_label`: the binding the note last fired through in the marking
@@ -933,7 +933,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 }
 
 // ------------------------------------------------------------------------
-// The evaluation debt (2026-09-12, trigger rewritten twice on 2026-09-16):
+// The evaluation debt (trigger rewritten twice):
 // `bin/serve.rs`'s Stop hook, once per session, asks the owner to run the
 // WHOLE end-of-session evaluation (`ops::install::seed_eval_command`'s
 // routine) rather than judging one more item, once this project has gone
@@ -952,7 +952,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // ceiling, and whether an evaluation report had been seen since.
 //
 // THE SECOND REWRITE, THIS ONE, drops the ceiling entirely - decision by the
-// owner, 2026-09-16. A count of items owed was never actually the thing he
+// owner. A count of items owed was never actually the thing he
 // wanted to gate on: a project with a small, well-kept backlog could go
 // without an evaluation forever, and a project that crossed ten items for a
 // single busy hour got asked about regardless of how little time had
@@ -988,11 +988,11 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // no-project checkout's sidecar entry (keyed `""`, see `project_key`)
 // never grows a `tracking_since` clock nothing could ever act on. A `""`
 // entry already sitting in a sidecar written before this existed - the
-// owner's own live sidecar held exactly one, started 2026-09-16 21:56,
+// owner's own live sidecar held exactly one, started 21:56,
 // from before this gate existed - is left exactly as it is: inert, never
 // read for a no-project checkout any more, never deleted either.
 //
-// A FOURTH REWRITE, THE SAME DAY (owner's decision, 2026-09-16: he does not
+// A FOURTH REWRITE, THE SAME DAY (owner's he does not
 // want to ever have to run an evaluation himself, so a debt that could still
 // be waited out - once per session, or once every 24 rolling hours from
 // whichever of `tracking_since`/`last_evaluation_seen` was later - was not
@@ -1001,7 +1001,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // the obligation holds for as long as no evaluation report for this project
 // has been FIRST SEEN on the current UTC CALENDAR DAY (`eval_done_today`,
 // `crate::time::same_utc_day`) - a report seen yesterday no longer buys
-// today's silence, the way a report seen 23 hours ago used to.
+// today's silence, as a report seen 23 hours ago does not.
 // `tracking_since` drops out of the predicate entirely: still written, on
 // the very first Stop a project is ever seen at (`update_eval_debt_state`'s
 // own `get_or_insert`, unchanged), and an old sidecar still reads it under
@@ -1024,7 +1024,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // zero/`None` the moment `update_eval_debt_state` below next sees a new
 // report, the same Stop that already stamps `last_evaluation_seen`.
 //
-// A FIFTH REWRITE (2026-09-17: "after three hours of work a new evaluation
+// A FIFTH REWRITE ("after three hours of work a new evaluation
 // is due, covering what happened since the last one and the state of the
 // work"). The UTC-calendar-day rule above still decides the FIRST ask of
 // the day, but is no longer the only one: the owner found that a report
@@ -1050,7 +1050,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // the accrual, so a long day keeps asking every three hours instead of
 // going quiet until the next UTC midnight.
 //
-// PART G (2026-10-09) SUPERSEDES THE ROLLING 16 HOURS AND THE 3-HOUR RE-ASK
+// PART G SUPERSEDES THE ROLLING 16 HOURS AND THE 3-HOUR RE-ASK
 // BELOW. The owner's end state was always ONE evaluation per WEEK per project
 // as a rot check ("Doel was 1x per week"), and the preconditions are met (the
 // write gate tries every rule, teeth rot is zero, fresh-agent blind tests
@@ -1060,7 +1060,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // no UTC day, no tracking_since) still hold: only the window length and the
 // repeat changed.
 //
-// A SEVENTH REWRITE (2026-09-17) drops the UTC CALENDAR DAY itself, the one
+// A SEVENTH REWRITE drops the UTC CALENDAR DAY itself, the one
 // piece every rewrite above kept: "today" becomes a rolling
 // `EVAL_REPORT_COVERS_HOURS` (16) hours from `last_evaluation_seen`
 // (`eval_report_covers`, replacing `eval_done_today`/`crate::time::
@@ -1068,7 +1068,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // clause to match - the accrual now restarts only when there is no anchor
 // yet or a newer report has been seen, never on a midnight crossing.
 //
-// THE DAY THIS WAS MEASURED (acme-shop eval 2, 2026-09-17). The report
+// THE DAY THIS WAS MEASURED (acme-shop eval 2). The report
 // was filed about 01:30 local time (23:30 UTC); the Stop hook demanded a new
 // evaluation at 02:09 local (00:09 UTC), 39 minutes later; `doctor` said
 // "today's evaluation is not done" while naming that very report as the
@@ -1094,11 +1094,11 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 /// idle pause contributes nothing) this project must see, since the last
 /// reset, before the evaluation debt is willing to speak AT ALL FOR THE
 /// FIRST TIME TODAY. An hour, not the half hour first tried: the owner
-/// rejected half an hour as too little, on 2026-09-16, because it hijacked
+/// rejected half an hour as too little, because it hijacked
 /// the very first question of a session before there was anything to
 /// evaluate yet.
 ///
-/// RENAMED FROM `EVAL_MIN_SESSION_MINUTES` (2026-09-17, the fifth rewrite -
+/// RENAMED FROM `EVAL_MIN_SESSION_MINUTES` (the fifth rewrite -
 /// see this section's own doc comment): the value is unchanged, only the
 /// name and what it is measured against - a single wall-clock minutes-since
 /// measurement gave way to gap-filtered accrued work - so the name now says
@@ -1151,7 +1151,7 @@ pub fn eval_report_covers(last_evaluation_seen: Option<i64>, now_unix: i64, hour
     (0..hours * 3600).contains(&(now_unix - seen))
 }
 
-/// THE WHOLE PURE PREDICATE (part G, 2026-10-09). The 16-hour rolling window
+/// THE WHOLE PURE PREDICATE (part G). The 16-hour rolling window
 /// and the 3-hour repeat are gone: the rhythm is ONE evaluation per week per
 /// project, tied to the plan (`cadence_for`).
 ///
@@ -1169,9 +1169,9 @@ pub fn eval_debt_owed(cadence: EvalCadence, accrued_minutes: i64, last_evaluatio
         && !eval_report_covers(last_evaluation_seen, now_unix, covers_hours(cadence, rot))
 }
 
-// ------------------------------------------------ step 17: cadence and clock
+// Cadence and clock
 //
-// THE PER-PROJECT WORK CLOCK (B8). Until step 17 the evaluation was asked of
+// THE PER-PROJECT WORK CLOCK (B8). the evaluation was asked of
 // ONE session once IT had worked an hour in the project, so two sessions of
 // forty and twenty-five minutes, one after the other or side by side, left a
 // project with more than an hour of work and no ask at all. The clock is now
@@ -1189,8 +1189,8 @@ pub fn eval_debt_owed(cadence: EvalCadence, accrued_minutes: i64, last_evaluatio
 // (`update_eval_debt_state`), resets the project clock and every session's
 // own accrual in the project. No hook event resets anything from the
 // sidecar's own `last_evaluation_seen` any more: that field is a copy any
-// local process can write (N3), and a hand-set value used to reset a
-// session's accrual on its next tool call (the step-16 leftover).
+// local process can write (N3), and a hand-set value must not reset a
+// session's accrual on its next tool call .
 //
 // WHAT A SIDECAR EDIT CAN STILL DO, AND WHAT BOUNDS IT (N3). Zeroing the
 // minutes delays the ask; it never settles anything. Two readers bound it:
@@ -1427,12 +1427,12 @@ pub fn first_ask_waits(store: &EventStore, project: &str, session: &str, now_uni
         && !something_to_judge(store, project, session, now_unix)
 }
 
-/// THE RUNNING EVALUATION ELSEWHERE (D12, step 24), from the log only:
+/// THE RUNNING EVALUATION ELSEWHERE, from the log only:
 /// another session holds an open evaluation of `project` - not void, not
 /// superseded, its report not filed - and that session showed activity on
 /// the log within `model::store::EVALUATION_IDLE_MINUTES`. Activity is any
 /// event of that session (`session_idle_minutes`), never the start's age:
-/// measured 2026-10-01, a 60-minute cap on the start's age let a second
+/// a 60-minute cap on the start's age let a second
 /// session start the same project's evaluation beside one that was still
 /// being worked, and the two voided each other. No file's modification time
 /// is read. The newest such start, with how many minutes its session has
@@ -1533,7 +1533,7 @@ pub fn project_due(
     weekly_floor_due(store, project, now_unix).then_some(true)
 }
 
-/// What a main session's Stop decides about one project (step 17).
+/// What a main session's Stop decides about one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 // One value per Stop, matched by the Stop hook and the copy evaluation; boxing the Elsewhere record would change every match on it.
 #[allow(clippy::large_enum_variant)]
@@ -1547,7 +1547,7 @@ pub enum StopDecision {
     Quiet(&'static str),
 }
 
-/// WHO IS ASKED (step 17), for one project `session` worked in: the project
+/// WHO IS ASKED, for one project `session` worked in: the project
 /// is due (`project_due`); the session has at least `EVAL_OWN_WORK_MINUTES`
 /// of its own work there since the project's newest valid evaluation - the
 /// larger of the sidecar's number and its transcript's (`timeline`, the
@@ -1571,10 +1571,10 @@ pub fn stop_decision(
     let own_minutes = own_minutes_in(state, project, session, timeline);
     let mut work = state.work.clone();
     work.accrued_secs = work.accrued_secs.max(own_minutes * 60);
-    // THIS SESSION'S OWN OPEN EVALUATION FIRST (step 24): it was started for
+    // THIS SESSION'S OWN OPEN EVALUATION FIRST: it was started for
     // this session, so it is owed here until its report is filed - whatever
     // the clock, the gates, or another session's start say. Measured
-    // 2026-10-01: a session with an open evaluation was told "running in
+    // A session with an open evaluation was told "running in
     // another session" about a second evaluation that should never have
     // started, and was never asked for its own again.
     if model::store::open_evaluation_start_at(store, session, project, now_unix).is_some() {
@@ -1693,9 +1693,9 @@ mod days_ago_words_tests {
 }
 
 /// Whole minutes between `then_unix` and `now_unix`, floored, never
-/// negative - `days_ago`'s own rule in a different unit. Used to be the
+/// negative - `days_ago`'s own rule in a different unit. It is not the
 /// evaluation debt's own "how long has this session worked here" clock;
-/// retired from that role 2026-09-17 (fifth rewrite, this section's own doc
+/// retired from that role (fifth rewrite, this section's own doc
 /// comment) in favour of `SessionWorkState::accrued_secs`, which measures
 /// gap-filtered accrued work rather than plain wall-clock elapsed time.
 /// Kept as a general-purpose sibling of `days_ago` above.
@@ -1714,7 +1714,7 @@ fn project_key(project: Option<&str>) -> &str {
 
 // --------------------------------------------------- the repeat's own risk
 //
-// THE SIXTH REWRITE (2026-09-17, owner's decision): a REPEAT ask (a report
+// THE SIXTH REWRITE: a REPEAT ask (a report
 // already exists for today) must no longer fire on accrued time alone.
 // Measured on two of the owner's own real sessions: an unconditional repeat
 // landed on a calm moment - no code touched since the last test or build
@@ -1841,7 +1841,7 @@ mod classify_hook_event_tests {
         assert_eq!(classify_hook_event("PreToolUse", "NotebookEdit", Some("analysis.ipynb"), None, None), HookEventKind::UntestedEdit);
     }
 
-    /// Case named in the build brief: a .md edit does not count.
+    /// Case named in the build brief: a.md edit does not count.
     #[test]
     fn an_edit_on_a_markdown_file_does_not_count() {
         assert_eq!(classify_hook_event("PreToolUse", "Edit", Some("README.md"), None, None), HookEventKind::Other);
@@ -1960,7 +1960,6 @@ pub struct SessionWorkState {
     #[serde(default)]
     pub compacted_since_anchor: bool,
     /// How many main-session Stops of this session were seen in this project
-    /// (step 17, Q10: a session's first Stop in a project is never held).
     /// Survives every reset: it counts Stops, not work. Always 0 in the
     /// project clock (`ProjectEvalState::work`). A sidecar copy any local
     /// process can write, so the Stop also asks the session's transcript
@@ -1979,9 +1978,9 @@ pub struct SessionWorkState {
 /// reason for the reset that started it, most recently).
 ///
 /// NO LONGER TAKES `now_unix`, AND NO LONGER RESETS ON A CALENDAR-DAY
-/// CROSSING - dropped 2026-09-17 (seventh rewrite, this section's own doc
+/// CROSSING - (seventh rewrite, this section's own doc
 /// comment) alongside `eval_done_today`/`crate::time::same_utc_day`, which
-/// this used to call for exactly that clause. `eval_report_covers`'s own
+/// this does not call for that clause. `eval_report_covers`'s own
 /// rolling window has no midnight to cross in the first place, so there is
 /// no longer an instant "a fresh `EVAL_FIRST_WORK_MINUTES` ask becomes
 /// possible again" tied to the calendar for this to chase - only the two
@@ -2019,7 +2018,7 @@ fn session_work_reset_needed(session: &SessionWorkState, last_evaluation_seen: O
 /// on the write throttle for why that one is safe and this one would not
 /// be). A negative gap (clock skew) is clamped to zero, never subtracted.
 ///
-/// `event` (sixth rewrite, 2026-09-17 - see this section's own "the repeat's
+/// `event` (sixth rewrite - see this section's own "the repeat's
 /// own risk" doc comment) folds onto the two risk counters the identical way
 /// a reset already folds onto `accrued_secs`: a reset discards them outright,
 /// then this same event's own kind seeds the fresh period (an `UntestedEdit`
@@ -2068,7 +2067,7 @@ pub struct ProjectEvalState {
     /// `None` before that has ever happened. Set once
     /// (`update_eval_debt_state`'s `get_or_insert`) and never cleared again:
     /// unlike the ceiling-crossing clock this replaced (`over_ceiling_since`,
-    /// still the name a sidecar written before 2026-09-16 carries - see the
+    /// still the name a sidecar written carries - see the
     /// `serde(alias)` below for why that value carries over unchanged), a
     /// quiet day, or the judgement debt dropping to zero, no longer resets
     /// anything: the question this field answers is no longer "how long has
@@ -2086,7 +2085,7 @@ pub struct ProjectEvalState {
     /// When this project's evaluation was filed: the transcript timestamp of
     /// the filing call's result of the newest VALID evaluation report of the
     /// project (`eval_filing::newest_valid_evaluation`) - `None` when it has
-    /// none. Since step 16 it comes from the log only and is overwritten from
+    /// none. it comes from the log only and is overwritten from
     /// it at every main-session Stop (`update_eval_debt_state`): a value
     /// written here by hand is gone before anything reads it.
     #[serde(default)]
@@ -2097,8 +2096,8 @@ pub struct ProjectEvalState {
     #[serde(default)]
     pub last_evaluation_report_id: Option<String>,
     /// How many times the Stop hook has blocked a turn for this project's
-    /// evaluation debt since the last report was seen - added 2026-09-16
-    /// (fourth rewrite, this section's own doc comment) to replace the old
+    /// evaluation debt since the last report was seen -
+    /// to replace the old
     /// once-per-SESSION sidecar (`bin/serve.rs`'s retired `eval-debt-
     /// asked.json`) now that the debt blocks every turn instead of at most
     /// one per session, so a reader needs to know how many times THIS
@@ -2117,14 +2116,14 @@ pub struct ProjectEvalState {
     #[serde(default)]
     pub first_asked_since_report: Option<i64>,
     /// Every session's own accrued-work account inside this project, keyed
-    /// by session id - added 2026-09-17 (fifth rewrite, this section's own
+    /// by session id - (fifth rewrite, this section's own
     /// doc comment) alongside `accrue_session_work`/`record_hook_event`.
     /// `#[serde(default)]` so a sidecar written before this field existed
     /// parses with an empty map, exactly the "no work accrued yet" state a
     /// session this old sidecar never heard of would read as anyway.
     #[serde(default)]
     pub sessions: std::collections::BTreeMap<String, SessionWorkState>,
-    /// THE PROJECT'S OWN WORK CLOCK (step 17, B8): every hook event of every
+    /// THE PROJECT'S OWN WORK CLOCK: every hook event of every
     /// session in this project adds the gap since the PROJECT's previous
     /// event, when that gap is under `EVAL_PAUSE_MINUTES` - so parallel
     /// sessions are counted once - and the risk counters likewise per
@@ -2183,7 +2182,7 @@ pub fn project_eval_state(db: &Path, project: Option<&str>) -> ProjectEvalState 
 /// The project `session_id` last did work in, read from this same sidecar -
 /// `None` when the session never worked inside any project at all.
 ///
-/// THE DEFECT THIS CLOSES (2026-09-26). Every debt resolved "which project"
+/// Why: Every debt resolved "which project"
 /// from the payload's CURRENT working directory alone, so a session that had
 /// worked in a project for an hour and then changed directory to a folder
 /// that belongs to no project - a scratch folder, a temp dir - made every
@@ -2246,7 +2245,7 @@ fn evaluation_report_ids(store: &EventStore, project: Option<&str>) -> Vec<Strin
 /// is about whether the RECORD stays true, and a session that is never
 /// asked must still leave the tracking clock and the report sighting
 /// exactly as accurate as one that was. NEVER called at all for a checkout
-/// with no project (`stop_project.is_some()`, added 2026-09-16) - see this
+/// with no project (`stop_project.is_some()`) - see this
 /// file's own "evaluation debt" section doc comment, third rewrite, for
 /// why: no project means no Report can ever be filed to silence this, so
 /// there is nothing honest for a `""`-keyed entry to track.
@@ -2271,7 +2270,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     // ever seen at (`get_or_insert` never overwrites a `Some`), and left
     // untouched on every Stop after that, forever. No longer read by
     // anything that decides whether the debt fires (`eval_debt_owed`, since
-    // 2026-09-16's fourth rewrite - see this section's own doc comment) but
+    // 's fourth rewrite - see this section's own doc comment) but
     // still written, unchanged: a project's own "how long has THOR known
     // about it" is still honest, still cheap to keep true, and an old
     // sidecar already carries it under either name (see the `serde(alias)`
@@ -2279,7 +2278,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     entry.tracking_since.get_or_insert(now_unix);
 
     // `last_evaluation_seen`/`last_evaluation_report_id` COME FROM THE LOG
-    // ONLY (step 16, Z10): the newest VALID validator record of this project
+    // ONLY: the newest VALID validator record of this project
     // whose report is still live and whose machine block still has the
     // digest the validator recorded (`eval_filing::newest_valid_evaluation`),
     // with the time its filing call's result was written in the transcript.
@@ -2288,7 +2287,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     // log says before anything reads it. A report that is only ON FILE (an
     // older binary, a repair tool, a side door) is never one: it has no valid
     // record. A NEWLY VALID report also silences the ask counter
-    // (2026-09-16, fourth rewrite): it answers every unanswered ask since the
+    // It answers every unanswered ask since the
     // last one, so `asked_count`/`first_asked_since_report` reset with it
     // (see `record_eval_debt_asked` below for the other half).
     let seen = valid.as_ref().and_then(|v| v.filed_at.as_deref()).and_then(crate::eval_filing::unix_of_timestamp);
@@ -2302,7 +2301,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     // Only what is on file NOW: nothing reads an id of a report that no longer exists, so the
     // set does not grow with every report a project ever filed.
     entry.known_report_ids = known_ids.into_iter().collect();
-    // THE ONE RESET (step 17): a valid evaluation filed after an accrual
+    // THE ONE RESET: a valid evaluation filed after an accrual
     // began ends it - the project clock's and every session's of the
     // project. Read from the log here, never from the sidecar's own copy
     // (a hook event resets nothing). `stops` survives: it counts Stops.
@@ -2338,8 +2337,8 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
 /// Record one more Stop-hook ask for this project's evaluation debt -
 /// called only when the debt actually fires and the turn is about to be
 /// blocked for it (`bin/serve.rs`'s `hook_once`, right where the old
-/// session-keyed `record_eval_debt_asked` used to write `eval-debt-
-/// asked.json`, retired 2026-09-16 alongside the once-per-session gate - see
+/// session-keyed `record_eval_debt_asked` writes `eval-debt-
+/// asked.json`, alongside the once-per-session gate - see
 /// this section's own doc comment, fourth rewrite). Increments this
 /// project's own `asked_count` and, if nothing is currently unanswered,
 /// stamps `first_asked_since_report` with `now_unix` - `get_or_insert`,
@@ -2423,7 +2422,7 @@ pub fn record_eval_debt_asked(db: &Path, project: Option<&str>, now_unix: i64) {
 /// as "last in beta" on disk, so a `cd` into a folder of no project right
 /// after would be judged under beta's rules instead of alpha's.
 ///
-/// STEP 17: the same event also folds onto the PROJECT's clock
+/// The same event also folds onto the PROJECT's clock
 /// (`ProjectEvalState::work`), measured from the project's own previous
 /// event, and nothing here resets an accrual from the sidecar's own
 /// `last_evaluation_seen` any more - only `update_eval_debt_state` does, from
@@ -2446,7 +2445,7 @@ pub fn record_main_stop(db: &Path, project: Option<&str>, session_id: &str, now_
     record_event(db, project, session_id, true, true, now_unix, HookEventKind::Other)
 }
 
-/// The project clock of a sidecar written before step 17: its largest
+/// The project clock of a sidecar written by an older build: its largest
 /// session accrual since the last evaluation it knows of, so the upgrade
 /// never restarts a project's clock at zero.
 fn project_clock_from_sessions(entry: &ProjectEvalState) -> SessionWorkState {
@@ -2758,9 +2757,9 @@ mod session_work_tests {
         assert_eq!(after, SessionWorkState { anchor_unix: Some(NOW), accrued_secs: 0, last_event_unix: Some(NOW), ..Default::default() });
     }
 
-    /// INVERTED 2026-09-17 (seventh rewrite, this file's own "evaluation
+    /// INVERTED (seventh rewrite, this file's own "evaluation
     /// debt" section) from `a_new_utc_day_resets_the_anchor_and_the_work`,
-    /// which used to assert the opposite of what this now proves:
+    /// which asserts the opposite of what this proves:
     /// `session_work_reset_needed` dropped its own UTC-day clause the same
     /// day `eval_report_covers` replaced the calendar day with a rolling
     /// window, so a session working right through midnight now keeps its
@@ -2769,7 +2768,7 @@ mod session_work_tests {
     #[test]
     fn crossing_a_utc_midnight_no_longer_resets_the_accrual_on_its_own() {
         // One second before today's midnight and one second after it - a
-        // real UTC-day crossing, the exact shape the retired clause used to
+        // real UTC-day crossing, the exact shape the retired clause would
         // reset on.
         let midnight = NOW - NOW.rem_euclid(86400);
         let session = SessionWorkState { anchor_unix: Some(midnight - 1), accrued_secs: 9_000, last_event_unix: Some(midnight - 1), ..Default::default() };
@@ -2835,7 +2834,7 @@ mod session_work_tests {
         assert_eq!(after.edits_since_test, 0);
     }
 
-    /// Case named in the build brief: a .md edit does not count - proven
+    /// Case named in the build brief: a.md edit does not count - proven
     /// here at the accrual level too (`classify_hook_event_tests` already
     /// proves the classification itself never produces `UntestedEdit` for
     /// one): an `Other`-classified event must leave the edit count exactly
@@ -2857,7 +2856,7 @@ mod session_work_tests {
         assert!(later.compacted_since_anchor, "a compaction earlier in the same anchor period is still a real risk");
     }
 
-    /// INVERTED 2026-09-17 (seventh rewrite, this file's own "evaluation
+    /// INVERTED (seventh rewrite, this file's own "evaluation
     /// debt" section) from `a_new_utc_day_resets_the_edit_count_and_the_
     /// summary_flag_too` - see `crossing_a_utc_midnight_no_longer_resets_
     /// the_accrual_on_its_own`'s own doc comment for why crossing midnight
@@ -2902,7 +2901,6 @@ mod session_work_tests {
     /// case) rather than a UTC-day crossing - see `crossing_a_utc_midnight_
     /// no_longer_resets_the_accrual_on_its_own`'s own doc comment for why
     /// that is no longer a reset trigger at all (seventh rewrite,
-    /// 2026-09-17).
     #[test]
     fn a_reset_still_counts_its_own_triggering_event() {
         let session = SessionWorkState { anchor_unix: None, edits_since_test: 5, ..Default::default() };
@@ -3143,7 +3141,7 @@ mod eval_debt_state_tests {
         model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
     }
 
-    /// Served under `ASSISTANT_DELIVERY_ACTOR` (2026-09-19), same reason as
+    /// Served under `ASSISTANT_DELIVERY_ACTOR`, same reason as
     /// `judgement_debt_counting_tests`'s own `serve_n`: `owe` below claims to
     /// build a real judgement-debt backlog, and only an assistant-attributed
     /// firing counts as one any more.
@@ -3172,7 +3170,7 @@ mod eval_debt_state_tests {
         };
         if model::gate::is_evaluation_report(&item) {
             // An evaluation report is filed only through a THOR tool call
-            // (step 15) and counts only once the Stop validated it (step
+            // and counts only once the Stop validated it (step
             // 16): the shared fixture files it for a quiet evaluation of the
             // project, the way Claude Code files one, and validates it.
             let transcripts = tempfile::tempdir().unwrap();
@@ -3323,7 +3321,7 @@ mod eval_debt_state_tests {
     /// Case named in the build brief: a low debt never clears the clock -
     /// the defect the old ceiling-gated version had by design (falling back
     /// under the ceiling cleared `over_ceiling_since` outright). `owe` below
-    /// crosses what used to be the ceiling, and a verdict then drops the
+    /// crosses the old ceiling, and a verdict then drops the
     /// count back to zero; `tracking_since` must not move either time.
     #[test]
     fn a_low_or_falling_debt_never_clears_tracking_since() {
@@ -3341,12 +3339,12 @@ mod eval_debt_state_tests {
     }
 
     /// Case named in the build brief: an old sidecar carries over as the
-    /// clock. A sidecar written before 2026-09-16, carrying the field under
+    /// clock. A sidecar written carrying the field under
     /// its old name, must still supply the same instant as `tracking_since`
     /// - the whole point of the `serde(alias)` on that field: the clock the
-    ///   owner's machine already started keeps running under the new name
-    ///   instead of silently resetting to `None` on the first read after the
-    ///   upgrade.
+    /// owner's machine already started keeps running under the new name
+    /// instead of silently resetting to `None` on the first read after the
+    /// upgrade.
     ///
     /// ALSO PROVES the same for `asked_count`/`first_asked_since_report`
     /// (added by the fourth rewrite, this file's own "evaluation debt"
@@ -3378,7 +3376,7 @@ mod eval_debt_state_tests {
         record.filed_at.as_deref().and_then(crate::eval_filing::unix_of_timestamp).expect("a filing time")
     }
 
-    /// Step 16: a VALID evaluation report sets `last_evaluation_seen` to the
+    /// A VALID evaluation report sets `last_evaluation_seen` to the
     /// time its filing call's result was written (from the validator's
     /// record, never the Stop's own clock) and names its id.
     #[test]
@@ -3496,7 +3494,7 @@ mod eval_debt_state_tests {
     //
     // `record_eval_debt_asked` (called only when the Stop hook actually
     // fires, never on every Stop the way `update_eval_debt_state` above is)
-    // and its own reset, added 2026-09-16 (fourth rewrite, this file's own
+    // and its own reset, (fourth rewrite, this file's own
     // "evaluation debt" section) to replace the retired once-per-session
     // sidecar. Case named in the build brief: "the ask counter increments
     // per blocked turn and resets when a report is seen".

@@ -87,7 +87,7 @@ fn declare_test_item(store: &mut thor_core::event_store::EventStore, id: &str) {
 
 // ------------------------------------------------------------- the block
 
-/// THE DEFECT THIS PREVENTS: a rule the Absent-check guard already recorded
+/// Why: a rule the Absent-check guard already recorded
 /// as unable to prove its own currency sits in the sidecar forever, never
 /// surfaced to anyone - this proves the block actually fires, and that its
 /// reason names the id and the outcome so a reader can find and fix it.
@@ -108,7 +108,7 @@ fn an_outstanding_stale_entry_blocks_turn_end_once_and_names_the_id_and_outcome(
     assert!(reason.contains("NOTES.md"), "must name the file: {reason}");
 }
 
-/// THE DEFECT THIS PREVENTS: a `could_not_run` outcome (the check could not
+/// Why: a `could_not_run` outcome (the check could not
 /// even be attempted - an escaping path, no resolvable root) is rendered
 /// identically to a `failed` one, hiding which of the two actually happened.
 #[test]
@@ -124,7 +124,7 @@ fn an_entry_whose_check_could_not_run_is_labeled_distinctly_in_the_block() {
     assert!(v["reason"].as_str().unwrap().contains("COULD NOT RUN"), "{out}");
 }
 
-/// THE DEFECT THIS PREVENTS: the same session gets told about the same
+/// Why: the same session gets told about the same
 /// outstanding entry on every Stop for the rest of the session - the "once
 /// per session, ever" contract this guard exists to keep.
 #[test]
@@ -161,7 +161,7 @@ fn a_different_session_is_still_blocked_by_the_same_outstanding_entry() {
 
 // -------------------------------------------------------------- settlement
 
-/// THE DEFECT THIS PREVENTS: an item the owner already revised since the
+/// Why: an item the owner already revised since the
 /// staleness was recorded keeps being reported as if nothing had happened.
 #[test]
 fn an_entry_whose_item_was_revised_after_it_was_recorded_no_longer_blocks() {
@@ -187,7 +187,7 @@ fn an_entry_whose_item_was_revised_after_it_was_recorded_no_longer_blocks() {
     assert!(out.trim().is_empty(), "a revised item must no longer block: {out}");
 }
 
-/// THE DEFECT THIS PREVENTS: an item the owner already retracted since the
+/// Why: an item the owner already retracted since the
 /// staleness was recorded keeps being reported as if it still applied.
 #[test]
 fn an_entry_whose_item_was_retracted_after_it_was_recorded_no_longer_blocks() {
@@ -205,7 +205,7 @@ fn an_entry_whose_item_was_retracted_after_it_was_recorded_no_longer_blocks() {
     assert!(out.trim().is_empty(), "a retracted item must no longer block: {out}");
 }
 
-/// THE DEFECT THIS PREVENTS (precision of "since it was recorded"): a
+/// Why: (precision of "since it was recorded"): a
 /// revise that happened BEFORE the staleness was last recorded must NOT
 /// settle it - otherwise any item ever revised for any unrelated reason,
 /// however long ago, would silently clear every future staleness against
@@ -248,7 +248,7 @@ fn nothing_outstanding_means_no_block() {
 
 // ------------------------------------------------------------- off switch
 
-/// THE DEFECT THIS PREVENTS: with no documented way to turn this guard off,
+/// Why: with no documented way to turn this guard off,
 /// the only recourse for a deployment that wants it disabled is deleting or
 /// editing the sidecar itself - this proves the documented switch works.
 #[test]
@@ -265,7 +265,7 @@ fn the_off_switch_disables_the_guard_entirely() {
 
 // ------------------------------------------------------------- fail-open
 
-/// THE DEFECT THIS PREVENTS: a corrupt (unparseable) staleness sidecar
+/// Why: a corrupt (unparseable) staleness sidecar
 /// crashes the hook or, worse, is misread as something that must block.
 #[test]
 fn a_corrupt_stale_sidecar_never_blocks() {
@@ -320,7 +320,7 @@ const RESPONSE_RULEBOOK: &str = r#"[
    "reminder":"open with a TLDR in plain language"}
 ]"#;
 
-/// THE DEFECT THIS PREVENTS: adding a third Stop-time check disturbs the
+/// Why: adding a third Stop-time check disturbs the
 /// first one - the Response Guard must still fire exactly as it did before
 /// this guard existed, even with an outstanding stale entry ALSO present,
 /// and its own reason (not this guard's) must be what comes back.
@@ -348,7 +348,7 @@ fn the_response_guards_own_behavior_at_stop_is_unchanged() {
 }
 
 /// Loop safety: `stop_hook_active: true` must still suppress every check
-/// that can HOLD the turn, this guard included. Since 2026-08-09 the Response
+/// that can HOLD the turn, this guard included. the Response
 /// Guard is the one exception, and only in its warning form - see
 /// `a_second_pass_still_says_what_it_found_as_a_warning` for why going fully
 /// blind on a second pass was a defect. A warning holds nothing, so the loop
@@ -381,7 +381,7 @@ const CAPTURE_RULEBOOK: &str = r#"[
    "none_of":["any_of","for example","?"]}
 ]"#;
 
-/// THE DEFECT THIS PREVENTS: Lane C's capture guard, which already sits
+/// Why: Lane C's capture guard, which already sits
 /// between the Response Guard and this new guard, is disturbed by this
 /// guard's addition - its own block must still win, and this guard must
 /// never even run when Lane C already had something to say.

@@ -1,9 +1,9 @@
 //! The evaluation's batch and the evaluation-filing gate read ONE answer
-//! (`model::store::settlement`, step 9): the same rules are owed on both, a
+//! The same rules are owed on both, a
 //! settled rule is named by neither, and a rule held by a machine blocker is
-//! named by neither until the blocker lifts - then by both. Since step 28 no
+//! named by neither until the blocker lifts - then by both. no
 //! Stop hook asks about these rules at all (the owner's decision: that is the
-//! evaluation's question), and this file proves the Stop names none of them. Both blockers (step 14): a file check of a project with no
+//! evaluation's question), and this file proves the Stop names none of them. Both blockers: a file check of a project with no
 //! registered working copy, and a contains literal an uncommitted edit took
 //! out of the registered working tree while the default branch still has it.
 //!
@@ -12,7 +12,7 @@
 //! 260-character limit of the Windows linker in a deeply nested build folder,
 //! so it carries this shorter one.)
 //!
-//! Before step 9 the Stop hook computed its own answer (`serve::prove::
+//! The Stop hook computed its own answer (`serve::prove::
 //! teeth_box`) while the filing gate read tags, open points and probe events,
 //! so the two could disagree about the same rule in the same turn.
 
@@ -42,7 +42,7 @@ fn run_hook(db: &Path, payload: &str) -> String {
 
 /// The Stop of `session` in project `p`, once it has thirty minutes of its
 /// own work there and an earlier turn - the point where the teeth question
-/// used to hold it. What the hook said, whatever it was.
+/// holds it. What the hook said, whatever it was.
 fn stop_reason(db: &Path, session: &str, cwd: &Path) -> String {
     let mut all = serve::usefulness::read_eval_debt_state(db);
     let now = serve::time::now_unix();
@@ -126,8 +126,8 @@ fn three_answers(db: &Path, session: &str, cwd: &Path) -> (BTreeSet<String>, BTr
         .filter(|id| IDS.contains(&id.as_str()))
         .collect();
     // The filing gate reads the lists an evaluation froze at its start
-    // (step 14); this start hands it the live batch, and the report goes
-    // through the shared attested fixture (step 15).
+    // This start hands it the live batch, and the report goes
+    // through the shared attested fixture.
     serve::attest::fixture::live_batch_start(&mut store, session, "p");
     let transcripts = db.parent().unwrap().join("transcripts");
     let report = eval_report(&format!("eval-{session}"));
@@ -223,7 +223,7 @@ fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
     store
         .append_event("install", "install", model::store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body)
         .unwrap();
-    // ONE HOLDER PER PROJECT (step 26): session-one, still active, holds p's
+    // ONE HOLDER PER PROJECT: session-one, still active, holds p's
     // debt through its open evaluation and its lease. Its round is over here:
     // the evaluation is closed as superseded and the lease released, so
     // session-two is the one asked.
@@ -247,7 +247,7 @@ fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
 
     // The edit is dropped: that blocker lifts too, and all three name it.
     std::fs::write(checkout.join("OTHER.md"), "stay put\nplain line\n").unwrap();
-    // Session-two's round is over the same way (step 26).
+    // Session-two's round is over the same way.
     let mut store = EventStore::open_existing(&db).unwrap();
     serve::attest::fixture::supersede_others(&mut store, "session-three", "p");
     drop(store);

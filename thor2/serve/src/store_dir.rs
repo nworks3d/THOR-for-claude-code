@@ -4,7 +4,7 @@
 //! (`eval-debt-state.json`, `session-watermark.json`, `capture-owed.json`,
 //! `teeth-asked.json`, the guard markers, the decay stamp, ...).
 //!
-//! THE DEFECT THIS CLOSES (measured 2026-09-26 on a copy of a real store).
+//! Why: (on a copy of a real store).
 //! `--no-record` skipped the three delivery writes and nothing else, so a
 //! measurement run still wrote a session line into `eval-debt-state.json`,
 //! and every other state file a hook arm keeps was just as open to it. The
@@ -312,8 +312,8 @@ pub fn lock_path_of(state: &Path) -> PathBuf {
 ///
 /// A file that holds nothing but NUL bytes or white space is `Some(None)`
 /// too: there is no state in it to keep. A power loss right after a write
-/// leaves a state file of the right size filled with NUL bytes (measured
-/// 2026-11-25: two state files written four minutes before an unexpected
+/// leaves a state file of the right size filled with NUL bytes
+/// Two state files written four minutes before an unexpected
 /// shutdown), and keeping it would skip every later update for good.
 ///
 /// A file whose content does not parse (half a document, text followed by

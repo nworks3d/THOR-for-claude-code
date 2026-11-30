@@ -1,8 +1,8 @@
 //! A guard against the one defect class this project keeps producing: a
 //! comment that describes a mechanism the code does not have, believed by the
-//! next reader, and used to justify a change.
+//! next reader, and relied on to justify a change.
 //!
-//! THE CASE THIS WAS BUILT FROM. On 2026-08-08 a comment in
+//! THE CASE THIS WAS BUILT FROM. On a comment in
 //! `model/src/store.rs` asserted that "every serving surface builds its input
 //! with `ServeInput::add_file`, which adds a Path target AND a Dir target for
 //! the same touch". It does not - `add_file` pushes one target, a Path. On the

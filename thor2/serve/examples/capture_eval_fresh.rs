@@ -19,7 +19,7 @@
 //! nothing here that could touch the live store or a copy of it.
 //!
 //! Run (from the `thor2` workspace root):
-//!   cargo run --release -p serve --example capture_eval_fresh
+//! cargo run --release -p serve --example capture_eval_fresh
 //!
 //! All three paths can be overridden via env vars (CAPTURE_EVAL_FRESH_DECISIONS
 //! / CAPTURE_EVAL_FRESH_NEAR_MISS / CAPTURE_EVAL_FRESH_RULEBOOK) for pointing

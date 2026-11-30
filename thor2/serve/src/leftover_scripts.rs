@@ -9,28 +9,28 @@
 //! real data or in doubt is never deleted without the owner's own yes. So:
 //!
 //! 1. Before a Write, Edit, MultiEdit or NotebookEdit tool call runs,
-//!    `record_write` notes the file when it is a script (`.py`, `.ps1`, ...),
-//!    lies outside every git work tree and outside the tools folder and the
-//!    temp-until-live folder. The note is kept per session in
-//!    `leftover-scripts.json` beside the store.
+//! `record_write` notes the file when it is a script (`.py`, `.ps1`, ...),
+//! lies outside every git work tree and outside the tools folder and the
+//! temp-until-live folder. The note is kept per session in
+//! `leftover-scripts.json` beside the store.
 //! 2. At the end of a turn, `hold_reason` lists the noted files that still
-//!    exist and were last changed more than 30 minutes ago, and asks the
-//!    assistant to move each reusable one into the tools folder (with a README
-//!    whose first line says what it does), to delete a throwaway one, or to
-//!    leave a usable or doubtful one where it is and list it for the owner,
-//!    who alone says yes to its delete. A file is asked
-//!    about ONCE per session: the hold marks it, and a later turn end does not
-//!    hold for it again, so the question can never become a loop.
+//! exist and were last changed more than 30 minutes ago, and asks the
+//! assistant to move each reusable one into the tools folder (with a README
+//! whose first line says what it does), to delete a throwaway one, or to
+//! leave a usable or doubtful one where it is and list it for the owner,
+//! who alone says yes to its delete. A file is asked
+//! about ONCE per session: the hold marks it, and a later turn end does not
+//! hold for it again, so the question can never become a loop.
 //! 3. A file written by a background agent (a subagent) of this session that is
-//!    still running is left alone: the agent is probably using it, and a delete
-//!    would break its work. The note records which agent wrote the file; the
-//!    agent counts as running while its own transcript file, or its last noted
-//!    write, is less than 30 minutes old. The file is asked about, once, as soon
-//!    as the agent has been quiet that long.
+//! still running is left alone: the agent is probably using it, and a delete
+//! would break its work. The note records which agent wrote the file; the
+//! agent counts as running while its own transcript file, or its last noted
+//! write, is less than 30 minutes old. The file is asked about, once, as soon
+//! as the agent has been quiet that long.
 //! 4. The note file is changed under a small lock file beside it. A background
-//!    agent's tool calls note files while the turn end marks files as asked
-//!    about; without the lock one of them could overwrite the other's change and
-//!    the same file would be asked about again.
+//! agent's tool calls note files while the turn end marks files as asked
+//! about; without the lock one of them could overwrite the other's change and
+//! the same file would be asked about again.
 //!
 //! WHAT THIS DOES NOT SEE. Only the file tools are watched. A script made by a
 //! shell redirect (`echo ... > x.py`, `cat <<EOF > x.ps1`) never passes
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(hold_reason(&fx.db, "s1", changed + 86_400), None);
     }
 
-    /// Owner decision 2026-11-01 (corrected): junk goes, a new tool replaces the
+    /// Owner (corrected): junk goes, a new tool replaces the
     /// old one, and anything usable or in doubt is deleted only after the
     /// owner's own yes. The hold still has its one way out (end the turn).
     #[test]

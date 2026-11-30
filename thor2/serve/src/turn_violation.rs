@@ -3,7 +3,7 @@
 //! when an Edit or a Write names the file, or when a shell command carries the
 //! literal. A small script written elsewhere and run with `node script.mjs`
 //! does neither, so the forbidden text lands in the file and THOR never sees
-//! the write (measured in a benchmark run, 2026-11-19).
+//! the write (measured in a benchmark run).
 //!
 //! THE FIX, at the end of a turn (the Stop hook). At the first tool call of a
 //! turn that is not read-only (PreToolUse, before it runs: a shell command, an

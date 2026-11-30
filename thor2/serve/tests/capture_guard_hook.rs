@@ -7,7 +7,7 @@
 //! shape on stdout - ties those pure functions together correctly across C1
 //! (UserPromptSubmit), C2 (Stop) and C3 (PreToolUse).
 //!
-//! Redesigned 2026-08-05 (`JUDGE-TRANSPORT.md`): classification now happens
+//! Redesigned (`JUDGE-TRANSPORT.md`): classification now happens
 //! at Stop via `serve::judge`, not at UserPromptSubmit via the rulebook. The
 //! `fake_judge` binary (test fixture only, `serve/src/bin/fake_judge.rs`) is
 //! used here as the configured judge command so these tests exercise a REAL
@@ -138,7 +138,7 @@ fn c1_records_and_c2_blocks_on_a_judge_block_verdict() {
     assert!(reason.contains("judge"), "must name the judge as the source: {reason}");
 }
 
-/// With NO judge configured at all, the same prompt that used to block
+/// With NO judge configured at all, the same prompt that would block
 /// outright now only ever reaches the fallback rulebook - which is
 /// warn-only, so Stop must never block, even though the rulebook rule itself
 /// is tagged "block" in its own JSON.
@@ -229,7 +229,7 @@ fn recording_the_decision_before_stop_pays_the_debt_even_with_a_judge_configured
         };
         model::store::declare(&mut store, "s1", "s1", "assistant", &item).unwrap();
         // Settled by THOR's trial (a note), so the teeth question - which
-        // since step 9 asks about every rule without a verdict, whatever its
+        // Asks about every rule without a verdict, whatever its
         // weight - is not what this test hears.
         serve::teeth::fixture::decide(&mut store, &item.id);
     }
@@ -238,7 +238,7 @@ fn recording_the_decision_before_stop_pays_the_debt_even_with_a_judge_configured
     assert!(stop_out.trim().is_empty(), "a paid debt must not block turn end, even if the judge would say BLOCK: {stop_out}");
 }
 
-/// C3, restored 2026-08-05 (see `capture::sink_verdict`'s own doc comment
+/// C3, (see `capture::sink_verdict`'s own doc comment
 /// and `JUDGE-TRANSPORT.md`'s "C3 restored" section): a mirror-sink write
 /// gets a WARN the instant C1's own cheap rulebook match is recorded
 /// (`provisional_tier`), well before this turn's Stop has judged anything -

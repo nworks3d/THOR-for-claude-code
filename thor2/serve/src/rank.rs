@@ -5,10 +5,10 @@
 //! Ranking order (CONTRACT.md, this crate's own brief):
 //! 1. severity: irreversible > costly > house_style > no severity at all.
 //! 2. a derived overlap key: how many distinctive words of the ACTUAL input
-//!    (never the item's own declared tags) the item's text also contains.
+//! (never the item's own declared tags) the item's text also contains.
 //! 3. never sentence length - see `ranking_never_falls_back_to_sentence_length`
-//!    below for the defect this refuses to reintroduce. The final tiebreaker
-//!    is the item's own id, which is arbitrary but never a length-shaped bias.
+//! below for the defect this refuses to reintroduce. The final tiebreaker
+//! is the item's own id, which is arbitrary but never a length-shaped bias.
 
 use crate::input::ServeInput;
 use crate::live::LiveItem;
@@ -85,7 +85,7 @@ pub use model::normalize::target_matches;
 /// feed `absent_guard::scoped_target_matches`'s own root-aware Path/Dir
 /// comparison - see that function's own doc comment for why a bare
 /// `target_matches` let a project-scoped, repo-relative anchor reach a file
-/// far outside the project (measured 2026-09-08).
+/// far outside the project.
 fn binding_matches(binding: &Binding, input: &ServeInput, item_project: Option<&str>, commands: &[Vec<Segment>]) -> bool {
     binding_matches_directly(binding, input, item_project, commands) || route_of(binding, input).is_some()
 }
@@ -123,7 +123,7 @@ fn binding_matches_directly(binding: &Binding, input: &ServeInput, item_project:
         // segment suffix - so a real, argument-bearing command essentially
         // never matched, and every fact anchored to a command was silent at
         // the exact moment it was written for. Reproduced against the real
-        // store on 2026-08-14 on the rule guarding repo visibility.
+        // store on the rule guarding repo visibility.
         //
         // The guard arm had already solved this and said so in its own doc
         // comment; the serving path simply never used it. This is that one
@@ -242,8 +242,8 @@ pub fn resolve_place(item: &Item, named: &str) -> Result<String, String> {
     ))
 }
 
-/// THE READ-ONLY RULE (step 32). A call that only looks (`cat`, `grep`, `ls`,
-/// `git diff` ... - `read_only::is_read_only_call`) cannot break what a fact
+/// THE READ-ONLY RULE. A call that only looks (`cat`, `grep`, `ls`,
+/// `git diff`... - `read_only::is_read_only_call`) cannot break what a fact
 /// about CHANGING a file is about, so a fact reached on such a call only
 /// through a file or directory anchor is served when its text names the reader
 /// that is running (`grep`, `git diff`: a fact about reading with that tool,
@@ -347,43 +347,43 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
 
     hits.sort_by(|a, b| {
         // 0. A FACT REACHED ONLY THROUGH A SCRIPT COMES AFTER EVERY FACT THE CALL
-        //    ITSELF REACHES. The route is an inference, so it never takes a
-        //    direct fact's place, whatever its weight.
+        // ITSELF REACHES. The route is an inference, so it never takes a
+        // direct fact's place, whatever its weight.
         a.via.is_some()
             .cmp(&b.via.is_some())
             // 1. IRREVERSIBLE KEEPS THE TOP BAND, always. Nothing lighter may
-            //    displace a warning about something that cannot be undone, whatever
-            //    else is true of it. This band is what makes the rest of this
-            //    ordering safe to change at all.
+            // displace a warning about something that cannot be undone, whatever
+            // else is true of it. This band is what makes the rest of this
+            // ordering safe to change at all.
             .then_with(|| irreversible(&a.item).cmp(&irreversible(&b.item)))
             // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. If severity decided
-            //    everything and closeness were never consulted across bands, opening the
-            //    busiest file would show general warnings about deploying and none of the
-            //    facts about that very file. A
-            //    general rule still reaches you at the moment it is about; the
-            //    specific one has only this one chance. This holds for files,
-            //    folders AND commands: a note bound to the very command being
-            //    run (`git tag`) is read before the notes that only reach the
-            //    call through the broad moment it maps to (commit); otherwise the
-            //    notes bound to the command itself are never shown.
+            // everything and closeness were never consulted across bands, opening the
+            // busiest file would show general warnings about deploying and none of the
+            // facts about that very file. A
+            // general rule still reaches you at the moment it is about; the
+            // specific one has only this one chance. This holds for files,
+            // folders AND commands: a note bound to the very command being
+            // run (`git tag`) is read before the notes that only reach the
+            // call through the broad moment it maps to (commit); otherwise the
+            // notes bound to the command itself are never shown.
             .then_with(|| {
                 let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
                 at_a_place(b).cmp(&at_a_place(a))
             })
             // 2b. AND AMONG PLACES, THE EXACT ONE FIRST. Since a directory
-            //     anchor reaches the files inside it (see
-            //     `normalize::target_matches`), one rule about a whole tree
-            //     could otherwise sit in front of the rule about the very file
-            //     being touched. The broad one still reaches you; the precise
-            //     one has only this place.
+            // anchor reaches the files inside it (see
+            // `normalize::target_matches`), one rule about a whole tree
+            // could otherwise sit in front of the rule about the very file
+            // being touched. The broad one still reaches you; the precise
+            // one has only this place.
             .then_with(|| at_this_exact_place(&b.item, input).cmp(&at_this_exact_place(&a.item, input)))
             // 3. Then weight, as before, among items equally close.
             .then_with(|| severity_rank(a.item.severity).cmp(&severity_rank(b.item.severity)))
             // 3b. AT EQUAL WEIGHT, THE RULE THAT CAN REFUSE BEFORE THE NOTE THAT
-            //     CAN ONLY INFORM. Measured at command `Agent`: five notes
-            //     applied, four fit, and the one with a refusing check (no
-            //     severity) fell out behind an informing note of the same
-            //     severity, on id order alone. Severity stays the first key.
+            // CAN ONLY INFORM. Measured at command `Agent`: five notes
+            // applied, four fit, and the one with a refusing check (no
+            // severity) fell out behind an informing note of the same
+            // severity, on id order alone. Severity stays the first key.
             .then_with(|| crate::sweep::can_refuse(&b.item).cmp(&crate::sweep::can_refuse(&a.item)))
             .then_with(|| {
                 let ca = closeness(&a.item.text, &input.context);
@@ -557,7 +557,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the live store (2026-08-03).
+    /// Why: measured on the live store.
     /// Session start scoped by project; this surface did not. The store holds
     /// 136 moment-bound rules owned by one business project against 66 for
     /// another and 74 global, so every action in every project drew from the
@@ -599,7 +599,7 @@ mod tests {
 
     // -------------------------------------------------- root-aware reach
     //
-    // THE DEFECT THIS PREVENTS, measured in a real session (2026-09-08): a
+    // Why: measured in a real session: a
     // Rule scoped to a project, anchored at a repo-relative "README.md",
     // reached a foreign clone's own README.md sitting entirely outside the
     // project - `binding_matches` compared by bare suffix
@@ -704,8 +704,8 @@ mod tests {
 
     #[test]
     fn an_item_bound_only_to_always_is_never_selected_by_moment_or_prompt_select() {
-        // The defect this test names: `Always` used to fire on ANY input
-        // here (the old behaviour `serve::session_start` now replaces),
+        // The defect this test names: `Always` must not fire on ANY input
+        // here (session start serves such items),
         // which meant the "moment of action" and "session start" surfaces
         // silently served the same items - exactly the overlap CONTRACT.md's
         // five-surfaces rule forbids. `Always` is exclusively surface 1's now
@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(select(&[c], &input).len(), 1);
     }
 
-    /// THE DEFECT, reproduced against the real store on 2026-08-14 before it
+    /// THE DEFECT, reproduced against the real store before it
     /// was fixed here: a Command binding was compared the way a path is, so a
     /// rule anchored to "gh repo edit" applied to a bare `gh repo edit` and
     /// was SILENT for `gh repo edit <repo> --visibility public` - the only
@@ -858,7 +858,7 @@ mod tests {
         }
     }
 
-    /// THE DOOR (2026-09-28): serving reads the same segments the guards do,
+    /// THE DOOR: serving reads the same segments the guards do,
     /// so a rule anchored to a command is served when that command is ANY
     /// segment of the call - after a `cd`, behind a pipe, inside `$(...)` -
     /// and still not for a mere mention in an `echo`.
@@ -947,7 +947,7 @@ mod tests {
         specific.item.severity = Some(Severity::Costly);
         specific.item.text = "docker-compose.yml controls the payment-gateway container".to_string();
         let input = ServeInput {
-            // Both items carry base()'s default Moment(Configure) binding, so
+            // Both items carry base's default Moment(Configure) binding, so
             // this must still resolve it to get either item selected at all -
             // only the CLOSENESS tiebreaker below is what this test is
             // actually about.
@@ -967,7 +967,7 @@ mod tests {
     }
 
     /// THE INVERSION THIS FIXES, measured on the owner's real store
-    /// (2026-08-09): opening the busiest file in it showed four general
+    /// Opening the busiest file in it showed four general
     /// warnings about deploying and NONE of the twelve facts about that very
     /// file. Severity decided everything and closeness was never consulted
     /// across bands, so a rule bound to a broad moment always beat one
@@ -1110,7 +1110,7 @@ mod tests {
         assert!(!target_matches(TargetKind::Path, "a/b.rs", TargetKind::Symbol, "a/b.rs"));
     }
 
-    // ------------------------------------- step 32: read-only calls and file anchors
+    // Read-only calls and file anchors
 
     fn fact_at(id: &str, kind: Kind, path: &str, text: &str) -> LiveItem {
         let mut c = base(id, kind);
@@ -1153,7 +1153,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT (field test 7): a read-only `cat server/package.json | grep
+    /// THE DEFECT: a read-only `cat server/package.json | grep
     /// test` served facts about changing that file.
     #[test]
     fn a_read_only_call_does_not_serve_advice_about_changing_the_file_it_reads() {
@@ -1170,7 +1170,7 @@ mod tests {
     }
 
     /// A fact that is about reading - it names the very tool - still arrives
-    /// (the 2026-08-07 grep trap in a log file).
+    /// (the grep trap in a log file).
     #[test]
     fn a_read_only_call_still_serves_a_fact_that_names_the_reader() {
         let facts = [fact_at("trap", Kind::Rule, "logs/app.log", "A grep on this log misses lines with a NUL byte; use rg -a.")];
@@ -1246,7 +1246,7 @@ mod tests {
 
     /// The Grep and Glob TOOLS are offered as a tool name, not as a shell
     /// command: a search of the place a fact is anchored at still draws it
-    /// (measured 2026-09-26), whatever the fact says.
+    /// Whatever the fact says.
     #[test]
     fn a_grep_tool_call_is_not_a_read_only_shell_call() {
         let facts = [fact_at("anchored", Kind::Orientation, "src/lib.rs", "This file is generated.")];

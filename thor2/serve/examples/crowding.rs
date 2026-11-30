@@ -30,8 +30,8 @@
 //!
 //! Read-only: `open_existing`, SELECT-only reads, no writes anywhere.
 //!
-//!   CROWD_DB=<copy> CROWD_CHECKOUTS=<dir of checkouts> \
-//!     cargo run --release -p serve --example crowding
+//! CROWD_DB=<copy> CROWD_CHECKOUTS=<dir of checkouts> \
+//! cargo run --release -p serve --example crowding
 
 use model::item::{Binding, TargetKind};
 use serve::input::ServeInput;

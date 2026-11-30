@@ -1,7 +1,7 @@
 //! A refusal that answers several rules in one message is still logged, once
-//! per rule (step 31).
+//! per rule.
 //!
-//! Field 2026-10-02: an Agent call tripped two `requires` rules and was refused
+//! Field an Agent call tripped two `requires` rules and was refused
 //! with one combined "answer ALL of them" message. The message opens with a
 //! line about the count, not with `[THOR] rule <id>`, so the hook read no rule
 //! id out of it and wrote no `gate_refused` event at all: doctor never counted

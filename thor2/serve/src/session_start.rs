@@ -83,7 +83,7 @@ pub fn render(items: &[RankedItem]) -> Option<String> {
 
 /// The most bytes a hook output may carry. Claude Code keeps a hook output
 /// longer than 10,000 characters in a file and shows the agent only its first
-/// 2 KB (measured on this machine's own transcripts: the largest output that
+/// 2 KB
 /// arrived whole was 9,972 characters, the smallest that was cut was 9.8 KB,
 /// i.e. 10,035 bytes). The budget counts BYTES, never fewer than characters, so
 /// a multi-byte letter only makes it safer. 9,800 keeps 200 bytes under the
@@ -178,7 +178,7 @@ pub fn render_within(items: &[RankedItem], budget: usize) -> Option<Rendered> {
 /// 2. the global heavy rules (irreversible, then costly);
 /// 3. the global house-style rules;
 /// 4. the global facts with no weight at all (no severity): reply habits, other
-///    areas, experiments - last, so they only fill what is left.
+/// areas, experiments - last, so they only fill what is left.
 ///
 /// Inside a place, a fact that fired in this project's own sessions lately
 /// (`recent`: shown at a prompt or before a tool call, never counting a session
@@ -197,7 +197,7 @@ pub fn render_within_ranked(
     }
     let head: Vec<String> = vec![crate::render::FRAMING_LINE.to_string(), model::item::STANDING_RULES_HEADER.to_string()];
     // Claude Code keeps a long hook output in a file and shows the agent only
-    // its first 2 KB (measured 2026-10-01: 53 items, 16 KB, 6 visible), so the
+    // its first 2 KB (53 items, 16 KB, 6 visible), so the
     // order decides what is seen. The sort is stable: ids order what is left.
     let place = |r: &RankedItem| -> u8 {
         use model::item::Severity::{Costly, HouseStyle, Irreversible};
@@ -507,13 +507,13 @@ fn assemble_extras(shared: SharedExtras, registration: Option<String>, open_poin
 
 /// This project's own open points (`model::store::open_points`), as ONE line
 /// at `SessionStart`: how many there are, and that they are the owner's
-/// (step 27). Field test 3 (2026-10-01): the list of them - THOR's own, legacy
+/// Field test 3: the list of them - THOR's own, legacy
 /// ones that "settle nothing", and a stale text that still said "the owner
 /// decides" - was put in front of every agent at every start, and an agent can
 /// do nothing about any of them. Their texts are no longer injected; `doctor`
 /// and `lookup` have them. `None` when the project has none open.
 ///
-/// OVER THE OWNER'S BUDGET (step 16, B6): when more of THOR's own points of
+/// OVER THE OWNER'S BUDGET: when more of THOR's own points of
 /// the project wait on the owner (`model::store::owner_queue`) than
 /// `model::store::OPEN_POINTS_OWNER_BUDGET`, the line is preceded by the
 /// banner that says so. Nothing is refused over it. The call site never
@@ -539,8 +539,8 @@ fn open_points_session_start_note(store: &thor_core::event_store::EventStore, pr
 /// A fact tagged this way is written for the owner's interactive chat (he
 /// orchestrates through background agents, wants an answer before any agent,
 /// pastes prompts) and is kept out of the session start and the prompt
-/// injection of a headless session, such as `claude -p` (step 31). Field test
-/// 6 (2026-10-02): a headless run was served such facts, delegated everything
+/// injection of a headless session, such as `claude -p`. Field test
+/// 6: a headless run was served such facts, delegated everything
 /// to a background agent that could get no shell permission, and delivered
 /// nothing. Facts that fire at a tool call or a file are not affected.
 pub const INTERACTIVE_ONLY_TAG: &str = "interactive-only";
@@ -587,7 +587,7 @@ pub fn for_session_kind(items: Vec<RankedItem>, headless: bool) -> Vec<RankedIte
 pub struct LeftOut {
     pub interactive_only: Vec<String>,
     pub answer_only: Vec<String>,
-    /// Global facts a headless start cut to `HEADLESS_GLOBAL_CAP` (step 33).
+    /// Global facts a headless start cut to `HEADLESS_GLOBAL_CAP`.
     pub global_capped: Vec<String>,
 }
 
@@ -609,8 +609,8 @@ fn bound_only_to_the_reply(item: &model::item::Item) -> bool {
     !others.is_empty() && others.iter().all(|b| matches!(b, Binding::Moment(Answer | ClaimDone)))
 }
 
-/// The start block's own filter (step 32): [`for_session_kind`], plus - for a
-/// headless session - the facts bound only to the reply and (step 33) the global
+/// The start block's own filter: [`for_session_kind`], plus - for a
+/// headless session - the facts bound only to the reply and the global
 /// facts past `HEADLESS_GLOBAL_CAP`, and the ids of what was left out, so the volume record can say what a headless start did not
 /// carry. An interactive session is served everything.
 pub fn split_for_session_start(items: Vec<RankedItem>, headless: bool) -> (Vec<RankedItem>, LeftOut) {
@@ -668,7 +668,7 @@ pub use model::item::COMPACT_REMINDER;
 ///
 /// The subagent check is defense in depth, not a live gate: Claude Code's
 /// `SessionStart` never actually fires inside a subagent at all (confirmed
-/// 2026-08-05, see `payload_is_from_a_subagent`'s own doc comment in
+/// See `payload_is_from_a_subagent`'s own doc comment in
 /// `bin/serve.rs`, and `serve/tests/subagent_hook_behavior.rs` for the dead
 /// code this same fact already retired once). Kept here anyway because this
 /// function is a cheap, pure predicate that has no other way to prove its
@@ -862,7 +862,7 @@ mod tests {
 
     // -------------------------------------------------------------------- id
 
-    /// THE DEFECT THIS PREVENTS: a served fact carried no id at all, so an
+    /// Why: a served fact carried no id at all, so an
     /// assistant that noticed the fact was wrong had no way to correct it
     /// directly - it had to guess search terms to find the item again first,
     /// turning a one-call `revise` into three steps. Every shown item now
@@ -957,7 +957,7 @@ mod tests {
         assert!(at("c-hard") < at("b-costly") && at("b-costly") < at("a-light") && at("a-light") < at("d-plain"), "{block}");
     }
 
-    // ------------------------------------------------ the size limit (step 29)
+    // ------------------------------------------------ the size limit
 
     fn many(n: usize, len: usize) -> Vec<LiveItem> {
         (0..n)
@@ -969,7 +969,7 @@ mod tests {
             .collect()
     }
 
-    /// THE FIELD CASE (2026-10-01): 53 rules, 15.6 KB. Claude Code showed the
+    /// THE FIELD CASE: 53 rules, 15.6 KB. Claude Code showed the
     /// agent 2 KB of it while THOR counted all 53 as shown.
     #[test]
     fn a_block_over_the_limit_keeps_whole_rules_only_and_says_how_many_were_left_out() {
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!(r.shown, vec!["z-own".to_string(), "a-global".to_string()]);
     }
 
-    // ------------------------------------------------ the ranking (step 32)
+    // ------------------------------------------------ the ranking
 
     fn standing(id: &str, project: Option<&str>, severity: Option<model::item::Severity>) -> LiveItem {
         let mut c = item(id, Kind::Rule, vec![Binding::Always], project);
@@ -1074,7 +1074,7 @@ mod tests {
         render_within_ranked(&select(items, project), HOOK_OUTPUT_LIMIT_BYTES, &recent).unwrap().shown
     }
 
-    /// THE FIELD CASE (field test 7): about 60 percent of a code task's start
+    /// THE FIELD CASE: about 60 percent of a code task's start
     /// block was global style rules and other areas. This project's own facts
     /// come first, then heavy rules, then house style, then facts with no project
     /// and no weight at all.
@@ -1137,7 +1137,7 @@ mod tests {
         assert!(left_out.interactive_only.is_empty() && left_out.answer_only.is_empty());
     }
 
-    /// Field test 8 (2026-10-02): a headless start for a small project was about
+    /// Field test 8: a headless start for a small project was about
     /// 70 percent global "always" facts that had nothing to do with the task.
     /// A headless start now carries at most `HEADLESS_GLOBAL_CAP` global facts,
     /// the irreversible and costly ones first, and every one of this project's.

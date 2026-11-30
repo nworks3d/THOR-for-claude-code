@@ -8,7 +8,7 @@
 //! Write PreToolUse payload whose target file sits inside a directory a
 //! content rule protects.
 //!
-//! WHY THIS FILE EXISTS. A rule bound to a Dir target used to be silent
+//! WHY THIS FILE EXISTS. A rule bound to a Dir target must not be silent
 //! forever: `rank::select` drops it on a KIND mismatch before it compares a
 //! single path, so the content guard's Path-only pool could never surface
 //! one. Every content rule anchored to a directory was therefore dead, and
@@ -118,7 +118,7 @@ fn a_write_several_levels_under_a_protected_directory_is_blocked_end_to_end() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

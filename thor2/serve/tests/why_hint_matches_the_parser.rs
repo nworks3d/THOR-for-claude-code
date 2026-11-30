@@ -3,7 +3,7 @@
 //! `--file`'s own shorthand, and the withheld-item line
 //! (`render::render_text`) names ids that `why` really lists.
 //!
-//! THE DEFECT THIS PREVENTS. The withheld-item hint used to read
+//! Why: The withheld-item hint must not read
 //! "run `serve why`" with nothing after it - not a flag `why`'s own parser
 //! required, and not even the file that made the block fire in the first
 //! place, so following it verbatim re-asked an EMPTY question instead of the
@@ -60,7 +60,7 @@ fn declare_path_rule(store: &mut EventStore, id: &str, text: &str, path: &str) {
 }
 
 /// A globally-scoped Rule bound to `action`, never to a Path/Dir/Command
-/// target - since 2.2.1 (2026-09-05) the write gate refuses a Path/Dir/
+/// target - since 2.2.1 the write gate refuses a Path/Dir/
 /// Command anchor that already holds `model::item::MAX_ITEMS` live rivals at
 /// ANY weight (`model::store::capacity`'s `Full` case), so five items all
 /// anchored to the same file could never be declared at all. A Moment
@@ -133,9 +133,9 @@ fn giving_both_the_positional_and_the_file_flag_is_refused() {
     assert!(!out.stderr.is_empty(), "the refusal must be explained: {out:?}");
 }
 
-/// THE FULL LOOP (step 29): the block that withheld items names their ids, in
+/// THE FULL LOOP: the block that withheld items names their ids, in
 /// the real binary, and `why` lists exactly those items - the ids are real, not
-/// plausible-looking text. (The block used to name a command to run, built from
+/// plausible-looking text. (The block names ids, not a command to run built from
 /// the whole tool call; it now names ids.)
 ///
 /// Triggered through a `.env`-shaped path (`intent::from_path`'s own

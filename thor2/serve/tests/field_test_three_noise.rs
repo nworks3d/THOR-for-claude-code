@@ -1,9 +1,9 @@
-//! FIELD TEST 3 (2026-10-01, step 27), the noise defects, end to end through the
+//! FIELD TEST 3, the noise defects, end to end through the
 //! real compiled `serve hook` binary:
 //!
 //! - D1: one fact put in front of one agent over and over;
 //! - D3: a negated action read as the action, and other parties' messages read
-//!   as the owner's prompts;
+//! as the owner's prompts;
 //! - D2: a call that trips several `requires` rules refused one rule at a time;
 //! - D9: where a fact fired, cut at the wrong place.
 //!
@@ -124,7 +124,7 @@ fn served_count(fx: &Fx, id: &str) -> usize {
 // ------------------------------------------------------------------ D1
 
 /// THE FIELD CASE: one fact shown to one subagent on seventy percent of its
-/// shell calls. One full showing per context (step 28), then nothing at all:
+/// shell calls. One full showing per context, then nothing at all:
 /// no reminder line either.
 #[test]
 fn one_fact_is_shown_to_one_subagent_in_full_once_then_never() {
@@ -171,7 +171,7 @@ fn another_context_starts_at_zero() {
     assert!(context(&fx.bash(S1, None, "cd /tmp")).is_empty(), "the main session has now seen it too");
 }
 
-/// The owner's own typing resets nothing (step 28): a fact seen once in this
+/// The owner's own typing resets nothing: a fact seen once in this
 /// context stays seen. Only a new session start (also a resume or a
 /// compaction) shows it again.
 #[test]
@@ -361,7 +361,7 @@ fn the_place_an_item_fired_is_cut_around_its_anchor() {
     assert!(trigger.starts_with("..."), "and says it was cut: {trigger}");
 }
 
-/// PRIVACY (step 28): the log is append-only, so the owner's prompt text never
+/// PRIVACY: the log is append-only, so the owner's prompt text never
 /// goes into it. The place a prompt fired a fact is "(prompt)" and the moment
 /// that matched.
 #[test]
@@ -410,10 +410,10 @@ fn a_tool_call_with_no_command_or_file_is_recorded_by_its_tool_name() {
     assert_eq!(model::served::last_trigger(&store, "agent-note").as_deref(), Some("Agent"));
 }
 
-// ------------------------------------------------------------------ step 28
+// ------------------------------------------------------------------
 
 /// A fact anchored at the route `/site/dev/` was drawn by the owner's prompt
-/// word "dev" (field case 2026-10-02): a bare generic word names no place.
+/// word "dev": a bare generic word names no place.
 #[test]
 fn a_bare_generic_word_in_a_prompt_does_not_draw_a_path_anchored_fact() {
     let fx = Fx::new();

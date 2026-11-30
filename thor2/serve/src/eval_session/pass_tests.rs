@@ -1,5 +1,5 @@
 //! Units of THOR's machine pass at an evaluation start (`machine_pass`,
-//! `begin`, `decide`, `resume` - step 14 of the watertight teeth build): what
+//! `begin`, `decide`, `resume` - the watertight teeth build): what
 //! the machine decides itself, what it hands to the agent, what it leaves to
 //! the owner through its own open points, and how its two writes are ordered
 //! around a time box.
@@ -193,7 +193,7 @@ fn report(id: &str, project: &str) -> Item {
 }
 
 /// File `project`'s evaluation report for `start`, the way the tool server
-/// files one (step 15): a filing context - the call seen in flight, the start
+/// files one: a filing context - the call seen in flight, the start
 /// record it files for.
 fn file(fx: &mut Fx, start: &EvaluationStart, id: &str) -> Result<Event, model::store::WriteError> {
     file_text(fx, start, id, None)
@@ -369,7 +369,7 @@ fn one_point_per_project_wide_blocker() {
     assert_eq!(fx.events_of("open-no-working-copy-gamma").len(), 1, "nothing new to say: nothing written");
 }
 
-/// Step 20 (C3 B2 L416-L439, K10): two OLD rules with NO project carry a
+/// Two OLD rules with NO project carry a
 /// file check - one absolute, one relative. Neither can be tried anywhere,
 /// and giving either a project would narrow a rule meant for every
 /// repository, so they are THOR's blocker: never on the agent's batch (whose
@@ -482,7 +482,7 @@ fn a_start_is_filed_under_the_spelling_the_memory_already_has() {
     assert_eq!(next.frozen.project, "Acme tool tracking", "THOR's own record is not a spelling an assistant could keep");
 }
 
-/// Step 22 (C3b B4 L433-L470), narrowed by step 26: an OLD orientation
+/// An OLD orientation
 /// carries a `path_exists` check on a file it is not anchored to, and the only
 /// way to name the file (anchor the rule to it) is refused by the crowding
 /// cap. When every fact on that place is a rule whose check can refuse AND is
@@ -537,8 +537,8 @@ fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
     assert_eq!(next.frozen.batch(), &["plan-here".to_string()]);
 }
 
-/// THE OWNER'S DECISION (step 26): a full place is the AGENT's to solve, by
-/// THOR's rules - never "the owner decides". Field case 2026-10-01: the point
+/// THE OWNER'S DECISION: a full place is the AGENT's to solve, by
+/// THOR's rules - never "the owner decides". Field case the point
 /// said the owner decides which fact gives way, the agent asked the owner, and
 /// the owner answered "decide yourself by THOR's rules". When a fact on the
 /// place is lighter, or carries no check that can refuse, the rule goes to the
@@ -577,10 +577,10 @@ fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_e
     assert!(model::store::settlement(&fx.store, "plan-here", None).is_owed(), "owed by the agent, not held by THOR");
 }
 
-/// Step 21: a per-project point for the rules with no project - the shape
-/// the build before step 21 wrote, `open-no-working-copy-global-rules-in-<p>`
+/// A per-project point for the rules with no project - the shape
+/// the build wrote, `open-no-working-copy-global-rules-in-<p>`
 /// - is closed by the next start of that project, replaced by the one
-///   store-wide point, so the rules are never held twice.
+/// store-wide point, so the rules are never held twice.
 #[test]
 fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     let mut fx = Fx::new();
@@ -668,7 +668,7 @@ fn an_uncommitted_contains_is_retried_at_the_start() {
     assert_eq!(second.frozen.machine.as_ref().unwrap().items.iter().map(|i| (i.id.as_str(), i.outcome)).collect::<Vec<_>>(), vec![("co", MachineOutcome::Unchanged)]);
     assert_eq!(fx.machine_writes("co").len(), 1);
     // The start note's TEETH sentence names every outcome, so its parts add
-    // up to the number tried (field test 11: 'tried 36' summed to 35).
+    // up to the number tried.
     assert!(start_note(&second).contains("tried 1 old rule(s)") && start_note(&second).contains("1 tried again and left as they were"), "{}", start_note(&second));
 
     git(&beta, &["commit", "-q", "-am", "keep me"]);
@@ -947,7 +947,7 @@ fn a4_only_items_get_their_own_list_of_16() {
         assert!(note.contains(&call), "{id}: {note}");
     }
     assert!(note.contains("4 more rule(s) like these wait for the next evaluation"), "{note}");
-    // The room the rewording has (step 24, field defect 5): the A4 line says
+    // The room the rewording has: the A4 line says
     // how many characters are left, so a reword fits the first time.
     let used = "Never wipe data volume 0 with the acme tool.".chars().count();
     let budget = format!("text budget: {} of 300 characters left (the text is {used} now)", 300 - used);
@@ -1266,7 +1266,7 @@ fn an_old_contains_check_is_decided_by_the_machine() {
     assert!(model::store::a4_cutoff(&fx.store).is_some(), "and the cutoff is recorded once");
 }
 
-/// STEP 27 (D4): the full-place point an older build wrote still says the owner
+/// The full-place point an older build wrote still says the owner
 /// decides which fact gives way. The first session start in its project judges
 /// it again under the current rule: reworded while a full place of heavier
 /// guards still holds a rule, closed once it no longer does - and never touched
@@ -1716,7 +1716,7 @@ const BUSY_ID: &str = "evaluation-start-demo-500";
 /// signal and a nudge that are added to it later.
 const START_NOTE_ROOM: usize = 550;
 
-/// THE SIGNALS NEVER ARRIVED (field 2026-10-07): on a store like the live one
+/// THE SIGNALS NEVER ARRIVED: on a store like the live one
 /// the start note was cut at about 9 KB right after the heading of the signals
 /// section, because the open point listed 25 carrying sessions and the disputes
 /// block carried 1.4 KB of fixed text. A state as busy as the live one must
@@ -1844,7 +1844,7 @@ fn crowded_places_fit_the_start_note_within_the_size_budget() {
     );
 }
 
-/// "138 probable false blocks ... 130 more were not listed": the line that
+/// "138 probable false blocks... 130 more were not listed": the line that
 /// says how many are not listed also names the command that lists every one,
 /// and says the listed ones are the rules that refused the most calls.
 #[test]
@@ -2342,7 +2342,7 @@ fn a_firing_at_a_tool_call_without_a_command_shows_the_tool_name_and_the_date() 
     assert!(fired_line(Some(&none), 3).contains("neither a command, a file nor the tool's name"));
 }
 
-// ------------------------------------------------ pinned notes to re-read (2026-11-20)
+// ------------------------------------------------ pinned notes to re-read
 
 /// The start note carries the re-read section only when the evaluation listed
 /// pinned notes; it names both calls, refuses the unpin, and a list with only
@@ -2363,7 +2363,7 @@ fn the_start_note_lists_the_pinned_notes_to_re_read_and_never_offers_an_unpin() 
     assert!(!nothing_to_do(&frozen), "a pinned note to re-read is something to do");
 }
 
-// ------------------------------------------------ the list says it once (2026-11-20)
+// ------------------------------------------------ the list says it once
 
 /// A realistic busy evaluation: 15 items to judge with places that fired (three
 /// long places each, some in another session), 3 pinned notes to re-read, 8

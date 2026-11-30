@@ -31,7 +31,7 @@ pub struct KindCount {
 /// is not the whole truth, because the AND it comes from has two halves and
 /// only one of them is ever actually deciding anything in real use.
 ///
-/// THE DEFECT THIS PREVENTS. `count` is `times_served >= STALE_AFTER_SERVINGS
+/// Why: `count` is `times_served >= STALE_AFTER_SERVINGS
 /// AND NOT ever_marked_useful`. Marking is documented elsewhere in this
 /// workspace as effectively dead in real use (`crate::decay`'s own doc
 /// comment: "Marks of usefulness recorded in a full day of real work: ZERO.
@@ -294,7 +294,7 @@ mod tests {
     }
 
     /// A serving count is a number to look at, never a retirement. Pins the
-    /// split the falsification of 2026-08-03 forced: the two numbers must not
+    /// split the falsification forced: the two numbers must not
     /// be the same number again (see `crate::decay`).
     #[test]
     fn a_repeatedly_served_item_is_counted_but_never_retired() {
@@ -318,8 +318,8 @@ mod tests {
     // case (marking genuinely discriminates, and these items just were not
     // marked) - see `ServedNeverMarked`'s own doc comment.
 
-    /// THE DEFECT THIS PREVENTS: a store with heavy real serving traffic and
-    /// not one mark of usefulness anywhere used to print a bare "0" (or
+    /// Why: a store with heavy real serving traffic and
+    /// not one mark of usefulness anywhere must not print a bare "0" (or
     /// whatever `count` happened to be) that reads identically to "nothing
     /// to see here" - indistinguishable from a store where marking actually
     /// works and simply had nothing to flag. Real use is documented

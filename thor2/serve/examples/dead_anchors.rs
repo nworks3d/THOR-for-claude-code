@@ -21,8 +21,8 @@
 //! Read-only throughout: `open_existing` (never creates), SELECT-only reads,
 //! and `read_dir` on the checkouts. Point DEAD_ANCHOR_DB at a COPY anyway.
 //!
-//!   DEAD_ANCHOR_DB=<copy of thor.db> DEAD_ANCHOR_CHECKOUTS=<dir of checkouts> \
-//!     cargo run --release -p serve --example dead_anchors
+//! DEAD_ANCHOR_DB=<copy of thor.db> DEAD_ANCHOR_CHECKOUTS=<dir of checkouts> \
+//! cargo run --release -p serve --example dead_anchors
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -46,7 +46,7 @@ fn relative_files(root: &Path) -> Vec<String> {
             // the tree, at whatever layout they were cut at. Indexing them
             // makes every file that has since MOVED look like it is still in
             // its old place, and a repair built on that would point live
-            // anchors into a throwaway checkout. Caught 2026-08-07 when the
+            // anchors into a throwaway checkout. when the
             // census proposed repointing docs/OPTIONAL-FEATURES.md at a
             // worktree copy instead of the docs/1.0/ it had just moved to.
             if name == ".git" || name == ".claude" || name == "target" || name == "node_modules" {

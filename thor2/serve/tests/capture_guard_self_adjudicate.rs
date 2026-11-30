@@ -100,7 +100,7 @@ fn subagent_stop_payload(session_id: &str) -> String {
     .to_string()
 }
 
-/// THE DEFECT THIS PREVENTS (two defects, proven together since they share
+/// Why: (two defects, proven together since they share
 /// one scenario): (1) self mode is not actually the default when nothing at
 /// all is configured - the whole point of this task; (2) even once selected,
 /// self mode never actually blocks an owed, unpaid capture. No mode config,
@@ -121,7 +121,7 @@ fn the_default_mode_blocks_once_on_an_owed_capture_with_nothing_configured_at_al
     assert!(reason.contains("NEW durable decision"), "must be the self-adjudicate message, not the judge one: {reason}");
 }
 
-/// THE DEFECT THIS PREVENTS: the same flag keeps blocking turn end every
+/// Why: the same flag keeps blocking turn end every
 /// time Stop happens to run again, instead of spending its one block and
 /// then staying quiet.
 #[test]
@@ -138,7 +138,7 @@ fn self_adjudicate_mode_never_blocks_twice_for_the_same_flag() {
     assert!(second.trim().is_empty(), "a flag that already blocked once must never block again: {second}");
 }
 
-/// THE DEFECT THIS PREVENTS: a decision the owner stated IS recorded (a real
+/// Why: a decision the owner stated IS recorded
 /// remember/revise landed before Stop), but self-adjudicate mode still
 /// blocks and asks the assistant to re-litigate something it already did.
 #[test]
@@ -165,7 +165,7 @@ fn a_paid_debt_never_blocks_even_in_self_adjudicate_mode() {
         };
         model::store::declare(&mut store, "s1", "s1", "assistant", &item).unwrap();
         // Settled by THOR's trial (a note), so the teeth question - which
-        // since step 9 asks about every rule without a verdict, whatever its
+        // Asks about every rule without a verdict, whatever its
         // weight - is not what this test hears.
         serve::teeth::fixture::decide(&mut store, &item.id);
     }
@@ -174,7 +174,7 @@ fn a_paid_debt_never_blocks_even_in_self_adjudicate_mode() {
     assert!(stop_out.trim().is_empty(), "a paid debt must not block turn end in self-adjudicate mode either: {stop_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: self-adjudicate mode is supposed to cost
+/// Why: self-adjudicate mode is supposed to cost
 /// "nothing beyond one extra reply" - no external process, no model call.
 /// Proven with a sentinel: even with mode EXPLICITLY forced to `self` AND a
 /// real, working judge command configured (one that would write a sentinel
@@ -201,9 +201,9 @@ fn self_adjudicate_mode_never_spawns_a_process() {
     assert_eq!(v["decision"], "block", "self mode must still block on its own rulebook signal: {stop_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: a real, usable judge transport silently gets
+/// Why: a real, usable judge transport silently gets
 /// ignored in favor of the new self-adjudicate default. With NO explicit mode
-/// config at all, a configured judge (proven invoked via the same sentinel
+/// config at all, a configured judge
 /// technique) must still win - every deployment that only ever wrote
 /// `guard-judge-config.json`, before mode selection existed, must keep
 /// working unchanged.
@@ -229,7 +229,7 @@ fn a_configured_judge_still_wins_over_self_mode() {
     assert!(v["reason"].as_str().unwrap().contains("judge"), "must be the JUDGE reason, not self-adjudicate's: {stop_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: `off` is supposed to be a full kill switch - not
+/// Why: `off` is supposed to be a full kill switch - not
 /// "the judge is skipped" or "self mode is skipped", but nothing at all,
 /// anywhere the capture guard could otherwise act. Proven against a marker
 /// crafted directly with an ACTUAL, unpaid, judge-decided Block (the
@@ -263,7 +263,7 @@ fn off_mode_never_blocks_anything() {
     assert!(sink_out.trim().is_empty(), "off mode must never block a mirror-sink write either: {sink_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: a subagent's own delegated task prompt (full of
+/// Why: a subagent's own delegated task prompt (full of
 /// "always"/"never"/"from now on", written by an orchestrating agent, not
 /// the owner) gets flagged and blocked by self-adjudicate mode exactly like
 /// the owner's own prompt would - the subagent gate (`payload_is_from_a_

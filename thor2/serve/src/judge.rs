@@ -1,5 +1,5 @@
 //! The judge transport for the capture guard (see `capture`'s own doc
-//! comment for the whole picture). Measured 2026-08-05
+//! comment for the whole picture).
 //! (`AB-JUDGE-VS-RULEBOOK.md`, `FRESH-HOLDOUT-RESULTS.md`, both at the repo
 //! root): a cheap judge model, given the exact prompt in `JUDGE_PROMPT`
 //! below, catches 60/60 genuine durable decisions with 0/70 false blocks on
@@ -411,20 +411,20 @@ pub fn parse_judge_output(raw: &str) -> Option<JudgeVerdict> {
 /// unbounded. Two independent checks close this:
 ///
 /// 1. `reentry::is_reentrant()`, checked FIRST, before anything else in this
-///    function: if THIS process is already running under the mark (i.e. it
-///    is itself a descendant of an earlier judge call - the belt-and-braces
-///    case; the primary guard is `cmd_hook` in `serve/src/bin/serve.rs`,
-///    which exits before ever reaching this call at all), refuse to spawn
-///    anything and return `None` - "no verdict", the exact same fail-open
-///    shape as a command that cannot be spawned or a run that times out.
-///    Never a block, never a panic, never a hang.
+/// function: if THIS process is already running under the mark (i.e. it
+/// is itself a descendant of an earlier judge call - the belt-and-braces
+/// case; the primary guard is `cmd_hook` in `serve/src/bin/serve.rs`,
+/// which exits before ever reaching this call at all), refuse to spawn
+/// anything and return `None` - "no verdict", the exact same fail-open
+/// shape as a command that cannot be spawned or a run that times out.
+/// Never a block, never a panic, never a hang.
 /// 2. `reentry::mark_child`, applied to the `Command` below before it is
-///    spawned: the ONE child this function ever starts (the configured judge
-///    command itself) is marked one level deeper than this process' own
-///    depth. Every process THAT command goes on to start - the `claude`
-///    binary, any hook it fires, any MCP server it registers - inherits the
-///    mark automatically, the OS's own child-process env inheritance, not
-///    something this function has to arrange further down the tree.
+/// spawned: the ONE child this function ever starts (the configured judge
+/// command itself) is marked one level deeper than this process' own
+/// depth. Every process THAT command goes on to start - the `claude`
+/// binary, any hook it fires, any MCP server it registers - inherits the
+/// mark automatically, the OS's own child-process env inheritance, not
+/// something this function has to arrange further down the tree.
 pub fn run_judge_command(config: &JudgeConfig, prompt_text: &str) -> Option<String> {
     if crate::reentry::is_reentrant() {
         // A judge call somehow nested inside another judge call's own
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(p.parent(), Some(Path::new("C:/Users/x/thor2")));
     }
 
-    /// THE DEFECT THIS PREVENTS: a missing or unreadable config file is
+    /// Why: a missing or unreadable config file is
     /// treated as an error instead of the quiet, ordinary "no judge
     /// configured" case.
     #[test]
@@ -559,7 +559,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: a judge answer that does not parse into one
+    /// Why: a judge answer that does not parse into one
     /// of the three verdicts is treated as some other verdict (e.g. silently
     /// defaulting to BLOCK) instead of "no verdict at all".
     #[test]
@@ -582,7 +582,7 @@ mod tests {
     // of realistic messy outputs and their per-class parse rates. These six
     // are the specific named regressions called out for this module.)
 
-    /// THE DEFECT THIS PREVENTS: a model that reasons out loud before (and
+    /// Why: a model that reasons out loud before (and
     /// after) stating its verdict - normal behavior for a small local model,
     /// unlike the hosted model the original clean-only parser assumed - is
     /// read as "no verdict" just because the VERDICT line is not the only
@@ -602,7 +602,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a chat-tuned local model wraps its whole
+    /// Why: a chat-tuned local model wraps its whole
     /// answer in a markdown code fence (plain, language-tagged, or even
     /// wraps just the VERDICT line in inline backticks/bold) and the fence
     /// markers themselves are read as part of the verdict line, or hide it
@@ -626,7 +626,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: the judge answers in the
+    /// Why: the judge answers in the
     /// `{"verdict": "...", "reason": "..."}` shape a JSON-preferring local
     /// model naturally reaches for, and it is read as unparseable because it
     /// never contains a `VERDICT:`-prefixed line at all.
@@ -665,7 +665,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: an answer that names more than one verdict
+    /// Why: an answer that names more than one verdict
     /// in a way nothing here can safely resolve - two contradicting
     /// `VERDICT:` lines, a hedge naming two tokens with no structured signal
     /// at all, or a JSON verdict that disagrees with a `VERDICT:` line
@@ -693,7 +693,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: unrelated, empty, or truncated output from
+    /// Why: unrelated, empty, or truncated output from
     /// a misbehaving judge command is read as some verdict (worst case,
     /// BLOCK) instead of "no verdict at all" - the same property
     /// `an_unparseable_answer_is_no_verdict` already covers for the
@@ -719,7 +719,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: the safety property stated as one sentence
+    /// Why: the safety property stated as one sentence
     /// in `parse_judge_output`'s own doc comment - "no verdict" degrading
     /// into a guessed BLOCK anywhere along the tolerant-parsing path - is
     /// exercised directly here as its own invariant, over every ambiguous
@@ -757,12 +757,12 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a model that echoes `JUDGE_PROMPT`'s own
+    /// Why: a model that echoes `JUDGE_PROMPT`'s own
     /// literal answer-format placeholder (`VERDICT: <BLOCK|WARN|ALLOW>`)
     /// before giving its real answer has that placeholder text misread as
     /// the verdict `BLOCK` (the first alphabetic run inside the placeholder)
     /// - or, worse, creates a spurious second distinct token that makes a
-    ///   real, unambiguous answer look ambiguous.
+    /// real, unambiguous answer look ambiguous.
     #[test]
     fn an_echoed_format_placeholder_does_not_shadow_the_real_answer() {
         let raw = "You asked me to answer in the format:\n\
@@ -774,7 +774,7 @@ mod tests {
         assert_eq!(parse_judge_output(raw), Some(JudgeVerdict::Allow));
     }
 
-    /// THE DEFECT THIS PREVENTS: spawning a command that does not exist on
+    /// Why: spawning a command that does not exist on
     /// this system panics or hangs instead of failing open.
     #[test]
     fn a_command_that_cannot_be_spawned_yields_no_verdict() {

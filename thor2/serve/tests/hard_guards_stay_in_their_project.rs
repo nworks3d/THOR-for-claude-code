@@ -3,7 +3,7 @@
 //! only for rules that apply to the session's own project, end to end
 //! through the real compiled `serve hook` binary.
 //!
-//! MEASURED (2026-09-26, on a copy of a real store): a rule written for one
+//! MEASURED (on a copy of a real store): a rule written for one
 //! repository ("a pip install of the fork must carry --no-deps", scoped to
 //! that repository) refused a plain `pip install` in a completely different
 //! repository. Nothing in a command's text says which checkout it belongs
@@ -335,7 +335,7 @@ fn a_cd_into_another_checkout_is_judged_by_that_checkouts_rules() {
     let db = two_projects_with_push_rules(tmp.path());
     let alpha = repo(tmp.path(), "alpha");
     repo(tmp.path(), "beta");
-    // From alpha, into beta: alpha's push ban is not beta's business ...
+    // From alpha, into beta: alpha's push ban is not beta's business...
     let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && git push origin main"));
     assert!(!blocked(&out), "a push run in beta is judged by beta's rules: {out}");
     // ... and beta's own rule applies there.
@@ -402,7 +402,7 @@ fn a_push_in_a_repository_of_no_known_project_is_not_the_sessions() {
     assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "alpha itself is still refused: {out}");
 }
 
-/// The measured false block (2026-09-26) still holds per segment: another
+/// The measured false block still holds per segment: another
 /// project's requires rule never reaches a call, whatever folder the call
 /// names, unless the segment really runs in that project.
 #[test]
@@ -428,7 +428,7 @@ fn the_pip_no_deps_case_still_holds_per_segment() {
 }
 
 /// A `cd` the shell refuses and a `--work-tree` both leave a push in alpha
-/// (measured against Git Bash 5.3, 2026-09-28: `cd ../beta extra` fails with
+///
 /// "too many arguments", and `git --work-tree=../beta rev-parse --git-dir`
 /// names alpha's `.git`), so alpha's push ban refuses them.
 #[test]
@@ -451,7 +451,7 @@ fn a_refused_cd_or_a_work_tree_keeps_the_sessions_rules() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

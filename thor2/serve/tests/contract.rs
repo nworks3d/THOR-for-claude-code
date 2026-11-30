@@ -74,7 +74,7 @@ fn tempting_report(id: &str) -> Item {
         expires: Some("2027-01-01".to_string()),
         key: None,
         // A falsifier is optional for a Report, but set here anyway so this
-        // fixture's own declare() call never depends on whether Report is
+        // fixture's own declare call never depends on whether Report is
         // (correctly) excluded from Kind::can_fire elsewhere - the promise
         // this fixture exists to test is about the READ/select path, not the
         // write gate's separate falsifier requirement.
@@ -266,7 +266,7 @@ fn a_non_technical_topic_is_findable_via_lookup_even_from_a_session_inside_a_pro
     };
     store::declare(&mut db, "s", "l", "a", &topic).unwrap();
 
-    // A session standing inside a real project (a real .git root, no marker
+    // A session standing inside a real project
     // file) - the same resolution `serve::project::resolve_project` performs
     // for session start and the hook channel.
     let workdir = tempfile::tempdir().unwrap();

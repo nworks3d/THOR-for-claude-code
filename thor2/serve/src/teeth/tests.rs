@@ -10,8 +10,8 @@ use std::fs;
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
 
-/// A reason tag as rules written before step 8 carry it, naming what the
-/// rule is about. Since step 8 it answers nothing.
+/// A reason tag as rules written carry it, naming what the
+/// rule is about. it answers nothing.
 fn no_literal(subject: &str) -> String {
     format!("no-literal:a change to {subject} leaves no fixed text in any call")
 }
@@ -263,7 +263,7 @@ fn a_global_file_check_and_an_empty_dispute_are_refused_naming_the_fix() {
 // ------------------------------------------------------------------ (2) A4
 
 /// Outcome (2): a check whose literal the text does not name is refused
-/// when the write attaches it (the measured 2026-09-26 leak).
+/// when the write attaches it (the leak).
 #[test]
 fn a_check_whose_literal_the_text_never_names_is_refused() {
     let fx = Fx::new();
@@ -275,7 +275,7 @@ fn a_check_whose_literal_the_text_never_names_is_refused() {
 }
 
 /// R7b.14 (F12, K23): an unpin of a rule whose forbidden literal was never
-/// named lands; its verdict reads Undecided("A4: ...") and the receipt names
+/// named lands; its verdict reads Undecided("A4:...") and the receipt names
 /// the fix. A later write that names it gives the rule its verdict.
 #[test]
 fn r7b_14_an_unpin_with_an_old_a4_failure_lands_undecided() {
@@ -514,7 +514,7 @@ fn g7b_1_a_committed_contains_check_is_a_proven_rule() {
     assert!(!f.uncommitted && f.file_blob.is_some() && f.root.is_some() && f.head_commit.is_some());
 }
 
-/// Step 33: a contains check whose rule is not about that file's content is
+/// A contains check whose rule is not about that file's content is
 /// wired, never proven: the removal of the literal is refused, but that only
 /// shows the tooth bites, not that the literal guards the hazard the rule
 /// names (here a click in a web UI, which no file shows).
@@ -542,7 +542,7 @@ plain line
     assert!(f.evidence.is_empty(), "{:?}", f.evidence);
 }
 
-/// Step 33: the same check is proven when the rule's text names the file.
+/// The same check is proven when the rule's text names the file.
 #[test]
 fn s33_a_contains_check_on_a_file_the_falsifier_names_is_proven() {
     let mut fx = Fx::new();
@@ -867,7 +867,7 @@ fn a_retest_carries_a_dispute_only_when_its_reason_is_on_record() {
     );
 }
 
-/// Field case 2026-10-03: a contains check on a phrase that sits ONLY in a
+/// a contains check on a phrase that sits ONLY in a
 /// comment was hung and guarded nothing. A writer's own such check is now a
 /// note at write time, with the reason and the way to keep a check in the reply.
 /// Green twins: the same literal also in code, and a Markdown heading (never a
@@ -928,7 +928,7 @@ fn a_contains_check_on_a_literal_only_in_comments_and_help_text_is_a_note() {
     assert_eq!(t.check, None, "stored without the check");
 }
 
-/// The same literal as a tooth THOR derives from the text: it used to be
+/// The same literal as a tooth THOR derives from the text: it is not
 /// forced on the writer ("hang it"), who hung it. Now no such tooth is built
 /// and the rule is a note saying why; a literal that is also in code still
 /// forces (the existing `package.json` case), and a retest agrees with the write gate.
@@ -954,7 +954,7 @@ fn a_derived_contains_tooth_on_a_comment_only_literal_is_not_built_at_write_time
     assert_eq!(code, RefuseCode::Forcing);
     assert!(message.contains("contains 'spec phrase here' in tools/code.mjs"), "{message}");
 
-    // A retest of a rule with no check follows the write gate (field test 13,
+    // A retest of a rule with no check follows the write gate
     // D3): it does not list a tooth the write gate would refuse, and says why.
     fx.legacy(&red);
     let retested = fx.retest("red");
@@ -992,7 +992,7 @@ fn a_revise_keeping_an_already_hung_comment_only_check_keeps_it() {
     assert!(t.check.is_some());
 }
 
-/// FIELD TEST 2, defect 2 (2026-10-01): the rule RECOMMENDS a flag ("use git
+/// FIELD TEST 2, defect 2: the rule RECOMMENDS a flag ("use git
 /// grep --no-index there"), THOR built a forbidden tooth on that very flag,
 /// and the only exit it offered was a legitimate call carrying the flag -
 /// which did not exist, so the agent invented one. A literal the text
@@ -1079,7 +1079,7 @@ fn d9_a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
     assert!(derive(&never, None).iter().any(|d| matches!(&d.check, Check::Forbidden { .. })));
 }
 
-/// FIELD TEST 10 (2026-10-02, a-38c5614df8feac5d): the rule PRESCRIBES a route
+/// FIELD TEST 10 (a-38c5614df8feac5d): the rule PRESCRIBES a route
 /// ("pipe it via `... | ssh host 'sh -s'`") and THOR built a forbidden tooth on
 /// `-s` for `sh` from it, because the recommending word sits before the whole
 /// backtick span, outside the 3-token window in front of `sh`. The agent hung
@@ -1148,8 +1148,8 @@ fn a_call_quoted_as_the_way_to_do_it_derives_no_forbidden_tooth() {
     }
 }
 
-/// FIELD 2026-10-03 (a retracted rule): "Gebruik op de NAS `sudo docker compose
-/// -p x up -d` - kaal `docker compose up -d` ... botst" prescribes the first
+/// FIELD (a retracted rule): "Gebruik op de NAS `sudo docker compose
+/// -p x up -d` - kaal `docker compose up -d`... botst" prescribes the first
 /// span and warns off the second. The recommending word opens the sentence,
 /// four tokens before the first span, outside the 3-token window, so THOR
 /// derived "forbidden '-p'" on `sudo docker compose` - the opposite of the
@@ -1335,7 +1335,7 @@ fn the_teeth_of_an_earlier_text_are_tried_and_force_nothing() {
 }
 
 /// R7b.9 (FB 12, D7): a contains check removed by a revise carrying a
-/// because is listed "dropped at seq N, because: ..." and never makes the
+/// because is listed "dropped at seq N, because:..." and never makes the
 /// rule need the agent.
 #[test]
 fn r7b_9_a_check_removed_with_a_because_forces_nothing() {
@@ -1385,7 +1385,7 @@ fn g7b_6_a_working_tree_mid_change_is_blocked() {
 }
 
 /// G7b.7 (X9): a light checked rule at a binding full of heavier rivals:
-/// `apply` answers "needs the agent (crowded at ...)" and writes nothing.
+/// `apply` answers "needs the agent (crowded at...)" and writes nothing.
 #[test]
 fn g7b_7_apply_at_a_crowded_binding_needs_the_agent() {
     let mut fx = Fx::new();
@@ -1488,7 +1488,7 @@ fn the_replay_counts_reached_calls_and_changes_only_the_text() {
     assert_eq!(stored_item(&item, &quiet), stored_item(&item, &loud));
 }
 
-/// Field test 5 (D2): a call of a few hundred characters used to be cut at 120
+/// A call of a few hundred characters is not cut at 120
 /// and so never tried; it is now recorded whole and counted.
 #[test]
 fn a_long_call_is_tried_whole() {
@@ -1499,7 +1499,7 @@ fn a_long_call_is_tried_whole() {
     assert!(receipt(&loud).contains("reaches 1 whole real call(s) in the log; would refuse 1"), "{}", receipt(&loud));
 }
 
-/// Field test 5 (D2): "reaches 2 real calls (16 more cut) ... would refuse 0"
+/// Field test 5 (D2): "reaches 2 real calls (16 more cut)... would refuse 0"
 /// read as a safe tooth while the cut calls could well be refused. Calls the
 /// log recorded cut are named as NOT TRIED, never folded into a zero.
 #[test]
@@ -1624,7 +1624,7 @@ fn every_refusal_and_needs_agent_text_is_in_the_refusal_table() {
     let m = needs(&mut fx, &rule("nfn", "NOTES.md keeps `gone line`.", vec![path("NOTES.md")], contains("NOTES.md", "gone line"), Some("beta")));
     check("needs_agent:false_now", &m);
     // A rule with no project and a file check is THOR's blocker at a retest
-    // (step 20, K10), never the agent's: it has no row here.
+    // Never the agent's: it has no row here.
     let global = rule("ngl", "Keep `x` in README.md.", vec![path("README.md")], contains("README.md", "x"), None);
     fx.legacy(&global);
     assert!(matches!(fx.retest("ngl").outcome, Maintenance::Blocked(ref b) if b.is_global_rules()));
@@ -1640,7 +1640,7 @@ fn every_refusal_and_needs_agent_text_is_in_the_refusal_table() {
         other => panic!("{other:?}"),
     }
     // A full place a rule's check needs as its anchor is the agent's to clear
-    // (step 26): the line names every occupant, the exits and the binding.
+    // The line names every occupant, the exits and the binding.
     for n in 0..4 {
         let mut sitting = rule(&format!("np{n}"), &format!("NOTES.md fact {n}."), vec![path("NOTES.md")], None, Some("beta"));
         sitting.severity = None;
@@ -1684,7 +1684,7 @@ fn an_absolute_path_check_on_a_rule_with_no_project_is_tried_directly() {
     assert!(matches!(fx.retest("rel-global").outcome, Maintenance::Blocked(ref b) if b.is_global_rules()));
 }
 
-// --------------------------------------------- exits the wiring exposed (step 8)
+// --------------------------------------------- exits the wiring exposed
 
 /// A reason tag on the rule must never keep a tooth built from its own text
 /// from forcing: the rule with the tooth AND the reason would be refused by
@@ -1989,9 +1989,9 @@ fn plain(words: &[&str]) -> Item {
     rule(&words.join("-"), "Run the linter before a release.", vec![cmd("make release")], None, Some("alpha"))
 }
 
-// ------------------------------------- step 24: a text revise keeps a true check
+// A text revise keeps a true check
 
-/// The setup of field defect 5 (2026-10-01): a true contains check on a rule
+/// The setup of field defect 5: a true contains check on a rule
 /// bound to a command, which never reaches a write to NOTES.md, with a text
 /// that does not name the literal - and the rewording the evaluation asked
 /// for, naming it.
@@ -2035,7 +2035,7 @@ fn a_text_revise_keeps_a_true_check_its_bindings_never_reach() {
 }
 
 /// The same rewording when NOTES.md already holds the most facts a place
-/// shows: the check is kept, and - the owner's decision, step 26 - making room
+/// shows: the check is kept, and - the owner's decision - making room
 /// is the AGENT's: the reply names every fact there with its severity and
 /// whether it carries a check, and the three honest exits; THOR's own retest
 /// hands it back to the agent's batch with the same line, never "the owner
@@ -2065,9 +2065,9 @@ fn a_kept_check_on_a_full_place_names_the_occupants_and_the_exits() {
     }
 }
 
-// ------------------------------------------------ step 29: scope of the trial
+// Scope of the trial
 
-/// Field 2026-10-02: a rule of one project forbidding `git push` counted 57
+/// Field a rule of one project forbidding `git push` counted 57
 /// pushes made in two OTHER repositories as refused, while the live hook let
 /// them through (a command run in the folder of another known project is that
 /// project's business). The trial's store held one rule and so knew no other
@@ -2147,7 +2147,7 @@ fn the_trials_replay_skips_a_call_made_by_a_session_of_another_project() {
     assert_eq!(r.refused[0].text, "git push origin alpha-branch");
 }
 
-/// FIELD TEST 11 (2026-10-02): a placeholder written in angle brackets
+/// FIELD TEST 11: a placeholder written in angle brackets
 /// ("git -C <pad> reset --hard", "ssh -i <keyfile> user@host") names whatever
 /// the reader fills in; no real call ever carries it. THOR built forbidden
 /// '<pad>', '<pad> reset' and '-i <keyfile>' from such texts: teeth that can
@@ -2188,12 +2188,12 @@ fn a_real_angle_bracket_in_a_literal_is_no_placeholder() {
     assert!(literals.iter().any(|l| l.contains("<<EOF")), "{literals:?}");
 }
 
-// ------------------------------------------- the reason reads whole, 2026-10-07
+// ------------------------------------------- the reason reads whole
 
 /// Field case b-559c4de06b30d8d3 (store history, seq 261247): a ban on `git`
 /// with four literals, some of whose built forms are refused and some let
-/// through, and no clean form refused. The reason used to render "it refuses
-/// , which a check must let through" - an empty call - and cost the rule its
+/// through, and no clean form refused. The reason must not render "it refuses
+/// Which a check must let through" - an empty call - and cost the rule its
 /// tooth with no way to read why.
 #[test]
 fn a_mixed_ban_never_says_it_refuses_nothing() {

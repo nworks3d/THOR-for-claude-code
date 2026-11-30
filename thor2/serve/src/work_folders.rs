@@ -3,18 +3,18 @@
 //! or writes inside either folder: THOR only reads them and says what it sees.
 //!
 //! 1. A TEMP-UNTIL-LIVE folder: one sub-folder per production, named
-//!    `<YYYY-MM-DD>_<repo>_<subject>`, each with a `STATUS.txt` whose first
-//!    line starts with `STATUS:`. A production whose first line starts with
-//!    `STATUS: live` is finished and may be deleted by the owner. A production
-//!    older than `temp_max_age_days` that is not live is also named. A session
-//!    start says so at most once a day (`notices::due`).
+//! `<YYYY-MM-DD>_<repo>_<subject>`, each with a `STATUS.txt` whose first
+//! line starts with `STATUS:`. A production whose first line starts with
+//! `STATUS: live` is finished and may be deleted by the owner. A production
+//! older than `temp_max_age_days` that is not live is also named. A session
+//! start says so at most once a day (`notices::due`).
 //! 2. A TOOLS folder: one sub-folder per reusable helper tool, each with a
-//!    `README.txt` (or `README.md`) whose first non-empty line says in one
-//!    sentence what the tool does. Every session start hands the assistant
-//!    that list, built from the folders themselves, so nobody maintains it
-//!    and a helper that already exists is found before a new one is written.
-//!    A tool folder with no README, a README with no first line, and loose
-//!    script files directly in the tools folder are named once a day.
+//! `README.txt` (or `README.md`) whose first non-empty line says in one
+//! sentence what the tool does. Every session start hands the assistant
+//! that list, built from the folders themselves, so nobody maintains it
+//! and a helper that already exists is found before a new one is written.
+//! A tool folder with no README, a README with no first line, and loose
+//! script files directly in the tools folder are named once a day.
 //!
 //! The settings are one small file beside the store, `work-folders.json`, in
 //! the pattern of every other setting there: a missing or malformed file
@@ -66,7 +66,7 @@ const SHOWN_NAMES: usize = 4;
 const NOTICE_PROJECT: &str = "";
 const TEMP_KIND: &str = "temp-until-live";
 const TOOLS_CHECK_KIND: &str = "tools-check";
-/// The file extensions that make a file a script (also used to find leftovers).
+/// The file extensions that make a file a script (also for finding leftovers).
 pub const SCRIPT_EXTENSIONS: [&str; 11] = ["py", "ps1", "psm1", "mjs", "cjs", "js", "ts", "sh", "bat", "cmd", "vbs"];
 /// The README names a tool folder may carry, in the order they are tried.
 const README_NAMES: [&str; 2] = ["README.txt", "README.md"];
@@ -949,7 +949,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const DAY: i64 = 86_400;
-    /// 2026-10-20 00:00:00 UTC.
+    /// 00:00:00 UTC.
     const NOW: i64 = 1_792_454_400;
 
     fn store(dir: &Path) -> PathBuf {

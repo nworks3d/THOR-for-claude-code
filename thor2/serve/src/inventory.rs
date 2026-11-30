@@ -102,17 +102,17 @@ pub struct Inventory {
 // Two different questions are asked of a path, and they are kept apart on purpose:
 //
 // 1. IDENTITY of a whole path: is this folder the home folder, is this file inside
-//    that target, is this the path the snapshot named. That follows the system:
-//    case does not matter on Windows, and not for any path that starts with a
-//    drive letter (`C:/...`) wherever the program runs; on Linux and macOS a
-//    path without a drive letter is case-sensitive (two names that differ in
-//    case are two folders). This is `norm` / `norm_with`.
+// that target, is this the path the snapshot named. That follows the system:
+// case does not matter on Windows, and not for any path that starts with a
+// drive letter (`C:/...`) wherever the program runs; on Linux and macOS a
+// path without a drive letter is case-sensitive (two names that differ in
+// case are two folders). This is `norm` / `norm_with`.
 // 2. RECOGNISING a name or a pattern inside a path: the broad folder names
-//    (Desktop, Documents ...), OneDrive, AppData/Local/Temp, claude/scratchpad,
-//    scratch-workspaces, Program Files. These are names Windows and the apps
-//    write in their own case ("AppData", "Program Files"), and a person's
-//    transcript can come from another machine, so they are matched
-//    case-insensitively on EVERY system. That is `pattern_form`.
+// (Desktop, Documents...), OneDrive, AppData/Local/Temp, claude/scratchpad,
+// scratch-workspaces, Program Files. These are names Windows and the apps
+// write in their own case ("AppData", "Program Files"), and a person's
+// transcript can come from another machine, so they are matched
+// case-insensitively on EVERY system. That is `pattern_form`.
 //
 // Mixing the two (lower-casing only on Windows and then matching lower-case
 // names) is what broke the Linux build of 2.6.12.

@@ -1,4 +1,4 @@
-//! THE WEEKLY CHECK ON A READ-ONLY COPY (owner decision 2026-10-26: "the report
+//! THE WEEKLY CHECK ON A READ-ONLY COPY (owner "the report
 //! is made where the session runs").
 //!
 //! A copy cannot write the log, so it cannot start an evaluation or file a
@@ -14,24 +14,24 @@
 //! THE COPY'S HALF (`copy_stop`, run by the Stop hook):
 //!
 //! 1. When the project is due (the same rhythm as the main machine: the cadence
-//!    of the plan, ten minutes of the session's own work, never its first Stop,
-//!    `usefulness::stop_decision`) and the session is connected (`connected`:
-//!    a configured connector, or THOR tools in this session's own transcript),
-//!    the Stop holds the turn with a copy-specific ask: judge, correct, and
-//!    file the report with `mcp__thor__remember` (kind report, tag
-//!    evaluation-report). The connector queues it and answers "queued ...
-//!    capture <id>".
+//! of the plan, ten minutes of the session's own work, never its first Stop,
+//! `usefulness::stop_decision`) and the session is connected (`connected`:
+//! a configured connector, or THOR tools in this session's own transcript),
+//! the Stop holds the turn with a copy-specific ask: judge, correct, and
+//! file the report with `mcp__thor__remember` (kind report, tag
+//! evaluation-report). The connector queues it and answers "queued...
+//! capture <id>".
 //! 2. At the next Stop, THOR reads Claude Code's own transcript of the session
-//!    (`find_filing`): the filing must be a real tool call of that session with
-//!    a non-error result naming its queue capture id. It then builds an
-//!    ATTESTATION (`CopyAttestation`: session, project, report id, tool-use id,
-//!    capture id, the sha256 of the report text, the transcript time of the
-//!    result, the session's other queued writes, and a seal over all of it)
-//!    and holds the turn ONCE more, with the exact `remember` call that sends
-//!    it (`proof_text`): kind report, id `eval-attest-<capture id>`, tag
-//!    `copy-attestation`, the attestation as the text. The connector queues
-//!    that call like any write. It is never held a second time for the same
-//!    capture.
+//! (`find_filing`): the filing must be a real tool call of that session with
+//! a non-error result naming its queue capture id. It then builds an
+//! ATTESTATION (`CopyAttestation`: session, project, report id, tool-use id,
+//! capture id, the sha256 of the report text, the transcript time of the
+//! result, the session's other queued writes, and a seal over all of it)
+//! and holds the turn ONCE more, with the exact `remember` call that sends
+//! it (`proof_text`): kind report, id `eval-attest-<capture id>`, tag
+//! `copy-attestation`, the attestation as the text. The connector queues
+//! that call like any write. It is never held a second time for the same
+//! capture.
 //!
 //! THE MAIN MACHINE'S HALF (`settle`, run by `sync drain`): a queued
 //! evaluation report is not replayed as an ordinary `remember` (it would be

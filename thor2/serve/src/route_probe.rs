@@ -922,7 +922,7 @@ mod tests {
 
     /// The port: a URL with the port and a bare `ip:port` token both reach a
     /// Host binding that names that port, so the probe no longer lists them
-    /// (it used to: the binding never fired on them).
+    /// (the binding fires on them).
     #[test]
     fn a_call_the_host_binding_with_a_port_now_reaches_is_not_listed() {
         let store = store_with(&fusion_rule());

@@ -11,11 +11,11 @@
 //! answer away and read the log again at every Stop), for
 //! one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
-//!   candidates and the sweep): anything else that is written changes it, and the readings are
-//!   made again;
+//! candidates and the sweep): anything else that is written changes it, and the readings are
+//! made again;
 //! - the evaluation the ask started. While it is open the readings are the ones it was asked
-//!   with, so every later Stop of the held turn finds them, whatever else the log gained
-//!   meanwhile (the start's own records, its sweep).
+//! with, so every later Stop of the held turn finds them, whatever else the log gained
+//! meanwhile (the start's own records, its sweep).
 //!
 //! A file that cannot be read or written only means they are made again.
 

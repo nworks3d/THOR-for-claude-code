@@ -8,11 +8,11 @@
 //!
 //! Resolution order, cheapest and most explicit first:
 //! 1. A marker file (see [`MARKER_FILE_NAMES`]) directly in the starting
-//!    directory - its first non-blank line, trimmed, IS the project key.
+//! directory - its first non-blank line, trimmed, IS the project key.
 //! 2. Otherwise the repository this directory belongs to, found by walking up
-//!    to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
-//!    at its main repository, and resolution follows it: a worktree is a
-//!    place you work, never a project of its own (see [`git_root`]).
+//! to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
+//! at its main repository, and resolution follows it: a worktree is a
+//! place you work, never a project of its own (see [`git_root`]).
 //! 3. That repository's own marker file, if it has one.
 //! 4. Otherwise that repository directory's basename.
 //! 5. Otherwise, no project: the caller falls back to the global layer only.
@@ -20,7 +20,7 @@
 //! Where a command has told the module which project scopes the memory holds
 //! ([`load_known_scopes`]), the name from steps 1 to 4 is spelled the way an
 //! existing scope spells it when the two differ only in case, spaces and
-//! hyphens, and a plain folder (step 5) whose own name matches a scope belongs
+//! hyphens, and a plain folder whose own name matches a scope belongs
 //! to it - so a folder never opens a second spelling of a project.
 //!
 //! Steps 2 to 4 exist because both of this module's measured defects had one
@@ -35,7 +35,7 @@
 //! on failure (R5), exactly like `live::live_items`.
 //!
 //! The resolution itself, and the check of a project's registered working
-//! copy, live in `model::checkout` since step 9 of the two-tracks build (a
+//! copy, live in `model::checkout` of the two-tracks build (a
 //! rule's settlement, read by the filing gate inside `model::store`, needs the
 //! same judgement the retest makes) and are re-exported here unchanged, so
 //! every caller keeps this path. `serve/tests/single_project_resolution.rs`
@@ -122,11 +122,11 @@ fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool
 /// - An item with no project of its own is global: it applies everywhere.
 /// - An item that names a project applies only inside that project.
 /// - A session whose project could not be resolved gets the global layer
-///   only. That is deliberately the conservative direction: serving one
-///   project's rules inside another is worse than serving fewer, because a
-///   rule that does not apply here teaches the reader to skim past the block.
+/// only. That is deliberately the conservative direction: serving one
+/// project's rules inside another is worse than serving fewer, because a
+/// rule that does not apply here teaches the reader to skim past the block.
 ///
-/// THE DEFECT THIS CLOSES, measured on the live store (2026-08-03). Session
+/// Why: measured on the live store. Session
 /// start already scoped by project; the moment-of-action surface did not, so
 /// every moment-bound rule in the store competed for that surface's four
 /// slots in every project. The store holds 136 moment-bound rules belonging
@@ -173,13 +173,13 @@ pub fn session_project(db: &Path, session_id: &str, cwd: Option<&Path>) -> Optio
 /// checkout the session works in.
 ///
 /// - The working folder resolves to a project (`folder_project` is
-///   `Some`): the top of the checkout it sits in (`checkout_top`), a linked
-///   worktree's own root included.
+/// `Some`): the top of the checkout it sits in (`checkout_top`), a linked
+/// worktree's own root included.
 /// - It resolves to none, but the session kept a project (the answer of
-///   `session_project()` came from its fallback): that project's registered
-///   checkout (`registered_checkout`), when it is registered and still valid.
+/// `session_project()` came from its fallback): that project's registered
+/// checkout (`registered_checkout`), when it is registered and still valid.
 /// - Anything else: `checkout_top(cwd)`, which for a folder of no project is
-///   the folder itself - exactly as before.
+/// the folder itself - exactly as before.
 ///
 /// THE HALF OF D4 THIS CLOSES. The path-anchored guards (contains, absent,
 /// absent_all, location) take no project filter: their anchors are resolved
@@ -250,7 +250,7 @@ pub fn registration_notice(
 /// to. The inventory `doctor` needs, because the two defects this module has
 /// now had are both of one shape - an item names a project nothing answers to
 /// - and neither was visible from any surface. A rule scoped out is
-///   indistinguishable from a rule that simply never matched.
+/// indistinguishable from a rule that simply never matched.
 ///
 /// `resolvable` is what the caller found by resolving every checkout it knows
 /// about; anything an item claims that is not in there is orphaned.
@@ -417,7 +417,7 @@ mod tests {
 
     // ------------------------------------- the two measured resolution bugs
 
-    /// THE DEFECT THIS PREVENTS (2026-08-03). 2.0 invented the marker name
+    /// Why: 2.0 invented the marker name
     /// `.thor-project` and nothing ever wrote one: the owner's machine holds
     /// five `.thor` markers and zero `.thor-project`. Resolution therefore
     /// always fell through to the git-root basename, which happened to equal
@@ -452,8 +452,8 @@ mod tests {
         assert_eq!(resolve_project(&repo).as_deref(), Some("new-key"));
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-08-03). In a linked worktree `.git` is
-    /// a FILE pointing at `<main>/.git/worktrees/<slug>`. Resolution used to
+    /// Why: In a linked worktree `.git` is
+    /// a FILE pointing at `<main>/.git/worktrees/<slug>`. Resolution must not
     /// stop there and hand back the worktree's own basename - a generated
     /// slug - so every rule the repository owns was scoped out in the very
     /// checkout where the work was happening. Reproduced live before the fix:

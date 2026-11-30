@@ -3,7 +3,7 @@
 //! tried against what really happened (`sweep`) instead of against the few
 //! forms its writer thought of.
 //!
-//! WHY IT EXISTS. Two one-off sweeps on 2026-10-09 replayed 146,000 real calls
+//! WHY IT EXISTS. Two one-off sweeps replayed 146,000 real calls
 //! through the guard and 6,600 real replies through the Response Guard. They
 //! found 12 rules that refused calls which were fine and 21 answer-guard
 //! triggers that were false - none of which a review of reports had shown. A

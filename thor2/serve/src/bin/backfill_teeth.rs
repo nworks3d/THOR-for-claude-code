@@ -2,7 +2,7 @@
 //! has no verdict yet - a loop over `serve::teeth::retest` and, with
 //! `--apply`, `serve::teeth::apply` (actor `retest`).
 //!
-//! WHAT CHANGED (step 8 of the two tracks). This pass used to compute a
+//! WHAT CHANGED. This pass must not compute a
 //! "teeth box" and write it as a label - `teeth:informing` and the like -
 //! through a plain revise. A label is only a readable copy of a trial record
 //! now, and the store refuses a new `teeth:` label that no record implies, so
@@ -14,12 +14,12 @@
 //!
 //! - rule track (proven or wired): the rule keeps its check, with the record;
 //! - note: the check (if any) is cleared, with the trial's reason as the
-//!   because, and the record keeps what was tried;
+//! because, and the record keeps what was tried;
 //! - blocked: its project has no registered working copy, or the file differs
-//!   from the default branch - nothing is written, it stays as it is;
+//! from the default branch - nothing is written, it stays as it is;
 //! - needs the agent: the trial found a fix only a writer can make (an unnamed
-//!   literal, a tooth that bites, a check refusing most real calls) - nothing
-//!   is written, and the line names the fix.
+//! literal, a tooth that bites, a check refusing most real calls) - nothing
+//! is written, and the line names the fix.
 //!
 //! IDEMPOTENT. A rule whose current trial record still matches it is skipped
 //! ("already decided"), so a second run over an unchanged store writes
@@ -27,9 +27,9 @@
 //! `history`, and lands only while the head is still the one tried.
 //!
 //! Usage:
-//!     backfill_teeth --db <path>                     report what the trial decides, write nothing
-//!     backfill_teeth --db <path> --apply              write the rule and note verdicts
-//!     backfill_teeth --db <path> --project <name>     limit to one project (repeatable)
+//! backfill_teeth --db <path> report what the trial decides, write nothing
+//! backfill_teeth --db <path> --apply write the rule and note verdicts
+//! backfill_teeth --db <path> --project <name> limit to one project (repeatable)
 
 use clap::Parser;
 use serve::teeth::{self, Blocker, Maintenance};

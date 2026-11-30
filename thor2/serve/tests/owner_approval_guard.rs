@@ -1,6 +1,6 @@
-//! THE OWNER'S GO (step 26), end to end through the real `serve hook` binary.
+//! THE OWNER'S GO, end to end through the real `serve hook` binary.
 //!
-//! Field case 2026-10-01: two guards whose point is to stop an agent - never
+//! two guards whose point is to stop an agent - never
 //! send an e-mail, keep away from prod - were `requires` checks satisfied by a
 //! marker in the call itself ("go-<owner>"). Any agent could type it, and the
 //! rule that a check's literal must be named in the rule's text put the marker

@@ -1,4 +1,4 @@
-//! Units of the Stop-time validator of an evaluation report (step 16 of the
+//! Units of the Stop-time validator of an evaluation report (the
 //! watertight teeth build): what makes a filing count, what makes it not
 //! count, format drift, and the carry of THOR's own open points counted from
 //! the validator's records.
@@ -130,7 +130,7 @@ fn invalid_why(validation: Validation) -> String {
 
 // ------------------------------------------------------------- (1) attestation
 
-/// FIELD DEFECT 3 (2026-10-01): a report filed through the THOR tool itself,
+/// FIELD DEFECT 3: a report filed through the THOR tool itself,
 /// before the build that checks filings was installed, was described as
 /// "written by another program (the command line, a repair tool or an older
 /// build)". The rule stands - it does not count - but the words say what
@@ -229,8 +229,8 @@ fn dead_reports_neither_hide_the_counting_one_nor_restart_the_window() {
     assert_eq!(model::store::newest_counting_evaluation_seq(&fx.store, Some("other")), 0);
 }
 
-/// 2026-10-12: the first evaluation of a project listed a hook launch failure
-/// of 2026-10-06 that another project's counting evaluation had already
+/// The first evaluation of a project listed a hook launch failure
+/// that another project's counting evaluation had already
 /// listed. THOR's health belongs to the machine: what an evaluation of ANY
 /// project that counted already covered is not listed again, and a failure
 /// after it still is.
@@ -298,7 +298,7 @@ fn machine_block_differing_from_the_log_is_invalid() {
     assert!(matches!(validate(&fx.store, &sent.id, Some(&fx.root())), Validation::Valid(_)));
 }
 
-/// 2026-10-06: a report filed by a tool server older than the hook's checker
+/// A report filed by a tool server older than the hook's checker
 /// did not count, and the reason blamed the agent ("edited, or written past
 /// the filing gate"). A block whose header names another renderer revision -
 /// or none, as before the header carried one - is version skew: the reason
@@ -677,7 +677,7 @@ fn another_sessions_stop_leaves_the_filing_to_its_own() {
     assert_eq!(written.iter().map(|r| r.report.as_str()).collect::<Vec<_>>(), vec!["eval-beta-old"]);
 }
 
-// ------------------------------------------------------------- step 21
+// -------------------------------------------------------------
 
 /// An old rule with NO project whose check reads a file, written raw: no
 /// working copy anywhere can try it, so THOR's machine pass holds it
@@ -697,7 +697,7 @@ fn global_file_rule(fx: &mut Fx, id: &str) {
     fx.store.append_event("legacy", id, "migration", EventKind::FactCreated, id, None, &body).unwrap();
 }
 
-/// Decision 5 of step 21: rules with no project held for lack of a working
+/// Rules with no project held for lack of a working
 /// copy get ONE store-wide point - not one per evaluated project - that no
 /// project's owner budget counts, and whose carry is counted once across
 /// every project's valid evaluations. Every project's evaluation still holds
@@ -826,7 +826,7 @@ fn after_a_skew_the_session_is_told_to_restart_until_it_has_started_again() {
 }
 
 /// Another session's NEWER dead report of the project must not hide this
-/// session's own skew-refused one (field test 14, H1): the session is still
+/// session's own skew-refused one: the session is still
 /// told to restart, not asked and held again.
 #[test]
 fn another_sessions_newer_dead_report_does_not_hide_this_sessions_skew() {
@@ -879,7 +879,7 @@ fn mcp_installed_at(dir: &Path, at: i64) -> PathBuf {
 
 /// A session that started before the tool server was replaced is told to
 /// restart, with no hold; one that started after it is asked normally; and
-/// every unreadable case fails open (field test 14, H1).
+/// every unreadable case fails open.
 #[test]
 fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh_one_is_not() {
     let fx = Fx::new();
@@ -913,7 +913,7 @@ fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh
     assert_eq!(tool_server_stale(S1, Some(&root), None, None), None, "no tool server path");
 }
 
-/// BOTH DIRECTIONS (2026-11-20). A session whose tool server is an older BUILD than the
+/// BOTH DIRECTIONS. A session whose tool server is an older BUILD than the
 /// installed one but records the SAME machine-section renderer and filing format gets
 /// information, not a ban: its report counts. A different format, or nothing recorded,
 /// keeps the strict line (a report filed now would not count).
@@ -1010,9 +1010,9 @@ fn counting_report_skipping_the_list(fx: &mut Fx, session: &str, id: &str) {
     valid_filing(&mut fx.store, &root, session, &report(id, "fxp", "TLDR: skipped what it could not judge."), &format!("toolu_{id}"));
 }
 
-/// FIELD TEST 2026-11-18: a not-judgeable skip settled an item for one filing
+/// a not-judgeable skip settled an item for one filing
 /// only, so the same five most-served items came back at every evaluation and
-/// the rest were never reached. FIELD TEST 2026-11-25: an item whose firings
+/// the rest were never reached. FIELD TEST an item whose firings
 /// carry no place was skipped by every evaluation of every project and came
 /// back each time. An item a counting report skipped since its last verdict
 /// now waits until it fires again: only then is there something new to judge.
@@ -1155,7 +1155,7 @@ fn a_report_by_thor_with_text_of_its_own_below_the_section_is_not_accepted() {
 
 // ------------------------------------------- the weekly rhythm: what was left open
 
-/// FIELD CASE 2026-11-25: every project stayed on the daily rhythm for ever,
+/// every project stayed on the daily rhythm for ever,
 /// because the rot check counted what the last evaluation STARTED with. It now
 /// counts what that evaluation LEFT open.
 #[test]

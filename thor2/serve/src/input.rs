@@ -210,7 +210,7 @@ mod extreme_input_tests {
 // file-based checks a real Edit/Write already goes through, so the same
 // rule refuses both.
 //
-// THE SAME SEGMENTS AS EVERY COMMAND TOOTH (the door, 2026-09-28). The call
+// THE SAME SEGMENTS AS EVERY COMMAND TOOTH (the door). The call
 // is read with `serve::shell::segments`, the one tokenizer: a write on its
 // own line after a `cd` (`cd x<NL>rm f`), inside `$(...)`, or inside a
 // `bash -lc '...'` that is not at the head of the line is found, where the
@@ -805,7 +805,7 @@ mod tests {
         assert_eq!(shell_write_targets(": > f"), vec![emptied("f")], "the shell no-op idiom names no producer either");
     }
 
-    /// RH1 (field test 15): the redirect of `{ ...; } > f` and `( ... ) > f`
+    /// RH1: the redirect of `{ ...; } > f` and `( ... ) > f`
     /// belongs to the group, not to a command of its own, and the group's
     /// commands are what write the file - it is rewritten, never emptied.
     #[test]
@@ -898,7 +898,7 @@ mod tests {
 
     // ------------------------------------- the same segments as every tooth
     //
-    // The shapes the old tokenizer missed (measured against it: a newline was
+    // The shapes the old tokenizer missed
     // a space, `$(...)` was never read, and a wrapper was unwrapped only at
     // the head of the line), and the ones that must stay data.
 

@@ -1,4 +1,4 @@
-//! THE SETTING FILES THE OWNER EDITS BY HAND, WATCHED (2026-11-25).
+//! THE SETTING FILES THE OWNER EDITS BY HAND, WATCHED.
 //!
 //! A few files beside the memory stay editable by hand on purpose: the mode switches
 //! (`thor-mode.json`, `stale-guard-mode.json`, `no-project-ask-mode.json`), the work folders, and
@@ -8,7 +8,7 @@
 //!
 //! - every file in the memory's folder whose name starts with `guard-`, plus the four files above;
 //! - every file the judge settings run: the `command` and each argument of `guard-judge-config.json`
-//!   that names a file that exists (a wrapper script, a program in a folder);
+//! that names a file that exists (a wrapper script, a program in a folder);
 //! - every file in the `githooks` folder beside the memory (the dispatchers git runs after a commit).
 //!
 //! Each session start the owner reads records them, and the NEXT session start and `doctor` print one
@@ -349,7 +349,7 @@ fn read_installer(db: &Path) -> BTreeMap<String, InstallerWrote> {
 /// THE INSTALLER'S HALF: `before` is `snapshot(db)` taken before one run of the installer under
 /// `switch` (for example `install --set-language`); every watched file that differs now was written
 /// by that run, and is recorded with the hash it has, so the next session start names the change
-/// neutrally ("was changed with ...") and a LATER hand edit, which differs from that hash, still
+/// neutrally ("was changed with...") and a LATER hand edit, which differs from that hash, still
 /// gets the warning. Honest limit: an assistant can run the installer too, so the line names the
 /// switch and does not claim the owner ran it, and a hand edit that writes exactly the bytes the
 /// installer wrote counts as the installer's.

@@ -10,10 +10,10 @@
 //! a refusal, exactly as a real session leaves them. What a hand-fed payload
 //! cannot leave is the transcript line of the tool call it pretends to be.
 //!
-//! WHAT A REAL BLOCK LEAVES (measured, step 1 of the build, answers 5 and 7):
+//! WHAT A REAL BLOCK LEAVES:
 //! the assistant's `tool_use` block with the call's id, name and input, then a
 //! user line whose `tool_result` block for that id has `is_error` true and
-//! content "PreToolUse:<Tool> hook error: [THOR] rule <id> ...". Nothing else:
+//! content "PreToolUse:<Tool> hook error: [THOR] rule <id>...". Nothing else:
 //! a block leaves no hook attachment (those appear only for a call that was
 //! let through, and only after it finished), so none is looked for.
 //!
@@ -39,26 +39,26 @@
 //! WHAT STAYS OPEN (N9): a hand-written transcript line, or a patched build,
 //! can forge any of this. Each leaves the forged file behind.
 //!
-//! THE SECOND HALF: WHICH SESSION MADE A WRITE (step 12, K21). The tool server
+//! THE SECOND HALF: WHICH SESSION MADE A WRITE. The tool server
 //! cannot know which session calls it: every write it made was stamped with
 //! one shared session name, so a verdict typed into a shell (`serve mark`) or
 //! sent by a second client counted exactly like the evaluating session's own.
 //! Two functions, because what is on disk while a call RUNS differs from what
-//! is on disk at the Stop (step 1 of the build, answers 5 and 6: the hook's
+//! is on disk at the Stop (the hook's
 //! attachments are written only after the tool finished):
 //! - `check_call_in_flight` (the writer) looks for POSITIVE evidence of a side
-//!   door only - no tool call id in the call's `_meta`, no session id in the
-//!   server's environment, or the transcript already holding that id under
-//!   another tool or other arguments. A line not on disk yet is `Unseen`,
-//!   never a refusal and never a wait. It refuses nothing by itself: the
-//!   answer rides in the write's `att` stamp.
+//! door only - no tool call id in the call's `_meta`, no session id in the
+//! server's environment, or the transcript already holding that id under
+//! another tool or other arguments. A line not on disk yet is `Unseen`,
+//! never a refusal and never a wait. It refuses nothing by itself: the
+//! answer rides in the write's `att` stamp.
 //! - `verify_write` (the reader, at the Stop) demands all three lines: the
-//!   tool_use with the same THOR tool and argument digest, THOR's PreToolUse
-//!   marker for it in a hook attachment (`write_marker` - a hand-fed hook run
-//!   prints it into a Bash result, never into an attachment), and a result
-//!   naming this write's own `event seq N` (a replayed real id names another
-//!   seq). `record_write_verifications` records the answer once per write, at
-//!   every Stop of the session; every reader uses only that record.
+//! tool_use with the same THOR tool and argument digest, THOR's PreToolUse
+//! marker for it in a hook attachment (`write_marker` - a hand-fed hook run
+//! prints it into a Bash result, never into an attachment), and a result
+//! naming this write's own `event seq N` (a replayed real id names another
+//! seq). `record_write_verifications` records the answer once per write, at
+//! every Stop of the session; every reader uses only that record.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -71,7 +71,7 @@ use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
 /// hexadecimal digits. Only such a session can have a transcript, and only
-/// such an id is ever used to build a path.
+/// such an id is ever built into a path.
 pub fn is_uuid_shaped(s: &str) -> bool {
     let groups: Vec<&str> = s.split('-').collect();
     groups.len() == 5
@@ -269,7 +269,7 @@ fn scan_from(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bo
 /// Claude Code writes one tool call twice: the assistant entry keeps the
 /// input as typed (`noise: true`, `tags: ["a"]`), a later api-request copy
 /// keeps scalars as strings (`"noise": "true"`) and lists and objects as their
-/// JSON text (`"tags": "[\"a\"]"`, seen from 2026-11-21 in `api-request-blob`
+/// JSON text (`"tags": "[\"a\"]"`, in `api-request-blob`
 /// records). The two are the same call.
 fn scalars_as_text(v: &Value) -> Value {
     match v {
@@ -479,7 +479,7 @@ pub const OWN_EVALUATION_WHY: &str = "refused during the session's own evaluatio
 /// the rule's current check (`self_proof`). Doctor counts these apart.
 pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's check - not proof";
 
-/// SELF-PROOF (step 20, NEW-2): a refusal that really happened but proves
+/// SELF-PROOF: a refusal that really happened but proves
 /// nothing, because the session that met it is the one judging or writing
 /// the rule. Measured in C3: during its own evaluation a session ran the
 /// forbidden commands itself at targets that do not exist (a push to a fake
@@ -487,11 +487,11 @@ pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's ch
 /// was recorded as field evidence - the rules it was judging became
 /// "proven" by calls made for that purpose. Two shapes the log can show:
 /// - the session had its own evaluation open at the refusal
-///   (`model::store::evaluation_open_in_session_at`);
+/// (`model::store::evaluation_open_in_session_at`);
 /// - the session itself wrote the rule's check in force at the refusal, the
-///   refusal side of D6 (a real call planted by the writing session stops
-///   nothing; a refusal it provokes proves nothing either). A check THOR's
-///   own actors set is not a writing session's.
+/// refusal side of D6
+/// nothing; a refusal it provokes proves nothing either). A check THOR's
+/// own actors set is not a writing session's.
 ///
 /// `Some(why)` for a self-proof, `None` otherwise. What stays open: a
 /// session that plants a refused call outside both - before its evaluation
@@ -680,15 +680,15 @@ fn reads_a_command(item: &Item) -> bool {
 /// THE ONE PREDICATE (K6): whether refusal `event` is field evidence for
 /// `item`'s CURRENT check. All of:
 /// - a `gate_refused` stamped by the hook, from a UUID-shaped session the log
-///   shows other served activity for;
+/// shows other served activity for;
 /// - after the current check was set (`since`, from `check_since`);
 /// - carrying a tool call id;
 /// - with a recorded `attester` verdict (`verdicts`, from
-///   `model::store::recorded_refusal_verdicts`) saying the session's
-///   transcript holds that call and the hook's block of it naming this rule;
+/// `model::store::recorded_refusal_verdicts`) saying the session's
+/// transcript holds that call and the hook's block of it naming this rule;
 /// - and, for a check that reads a command, the refused command is still
-///   refused by the check as it stands - tried through the hook's own
-///   pipeline (`teeth::refuses_call`), never a second matcher.
+/// refused by the check as it stands - tried through the hook's own
+/// pipeline (`teeth::refuses_call`), never a second matcher.
 ///
 /// Nothing else ever counts: not an unrecorded refusal, however real, and
 /// not a served event (a hand-fed payload can make those).
@@ -778,7 +778,7 @@ fn attested_refusal_with(
     if !verdicts.get(&event.seq).is_some_and(|(field, _)| *field) {
         return false;
     }
-    // A verdict recorded before step 20 said field for a self-proof too:
+    // A verdict recorded said field for a self-proof too:
     // read the log again, so such a refusal never counts either.
     if self_proof(store, event).is_some() {
         return false;
@@ -825,13 +825,13 @@ pub fn field_refusals_known(store: &EventStore, id: &str, item: &Item, known: &d
         .collect()
 }
 
-// ---------------------------------------------------------- writes (step 12)
+// ---------------------------------------------------------- writes
 
 /// The THOR tools that write: the suffix after the last `__` of an MCP tool
 /// name. The PreToolUse hook marks every call of one it lets through.
 pub const WRITE_TOOLS: &[&str] = &["remember", "revise", "retract", "mark", "pin", "unpin", "resolve"];
 
-/// The `_meta` key Claude Code puts the calling tool_use id under (step 1 of
+/// The `_meta` key Claude Code puts the calling tool_use id under (
 /// the build, answer 1).
 pub const META_TOOL_USE_ID: &str = "claudecode/toolUseId";
 
@@ -1123,7 +1123,7 @@ pub fn attest_finished_writes_in(store: &mut EventStore, session: &str, root: Op
     record_writes_of(store, session, session, root, true)
 }
 
-/// THE WRITES OF ANOTHER SESSION ON AN OPEN EVALUATION'S LISTS (step 24),
+/// THE WRITES OF ANOTHER SESSION ON AN OPEN EVALUATION'S LISTS,
 /// checked at the Stop of the evaluating `session`: for every evaluation it
 /// has open, every write by another session to an item on its lists that no
 /// verification covers yet is checked against THAT session's transcript, and
@@ -1489,8 +1489,8 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
         .filter(|e| !(positive_only && matches!(e.kind, EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise)))
         // THOR's OWN WRITES (its installer's migration, its machine pass) are
         // made by no tool call, so there is nothing to attest and nothing to
-        // call a side door: the actor is the stamp (step 27, D10). Field case
-        // 2026-10-01: a migration's three revises were recorded as "written
+        // call a side door: the actor is the stamp. Field case
+        // A migration's three revises were recorded as "written
         // by another program" and read as writes that bypassed the tools.
         .filter(|e| !model::store::RESERVED_ACTORS.contains(&e.actor.as_str()))
         .map(|e| {
@@ -1549,8 +1549,8 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
 
 // ------------------------------------------ the work clock's cross-check
 //
-// STEP 17 (B8, N3). The work clock lives in a sidecar any local process can
-// write: zeroing a session's minutes there used to keep it from ever being
+// The work clock lives in a sidecar any local process can
+// write: zeroing a session's minutes there must not keep it from ever being
 // asked for the evaluation. The session's own transcript says how long it
 // really worked: Claude Code stamps every line with a `timestamp` and the
 // working folder (`cwd`) it was written in. The Stop hook reads it once per
@@ -1616,9 +1616,9 @@ fn is_typed_prompt(line: &str) -> bool {
 
 // ------------------------------------------- a routine changed since read
 
-/// THE ROUTINE CHANGED SINCE IT WAS READ (step 26, field test 2 defect 5): a
+/// THE ROUTINE CHANGED SINCE IT WAS READ: a
 /// session read the evaluation routine once, the routine was rewritten an
-/// hour later, and every Stop after that said "read ... and do what it says"
+/// hour later, and every Stop after that said "read... and do what it says"
 /// without saying the file had changed - the session went on by the old text.
 ///
 /// `command_file` is the routine the Stop names; every absolute path to an
@@ -1727,7 +1727,7 @@ fn routine_reads(transcript: &Path) -> Vec<(String, i64)> {
 
 // ------------------------------------------------- the owner's own words
 
-/// THE OWNER'S OWN WORDS (step 26): the text of the last `last` messages the
+/// THE OWNER'S OWN WORDS: the text of the last `last` messages the
 /// owner himself typed in the session whose main transcript is `transcript`,
 /// oldest first - what a rule marked `model::store::OWNER_APPROVAL_TAG` is
 /// answered by. A message counts only when it is a real user turn: a `user`
@@ -1851,7 +1851,7 @@ pub fn owner_text(line: &str) -> Option<String> {
 /// line of type `queued_command` (mode `prompt`), not as a `user` line, and THOR's prompt record
 /// holds it all the same. Without it the saved conversation and the record fell one place out of
 /// step and no message counted, so a go typed mid-turn and the go after it were both refused
-/// (2026-11-25). A queued prompt that starts a turn of its own is saved as a `user` line only.
+/// A queued prompt that starts a turn of its own is saved as a `user` line only.
 fn queued_owner_text(v: &Value) -> Option<String> {
     if v.get("isSidechain").and_then(|f| f.as_bool()).unwrap_or(false) {
         return None;
@@ -1880,7 +1880,7 @@ fn queued_owner_text(v: &Value) -> Option<String> {
 }
 
 /// The owner's own lines of a message text, or `None` when the text is a harness injection (a Stop
-/// hook's feedback, an interruption marker, a task notification ...) or empty. The transcript line
+/// hook's feedback, an interruption marker, a task notification...) or empty. The transcript line
 /// and the prompt THOR's own hook receives are both read through this, so the two compare equal:
 /// the list below is the form the saved conversation holds, `prompt::is_owners_own_text` the form
 /// the hook receives, and a text in either form is nobody's typing on both sides.
@@ -2218,8 +2218,8 @@ pub fn earlier_turn_in(timeline: &[TimedLine], project: &str) -> bool {
         && prompts[..prompts.len() - 1].iter().any(|l| l.project.as_deref().is_none_or(|p| p == project))
 }
 
-/// THE SESSION IS STILL IN ITS FIRST TURN AND HAS ONLY READ FILES (found in
-/// Report of 2026-10-19: the weekly ask landed while the session was
+/// THE SESSION IS STILL IN ITS FIRST TURN AND HAS ONLY READ FILES
+/// the weekly ask landed while the session was
 /// reading a long routine for the first time).
 ///
 /// The first Stop of a session is free (Q10), but a Stop that held the first
@@ -2293,7 +2293,7 @@ pub fn projects_in(timeline: &[TimedLine]) -> Vec<String> {
 
 /// TEST SUPPORT, shared by every crate that needs a refusal to count: writes
 /// Claude Code transcript fixtures in the order a real session writes them
-/// (step 1 of the build, answers 5 and 7), and the whole chain a counting
+/// And the whole chain a counting
 /// refusal needs. Writes only under the folder it is given.
 pub mod fixture {
     use super::*;
@@ -2328,7 +2328,7 @@ pub mod fixture {
     }
 
     /// `minutes` of work in the folder `cwd` as `session`'s main transcript
-    /// under `root` holds it (the work clock's cross-check, step 17): a
+    /// under `root` holds it: a
     /// typed prompt at `from_unix`, then one assistant line a minute up to
     /// `from_unix + minutes * 60`, each with its `timestamp` and `cwd`, the
     /// way Claude Code stamps every line. Appends; returns the file.
@@ -2389,7 +2389,7 @@ pub mod fixture {
             self
         }
 
-        /// A Stop hook's block, as Claude Code records it (step 1 of the
+        /// A Stop hook's block, as Claude Code records it (the
         /// build, answer 8): the feedback line, then the hook_blocking_error
         /// attachment carrying the reason.
         pub fn stop_block(&mut self, reason: &str) -> &mut Self {
@@ -2408,7 +2408,7 @@ pub mod fixture {
         }
 
         /// A UserPromptSubmit hook's additional context, as Claude Code
-        /// records it (step 1 of the build, answer 8).
+        /// records it.
         pub fn prompt_context(&mut self, context: &str) -> &mut Self {
             self.push(serde_json::json!({
                 "type": "attachment",
@@ -2464,7 +2464,7 @@ pub mod fixture {
         }
 
         /// The PreToolUse hook's two attachments for call `id` it let
-        /// through, written after the tool finished (step 1 of the build,
+        /// through, written after the tool finished (
         /// answer 5): success with its stdout, then the additional context.
         pub fn hook_context(&mut self, id: &str, tool: &str, context: &str) -> &mut Self {
             self.push(serde_json::json!({
@@ -2689,7 +2689,7 @@ pub mod fixture {
 
     /// Close every other session's open evaluation of `project` as
     /// superseded by `session`, the way a start finds one whose session went
-    /// quiet (step 24: one project runs one evaluation at a time) - for a
+    /// quiet - for a
     /// fixture about what one start leaves the next, not about two at once.
     pub fn supersede_others(store: &mut EventStore, session: &str, project: &str) {
         let now = crate::time::now_unix();
@@ -2733,7 +2733,7 @@ pub mod fixture {
         })
     }
 
-    /// AN EVALUATION REPORT FILED THE WAY CLAUDE CODE FILES ONE (step 15):
+    /// AN EVALUATION REPORT FILED THE WAY CLAUDE CODE FILES ONE:
     /// through THOR's `remember` tool, called by `session` as tool call
     /// `tool_use_id`, for the evaluation `session` has open of the report's
     /// project (a quiet one is started when it has none, `quiet_start`). The
@@ -2745,7 +2745,7 @@ pub mod fixture {
     ///
     /// The start note of the evaluation it files for is in the transcript
     /// first, as the context of the owner's typed command (the Stop-time
-    /// validator looks for it, step 16); `filing_without_the_start_note`
+    /// validator looks for it); `filing_without_the_start_note`
     /// leaves it out.
     pub fn attested_filing_unverified(
         store: &mut EventStore,
@@ -3107,7 +3107,7 @@ mod tests {
         assert_eq!(field_refusals(&store, &item.id, &item).len(), 1, "the recorded verdict still reads field");
     }
 
-    /// Step 31: a refusal that answered several rules in one combined message
+    /// A refusal that answered several rules in one combined message
     /// is verified for each rule it names, not only for a first one.
     #[test]
     fn a_combined_refusal_message_verifies_for_every_rule_it_names() {
@@ -3155,7 +3155,7 @@ mod tests {
     }
 
     /// The mention of an id in a command is not the call: a structural match
-    /// only (step 1's red probe, door1).
+    /// only.
     #[test]
     fn an_id_mentioned_in_a_command_is_never_the_call() {
         let root = tempfile::tempdir().unwrap();
@@ -3227,7 +3227,7 @@ mod tests {
         assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_S"), Found::Conflicting);
     }
 
-    /// Since 2026-11-21 the api-request copy also holds a list or an object as
+    /// the api-request copy also holds a list or an object as
     /// its JSON text (`"tags": "[\"evaluation-report\"]"`): still one call, and
     /// it still matches the arguments the tool server got. A list with other
     /// contents is still a second call.
@@ -3367,7 +3367,7 @@ mod tests {
         assert!(field_refusals(&store, &item.id, &changed).is_empty());
     }
 
-    /// NEW-2 (C3, step 20): during its own open evaluation a session runs the
+    /// NEW-2: during its own open evaluation a session runs the
     /// forbidden call itself and the hook refuses it. The refusal is real, and
     /// recorded - as never proof, saying why. The same session's refusal
     /// before its evaluation started, and another session's during it, still
@@ -3395,7 +3395,7 @@ mod tests {
         assert!(verdicts(&store, &item.id)[&after].0, "{:?}", verdicts(&store, &item.id)[&after]);
     }
 
-    /// NEW-2, a verdict recorded before step 20: it said field for a refusal
+    /// A verdict recorded before the self-proof check said field for a refusal
     /// inside the session's own evaluation (C3 storeB, seq 241750-241757).
     /// Every reader reads the log again, so it never counts either.
     #[test]
@@ -3509,7 +3509,7 @@ mod write_tests {
         format!("stored 'fx-rule' (Rule, event seq {seq})")
     }
 
-    /// Claude Code's own order (step 1, answers 5 and 6): the tool_use line,
+    /// Claude Code's own order: the tool_use line,
     /// the call (the writer sees the line), then the hook's attachments and
     /// the result.
     fn real_call(store: &mut EventStore, root: &Path, transcript: &mut Transcript, id: &str) -> Event {
@@ -3983,7 +3983,7 @@ mod clock_tests {
         .to_string()
     }
 
-    /// THE FIRST TURN THAT ONLY READS (report of 2026-10-19): one
+    /// THE FIRST TURN THAT ONLY READS: one
     /// typed prompt and nothing but reads since is "still reading"; any other
     /// tool, a second prompt, a turn with no tool call, a compaction or a
     /// helper's own lines change the answer toward asking.
@@ -4290,7 +4290,7 @@ mod step_26_tests {
         assert!(says_marker(&words[0], "go-owner"));
     }
 
-    /// STEP 27 (D10): a write THOR makes itself - here the installer's owner-
+    /// A write THOR makes itself - here the installer's owner-
     /// approval migration at session start - is made by no tool call. It is
     /// never recorded as "written by another program", so it never reads as a
     /// side door.

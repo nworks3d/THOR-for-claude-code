@@ -106,7 +106,7 @@ fn store(base: &Path, fixture: &str, items: &[Item]) -> PathBuf {
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
     // Written raw - the exact body the write gate wrote when these goldens
     // were recorded (the project normalised, the canonical body) - because
-    // since step 8 the gate refuses a check whose literal the text does not
+    // The gate refuses a check whose literal the text does not
     // name (A4), and several fixtures here were written before that ground:
     // the oracle is about the hook, never about the gate.
     for item in items {

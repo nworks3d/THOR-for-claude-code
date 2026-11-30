@@ -1,6 +1,6 @@
-//! ONE HOLDER PER PROJECT (step 26), end to end through the real `serve hook`
+//! ONE HOLDER PER PROJECT, end to end through the real `serve hook`
 //! binary. The owner's decision: never two sessions in the same repository
-//! owe judgement at once. Field case 2026-10-01, in one business project: two sessions
+//! owe judgement at once. Field case in one business project: two sessions
 //! in the same checkout were both held for the same project's judgement debt
 //! and evaluation, and did the same work twice.
 //!
@@ -8,7 +8,7 @@
 //! the session holding the lease the evaluation ask took, else the first one
 //! asked. Another session working there is not asked while the holder showed
 //! activity in the last `EVALUATION_IDLE_MINUTES`; it gets one non-blocking
-//! line naming the holder. Since step 28 the evaluation is the only debt that
+//! line naming the holder. the evaluation is the only debt that
 //! holds a turn (no Stop holds one for a judgement or the rule upkeep), so it
 //! is the only thing that takes the lease.
 
@@ -150,9 +150,9 @@ fn two_sessions_due_for_the_evaluation_in_one_project_only_the_first_asked_is_he
     assert!(line.contains("alpha"), "and the project: {second}");
 }
 
-/// STEP 27 (D5), field case 2026-10-01: the retry Stop (`stop_hook_active`)
+/// Field case the retry Stop (`stop_hook_active`)
 /// returns before the release at the end of the first-pass arm, so a session
-/// kept the project's lease for as long as it stayed quiet. Since step 28 the
+/// kept the project's lease for as long as it stayed quiet. the
 /// lease is the evaluation's: the retry frees it once the evaluation is no
 /// longer open.
 #[test]

@@ -1,7 +1,7 @@
-//! THOR'S OWN RECORD OF WHAT THE OWNER TYPED (2026-11-25).
+//! THOR'S OWN RECORD OF WHAT THE OWNER TYPED.
 //!
 //! Every check that accepts the owner's own words (an unpin or a retract on his word, a pin on
-//! his word, loosening a rule that needs his go, the answer to the order-earlier step) used to
+//! his word, loosening a rule that needs his go, the answer to the order-earlier step) must not
 //! read his messages from Claude Code's saved conversation. An assistant that can append a line
 //! to that file can forge a message of his. So the UserPromptSubmit hook now writes each prompt
 //! the owner typed into a file of its own beside the memory, `owner-prompts.jsonl`, and those

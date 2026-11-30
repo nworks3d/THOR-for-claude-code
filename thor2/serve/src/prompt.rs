@@ -76,7 +76,7 @@ fn is_break(c: char) -> bool {
 
 /// Is this anchor named in the prompt, as one word or as a run of words?
 ///
-/// THE DEFECT THIS CLOSES, measured on the owner's live store 2026-08-16: 305
+/// Why: 305
 /// fireable items - 21.8% of them - carry an anchor whose value contains a
 /// space ("Aluminium 6061", "10T pinion", "git reset --hard"). `contains_word`
 /// compares each token of the prompt against the WHOLE needle, and a single
@@ -84,7 +84,7 @@ fn is_break(c: char) -> bool {
 /// unreachable here. Not stale, not crowded out: unreachable by construction,
 /// and invisible to every count because their anchors resolve fine.
 ///
-/// `rank::binding_matches` was taught about multi-word anchors on 2026-08-14.
+/// `rank::binding_matches` was taught about multi-word anchors.
 /// This surface never was. This is that same repair, finished.
 ///
 /// A single-word needle takes the old path unchanged, so nothing that resolved
@@ -113,8 +113,8 @@ const GENERIC_SEGMENTS: &[&str] = &[
 
 /// Whether the last segment of a path, directory or route anchor is a bare
 /// generic word (`dev`, `src`, `test`, `lib`, `docs`, `server`, `app`, `main`
-/// ...) that a sentence uses for a hundred other things (step 28). Field case
-/// 2026-10-02: a fact anchored at `/site/dev/` was drawn by the owner's
+/// ...) that a sentence uses for a hundred other things. Field case
+/// A fact anchored at `/site/dev/` was drawn by the owner's
 /// prompt word "dev". The rule: a segment is generic when it has no dot (a
 /// file name with an extension, `main.rs` or `index.html`, names that file),
 /// and it is a route parameter (`:id`), or at most four characters, or on the
@@ -316,7 +316,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS CLOSES, measured 2026-08-16: 305 fireable items carry an
+    /// Why: 305 fireable items carry an
     /// anchor with a space in it, and this surface compared each token of the
     /// prompt against the whole value - so not one of them could ever resolve
     /// here, however plainly the prompt named it.
@@ -469,7 +469,7 @@ mod tests {
         assert!(is_owners_own_text("/thor-eval"));
     }
 
-    /// THE DEFECT THIS CLOSES (field case 2026-10-02): facts anchored at
+    /// Why: facts anchored at
     /// `/site/dev/` were drawn by the owner's prompt word "dev".
     #[test]
     fn a_bare_generic_word_never_names_a_path_or_route_anchor() {

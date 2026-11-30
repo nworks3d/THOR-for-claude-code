@@ -1,4 +1,4 @@
-//! NO SHELL COMMAND RUNS THOR'S HOOK (2026-11-25).
+//! NO SHELL COMMAND RUNS THOR'S HOOK.
 //!
 //! THOR's UserPromptSubmit hook writes the record of what the owner typed (`prompt_record`), and
 //! every check that accepts the owner's own words trusts that record. The hook is THOR's program
@@ -147,7 +147,7 @@ fn is_a_number_or_duration(word: &str) -> bool {
     !body.is_empty() && body.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-/// The words as plain tokens (a program name, a flag value), for a one-line .NET call.
+/// The words as plain tokens (a program name, a flag value), for a one-line.NET call.
 fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_')))
         .filter(|t| !t.is_empty())

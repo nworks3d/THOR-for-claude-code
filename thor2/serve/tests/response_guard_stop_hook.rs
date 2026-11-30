@@ -58,7 +58,7 @@ fn stop_payload(message: &str, already_fired: bool) -> String {
     .to_string()
 }
 
-/// THE DEFECT THIS PREVENTS: a long technical answer with a commit hash and no
+/// Why: a long technical answer with a commit hash and no
 /// TLDR yields to the user unchallenged. It did, for a whole session.
 #[test]
 fn a_long_technical_reply_without_tldr_is_blocked() {
@@ -89,7 +89,7 @@ fn a_guard_that_already_fired_this_turn_never_re_blocks() {
 }
 
 /// ...but it must not go BLIND either, which is what "never re-block" had
-/// quietly become. Reported 2026-08-09: the owner's TLDR rule "worked an hour
+/// quietly become. the owner's TLDR rule "worked an hour
 /// ago and is now gone". It had not changed. A debt had simply started firing
 /// every turn, so every follow-up reply arrived with stop_hook_active set,
 /// and the whole hook returned early - the guard never read one of them.

@@ -1,7 +1,7 @@
-//! NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK AT A TURN'S END (step 28), end to end
+//! NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK AT A TURN'S END, end to end
 //! through the real compiled `serve hook` binary.
 //!
-//! The owner's decision, 2026-10-02: "1x per sessie is meer dan voldoende",
+//! The owner's "1x per sessie is meer dan voldoende",
 //! "wat ik wil vermijden is dat een sessie nu elk kwartier iets krijgt om te
 //! beoordelen", "liever 1 blok dan random continu lopen zeuren - daar dient de
 //! eval voor". So no Stop holds a turn for the items that fired repeatedly
@@ -273,7 +273,7 @@ fn checkout(root: &Path, project: &str) -> PathBuf {
 }
 
 /// `session` has worked `minutes` of its own in `project` and ended a turn
-/// there before: the gates the rule-upkeep question used to wait for.
+/// there before: the gates the rule-upkeep question waits for.
 fn seed_own_work(db: &Path, project: &str, session: &str, minutes: i64) {
     let mut all = serve::usefulness::read_eval_debt_state(db);
     let entry = all.entry(project.to_string()).or_default();

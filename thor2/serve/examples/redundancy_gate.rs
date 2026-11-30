@@ -2,15 +2,15 @@
 //! never actually been run since serving changed. Quoted verbatim from
 //! `CONTRACT.md`:
 //!
-//!   ## R8 - The redundancy gate runs before anything ships
+//! ## R8 - The redundancy gate runs before anything ships
 //!
-//!   Measured: of 18 rules the file gate served, 14 were already in the repo
-//!   it served them to (78%). The action gate scored 4 of 57 (10%). A gate
-//!   that repeats the repo pays tokens for redundancy.
+//! Measured: of 18 rules the file gate served, 14 were already in the repo
+//! it served them to (78%). The action gate scored 4 of 57 (10%). A gate
+//! that repeats the repo pays tokens for redundancy.
 //!
-//!   Test: the redundancy number is produced by a script over the whole item
-//!   corpus, per document, stopwords removed, and it is reported with every
-//!   serving change.
+//! Test: the redundancy number is produced by a script over the whole item
+//! corpus, per document, stopwords removed, and it is reported with every
+//! serving change.
 //!
 //! This is that script. Read-only: REDUNDANCY_DB must point at a COPY of a
 //! store, never the live one, opened through `EventStore::open_existing` -
@@ -27,15 +27,15 @@
 //!
 //! SCOPE. Every live item whose kind can fire (`model::item::Kind::can_fire`
 //! - Rule or Orientation) is a candidate. Only its Path/Dir Target bindings
-//!   matter here: a Symbol, Command, Project, Route or Host binding names
-//!   something this tool has no file to read, and is not counted at all, not
-//!   even as skipped (`stale_anchors.rs` makes the identical scope decision
-//!   for the identical reason). An item with more than one Path/Dir anchor
-//!   that resolves contributes one SCORED ROW PER RESOLVED ANCHOR, not one row
-//!   per item - the same per-anchor granularity `stale_anchors.rs` already
-//!   uses for its own sample rows. The distribution and median this tool
-//!   prints are therefore over (item, document) pairs, never claimed to be
-//!   over unique items, and the output says so.
+//! matter here: a Symbol, Command, Project, Route or Host binding names
+//! something this tool has no file to read, and is not counted at all, not
+//! even as skipped (`stale_anchors.rs` makes the identical scope decision
+//! for the identical reason). An item with more than one Path/Dir anchor
+//! that resolves contributes one SCORED ROW PER RESOLVED ANCHOR, not one row
+//! per item - the same per-anchor granularity `stale_anchors.rs` already
+//! uses for its own sample rows. The distribution and median this tool
+//! prints are therefore over (item, document) pairs, never claimed to be
+//! over unique items, and the output says so.
 //!
 //! An anchor that does not resolve under REDUNDANCY_ROOT is skipped and
 //! counted separately - resolving anchors is `stale_anchors.rs`'s job, not
@@ -45,84 +45,84 @@
 //! whether an anchor resolves, only about what to do once it has.
 //!
 //! DOCUMENT RESOLUTION - what "the document it is anchored to" means.
-//!   - A Path anchor's document is the one resolved file's own content, read
-//!     as bytes and lossily decoded as UTF-8 (a stray non-UTF-8 byte becomes
-//!     U+FFFD rather than failing the whole file).
-//!   - A Dir anchor's document is the CONCATENATION of every regular file
-//!     found DIRECTLY inside the resolved directory - one level only,
-//!     deliberately never recursive into sub-directories. JUDGEMENT CALL:
-//!     this project's own earlier redundancy work names "scoring against
-//!     the merged repo" as a real mistake - words scattered over many files
-//!     are not "the repo saying it". The same reasoning applies one level
-//!     down: turning a whole sub-tree into one document for a Dir anchor
-//!     would repeat that mistake at smaller scale. The cost is stated
-//!     plainly: a Dir anchor whose real subject lives in a sub-directory
-//!     reads as though that content were not there - this can only ever
-//!     UNDER-count overlap for a Dir-anchored item, never over-count it.
-//!   - An anchor whose tail matches more than one real file or directory
-//!     (a short or bare-filename anchor especially, see `stale_anchors.rs`'s
-//!     own doc comment on this exact ambiguity) resolves to the SHORTEST
-//!     real match (fewest path components); a tie is broken on the
-//!     lexicographically smaller normalised path, so the pick is fully
-//!     deterministic and never depends on filesystem walk order. This is a
-//!     stated limitation, not a hidden one: for a genuinely ambiguous short
-//!     anchor, the document this tool reads may not be the one the item's
-//!     author meant.
-//!   - A resolved Path that cannot be read (permissions, a size over
-//!     MAX_DOCUMENT_BYTES) or a resolved Dir with no regular file directly
-//!     inside it produces no document; the item is skipped and counted
-//!     separately, never scored with a fabricated 0.0.
+//! - A Path anchor's document is the one resolved file's own content, read
+//! as bytes and lossily decoded as UTF-8 (a stray non-UTF-8 byte becomes
+//! U+FFFD rather than failing the whole file).
+//! - A Dir anchor's document is the CONCATENATION of every regular file
+//! found DIRECTLY inside the resolved directory - one level only,
+//! deliberately never recursive into sub-directories. JUDGEMENT CALL:
+//! this project's own earlier redundancy work names "scoring against
+//! the merged repo" as a real mistake - words scattered over many files
+//! are not "the repo saying it". The same reasoning applies one level
+//! down: turning a whole sub-tree into one document for a Dir anchor
+//! would repeat that mistake at smaller scale. The cost is stated
+//! plainly: a Dir anchor whose real subject lives in a sub-directory
+//! reads as though that content were not there - this can only ever
+//! UNDER-count overlap for a Dir-anchored item, never over-count it.
+//! - An anchor whose tail matches more than one real file or directory
+//! (a short or bare-filename anchor especially, see `stale_anchors.rs`'s
+//! own doc comment on this exact ambiguity) resolves to the SHORTEST
+//! real match (fewest path components); a tie is broken on the
+//! lexicographically smaller normalised path, so the pick is fully
+//! deterministic and never depends on filesystem walk order. This is a
+//! stated limitation, not a hidden one: for a genuinely ambiguous short
+//! anchor, the document this tool reads may not be the one the item's
+//! author meant.
+//! - A resolved Path that cannot be read (permissions, a size over
+//! MAX_DOCUMENT_BYTES) or a resolved Dir with no regular file directly
+//! inside it produces no document; the item is skipped and counted
+//! separately, never scored with a fabricated 0.0.
 //!
 //! MEASUREMENT - the comparison itself, spelled out because a single number
 //! here is exactly the kind of claim this project keeps having to walk back.
-//!   - A CONTENT WORD is a maximal run of ASCII letters, digits or
-//!     underscore, at least MIN_TOKEN_LEN (2) characters long. Every other
-//!     character (space, '.', ',', ':', '/', '\', '-', parentheses, quotes,
-//!     and any non-ASCII character) is a separator, never part of a token.
-//!     Underscore is kept INSIDE a token on purpose - `event_store` stays
-//!     one word, not "event" and "store" separately - because snake_case is
-//!     this codebase's own identifier convention, and splitting it apart
-//!     would match each half against unrelated uses of the same short
-//!     English word elsewhere. A hyphen is NOT kept inside a token (unlike
-//!     underscore): "same-topic-cluster" splits into three words, the
-//!     ordinary English convention for a hyphenated phrase.
-//!   - CASE IS PRESERVED, not folded. "Kind" (the Rust type this workspace
-//!     defines) and "kind" (the ordinary English word) are counted as two
-//!     DIFFERENT content words, on purpose: lowercasing would conflate an
-//!     exact identifier with an unrelated word and inflate overlap in
-//!     exactly the direction this project cannot afford to overclaim in.
-//!     The stated cost of this choice: two mentions of the same ordinary
-//!     word that differ only by sentence-initial capitalisation ("The" vs
-//!     "the") count as different tokens and will NOT be counted as
-//!     overlapping. That is a conservative error - it can only ever UNDER-
-//!     count overlap for ordinary prose, never over-count it - so the
-//!     number this tool reports, if it is wrong, is wrong in the safer
-//!     direction.
-//!   - STOPWORD removal IS case-insensitive (a token is matched against the
-//!     stopword list after lowercasing a throwaway copy of it), because a
-//!     stopword's whole job is to be dropped regardless of where it sits in
-//!     a sentence - "The" at a sentence start is exactly as empty as "the"
-//!     mid-sentence. The token that SURVIVES keeps its original case; only
-//!     the yes/no decision to drop it is case-blind. `STOPWORDS` (below) is
-//!     this tool's own compact list of common English function words -
-//!     articles, conjunctions, prepositions, pronouns, auxiliary/modal
-//!     verbs, and a handful of generic hedge words - chosen because this
-//!     workspace's own items and documents are written in English (see this
-//!     project's own CLAUDE.md and CONTRACT.md itself). It is deliberately
-//!     NOT bilingual: a Dutch word occurring in an item or document leaks
-//!     through as if it were a content word, which can only ever LOWER the
-//!     measured overlap for that pair (an unmatched stray function word
-//!     counted on one side), never raise it - the same safe direction as
-//!     the case decision above.
-//!   - Each side (the item's text, the document's content) is reduced to a
-//!     SET of DISTINCT content words, not a bag counting repeats - whether a
-//!     word appears once or fifty times in the document, it either is or is
-//!     not something the document says.
-//!   - The OVERLAP FRACTION for one (item, document) pair is
-//!     |item words that also appear in the document's word set| divided by
-//!     |the item's own distinct content words|. An item with zero content
-//!     words after stopword removal has no defined fraction (0/0) and is
-//!     skipped, counted separately - never reported as a fabricated 0.0.
+//! - A CONTENT WORD is a maximal run of ASCII letters, digits or
+//! underscore, at least MIN_TOKEN_LEN (2) characters long. Every other
+//! character (space, '.', ',', ':', '/', '\', '-', parentheses, quotes,
+//! and any non-ASCII character) is a separator, never part of a token.
+//! Underscore is kept INSIDE a token on purpose - `event_store` stays
+//! one word, not "event" and "store" separately - because snake_case is
+//! this codebase's own identifier convention, and splitting it apart
+//! would match each half against unrelated uses of the same short
+//! English word elsewhere. A hyphen is NOT kept inside a token (unlike
+//! underscore): "same-topic-cluster" splits into three words, the
+//! ordinary English convention for a hyphenated phrase.
+//! - CASE IS PRESERVED, not folded. "Kind" (the Rust type this workspace
+//! defines) and "kind" (the ordinary English word) are counted as two
+//! DIFFERENT content words, on purpose: lowercasing would conflate an
+//! exact identifier with an unrelated word and inflate overlap in
+//! exactly the direction this project cannot afford to overclaim in.
+//! The stated cost of this choice: two mentions of the same ordinary
+//! word that differ only by sentence-initial capitalisation ("The" vs
+//! "the") count as different tokens and will NOT be counted as
+//! overlapping. That is a conservative error - it can only ever UNDER-
+//! count overlap for ordinary prose, never over-count it - so the
+//! number this tool reports, if it is wrong, is wrong in the safer
+//! direction.
+//! - STOPWORD removal IS case-insensitive (a token is matched against the
+//! stopword list after lowercasing a throwaway copy of it), because a
+//! stopword's whole job is to be dropped regardless of where it sits in
+//! a sentence - "The" at a sentence start is exactly as empty as "the"
+//! mid-sentence. The token that SURVIVES keeps its original case; only
+//! the yes/no decision to drop it is case-blind. `STOPWORDS` (below) is
+//! this tool's own compact list of common English function words -
+//! articles, conjunctions, prepositions, pronouns, auxiliary/modal
+//! verbs, and a handful of generic hedge words - chosen because this
+//! workspace's own items and documents are written in English (see this
+//! project's own CLAUDE.md and CONTRACT.md itself). It is deliberately
+//! NOT bilingual: a Dutch word occurring in an item or document leaks
+//! through as if it were a content word, which can only ever LOWER the
+//! measured overlap for that pair (an unmatched stray function word
+//! counted on one side), never raise it - the same safe direction as
+//! the case decision above.
+//! - Each side (the item's text, the document's content) is reduced to a
+//! SET of DISTINCT content words, not a bag counting repeats - whether a
+//! word appears once or fifty times in the document, it either is or is
+//! not something the document says.
+//! - The OVERLAP FRACTION for one (item, document) pair is
+//! |item words that also appear in the document's word set| divided by
+//! |the item's own distinct content words|. An item with zero content
+//! words after stopword removal has no defined fraction (0/0) and is
+//! skipped, counted separately - never reported as a fabricated 0.0.
 //!
 //! REPORTING. A distribution of how many (item, document) pairs fall into
 //! each overlap band, the median, and separately the count at or above ONE
@@ -136,9 +136,9 @@
 //! prints about what word overlap does and does not mean.
 //!
 //! Run (from the `thor2` workspace root):
-//!   REDUNDANCY_DB=<path to a COPY of a store> \
-//!   REDUNDANCY_ROOT=<path to a checkout the anchors were written against> \
-//!   cargo run -p serve --example redundancy_gate
+//! REDUNDANCY_DB=<path to a COPY of a store> \
+//! REDUNDANCY_ROOT=<path to a checkout the anchors were written against> \
+//! cargo run -p serve --example redundancy_gate
 
 use model::item::{Binding, TargetKind};
 use model::normalize::normalize_target;
@@ -282,7 +282,7 @@ fn walk(dir: &Path, rel: &Path, files: &mut Vec<Entry>, dirs: &mut Vec<Entry>) {
             files.push(Entry { components: components(&child_rel.to_string_lossy()), real_path });
         }
         // Neither: a symlink/junction/reparse point (or something else
-        // file_type() cannot classify) - silently not indexed, see above.
+        // file_type cannot classify) - silently not indexed, see above.
     }
 }
 
@@ -297,7 +297,7 @@ fn build_listing(root: &Path) -> Listing {
 
 /// Resolve one anchor to the single real entry this tool treats as "the
 /// document it is anchored to". Uses the exact same tail-match rule
-/// `stale_anchors.rs::resolves` uses (a real path at least as long as the
+/// `stale_anchors.rs::resolves` uses
 /// anchor, whose trailing components equal the anchor's own exactly), so
 /// the two tools can never disagree about whether an anchor resolves. See
 /// this file's own "DOCUMENT RESOLUTION" doc-comment section for the

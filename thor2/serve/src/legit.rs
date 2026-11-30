@@ -21,15 +21,15 @@
 //! `<anchor> --help` - and those forms come from `clean_forms`, a fixed list,
 //! so nobody can plant one by running a call. A real call is only ever:
 //! - listed ("reaches N real calls; would refuse K"), never a reason to drop
-//!   a check (K8(a));
+//! a check (K8(a));
 //! - a reason a DERIVED tooth does not force, when the check would refuse it
-//!   - but only a call from another session than the one writing the rule,
-//!     made before the rule's first refused write (K8(c), D6): a call planted
-//!     by the writing session, or after THOR refused it once, stops nothing;
+//! - but only a call from another session than the one writing the rule,
+//! made before the rule's first refused write (K8(c), D6): a call planted
+//! by the writing session, or after THOR refused it once, stops nothing;
 //! - counted for the majority question (K8(d)), when it is whole.
 //!
 //! CUT CALLS (F20). A trigger is stored cut at `deliver::TRIGGER_LIMIT`
-//! characters (120 before step 30, `LEGACY_TRIGGER_LIMIT`), or as an excerpt
+//! characters (120 `LEGACY_TRIGGER_LIMIT`), or as an excerpt
 //! with "..." marks where it is cut. A call of exactly either limit, or with
 //! marks, is marked cut and its partial end token(s) dropped. A cut call is never evidence that a literal
 //! is ABSENT: it never counts as a call a check lets through, never toward
@@ -288,7 +288,7 @@ impl Corpus {
     /// Where each session of the log worked, from the sidecar beside the store.
     /// The log keeps no folder for a call, so this is the one answer to "whose
     /// project was it made in" - the project the session LAST worked in
-    /// (step 29). Best effort: no sidecar, no answer.
+    /// Best effort: no sidecar, no answer.
     fn learn_session_projects(&mut self, store: &EventStore) {
         let Some(db) = store.path() else { return };
         let state = crate::usefulness::read_eval_debt_state(&db);
@@ -309,7 +309,7 @@ impl Corpus {
     /// Whether every session that made `call` is known to have last worked in a
     /// project other than `project`: a rule of `project` is then not what the
     /// hook would have applied to it, and the trial must not count it as one
-    /// that rule refuses (field 2026-10-02: 57 pushes made in two other
+    /// that rule refuses
     /// repositories counted against a project's push ban). A session this
     /// corpus knows nothing about keeps its calls counted.
     pub fn made_elsewhere(&self, call: &RealCall, project: &str) -> bool {
@@ -400,7 +400,7 @@ mod tests {
         store.get_events_by_entity("r").unwrap().last().unwrap().seq
     }
 
-    /// A served event the way a build before step 30 wrote it: the trigger
+    /// A served event the way a build wrote it: the trigger
     /// cut hard at 120 characters.
     fn served_by_an_older_build(store: &mut EventStore, session: &str, trigger: &str) {
         let body = serde_json::json!({"served_at": "2026-09-28T00:00:00Z", "trigger": trigger}).to_string();
@@ -544,7 +544,7 @@ mod tests {
         assert!(!whole.cut && whole.text == "git push origin main");
     }
 
-    /// Field test 5 (D2): the log used to keep 120 characters of a call, so
+    /// Field test 5 (D2): the log must not keep 120 characters of a call, or
     /// most real `ssh ... docker exec ... sh -c "..."` calls were cut and the
     /// trial could not see the literal. A call of a few hundred characters is
     /// now recorded and read whole.
@@ -652,7 +652,7 @@ mod tests {
         assert!(!code.contains("split_whitespace().any("), "no matcher of its own");
     }
 
-    /// Step 29: the log keeps no folder for a call, so a session's project comes
+    /// The log keeps no folder for a call, so a session's project comes
     /// from the sidecar beside the store. A call made only by sessions that last
     /// worked in ANOTHER project is not one this project's rule would have met.
     #[test]

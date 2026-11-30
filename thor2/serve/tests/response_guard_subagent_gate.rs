@@ -2,7 +2,6 @@
 //! that is marked `owner_reading_only: true` in the rulebook - a rule about
 //! the SHAPE of a reply (length, a summary first, evidence for a claim) for
 //! the OWNER's own reading, as opposed to whether the agent told the truth.
-//! Decided by the owner 2026-09-09.
 //!
 //! Two of the rulebook's own rules are not about how a reply reads to him but
 //! about whether the agent told the truth - a claim that something was
@@ -26,7 +25,7 @@
 //! value both still catch a subagent. Mirrors
 //! `capture_guard_subagent_gate.rs`'s own shape for the same reason.
 //!
-//! Also proves the other half of the same 2026-09-09 decision: agents working
+//! Also proves the other half of the same decision: agents working
 //! among themselves are not held by any Stop-time memory-upkeep debt, only
 //! what is addressed to the owner is. Paying the crowding debt, the
 //! judgement debt or the false-proof (stale-rule) debt is itself a
@@ -96,7 +95,7 @@ fn run_hook(db: &Path, payload: &str) -> String {
 
 /// A real, empty directory with no marker and no `.git` anywhere above it,
 /// so `project::resolve_project` reliably resolves it to `None` for every
-/// payload in this file - added 2026-09-16 alongside the evaluation debt's
+/// payload in this file - alongside the evaluation debt's
 /// own fourth rewrite (see `judgement_debt_excludes_pinned_stop_hook.rs`'s
 /// own module doc comment for the identical reasoning): without this, a
 /// payload would resolve to wherever `cargo test` itself was invoked from -
@@ -151,7 +150,7 @@ fn main_session_stop_payload(session_id: &str, last_assistant_message: &str) -> 
 
 // -------------------------------------------------------- the fix itself
 
-/// THE DEFECT THIS PREVENTS: a subagent's own reply breaks a rule marked
+/// Why: a subagent's own reply breaks a rule marked
 /// `owner_reading_only` and gets refused turn end over it - a style rule
 /// written about the owner's own reading experience, misapplied to an agent
 /// whose report is read (and judged) by the main session instead.
@@ -182,7 +181,7 @@ fn the_owners_own_main_session_is_still_blocked_by_the_same_rule() {
     assert!(v["reason"].as_str().unwrap().contains("hard rule"), "{out}");
 }
 
-/// THE DEFECT THIS PREVENTS, from the SECOND pass of the same day's fix (see
+/// Why: from the SECOND pass of the same day's fix (see
 /// this file's own module doc comment): a rule that declares NO
 /// `owner_reading_only` key at all must still catch a subagent - the
 /// opposite of the first pass's blanket skip, and the whole reason the fix
@@ -223,7 +222,7 @@ fn the_same_unmarked_rulebook_still_blocks_the_main_session_exactly_as_before() 
     assert!(v["reason"].as_str().unwrap().contains("no owner_reading_only key"), "{out}");
 }
 
-/// THE DEFECT THIS PREVENTS: a malformed `owner_reading_only` value (here, a
+/// Why: a malformed `owner_reading_only` value (here, a
 /// JSON string instead of a bool) must neither crash the guard nor be read
 /// as `true` by accident - it must be treated exactly like the key being
 /// absent, so it still catches a subagent. Proven end to end here, against
@@ -296,8 +295,8 @@ fn crowded_newcomer(id: &str) -> model::item::Item {
     }
 }
 
-/// THE DEFECT THIS PREVENTS, reversing this test's own former assertion:
-/// decided by the owner 2026-09-09, later the same day the per-gate split
+/// Why: reversing this test's own former assertion:
+/// later the same day the per-gate split
 /// above first shipped. Settling this debt (fold, re-anchor, or the
 /// `crowded-on-purpose` tag) is a `revise`/`retract` through the tool
 /// server, which stamps it with a session identity a subagent shares with
@@ -357,7 +356,7 @@ fn declare_watched_rule(store: &mut thor_core::event_store::EventStore, id: &str
         kind: model::item::Kind::Rule,
         text: "a rule this fixture serves over and over".to_string(),
         // NOT `Binding::Always`: a pinned item is excluded from the
-        // judgement debt entirely since 2026-09-12 (see
+        // judgement debt entirely (see
         // `serve::usefulness::is_pinned`), so it can no longer stand in for
         // an "owed" item in either test below.
         bindings: vec![model::item::Binding::Target {
@@ -375,7 +374,7 @@ fn declare_watched_rule(store: &mut thor_core::event_store::EventStore, id: &str
     model::store::declare(store, "s", "l", "a", &item).unwrap();
 }
 
-/// THE DEFECT THIS PREVENTS, reversing this test's own former assertion:
+/// Why: reversing this test's own former assertion:
 /// same decision as the crowding debt above, and for a sharper reason -
 /// paying this one calls `mark`, whose verdict is stamped with a session
 /// identity a subagent shares with its own main session, so settling it
@@ -403,7 +402,7 @@ fn a_subagents_stop_is_silent_for_the_judgement_debt() {
     assert!(out.trim().is_empty(), "a subagent's Stop must never be held by the judgement debt: {out}");
 }
 
-/// Since step 28 nothing holds ANY Stop for the judgement debt - it is asked
+/// Nothing holds ANY Stop for the judgement debt - it is asked
 /// inside the evaluation only (`serve/tests/no_upkeep_hold_at_stop.rs`): the
 /// IDENTICAL store and served history, minus `agent_id`, no longer blocks the
 /// owner's own main session either.
@@ -440,7 +439,7 @@ fn write_stale_sidecar(dir: &Path, id: &str) {
     std::fs::write(dir.join("absent-guard-stale.json"), sidecar.to_string()).unwrap();
 }
 
-/// THE DEFECT THIS PREVENTS, reversing this test's own former assertion:
+/// Why: reversing this test's own former assertion:
 /// same decision as the crowding debt above, and for the identical reason -
 /// settling one outstanding entry here (`stale_guard::item_settled`) is
 /// itself a `revise` or a `retract`, the same tool-server write the
@@ -485,7 +484,7 @@ fn the_owners_own_main_session_still_gets_the_false_proof_debt() {
 /// refused`). Called through `model::store::declare`, the same entry point
 /// the MCP `remember` tool itself calls, so this proves the real write
 /// path, not only the pure validator underneath it - and with `crowded_
-/// newcomer`'s own shape otherwise valid (a real binding, a real
+/// newcomer`'s own shape otherwise valid
 /// falsifier), so the length problem is the only one that can fire.
 #[test]
 fn a_subagents_over_long_note_is_still_refused_by_the_write_gate() {

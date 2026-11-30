@@ -91,7 +91,7 @@ fn run_hook(db: &Path, payload: &str, marked_depth: Option<&str>) -> std::proces
     // marked (re-entrant) invocation exits at once WITHOUT reading stdin, so on
     // Linux the child is gone before the payload is written. Windows tolerates
     // the same write, which is why this passed there and failed only on the CI
-    // runner (2026-08-14). What the hook actually did is judged by the output
+    // runner. What the hook actually did is judged by the output
     // below, never by whether every byte reached a process that had already left.
     let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
     child.wait_with_output().expect("wait for serve")
@@ -114,7 +114,7 @@ fn times_served(db: &Path, id: &str) -> usize {
 
 // --------------------------------------------------------------------------
 
-/// THE DEFECT THIS PREVENTS: a `serve hook` process that is itself a
+/// Why: a `serve hook` process that is itself a
 /// descendant of a judge invocation (marked via `THOR_JUDGE_DEPTH`, inherited
 /// exactly the way a real child Claude Code session's own hook process would
 /// be) still injects a standing rule at SessionStart, or still records a
@@ -151,7 +151,7 @@ fn a_marked_hook_invocation_injects_nothing_and_writes_nothing() {
     assert!(out.stdout.is_empty());
 }
 
-/// THE DEFECT THIS PREVENTS: a marked hook invocation is distinguishable
+/// Why: a marked hook invocation is distinguishable
 /// from an ordinary hook call by its EXIT STATUS or stderr - reading as a
 /// crash or a refusal instead of "a hook that had nothing to say", the one
 /// shape every real Claude Code hook (SessionStart, UserPromptSubmit,
@@ -183,7 +183,7 @@ fn a_marked_hook_invocation_exits_successfully_not_as_an_error() {
     assert!(out.stdout.is_empty());
 }
 
-/// THE DEFECT THIS PREVENTS: the guard is meant to fire ONLY for a process
+/// Why: the guard is meant to fire ONLY for a process
 /// descended from a judge call - an ORDINARY hook invocation, with no
 /// `THOR_JUDGE_DEPTH` in its environment at all (every real Claude Code hook
 /// today, since the judge is not switched on anywhere yet), must behave
@@ -207,7 +207,7 @@ fn an_unmarked_ordinary_hook_invocation_is_completely_unaffected() {
     assert!(marker_path.exists(), "an unmarked UserPromptSubmit must still flag a capture debt as before");
 }
 
-/// THE DEFECT THIS PREVENTS: THOR's Stop hook spawns the judge, whose child
+/// Why: THOR's Stop hook spawns the judge, whose child
 /// session's own Stop hook (simulated here by `fake_judge`'s `respawn` mode -
 /// see its own doc comment in `serve/src/bin/fake_judge.rs`) fires ANOTHER
 /// judge call, unbounded - each level spawning processes and, with a real

@@ -1,6 +1,6 @@
 //! Hook launch failures, read from Claude Code's own records.
 //!
-//! THE GAP THIS CLOSES. When Claude Code cannot start a THOR hook (Windows
+//! Why: When Claude Code cannot start a THOR hook (Windows
 //! Smart App Control or an antivirus blocking `serve.exe`, a permission, the
 //! wrong shell), it writes an attachment of type `hook_non_blocking_error`
 //! into the session's transcript and carries on without THOR. Nothing THOR
@@ -84,7 +84,7 @@ pub fn cause_in_words(exit_code: i64, stderr: &str) -> &'static str {
 
 /// How close in time, in milliseconds, a hook of another program must have
 /// failed with the same exit code for a THOR failure to count as host-wide.
-/// Measured 2026-10-06: the PC was suspending, a THOR hook and a node hook
+/// the PC was suspending, a THOR hook and a node hook
 /// failed in the same second with exit 66 and no output.
 pub const HOST_WIDE_WINDOW_MS: i64 = 2_000;
 
@@ -353,7 +353,7 @@ mod tests {
 
     const SESSION: &str = "3f2ac470-767e-4df0-9ef3-2b89ed671524";
 
-    /// The shape Claude Code wrote on 2026-10-06 when a security product
+    /// The shape Claude Code wrote when a security product
     /// blocked serve.exe (names and paths made up).
     fn failure_line(command: &str, exit: i64, stderr: &str, id: &str) -> String {
         failure_line_at(command, exit, stderr, id, "2026-10-06T22:29:00.231Z")
@@ -549,7 +549,7 @@ mod tests {
         append(&[other(29, 10)]);
         scan(everything_settled, &mut got);
         // 2. Its partner of THOR's lands after the cursor; and a failure of THOR's that an other
-        //    program's failure is about to follow (the scan is a moment after it was written).
+        // program's failure is about to follow (the scan is a moment after it was written).
         append(&[ours("after", 29, 11), ours("before", 30, 10)]);
         scan(ms(&at(30, 10)) + 1_000, &mut got);
         assert_eq!(got, vec![("after".to_string(), true)], "the recent failure waits to be settled");
@@ -659,7 +659,7 @@ mod tests {
         faults_in_file_with(&file, &|_| false).into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)).collect()
     }
 
-    /// 2026-10-21 18:43:28 local: Windows logged a shutdown (event 1074) in the
+    /// 18:43:28 local: Windows logged a shutdown (event 1074) in the
     /// very second a lone THOR hook failed with exit 66. No other hook failed.
     #[test]
     fn a_lone_failure_beside_a_logged_shutdown_is_host_wide() {
@@ -700,7 +700,7 @@ mod tests {
         );
     }
 
-    /// 2026-10-06 04:18Z: the PC was suspending, three THOR hooks and a node
+    /// 04:18Z: the PC was suspending, three THOR hooks and a node
     /// hook failed in the same second with exit 66 and no output. That is the
     /// machine, not THOR.
     #[test]

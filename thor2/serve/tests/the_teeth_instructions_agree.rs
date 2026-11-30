@@ -1,17 +1,17 @@
 //! Every place that tells an agent how a rule gets its teeth must describe
-//! the same trial (step 8): AGENTS.md, the seeded working-contract notes, the
+//! the same trial: AGENTS.md, the seeded working-contract notes, the
 //! Stop hook's teeth question, the fields remember and revise really take,
 //! and the receipts THOR's own trial writes.
 //!
-//! THE DEFECT THIS PINS DOWN (2026-09-26, and again at step 8). The routine
+//! What this pins down: the routine
 //! told an agent that a justified `no-literal` tag settles a heavy rule while
 //! the Stop hook said it did not; an agent that followed one was held by the
-//! other, and the cheapest way out of both was a label. Since step 8 THOR
+//! other, and the cheapest way out of both was a label. THOR
 //! tries every rule when it is written and a reason tag answers nothing, so
 //! every text an agent reads must say that, name the three outcomes by the
 //! words the trial writes, and name only arguments the door accepts.
 //!
-//! The evaluation routine (`eval-command.example.md`, step 18 of the build)
+//! The evaluation routine
 //! says the same: THOR tries the old rules itself, the agent handles only the
 //! frozen batch and the frozen A4 list with the call the start note gives, a
 //! reason settles nothing, and the report is filed with the THOR tool alone.
@@ -103,7 +103,7 @@ fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
 }
 
 /// A reason tag answers nothing: AGENTS.md, the seeded note and the
-/// evaluation's start note (where the rule upkeep is asked since step 28, no
+/// evaluation's start note (where the rule upkeep is asked no
 /// Stop holds a turn for it any more) all say so, and the start note sends an
 /// agent to the trial instead of asking for a quoted call.
 #[test]
@@ -239,7 +239,7 @@ fn neither_sends_an_agent_to_a_bulk_relabel() {
     );
 }
 
-/// A dispute needs its reason (2026-10-07: 7 of 11 disputes one pass saved
+/// A dispute needs its reason (7 of 11 disputes one pass saved
 /// were wrong). Both doors take `because`, and AGENTS.md, the routine and the
 /// start note all say that the three arguments need it, with the same length
 /// the door enforces.
@@ -263,7 +263,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     }
 }
 
-/// The signals of the 2026-10-07 field audit (a DEMOTION line, the disputes to
+/// The signals of the field audit (a DEMOTION line, the disputes to
 /// verify, the refusal outcomes, THOR's health) are each described in the
 /// routine in the words the start note and the machine section really print:
 /// the two exits of a demotion with the retest command and the narrowing
@@ -307,7 +307,7 @@ fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     }
 }
 
-/// THE PINNED RE-READ AND THE DYNAMIC CAP (2026-11-20): AGENTS.md, the routine,
+/// THE PINNED RE-READ AND THE DYNAMIC CAP: AGENTS.md, the routine,
 /// the docs, the start note and the filing refusal all say the same things, with
 /// the code's own numbers: at most `EVALUATION_REREAD_LIST` pinned notes, none
 /// within `REREAD_MIN_DAYS` days, settled by a useful mark or a rewrite, never
@@ -362,7 +362,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
     );
 }
 
-/// THE OWNER'S RULE FOR UNPINNING (2026-11-20): every text that tells an agent
+/// THE OWNER'S RULE FOR UNPINNING: every text that tells an agent
 /// about the unpin tool gives the same numbers the gate really uses.
 #[test]
 fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {

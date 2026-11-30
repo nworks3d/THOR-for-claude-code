@@ -21,7 +21,7 @@
 //! so the honest range is visible.
 //!
 //! THE DIVERGENCE TRAP (why this file has almost no ranking logic of its own,
-//! 2026-08-05): an earlier version of this harness carried its OWN copy of
+//! An earlier version of this harness carried its OWN copy of
 //! the literal-hit ranking (filter + reorder), mirroring live by hand. That is
 //! exactly the trap a BM25 lexical-fusion leg was meant to close (A2/A3):
 //! literal-hit ranking here calls `serve::lookup::rank_literal_and_extras`
@@ -32,7 +32,7 @@
 //! REVERTED (see `lookup.rs`'s own doc comment and `LANE-A-RESULTS.md`): this
 //! battery's 199 natural-language questions produce ZERO literal hits against
 //! the fact corpus (0/199), so the shared function - live and here alike -
-//! still runs the plain cosine-only reorder from the 2026-08-03 fix. Only the
+//! still runs the plain cosine-only reorder from the fix. Only the
 //! EXTRAS-gate *exploration* below (the silence-gate band knob, the
 //! margin-vs-field sweep) stays local: neither shape exists in live at all
 //! (live is a flat floor + cap), so there is no live function to share - see
@@ -40,7 +40,7 @@
 //! product call, not shipped").
 //!
 //! Run: RECALL2_DB=<copy of thor.db> \
-//!      cargo run --release --features semantic --example recall_native
+//! cargo run --release --features semantic --example recall_native
 //! Optional: RECALL2_FLOOR (MIN_SIMILARITY, default 0.45) overrides the
 //! "recall at the LIVE gate" table below, for the A4 floor recheck without a
 //! rebuild.
@@ -98,8 +98,8 @@ struct Item {
     tags_lower: Vec<String>,
     /// EVERY stored chunk of this item, in part order - not one chosen chunk.
     ///
-    /// THE DIVERGENCE THIS CLOSES (found 2026-09-19, and it had been silently
-    /// wrong for every number this harness ever printed). This field used to
+    /// Why (a silent divergence would
+    /// make every printed number wrong): this field must not
     /// hold ONE vector, loaded with `VectorStore::get_many`, which reads
     /// `part = 0` only. Live loads with `get_many_best`, which picks the chunk
     /// with the highest dot product against THIS query. So the harness scored
@@ -111,7 +111,7 @@ struct Item {
     /// simply moved one layer down, into how the vectors were read.
     parts: Option<Vec<Vec<f32>>>,
     /// Carried only so a SIMULATION can ask what a per-kind reservation would
-    /// have rescued (2026-09-19). Live's ranking does not know an item's kind
+    /// have rescued. Live's ranking does not know an item's kind
     /// at all today, which is exactly the question being measured before
     /// anything is built.
     kind: Kind,
@@ -285,7 +285,7 @@ fn main() -> anyhow::Result<()> {
     let store = EventStore::new(&db)?;
 
     // A4 knob, overridable without a rebuild - see this file's own doc
-    // comment. Default is the PRE-A4 floor (0.45); pass RECALL2_FLOOR=0.50 to
+    // comment. Default is the PRE-A4 floor; pass RECALL2_FLOOR=0.50 to
     // recheck the A4 change on this exact battery.
     let live_floor: f32 = std::env::var("RECALL2_FLOOR").ok().and_then(|s| s.parse().ok()).unwrap_or(0.45);
     println!("MIN_SIMILARITY (floor) = {live_floor}  (RECALL2_FLOOR to override)");
@@ -698,13 +698,13 @@ fn main() -> anyhow::Result<()> {
         // WHY EACH MISS MISSED, counted. There are exactly three ways the gold
         // can be absent from the top five, and they need opposite fixes, so a
         // dump that only shows the winners cannot settle anything:
-        //   BELOW-FLOOR  its own similarity never reached `live_floor`, so it
-        //                was never a candidate at all - a floor question;
-        //   CUT-BY-CAP   it cleared the floor but more than CAP items scored
-        //                higher, so the cap dropped it - a crowding question;
-        //   IN-BUT-LOW   it survived floor and cap and still landed below rank
-        //                five - an ordering question, and the only one of the
-        //                three a reranker alone could fix.
+        // BELOW-FLOOR its own similarity never reached `live_floor`, so it
+        // was never a candidate at all - a floor question;
+        // CUT-BY-CAP it cleared the floor but more than CAP items scored
+        // higher, so the cap dropped it - a crowding question;
+        // IN-BUT-LOW it survived floor and cap and still landed below rank
+        // five - an ordering question, and the only one of the
+        // three a reranker alone could fix.
         let (mut below_floor, mut cut_by_cap, mut in_but_low, mut no_vector) = (0usize, 0usize, 0usize, 0usize);
         let mut below_floor_but_near_top = 0usize;
         let mut rescuable_by_reservation = 0usize;

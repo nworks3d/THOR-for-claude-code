@@ -410,7 +410,7 @@ mod tests {
 
     // -------------------------------------------------------- off switch
 
-    /// THE DEFECT THIS PREVENTS: with no explicit config at all, this guard
+    /// Why: with no explicit config at all, this guard
     /// silently does nothing - the whole point is that it protects a fresh
     /// deployment without anyone having to opt in.
     #[test]
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(resolve_mode(Some(r#"{"mode":"maybe"}"#)), Mode::On, "unrecognized value");
     }
 
-    /// THE DEFECT THIS PREVENTS (the off switch itself): with no documented
+    /// Why: (the off switch itself): with no documented
     /// way to disable this guard, the only recourse for a false positive is
     /// editing or deleting the sidecar - this proves the documented switch
     /// actually works.
@@ -445,7 +445,7 @@ mod tests {
 
     // -------------------------------------------------- once-per-session
 
-    /// THE DEFECT THIS PREVENTS: the same session gets told twice - the
+    /// Why: the same session gets told twice - the
     /// "once per session, ever" contract this whole guard exists to keep
     /// (see this module's own doc comment: coming back is reserved for the
     /// NEXT session, never a repeat within this one) - and the converse
@@ -523,7 +523,7 @@ mod tests {
         assert!(item_settled(&[EventKind::FactRetracted]));
     }
 
-    /// THE DEFECT THIS PREVENTS: an unrelated event kind (delivery,
+    /// Why: an unrelated event kind (delivery,
     /// telemetry, or even a fresh `FactCreated` - which, for an id that was
     /// already stale, can never legitimately happen again) is mistaken for
     /// the owner having acted on the item.
@@ -536,7 +536,7 @@ mod tests {
 
     // ------------------------------------------------------- outstanding
 
-    /// THE DEFECT THIS PREVENTS: an entry whose item was settled still shows
+    /// Why: an entry whose item was settled still shows
     /// up as outstanding, or the converse - an unsettled entry is dropped.
     #[test]
     fn a_settled_id_is_excluded_and_an_unsettled_one_is_kept() {
@@ -571,7 +571,7 @@ mod tests {
 
     // ------------------------------------------------------ block message
 
-    /// THE DEFECT THIS PREVENTS: a block message that cannot be traced back
+    /// Why: a block message that cannot be traced back
     /// to which rule fired, what the check said, which file was involved, or
     /// what a reader is supposed to do about it.
     #[test]
@@ -602,7 +602,7 @@ mod tests {
         assert!(!msg.contains("r2: FAILED"), "{msg}");
     }
 
-    /// THE DEFECT THIS PREVENTS: an unbounded list makes the block message
+    /// Why: an unbounded list makes the block message
     /// itself unreadable - the cap must hold, and the count of what was left
     /// out must still be honest.
     #[test]

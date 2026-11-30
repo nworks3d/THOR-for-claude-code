@@ -20,21 +20,21 @@ use thor_core::event_store::{EventKind, EventStore};
 /// What a likely secret is replaced by.
 pub const REDACTED: &str = "[redacted]";
 
-/// `text` with likely secrets replaced by `[redacted]` (step 31). The log keeps
+/// `text` with likely secrets replaced by `[redacted]`. The log keeps
 /// the command a fact fired on, and so do its backups: a token typed in a
 /// command line must not go with it. Four shapes, in this order:
 ///
 /// 1. an `Authorization` header's value;
 /// 2. the value after `=` or `:` in a name that holds `token`, `secret`,
-///    `password`, `passwd`, `pwd` or `key` (`API_TOKEN=...`, `?key=...`), and
-///    the value after a `--password`, `--token`, `--secret` or `--api-key` flag;
+/// `password`, `passwd`, `pwd` or `key` (`API_TOKEN=...`, `?key=...`), and
+/// the value after a `--password`, `--token`, `--secret` or `--api-key` flag;
 /// 3. well-known token shapes (`sk_live_`, `ghp_`, `github_pat_`, `xoxb-`,
-///    `AKIA...`, `tskey-`, `sk-ant-`, `AIza`, a JWT, a PEM private key
-///    header): the ONE list the write gate refuses in a note too, kept in
-///    `model::secrets` so the two can never drift apart;
+/// `AKIA...`, `tskey-`, `sk-ant-`, `AIza`, a JWT, a PEM private key
+/// header): the ONE list the write gate refuses in a note too, kept in
+/// `model::secrets` so the two can never drift apart;
 /// 4. any other long run of 32 or more letters and digits that is all hex, or
-///    mixes upper case, lower case and digits (a hash or base64 blob). A long
-///    hyphenated name or a path is neither.
+/// mixes upper case, lower case and digits (a hash or base64 blob). A long
+/// hyphenated name or a path is neither.
 ///
 /// It looks for likely secrets and never claims to find all of them. What a
 /// rule's trial needs from a command (the program, its flags, the paths)
@@ -106,7 +106,7 @@ pub fn record_delivery(
 
 /// The session id of the `i`-th of several firings of one fact in a fixture:
 /// the first is `base` itself, every other one a session of its own. The
-/// judgement debt counts a fact once per session (step 28), so a fixture that
+/// judgement debt counts a fact once per session, so a fixture that
 /// wants "fired N times" has to fire it in N sessions.
 pub fn nth_session(base: &str, i: usize) -> String {
     match i {
@@ -124,22 +124,22 @@ pub fn nth_session(base: &str, i: usize) -> String {
 /// UTF-8 command (a path with a non-ASCII directory name, say) is never cut
 /// mid-codepoint.
 ///
-/// 400 since step 30 (field test 5, defect D2): at 120 most real `ssh ...
-/// docker exec ... sh -c "..."` calls were cut, the trial of a rule could not
+/// 400: at 120 most real `ssh...
+/// docker exec... sh -c "..."` calls were cut, the trial of a rule could not
 /// see the literal in them, and "would refuse 0" was read as safe. Events an
 /// older build wrote stay cut at `LEGACY_TRIGGER_LIMIT`.
 pub const TRIGGER_LIMIT: usize = 400;
 
-/// What a build before step 30 kept of a trigger. Only read, to recognise a
+/// What a build kept of a trigger. Only read, to recognise a
 /// cut call in an old event.
 pub const LEGACY_TRIGGER_LIMIT: usize = 120;
 
 /// Record one `ItemServed` event per shown item id, each carrying `trigger`
 /// - see `ItemServed::trigger`'s own doc comment for what the three shapes
-///   (a command, a file path, or `"session start"`) mean and the defect naming
-///   them closes. Every other behaviour (fail-open on a broken log, one event
-///   per id) is identical to `record_delivery` above, which is now simply this
-///   function called with `None`.
+/// (a command, a file path, or `"session start"`) mean and the defect naming
+/// them closes. Every other behaviour (fail-open on a broken log, one event
+/// per id) is identical to `record_delivery` above, which is now simply this
+/// function called with `None`.
 ///
 /// `trigger` is truncated to `TRIGGER_LIMIT` HERE, once, rather than trusted
 /// to every caller: `bin/serve.rs`'s own call sites pass a raw command line
@@ -181,7 +181,7 @@ fn append_served(
 
 /// `record_delivery_with_trigger`, keeping for each item the part of `trigger`
 /// AROUND the item's own anchors (`anchors_of` gives them per id) instead of
-/// the first `TRIGGER_LIMIT` characters (step 27, D9). Field case 2026-10-01:
+/// the first `TRIGGER_LIMIT` characters. Field case
 /// a long command named an item's file far from its start, the head was all
 /// that was kept, and the evaluation was shown "...ESTIMATOR.md CL" as the
 /// place the item fired. The excerpt carries its own "..." marks, as
@@ -206,8 +206,8 @@ pub fn record_delivery_around_anchors(
 /// Record what the write guard actually DID: refused a call, or stood aside
 /// with something outstanding it chose not to raise again this session.
 ///
-/// The stand-aside used to mean "a call it had already refused once", which is
-/// what the file and command arms did until 2026-08-08. Neither does any more -
+/// The stand-aside does not mean "a call it had already refused once", which is
+/// what the file and command arms did. Neither does any more -
 /// no prohibition stands aside at all. What is left is the stale-rule nudge at
 /// Stop, which holds off for the rest of a session after it has been paid once.
 ///
@@ -215,7 +215,7 @@ pub fn record_delivery_around_anchors(
 /// person it refused. A gate that quietly declines to look is visible to
 /// nobody, which is exactly how the once-per-session marker survived from the
 /// first day of 2.0 until four separate reviews read it out loud on
-/// 2026-08-08. Until this function existed, nothing in the log recorded that
+/// Until this function existed, nothing in the log recorded that
 /// enforcement had happened at all: the gate was the whole reason this
 /// version was built and the one capability with no measurement, which is the
 /// third time this project has been caught by that exact shape.
@@ -317,11 +317,11 @@ mod tests {
         assert_eq!(model::served::last_trigger(&store, "x1"), None);
     }
 
-    /// THE DEFECT THIS CLOSES: an evaluation could not see WHERE an owed
-    /// item had actually been firing (measured 2026-09-17, acme-shop
+    /// Why: an evaluation could not see WHERE an owed
+    /// item had actually been firing (acme-shop
     /// eval 1 and 2 - see `model::served::ItemServed::trigger`'s own doc
     /// comment). `record_delivery_with_trigger` is the half of the fix that
-    /// writes it; `model::served::last_trigger` (proven in `model`'s own
+    /// writes it; `model::served::last_trigger`
     /// tests) is the half that reads it back.
     #[test]
     fn record_delivery_with_trigger_carries_the_trigger_in_the_body() {
@@ -416,14 +416,14 @@ mod tests {
         // hook is fail-open at the boundary; the delivery write for an id
         // that was never declared must be a harmless no-op-ish event, not a
         // crash (defense in depth even though the caller only ever passes
-        // ids that select() just returned).
+        // ids that select just returned).
         let mut store = EventStore::in_memory().unwrap();
         record_delivery(&mut store, "s", "l", "serve", "2026-08-02T12:00:00Z", &["ghost".to_string()]);
         let stats = serving_stats(&store);
         assert_eq!(stats.get("ghost").map(|s| s.times_served), Some(1));
     }
 
-    /// Step 31: a command that carries a secret never lands in the log with it.
+    /// A command that carries a secret never lands in the log with it.
     /// The tokens below are made up for this test.
     #[test]
     fn a_secret_in_a_command_is_redacted_before_it_is_stored() {
