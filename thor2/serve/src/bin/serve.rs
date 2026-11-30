@@ -490,6 +490,7 @@ fn build_input(args: &TargetArgs) -> ServeInput {
 }
 
 fn main() {
+    serve::trace::point("process start");
     // THE GAP THIS CLOSES: verified 2026-09-08, no binary in the workspace
     // answered `--version` - checked here, before `Cli::parse()`, so this
     // still answers even if some future required top-level arg would
@@ -502,8 +503,10 @@ fn main() {
     }
     let cli = Cli::parse();
     // A folder is resolved to the spelling an existing project already has
-    // (case, spaces and hyphens do not make a second project).
-    project::load_known_scopes(&cli.db);
+    // (case, spaces and hyphens do not make a second project). The answer is kept between
+    // calls, except by a run that must leave the memory's folder as it is.
+    let leaves_no_trace = matches!(cli.command, Command::Hook { no_record: true, .. }) || serve::store_dir::is_copy(&cli.db);
+    project::load_known_scopes_kept(&cli.db, !leaves_no_trace);
     match cli.command {
         Command::Hook { diagnose, actor, no_record } => cmd_hook(&cli.db, diagnose, actor, no_record),
         Command::Check(args) => cmd_check(&cli.db, &build_input(&args), args.json),
@@ -1455,7 +1458,9 @@ fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &str, no_recor
     let event_name: String =
         payload.as_ref().and_then(|p| p.get("hook_event_name")).and_then(|v| v.as_str()).unwrap_or("PreToolUse").to_string();
     let language = serve::plan::reply_language(db_path);
+    serve::trace::point("before the hook itself");
     let out = with_line_for_the_person(&event_name, hook_inner(db_path, Some(raw), actor, no_record), language.as_deref());
+    serve::trace::point("after the hook itself");
     // Every Stop and whether it held the turn, for doctor's volume line
     // (`serve::volume`, step 28).
     if let (true, "Stop", Some(p)) = (!no_record, event_name.as_str(), payload.as_ref()) {
@@ -1600,6 +1605,7 @@ fn anchors_of(shown: &[RankedItem]) -> Vec<(String, Vec<String>)> {
 }
 
 fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_record: bool) -> Option<HookOutput> {
+    serve::trace::point("start");
     // A COPY store (marker beside it) never records: it behaves as `--no-record`,
     // except that the once-per-context counts and the telemetry sidecar still work.
     let copy = serve::store_dir::is_copy(db_path);
@@ -2413,6 +2419,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
     // folder that belongs to no project still counts toward the project this
     // session was working in. The evaluation and the hard guards below use
     // this same answer; only serving keeps the folder's own.
+    serve::trace::point("before the session's project");
     let session_project = project::session_project(db_path, &session_id, session_cwd.as_deref());
     // This session's accrued work in its project, as of this very event: what
     // a skill call opening the evaluation routine is judged by (whether the
@@ -2429,6 +2436,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         None
     };
 
+    serve::trace::point("after the work record");
     // LEFTOVER SCRIPTS (`serve::leftover_scripts`): a script file this call is
     // about to write outside any git repository is noted, when the owner named
     // a tools folder, so the turn end can ask what to keep. Every other call
@@ -2445,8 +2453,10 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         );
     }
 
+    serve::trace::point("before the store is opened");
     let mut store = serve::store_dir::open_for_hook(db_path)?;
 
+    serve::trace::point("store open");
     match event_name.as_str() {
         "SessionStart" => {
             // The plan follows Claude Code's own file when it was only ever
@@ -2904,6 +2914,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
             // of what the owner typed that he never typed (`serve::hook_forge`).
             // Both guards read the call as it was cut, and every piece of a command that was too
             // long to be read whole.
+            serve::trace::point("before the wall");
             let protected = serve::write_guard::Protected::current(db_path)
                 .and_name_lock_in_store(&[serve::unpin_gate::PROTECTED_FILE, serve::prompt_record::FILE]);
             for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
@@ -2949,6 +2960,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 folder_project.as_deref(),
                 session_project.as_deref(),
             );
+            serve::trace::point("before the rules");
             // THE OWNER'S GO (step 26): a rule marked owner-approval is
             // answered only by the owner's own words in this session's main
             // transcript - read only when such a rule is reached.
@@ -2989,6 +3001,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 }
             }
 
+            serve::trace::point("after the rules");
             // THE WRITE MARKER (step 12): a THOR write this hook lets through
             // gets one more line of context, naming the call and the digest of
             // its arguments. Claude Code records it in the transcript as a
@@ -3072,7 +3085,9 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     // at what would have applied.
                     break 'served sink_warning.map(|block| HookOutput::Context { event_name, block, verdicts: Vec::new() });
                 }
+                serve::trace::point("before the notes are chosen");
                 let served = serve::serve(&store, &input);
+                serve::trace::point("the notes were chosen");
                 // WHAT THIS CONTEXT HAS NOT SEEN YET (step 27, one showing
                 // since step 28): a fact already shown in full to this
                 // session or subagent is not shown again. Display only -
@@ -3082,6 +3097,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                 if !no_record {
                     serve::volume::record_showing(db_path, &session_id, &arranged.displayed_ids(), arranged.suppressed);
                 }
+                serve::trace::point("the notes were arranged");
                 let rendered = render::render_text(&arranged.selection, &input);
                 let block = match (sink_warning, rendered) {
                     (Some(warning), Some(rendered)) => Some(format!("{warning}\n\n{rendered}")),

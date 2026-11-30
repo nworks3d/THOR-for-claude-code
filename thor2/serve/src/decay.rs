@@ -122,6 +122,53 @@ fn reaches_a_threshold(tally: &NoiseTally) -> bool {
     enough_marks(tally.placeless) || tally.places.values().any(|n| enough_marks(*n)) || tally.places.len() >= NOISE_PLACES_BEFORE_GLOBAL
 }
 
+/// The folds of `DecayContext::load` as they were last worked out, with what they were worked
+/// out from: the verdicts (`EventStore::verdict_fingerprint`) and the notes
+/// (`EventStore::projected_heads_fingerprint`; a note's own changes reset its verdicts).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptFolds {
+    verdicts: (i64, i64),
+    notes: (i64, i64),
+    ever_marked_useful: Vec<String>,
+    /// Per note: its marks that name no place, and its marks per place.
+    noise: Vec<(String, usize, std::collections::BTreeMap<String, usize>)>,
+}
+
+/// `DecayContext::folds`, KEPT BETWEEN HOOK CALLS. Every hook call that offers notes loads this,
+/// and working it out reads every verdict of the log and the whole history of each note that
+/// sits at a threshold: measured 2026-11-30 on a memory of 400 MB, 94 of the 118 ms such a
+/// call still took. Nothing in it changes until a verdict is given or a note is written, and
+/// both move a fingerprint, so the folds are kept beside the memory under those two
+/// (`<memory file>.verdict-folds.json`, one of the memory's own files) and worked out again
+/// only when one has moved. A store with no file, one whose projection is not current and one
+/// whose kept file cannot be read are worked out as before; a run that must leave the folder
+/// as it is reads a kept answer and writes none (`store_dir::write`).
+fn kept_folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
+    let Some(db) = store.path() else { return DecayContext::folds(store) };
+    let fingerprints = (|| {
+        let notes = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten()?;
+        Some((store.verdict_fingerprint().ok()?, notes))
+    })();
+    let Some((verdicts, notes)) = fingerprints else { return DecayContext::folds(store) };
+    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db").to_string();
+    let path = db.with_file_name(format!("{name}.verdict-folds.json"));
+    let kept: Option<KeptFolds> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+    if let Some(kept) = kept.filter(|k| k.verdicts == verdicts && k.notes == notes) {
+        let noise = kept.noise.into_iter().map(|(id, placeless, places)| (id, NoiseTally { placeless, places })).collect();
+        return (kept.ever_marked_useful.into_iter().collect(), noise);
+    }
+    let (ever_marked_useful, noise) = DecayContext::folds(store);
+    let mut useful: Vec<String> = ever_marked_useful.iter().cloned().collect();
+    useful.sort();
+    let mut tallies: Vec<(String, usize, std::collections::BTreeMap<String, usize>)> =
+        noise.iter().map(|(id, tally)| (id.clone(), tally.placeless, tally.places.clone())).collect();
+    tallies.sort();
+    if let Ok(text) = serde_json::to_string(&KeptFolds { verdicts, notes, ever_marked_useful: useful, noise: tallies }) {
+        let _ = crate::store_dir::write(&path, text);
+    }
+    (ever_marked_useful, noise)
+}
+
 /// Everything decay needs about the store, loaded once per call so a serving
 /// path folds the log a single time rather than once per candidate.
 pub struct DecayContext {
@@ -135,6 +182,14 @@ pub struct DecayContext {
 impl DecayContext {
     /// Load what a decay decision needs, once, from the real store: one pass over the verdict events.
     pub fn load(store: &EventStore) -> Self {
+        let (ever_marked_useful, noise) = kept_folds(store);
+        let flow_off = store.path().map(|db| crate::changelog_flow::off_keys(&db)).unwrap_or_default();
+        DecayContext { ever_marked_useful, noise, flow_off }
+    }
+
+    /// What `load` works out from the log, with nothing kept: the verdicts in one pass, and
+    /// for a note at a threshold its verdicts since it last changed.
+    fn folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
         // Deliberately does NOT fold the serving history any more: a serving
         // count decides nothing here, so loading it on every hook call would
         // be work done to reach a number nobody reads.
@@ -150,8 +205,7 @@ impl DecayContext {
             }
             *tally = crate::usefulness::tally_since_last_change(store, id);
         }
-        let flow_off = store.path().map(|db| crate::changelog_flow::off_keys(&db)).unwrap_or_default();
-        DecayContext { ever_marked_useful, noise, flow_off }
+        (ever_marked_useful, noise)
     }
 
     /// Was this item ever marked useful? Exposed so `status` can report the
@@ -348,6 +402,46 @@ mod tests {
         let mut noise = HashMap::new();
         noise.insert(id.to_string(), NoiseTally::placeless(n));
         DecayContext { ever_marked_useful: HashSet::new(), noise, flow_off: HashSet::new() }
+    }
+
+    /// What is kept between calls is what the log says, after every kind of write that can
+    /// change it: a verdict, a verdict at a place, a mark of usefulness, and a rewrite of the
+    /// note (which starts its verdicts again). The kept file is really used in between.
+    #[test]
+    fn the_kept_folds_follow_every_verdict_and_every_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let kept = dir.path().join("thor.db.verdict-folds.json");
+        let mut store = EventStore::new(&db).unwrap();
+        let mut note = bound("i1");
+        note.falsifier = Some("the rule turns out wrong".to_string());
+        note.project = Some("demo".to_string());
+        model::store::declare(&mut store, "s", "l", "a", &note).unwrap();
+        let same = |store: &EventStore, what: &str| {
+            let (kept_useful, kept_noise) = kept_folds(store);
+            let (useful, noise) = DecayContext::folds(store);
+            assert_eq!((kept_useful, kept_noise), (useful, noise), "{what}");
+        };
+        same(&store, "a new memory");
+        assert!(kept.exists(), "the folds are kept beside the memory");
+        for n in 0..NOISE_MARKS_BEFORE_STALE {
+            crate::mark::record_noise(&mut store, "s", "l", "a", &format!("2026-08-0{}T00:00:00Z", n + 1), "i1", None).unwrap();
+            same(&store, "after a noise mark");
+        }
+        assert!(DecayContext::load(&store).is_stale(&note), "the marks count through the kept folds");
+        let stamp = std::fs::read_to_string(&kept).unwrap();
+        same(&store, "asked again with nothing written");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), stamp, "nothing written, nothing worked out again");
+        let mut rewritten = note.clone();
+        rewritten.text = "rule i1, said another way".to_string();
+        model::store::revise(&mut store, "s", "l", "a", &note, &rewritten).unwrap();
+        same(&store, "after the note was rewritten");
+        assert!(!DecayContext::load(&store).is_stale(&rewritten), "a rewrite starts its verdicts again");
+        crate::mark::record_useful(&mut store, "s", "l", "a", "2026-08-09T00:00:00Z", "i1", None).unwrap();
+        same(&store, "after a mark of usefulness");
+        // A kept file that does not belong to this state of the log is not used.
+        std::fs::write(&kept, stamp).unwrap();
+        same(&store, "with a kept file of an older state");
     }
 
     #[test]

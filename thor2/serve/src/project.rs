@@ -57,7 +57,51 @@ pub use model::checkout::{
 /// start of a command that resolves folders (a hook, doctor, install, the
 /// tool server).
 pub fn load_known_scopes(db: &Path) {
-    let scopes = thor_core::event_store::EventStore::open_read_only(db).map(|store| model::store::resolvable_scope_counts(&store)).unwrap_or_default();
+    load_known_scopes_kept(db, true);
+}
+
+/// The scopes as they were last worked out, with the state of the memory's notes they were
+/// worked out from (`EventStore::projected_heads_fingerprint`).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptScopes {
+    fingerprint: (i64, i64),
+    scopes: Vec<(String, i64)>,
+}
+
+/// Where the scopes are kept: `<memory file>.scope-names.json`, one of the memory's own files.
+fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
+    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db");
+    db.with_file_name(format!("{name}.scope-names.json"))
+}
+
+/// `load_known_scopes`, kept between calls. EVERY hook call starts here, and working the
+/// scopes out reads every note of the memory: measured 2026-11-30 on a memory of 400 MB, 217
+/// of the 411 ms of a hook call that had nothing to judge. The scopes change only when a note
+/// is created, revised, retracted or resolved, which is exactly when the fingerprint of the
+/// notes moves, so the answer is kept beside the memory under that fingerprint and worked out
+/// again only when it has moved. `keep` false (a run that must leave the folder as it is)
+/// still reads a kept answer, and writes none. A memory whose projection is not current, or
+/// that cannot be read, is worked out the old way every time.
+pub fn load_known_scopes_kept(db: &Path, keep: bool) {
+    let Ok(store) = thor_core::event_store::EventStore::open_read_only(db) else {
+        use_known_scopes(Vec::new());
+        return;
+    };
+    let fingerprint = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten();
+    let path = kept_scopes_path(db);
+    if let Some(fingerprint) = fingerprint {
+        let kept: Option<KeptScopes> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(kept) = kept.filter(|k| k.fingerprint == fingerprint) {
+            use_known_scopes(kept.scopes);
+            return;
+        }
+    }
+    let scopes = model::store::resolvable_scope_counts(&store);
+    if let (Some(fingerprint), true) = (fingerprint, keep) {
+        if let Ok(text) = serde_json::to_string(&KeptScopes { fingerprint, scopes: scopes.clone() }) {
+            let _ = crate::store_dir::write(&path, text);
+        }
+    }
     use_known_scopes(scopes);
 }
 

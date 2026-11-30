@@ -1909,6 +1909,18 @@ impl EventStore {
         rows.collect()
     }
 
+    /// The log position of the newest verdict (`item_marked_useful`, `item_marked_noise`) and
+    /// how many verdicts the log holds: it moves with every verdict, and with nothing else. One
+    /// lookup on the index of kinds. What a caller keeps from `verdict_places` is still good
+    /// while this has not moved.
+    pub fn verdict_fingerprint(&self) -> SqlResult<(i64, i64)> {
+        self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0), COUNT(*) FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     /// Every verdict (`item_marked_useful`, `item_marked_noise`) as `(seq, kind,
     /// entity_id, place)`, in log order, `place` being the `"place"` the verdict's
     /// body names, when it names one. The body is read only for the rows that

@@ -194,17 +194,21 @@ fn judged_in(
 ) -> Judgement {
     let file_path = tool_input.and_then(|t| t.get("file_path")).and_then(|v| v.as_str());
     let mut judged = file_write_in(live, tool_name, file_path, tool_input, project, root, cwd);
+    crate::trace::point("rules: the file write was judged");
     if judged.verdict.is_some() {
         return judged;
     }
     let call = Call::of(live, tool_name, tool_input, project, cwd);
+    crate::trace::point("rules: the call was read");
     let by_command = command_in(live, tool_name, project, tool_input, call.as_ref(), root, cwd);
+    crate::trace::point("rules: the command was judged");
     judged.pools.command = by_command.pools.command;
     if by_command.verdict.is_some() {
         judged.verdict = by_command.verdict;
         return judged;
     }
     judged.verdict = requires_in(live, tool_name, tool_input, call.as_ref(), project, owner);
+    crate::trace::point("rules: what the call must carry was judged");
     judged
 }
 
@@ -400,7 +404,7 @@ fn tool_in(live: &Live, tool: &str, project: Option<&str>, tool_input: Option<&V
     let fields = tool_input.map(tool_call_fields).unwrap_or_default();
     let segments = [shell::tool_segment_with_fields(tool, &content, &fields)];
     let projects = [project.map(str::to_string)];
-    let verdict = absent_guard::find_command_violation_in(live.items(), &segments, Some(&projects), root).map(|(reason, anchor)| Verdict {
+    let verdict = absent_guard::find_command_violation_in(live.checked(), &segments, Some(&projects), root).map(|(reason, anchor)| Verdict {
         rule_id: absent_guard::rule_id_of(&reason).map(str::to_string),
         target: tool.to_string(),
         repeat: Some(RepeatKey::Command(absent_guard::attempt_key(&anchor, Some(tool)))),
@@ -538,7 +542,7 @@ fn requires_in(
     if content.is_empty() {
         return None;
     }
-    let candidates = live.items();
+    let candidates = live.checked();
     let reason = match call {
         Some(call) => absent_guard::find_requires_violation_owned(&candidates, &call.segments, Some(&call.projects), &content, owner),
         None => {
@@ -720,9 +724,18 @@ fn owned(pool: std::rc::Rc<Vec<LiveItem>>) -> Vec<LiveItem> {
 /// under - each read from the store the first time it is asked, and never
 /// again: the project scope of a call and its `requires` arm share one read
 /// (one per hook call, or one for a whole replay of many calls).
+/// The checked rules as they were last read, with the state of the notes they were read from.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptChecked {
+    fingerprint: (i64, i64),
+    items: Vec<model::item::Item>,
+}
+
 pub struct Live<'a> {
     store: &'a EventStore,
     items: std::cell::OnceCell<Vec<LiveItem>>,
+    /// The live items that carry a check (`Live::checked`).
+    checked: std::cell::OnceCell<Vec<LiveItem>>,
     projects: std::cell::OnceCell<HashSet<String>>,
     /// Each known project's registered remotes, normalised, to the project.
     remote_owners: std::cell::OnceCell<HashMap<String, String>>,
@@ -739,6 +752,7 @@ impl<'a> Live<'a> {
         Live {
             store,
             items: std::cell::OnceCell::new(),
+            checked: std::cell::OnceCell::new(),
             projects: std::cell::OnceCell::new(),
             remote_owners: std::cell::OnceCell::new(),
             replay: false,
@@ -758,11 +772,13 @@ impl<'a> Live<'a> {
         !self.replay
     }
 
-    /// `live::candidates_for` for `input` - read once per pool in a replay.
+    /// `live::candidates_for` for `input`, read once per pool. A pool depends on the kinds of
+    /// place an input names, never on their values (`live::candidate_pool_key`), and a `Live`
+    /// judges one store that does not change under it, so the same pool is never read twice.
+    /// Until 2026-11-30 only a replay kept its pools: a hook call read the pool again for
+    /// EVERY file a command writes, 12 ms each on a large memory, so a command of 600 writes
+    /// took 8 seconds and one of 2,000 took 25.
     fn candidates(&self, input: &ServeInput) -> std::rc::Rc<Vec<LiveItem>> {
-        if !self.replay {
-            return std::rc::Rc::new(live::candidates_for(self.store, input));
-        }
         let key = live::candidate_pool_key(input);
         if let Some(known) = self.pools.borrow().get(&key) {
             return known.clone();
@@ -827,6 +843,46 @@ impl<'a> Live<'a> {
     /// Every live item of the store (`live::live_items`).
     pub fn items(&self) -> &[LiveItem] {
         self.items.get_or_init(|| live::live_items(self.store))
+    }
+
+    /// The live items that can refuse a call at all: the ones that fire and carry a check. The
+    /// two arms that walk "every" item (`tool_in`, `requires_in`) look at no other, so this is
+    /// what they are handed.
+    ///
+    /// KEPT BETWEEN HOOK CALLS. Reading every live item costs a parse of the whole memory at
+    /// every tool call (measured 2026-11-30 on a memory of 400 MB: 76 of the 200 ms of a call
+    /// with nothing to judge), for a list that only a few hundred items are on and that
+    /// changes only when a note is created, revised, retracted or resolved. It is kept beside
+    /// the memory under the fingerprint of its notes (`<memory file>.checked-rules.json`, one
+    /// of the memory's own files, behind the same wall) and read again from the store only
+    /// when that fingerprint has moved. A replay (`for_replay`), a store with no file of its
+    /// own and a store whose projection is not current read the store, as before; a run that
+    /// must leave the folder as it is reads a kept list and writes none (`store_dir::write`).
+    pub fn checked(&self) -> &[LiveItem] {
+        self.checked.get_or_init(|| {
+            let carries_a_check = |li: &LiveItem| li.item.kind.can_fire() && li.item.check.is_some();
+            let from_store = || self.items().iter().filter(|li| carries_a_check(li)).cloned().collect::<Vec<_>>();
+            let kept_at = match (self.replay, self.store.path()) {
+                (false, Some(db)) => {
+                    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("thor.db").to_string();
+                    db.with_file_name(format!("{name}.checked-rules.json"))
+                }
+                _ => return from_store(),
+            };
+            let Some(fingerprint) = self.store.heads_projection_current().then(|| self.store.projected_heads_fingerprint().ok()).flatten() else {
+                return from_store();
+            };
+            let kept: Option<KeptChecked> = std::fs::read_to_string(&kept_at).ok().and_then(|text| serde_json::from_str(&text).ok());
+            if let Some(kept) = kept.filter(|k| k.fingerprint == fingerprint) {
+                return kept.items.into_iter().map(|item| LiveItem { id: item.id.clone(), item }).collect();
+            }
+            let items = from_store();
+            let keep = KeptChecked { fingerprint, items: items.iter().map(|li| li.item.clone()).collect() };
+            if let Ok(text) = serde_json::to_string(&keep) {
+                let _ = crate::store_dir::write(&kept_at, text);
+            }
+            items
+        })
     }
 
     /// Whether a live item of the store is filed under `project` - a project

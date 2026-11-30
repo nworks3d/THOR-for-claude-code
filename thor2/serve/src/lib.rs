@@ -169,6 +169,7 @@ pub mod thor_bugs;
 pub mod time;
 pub mod stop_budget;
 pub mod crowding_seen;
+pub mod trace;
 pub mod turn_violation;
 pub mod unpin_gate;
 pub mod session_upkeep;
