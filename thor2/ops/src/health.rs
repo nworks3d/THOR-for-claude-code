@@ -2550,7 +2550,8 @@ const WORK_CLOCK_SESSIONS_READ: usize = 40;
 /// its newest valid evaluation (or the last `EVAL_FLOOR_DAYS` days, whichever
 /// is later) - the sessions the sidecar holds for the project and the Claude
 /// Code sessions the log shows working in it, each transcript read to its
-/// tail, parallel minutes counted once. Silent unless the two differ by more
+/// tail (a helper's file finished before that window is not opened, see
+/// `serve::attest::session_timeline_since`), parallel minutes counted once. Silent unless the two differ by more
 /// than `WORK_CLOCK_TOLERANCE_MINUTES`: a sidecar any local process can write
 /// is named when it has drifted from what really happened.
 pub fn work_clock_line(db: &Path, project: Option<&str>) -> Option<String> {
@@ -2583,7 +2584,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     let lines: Vec<serve::attest::TimedLine> = sessions
         .iter()
         .take(WORK_CLOCK_SESSIONS_READ)
-        .flat_map(|id| serve::attest::session_timeline(root, id))
+        .flat_map(|id| serve::attest::session_timeline_since(root, id, Some(since)))
         .collect();
     if lines.is_empty() {
         return None;
@@ -6119,6 +6120,44 @@ mod tests {
         seed_eval_debt_state(&db, "thor", state(40));
         assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "within 15 minutes: silent");
         assert_eq!(work_clock_line_in(&db, None, Some(&root)), None, "no project: silent");
+    }
+
+    /// The cross-check counts work since the last evaluation (or the last week), so a helper's
+    /// file that was last written long before that is not opened. A long conversation has hundreds
+    /// of finished helpers, and reading the tail of each took 17 of doctor's 49 seconds on a large
+    /// memory (measured 2026-11-30). The file here would add an hour if it were read.
+    #[test]
+    fn work_clock_line_does_not_open_a_helper_file_finished_before_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        drop(EventStore::new(&db).unwrap());
+        let root = dir.path().join("projects");
+        let checkout = dir.path().join("checkouts").join("thor");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".thor-project"), "thor\n").unwrap();
+        let session = "5e1f0c3a-0000-4000-8000-00000000d0c8";
+        let now = serve::time::now_unix();
+        let main = serve::attest::fixture::work_in(&root, session, &checkout, now - 50 * 60, 45);
+        let helpers = main.parent().unwrap().join(session).join("subagents");
+        std::fs::create_dir_all(&helpers).unwrap();
+        let old = helpers.join("agent-old.jsonl");
+        let lines: Vec<String> = (0..=60)
+            .map(|minute| {
+                let at = serve::time::iso8601_from_unix(now - 3 * 3600 + minute * 60);
+                serde_json::json!({"type": "assistant", "timestamp": at, "cwd": checkout.to_string_lossy(), "isSidechain": true}).to_string()
+            })
+            .collect();
+        std::fs::write(&old, lines.join("\n") + "\n").unwrap();
+        let finished = std::time::UNIX_EPOCH + std::time::Duration::from_secs((now - 30 * 86_400) as u64);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(finished).unwrap();
+        let work = serve::usefulness::SessionWorkState { anchor_unix: Some(now - 3600), accrued_secs: 40 * 60, last_event_unix: Some(now), ..Default::default() };
+        let state = serve::usefulness::ProjectEvalState {
+            sessions: std::collections::BTreeMap::from([(session.to_string(), work.clone())]),
+            work,
+            ..Default::default()
+        };
+        seed_eval_debt_state(&db, "thor", state);
+        assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "40 min against the 45 of the main file: silent");
     }
 
     /// Case named in the build brief (doctor tail): the most recently active
