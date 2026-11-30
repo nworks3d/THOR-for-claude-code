@@ -771,6 +771,69 @@ mod tests {
         assert!(!ok(""));
     }
 
+    /// THE GO IS FOUND IN A REAL TRANSCRIPT. The other tests of the owner's go build the transcript
+    /// line and the owner record from one literal string in a hand-made shape. This one reads line
+    /// shapes Claude Code really wrote (`tests/data/owner_go_transcript.ndjson`, personal text
+    /// blanked: a question of the assistant, a task notification, the owner's answer, a compaction
+    /// summary, the assistant again, and a message the owner typed while a turn ran, saved as a
+    /// `queued_command` attachment) and an owner record written through `prompt_record`'s own
+    /// writer from hook payloads, with another session's message and a scheduled task's prompt
+    /// among them. The witness finds the go; a record that does not hold the message finds none.
+    #[test]
+    fn a_go_is_found_in_a_real_transcript_beside_foreign_lines() {
+        const SESSION: &str = "5e1f0c3a-0000-4000-8000-000000000b05";
+        let transcript = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("owner_go_transcript.ndjson");
+        let now = 1_791_000_000;
+        let hook = |db: &Path, session: &str, prompt: &str, at: i64| {
+            let payload = serde_json::json!({ "session_id": session, "prompt": prompt, "hook_event_name": "UserPromptSubmit" });
+            crate::prompt_record::record(db, payload["session_id"].as_str().unwrap(), payload["prompt"].as_str().unwrap(), at);
+        };
+        let take_down = |because: &str| {
+            serde_json::json!({
+                "session_id": SESSION,
+                "transcript_path": transcript.to_string_lossy(),
+                "tool_name": "mcp__thor__unpin",
+                "tool_input": { "id": "fixture-note-id", "because": because },
+            })
+        };
+        let quote = "\"Yes, go ahead and take it down.\"";
+
+        // The record of the owner's prompts, as the UserPromptSubmit hook writes it, with foreign
+        // entries between his two messages.
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&db).unwrap();
+        hook(&db, SESSION, "Yes, go ahead and take it down.", now - 100);
+        hook(&db, "0a0a0a0a-1111-4222-8333-444444444444", "A message typed in another session of his.", now - 99);
+        hook(&db, SESSION, "<task-notification>\n<task-id>fixture</task-id>\n</task-notification>", now - 98);
+        hook(&db, SESSION, "Thanks, carry on with the tests.", now - 97);
+
+        // The real shapes read as the owner's two messages, each with the assistant text before it.
+        assert_eq!(
+            owner_pairs(&transcript),
+            vec![
+                ("Yes, go ahead and take it down.".to_string(), "Should I unpin fixture-note-id? It no longer needs to come along in every conversation.\n".to_string()),
+                ("Thanks, carry on with the tests.".to_string(), "Done with that. Anything else?\n".to_string()),
+            ],
+            "the task notification and the compaction summary are no owner message, the queued prompt is"
+        );
+
+        witness(&db, &take_down(quote), now);
+        assert!(owner_go_recorded(&db, "fixture-note-id", quote, Some(SESSION), now), "his whole message, after a question naming the note");
+        assert!(!owner_go_recorded(&db, "fixture-note-id", "\"go ahead\"", Some(SESSION), now), "a piece of his message");
+        assert!(!owner_go_recorded(&db, "another-note", quote, Some(SESSION), now), "another note");
+        assert!(!owner_go_recorded(&db, "fixture-note-id", quote, Some("another-session"), now), "another session");
+
+        // THE PROOF IT CAN FAIL: a record that does not hold his message finds no go, whatever the
+        // transcript says.
+        let empty = tempfile::tempdir().unwrap();
+        let bare = empty.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&bare).unwrap();
+        hook(&bare, SESSION, "Something else he typed.", now - 100);
+        witness(&bare, &take_down(quote), now);
+        assert!(!owner_go_recorded(&bare, "fixture-note-id", quote, Some(SESSION), now), "his message is not in THOR's own record");
+    }
+
     /// A yes after a question that asks to PIN the note is a go for a pin, in five languages,
     /// and for nothing else: it takes no note down, and a yes to a take-down question pins none.
     #[test]
