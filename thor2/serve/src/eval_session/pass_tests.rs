@@ -763,10 +763,17 @@ fn the_pass_stops_at_its_time_box_and_resumes() {
     let short = short_ask(&fx.store, &cut, 2, "today", "thor-eval");
     assert!(short.contains(model::store::STILL_DECIDING) && !short.contains("nothing on the lists is left"), "{short}");
     // A pass its caller stopped waiting for writes no batch record: nobody would be shown its note.
-    let late = decide_by(&mut fx.store, cut.clone(), Instant::now());
-    assert!(!late.frozen.decided());
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(!open_evaluation(&fx.store, S3, "beta").unwrap().frozen.decided(), "the late pass wrote its record");
+    // Three Stops in a row whose time is over at once: each pass thread is held until the
+    // caller has given up, then released and waited for, so nothing here depends on timing.
+    for stop in 1..=3 {
+        let (release, hold) = std::sync::mpsc::channel();
+        let (finished, done) = std::sync::mpsc::channel();
+        let late = decide_by_gated(&mut fx.store, cut.clone(), Instant::now(), Some((hold, finished)));
+        assert!(!late.frozen.decided(), "stop {stop}");
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(60)).expect("the late pass finished");
+        assert!(!open_evaluation(&fx.store, S3, "beta").unwrap().frozen.decided(), "the late pass of stop {stop} wrote its record");
+    }
     let resumed = resume(&mut fx.store, S3);
     assert_eq!(resumed.len(), 1);
     assert!(resumed[0].frozen.decided() && resumed[0].id == cut.id);

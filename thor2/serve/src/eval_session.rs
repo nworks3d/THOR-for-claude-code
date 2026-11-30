@@ -425,14 +425,31 @@ pub fn decide(store: &mut EventStore, start: EvaluationStart, time_box: Duration
 /// process, and the next Stop or call goes on from the saved verdicts (`resume`). Every verdict is
 /// one write, so nothing is half done.
 pub fn decide_by(store: &mut EventStore, start: EvaluationStart, end: Instant) -> EvaluationStart {
+    decide_by_gated(store, start, end, None)
+}
+
+/// A test's hold on the pass thread of `decide_by_gated`: the thread waits for the first channel
+/// before it starts, and sends on the second when it has finished, so a test settles what the
+/// thread did without sleeping and without racing it.
+pub(crate) type PassGate = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>);
+
+/// `decide_by`, with the pass thread held by `pass_gate` (tests only; `None` runs it freely).
+pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, end: Instant, pass_gate: Option<PassGate>) -> EvaluationStart {
     let Some(db) = store.path().filter(|_| !start.frozen.decided()) else { return start };
     let (session, project) = (start.frozen.session.clone(), start.frozen.project.clone());
     let kept = start.clone();
     let given_up = std::sync::Arc::new(std::sync::Mutex::new(false));
     let gate = given_up.clone();
     let work = move |own: &mut EventStore, start: EvaluationStart| {
+        if let Some((release, _)) = &pass_gate {
+            let _ = release.recv();
+        }
         GIVEN_UP.with(|g| *g.borrow_mut() = Some(gate));
-        decide_until_end(own, start, end)
+        let decided = decide_until_end(own, start, end);
+        if let Some((_, finished)) = &pass_gate {
+            let _ = finished.send(());
+        }
+        decided
     };
     match run_bounded(&db, start, end, work) {
         // The thread wrote through its own connection: read the record back on this one.
