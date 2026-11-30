@@ -169,6 +169,14 @@ fn write_atomic_with(path: &Path, contents: &[u8], flush: bool) -> std::io::Resu
     // refused. It is tried again for up to a second: with only a fifth of a second a busy
     // machine (a build running beside the hooks) dropped a state write now and then, and a
     // dropped write is how a "said once" line comes back.
+    //
+    // WRITERS OF ONE PROCESS TAKE TURNS. The retries are for a writer in ANOTHER process, which
+    // is rare. Ten threads of one process renaming over the same file at once refuse each other
+    // far more often, and on a loaded machine a thread could lose every one of its two hundred
+    // tries (seen 2026-11-30: "access denied" after a full second). Inside one process there is
+    // nothing to gain from racing, so the renames of a process go one at a time.
+    static RENAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = RENAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut last = Ok(());
     for _ in 0..200 {
         match std::fs::rename(&temp, path) {

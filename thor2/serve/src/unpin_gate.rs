@@ -69,6 +69,28 @@ pub fn is_pin_call(tool_name: &str) -> bool {
     ["remember", "revise", "pin", "resolve"].iter().any(|t| tool_name == *t || tool_name.ends_with(&format!("__{t}")))
 }
 
+/// What a call asks the owner's go for: taking a note down or loosening it, or pinning it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    TakeDown,
+    Pin,
+}
+
+/// A call that ADDS a pin asks for a pin: the pin tool, and a remember or revise that sets
+/// `always`. Every other gated call asks for a take-down.
+pub fn asked_by(tool_name: &str, input: &serde_json::Value) -> Asked {
+    let tool = tool_name.rsplit("__").next().unwrap_or(tool_name);
+    let always = match input.get("always") {
+        Some(serde_json::Value::Bool(set)) => *set,
+        Some(serde_json::Value::String(text)) => text == "true",
+        _ => false,
+    };
+    match tool == "pin" || (matches!(tool, "remember" | "revise") && always) {
+        true => Asked::Pin,
+        false => Asked::TakeDown,
+    }
+}
+
 /// Does this binding list carry `Always`?
 pub fn is_pinned(bindings: &[Binding]) -> bool {
     bindings.iter().any(|b| matches!(b, Binding::Always))
@@ -426,13 +448,22 @@ pub fn owner_quote_matches(because: &str, id: &str, pairs: &[(String, String)]) 
 /// `owner_quote_matches` that also knows the ids of the live notes (`live_ids`), so a question that
 /// names a second real note does not count as a question about this one.
 pub fn owner_quote_matches_among(because: &str, id: &str, pairs: &[(String, String)], live_ids: &[String]) -> bool {
+    owner_quote_matches_for(Asked::TakeDown, because, id, pairs, live_ids)
+}
+
+/// `owner_quote_matches_among` for what the call asks his go for. A plain yes counts only after
+/// a question about that very thing: a question that asks to PIN the note for a pin, one that
+/// asks to take it down for a take-down. Until 2026-11-30 every question was held to the
+/// take-down verbs, so the owner's yes to "should this come along in every conversation?" was
+/// refused, and a pin on his word needed him to type the note's id.
+pub fn owner_quote_matches_for(asked: Asked, because: &str, id: &str, pairs: &[(String, String)], live_ids: &[String]) -> bool {
     let quotes = crate::order_earlier::quote_candidates(because);
     pairs.iter().any(|(message, before)| {
         // An answer that does not name the note counts as a go only when it is no refusal.
         // The id is the same id in any case: a phone writes the first letter of a message as a
         // capital, and a go that began with the note's id was refused for it (audit of 2026-11-29).
         let named = names_as_a_token(&normalised(message), &normalised(id));
-        let about_this_note = named || (is_a_go(message) && asks_only_about(before, id, live_ids));
+        let about_this_note = named || (is_a_go(message) && asks_only_about(asked, before, id, live_ids));
         about_this_note && quotes.iter().any(|q| crate::order_earlier::plain(message) == *q)
     })
 }
@@ -464,6 +495,22 @@ fn normalised(text: &str) -> String {
     hidden_chars_out(text).to_lowercase()
 }
 
+/// Words of a question that asks to PIN a note, that is to bring it into every conversation, in
+/// nl, en, de, fr and es (lower case; matched where a word starts, so `pin` is not found in
+/// `opinion` or `unpin`). In another language the owner names the note in his own message.
+const PIN_STEMS: [&str; 30] = [
+    "pin", "every conversation", "each conversation", "every session", "each session", "always", "start block",
+    "vastpin", "vastzet", "elk gesprek", "ieder gesprek", "elke sessie", "altijd", "bovenaan", "vooraan", "startblok", "meekom", "meekomt",
+    "anpinn", "anheft", "jedes gespr", "jedem gespr", "immer",
+    "\u{e9}pingl", "epingl", "chaque conversation", "toujours",
+    "fijar", "cada conversaci", "siempre",
+];
+
+/// Whether `stem` stands in `text` at the start of a word.
+fn starts_a_word_in(text: &str, stem: &str) -> bool {
+    text.match_indices(stem).any(|(at, _)| !text[..at].chars().next_back().is_some_and(char::is_alphanumeric))
+}
+
 /// Stems of the verbs that take a note down or loosen it, in nl, en, de, fr and es.
 const TAKE_DOWN_STEMS: [&str; 34] = [
     "unpin", "retract", "remov", "delet", "drop", "loosen", "take down", "taking down", "lift", "detach", "relax", "loskoppel",
@@ -477,7 +524,7 @@ const TAKE_DOWN_STEMS: [&str; 34] = [
 /// a question mark, and the id of no other LIVE note may stand anywhere in the message (an ordinary
 /// word with a hyphen in it is not an id, so it blocks nothing). A message that merely mentions the
 /// id, or lists several notes, is no question to answer yes to.
-fn asks_only_about(before: &str, id: &str, live_ids: &[String]) -> bool {
+fn asks_only_about(asked: Asked, before: &str, id: &str, live_ids: &[String]) -> bool {
     let (before, id) = (normalised(before), normalised(id));
     let id_char = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     let others = before.split(|c: char| !id_char(c)).any(|w| w != id && live_ids.iter().any(|l| normalised(l) == w));
@@ -488,7 +535,11 @@ fn asks_only_about(before: &str, id: &str, live_ids: &[String]) -> bool {
     // done to it (unpin, retract, remove, loosen). A passing mention ("Shall I run the build (<id>)?")
     // is not a question about the note. A short question that names nothing ("Mag dat?") counts when
     // the sentence right before it, in the same message, is the one that names the note and the verb.
-    let about = |sentence: &str| names_as_a_token(sentence, &id) && TAKE_DOWN_STEMS.iter().any(|v| sentence.contains(v));
+    let says_it = |sentence: &str| match asked {
+        Asked::TakeDown => TAKE_DOWN_STEMS.iter().any(|v| sentence.contains(v)),
+        Asked::Pin => PIN_STEMS.iter().any(|v| starts_a_word_in(sentence, v)),
+    };
+    let about = |sentence: &str| names_as_a_token(sentence, &id) && says_it(sentence);
     let mut sentences: Vec<(String, char)> = Vec::new();
     let mut current = String::new();
     for c in before.chars() {
@@ -536,7 +587,8 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
     let live_ids: Vec<String> = thor_core::event_store::EventStore::open_existing(db)
         .map(|store| crate::live::live_items(&store).into_iter().map(|l| l.id).collect())
         .unwrap_or_default();
-    if !owner_quote_matches_among(because, id, &pairs, &live_ids) {
+    let tool_name = payload.get("tool_name").and_then(|v| v.as_str()).unwrap_or_default();
+    if !owner_quote_matches_for(asked_by(tool_name, input), because, id, &pairs, &live_ids) {
         return;
     }
     let path = go_path(db);
@@ -717,6 +769,37 @@ mod tests {
         assert!(ok("Shall I unpin note-x or fix the pre-commit hook?"), "an ordinary hyphenated word is no id");
         assert!(!ok("Shall I unpin note-xy?"), "a longer id is another note");
         assert!(!ok(""));
+    }
+
+    /// A yes after a question that asks to PIN the note is a go for a pin, in five languages,
+    /// and for nothing else: it takes no note down, and a yes to a take-down question pins none.
+    #[test]
+    fn a_yes_to_a_pin_question_is_a_go_for_the_pin_and_only_for_the_pin() {
+        let live: Vec<String> = ["note-x", "note-y"].iter().map(|s| s.to_string()).collect();
+        let yes = |asked: Asked, before: &str| owner_quote_matches_for(asked, "he said \"ja harde eis\"", "note-x", &[("ja harde eis".to_string(), before.to_string())], &live);
+        for question in [
+            "Wil je dat deze regel (note-x) ook bovenaan elk THOR-gesprek meekomt?",
+            "Should note-x come along in every conversation?",
+            "Shall I pin note-x?",
+            "Soll note-x in jedes Gespr\u{e4}ch mitkommen?",
+            "Dois-je \u{e9}pingler note-x ?",
+            "Debo fijar note-x?",
+        ] {
+            assert!(yes(Asked::Pin, question), "{question}");
+            assert!(!yes(Asked::TakeDown, question), "a yes to a pin takes nothing down: {question}");
+        }
+        assert!(!yes(Asked::Pin, "Shall I unpin note-x?"), "a yes to a take-down pins nothing");
+        assert!(!yes(Asked::Pin, "What is your opinion on note-x?"), "pin is not found inside another word");
+        assert!(!yes(Asked::Pin, "Shall I pin note-x and note-y?"), "a second real note blocks it");
+        assert!(!yes(Asked::Pin, "I will pin note-x now."), "a statement is no question");
+        // Which of the two a call asks for.
+        let call = |tool: &str, input: serde_json::Value| asked_by(tool, &input);
+        assert_eq!(call("mcp__thor__pin", serde_json::json!({"id": "note-x"})), Asked::Pin);
+        assert_eq!(call("mcp__thor__revise", serde_json::json!({"id": "note-x", "always": true})), Asked::Pin);
+        assert_eq!(call("mcp__thor__remember", serde_json::json!({"id": "note-x", "always": "true"})), Asked::Pin);
+        assert_eq!(call("mcp__thor__revise", serde_json::json!({"id": "note-x", "always": false})), Asked::TakeDown);
+        assert_eq!(call("mcp__thor__unpin", serde_json::json!({"id": "note-x"})), Asked::TakeDown);
+        assert_eq!(call("mcp__thor__retract", serde_json::json!({"id": "note-x"})), Asked::TakeDown);
     }
 
     #[test]
