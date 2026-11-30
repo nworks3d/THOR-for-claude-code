@@ -136,10 +136,10 @@ pub const LEGACY_TRIGGER_LIMIT: usize = 120;
 
 /// Record one `ItemServed` event per shown item id, each carrying `trigger`
 /// - see `ItemServed::trigger`'s own doc comment for what the three shapes
-/// (a command, a file path, or `"session start"`) mean and the defect naming
-/// them closes. Every other behaviour (fail-open on a broken log, one event
-/// per id) is identical to `record_delivery` above, which is now simply this
-/// function called with `None`.
+///   (a command, a file path, or `"session start"`) mean and the defect naming
+///   them closes. Every other behaviour (fail-open on a broken log, one event
+///   per id) is identical to `record_delivery` above, which is now simply this
+///   function called with `None`.
 ///
 /// `trigger` is truncated to `TRIGGER_LIMIT` HERE, once, rather than trusted
 /// to every caller: `bin/serve.rs`'s own call sites pass a raw command line

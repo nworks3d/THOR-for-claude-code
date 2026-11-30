@@ -1517,7 +1517,7 @@ fn filing_context(
 /// so. When `item` carries a check that holds now - a command check always
 /// does; a file check when it holds in the project's registered working copy
 /// - the warning names it. A file check THOR cannot try here is named too, as
-/// "could not be tried". `None` for an item with no check.
+///   "could not be tried". `None` for an item with no check.
 fn lost_check_warning(store: &EventStore, item: &model::item::Item) -> Option<String> {
     let check = item.check.as_ref()?;
     let named = model::store::check_named(check);

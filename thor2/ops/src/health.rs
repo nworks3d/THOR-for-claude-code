@@ -3037,12 +3037,12 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check::Outcome`'s own doc comment), and this says nothing about whether
 /// the two checks could ever coexist in principle. That structural question
 /// - can they NEVER both hold, regardless of the file's content - is GROUND
-/// 29's own job (`model::gate::opposing_literals`), refused at write time;
-/// this line answers a narrower, purely empirical one about right now, and
-/// on purpose does NOT feed the write gate either way: a false alarm here is
-/// exactly as expensive as one at write time, and this signal is measured
-/// against the file as it happens to stand today, never proven the way
-/// GROUND 29's structural test is.
+///   29's own job (`model::gate::opposing_literals`), refused at write time;
+///   this line answers a narrower, purely empirical one about right now, and
+///   on purpose does NOT feed the write gate either way: a false alarm here is
+///   exactly as expensive as one at write time, and this signal is measured
+///   against the file as it happens to stand today, never proven the way
+///   GROUND 29's structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -5963,11 +5963,11 @@ mod tests {
     /// project` above), but the evaluation tail names nothing at all - not
     /// a report clause, not a coverage status, not an ask count
     /// - and says plainly that the evaluation is only ever asked inside a
-    /// project. Proven even with a sidecar entry already carrying an ask
-    /// count and a first-asked clock - the exact shape a sidecar written
-    /// before this fix could still carry (see `usefulness::update_eval_
+    ///   project. Proven even with a sidecar entry already carrying an ask
+    ///   count and a first-asked clock - the exact shape a sidecar written
+    ///   before this fix could still carry (see `usefulness::update_eval_
     /// debt_state`'s own doc comment) - to show that legacy entry is read
-    /// for nothing here, not merely unmentioned by coincidence.
+    ///   for nothing here, not merely unmentioned by coincidence.
     #[test]
     fn judgement_debt_line_names_no_clock_at_all_for_a_checkout_with_no_project() {
         let dir = tempfile::tempdir().unwrap();

@@ -1754,8 +1754,8 @@ impl EventStore {
     /// - no live (non-retracted) head accepted by `is_dup` may exist; the caller
     ///   supplies the near-duplicate predicate over
     ///   (entity_id, effective_project, head_body).
-    /// On conflict nothing is written and a typed MutateConflict names the
-    /// blocking entity (reason "already exists" or "near-duplicate").
+    ///   On conflict nothing is written and a typed MutateConflict names the
+    ///   blocking entity (reason "already exists" or "near-duplicate").
     pub fn append_created_unique<F>(
         &mut self,
         session_id: &str,

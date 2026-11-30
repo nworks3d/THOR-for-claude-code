@@ -24,8 +24,8 @@
 //!   a check (K8(a));
 //! - a reason a DERIVED tooth does not force, when the check would refuse it
 //!   - but only a call from another session than the one writing the rule,
-//!   made before the rule's first refused write (K8(c), D6): a call planted
-//!   by the writing session, or after THOR refused it once, stops nothing;
+//!     made before the rule's first refused write (K8(c), D6): a call planted
+//!     by the writing session, or after THOR refused it once, stops nothing;
 //! - counted for the majority question (K8(d)), when it is whole.
 //!
 //! CUT CALLS (F20). A trigger is stored cut at `deliver::TRIGGER_LIMIT`

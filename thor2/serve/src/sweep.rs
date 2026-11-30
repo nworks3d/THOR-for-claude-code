@@ -21,10 +21,10 @@
 //!   same call (tool, folder, input) was later made again, was not refused, and
 //!   ran. Something got past the rule: it was weakened, approved or walked
 //!   around.
-//! A rule bound to the owner's go (`owner-approval`) is never flagged by
-//! either: it is meant to let a call through once he said so.
-//! The rest of the K are calls the rule really refused (or would refuse) and
-//! nobody has said were fine; they are in `serve sweep`, not in the nag.
+//!   A rule bound to the owner's go (`owner-approval`) is never flagged by
+//!   either: it is meant to let a call through once he said so.
+//!   The rest of the K are calls the rule really refused (or would refuse) and
+//!   nobody has said were fine; they are in `serve sweep`, not in the nag.
 //!
 //! WHAT IT KEEPS (`sweep-state.json`, beside the store): per distinct call
 //! that some rule would refuse, the rules and its latest occurrences; per rule

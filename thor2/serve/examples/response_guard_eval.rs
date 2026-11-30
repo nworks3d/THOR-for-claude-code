@@ -67,8 +67,8 @@ struct Case {
     reply: String,
     /// The owner's own last prompt, for the `list_request_any_of` exemption
     /// - empty when the case carries no `"prompt"` field at all (every case
-    /// written before that field existed), which `guard_verdict` already
-    /// reads as "no signal".
+    ///   written before that field existed), which `guard_verdict` already
+    ///   reads as "no signal".
     prompt: String,
     rule: Option<u64>,
     class: String,

@@ -1883,9 +1883,9 @@ pub fn find_dir_content_violation(items: &[LiveItem], file_path: &str, content: 
 /// The first live candidate among `items` whose check is a still-current
 /// `Check::Absent`/`Check::AbsentAll` (`absent_literals` + `anchor_is_current`
 /// - the SAME two steps every other arm in this file already uses) whose OWN
-/// check_path currently resolves to a DIRECTORY that DIRECTLY contains
-/// `file_path`, and whose forbidden literal appears in `content` - the
-/// PROPOSED content, never the file on disk.
+///   check_path currently resolves to a DIRECTORY that DIRECTLY contains
+///   `file_path`, and whose forbidden literal appears in `content` - the
+///   PROPOSED content, never the file on disk.
 ///
 /// `check_path_abs.is_dir()` is the ONLY signal this function ever uses to
 /// decide it applies at all: when check_path names an ordinary FILE (or
@@ -2062,11 +2062,11 @@ pub fn find_command_violation(items: &[LiveItem], command: &str, root: Option<&P
 /// [`find_command_violation`] over a call already cut into `segments`, each
 /// judged under its own project when `scope` is given. Reuses `block_message`
 /// - the SAME message shape `find_violation`/`find_dir_content_violation`
-/// already produce - quoted from the reached segment's unit, around the
-/// occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
-/// reason (unlike its two siblings, which return only the reason) because the
-/// caller cannot know the once-per-session marker key up front the way it can
-/// for a file path - see this module's own top-of-file doc comment.
+///   already produce - quoted from the reached segment's unit, around the
+///   occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
+///   reason (unlike its two siblings, which return only the reason) because the
+///   caller cannot know the once-per-session marker key up front the way it can
+///   for a file path - see this module's own top-of-file doc comment.
 pub fn find_command_violation_in(
     items: &[LiveItem],
     segments: &[crate::shell::Segment],

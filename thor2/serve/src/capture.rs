@@ -984,8 +984,8 @@ mod tests {
 
     /// C1 DOES store a cheap, immediate PROVISIONAL signal from the rulebook
     /// - restored 2026-08-05 so C3 has something to warn on within the same
-    /// turn - but that signal never reaches the AUTHORITATIVE `tier` field,
-    /// which stays `None` until Stop actually judges this prompt.
+    ///   turn - but that signal never reaches the AUTHORITATIVE `tier` field,
+    ///   which stays `None` until Stop actually judges this prompt.
     #[test]
     fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
         let text = flag_marker_text(

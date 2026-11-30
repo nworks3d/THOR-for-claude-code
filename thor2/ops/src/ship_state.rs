@@ -57,7 +57,7 @@ pub struct ShipState {
     /// One line saying why the MOST RECENT attempt failed, or `None` when
     /// it succeeded. A success always clears this (see `record_success_at`)
     /// - so this being `Some` means precisely "the last attempt failed",
-    /// never a stale error a later success already overwrote.
+    ///   never a stale error a later success already overwrote.
     #[serde(default)]
     pub last_attempt_error: Option<String>,
 }

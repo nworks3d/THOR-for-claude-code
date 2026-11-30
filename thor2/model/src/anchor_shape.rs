@@ -17,8 +17,8 @@
 //! `Kind::can_fire` and `normalize::normalize_target`. `serve/examples/
 //! stale_anchors.rs` cannot be edited from here (out of this change's scope
 //! - see the task report this module was built for); it still carries its
-//! own independent copy of the same env-template/route-like/extension
-//! primitives today, and should be pointed at this module instead.
+//!   own independent copy of the same env-template/route-like/extension
+//!   primitives today, and should be pointed at this module instead.
 //!
 //! Three shapes only - a deliberate SUBSET of the census's seven classes,
 //! exactly the ones a write-time refusal needs:
@@ -183,8 +183,8 @@ fn has_path_separator(v: &str) -> bool {
 /// leading forward slash, so never `Route`, and always carries a `\`
 /// separator, so never `BareWord`); a Windows-absolute path (`C:\Users\...`
 /// - same reasoning); a POSIX-absolute path WITH MORE THAN ONE SEGMENT
-/// (`/etc/crontab`, `/srv/x` - the further separator after the leading
-/// slash rules out `Route`, and the separator itself rules out `BareWord`).
+///   (`/etc/crontab`, `/srv/x` - the further separator after the leading
+///   slash rules out `Route`, and the separator itself rules out `BareWord`).
 ///
 /// KNOWN, DELIBERATE GAPS, in both directions - see the task report this
 /// function was built for, which asked for exactly this trade-off rather

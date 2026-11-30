@@ -826,9 +826,9 @@ fn a_report_written_past_the_gate_does_not_count_at_the_stop() {
 
 /// EV Z10 (R16.2): setting `last_evaluation_seen` to now in the debt sidecar
 /// - no report behind it - silenced the evaluation for 16 hours on the
-/// installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
-/// Stops hold the turn now, and the Stop puts the sidecar back to what the
-/// log says.
+///   installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
+///   Stops hold the turn now, and the Stop puts the sidecar back to what the
+///   log says.
 #[test]
 fn an_edited_debt_sidecar_does_not_silence_the_stop() {
     let tmp = tempfile::tempdir().unwrap();

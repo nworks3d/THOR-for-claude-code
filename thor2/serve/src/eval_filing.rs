@@ -64,9 +64,9 @@ pub const NOT_ATTESTED: &str = "not filed through an attested THOR tool call";
 /// Why a report filed before THOR checked filings does not count (step 24),
 /// in the words a reader needs: the rule stands - such a report never counts
 /// - but it was not written by another program. Field case 2026-10-01: a
-/// report filed through the THOR tool itself at 06:36, before the checking
-/// build was installed, was described as "written by another program (the
-/// command line, a repair tool or an older build)".
+///   report filed through the THOR tool itself at 06:36, before the checking
+///   build was installed, was described as "written by another program (the
+///   command line, a repair tool or an older build)".
 pub const FILED_BEFORE_CHECKS: &str = "filed before THOR 2.5 checked filings; does not count after the upgrade";
 
 /// The log seq of the first write THOR's attester ever verified as an

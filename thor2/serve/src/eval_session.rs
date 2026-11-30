@@ -51,8 +51,8 @@
 //! `retest`, the only name the store takes that mark from). A rule held by
 //! something only the owner can lift
 //! - no registered working copy, a working tree that is mid-change - goes to
-//! THOR's own open point for that subject, written and closed by
-//! `eval-machine`. Only what needs the agent is handed to the session.
+//!   THOR's own open point for that subject, written and closed by
+//!   `eval-machine`. Only what needs the agent is handed to the session.
 
 use crate::legit::Corpus;
 use crate::project;

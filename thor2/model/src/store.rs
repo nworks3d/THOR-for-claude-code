@@ -2718,11 +2718,11 @@ fn busiest_narrower_call<'a>(
 /// `pool_rivals` counts completely (see `full_reliable_anchor`), so a write
 /// that would put this item on one already holding `item::MAX_ITEMS` of them
 /// - at ANY weight, not only equal-or-heavier - is refused too, before the
-/// two answers above are even asked. A Moment binding still only ever gets
-/// the warning: the facts that would truly collide with it live at whatever
-/// file or command the moment next fires on, a set this function cannot
-/// enumerate before that happens, and refusing on a guess is how a gate
-/// teaches people to route around it.
+///   two answers above are even asked. A Moment binding still only ever gets
+///   the warning: the facts that would truly collide with it live at whatever
+///   file or command the moment next fires on, a set this function cannot
+///   enumerate before that happens, and refusing on a guess is how a gate
+///   teaches people to route around it.
 pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     let mut bindings: Vec<&Binding> =
         item.bindings.iter().filter(|b| !matches!(b, Binding::Always)).collect();
@@ -4132,9 +4132,9 @@ pub const TEETH_ANCHOR_COLLAPSED_TAG: &str = "teeth:anchor-collapsed";
 /// fires), or there is genuinely nothing that could ever refuse anything
 /// here (no check at all, or `path_exists`, which blocks nothing on its own
 /// - see `serve::absent_guard::location_anchor`'s own doc comment for what
-/// actually turns IT into a block). NEVER used any more for a check that
-/// simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that,
-/// added 2026-09-27 for exactly the shape this tag used to swallow.
+///   actually turns IT into a block). NEVER used any more for a check that
+///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that,
+///   added 2026-09-27 for exactly the shape this tag used to swallow.
 pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 
 /// THE LABEL THIS CLOSES (2026-09-27). `TEETH_INFORMING_TAG` used to also
@@ -4158,7 +4158,7 @@ pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 /// kind (`gate::is_refusing_check`) or `contains`, whose synthesised attempt
 /// never ran at all (`serve::prove::TeethBox::Informing`'s own `tried: None`)
 /// - a check that WAS tried and came back silent (`tried: Some(_)`) is a
-/// real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
+///   real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
 ///
 /// RESERVED FROM A WRITER exactly like every other `TEETH_TAG_PREFIX` tag -
 /// see that constant's own doc comment; nothing new is needed to protect it,
@@ -4974,9 +4974,9 @@ fn bindings_changed_at(events: &[Event]) -> i64 {
 ///   while the item is still pinned (an `Always` binding);
 /// - FALLBACK for every other firing: one from before the item's last change
 ///   of bindings does not count (`bindings_changed_at`).
-/// A revise that leaves the bindings as they are changes nothing here, so it
-/// is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
-/// sessions is returned as it is: it cannot reach the debt either way.
+///   A revise that leaves the bindings as they are changes nothing here, so it
+///   is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
+///   sessions is returned as it is: it cannot reach the debt either way.
 pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> HashSet<String> {
     let all: HashSet<String> = servings.iter().map(|(_, s)| s.clone()).collect();
     if all.len() < JUDGEMENT_DEBT_AFTER {

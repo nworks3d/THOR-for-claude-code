@@ -3364,9 +3364,9 @@ mod eval_debt_state_tests {
     /// clock. A sidecar written before 2026-09-16, carrying the field under
     /// its old name, must still supply the same instant as `tracking_since`
     /// - the whole point of the `serde(alias)` on that field: the clock the
-    /// owner's machine already started keeps running under the new name
-    /// instead of silently resetting to `None` on the first read after the
-    /// upgrade.
+    ///   owner's machine already started keeps running under the new name
+    ///   instead of silently resetting to `None` on the first read after the
+    ///   upgrade.
     ///
     /// ALSO PROVES the same for `asked_count`/`first_asked_since_report`
     /// (added by the fourth rewrite, this file's own "evaluation debt"
