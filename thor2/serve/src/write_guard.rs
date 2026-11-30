@@ -1036,7 +1036,7 @@ fn without_data_heredocs(command: &str) -> String {
     out.join("\n")
 }
 
-fn script_blocks(command: &str) -> Vec<String> {
+pub(crate) fn script_blocks(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut blocks = Vec::new();
     let mut quote: Option<char> = None;

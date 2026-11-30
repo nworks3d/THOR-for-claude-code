@@ -129,6 +129,11 @@ const LAUNCHERS: [&str; 12] = [
     "start-threadjob",
 ];
 
+/// Words of the shell's own grammar that stand in front of the program that runs: the parts of a
+/// loop and of a branch, a negation, and PowerShell's call operator. `time` is a keyword in bash
+/// and a program elsewhere; either way the next word is what runs.
+const SHELL_WORDS: [&str; 10] = ["do", "then", "else", "elif", "if", "while", "until", "!", "&", "time"];
+
 fn is_a_wrapper(name: &str) -> bool {
     model::shell::WRAPPER_PROGRAMS.contains(&name) || LAUNCHERS.contains(&name) || name == "iex"
 }
@@ -192,6 +197,11 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
         if plain_word(word).is_empty() {
             continue;
         }
+        // A word of the shell's own grammar is no program either: what follows it is what runs
+        // (`do serve hook`, `if serve hook; then`, `! serve hook`, PowerShell's `& serve hook`).
+        if SHELL_WORDS.contains(&name.as_str()) {
+            continue;
+        }
         if is_serve(word) {
             // The program that runs is THOR's own `serve`. Through `xargs` the subcommand may come
             // from standard input, so a missing or unreadable one counts.
@@ -251,6 +261,11 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
 
 fn command_text_runs_the_hook(command: &str, depth: usize) -> bool {
     command_segments(command).iter().any(|words| segment_runs_the_hook(words, depth))
+        // A block in braces is commands of its own, whatever stands in front of it: PowerShell's
+        // `if (<condition>) { serve hook }`, a `switch`, a function body.
+        || (depth < 3
+            && command.contains('{')
+            && crate::write_guard::script_blocks(command).iter().any(|body| command_text_runs_the_hook(body, depth + 1)))
 }
 
 /// Does this shell command run THOR's `serve` with the `hook` subcommand?
@@ -364,6 +379,42 @@ mod tests {
             let input = serde_json::json!({ "command": command });
             assert!(refusal("Bash", Some(&input)).is_some(), "{command}");
             assert!(refusal("PowerShell", Some(&input)).is_some(), "{command}");
+        }
+    }
+
+    /// A word of the shell's own grammar in front of the program does not hide it: a loop, a
+    /// branch, a negation, a group. Until 2026-11-30 that word was taken for the program that
+    /// runs, so the hook started inside a `for` loop passed (it happened on a real run).
+    #[test]
+    fn a_hook_run_behind_a_word_of_the_shell_is_refused() {
+        for command in [
+            "for i in 1 2 3; do serve.exe --db x hook < p.json; done",
+            "for i in 1 2 3; do target/release/serve.exe --db \"$W/thor.db\" hook < p.json 2>&1 >/dev/null | grep trace; echo; done",
+            "while true; do serve hook; done",
+            "until serve --db x hook; do sleep 1; done",
+            "if serve --db x hook < p.json; then echo ok; fi",
+            "if true; then serve hook; else serve hook; fi",
+            "if false; then :; elif serve hook; then :; fi",
+            "! serve --db x hook",
+            "{ serve --db x hook; }",
+            "( serve --db x hook )",
+            "time serve --db x hook",
+            "& 'C:/x/serve.exe' --db x hook",
+            "if ($true) { serve.exe --db x hook }",
+            "if (Test-Path p.json) { Get-Content p.json | serve.exe --db x hook }",
+            "function go { serve --db x hook }; go",
+        ] {
+            assert!(command_runs_the_hook(command), "must be refused: {command}");
+        }
+        for command in [
+            "for i in 1 2 3; do serve.exe --db x hook --no-record < p.json; done",
+            "for f in *.rs; do echo serve hook; done",
+            "if serve --db x status; then echo ok; fi",
+            "while read hook; do echo \"$hook\"; done < serve.txt",
+            "if (Test-Path p.json) { serve.exe --db x hook --no-record }",
+            "echo '{ serve hook }'",
+        ] {
+            assert!(!command_runs_the_hook(command), "must stay free: {command}");
         }
     }
 
