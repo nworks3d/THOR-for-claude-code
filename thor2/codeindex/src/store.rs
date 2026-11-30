@@ -475,7 +475,7 @@ pub fn human_status(p: &Provenance) -> String {
 /// `text` is an EXCERPT around the matching lines, not the whole stored
 /// chunk. Chunks are 200 lines, which is the right size to store and far too
 /// much to answer with: this tool's own job is to say WHERE something is
-/// written so the reader can open the real file, and a two-hit answer used to
+/// written so the reader can open the real file, and a two-hit answer must not
 /// arrive as 400 lines of source. That is the noise this whole rebuild
 /// exists to refuse. `start_line`/`end_line` describe the excerpt, so a line
 /// number still points where it says it does.
@@ -1196,7 +1196,7 @@ mod tests {
 
     // ------------------------------------------------------------ excerpts
 
-    /// THE DEFECT THIS PREVENTS, seen in real use on 2026-08-03. Chunks are
+    /// Why: seen in real use. Chunks are
     /// 200 lines, which is right for storage and far too much for an answer:
     /// a two-hit search arrived as roughly 400 lines of source. This tool's
     /// own job is to say WHERE something is written so the reader opens the

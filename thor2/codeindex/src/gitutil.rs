@@ -88,7 +88,7 @@ pub fn is_git_repo(path: &Path) -> bool {
 /// What git says about a folder, in the three answers that mean different
 /// things to whoever has to fix it.
 ///
-/// THE DEFECT THIS CLOSES, measured 2026-08-18 on a project living on the
+/// Why: on a project living on the
 /// owner's NAS share: git refused the repository with "detected dubious
 /// ownership" (the share is owned by another SID), the check above only saw
 /// "not a success", and the tool reported "is not inside a git repository" -

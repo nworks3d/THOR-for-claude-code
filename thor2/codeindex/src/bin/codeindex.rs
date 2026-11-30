@@ -5,11 +5,11 @@
 //! only when a caller explicitly asks.
 //!
 //! Usage:
-//!   codeindex <db-path> <repo-path> build
-//!   codeindex <db-path> <repo-path> refresh
-//!   codeindex <db-path> <repo-path> status
-//!   codeindex <db-path> <repo-path> search <query> [limit]
-//!   codeindex --version | -V
+//! codeindex <db-path> <repo-path> build
+//! codeindex <db-path> <repo-path> refresh
+//! codeindex <db-path> <repo-path> status
+//! codeindex <db-path> <repo-path> search <query> [limit]
+//! codeindex --version | -V
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -5,16 +5,16 @@
 //! Ported from 1.0's `thor/src/symbols.rs`, which measured well enough to be
 //! worth keeping, with two deliberate changes:
 //!
-//!  1. No sidecar. 1.0 kept a separate `thor-symbols.db` next to the store and
-//!     needed a `thor symbols` command to rebuild it when the two drifted
-//!     apart - a rebuild nobody remembers to run is exactly the kind of
-//!     convention CONTRACT R7 forbids. Here the symbol rows live in the same
-//!     database as the chunks they came from and are written in the same
-//!     transaction, so they cannot lag behind the index they describe.
-//!  2. No footer strip. 1.0 had to call `footer::strip` first because a stored
-//!     chunk carried a prose metadata footer. 2.0's chunks are plain source
-//!     text (FINDINGS-1.0.md F1 is precisely about why that footer had to go),
-//!     so the extractor reads the text as it is.
+//! 1. No sidecar. 1.0 kept a separate `thor-symbols.db` next to the store and
+//! needed a `thor symbols` command to rebuild it when the two drifted
+//! apart - a rebuild nobody remembers to run is exactly the kind of
+//! convention CONTRACT R7 forbids. Here the symbol rows live in the same
+//! database as the chunks they came from and are written in the same
+//! transaction, so they cannot lag behind the index they describe.
+//! 2. No footer strip. 1.0 had to call `footer::strip` first because a stored
+//! chunk carried a prose metadata footer. 2.0's chunks are plain source
+//! text (FINDINGS-1.0.md F1 is precisely about why that footer had to go),
+//! so the extractor reads the text as it is.
 //!
 //! What this is NOT: a compiler, a parser, or a resolver. It matches on line
 //! shapes, resolves by bare name, and knows nothing about scopes, imports or
@@ -471,7 +471,7 @@ mod tests {
     }
 
     /// The two defects this guards against, both seen on a real file: `let mut
-    /// f = ...` recorded as a symbol called "mut", and a module-level `const`
+    /// f =...` recorded as a symbol called "mut", and a module-level `const`
     /// missing from the file's shape while every local `let` was in it.
     #[test]
     fn a_top_level_const_is_shape_and_an_indented_let_is_not() {
