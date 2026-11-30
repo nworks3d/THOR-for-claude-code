@@ -1325,6 +1325,8 @@ pub const WRAPPER_PROGRAMS: &[&str] = &[
     "timeout", "env", "nice", "ionice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "command", "builtin", "call", "setsid", "xargs",
     // Added 2026-11-29: each ran the wrapped command past every rule bound to it.
     "watch", "unbuffer", "taskset", "runuser", "flock", "chrt",
+    // Added 2026-11-30: they carry the command along as well (`wsl -- git push`, `parallel git push ::: a b`).
+    "wsl", "parallel",
 ];
 
 /// The index of the word after a wrapper's own options. `at` is the index of the wrapper word.
@@ -1423,6 +1425,27 @@ pub fn skip_wrapper(name: &str, words: &[String], at: usize) -> usize {
                 i += 1;
             }
             i += 1;
+        }
+        // `wsl [-d X] [-u X] [--cd X] [--] cmd`: `--` ends the options.
+        "wsl" => {
+            while flag(i) {
+                if words[i] == "--" {
+                    i += 1;
+                    break;
+                }
+                i += if takes(i, &["-d", "--distribution", "-u", "--user", "--cd", "--shell-type"]) { 2 } else { 1 };
+            }
+        }
+        // `parallel [options] cmd ::: args`: the command is the first word after the options; the
+        // arguments after `:::` are only its input.
+        "parallel" => {
+            while flag(i) {
+                i += if takes(i, &["-j", "--jobs", "-a", "--arg-file", "-S", "--sshlogin", "-n", "-N", "-L", "-I", "--colsep", "-d", "--delimiter"]) {
+                    2
+                } else {
+                    1
+                };
+            }
         }
         _ => {}
     }
@@ -1793,6 +1816,22 @@ fn wrapped_commands(head: &[String], heredoc: &str, d: Dialect) -> Vec<(String, 
         } else if !heredoc.is_empty() && rest.iter().all(|w| w.starts_with('-')) {
             out.push((heredoc.to_string(), Dialect::Sh, false));
         }
+    } else if name == "su" || name == "script" {
+        // `su -c 'cmd' [user]`, `script -qc 'cmd' /dev/null`: the string after the c flag runs in a
+        // shell of its own, exactly as after `bash -c`.
+        let is_c = |w: &String| {
+            w == "--command"
+                || (w.starts_with('-') && !w.starts_with("--") && w.len() > 1 && w[1..].chars().all(|c| c.is_ascii_alphabetic()) && w.contains('c'))
+        };
+        if let Some(inner) = rest.iter().position(is_c).and_then(|pos| rest.get(pos + 1)) {
+            out.push((inner.clone(), Dialect::Sh, false));
+        }
+    } else if name == "docker" {
+        // `docker exec [opts] <container> <cmd>`: the command runs in another place, as after ssh.
+        let remote = docker_exec_words(rest);
+        if !remote.is_empty() {
+            out.push((remote.join(" "), Dialect::Sh, true));
+        }
     } else if name == "powershell" || name == "pwsh" {
         if let Some(pos) = rest.iter().position(|w| w.eq_ignore_ascii_case("-command") || w.eq_ignore_ascii_case("-c")) {
             let inner = rest[pos + 1..].join(" ");
@@ -1849,6 +1888,21 @@ fn wrapped_commands(head: &[String], heredoc: &str, d: Dialect) -> Vec<(String, 
         }
     }
     out
+}
+
+/// The words after `docker exec`'s container: options (the ones that take a value skip it), then the
+/// container, then the command. Empty when the call is no `exec` or names no command.
+fn docker_exec_words(rest: &[String]) -> Vec<String> {
+    if rest.first().map(String::as_str) != Some("exec") {
+        return Vec::new();
+    }
+    const WITH_VALUE: &[&str] = &["-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir", "--detach-keys"];
+    let mut i = 1;
+    while i < rest.len() && rest[i].starts_with('-') && rest[i].len() > 1 {
+        i += if WITH_VALUE.contains(&rest[i].as_str()) { 2 } else { 1 };
+    }
+    // `i` is the container; the command follows it.
+    rest.get(i + 1..).map(<[String]>::to_vec).unwrap_or_default()
 }
 
 /// The words after ssh's destination: options (with the ones that take an
