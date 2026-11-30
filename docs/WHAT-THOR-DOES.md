@@ -797,8 +797,8 @@ remembers per session how far it has looked, so a long conversation does not mak
 ### D1. A forbidden fragment in a command
 - What: a rule with a "forbidden" check refuses a command containing its fragment as whole words
   (--force does not match inside --force-with-lease), in any part of the call: after cd, on a later
-  line, inside ssh "...", bash -c, $(...), behind a pipe, past a wrapper (timeout, env with -i and
-  NAME=value, nice, ionice, stdbuf, time, sudo, doas, nohup, exec, setsid, xargs with its options,
+  line, inside ssh "...", bash -c, su -c, script -c, docker exec, $(...), behind a pipe, past a wrapper (timeout, env with -i and
+  NAME=value, nice, ionice, stdbuf, time, sudo, doas, nohup, exec, setsid, wsl, parallel, xargs with its options,
   `find -exec` and `-execdir`: the wrapped command is read as a command of its own, so a requires or
   owner-approval rule binds to it too). Text that only mentions
   the command (echo, grep, a heredoc, a comment) is not a call.

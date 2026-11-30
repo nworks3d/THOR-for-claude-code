@@ -155,6 +155,16 @@ What changed: The weekly check is quieter and more reliable, and a pin can no lo
 - **A note counts as read only when THOR itself answered the read.** Another program's tool with the same name, a read that failed and a read still running no longer count.
 - **The second look at a broken rule really comes.** When a script put forbidden text in a file, the hold said it would check again at the end of the next turn, but a next turn that ran no command was never checked. It now is, and the second hold says it is the last.
 - **The `doctor` line about the weekly check no longer says a report failed when none was ever filed.** A new project now reads "no evaluation report of this project is on file yet".
+- **The end of a turn reads only what is new.** It no longer reads a long conversation from the start every time, only what was added, and it looks through the conversation files once, also after many helper assistants.
+- **Opening the memory at every step is over thirty times faster.** On a large memory it went from 38 to 1 millisecond.
+- **A change to one of THOR's own small files is no longer lost on a busy computer.** When two steps write the same file at once, a write never goes ahead without its lock, and a lock left by a stopped program is taken over once it is old. The copy marker can no longer be left half written either.
+- **Two small files no longer grow without end.** The helper scripts and the known evaluation reports are kept in check, and the daily upkeep also cuts old calls from the record of real calls, not only a sweep.
+- **`doctor` is more accurate.** It no longer warns falsely about the work clock after a very long conversation, finds a gap in the middle of the search index (the daily upkeep heals it), and says in its short summary when a copy to the other machine failed for any reason. The same is said at the start of a conversation.
+- **The count of crowded places and the route check read a relative path against the project folder,** as delivery does.
+- **A failed step that is the very last thing of a conversation is still recorded,** by the next conversation.
+- **Rules see more commands.** A command run through `su -c`, `script -c`, `wsl`, `parallel` or `docker exec` is read like one run through `bash -c` or `ssh`. The write guard also sees a protected file removed through a variable or a pipe (`$f.Delete()`, `ForEach-Object { $_.Delete() }`) and through `xargs rm` fed by a heredoc.
+- **Fewer false alarms.** A refused edit of a bare file name such as `DEV-LOOP.md` no longer counts as a false-block pattern of THOR, and an unanswered THOR bug candidate that was offered twice no longer keeps every project on the daily check.
+- **A plain sentence with "always", "never", "altijd" or "nooit" is no longer taken for a standing decision;** a sentence that begins with one still is. Your own capture rulebook can switch this on per entry with `at_sentence_start`.
 
 ## 2.6.13 (2026-11-21)
 

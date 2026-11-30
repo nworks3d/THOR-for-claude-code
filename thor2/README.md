@@ -1336,6 +1336,7 @@ would happen with `forbidden`.
 A `forbidden` check bound to a command is looked for in every part of a call
 that runs that command, the way a shell splits it: after `cd x &&`, after a
 `;` or a new line, behind a pipe, inside `ssh host "..."`, `bash -c '...'`,
+`su -c`, `script -c`, `docker exec`,
 `$(...)` or a loop, and past `sudo`, `timeout` and the like in front. Its
 literal matches whole words only: `--force` does not match inside
 `--force-with-lease`, and `ssh` does not match inside `sshKey.mjs`, while
