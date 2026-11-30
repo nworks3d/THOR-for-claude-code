@@ -6,7 +6,7 @@
 //! divert exists for exactly that: on a replica every writing tool queues the
 //! CALL into the capture inbox and writes nothing locally.
 //!
-//! THE DEFECT THIS CLOSES, found 2026-08-17 by auditing the connector rather
+//! Why: by auditing the connector rather
 //! than by anything failing: four of the eight writing tools never diverted at
 //! all. `mark`, `pin`, `unpin` and `resolve` wrote straight into the replica's
 //! own log. `mark` is the one that mattered most in practice - every session is

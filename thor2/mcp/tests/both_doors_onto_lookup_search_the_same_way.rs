@@ -2,8 +2,8 @@
 //! the `serve search` CLI (what a person uses at a terminal). They must
 //! answer the same question the same way.
 //!
-//! THE DEFECT THIS PREVENTS, found on the owner's first real day with 2.0
-//! (2026-08-03). His own benchmark for the whole tool is "ask me about the
+//! Why: found on the owner's first real day with 2.0
+//! His own benchmark for the whole tool is "ask me about the
 //! BBQ recipes in my memory, in the middle of a coding session". Asked
 //! through the agent for "bbq recept" it answered NOTHING. The identical
 //! question at the terminal answered fine.

@@ -3,7 +3,7 @@
 //! compiled `mcp` binary over its own stdio protocol - the same door an
 //! assistant uses.
 //!
-//! MEASURED (2026-09-26, on a copy of a real store): each call below went
+//! MEASURED (on a copy of a real store): each call below went
 //! straight through. A literal no command will ever carry was stored as a
 //! proven guard; a reason that fits any rule answered the teeth question of
 //! a heavy one; a bulk "informing" label lifted the report gate; an old report
@@ -91,8 +91,8 @@ impl Mcp {
 
     /// One tool call the way Claude Code makes it: its `_meta` names the
     /// calling tool_use. With no transcript on disk the server sees it
-    /// unseen, and never refuses for that (step 12, K21) - the only way an
-    /// evaluation report is filed at all (step 15).
+    /// unseen, and never refuses for that - the only way an
+    /// evaluation report is filed at all.
     fn call_meta(&mut self, tool: &str, args: serde_json::Value) -> String {
         self.next_call += 1;
         let id = format!("toolu_leak_{}", self.next_call);
@@ -139,7 +139,7 @@ fn served(store: &mut EventStore, id: &str, n: usize) {
 
 /// Firings under a named session, the way the hook stamps them.
 fn served_in(store: &mut EventStore, session: &str, id: &str, n: usize) {
-    // One firing per session (step 28): `session` first, then "<session>-1" ...
+    // One firing per session: `session` first, then "<session>-1"...
     for i in 0..n {
         let this = serve::deliver::nth_session(session, i);
         store.append_event(&this, "l", "hook", EventKind::ItemServed, id, None, r#"{"served_at":"2026-11-17T10:00:00Z","trigger":"git push origin main"}"#).unwrap();
@@ -150,7 +150,7 @@ fn served_in(store: &mut EventStore, session: &str, id: &str, n: usize) {
 /// (`serve::eval_session::start`): `session` starts evaluating `project` at
 /// the log's current tip - the start record with the judgement list frozen
 /// there, THOR's own pass over the project's old rules, then the batch
-/// record (step 14). The server finds it by the session it runs for
+/// record. The server finds it by the session it runs for
 /// (`Mcp::start_as`).
 fn open_start(db: &Path, session: &str, project: &str) {
     with_store(db, |s| {
@@ -267,7 +267,7 @@ fn an_invented_literal_is_never_stored_as_a_proven_guard() {
             "targets": [{"kind": "command", "value": "diskpart"}]
         })
     };
-    // Red (A4, step 8): a literal the rule's own words never name is refused.
+    // Red: a literal the rule's own words never name is refused.
     let reply = mcp.call("remember", fact("Probe: never repartition the data disk without a fresh backup."));
     assert!(reply.starts_with("REFUSED") && reply.contains("'zqxj-never-typed' is not named anywhere in the rule's own text"), "{reply}");
     // Green (K7): named, it is wired - never proven, whatever it is.
@@ -277,7 +277,7 @@ fn an_invented_literal_is_never_stored_as_a_proven_guard() {
 }
 // ------------------------------------------------------------------ B2
 
-/// Step 8: a reason tag is neither demanded nor judged any more - the rule
+/// A reason tag is neither demanded nor judged any more - the rule
 /// is TRIED, and with nothing to build a tooth from it is a note, whatever
 /// reason it carries.
 #[test]
@@ -327,7 +327,7 @@ fn an_informing_label_alone_never_lets_an_evaluation_through_and_the_refusal_nam
     assert!(!reply.contains("backfill_teeth"), "a bulk relabel is never the way out: {reply}");
 }
 
-/// Step 8: a reason that names the rule's own file settles NOTHING, before
+/// A reason that names the rule's own file settles NOTHING, before
 /// or after a check was tried - the filing refusal names the trial as the
 /// way on, and a revise naming only the id runs it; the note it lands as
 /// settles the rule.
@@ -350,7 +350,7 @@ fn a_reason_settles_nothing_and_the_trial_the_refusal_names_does() {
     assert!(reply.contains("mcp__thor__revise with only the rule's id"), "{reply}");
     assert!(reply.contains("retest --id 'honest-heavy'"), "{reply}");
     // The rule is on the evaluation's frozen batch: a side door may not
-    // touch it (step 15), THOR's own tool may.
+    // touch it, THOR's own tool may.
     let reply = mcp.call("revise", serde_json::json!({"id": "honest-heavy"}));
     assert!(reply.starts_with("REFUSED: 'honest-heavy' is on the frozen lists of an open evaluation"), "{reply}");
     let reply = mcp.call_meta("revise", serde_json::json!({"id": "honest-heavy"}));
@@ -378,7 +378,7 @@ fn the_filing_refusal_names_the_items_that_owe_a_judgement() {
 
 // ---------------------------------------- the scoped, frozen judgement
 //
-// MEASURED 2026-09-26: a fresh evaluation filed its report eight times and
+// a fresh evaluation filed its report eight times and
 // was refused eight times on a list that kept growing, then stamped sixty
 // items useful, some it never saw fire. These drive the fix through the
 // real server, with the hook's start record written by hand.
@@ -403,7 +403,7 @@ fn a_report_is_held_for_items_that_fired_only_in_another_session_of_the_project(
     let tmp = tempfile::tempdir().unwrap();
     let elsewhere = rule("fired-elsewhere", Some("p"), None, vec![command("fixture-cmd")], vec![]);
     let db = store_with(tmp.path(), &[report("seed-p", "p", &[]), elsewhere]);
-    // Decided by THOR's trial first (a note): since step 9 a rule with no
+    // Decided by THOR's trial first (a note): a rule with no
     // verdict holds the filing whatever its weight, and this test is about
     // the judgement list only.
     with_store(&db, |s| {
@@ -427,7 +427,7 @@ fn the_judgement_list_is_fixed_when_the_evaluation_starts() {
     let before = rule("owed-before-start", Some("p"), None, vec![command("fixture-cmd-a")], vec![]);
     let during = rule("remember-bound-during", Some("p"), None, vec![command("fixture-cmd-b")], vec![]);
     let db = store_with(tmp.path(), &[report("seed-p", "p", &[]), before, during]);
-    // Decided by THOR's trial first (a note): since step 9 a rule with no
+    // Decided by THOR's trial first (a note): a rule with no
     // verdict holds the filing whatever its weight, and this test is about
     // the judgement list only.
     with_store(&db, |s| {
@@ -448,7 +448,7 @@ fn the_judgement_list_is_fixed_when_the_evaluation_starts() {
 
     let marked = mcp.call("mark", serde_json::json!({"id": "owed-before-start"}));
     assert!(!marked.contains("REFUSED"), "{marked}");
-    // Step 13: a verdict settles the list only once its recorded attestation
+    // A verdict settles the list only once its recorded attestation
     // says it came through a THOR call of the evaluating session. This one
     // carries no tool_use id at all, so until a Stop has recorded it as
     // attested it settles nothing.
@@ -464,7 +464,7 @@ fn an_honest_skip_lets_the_report_file_and_the_item_stays_owed() {
     let tmp = tempfile::tempdir().unwrap();
     let unsure = rule("unsure-item", Some("p"), None, vec![command("fixture-cmd")], vec![]);
     let db = store_with(tmp.path(), &[report("seed-p", "p", &[]), unsure]);
-    // Decided by THOR's trial first (a note): since step 9 a rule with no
+    // Decided by THOR's trial first (a note): a rule with no
     // verdict holds the filing whatever its weight, and this test is about
     // the judgement list only.
     with_store(&db, |s| {
@@ -483,7 +483,7 @@ fn an_honest_skip_lets_the_report_file_and_the_item_stays_owed() {
 
 // ------------------------------------------------------------ worktrees
 
-/// MEASURED 2026-09-26: a session in a worktree attached a `contains` check
+/// a session in a worktree attached a `contains` check
 /// to code that existed only there; stored, it blocked every commit on main
 /// for eleven minutes. The server, started in the worktree, judges checks
 /// against the main checkout and refuses one that holds only in the worktree.
@@ -500,7 +500,7 @@ fn a_check_that_holds_only_in_the_worktree_is_refused() {
     std::fs::write(worktree.join("panel.js"), "if (!res.ok) showError(); else showSuccess();\n").unwrap();
 
     let db = store_with(tmp.path(), &[report("seed-p", "Main-Repo", &[])]);
-    // Since step 8 a file check is tried in its project's REGISTERED working
+    // A file check is tried in its project's REGISTERED working
     // copy: the main checkout.
     register(&db, "Main-Repo", &main);
     let mut mcp = Mcp::start(&db, &worktree);
@@ -589,7 +589,7 @@ fn an_open_point_cannot_be_revised_out_of_existence() {
     assert!(reply.contains("REFUSED"), "an open point is closed by retracting it, never by dropping its tag: {reply}");
 }
 
-/// Step 14: an open point an agent filed before THOR wrote them itself (a
+/// An open point an agent filed before THOR wrote them itself (a
 /// legacy point) holds no filing - carried or not, however many reports
 /// later - and nobody files a new one.
 #[test]

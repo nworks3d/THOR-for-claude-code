@@ -63,11 +63,11 @@ fn no_tool_names_an_injection_surface_entry_point() {
 /// arrives here by accident, and in particular no tool named after one of the
 /// three injection surfaces this crate must never expose.
 ///
-/// It went from six names to twelve on 2026-08-03, deliberately, in two steps,
+/// It went from six names to twelve deliberately, in two steps,
 /// then to fourteen the same day in a third: retract, resolve and history let
 /// an agent MAINTAIN the memory instead of only filling it: a wrong fact had
 /// no way out, a diverged entity stayed stuck forever, and nobody could see
-/// what a fact used to say. search_code, where_used and outline answer the
+/// what a fact said before. search_code, where_used and outline answer the
 /// three code questions 1.0 could answer and 2.0 could not, over the index
 /// this workspace already builds from git. pin and unpin let an agent make an
 /// item a standing rule, or take it down, during a session - 1.0 had both,
@@ -77,7 +77,7 @@ fn no_tool_names_an_injection_surface_entry_point() {
 /// governs everything that lands and nothing here can reach an injection
 /// surface - the test above still proves that half independently.
 ///
-/// To SIXTEEN on 2026-08-17, in one step, and these two are different in kind:
+/// To SIXTEEN in one step, and these two are different in kind:
 /// `library` and `shelve` are the second lane - the owner's everyday knowledge,
 /// in its own file, reached through the `library` crate, which depends on
 /// nothing from the code side at all. They cannot reach the event store even

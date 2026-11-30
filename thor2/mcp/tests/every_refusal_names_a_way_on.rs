@@ -8,11 +8,11 @@
 //!
 //! The codes come from the code itself - `serve::teeth::REFUSAL_TABLE` (the
 //! trial and the retest) and `model::gate::TWO_TRACK_GROUND_CODES` (the write
-//! grounds switched on in step 8) - and `every_code_has_exactly_one_row`
+//! grounds of the two tracks) - and `every_code_has_exactly_one_row`
 //! fails when a code is added without a row (R8.26), or a row outlives its
 //! code. No row routes to the owner queue. The queue holds THOR's own open
 //! points (a working copy nobody registered, a checkout mid-change, a rule
-//! with no project whose check reads a file - step 20), which
+//! with no project whose check reads a file), which
 //! are blockers and never refusals an agent is told to live with, so every
 //! code here has an agent-runnable way on.
 //!
@@ -318,7 +318,7 @@ fn needs_agent_false_now_names_the_fix_and_restoring_the_file_settles_it() {
 }
 
 /// A rule with no project and a file check is no refusal an agent is told
-/// to live with (step 20, K10): at a retest it is THOR's blocker - routed to
+/// to live with: at a retest it is THOR's blocker - routed to
 /// the owner queue by an evaluation's machine pass - and the way on it names
 /// is not destructive: giving it a project still lands, decided.
 #[test]
@@ -338,8 +338,8 @@ fn a_global_file_check_is_blocked_and_giving_it_the_project_still_lands() {
 
 /// A path_exists check on a file the rule is not anchored to, whose one fix
 /// (anchor the rule there) the crowding cap refuses because four facts sit on
-/// that path. Step 22 made it THOR's blocker so the agent would not clear a
-/// true check; step 26 (the owner's decision: a full place is the agent's)
+/// that path. It is not THOR's blocker: otherwise the agent would clear a
+/// true check; a full place is the agent's to clear, so THOR
 /// hands it to the agent with every occupant - its severity and whether it
 /// carries a check - and the three honest exits, never "the owner decides" and
 /// never "drop the check". Once a place has room, the way on it names (anchor
@@ -404,7 +404,7 @@ fn needs_agent_crowded_names_a_narrower_anchor_and_moving_it_lands_decided() {
     assert!(landed(&reply) && fx.settled("ncr"), "{reply}");
 }
 
-// ------------------------------------------------------------ the write grounds of step 8
+// ------------------------------------------------------------ the write grounds of the two tracks
 
 #[test]
 fn a4_no_longer_named_says_keep_it_named_and_keeping_it_lands() {
@@ -498,7 +498,7 @@ fn replica_evaluation_filing_is_queued_with_a_note_on_its_proof_and_still_files_
     assert!(reply.starts_with("queued for the main machine") && reply.contains("copy-attestation"), "{reply}");
     drop(replica);
     // On the main machine, in the session that runs the evaluation, through
-    // THOR's own tool (step 15): it files.
+    // THOR's own tool: it files.
     let mut s = session(&fx);
     s.prompt("/t-eval");
     let mut mcp = s.mcp();
@@ -548,7 +548,6 @@ fn machine_point_reserved_says_it_closes_itself_and_it_holds_nothing_of_the_agen
     assert_eq!(events_of(&fx.db, point).len(), before, "nothing written");
 
     // The way on for the agent is to leave it: the point holds no filing
-    // (filed through THOR's own tool in the evaluating session, step 15).
     let mut s = session(&fx);
     let mut filer = s.mcp();
     let reply = s.call(&mut filer, "remember", report_args("eval-demo-1", "demo", "An evaluation of demo."), "toolu_mp_filing");
@@ -580,7 +579,7 @@ fn evaluation_still_deciding_says_end_the_turn_once_and_then_it_lands() {
     assert!(landed(&reply), "{reply}");
 }
 
-// ------------------------------------------------------------ the filing, step 15
+// ------------------------------------------------------------ the filing
 
 /// The evaluating session of `fx`'s store: `WRITING_SESSION`, working in a
 /// folder of project demo (`common::Session`, the shared attested fixture).
@@ -716,7 +715,7 @@ fn frozen_item_side_door_says_use_the_thor_tool_and_that_lands() {
     assert!(reply.starts_with("retracted listed-s"), "{reply}");
 }
 
-// ------------------------------------------------------------ the filing, step 19
+// ------------------------------------------------------------ the filing
 //
 // The two filing refusals older than this table, rowed at the final gate:
 // each names the one call that settles its item, and that call - then the

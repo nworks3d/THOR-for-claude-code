@@ -1,6 +1,6 @@
 //! The first evaluation of a new memory, end to end through the real `serve hook`.
 //!
-//! A new user used to meet the weekly check within the hour: a memory minutes old was held with
+//! A new user must not meet the weekly check within the hour: a memory minutes old was held with
 //! "no evaluation in the last 7 day(s)" although nothing was on any list. Now the first ask of a
 //! project younger than a week waits until something can be judged, and says plainly that the
 //! project has not had an evaluation yet. And a turn held AGAIN for the same open evaluation

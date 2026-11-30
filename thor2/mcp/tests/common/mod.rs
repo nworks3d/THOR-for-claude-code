@@ -417,14 +417,14 @@ pub fn queued(inbox: &Path) -> Vec<thor_core::inbox::InboxOp> {
     thor_core::inbox::read_all(inbox).unwrap()
 }
 
-// ------------------------------------------------ one Claude Code session (step 15)
+// ------------------------------------------------ one Claude Code session
 //
 // THE SHARED ATTESTED FIXTURE for the tool server's own tests: a simulated
 // Claude Code session that calls THOR's tools the way Claude Code does, over
 // the real compiled binaries - the `mcp` server, and the `serve` hook beside
 // it that Claude Code runs before each call and at each Stop. Every line of
 // the session's transcript is written in the order Claude Code writes it
-// (step 1 of the build, answers 5 and 6): the tool_use line first, then the
+// The tool_use line first, then the
 // call (carrying `_meta`), then the hook's attachments, then the result.
 
 /// The `serve` binary built beside `mcp`. A plain message when it is not

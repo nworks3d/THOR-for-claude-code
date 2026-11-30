@@ -4,10 +4,10 @@
 //! reader answers.
 //!
 //! - A rule that really refused something is shown as proven by `get`, whatever label it was
-//!   stored with.
+//! stored with.
 //! - A reply names at most three real calls that do not count, then how many more there are.
 //! - The scan of one session's writes (`self_proof`) runs once per session, however many
-//!   refusals of that session are asked about, also when two sessions' refusals alternate.
+//! refusals of that session are asked about, also when two sessions' refusals alternate.
 
 mod common;
 

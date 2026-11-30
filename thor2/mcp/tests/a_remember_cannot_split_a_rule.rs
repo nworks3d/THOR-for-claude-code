@@ -1,7 +1,7 @@
-//! A `remember` under the id of a live note used to be stored as a SECOND head
+//! A `remember` under the id of a live note must not be stored as a SECOND head
 //! of that note: the note diverged, a call the rule refused was let through,
 //! and a `resolve` keeping the new head removed the rule, its tags, its check
-//! and its pin without the owner's word (found by an attack test, 2026-11-25).
+//! and its pin without the owner's word (found by an attack test).
 //! The door now refuses the second write, and a `resolve` that discards a
 //! pinned note passes the gate an unpin passes.
 

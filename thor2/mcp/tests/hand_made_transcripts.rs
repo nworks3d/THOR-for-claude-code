@@ -1,4 +1,4 @@
-//! A hand-made transcript is not a Claude Code transcript (the new-user run of 2026-11-25).
+//! A hand-made transcript is not a Claude Code transcript (the new-user).
 //!
 //! The testers of that run played Claude Code with a script: it wrote each `tool_use` line and
 //! each result, ran THOR's PreToolUse hook and threw its answer away. The evaluation hold then
@@ -9,7 +9,7 @@
 //! result, the two `attachment` lines Claude Code writes for the hook it ran; the hook's
 //! "write attested" marker is in the second one. Without them THOR cannot tell a call Claude
 //! Code made from a call a script made, so it attests nothing, and says why. Real transcripts
-//! (read on 2026-11-25, session 845e177b of the owner, 84 writes) attest every call of
+//! (read, session 845e177b of the owner, 84 writes) attest every call of
 //! `mcp__thor__...`; the same session's calls with the attachment lines left out do not.
 //!
 //! These tests keep both halves true: the script-shaped transcript is not attested and the hold

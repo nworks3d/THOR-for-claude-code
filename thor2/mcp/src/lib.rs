@@ -9,50 +9,50 @@
 //! code, and two open a second, fully separate lane for the owner's everyday
 //! knowledge:
 //!
-//!   remember  declare a NEW item, through `model::store::declare` - the
-//!             write gate's refusal grounds apply unconditionally, and a
-//!             refusal comes back as a loud, reasoned reply, never silence
-//!             and never a partial write.
-//!   revise    correct an EXISTING item, through `model::store::revise` -
-//!             the same gate, plus its own field-preservation check (no
-//!             field the item already carried may silently vanish).
-//!   retract   take a wrong item OUT (`model::store::retract`). A reason is
-//!             required. Nothing is deleted: the log keeps every step.
-//!   resolve   settle an entity with more than one head
-//!             (`model::store::resolve`), the state `get` calls DIVERGED.
-//!   pin       add the Always binding (`model::store::revise`) so an item is
-//!             served in full at every session start - idempotent, and
-//!             refused (loudly) when this kind may carry no binding at all.
-//!   unpin     remove the Always binding (`model::store::revise`) -
-//!             idempotent, and refused (loudly) when that would leave the
-//!             item with no binding left to ever fire on.
-//!   get       show one item whole, by id, through `model::store::show`.
-//!   history   walk one item's whole life (`model::store::history`), oldest
-//!             first, retractions included.
-//!   lookup    search - every project, archive kinds included, exactly the
-//!             doctrine `serve::lookup` documents for surface 4 (OPZOEKEN);
-//!             also the only door onto a `Lookup` item's own key.
-//!   search_code  substring search over the indexed SOURCE
-//!             (`serve::lookup::search_code`).
-//!   where_used  who defines and who uses one symbol name
-//!             (`serve::lookup::where_used`) - the blast radius of a change.
-//!   outline   what one file declares, in line order
-//!             (`serve::lookup::outline`).
-//!   mark      record that an item actually helped
-//!             (`serve::mark::record_useful`) - recorded and reported, but
-//!             since 2026-08-03 it decides nothing about what fires.
-//!   status    what the store holds right now: counts per kind, how many
-//!             fireable items never fired, how many were served repeatedly, how many
-//!             carry no falsifier (`serve::status::store_status`).
-//!   library   read the second lane: the owner's everyday knowledge - recipes,
-//!             books, a training log and the like - through the `library`
-//!             crate, which depends on nothing from the code side at all.
-//!   shelve    write into that same second lane. Different in kind from the
-//!             fourteen above, not just a fourteenth-and-fifteenth: nothing
-//!             filed here can ever be injected, ranked against a standing
-//!             rule, or counted toward any cap - see `library`'s own
-//!             Cargo.toml for why that is a dependency-graph guarantee, not
-//!             a promise kept by care.
+//! remember declare a NEW item, through `model::store::declare` - the
+//! write gate's refusal grounds apply unconditionally, and a
+//! refusal comes back as a loud, reasoned reply, never silence
+//! and never a partial write.
+//! revise correct an EXISTING item, through `model::store::revise` -
+//! the same gate, plus its own field-preservation check (no
+//! field the item already carried may silently vanish).
+//! retract take a wrong item OUT (`model::store::retract`). A reason is
+//! required. Nothing is deleted: the log keeps every step.
+//! resolve settle an entity with more than one head
+//! (`model::store::resolve`), the state `get` calls DIVERGED.
+//! pin add the Always binding (`model::store::revise`) so an item is
+//! served in full at every session start - idempotent, and
+//! refused (loudly) when this kind may carry no binding at all.
+//! unpin remove the Always binding (`model::store::revise`) -
+//! idempotent, and refused (loudly) when that would leave the
+//! item with no binding left to ever fire on.
+//! get show one item whole, by id, through `model::store::show`.
+//! history walk one item's whole life (`model::store::history`), oldest
+//! first, retractions included.
+//! lookup search - every project, archive kinds included, exactly the
+//! doctrine `serve::lookup` documents for surface 4 (OPZOEKEN);
+//! also the only door onto a `Lookup` item's own key.
+//! search_code substring search over the indexed SOURCE
+//! (`serve::lookup::search_code`).
+//! where_used who defines and who uses one symbol name
+//! (`serve::lookup::where_used`) - the blast radius of a change.
+//! outline what one file declares, in line order
+//! (`serve::lookup::outline`).
+//! mark record that an item actually helped
+//! (`serve::mark::record_useful`) - recorded and reported, but
+//! it decides nothing about what fires.
+//! status what the store holds right now: counts per kind, how many
+//! fireable items never fired, how many were served repeatedly, how many
+//! carry no falsifier (`serve::status::store_status`).
+//! library read the second lane: the owner's everyday knowledge - recipes,
+//! books, a training log and the like - through the `library`
+//! crate, which depends on nothing from the code side at all.
+//! shelve write into that same second lane. Different in kind from the
+//! fourteen above, not just a fourteenth-and-fifteenth: nothing
+//! filed here can ever be injected, ranked against a standing
+//! rule, or counted toward any cap - see `library`'s own
+//! Cargo.toml for why that is a dependency-graph guarantee, not
+//! a promise kept by care.
 //!
 //! Every code answer carries the commit its index was read at and whether the
 //! checkout has moved on since, so a stale line number is always a LABELLED
@@ -61,7 +61,7 @@
 //! Why retract, resolve and history are here and were not before: without
 //! them an agent can fill this memory but cannot maintain it. A fact that is
 //! simply wrong has no way out, a diverged entity stays stuck forever, and
-//! nobody can see what a fact used to say. All three read and write through
+//! nobody can see what a fact said before. All three read and write through
 //! `model`, so the write gate still governs everything that lands.
 //!
 //! Why pin and unpin are here and were not before: a standing rule in 2.0 is
@@ -109,7 +109,7 @@ const ACTOR: &str = "mcp";
 
 /// The session column of a write when this server knows no Claude Code
 /// session (a drain replaying a replica's queue, an in-process test). A
-/// server Claude Code starts writes under its session hint instead (step 12).
+/// server Claude Code starts writes under its session hint instead.
 const NO_SESSION: &str = "mcp";
 
 /// What a copy (replica) says when a take-down of a pinned note is queued: the
@@ -127,7 +127,7 @@ const REPLICA_LOOSEN_NOTE: &str = "A rule that needs the owner's go is changed o
 
 /// A write call's arguments exactly as they arrived, cloned before
 /// `Parameters<T>` takes them - so the schema stays generated from `T`, and
-/// the digest is of what the client really sent (step 12: the transcript's
+/// the digest is of what the client really sent (the transcript's
 /// tool_use input digests to the same value, measured). Must come before
 /// `Parameters<T>` in a handler's arguments.
 #[derive(Debug, Clone, Default)]
@@ -201,7 +201,7 @@ impl<'a, S> FromContextPart<ToolCallContext<'a, S>> for RawArgs {
     }
 }
 
-/// What a write call brings for its `att` stamp (step 12): the call's
+/// What a write call brings for its `att` stamp: the call's
 /// `_meta`, its raw arguments, the THOR tool, and the server's session hint
 /// (`CLAUDE_CODE_SESSION_ID`, fixed when the server started).
 struct Stamp {
@@ -320,7 +320,7 @@ fn edited_text(current: &str, args: &ReviseArgs) -> Result<String, String> {
 /// string has always meant, right here, before the one `match` per field in
 /// `revise` (and the `is_clear` check beside it) ever sees either.
 ///
-/// THE DEFECT THIS FIXES, bitten twice (2026-09-09 and 2026-09-11): the
+/// Why: bitten twice: the
 /// empty-string clear `ReviseArgs`' own doc comments have always documented
 /// does not survive an assistant's tool-call layer - the argument is dropped
 /// before this server ever sees it (it arrives as though never mentioned, or
@@ -403,7 +403,7 @@ fn with_warnings(
         // `Broad` shown the same way as `Crowded`: both are notes about the
         // same write, never a refusal - see `model::store::Capacity::Broad`'s
         // own doc comment for why the all-directory case is its own variant
-        // now (2026-09-17) rather than sharing `Crowded`'s shape.
+        // now rather than sharing `Crowded`'s shape.
         if let Ok(model::store::Capacity::Crowded(note) | model::store::Capacity::Broad(note)) = cap {
             notes.push(note);
         }
@@ -674,7 +674,7 @@ fn targets_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<T
 /// A list-of-strings argument (`moments`, `tags`, `check_literals`,
 /// `legitimate_calls`, `may_change`, `accept_refusing`) read from JSON, with an
 /// error that names the field and the shape wanted instead of serde's bare
-/// "invalid type: string ..., expected a sequence". The usual slip is one
+/// "invalid type: string..., expected a sequence". The usual slip is one
 /// string where a list belongs, so that case also shows the corrected spelling.
 fn parse_string_list(field: &str, v: serde_json::Value) -> Result<Vec<String>, String> {
     let shape = format!("{field}: [\"...\", \"...\"]");
@@ -870,7 +870,7 @@ fn checkout_project(root: Option<&std::path::Path>) -> Option<String> {
 /// REFUSE OPENING A NEW COLLECTION. The owner names collections; an agent
 /// picks from the ones that exist or asks.
 ///
-/// THE DEFECT THIS CLOSES, measured twice in two days on the owner's own
+/// Why: measured twice in two days on the owner's own
 /// store. A register holding his personal profile was written with a
 /// collection nobody had ever named, without a single question, and the next
 /// session proposed a second one beside it - both times material about his own
@@ -965,7 +965,7 @@ fn refuse_a_new_collection(
     // A checkout with no marker is the "new project" case, and the way to fix
     // it is one command the agent has no other way of learning about.
     //
-    // THE STALE ADVICE THIS REPLACED. This used to send the owner to `install
+    // The hint must not send the owner to `install
     // --project {wanted}`, back when the plain command indexed nothing at all
     // without that flag. `install` (see `ops/src/bin/install.rs`) now reads a
     // checkout's code under its own resolved name whether or not `--project`
@@ -991,7 +991,7 @@ fn refuse_a_new_collection(
     // THE CONFUSION THIS CLARIFIES. For every other kind `wanted` comes from
     // `item.project`, a field the writer set directly - but for a Lookup it
     // comes from the KEY's own first word instead (see `filed_under`), and
-    // nothing below said so. MEASURED 2026-09-08: an agent read this refusal
+    // nothing below said so. an agent read this refusal
     // for a Lookup, could not tell what field it was even about, and
     // abandoned the write rather than rename the key. Wording only - the
     // rule itself, and `wanted`'s own source, are unchanged.
@@ -1111,7 +1111,7 @@ fn shelf_menu(library: Option<&std::path::Path>) -> String {
 /// (`library::Library::create_shelf`), never merely whatever a live item's own
 /// field happens to say, so there is something concrete to create.
 ///
-/// THE GAP THIS CLOSES. `library::Library::create_shelf` already existed,
+/// Why: `library::Library::create_shelf` already existed,
 /// behind the `library` command-line binary's own `shelf-new` - the owner's
 /// own terminal, on the owner's own machine. An agent that found no fitting
 /// shelf had exactly one correct move, asking, and then no way at all to act
@@ -1160,12 +1160,12 @@ fn open_a_new_shelf_if_named_by_owner(
 /// store refuses a new label with no record behind it for every other writer
 /// too (K16); this is the friendlier message for the one door an agent uses.
 ///
-/// EXTENDED IN STEP 13 to THOR's evaluation start records: an id beginning
+/// THOR's evaluation start records are covered too: an id beginning
 /// with `evaluation-start-` and the tag `evaluation-start` are THOR's own. The
 /// store's reserved-id fence is the authority (`model::store::fence`); this is
 /// the friendlier first message.
 ///
-/// EXTENDED IN STEP 14 to THOR's own open points: an id THOR keeps for them
+/// THOR's own open points are covered too: an id THOR keeps for them
 /// (`model::store::is_machine_point_id`) is never a writer's. Their TAGS are
 /// refused by `refuse_an_open_point_tag`, which a revise calls once it has
 /// read the item (a legacy point keeps the tag it already has).
@@ -1210,7 +1210,7 @@ fn refuse_a_forged_teeth_tag(id: &str, tags: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Open points are written and closed by THOR itself (step 14): a caller may
+/// Open points are written and closed by THOR itself: a caller may
 /// not put the tag `open-point`, or a tag starting `about:` or `blocker:`, on
 /// anything. Checked against the tags THE CALLER SUPPLIES that the item does
 /// not already carry - `existing` is the head a revise replaces - so a legacy
@@ -1241,7 +1241,7 @@ fn disputes_of(legitimate_calls: &[String], may_change: &[String], accept_refusi
     }
 }
 
-/// A dispute needs its reason (2026-10-07: 7 of 11 disputes one maintenance pass
+/// A dispute needs its reason (7 of 11 disputes one maintenance pass
 /// saved were wrong, and nothing had asked the writer to say why). Refuses a
 /// write that names any of the three dispute arguments with a `because` of
 /// fewer than `DISPUTE_REASON_MIN_CHARS` characters, offering the better path
@@ -1365,10 +1365,10 @@ fn registered_root(store: &EventStore, item: &Item) -> Option<PathBuf> {
 /// How many firings `get` with `fired: true` shows.
 const FIRINGS_SHOWN: usize = 10;
 
-/// WHERE AN ITEM FIRED (step 24): its newest firings in `session` (every
+/// WHERE AN ITEM FIRED: its newest firings in `session` (every
 /// session's, each with its session, when this server knows none), at most
 /// `FIRINGS_SHOWN`, each with when and the command or file it fired on - cut
-/// to the part around the item's own anchor. Field case 2026-10-01: the
+/// to the part around the item's own anchor. Field case the
 /// evaluation said "`get` shows where it fired", and `get` showed no place
 /// at all.
 fn recent_firings(store: &EventStore, id: &str, session: Option<&str>) -> String {
@@ -1443,22 +1443,22 @@ fn normalized_item(item: &Item) -> Item {
 /// reason for, and this tool exists to do exactly that one thing - so the
 /// reason is the tool's own, written into the item's history.
 ///
-/// THE FILING CONTEXT of a write that files an evaluation report (step 15,
+/// THE FILING CONTEXT of a write that files an evaluation report (
 /// K21, F2), or the refusal of one that cannot count. `before` is the head a
 /// revise replaces (`None` for a remember); `att` is the call's own stamp.
 ///
 /// `Ok(None)`: this write files nothing (it is no evaluation report, or a
 /// revise of one that was filed before). Otherwise, in order:
 /// - the call is a side door (`att.inflight`: no tool call id in its `_meta`,
-///   no session for this server, or the session's transcript holds that id
-///   under another tool or other arguments): refused, with the why;
+/// no session for this server, or the session's transcript holds that id
+/// under another tool or other arguments): refused, with the why;
 /// - this server's session has no evaluation of the report's project open in
-///   the log: refused - there is nothing to file;
+/// the log: refused - there is nothing to file;
 /// - an item on the evaluation's frozen lists was written in its window
-///   outside an attested THOR call of it (D10): the start record is closed as
-///   void right here (`serve::eval_session::void`), and the filing refused;
-/// - else the context: what the writer saw of the call (seen or unseen - a
-///   line not on disk yet is never a refusal) and the open start record.
+/// outside an attested THOR call of it (D10): the start record is closed as
+/// void right here (`serve::eval_session::void`), and the filing refused;
+/// - else the context: what the writer saw of the call
+/// line not on disk yet is never a refusal) and the open start record.
 ///
 /// No wait and no "try again": the filing call's own result and hook
 /// attachment cannot exist while it runs, so the writer never asks for them.
@@ -1488,7 +1488,7 @@ fn filing_context(
         return Err(sentence(model::store::unattested_filing_refusal("this server knows no Claude Code session or the report names no project")));
     };
     // The rule writes of this turn that are already fully in the transcript are
-    // attested now, so settling rules does not cost a turn end (field test 5, D5).
+    // attested now, so settling rules does not cost a turn end.
     // Anything not decidable yet is left to the Stop, as before.
     serve::attest::attest_finished_writes(store, session);
     let Some(start) = model::store::open_evaluation_start(store, session, project) else {
@@ -1513,7 +1513,7 @@ fn filing_context(
     Ok(model::store::FilingContext::new(inflight, start))
 }
 
-/// A SIDE-DOOR WRITE TO A FROZEN ITEM IS REFUSED ON THE SPOT (step 15, D10).
+/// A SIDE-DOOR WRITE TO A FROZEN ITEM IS REFUSED ON THE SPOT.
 /// An item on the frozen lists of an open evaluation may only be changed by
 /// an attested THOR call of the evaluating session; any other write would
 /// make that evaluation's filing refused. A call whose in-flight check
@@ -1522,12 +1522,12 @@ fn filing_context(
 /// evaluation stands. Every other write through a side door still lands
 /// (it simply never counts as attested), and a verdict (`mark`) is never
 /// refused here: it settles nothing and is listed in the machine section.
-/// THE GUARD A RETRACT TAKES WITH IT (step 26, field test 2): a fold retracted
+/// THE GUARD A RETRACT TAKES WITH IT: a fold retracted
 /// a rule whose check still held (`contains durable dark`) and no reply said
 /// so. When `item` carries a check that holds now - a command check always
 /// does; a file check when it holds in the project's registered working copy
 /// - the warning names it. A file check THOR cannot try here is named too, as
-///   "could not be tried". `None` for an item with no check.
+/// "could not be tried". `None` for an item with no check.
 fn lost_check_warning(store: &EventStore, item: &model::item::Item) -> Option<String> {
     let check = item.check.as_ref()?;
     let named = model::store::check_named(check);
@@ -1622,10 +1622,10 @@ fn evaluation_receipt(store: &EventStore, item: &Item, ctx: Option<&model::store
         })
         .unwrap_or_default();
     let m = model::store::machine_section_summary(store, &ctx.start, filed_seq);
-    // The ONE count the ask at the end of a turn and doctor use too (field test
+    // The ONE count the ask at the end of a turn and doctor use too
     // 5, D4: three counts, 13 / 140 / 13, because one of them ran an older fold).
     let (_, store_wide) = serve::usefulness::judgement_debt_counts(store, item.project.as_deref());
-    // Over the owner's budget of open points (step 16, B6): said here too.
+    // Over the owner's budget of open points: said here too.
     let queue = item.project.as_deref().and_then(|p| {
         model::store::owner_queue_banner(p, model::store::owner_queue(store, p).len()).map(|line| format!("\n{line}"))
     });
@@ -1663,7 +1663,7 @@ fn evaluation_receipt(store: &EventStore, item: &Item, ctx: Option<&model::store
 /// Refuse a check that holds only in the linked worktree this server was
 /// started in, and not in its main checkout.
 ///
-/// THE DEFECT THIS CLOSES (2026-09-26). Every check is judged against the
+/// Why: Every check is judged against the
 /// main checkout - by doctor, and by the commit gates that sweep a
 /// project's checks. A session working in a worktree attached a `contains`
 /// check to code that existed only in its own, uncommitted worktree: the
@@ -1706,7 +1706,7 @@ fn binding_words(binding: &Binding) -> String {
 
 /// What a revise did to the binding list, for its reply: a call that gave `moments`, `targets`
 /// or `always` replaces the whole list (`moments: []` removes every moment and, with no
-/// `targets` given, every target too), and the reply used to say only "revised". `None` when
+/// `targets` given, every target too), and the reply says more than only "revised". `None` when
 /// no binding field was given and nothing changed.
 fn bindings_change_note(before: &[Binding], after: &[Binding], given: bool) -> Option<String> {
     let removed: Vec<String> = before.iter().filter(|b| !after.contains(b)).map(binding_words).collect();
@@ -1749,7 +1749,7 @@ struct RevisePlan {
     gate_existing: Item,
     tags_cleared: bool,
     /// Reason tags (`no-literal:...`) this revise dropped by itself because it
-    /// hangs a check that refuses (field test 5, D3), for the reply to name.
+    /// hangs a check that refuses, for the reply to name.
     dropped_reasons: Vec<String>,
     /// The call names no field at all, only the id: `revise` then runs THOR's
     /// trial on the rule as it stands when no trial record counts for it yet.
@@ -1792,8 +1792,8 @@ fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String>
     // the write gate. `model::gate::revise`'s field-preservation
     // check (ground 9) compares two finished `Item`s and cannot
     // tell "the caller forgot to mention this" from "the caller
-    // asked to clear it": both end up as `existing.field.is_some()
-    // && updated.field.is_none()`. The bool captured right here,
+    // asked to clear it": both end up as `existing.field.is_some
+    // && updated.field.is_none`. The bool captured right here,
     // at the one place that still knows which it was, is what lets
     // `ClearedFields::baseline` (see `model::gate`) tell the gate
     // the difference without weakening it for anyone who never
@@ -1804,8 +1804,8 @@ fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String>
     // empty string to clear", and for a caller that can actually send
     // one - the JSON-RPC harness - it still works exactly as before.
     // For an ASSISTANT it never worked: measured six times on
-    // 2026-08-06, an empty string does not survive the MCP call
-    // layer, and bitten twice more since (2026-09-09, 2026-09-11) by
+    // An empty string does not survive the MCP call
+    // layer, and bitten twice more since by
     // sessions that never found a way around it and gave up,
     // retracting the rule they meant to correct instead - see
     // `merge_clear_flag`'s own doc comment for the fix, the six
@@ -2085,7 +2085,7 @@ fn is_evaluation_report(item: &Item) -> bool {
 }
 
 /// A FILING THE INSTALLED CHECKER COULD NOT COUNT, REFUSED BEFORE IT IS WRITTEN
-/// (field test 13, D1). A tool server renders the report's machine section in
+/// A tool server renders the report's machine section in
 /// its own renderer revision, and the checker the Stop hook runs
 /// (`serve.exe`) compares it byte for byte with its own. When the two differ -
 /// this tool server was loaded before the programs were replaced and Claude
@@ -2224,17 +2224,17 @@ fn owner_pin_refusal(id: &str, quoted: &str, record_hint: &str) -> String {
     )
 }
 
-/// THE TWO PIN RULES' WAYS OUT (owner's decision, 2026-11-24), settled before anything is tried or
+/// THE TWO PIN RULES' WAYS OUT, settled before anything is tried or
 /// written. The start block is for rules that hold in every conversation:
 ///
 /// - a write that ADDS `Always` to a rule that names a place is refused unless `because` (at least
-///   20 characters) says why it must hold in every conversation; the pin is then written with
-///   `PIN_PLACE_REASON_TAG`, the reason is in the item's history and doctor lists it;
+/// 20 characters) says why it must hold in every conversation; the pin is then written with
+/// `PIN_PLACE_REASON_TAG`, the reason is in the item's history and doctor lists it;
 /// - a pin that would not fit the full block is refused unless `because` quotes, between double
-///   quotes, one whole message the owner typed in one of his last two messages about this note (the hook leaves its
-///   witness record, `serve::unpin_gate`, the same check an unpin by the owner's go uses); the pin
-///   is then written as an overflow pin (`OVERFLOW_PIN_TAG`), delivered at the first prompt of each
-///   context instead of in the block, as far as that second budget goes.
+/// quotes, one whole message the owner typed in one of his last two messages about this note (the hook leaves its
+/// witness record, `serve::unpin_gate`, the same check an unpin by the owner's go uses); the pin
+/// is then written as an overflow pin (`OVERFLOW_PIN_TAG`), delivered at the first prompt of each
+/// context instead of in the block, as far as that second budget goes.
 ///
 /// A pin that already stands is never touched; only the tags it carried stay. A caller's own
 /// copies of the two tags are dropped: only this function adds them, after the check. The gate in
@@ -2263,7 +2263,7 @@ fn settle_pin_exceptions(
     }
     let reason = because.map(str::trim).unwrap_or_default();
     let refused = |refusal| format!("REFUSED: {}", model::store::WriteError::Refused(refusal));
-    // THE START BLOCK IS THE OWNER'S (2026-11-25): a pin is added only on his own go, the very
+    // THE START BLOCK IS THE OWNER'S: a pin is added only on his own go, the very
     // check an unpin on his words uses. His quoted message is also the reason the place rule asks.
     let owner_go = store
         .path()
@@ -2372,15 +2372,12 @@ fn write_binding_change(
 // check_literals) are turned into `model::item::Check` by
 // `model::gate::build_check` - the one shared home this crate and
 // `model/src/bin/model.rs`'s CLI both call, so the two tools can never
-// disagree about which combinations are valid. It used to be a
-// byte-for-byte duplicated copy in each of the two binaries (gate.rs was
-// locked at the time); now that it is not, both call sites were moved onto
-// the one real function instead - check_literals (added for the absent_all
-// set form) went through that same one function too, never a second copy of
-// its argument-shape rules here. On `revise`, the "omit everything keeps the
+// disagree about which combinations are valid. check_literals (the absent_all set
+// form) goes through that same function too, never a second copy of its
+// argument-shape rules. On `revise`, the "omit everything keeps the
 // existing check" and "check_kind '' clears it" rules stay handled ONE LEVEL
 // UP, in `revise` itself, exactly the way
-// `severity`/`project`/`expires`/`key`/`falsifier` already handle their own
+// `severity`/`project`/`expires`/`key`/`falsifier` handle their own
 // "omit keeps, empty string clears" convention outside any shared parser -
 // `gate::build_check` never sees either case.
 //
@@ -2522,7 +2519,7 @@ pub struct RememberArgs {
     pub accept_refusing: Vec<String>,
 }
 
-/// `Default` is derived on purpose. Every field added here used to break
+/// `Default` is derived on purpose. A field added here would otherwise break
 /// every exhaustive struct literal in the crate's own tests at once - eleven
 /// of them the last time - which makes a small extension look expensive and
 /// pushes it into never happening. A literal that spells out only what it
@@ -2566,8 +2563,8 @@ pub struct ReviseArgs {
     pub severity: Option<String>,
     /// Set true to clear severity - the same clear `severity: ""` above
     /// documents, run through the identical code path, never a second
-    /// mechanism. THE DEFECT THIS FIXES, bitten twice (2026-09-09 and
-    /// 2026-09-11): an assistant's tool-call layer drops an empty-string
+    /// mechanism. Why: bitten twice (and
+    /// An assistant's tool-call layer drops an empty-string
     /// argument before it ever reaches this server (the field arrives as
     /// though it was never mentioned, or the call itself is rejected before
     /// that), and a literal '""' arrives as two quote characters, not an
@@ -2855,7 +2852,7 @@ pub struct ShelveArgs {
     pub one_thing_because: Option<String>,
     /// THE OWNER JUST NAMED A NEW SHELF - repeat that name here exactly as he gave it, and it is
     /// created (the shelf ceiling still applies) and this entry filed onto it in the same call.
-    /// THE GAP THIS CLOSES: creating a shelf used to live only behind the `library` command-line
+    /// Why: creating a shelf lives not only behind the `library` command-line
     /// binary's own `shelf-new` - an agent that asked and was answered still had no way to act on the
     /// answer, which was a dead end at a new user's very first recipe. Never fill this in on your own
     /// judgement or to get past a refusal - only after the owner himself named it. Must match `shelf`
@@ -3171,8 +3168,8 @@ pub struct ThorMcpServer {
     /// A loaded embedder, reused across `lookup` calls instead of reloaded
     /// from disk on every one of them.
     ///
-    /// THE DEFECT THIS CLOSES (GAP 1, found auditing this server,
-    /// 2026-08-03): `serve::lookup::search_best_effort` loads the ONNX model
+    /// Why: (GAP 1, found auditing this server,
+    /// `serve::lookup::search_best_effort` loads the ONNX model
     /// from disk on every call (roughly a second, see `serve::embed::
     /// Embedder`'s own doc comment). That is fine for the CLI, which makes
     /// one call and exits, but this server is long-lived: every `lookup`
@@ -3225,9 +3222,9 @@ pub struct ThorMcpServer {
     /// The verdict `mark` itself most recently wrote for each item id, this
     /// process only.
     ///
-    /// THE GAP THIS CLOSES. Every `item_marked_useful`/`item_marked_noise`
-    /// event used to be stamped with one shared session name ("mcp"), and a
-    /// server with no session hint still is (step 12), so the STORE cannot
+    /// Why: Every `item_marked_useful`/`item_marked_noise`
+    /// event would be stamped with one shared session name ("mcp"), and a
+    /// server with no session hint still is, so the STORE cannot
     /// always tell one Claude Code session's verdict from the next session's.
     /// This server process can:
     /// one process lives exactly as long as one session (stdio, one client).
@@ -3305,7 +3302,7 @@ impl ThorMcpServer {
     /// Point `lookup` at this store's vector sidecar.
     ///
     /// The defect this exists to close, found on the owner's first real day
-    /// (2026-08-03): his own benchmark for the whole tool is "ask me about
+    /// His own benchmark for the whole tool is "ask me about
     /// the BBQ recipes in my memory during a coding session". Asked through
     /// the agent for "bbq recept" it answered NOTHING, while the identical
     /// question on the command line answered fine. Two doors onto surface 4
@@ -3345,7 +3342,7 @@ impl ThorMcpServer {
         self
     }
 
-    /// The stamp of one write call (step 12).
+    /// The stamp of one write call.
     fn stamp(&self, tool: &'static str, meta: Meta, raw: RawArgs) -> Stamp {
         Stamp { meta: meta.0, raw: raw.0, tool, session: self.session.session_id.clone() }
     }
@@ -3505,7 +3502,7 @@ impl ThorMcpServer {
             if item.kind.can_fire() {
                 model::store::refusal_before_trial(s, &item).map_err(|e| with_scope_menu(format!("REFUSED: {e}"), s))?;
             }
-            // THOR'S TRIAL (step 8): every Rule/Orientation, whatever its
+            // THOR'S TRIAL: every Rule/Orientation, whatever its
             // severity. It decides the check it is stored with and its label,
             // or refuses it naming the one fix (recorded, never written on the
             // item).
@@ -3610,11 +3607,11 @@ impl ThorMcpServer {
             refuse_a_dispute_without_reason(args.because.as_deref(), &args.legitimate_calls, &args.may_change, &args.accept_refusing)?;
             let existing = model::store::show(s, &args.id).map_err(|e| format!("cannot revise: {e}"))?;
             refuse_a_short_confirmation(s, &args)?;
-            // An open-point tag this call would ADD (step 14): refused, with
+            // An open-point tag this call would ADD: refused, with
             // the way on. One the item already carries is left alone.
             refuse_an_open_point_tag(args.tags.as_deref().unwrap_or(&[]), Some(&existing))?;
             // A side-door call on an item an open evaluation froze: refused
-            // before anything is tried or written (step 15, D10).
+            // before anything is tried or written.
             let mut att = stamp.att();
             refuse_a_side_door_on_a_frozen_item(s, &args.id, &att)?;
             let RevisePlan { mut updated, mut gate_existing, tags_cleared, dropped_reasons, bare } = plan_revise(&existing, &args)?;
@@ -3690,7 +3687,7 @@ impl ThorMcpServer {
             // the TRUE `existing` for the weakenings (never `gate_existing`):
             // a check or severity `ClearedFields` blanked for a legitimate
             // clear must still read as the change it is.
-            // ALL of them in one answer (step 27): the length, the weakening
+            // ALL of them in one answer: the length, the weakening
             // and, once something else refuses, A4 too.
             // The same project-root test `remember` makes (a file at the top of
             // the project's folder is a precise anchor, not a bare role name).
@@ -3799,8 +3796,8 @@ impl ThorMcpServer {
         .await
     }
 
-    /// THE DEFECT THIS CLOSES (GAP 2, found auditing this crate's own tool
-    /// set, 2026-08-03): a standing rule in 2.0 is an item bound `Always`
+    /// Why: (GAP 2, found auditing this crate's own tool
+    /// set): a standing rule in 2.0 is an item bound `Always`
     /// (served in full at every session start - see the crate-level doc
     /// comment above for which hook decides that, and why it has no tool of
     /// its own here) - but this crate had no way for an agent to add or
@@ -3922,7 +3919,7 @@ impl ThorMcpServer {
                 Some(raw) => serve::lookup::parse_searchable_kinds(raw)?,
             };
             // NEITHER given is not a mistake any more: it asks what addresses
-            // exist. THE DEFECT THIS CLOSES, measured 2026-08-16: the store
+            // exist. Why: the store
             // held 2 Lookup items out of 3523 and neither had ever been
             // served, because `search` filters that kind out by design and
             // nothing could ask which keys exist. A holder nobody can discover
@@ -4152,7 +4149,7 @@ impl ThorMcpServer {
         };
         if let Some(id) = args.id {
             // THE SILENT MOVE THIS PREVENTS: `revise` works on the number
-            // alone, so naming another shelf used to be ignored and answered
+            // alone, so naming another shelf must not be ignored and answered
             // with "revised" - an agent that thought it moved an entry got a
             // success and the entry never went anywhere. Retire reuses the
             // same guard: it is exactly as wrong to retire entry 4 while
@@ -4223,7 +4220,7 @@ impl ThorMcpServer {
         // Nothing is written and nothing is queued: the store (or the drain,
         // for a replica) never sees a second identical judgement to count.
         //
-        // EXCEPT WHEN THE ITEM WAS OWED AGAIN, since 2026-09-17. Measured
+        // EXCEPT WHEN THE ITEM WAS OWED AGAIN,. Measured
         // (Printer-stuff eval 1): six items judged earlier in a long session
         // fired 40+ more times since, doctor listed them as owed again, and
         // this refusal had no way to pay that debt down in the same session
@@ -4316,7 +4313,7 @@ impl ThorMcpServer {
                     let prev_seq = prev.seq.unwrap_or_else(|| {
                         unreachable!("a seq:None repeat already returned before self.blocking")
                     });
-                    // Once per session, like every judgement count (step 28).
+                    // Once per session, like every judgement count.
                     let fired_since = s
                         .get_events_by_entity(&args.id)
                         .map(|events| {
@@ -4343,7 +4340,7 @@ impl ThorMcpServer {
                 }
             }
             // A VERDICT ON SOMETHING THAT IS GONE IS NOT A VERDICT. Measured
-            // 2026-08-19: doctor named four items owed a judgement, all four
+            // Doctor named four items owed a judgement, all four
             // retracted, and marking one moved the counter to three. So the
             // debt could be paid with the dead, which makes the number
             // worthless - and the question itself ("did it belong where it
@@ -4357,7 +4354,7 @@ impl ThorMcpServer {
                     args.id
                 ));
             };
-            // A PINNED ITEM IS RE-READ, NEVER CALLED NOISE (2026-11-20). A pin
+            // A PINNED ITEM IS RE-READ, NEVER CALLED NOISE. A pin
             // is the owner's standing choice (`serve::decay::DecayContext::
             // is_stale` ignores every noise mark on an `Always`-bound item
             // outright), so a noise verdict could only be read by nothing, and
@@ -4379,7 +4376,7 @@ impl ThorMcpServer {
                 ));
             }
             // A VERDICT ON SOMETHING THAT NEVER FIRED IS NOT A VERDICT
-            // (2026-09-26). The question a mark answers is "did it belong
+            // The question a mark answers is "did it belong
             // where it fired", and an item that has never been served
             // anywhere has no answer to give. Measured on a copy of a real
             // store: blind marks went through on items picked by name, which
@@ -4397,7 +4394,7 @@ impl ThorMcpServer {
                     args.id
                 ));
             }
-            // THE PLACE THIS VERDICT IS ABOUT (2026-11-20): the one the marker
+            // THE PLACE THIS VERDICT IS ABOUT: the one the marker
             // named, which must be one of the places the item is bound to, else
             // the binding the item last fired through in THIS session. An item
             // that did not fire here (or fired with no place of its own)
@@ -4467,7 +4464,7 @@ impl ThorMcpServer {
     async fn status(&self) -> String {
         self.blocking(move |s| {
             let st = serve::status::store_status(s);
-            // THE GAP THIS CLOSES: a pasted status reply carried no build
+            // Why: a pasted status reply carried no build
             // number at all, so a bug report could not say which THOR was
             // running except by build log or git tag - see
             // `thor_core::is_version_flag`'s own doc comment for the fuller
@@ -4508,7 +4505,7 @@ impl ThorMcpServer {
     #[tool(description = "Code lane: removes an item that is simply WRONG or no longer applies - it stops being live everywhere (session start, the moment of action, lookup), but nothing is deleted, and history still walks it. Use revise instead when the item merely changed. A reason is required; a blank one is refused. A rule marked costly or irreversible is refused on a reason that would fit any rule: the reason must name that rule's own command, file or moment, or quote what replaced it. A PINNED note is the owner's standing choice and passes the unpin rule: the reason must be at least 20 characters and the retract is refused while the note's own check holds, it got a useful mark in the last 90 days or it was revised in the last 30 days (rewrite its text with revise instead), unless the reason quotes, between double quotes, the owner's own whole message about that note. A rule whose check bites is refused unless the reason names, by id, a live item whose check covers it; the refusal prints the revise that carries the check over. On a replica this queues instead of writing ('queued for the main machine' is not an error). Bringing the fact back later is a fresh remember, never a revise of the tombstone. Replies 'retracted <id> (<reason>) (event seq N)', or the refusal text.", annotations(title = "Retract an item", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     async fn retract(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<RetractArgs>) -> String {
         refuse_a_secret!(raw);
-        // THOR's own open point (step 14) is never a writer's to close: it
+        // THOR's own open point is never a writer's to close: it
         // closes itself at the first evaluation start after its subject
         // settles. Refused before anything is queued or written; the store's
         // fence is the authority, this is the plain first message.
@@ -4735,9 +4732,9 @@ pub enum CapturedOutcome {
 ///
 /// THE HANDSHAKE THIS EXISTS FOR. A replica queues CALLS, and the authority
 /// replays them; if the replica runs a newer build it can queue a call this
-/// one has never heard of. That used to be discovered one op at a time, in the
-/// middle of applying a batch, and the batch was acked anyway - so the write
-/// was gone and the message even claimed it had been kept. With this list the
+/// one has never heard of. Discovering that one op at a time, in the middle of
+/// applying a batch, would ack the batch anyway and lose the write, with a message
+/// claiming it had been kept. With this list the
 /// drain can check the WHOLE batch before applying any of it and stop.
 ///
 /// Kept beside `apply_captured` and asserted against it by
@@ -4792,7 +4789,7 @@ impl ThorMcpServer {
                 Ok(args) => self.retract(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
                 Err(e) => format!("arguments do not parse as a retract call: {e}"),
             },
-            // THE FOUR THAT LEAKED, wired 2026-08-17. Every one of these
+            // THE FOUR THAT LEAKED, wired. Every one of these
             // appends to the log (mark writes an event; pin/unpin go through
             // revise; resolve settles a divergence), and every one of them was
             // running STRAIGHT INTO THE REPLICA'S OWN LOG - the exact thing
@@ -4824,11 +4821,10 @@ impl ThorMcpServer {
                 Ok(args) => self.shelve(Parameters(args)).await,
                 Err(e) => format!("arguments do not parse as a shelve call: {e}"),
             },
-            // CORRECTED 2026-08-17: this used to promise "the capture is kept
-            // until it applies", which was never true - the drain acks the
-            // batch whether or not a call landed, so the capture was gone. A
-            // message that says a write is safe when it is not is worse than
-            // no message, so it now says where the copy actually is.
+            // The reply must not promise "the capture is kept
+            // until it applies": the drain acks the batch whether or not a call landed, so
+            // the capture is gone. A message that says a write is safe when it is not is
+            // worse than no message, so it says where the copy actually is.
             other => format!(
                 "unknown captured tool '{other}' - the replica that captured this runs a NEWER \
                  build than this authority, so this call cannot be replayed here and the queue \
@@ -4907,7 +4903,7 @@ impl ServerHandler for ThorMcpServer {
             .await
     }
 
-    /// THE GAP THIS CLOSES: `ServerInfo::new` alone leaves `server_info` at
+    /// Why: `ServerInfo::new` alone leaves `server_info` at
     /// rmcp's own `Implementation::from_build_env()` default, which expands
     /// `env!("CARGO_PKG_VERSION")` (and `CARGO_CRATE_NAME`) INSIDE RMCP'S OWN
     /// crate - verified against rmcp 1.8.0's source
@@ -5021,7 +5017,7 @@ pub fn run_http(
     // into reaching a server that is meant to be local. A connector bound to
     // 0.0.0.0 for a NAS is exactly the case that default does not fit: it
     // came up healthy, logged nothing, and answered every real request with
-    // `403 Forbidden: Host header is not allowed`. Deployed on 2026-08-06 and
+    // `403 Forbidden: Host header is not allowed`. Deployed and
     // found only by calling it. So the mistake is moved to startup, where it
     // is one line instead of an hour.
     if !is_loopback_bind(bind) && allowed_hosts.is_empty() {
@@ -5515,10 +5511,10 @@ mod tests {
         );
     }
 
-    // --------------------------------------------- two-track fixtures (step 8)
+    // --------------------------------------------- two-track fixtures
 
     /// `tags` without THOR's own `teeth:` label - the label every tried
-    /// Rule/Orientation carries since step 8, which a test about the
+    /// Rule/Orientation carries which a test about the
     /// writer's own tags does not care about.
     fn teeth_free(tags: &[String]) -> Vec<String> {
         tags.iter().filter(|t| !t.starts_with(model::store::TEETH_TAG_PREFIX)).cloned().collect()
@@ -5753,7 +5749,7 @@ mod tests {
         assert!(events.is_empty(), "a refused remember must write nothing at all, found: {events:?}");
     }
 
-    /// Step 8: a heavy Orientation with no check and no reason tag is no
+    /// A heavy Orientation with no check and no reason tag is no
     /// longer refused for lacking an answer to the old teeth question - it is
     /// TRIED like every Rule/Orientation, and with nothing to build a tooth
     /// from it lands as a note. Proven at the MCP surface, the door a session
@@ -5771,15 +5767,15 @@ mod tests {
     }
     #[tokio::test]
     async fn a_refused_revise_that_drops_a_field_is_loud_and_writes_nothing() {
-        // `tags` used to be the fixture field for this test, but it now
+        // `tags` is not the fixture field for this test: it
         // carries the same "omit keeps, empty clears" convention as
         // severity/project/expires/key/falsifier/check - see the
         // tags-clearing tests below - so an explicit empty list is a
-        // deliberate clear, not a silent drop, and there is no longer any
-        // way to reach ground 9 through `tags` from this crate at all.
-        // `bindings` is the one field left with no legitimate clear (an
+        // deliberate clear, not a silent drop, and there is no way to reach ground 9
+        // through `tags` from this crate at all.
+        // `bindings` is the one field with no legitimate clear (an
         // item with zero bindings can never fire, so there is nothing a
-        // deliberate empty would even mean), so this test moved onto it.
+        // deliberate empty would even mean), so this test uses it.
         //
         // The fixture is an Orientation, not a Rule: `gate::declare`'s own
         // "a Rule with no binding can never fire" ground would refuse a
@@ -6086,7 +6082,7 @@ mod tests {
         assert_eq!(events.len(), 1, "a warned write is still a write: it must have landed");
     }
     /// A clean item stays clean: its one note is THOR's trial receipt (every
-    /// Rule/Orientation is tried since step 8), and nothing else - no warning,
+    /// Rule/Orientation is tried), and nothing else - no warning,
     /// no trailing whitespace, nothing for a reader to wonder about.
     #[tokio::test]
     async fn a_clean_write_gets_no_note_beyond_its_trial_receipt() {
@@ -6129,7 +6125,7 @@ mod tests {
         let srv = server_knowing(&["gamma"]);
         let mut args = base_remember("heavy-contains");
         // A contains check answers the teeth question itself: no "nothing can
-        // catch this" reason beside it (step 26).
+        // catch this" reason beside it.
         args.tags = vec![];
         args.project = Some("gamma".to_string());
         args.text = "README.md must keep its TODO list".to_string();
@@ -6188,7 +6184,7 @@ mod tests {
         assert!(reply.starts_with("revised ") && !reply.contains("bindings:"), "{reply}");
     }
 
-    // ----------------------------------------- unreachable command anchors (step 40)
+    // ----------------------------------------- unreachable command anchors
 
     fn remembered_on_command(id: &str, anchor: &str) -> RememberArgs {
         let mut args = base_remember(id);
@@ -6203,7 +6199,7 @@ mod tests {
         reply.lines().find(|l| l.contains("has never fired"))
     }
 
-    /// R2 (field test 12): a global rule written at a command that is already
+    /// R2: a global rule written at a command that is already
     /// full in a registered project is stored, never refused, and the reply
     /// names the project, the count and the three exits.
     #[tokio::test]
@@ -6425,7 +6421,7 @@ mod tests {
         assert!(reply.contains(model::store::TEETH_TAG_PREFIX), "{reply}");
     }
 
-    /// Step 13: an evaluation start record is THOR's own. A remember on an
+    /// An evaluation start record is THOR's own. A remember on an
     /// id beginning with 'evaluation-start-', or carrying its tag, is refused
     /// with the way on, and writes nothing.
     #[tokio::test]
@@ -6487,7 +6483,7 @@ mod tests {
         assert!(refuse_a_filing_the_checker_would_not_count(&report, || panic!("asked for a plain report")).is_ok());
     }
 
-    /// R14.4 (step 14): open points are written and closed by THOR itself. A
+    /// R14.4: open points are written and closed by THOR itself. A
     /// remember carrying the tag `open-point` - or an `about:` or `blocker:`
     /// tag - is refused with the way on, and writes nothing; so is a revise
     /// that would put one on an existing item. A legacy open point already in
@@ -6550,7 +6546,7 @@ mod tests {
         assert!(reply.starts_with("retracted open-legacy-1"), "a legacy point is still closed by a retraction: {reply}");
     }
 
-    /// R14.6 (step 14): THOR's own open point closes itself; a retract of it
+    /// R14.6: THOR's own open point closes itself; a retract of it
     /// is refused and writes nothing - and so is a remember or a revise on
     /// its id.
     #[tokio::test]
@@ -6572,7 +6568,7 @@ mod tests {
         assert_eq!(srv.store.lock().unwrap().get_all_events().unwrap().len(), before, "nothing written");
     }
 
-    /// FIELD TEST 2 (2026-10-01): a fold retracted a rule whose check still
+    /// FIELD TEST 2: a fold retracted a rule whose check still
     /// held and nothing said so - the guard was simply gone. The reply now
     /// warns and names the check that goes with it.
     #[tokio::test]
@@ -6799,7 +6795,7 @@ mod tests {
         assert!(item.check.is_some(), "a ban is on the rule track with its check");
     }
     /// A `Forbidden` check that reaches nothing (a path anchor only) does not
-    /// bite: since step 8 it is NOT stored, and with nothing in the text to
+    /// bite: it is NOT stored, and with nothing in the text to
     /// build a tooth from the rule lands as a note that quotes the dropped
     /// check and why.
     #[tokio::test]
@@ -6932,7 +6928,7 @@ mod tests {
             model::store::CurrentVerdict::RuleWired
         );
     }
-    /// THE ADVICE THE FILING GATE GIVES MUST WORK (step 8). A rule stored
+    /// THE ADVICE THE FILING GATE GIVES MUST WORK. A rule stored
     /// before the trial existed has no verdict; the filing refusal tells the
     /// writer that a revise naming only its id runs THOR's trial on it as it
     /// stands. End to end: refused, bare revise (tried: wired), still refused
@@ -6940,7 +6936,7 @@ mod tests {
     /// under the check, filed.
     #[tokio::test]
     async fn a_bare_revise_of_an_undecided_heavy_rule_runs_the_trial_and_its_verdict_settles_filing() {
-        // The session this server writes for: a filing needs one (step 15).
+        // The session this server writes for: a filing needs one.
         // Not UUID-shaped, so no transcript is ever looked for.
         const EVALUATOR: &str = "lib-evaluator";
         let srv = server_knowing(&["test-project"])
@@ -6983,7 +6979,7 @@ mod tests {
             ..blank_report(id)
         };
 
-        // A real refusal on record settles nothing (step 9): only a verdict.
+        // A real refusal on record settles nothing: only a verdict.
         let transcripts = tempfile::tempdir().unwrap();
         {
             let mut s = srv.store.lock().unwrap();
@@ -7033,7 +7029,7 @@ mod tests {
         let side = srv.remember(Meta::new(), RawArgs::default(), Parameters(report("eval-newer"))).await;
         assert!(side.contains("not coming through a THOR tool call") && side.contains("no toolUseId in the call's _meta"), "{side}");
     }
-    /// FIELD TEST 2026-11-18: a second evaluation of a project filed under the
+    /// a second evaluation of a project filed under the
     /// id of the first one's report. `remember` said "stored" but overwrote
     /// the earlier report and the evaluation stayed open. Now the filing is
     /// refused with nothing written and the free id named; under that id it
@@ -7123,7 +7119,7 @@ mod tests {
         assert_eq!(item.severity, Some(ItemSeverity::Irreversible));
     }
 
-    /// FIELD DEFECT 4 (2026-10-01): the evaluation said "`get` shows where it
+    /// FIELD DEFECT 4: the evaluation said "`get` shows where it
     /// fired", and `get` showed no place at all. With `fired: true` it shows
     /// the item's newest firings in THIS session - when, and the command or
     /// file it fired on - and never another session's; without it, the item
@@ -7222,10 +7218,10 @@ mod tests {
 
     // ------------------------------------------------------------- check
     //
-    // THE DEFECT THESE PREVENT: `check_kind`/`check_path`/`check_literal`
-    // used to have no write surface at all - every real construction site
-    // hardcoded `check: None` - so the read side, gate validation and the
-    // serve-side write guard all existed for a field nobody could ever set.
+    // Why: `check_kind`/`check_path`/`check_literal` need a write surface of their own:
+    // without one, every real construction site would hardcode `check: None`, and the
+    // read side, gate validation and the serve-side write guard would exist for a
+    // field nobody could ever set.
     // Each test below is named after the exact failure mode it pins shut.
 
     #[tokio::test]
@@ -7253,7 +7249,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("LICENSE.md", "GPLv3 or later\n")]);
         let mut args = base_remember("check-contains-1");
         // A contains check answers the teeth question itself: no "nothing can
-        // catch this" reason beside it (step 26).
+        // catch this" reason beside it.
         args.tags = vec![];
         args.text = "the license file must always mention GPLv3 somewhere in it".to_string();
         args.check_kind = Some("contains".to_string());
@@ -7276,7 +7272,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("config/app.toml", "name = \"app\"\n")]);
         let mut args = base_remember("check-absent-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "the main config file must never contain a hardcoded api_key= line".to_string();
@@ -7478,7 +7474,7 @@ mod tests {
         // The one case clearing can succeed against the write gate's own
         // field-preservation rule (ground 9, model::gate::revise): when
         // there was never a check to preserve in the first place,
-        // existing.check.is_some() is false, so ground 9 never fires. See
+        // existing.check.is_some is false, so ground 9 never fires. See
         // this file's own note (in build_check's caller, `revise`) and the
         // task report for the populated-check case, which ground 9 refuses
         // unconditionally today - the same way it already refuses clearing
@@ -7578,8 +7574,8 @@ mod tests {
         );
     }
 
-    /// THE PROPERTY THIS PINS, UPDATED (task report, 2026-08-06): this test
-    /// used to pin the OPPOSITE - `model::gate::revise`'s ground 9 (field
+    /// THE PROPERTY THIS PINS, UPDATED: this test
+    /// does not pin the OPPOSITE - `model::gate::revise`'s ground 9
     /// preservation) refusing a deliberate clear of a populated `check`
     /// unconditionally, with no exception for "the caller meant to clear
     /// it". That was real, and empirically the same for severity/project/
@@ -7643,7 +7639,7 @@ mod tests {
 
     // ------------------------------------------------- weakening a checked rule
     //
-    // THE HOLE THESE TESTS CLOSE (task report, 2026-09-08): through THIS real
+    // Why: through THIS real
     // tool surface, not `model::gate::revise_weakening` in isolation - the
     // gate-level tests in `model/src/gate.rs` already prove the classifier
     // itself; these prove the MCP layer actually wires `because` through to
@@ -7844,7 +7840,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("docs/STYLE.md", "# Style\n")]);
         let mut args = base_remember("check-absent-all-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "docs/STYLE.md never carries an em dash (U+2014), en dash (U+2013) or ellipsis (U+2026)".to_string();
@@ -7917,7 +7913,7 @@ mod tests {
 
     #[tokio::test]
     async fn revise_that_omits_all_four_check_fields_keeps_an_existing_absent_all_set_untouched() {
-        // THE DEFECT THIS PREVENTS: `check_literals` is a `Vec`, not an
+        // Why: `check_literals` is a `Vec`, not an
         // `Option` - if the "omit everything keeps the existing check"
         // condition in this crate's own `revise` forgot to also require
         // `args.check_literals.is_empty()`, an unrelated revise (changing
@@ -7928,7 +7924,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("docs/STYLE.md", "# Style\n")]);
         let mut args = base_remember("check-keep-absent-all-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "docs/STYLE.md never carries an em dash (U+2014), en dash (U+2013) or ellipsis (U+2026)".to_string();
@@ -7999,7 +7995,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("docs/STYLE.md", "# Style\n")]);
         let mut args = base_remember("check-upgrade-to-set-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "docs/STYLE.md never carries an em dash (U+2014)".to_string();
@@ -8074,7 +8070,7 @@ mod tests {
         let srv = server();
         let mut args = base_remember("check-forbidden-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "never write an em dash (U+2014), en dash (U+2013) or ellipsis (U+2026), anywhere".to_string();
@@ -8144,7 +8140,7 @@ mod tests {
         let srv = server();
         let mut args = base_remember("check-keep-forbidden-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "never write an em dash (U+2014), en dash (U+2013) or ellipsis (U+2026), anywhere".to_string();
@@ -8212,7 +8208,7 @@ mod tests {
         let _checkout = registered_checkout(&srv, "docs-fixture", &[("docs/STYLE.md", "# Style\n")]);
         let mut args = base_remember("check-downgrade-to-forbidden-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "docs/STYLE.md never carries an em dash (U+2014)".to_string();
@@ -8274,7 +8270,7 @@ mod tests {
         let srv = server();
         let mut args = base_remember("check-clear-populated-forbidden-1");
         // A check that refuses and a reason that nothing can catch the
-        // mistake may not be introduced together (2026-09-27): this rule
+        // mistake may not be introduced together: this rule
         // answers the teeth question with its check.
         args.tags = vec![];
         args.text = "never write an em dash (U+2014), anywhere".to_string();
@@ -8326,7 +8322,7 @@ mod tests {
 
     // ---------------------------------------- clearing the other five fields
     //
-    // Task report, 2026-08-06, JOB 1 then JOB 2. Before JOB 2's fix, each of
+    // JOB 1 then JOB 2. Before JOB 2's fix, each of
     // these five tests proved (empirically, through this same real
     // `ThorMcpServer::revise` path, not `gate::revise` in isolation) that a
     // deliberate clear was refused exactly like `check`'s above - the crate's
@@ -8348,7 +8344,7 @@ mod tests {
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
         let revise_args = ReviseArgs {
-            // Since 2026-09-26 clearing a heavy rule's severity is a weakening
+            // clearing a heavy rule's severity is a weakening
             // even with no check, so it owes one sentence of why.
             because: Some("the fixture is only about the clear convention".to_string()),
             new_collection_named_by_owner: None,
@@ -8444,9 +8440,9 @@ mod tests {
         assert_eq!(item.project, None, "a deliberate clear must actually clear the field");
     }
 
-    /// THE DEFECT THIS PREVENTS: the documented way to clear a field being
+    /// Why: the documented way to clear a field being
     /// unreachable by the very agent the documentation is written for.
-    /// Measured six times on 2026-08-06: an empty string does not survive
+    /// Measured six times an empty string does not survive
     /// the MCP call layer - the value disappears and the request never
     /// arrives as valid JSON. A promise nobody can use is worse than no
     /// promise, so a whitespace-only value clears too. No legitimate case is
@@ -8503,7 +8499,7 @@ mod tests {
     async fn revise_clearing_a_populated_expires_succeeds() {
         let srv = server_knowing(&["test-project"]);
         // Only a Report may carry expires (gate::declare ground 2) -
-        // blank_report already sets expires: Some("2027-01-01").
+        // blank_report already sets expires: Some ("").
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(blank_report("clear-expires-1"))).await.starts_with("stored"));
 
         let revise_args = ReviseArgs {
@@ -8728,12 +8724,11 @@ mod tests {
 
     // -------------------------------------------------------------- tags
     //
-    // THE DEFECT THESE CLOSE: an item whose only tag was stale could never
-    // have that tag removed through `revise` - `tags: []` was refused
-    // unconditionally by ground 9 (see the two tests above on why `tags`
-    // used to sit right beside `bindings`), even though `Option<Vec<String>>`
-    // already tells "omitted" apart from "given, but empty" without any
-    // help from the model crate. `tags_cleared` (in `revise` itself) is the
+    // Why: an item whose only tag is stale must be able to lose that tag through
+    // `revise`. `tags: []` is refused unconditionally by ground 9 (see the two tests
+    // above on why `tags` sits apart from `bindings`), even though
+    // `Option<Vec<String>>` already tells "omitted" apart from "given, but empty"
+    // without any help from the model crate. `tags_cleared` (in `revise` itself) is the
     // fix; each test below pins one leg of the resulting convention.
 
     #[tokio::test]
@@ -8917,8 +8912,8 @@ mod tests {
 
     // -------------------------------------------------------- clear_* flags
     //
-    // THE DEFECT THESE CLOSE, bitten twice through this real tool surface
-    // (2026-09-09 and 2026-09-11): every clearing test above types the
+    // Why: bitten twice through this real tool surface
+    // Every clearing test above types the
     // field's own empty string, the one spelling `ReviseArgs`' doc comments
     // have ever documented - and an assistant's own tool-call layer drops
     // that empty-string argument before it ever reaches this server, so the
@@ -9388,7 +9383,7 @@ mod tests {
         );
     }
 
-    // ----------------------------------- the pinned start block: the owner's rules (2026-11-24)
+    // ----------------------------------- the pinned start block: the owner's rules
 
     /// A pin request for a project rule with no place binding.
     fn plain_pin(id: &str, text: &str, because: Option<&str>) -> RememberArgs {
@@ -9644,7 +9639,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: unpinning an item whose ONLY binding is
+    /// Why: unpinning an item whose ONLY binding is
     /// Always would leave it with none at all - a Rule/Orientation with no
     /// binding can never fire (see `model::gate::declare`, ground 1), so this
     /// must refuse loudly rather than silently create a rule nothing can ever
@@ -9737,12 +9732,12 @@ mod tests {
         assert!(miss.contains("no lookup found"), "{miss}");
     }
 
-    /// CHANGED DELIBERATELY on 2026-08-17, and the old promise is written out
+    /// CHANGED DELIBERATELY and the old promise is written out
     /// so the change is not silent: calling `lookup` with neither argument used
     /// to be a named error telling you to pass one. It now answers the question
     /// that error made unanswerable - which addresses exist.
     ///
-    /// THE DEFECT THIS CLOSES: the store held 2 `Lookup` items out of 3523 and
+    /// Why: the store held 2 `Lookup` items out of 3523 and
     /// neither had ever been served. `search` filters that kind out by design,
     /// so the only way in is an exact key - and nothing could ask which keys
     /// there are. A holder nobody can discover is a write-only holder, which is
@@ -9780,7 +9775,7 @@ mod tests {
         assert!(reply.contains("scope uitgaven"), "the first word of the key is the scope: {reply}");
     }
 
-    /// THE COMPLAINT THIS ANSWERS, from the owner on 2026-08-17: a collection
+    /// THE COMPLAINT THIS ANSWERS, from the owner a collection
     /// must work like an index, not like one page with a thousand lines on it.
     ///
     /// So a collection GROWS by writing another ordinary item carrying the same
@@ -9864,7 +9859,7 @@ mod tests {
         assert!(reply.contains("ask the owner"), "if none fits, asking beats inventing: {reply}");
     }
 
-    /// THE DEFECT THIS CLOSES, measured twice in two days: an agent filed the
+    /// Why: measured twice in two days: an agent filed the
     /// owner's personal profile under a collection nobody had ever named, and
     /// the next session proposed a second one beside it. Both were about his
     /// own life and belonged in the library; nothing asked, because nothing
@@ -9892,7 +9887,7 @@ mod tests {
     /// one is opening a collection whatever it looks like - that is exactly how
     /// the profile got in.
     ///
-    /// MEASURED 2026-09-08: an agent hit this exact refusal for a Lookup,
+    /// an agent hit this exact refusal for a Lookup,
     /// could not tell what field it was even about (nothing said the KEY was
     /// the thing to change), and abandoned the write. The refusal must now
     /// say plainly that a Lookup's key IS the place it opens, alongside the
@@ -9913,7 +9908,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS CLOSES, measured in a sandbox on a freshly installed
+    /// Why: measured in a sandbox on a freshly installed
     /// store: the Stop hook (`serve::setup_debt`) holds every turn until
     /// `model::store::OWNER_SETUP_ANSWERS_ID` exists as a live item, but a
     /// brand-new store names zero scopes - `server()` below, not
@@ -9948,7 +9943,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS CLOSES, measured 2026-08-19: doctor named four items
+    /// Why: doctor named four items
     /// owed a judgement, all four retracted, and marking one moved the
     /// counter. A debt payable with the dead is not a debt.
     #[tokio::test]
@@ -10042,7 +10037,7 @@ mod tests {
         assert!(reply.contains("one_thing_because"), "and the second is naming the one thing: {reply}");
     }
 
-    /// THE DEFECT THIS CLOSES, measured on the cheapest model: it read the
+    /// Why: measured on the cheapest model: it read the
     /// escape hatch in the tool schema, filled it in on its FIRST call, and
     /// never saw the refusal - so the pile landed with a reason that listed
     /// four things while claiming to name one.
@@ -10142,7 +10137,7 @@ mod tests {
         assert!(reply.starts_with("filed"), "{reply}");
     }
 
-    /// THE GAP THIS CLOSES: creation used to live only behind the `library`
+    /// Why: creation lives not only behind the `library`
     /// command-line binary, so an agent that asked the owner what to call a
     /// new shelf and got an answer still had no way to act on it. The
     /// refusal itself has to name the field that finishes the job, or asking
@@ -10539,7 +10534,7 @@ mod tests {
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(first)).await.starts_with("stored"));
     }
 
-    /// THE STALE ADVICE THIS GUARDS AGAINST: the hint used to send the owner
+    /// Why: the hint must not send the owner
     /// to `install --project <name>`, back when the plain command indexed
     /// nothing without that flag. `install` now reads a checkout's code (and
     /// records it in the memory, see `ops::install::record_project_opened`)
@@ -10548,7 +10543,7 @@ mod tests {
     #[tokio::test]
     async fn the_unscoped_hint_points_at_plain_install_never_the_project_flag() {
         let dir = tempfile::tempdir().unwrap();
-        // No .thor-project marker: the "checkout never opened" case the hint
+        // No.thor-project marker: the "checkout never opened" case the hint
         // exists for.
         let srv = ThorMcpServer::new(EventStore::in_memory().unwrap()).with_root(dir.path().to_path_buf());
 
@@ -10599,7 +10594,7 @@ mod tests {
         assert!(reply.contains("no arguments"), "the way back is named: {reply}");
     }
 
-    /// THE DEFECT THIS PREVENTS (GAP 1): before this server cached a loaded
+    /// Why: (GAP 1): before this server cached a loaded
     /// embedder (see `ThorMcpServer`'s own `embedder_cache` field and
     /// `serve::lookup::search_best_effort_cached`), every `lookup` call
     /// reloaded the ONNX model from disk from scratch, even on a long-lived
@@ -10632,7 +10627,7 @@ mod tests {
 
     // ------------------------------------------------------ lookup: kind
 
-    /// THE DEFECT THIS PREVENTS, measured on the real store 2026-09-19: three
+    /// Why: three
     /// natural-language questions returned 8 to 9 long Reports out of every 10
     /// hits, with the short Rule that actually answered the question nowhere
     /// in the top ten - a caller had no way to say "rules and orientations
@@ -10773,7 +10768,7 @@ mod tests {
         assert!(reply.contains("Rule"), "a thin answer must name the kind that was asked for: {reply}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a kind-filtered search that finds nothing
+    /// Why: a kind-filtered search that finds nothing
     /// reads exactly like an empty memory unless it also says how many hits
     /// of OTHER kinds the very same (unfiltered) ranking found - a bare "no
     /// matches" there is a lie by omission about what the ranking actually
@@ -10919,7 +10914,7 @@ mod tests {
 
     // ------------------------------------------------- mark on a pinned item
 
-    /// A PINNED NOTE IS RE-READ, NEVER CALLED NOISE (2026-11-20). `serve::decay::
+    /// A PINNED NOTE IS RE-READ, NEVER CALLED NOISE. `serve::decay::
     /// DecayContext::is_stale` ignores every noise mark on an `Always`-bound
     /// item, and a noise mark would be a way to say "unpin this" without the
     /// owner. The refusal names the two honest exits (revise the text, tell the
@@ -11195,7 +11190,7 @@ mod tests {
         assert!(found.contains("noisy-1"), "and it must stay findable via lookup: {found}");
     }
 
-    /// THE DEFECT THIS PREVENTS. Measured: a verdict replayed from a stale
+    /// Why: Measured: a verdict replayed from a stale
     /// debt list repeated an identical noise verdict already given earlier in
     /// the same session, and the item was retired by an accident of
     /// bookkeeping - two noise marks with no mark of usefulness between them
@@ -11332,13 +11327,13 @@ mod tests {
         assert!(third.contains("not counted again"), "the fresh verdict is a normal one again: {third}");
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17, Printer-stuff eval 1):
+    /// Why: (Printer-stuff eval 1):
     /// six items judged earlier in a long session fired 40+ more times,
     /// doctor listed them as owed again, the second `mark` was refused, and
     /// the project's debt stayed at 10 with no way to pay it down in that
     /// same session. `serve::usefulness::JUDGEMENT_DEBT_AFTER` (40) sessions
     /// served the item since the earlier verdict's own event seq (once per
-    /// session, step 28) is enough to write the verdict again, with a reply
+    /// session) is enough to write the verdict again, with a reply
     /// that says why.
     #[tokio::test]
     async fn a_repeated_identical_verdict_is_written_again_once_it_fired_enough_more_times() {
@@ -11500,7 +11495,7 @@ mod tests {
         assert!(reply.contains("declared, never fired: 1"), "{reply}");
     }
 
-    /// THE DEFECT THIS CLOSES: a pasted `status` reply carried no build
+    /// Why: a pasted `status` reply carried no build
     /// number at all, so a bug report could not say which THOR was running
     /// except by build log or git tag. Fails if the version line is
     /// reverted: the reply would then start directly with the first kind's
@@ -11538,7 +11533,7 @@ mod tests {
         ThorMcpServer::new(EventStore::in_memory().unwrap()).with_capture_inbox(inbox.to_path_buf())
     }
 
-    /// THE DEFECT THIS PREVENTS: a replica appending a remembered fact to its
+    /// Why: a replica appending a remembered fact to its
     /// own log. Its chain would stop being a prefix of the authority's, and
     /// the very next shipment would be refused as a fork - with no way back
     /// except rebuilding the replica from scratch.
@@ -11584,8 +11579,8 @@ mod tests {
         assert_eq!(item.kind, ItemKind::Rule);
     }
 
-    /// THE DEFECT THIS PREVENTS: the gate being skipped on the way in through
-    /// the back door. Since step 8 (F13) a replica judges every ground it can
+    /// Why: the gate being skipped on the way in through
+    /// the back door. (F13) a replica judges every ground it can
     /// on the spot - so the rule with no falsifier is refused right there and
     /// never queued - and a capture that still arrives with a problem (from
     /// an older replica) is refused at the drain with its reason kept.
@@ -11640,11 +11635,11 @@ mod tests {
         a
     }
 
-    /// THE DEFECT THIS PREVENTS: the toll existing in the model crate and
+    /// Why: the toll existing in the model crate and
     /// never once firing for the agent, because the root never made it from
     /// the process to the write. Silent, and indistinguishable from a store
     /// that simply has no rot in it. The stale fact is written straight into
-    /// the log (the trial refuses a false check at the write since step 8).
+    /// the log (the trial refuses a false check at the write).
     #[tokio::test]
     async fn the_toll_reaches_the_agents_own_remember() {
         let dir = tempfile::tempdir().unwrap();
@@ -11682,7 +11677,7 @@ mod tests {
     /// must go straight through. Every session outside a checkout depends on
     /// that, and a toll firing there would make this memory unwritable from
     /// anywhere but one directory. The stale neighbour is written straight
-    /// into the log: since step 8 a check that is false is never written
+    /// into the log: a check that is false is never written
     /// through remember at all.
     #[tokio::test]
     async fn a_server_with_no_root_never_tolls_the_agent() {
@@ -11691,9 +11686,9 @@ mod tests {
         let second = srv.remember(Meta::new(), RawArgs::default(), Parameters(anchored_args("the-next-one"))).await;
         assert!(second.starts_with("stored "), "with no root there is nothing to check: {second}");
     }
-    /// THE DEFECT THIS PREVENTS: a connector that comes up healthy, logs
+    /// Why: a connector that comes up healthy, logs
     /// nothing, and answers every real request with 403 because its Host
-    /// allow-list defaults to loopback. Deployed to a NAS on 2026-08-06 and
+    /// allow-list defaults to loopback. Deployed to a NAS and
     /// found only by calling it from another machine - which is exactly the
     /// class of failure this project keeps saying it will not ship.
     #[test]
@@ -11718,7 +11713,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: pointing the drain at a replica by mistake.
+    /// Why: pointing the drain at a replica by mistake.
     /// Replaying there would re-queue every capture into the file it came
     /// from, forever, while reporting progress.
     #[tokio::test]
@@ -11736,7 +11731,7 @@ mod tests {
 
     // ----------------------------------------------------- tool annotations
 
-    /// THE GAP THIS CLOSES, measured 2026-09-08 on the public directory's
+    /// Why: on the public directory's
     /// scoring of this server: every one of the sixteen tools scored "No
     /// annotations are provided, so the description carries the full
     /// transparency burden" - none had a title, readOnlyHint, destructiveHint,
@@ -11805,7 +11800,7 @@ mod tests {
 
     // ------------------------------------------------------- server identity
 
-    /// THE DEFECT THIS CLOSES: `ServerInfo::new` alone falls back to rmcp's
+    /// Why: `ServerInfo::new` alone falls back to rmcp's
     /// own `Implementation::from_build_env`, which names the SDK build
     /// (verified against rmcp 1.8.0's own source), never a way to tell which
     /// THOR build answered. Fails if `get_info`'s `.with_server_info(...)`
@@ -11862,7 +11857,7 @@ mod tests {
         }
     }
 
-    /// The owner's standard (2026-10-09): a rule is tried against what really
+    /// The owner's standard: a rule is tried against what really
     /// happened. At write time the reply says how many real calls of the last
     /// 30 days the new rule would have refused, with up to three, and never
     /// refuses for it.

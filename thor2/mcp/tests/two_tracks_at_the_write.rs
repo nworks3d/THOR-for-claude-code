@@ -1,4 +1,4 @@
-//! Every Rule/Orientation write goes through THOR's trial (step 8 of the two
+//! Every Rule/Orientation write goes through THOR's trial (the two
 //! tracks), end to end through the real compiled `mcp` binary - the door an
 //! assistant uses. One test per probe of the step: each red is tried and
 //! each green beside it, so none of them can only come out one way.

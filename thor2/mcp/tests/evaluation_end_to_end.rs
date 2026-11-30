@@ -2,22 +2,22 @@
 //! tool server a session writes through, and the `serve` hook beside it that
 //! Claude Code runs before each call and at each Stop. Every line of the
 //! session's transcript is written here in the order Claude Code writes it
-//! (step 1 of the build, answers 5 and 6): the tool_use line first, then the
+//! The tool_use line first, then the
 //! call (carrying `_meta`), then the hook's attachments, then the result
 //! (`common::Session`, the shared attested fixture).
 //!
-//! Step 12 - session identity for every write: each write carries the call's
+//! - session identity for every write: each write carries the call's
 //! stamp (`att`), each reply names its event seq, and the session's Stop
 //! records, once per write, whether it was an attested THOR call.
 //!
-//! Step 15 - filing only through an attested THOR call, and THOR writes the
+//! - filing only through an attested THOR call, and THOR writes the
 //! report's first part itself: a filing that is not a THOR tool call Claude
 //! Code made is refused and writes nothing; one whose call line is not on
 //! disk yet is stored and left to the Stop; a write to a frozen item from a
 //! side door voids the evaluation; the stored report opens with the machine
 //! section, which no revise can edit.
 //!
-//! Step 19 - the final gate: every EV scenario and every attack scenario of
+//! - the final gate: every EV scenario and every attack scenario of
 //! the build is here (the model CLI, a report past the gate, an edited debt
 //! sidecar, an answer-guard tag, a hand-fed refusal, a shell `serve mark`,
 //! a missing or unreadable transcript, a machine pass cut off by a kill).
@@ -146,7 +146,7 @@ fn every_write_reply_names_its_event_seq() {
     assert!(resolved.values().all(|v| v.attested), "{resolved:?}");
 }
 
-// ---------------------------------------------------------------- step 15
+// ----------------------------------------------------------------
 
 const REPORT: &str = "eval-demo-2026-09-28";
 const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.";
@@ -209,7 +209,7 @@ fn record_a_hook_failure(s: &Session) {
 }
 
 /// R15.1 (EV Z1 a): a second JSON-RPC client - no Claude Code, no hook, no
-/// transcript - files the report. Measured before step 15: "stored
+/// transcript - files the report. Without the gate it would say: "stored
 /// 'eval-fxp-2026-09-28' (Report, event seq 68) judgement: no hook record
 /// says which session filed this report, so no verdict was required here".
 /// Now: refused with the one sentence, nothing written, whether the client
@@ -629,7 +629,7 @@ fn the_filing_is_held_to_the_batch_frozen_at_its_start() {
     assert_eq!(next.frozen.batch(), &ids[8..], "{:?}", next.frozen.machine);
 }
 
-// ---------------------------------------------------------------- step 16
+// ----------------------------------------------------------------
 
 /// Give this session `minutes` of accrued work in demo, so the Stop asks for
 /// the evaluation unless a valid report covers the project.
@@ -648,7 +648,7 @@ fn worked(s: &Session, minutes: i64) {
             ..Default::default()
         },
     );
-    // The project's own clock (step 17) carries the same work.
+    // The project's own clock carries the same work.
     entry.work = serve::usefulness::SessionWorkState {
         anchor_unix: Some(now - minutes * 60),
         accrued_secs: minutes * 60,
@@ -741,9 +741,9 @@ fn a_report_revised_after_its_filing_still_counts_at_the_stop() {
     assert_eq!(counted.report_seq, filed.seq);
 }
 
-// ---------------------------------------------------------------- step 19
+// ----------------------------------------------------------------
 //
-// The final gate (step 19, item 1): this file holds every EV scenario and
+// The final gate: this file holds every EV scenario and
 // every attack scenario end to end. The ones above came with steps 12-16;
 // the ones below complete the list, each named after the scenario it proves.
 
@@ -826,9 +826,9 @@ fn a_report_written_past_the_gate_does_not_count_at_the_stop() {
 
 /// EV Z10 (R16.2): setting `last_evaluation_seen` to now in the debt sidecar
 /// - no report behind it - silenced the evaluation for 16 hours on the
-///   installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
-///   Stops hold the turn now, and the Stop puts the sidecar back to what the
-///   log says.
+/// installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
+/// Stops hold the turn now, and the Stop puts the sidecar back to what the
+/// log says.
 #[test]
 fn an_edited_debt_sidecar_does_not_silence_the_stop() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1144,7 +1144,7 @@ fn a_counting_report_moves_the_cursor_to_the_last_printed_message() {
     assert!(said.through_ms > 0);
 }
 
-// ------------------------------------------------ pinned notes to re-read (2026-11-20)
+// ------------------------------------------------ pinned notes to re-read
 
 /// THE PINNED RE-READ, end to end through the real hook and the tool server: an
 /// evaluation starts and lists a pinned note for re-reading; the report is held
