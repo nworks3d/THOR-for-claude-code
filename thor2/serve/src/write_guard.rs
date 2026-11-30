@@ -1025,6 +1025,19 @@ fn without_data_heredocs(command: &str) -> String {
             SHELLS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) || READS_A_HEREDOC_AS_COMMANDS.contains(&name.as_str())
         });
         let end = lines[i..].iter().position(|l| l.trim_end_matches('\r').trim_start_matches('\t') == delimiter);
+        // `xargs rm <<EOF` takes the words of the heredoc as its arguments, as `echo <words> | xargs
+        // rm` does: the line is rewritten to that form, so one branch reads both.
+        if let (Some(end), Some(("xargs", _))) = (end, leader_of(&words).as_ref().map(|(n, r)| (n.as_str(), r))) {
+            let body = lines[i..i + end].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+            let lead = line[at + 2..].len() - after.len();
+            let tail = line.get(at + 2 + lead + word.len()..).unwrap_or("");
+            let own_start = before.len() - own.len();
+            if let Some(last) = out.last_mut() {
+                *last = format!("{}echo {} | {}{}", &before[..own_start], body, own.trim_start(), tail);
+            }
+            i += end + 1;
+            continue;
+        }
         // Data: its lines are left out, the closing line too. Run as commands, or never closed:
         // everything stays.
         if let (false, Some(end)) = (runs_it, end) {
@@ -2815,6 +2828,28 @@ mod tests {
             "cmd /c ren a.txt b.txt",
         ] {
             assert!(!refused_in(&g, "PowerShell", command, Some("C:/work")), "{command}");
+        }
+    }
+
+    /// `xargs rm <<EOF` takes the heredoc's words as its arguments, as `echo <file> | xargs rm` does.
+    #[test]
+    fn xargs_fed_by_a_heredoc_removes_what_the_heredoc_names() {
+        let g = locked();
+        for command in [
+            "xargs rm <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs rm <<'EOF'\nC:/scratch/a\nC:/data/store/thor.db\nEOF",
+            "cd /x && xargs -n1 rm <<-EOF\n\tC:/data/store/thor.db\n\tEOF",
+            "xargs touch <<EOF\nC:/data/store/a.json\nEOF",
+        ] {
+            assert!(refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
+        }
+        for command in [
+            "xargs rm <<EOF\nC:/scratch/a\nEOF",
+            "xargs echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs -n1 echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "cat > notes.txt <<EOF\nC:/data/store/thor.db\nEOF",
+        ] {
+            assert!(!refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
         }
     }
 
