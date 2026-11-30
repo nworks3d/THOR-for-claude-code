@@ -13,7 +13,7 @@
 //! forever. That exact shape already bit this codebase once, from the other
 //! direction: a deterministic refusal on a repeated retract froze a batch and
 //! nothing captured afterwards ever arrived again (two adversarial verifiers,
-//! 2026-07-30). So the batch clears, and every refusal is REPORTED instead -
+//! So the batch clears, and every refusal is REPORTED instead -
 //! loudly enough that the owner can see what did not make it and why.
 
 use anyhow::bail;
@@ -208,7 +208,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     lines.append(&mut summary.lines);
     let stranded: Vec<&InboxOp> = stranded.iter().collect();
 
-    // NOTHING IS DROPPED WITHOUT A COPY, added 2026-08-17 after auditing this
+    // NOTHING IS DROPPED WITHOUT A COPY, after auditing this
     // path rather than after losing something.
     //
     // The ack above is unconditional on purpose (see this module's own header:
@@ -358,7 +358,7 @@ mod tests {
         assert!(!s.all_applied(), "one lost capture must not read as a clean drain");
     }
 
-    /// THE DEFECT THIS PREVENTS: draining against a store path that does not
+    /// Why: draining against a store path that does not
     /// exist creating a brand new, empty, healthy-looking authority - and
     /// then applying real captures into it, where nothing will ever find
     /// them. Checked here rather than trusted, because this path takes a

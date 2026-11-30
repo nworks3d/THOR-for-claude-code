@@ -1,5 +1,5 @@
 //! A second machine can copy from the backup folder that `install --set-backup
-//! local` makes (a git folder with no remote). It used to fail with raw git
+//! local` makes (a git folder with no remote). It must not fail with raw git
 //! text ("git branch --set-upstream-to=..."); now the folder is read as it is,
 //! and a backup that cannot be reached is a plain sentence with the next step.
 //!

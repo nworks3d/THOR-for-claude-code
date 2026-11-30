@@ -1,7 +1,7 @@
 //! What the off-site backup remembers about its own failures: a small sidecar
 //! beside the store (`backup-state.json`), the same shape as `ship_state`.
 //!
-//! WHY IT EXISTS. On 2026-10-01 the single exported log passed GitHub's file
+//! WHY IT EXISTS. On the single exported log passed GitHub's file
 //! size limit and every backup since then failed at the push. The backup runs
 //! as a SessionStart hook, and a failing hook fails open: nothing said a word,
 //! and every session start paid several seconds retrying a push that could not

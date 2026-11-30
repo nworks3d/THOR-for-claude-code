@@ -1,5 +1,5 @@
 //! `doctor` names a THOR program that a hook, the tool server or a scheduled
-//! task calls and that is not on disk (2026-10-11: Windows Defender
+//! task calls and that is not on disk (Windows Defender
 //! quarantined sync.exe and nothing said so for two days), and the ship line
 //! tells "never recorded" apart from "ran and failed".
 

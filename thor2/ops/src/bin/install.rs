@@ -45,7 +45,7 @@ struct Cli {
     /// The file to register the tool server in. Backed up the same way.
     /// Defaults to Claude Code's per-user MCP config (~/.claude.json), so the
     /// agent can write its memory in every project. Name one to write
-    /// elsewhere (a project's own .mcp.json, say).
+    /// elsewhere (a project's own.mcp.json, say).
     #[arg(long = "mcp-json")]
     mcp_json: Option<PathBuf>,
 
@@ -138,7 +138,7 @@ struct Cli {
     /// no code index. Run it from inside the checkout (or, for a plain topic
     /// folder, inside the folder: it is marked as a topic first). Needs --db,
     /// so it registers into the memory your assistant really uses. The project
-    /// is the one the folder already resolves to (its .thor-project marker,
+    /// is the one the folder already resolves to (its.thor-project marker,
     /// else its folder name).
     #[arg(
         long = "register-root",
@@ -463,7 +463,7 @@ fn copy_install(cli: &Cli, source: String) -> ExitCode {
 }
 
 /// The git helpers: write them beside the memory and tell git to use them
-/// (step 3 of a plain install, and `install --set-git-hooks on`). Only when we
+/// Only when we
 /// know where the indexes live - without an index root there is nothing for a
 /// refresh to update, and wiring a machine-wide git setting for nothing is
 /// exactly the kind of surprise this installer must not spring. Someone who
@@ -1856,7 +1856,7 @@ fn run(cli: Cli) -> ExitCode {
     // that afterwards, and THIS is the only moment it is still visible - so it
     // is a refusal, not a warning.
     //
-    // A warning stood here until 2026-08-14. It went to stderr in the middle
+    // A warning stood here. It went to stderr in the middle
     // of a wall of "+ done" lines, which is precisely where an install that
     // did not work hides: a newcomer reads the successes, restarts the agent,
     // and owns a memory that will never speak to them. An installer that can
@@ -2215,7 +2215,7 @@ fn run(cli: Cli) -> ExitCode {
     // 5. The project scope: the marker only with --project, the code index
     // either way.
     //
-    // GIVING A FOLDER ITS OWN MEMORY IS ONE ACTION. Measured 2026-08-18, on a
+    // GIVING A FOLDER ITS OWN MEMORY IS ONE ACTION. on a
     // fresh project the owner asked an agent to scope: it had to find three
     // separate things - the marker file that binds this folder to the key, a
     // first fact carrying that key so the scope exists at all, and a code
@@ -2224,9 +2224,9 @@ fn run(cli: Cli) -> ExitCode {
     // because the owner pointed at another repository that had one. Three
     // steps nobody can discover is a step that gets skipped.
     //
-    // THE DEFECT THIS CLOSES, measured 2026-09-09 in a sandboxed first run
+    // Why: in a sandboxed first run
     // that followed the setup page literally. Both the marker write and the
-    // code index used to live behind `if let Some(key) = &cli.project`, but
+    // code index must not live only behind `if let Some(key) = &cli.project`, but
     // the setup page tells a newcomer to leave that flag off most of the
     // time now, because a folder is already named after its own project (see
     // `serve::project::resolve_project`). Leaving it off therefore wrote no

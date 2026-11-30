@@ -5,8 +5,8 @@
 //! fixed file name in the store's own directory, never derived from the
 //! store's own file name, never inside a project.
 //!
-//! THE DEFECT THIS FILE EXISTS TO CLOSE. Before it, nothing on disk said
-//! when a ship had last actually succeeded. On 2026-08-17 the receiver on
+//! Why: Before it, nothing on disk said
+//! when a ship had last actually succeeded. On the receiver on
 //! the owner's NAS began refusing the hourly ship, the client hung instead
 //! of failing (see `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), and the
 //! scheduled task sat in a ghost "Running" state for four weeks with
@@ -57,7 +57,7 @@ pub struct ShipState {
     /// One line saying why the MOST RECENT attempt failed, or `None` when
     /// it succeeded. A success always clears this (see `record_success_at`)
     /// - so this being `Some` means precisely "the last attempt failed",
-    ///   never a stale error a later success already overwrote.
+    /// never a stale error a later success already overwrote.
     #[serde(default)]
     pub last_attempt_error: Option<String>,
 }
@@ -195,7 +195,7 @@ mod tests {
         );
     }
 
-    /// THE BACKWARD-COMPATIBILITY GUARANTEE step 1 requires: a sidecar
+    /// Backward compatibility: a sidecar
     /// written by the code before this file grew the new fields must still
     /// parse, with every new field defaulting rather than failing to parse
     /// at all.

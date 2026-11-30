@@ -3,7 +3,7 @@
 //! scripts fetch exactly what the release workflow builds, and the page lists
 //! the starter notes a new memory is seeded with.
 //!
-//! WHY TESTS FOR A PAGE. The owner's goal (2026-10-09): a friend sends one
+//! WHY TESTS FOR A PAGE. The owner's goal: a friend sends one
 //! sentence to their agent - the repository link and "install THOR" - and
 //! gets the owner's own working experience, touching nothing but one restart.
 //! That only holds while three files agree: the page the agent reads, the

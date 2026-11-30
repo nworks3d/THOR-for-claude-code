@@ -1,6 +1,6 @@
 //! The example hourly ship script records a failed attempt, a missing program
 //! included, so `doctor` can tell "never ran" from "ran and failed" from
-//! "program missing" (2026-10-11: a quarantined sync.exe made the script die
+//! "program missing" (a quarantined sync.exe made the script die
 //! silently and doctor blamed a sleeping machine for two days).
 
 #![cfg(windows)]

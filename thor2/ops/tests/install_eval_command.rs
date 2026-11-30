@@ -52,7 +52,7 @@ fn run_install(repo: &std::path::Path, sandbox: &Sandbox, extra_args: &[&str]) -
     cmd.output().unwrap()
 }
 
-/// THE DEFECT THIS GUARDS AGAINST: a version of this feature gated behind
+/// Why: a version of this feature gated behind
 /// `if !cli.no_mcp` would write nothing at all for the one flag combination
 /// this test uses, and a read-only memory - the exact setup where a debt can
 /// pile up silently until someone remembers to reinstall - would never get
@@ -125,7 +125,7 @@ fn seeded_routine() -> String {
     std::fs::read_to_string(sandbox.eval_command_path()).unwrap()
 }
 
-/// THE DEFECT THIS GUARDS AGAINST: the routine told a session to file an open
+/// Why: the routine told a session to file an open
 /// point for every check that had not bitten yet. THOR writes and closes its
 /// own open points now, and `remember` refuses one from a session, so a
 /// routine that still asked for one would send a session into a refusal it

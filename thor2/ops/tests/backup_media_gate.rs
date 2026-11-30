@@ -132,7 +132,7 @@ fn own_pre_commit(repo: &Path, body: &str) {
 }
 
 /// THE DEFECT: the gate is wired, the segment is above its limit, and the
-/// backup commit used to be refused. The same file in a plain commit still is,
+/// backup commit is not refused. The same file in a plain commit still is,
 /// and the repository's own pre-commit hook still runs for the backup commit.
 #[test]
 fn a_backup_segment_above_the_gate_limit_is_committed_and_pushed() {

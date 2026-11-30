@@ -6,11 +6,11 @@
 //! is cheap, commit-diff driven, and a no-op the moment HEAD has not moved - but
 //! nothing ever called it, so an index was only fresh if a person remembered.
 //! That is CONTRACT R7 word for word ("If the design needs someone to remember
-//! something, that is a design defect"), and measured on 2026-08-15 it cost a
+//! something, that is a design defect"), and it cost a
 //! lot: with an index three days behind, 83% of `where_used` sites named a line
 //! that no longer held the symbol, against 0% from a fresh one.
 //!
-//! THE DEFECT THIS MODULE MUST NOT CAUSE. Setting `core.hooksPath` makes git
+//! What this module must not cause: setting `core.hooksPath` makes git
 //! ignore every repository's own `.git/hooks` directory outright. This project's
 //! own repository has a `pre-commit` hook that refuses to let the maintainer's
 //! private identifiers reach a public remote. A naive install would switch that
@@ -79,14 +79,14 @@ pub const DISPATCHED_EVENTS: &[&str] = &[
 /// changes what git does, so a pass-through file would do harm:
 ///
 /// - `push-to-checkout`: when the hook exists git runs it INSTEAD of its own
-///   `receive.denyCurrentBranch=updateInstead` work (it updates the working
-///   tree itself). A dispatcher that finds no repository hook and exits 0 would
-///   make every such push leave the working tree behind. A repository's own
-///   `push-to-checkout` hook therefore stays silent under a hooks folder, and
-///   so does the default behaviour stay intact for everyone else.
+/// `receive.denyCurrentBranch=updateInstead` work (it updates the working
+/// tree itself). A dispatcher that finds no repository hook and exits 0 would
+/// make every such push leave the working tree behind. A repository's own
+/// `push-to-checkout` hook therefore stays silent under a hooks folder, and
+/// so does the default behaviour stay intact for everyone else.
 /// - `fsmonitor-watchman`: git runs the program named in `core.fsmonitor`
-///   directly, never through `core.hooksPath`, so no repository hook goes
-///   silent and a file here would never be asked.
+/// directly, never through `core.hooksPath`, so no repository hook goes
+/// silent and a file here would never be asked.
 pub const NOT_DISPATCHED: &[(&str, &str)] = &[
     ("push-to-checkout", "git runs a hook of this name INSTEAD of its own updateInstead work, so a file that only passes control on would break that"),
     ("fsmonitor-watchman", "git runs the program named in core.fsmonitor itself, never through core.hooksPath"),
@@ -164,16 +164,16 @@ fi
 ///
 /// Limits, all on purpose:
 /// - A removed file is never listed, and a rename counts as a new file (the
-///   diff runs with `--no-renames`), so renaming a tracked video is refused.
+/// diff runs with `--no-renames`), so renaming a tracked video is refused.
 /// - A submodule is not a file and is skipped.
 /// - A name with a double quote, backslash, tab or newline in it is shown by git
-///   between double quotes with C escapes; the gate checks it all the same and
-///   prints it in that form.
+/// between double quotes with C escapes; the gate checks it all the same and
+/// prints it in that form.
 /// - A commit that finishes a merge is not checked: its diff against HEAD lists
-///   everything the other side brought in, which is already part of the history.
+/// everything the other side brought in, which is already part of the history.
 /// - It fails open. A missing helper program, an old git without `--batch-check`
-///   formats or a value it cannot read finds nothing; it never stops a commit
-///   because of a problem of its own, only because of a file it has seen.
+/// formats or a value it cannot read finds nothing; it never stops a commit
+/// because of a problem of its own, only because of a file it has seen.
 const MEDIA_GATE: &str = r##"
 # THOR media gate: refuses a commit that adds a video file or a file above a size limit.
 # It reads the index, so `git add -A`, `git add .` and `git commit -a` are all seen.
@@ -491,7 +491,7 @@ pub fn wire_hooks_path(dir: &Path) -> std::io::Result<HooksPathOutcome> {
 
 /// Whether `dir` is a hooks folder THOR made: the dispatchers of the nine first
 /// events (`FIRST_EVENTS`, which every THOR version wrote) all start with THOR's
-/// own header line. Used to recognise THOR's folder whichever memory it was made
+/// own header line. This recognises THOR's folder whichever memory it was made
 /// for, and whichever version made it; a folder that is missing, empty or
 /// anyone else's is not.
 pub fn is_thor_made_hooks_dir(dir: &str) -> bool {
@@ -529,7 +529,7 @@ mod tests {
         assert!(body.contains("refresh"), "and it must call refresh");
     }
 
-    /// THE DEFECT THIS PREVENTS: `core.hooksPath` switches off every
+    /// Why: `core.hooksPath` switches off every
     /// repository's own hooks. A dispatcher that does not chain would silence
     /// this project's private-data gate without a word.
     #[test]

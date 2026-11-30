@@ -208,7 +208,7 @@ pub fn connected_memories(settings: &Path) -> anyhow::Result<Vec<String>> {
         for group in groups.as_array().into_iter().flatten() {
             for hook in group.get("hooks").and_then(Value::as_array).into_iter().flatten().filter(|h| is_thors_hook(h, None)) {
                 let Some(line) = hook_command_line(hook) else { continue };
-                // The path as written, never the flattened (lowercased) spelling used to compare.
+                // The path as written, never the flattened (lowercased) spelling that is compared.
                 let words = crate::install::raw_command_words(&line);
                 if let Some(db) = words.windows(2).find(|pair| pair[0] == "--db").map(|pair| pair[1].clone()) {
                     if !found.iter().any(|f| flatten_word(f) == flatten_word(&db)) {

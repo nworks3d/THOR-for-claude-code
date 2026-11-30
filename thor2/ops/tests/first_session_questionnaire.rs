@@ -518,7 +518,7 @@ fn the_seeded_store_carries_the_installs_real_paths_and_the_setup_note_names_the
     assert!(note.text.contains("`get first-session-questions`") && note.text.contains("one place to read"), "{}", note.text);
 }
 
-/// Blind test 2026-10-10: Pro and any plan below Max are "small", Max is "max",
+/// Blind test Pro and any plan below Max are "small", Max is "max",
 /// and a plan the settings do not name is small until the user says otherwise.
 #[test]
 fn the_plan_item_says_plainly_what_counts_as_small_and_what_is_the_default() {
@@ -532,7 +532,7 @@ fn the_plan_item_says_plainly_what_counts_as_small_and_what_is_the_default() {
     assert!(rules.contains("install --set-plan max|small"), "{rules}");
 }
 
-/// Blind test 2026-10-10: after item 2 goes off, the way back on was nowhere.
+/// Blind test after item 2 goes off, the way back on was nowhere.
 #[test]
 fn the_assistant_rules_say_how_to_put_the_connections_back_on() {
     let text = questionnaire::lookup_text_with(None, &real_paths());

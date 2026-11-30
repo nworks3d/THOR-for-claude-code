@@ -35,7 +35,7 @@ fn now_unix() -> u64 {
 /// THE "SAYS NOTHING" CASE, spelled out in the task this closes: a machine
 /// that has never shipped must not get a "ship: not configured" line either
 /// - that would be an alarm invented for a machine that was never meant to
-///   ship at all (the NAS receiver itself, a laptop, a cloud sandbox).
+/// ship at all (the NAS receiver itself, a laptop, a cloud sandbox).
 #[test]
 fn doctor_says_nothing_about_ship_when_none_was_ever_configured() {
     let dir = tempfile::tempdir().unwrap();

@@ -15,7 +15,7 @@
 //! `topic_of`, marker and registration code), and each file is moved into it.
 //!
 //! WHAT IT NEVER DOES. It never deletes a file and never overwrites one (a
-//! name that is taken gets " (2)", " (3)" ...). It never touches a file
+//! name that is taken gets " (2)", " (3)"...). It never touches a file
 //! outside the home folder, inside a program's own folders (application data,
 //! program files, Claude's settings) or inside a git repository (that is a
 //! programming project already, in order by itself). It refuses a folder that
@@ -56,7 +56,7 @@ pub struct UndoLog {
     pub folders: Vec<String>,
 }
 
-/// A name that is free in `dir`: `name`, else `stem (2).ext`, `stem (3).ext` ...
+/// A name that is free in `dir`: `name`, else `stem (2).ext`, `stem (3).ext`...
 pub fn unique_dest(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
@@ -297,7 +297,7 @@ pub fn tidy(db: &Path, plan_text: &str, home: &Path) -> Result<Vec<String>, Stri
     // folder), also when everything already lay in place or all of its files were
     // refused: the record says how many files moved and how many entries were
     // refused. A plan whose folders were all refused (a drive root, the home
-    // folder, Documents ...) or that names none writes nothing.
+    // folder, Documents...) or that names none writes nothing.
     if !ready_folders.is_empty() {
         if let Ok(mut store) = thor_core::event_store::EventStore::open_existing(db) {
             if model::store::show(&store, model::store::ORDER_NOTE_ID).is_ok() {

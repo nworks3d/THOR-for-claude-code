@@ -11,14 +11,14 @@
 //!
 //! SAFE BY CONSTRUCTION
 //! - The copy is never edited in place: the pull works on a staged copy of the
-//!   store file (`<db>.pulling`) and swaps it in with two renames only when
-//!   the staged chain tip equals the source's last event, hash included.
+//! store file (`<db>.pulling`) and swaps it in with two renames only when
+//! the staged chain tip equals the source's last event, hash included.
 //! - The swap is refused (the old copy stays) if anything holds the live copy
-//!   open, if a stale `-wal` sits beside it, or if a rename fails.
+//! open, if a stale `-wal` sits beside it, or if a rename fails.
 //! - A store that exists and carries no copy marker is NEVER replaced: the
-//!   pull cannot be pointed at a main store by mistake.
+//! pull cannot be pointed at a main store by mistake.
 //! - Every failure is recorded in the marker (`last_error`) and leaves the old
-//!   copy in use: fail open, one line.
+//! copy in use: fail open, one line.
 //!
 //! SELECTIVE COPY. When the marker holds a selection (`scopes`,
 //! `include_global`), the copy is not the whole log but a filtered derivative
@@ -1328,7 +1328,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"owner rules\"]");
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "[\"default\"]", "the file that was there is kept");
 
-        // An identical file is left alone: no churn in the .bak.
+        // An identical file is left alone: no churn in the.bak.
         std::fs::write(side(&beside, ".bak"), "marker").unwrap();
         pull(&w.copy, &opts(&w)).unwrap();
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "marker");

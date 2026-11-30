@@ -298,7 +298,7 @@ pub fn run_receiver(db: &Path, bind: &str, token: String, inbox: Option<PathBuf>
 /// to `DEFAULT_BATCH` events, which legitimately takes longer than a
 /// handshake.
 ///
-/// THE DEFECT THIS CLOSES. On 2026-08-17 the receiver on the owner's NAS
+/// Why: On the receiver on the owner's NAS
 /// began refusing the hourly `sync ship`, and the scheduled task sat in a
 /// ghost "Running" state for four weeks: the run never returned, so it never
 /// reached the error handling `sync.rs`'s `main` already has (print one line
@@ -917,7 +917,7 @@ mod tests {
         (format!("http://{addr}"), handle)
     }
 
-    /// THE DEFECT THIS PREVENTS: an hourly drain against a receiver that was
+    /// Why: an hourly drain against a receiver that was
     /// never switched into capture mode reporting "0 captured" forever, which
     /// is indistinguishable from a quiet week. The answer has to say which of
     /// the two it is.
@@ -996,7 +996,7 @@ mod tests {
         server.abort();
     }
 
-    /// THE DEFECT THIS PREVENTS: an unauthenticated request rotating the
+    /// Why: an unauthenticated request rotating the
     /// inbox. The rotation is a side effect on the READ, so a 401 that still
     /// ran it would let anyone move captures into a draining slot that only
     /// the real authority can drain - a silent denial of service on the

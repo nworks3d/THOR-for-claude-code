@@ -3,21 +3,21 @@
 //!
 //! WHY IT IS NOT A DEFAULT. The memory is one file, so a copy of it matters.
 //! But a copy that goes somewhere the user never heard of is a surprise, and
-//! the first-session list used to claim "a daily copy on this machine" when a
+//! the first-session list must not claim "a daily copy on this machine" when a
 //! fresh install wired nothing at all. Now the list says the truth (nothing is
 //! backed up until the user answers) and this module does what the answer
 //! says:
 //!
 //! - `local`: a git folder beside the memory (`backup-repo`) with NO remote.
-//!   The backup program commits into it and nothing leaves the machine. It
-//!   protects against a damaged or wrongly edited memory file; it does not
-//!   survive the disk dying, and the list says so.
+//! The backup program commits into it and nothing leaves the machine. It
+//! protects against a damaged or wrongly edited memory file; it does not
+//! survive the disk dying, and the list says so.
 //! - a place (a folder on a NAS, another computer, a private repository): the
-//!   same folder gets a remote called `nas`, exactly as `AGENTS.md` describes,
-//!   and the branch is pushed once so the first backup has something to sync
-//!   with.
+//! same folder gets a remote called `nas`, exactly as `AGENTS.md` describes,
+//! and the branch is pushed once so the first backup has something to sync
+//! with.
 //! - `off`: only the SessionStart hook that runs the backup is removed. The
-//!   copies already made stay where they are.
+//! copies already made stay where they are.
 //!
 //! The hook is placed with `install_hooks`, so it is idempotent and the same
 //! command in another path spelling is the same hook.
@@ -167,7 +167,7 @@ pub fn looks_like_an_address(place: &str) -> bool {
 
 /// Make the place usable and return the address to give git. An address is used
 /// as it is. A folder that does not exist, or is empty, becomes an empty bare
-/// repository (`git init --bare`, AGENTS.md step 7); one that already is a
+/// repository (`git init --bare`, see AGENTS.md); one that already is a
 /// repository is used as it is; anything else is refused rather than written
 /// into.
 fn prepare_place(place: &str) -> anyhow::Result<String> {

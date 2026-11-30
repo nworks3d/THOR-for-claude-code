@@ -13,22 +13,22 @@
 //! IGNORED BY DEFAULT: it needs the whole set of built programs, so a plain
 //! `cargo test` stays fast. Run it explicitly:
 //!
-//!   cargo build --release --workspace --features semantic
-//!   cargo test --release --features semantic -p ops --test release_smoke \
-//!       -- --ignored --nocapture
+//! cargo build --release --workspace --features semantic
+//! cargo test --release --features semantic -p ops --test release_smoke \
+//! -- --ignored --nocapture
 //!
 //! and in the release workflow against the packaged archive, unpacked:
 //!
-//!   THOR_SMOKE_BIN_DIR=<unpacked folder> THOR_SMOKE_SEMANTIC=yes|no cargo test ...
+//! THOR_SMOKE_BIN_DIR=<unpacked folder> THOR_SMOKE_SEMANTIC=yes|no cargo test...
 //!
-//! THOR_SMOKE_BIN_DIR   folder holding the programs. Default: the folder this
-//!                      test's own `install` was built into (target/release).
-//!                      A plain `cargo test` rebuilds some programs there
-//!                      without meaning search, and this test then fails on
-//!                      purpose: build the workspace again before running it.
-//! THOR_SMOKE_SEMANTIC  `yes` (default) or `no`: whether the programs under
-//!                      test are meant to carry meaning search. The plain
-//!                      server asset is `no`, the two client assets `yes`.
+//! THOR_SMOKE_BIN_DIR folder holding the programs. Default: the folder this
+//! test's own `install` was built into (target/release).
+//! A plain `cargo test` rebuilds some programs there
+//! without meaning search, and this test then fails on
+//! purpose: build the workspace again before running it.
+//! THOR_SMOKE_SEMANTIC `yes` (default) or `no`: whether the programs under
+//! test are meant to carry meaning search. The plain
+//! server asset is `no`, the two client assets `yes`.
 //!
 //! SAFETY. Everything a new user's `install` writes is redirected into one
 //! temp folder: HOME, USERPROFILE, LOCALAPPDATA, APPDATA and the XDG folders
@@ -52,7 +52,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The programs a release ships. Kept equal to SHIPPED_BINS in
-/// .github/workflows/release.yml - the first step below fails when they drift.
+/// Github/workflows/release.yml - the first step below fails when they drift.
 const SHIPPED_BINS: &[&str] = &[
     "install", "doctor", "serve", "mcp", "codeindex", "backup", "sync", "migrate", "backfill_teeth",
 ];
@@ -445,7 +445,7 @@ impl Smoke {
         Ok(format!("{said} seeded notes in the store, plus the rulebook, /thor-eval and the git hooks"))
     }
 
-    /// AGENTS.md step 4. One plain line per part: the version, the chain, the
+    /// The doctor check of the install guide. One plain line per part: the version, the chain, the
     /// notes, and the search mode, which has to match what was built.
     fn step_doctor(&self) -> StepResult {
         let mut cmd = self.command("doctor");
@@ -506,7 +506,7 @@ impl Smoke {
         Ok("exit 0, both files byte-identical, nothing added".to_string())
     }
 
-    /// AGENTS.md step 5: run install again from inside a project folder.
+    /// The project install of the install guide: run install again from inside a project folder.
     fn step_project_install(&self) -> StepResult {
         let repo = self.root.path().join("smoke-project");
         std::fs::create_dir_all(&repo).map_err(|e| e.to_string())?;
@@ -739,7 +739,7 @@ impl Smoke {
     //
     // The walk a person makes who wants THOR for a SUBJECT, not for code
     // (AGENTS.md 5b): a plain folder with notes and a PDF in it, no git
-    // anywhere. Each step is one thing that used to stop them.
+    // anywhere. Each step is one thing that could stop them.
 
     fn topic(&self) -> PathBuf {
         self.root.path().join("Documents").join("Kitchen renovation")

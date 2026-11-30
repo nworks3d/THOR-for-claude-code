@@ -11,7 +11,7 @@ use thor_core::auditor::{verify_chain_integrity, DifferentialAuditor};
 use thor_core::event_store::{Event, EventStore};
 
 /// The first line of every report `doctor` prints - which build produced it.
-/// THE GAP THIS CLOSES: verified 2026-09-08 by grepping every binary in the
+/// Why: by grepping every binary in the
 /// workspace for `CARGO_PKG_VERSION` and finding it nowhere - a pasted report
 /// carried no build number at all, so a new user's bug report could not say
 /// which THOR was running, and the only way to check was a build log or git
@@ -25,7 +25,7 @@ pub fn version_line() -> String {
 
 // ------------------------------------------------------ the short version
 //
-// THE DEFECT THIS CLOSES. The report below is written for the people who
+// Why: The report below is written for the people who
 // build THOR and for the assistant that reads it to them: forty lines of
 // "teeth", "falsifier" and "crowding". Someone who set THOR up for a topic
 // folder and typed "is it working?" got that wall and could not tell a
@@ -838,8 +838,8 @@ pub fn replica_line(db: &Path, replica: Option<(&str, &str)>) -> String {
 /// reboot or a NAS that blinked off for a firmware update, and neither is
 /// the failure this line exists to catch. Three hours is the first point the
 /// SAME hourly task has had three consecutive chances to run and used none
-/// of them - a real gap, not noise from a single missed run. THE DEFECT THIS
-/// LINE CLOSES ran four WEEKS past any such ceiling before a person noticed
+/// of them - a real gap, not noise from a single missed run. Without a ceiling a
+/// task can run four WEEKS past it before a person notices
 /// the date by hand (see `ops::ship_state`'s own doc comment) - three hours
 /// only has to be small next to that.
 pub const SHIP_STALE_CEILING_HOURS: u64 = 3;
@@ -864,7 +864,7 @@ type RunningServer = (u32, i64, String);
 
 /// Whether a tool server was started by Claude Code itself. Another program can
 /// embed THOR's tool server too (a local model's own harness, measured
-/// 2026-11-20: a `node.exe` parent); restarting Claude never changes those, so
+/// A `node.exe` parent); restarting Claude never changes those, so
 /// they are no Claude session that "needs a restart".
 fn started_by_claude(parent: &str) -> bool {
     let name = parent.trim().to_lowercase();
@@ -950,7 +950,7 @@ fn version_output(program: &Path) -> Option<String> {
 /// THE SKEW A SINGLE VERSION NUMBER HIDES. Every program prints the release
 /// version, so a tool server older than the hook's checker looked identical to
 /// the current one, and a filing it wrote was refused with a reason that blamed
-/// the agent (2026-10-06). The build id (`serve::BUILD_ID`) tells two builds
+/// the agent. The build id (`serve::BUILD_ID`) tells two builds
 /// apart: this runs the programs installed beside doctor and names the case
 /// where they were not built from one source. `None` when they agree, or when
 /// there is nothing to compare.
@@ -981,9 +981,9 @@ pub fn version_skew_words<S: AsRef<str>>(programs: &[(S, Option<String>)]) -> Op
         return None;
     }
     // WHAT DECIDES WHETHER A FILING COUNTS is the machine-section renderer each
-    // program prints, not the build id (field test 15, C2): programs of two
+    // program prints, not the build id: programs of two
     // builds that render alike (a deliberate serve-only install) leave every
-    // filing counting, and the line used to tell the owner to restart anyway.
+    // filing counting, so the line must not tell the owner to restart.
     let renderer_of = |name: &str| programs.iter().find(|(n, _)| n.as_ref() == name).and_then(|(_, out)| out.as_deref()).and_then(serve::renderer_in);
     let mut renderers: Vec<Option<u32>> = Vec::new();
     let mut parts: Vec<String> = with_id
@@ -1179,21 +1179,21 @@ fn backup_line_at(db: &Path, now: u64) -> Option<String> {
 /// FOUR SHAPES, CHECKED IN THIS ORDER, once a sidecar carries the newer
 /// per-attempt fields (`ShipState::last_attempt_unix` is `Some` - see below
 /// for the sidecar that does not):
-///   1. THE MOST RECENT ATTEMPT FAILED (`last_attempt_error` is `Some`) - an
-///      alarm naming when it failed, the one-line reason, and when the last
-///      success was (or that there has never been one).
-///   2. NOTHING HAS BEEN WRITTEN TO THE STORE SINCE THE LAST SUCCESS (our
-///      current local tip is no further than `covered_seq`) - fresh, no
-///      matter how many hours old, because nothing is waiting to be lost.
-///   3. CHANGES ARE WAITING and the last success is still within
-///      `SHIP_STALE_CEILING_HOURS` - fresh, the same line this has always
-///      printed for a healthy hourly cadence.
-///   4. CHANGES ARE WAITING and the last success is OLDER than the ceiling -
-///      never worded as a failure, because it may not be one: the hourly
-///      task simply may not have had a chance to run (the machine could be
-///      asleep, not broken). Says how much is waiting, how long ago the
-///      last ship was, and that the hourly ship has not run since, so the
-///      owner can tell a sleeping PC from a broken task.
+/// 1. THE MOST RECENT ATTEMPT FAILED (`last_attempt_error` is `Some`) - an
+/// alarm naming when it failed, the one-line reason, and when the last
+/// success was (or that there has never been one).
+/// 2. NOTHING HAS BEEN WRITTEN TO THE STORE SINCE THE LAST SUCCESS (our
+/// current local tip is no further than `covered_seq`) - fresh, no
+/// matter how many hours old, because nothing is waiting to be lost.
+/// 3. CHANGES ARE WAITING and the last success is still within
+/// `SHIP_STALE_CEILING_HOURS` - fresh, the same line this has always
+/// printed for a healthy hourly cadence.
+/// 4. CHANGES ARE WAITING and the last success is OLDER than the ceiling -
+/// never worded as a failure, because it may not be one: the hourly
+/// task simply may not have had a chance to run (the machine could be
+/// asleep, not broken). Says how much is waiting, how long ago the
+/// last ship was, and that the hourly ship has not run since, so the
+/// owner can tell a sleeping PC from a broken task.
 ///
 /// A SIDECAR WRITTEN BEFORE THIS SPLIT EXISTED (`last_attempt_unix` is
 /// `None`) falls back to exactly the two-shape (fresh/STALE) text this line
@@ -1273,7 +1273,7 @@ pub fn ship_line(db: &Path) -> Option<String> {
 
 /// The third shape of a silent ship: a scheduled task calls the ship but this
 /// store has never recorded an attempt. Either the task never ran, or its
-/// script died before it could record (the 2026-10-11 quarantine did exactly
+/// script died before it could record (the quarantine did exactly
 /// that). `None` when a sidecar exists or no task names the ship.
 pub fn ship_never_recorded_line(db: &Path, task_called: &[std::path::PathBuf]) -> Option<String> {
     if crate::ship_state::read(db).is_some() {
@@ -1328,7 +1328,7 @@ pub fn program_lines(db: &Path, settings: Option<&Path>, mcp_json: Option<&Path>
 /// How many writes queued on a replica did NOT land at the drain - refused by
 /// the gate or the trial there, or not replayable - and where their copies
 /// are. The replica session that wrote them was told "queued" and can never
-/// hear the refusal (step 8, F13: the trial needs the working copy, which only
+/// hear the refusal (the trial needs the working copy, which only
 /// this machine has), so this line is the only place anyone learns of it.
 /// Silent while nothing was ever stranded.
 pub fn drain_refusals_line(db: &Path) -> Option<String> {
@@ -1408,7 +1408,7 @@ pub fn falsifier_line(db: &Path) -> String {
 /// was built, tested, and proven blind. What nobody could see was how much
 /// of the store it actually applied to, because nothing counted it: this
 /// health check reported falsifier coverage at 100% and read as healthy
-/// while proof coverage sat at 2 items out of 2999 (measured 2026-08-06).
+/// while proof coverage sat at 2 items out of 2999.
 /// A capability nothing is wired into looks exactly like one that works.
 pub fn proof_line(db: &Path, full: bool) -> String {
     let store = match EventStore::open_existing(db) {
@@ -1425,26 +1425,26 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     }
     let with_check = fireable.iter().filter(|i| i.item.check.is_some()).count();
 
-    // WHY THIS LINE BREAKS THE NUMBER DOWN, since 2026-08-08. "Carries a
+    // WHY THIS LINE BREAKS THE NUMBER DOWN,. "Carries a
     // check" was reported as if it meant "can block", and two independent
     // reviews caught that it does not. What a check can actually do depends
     // entirely on its FORM, and the forms differ more than the single
     // percentage suggested:
-    //   Absent / AbsentAll - refuse a write that INTRODUCES the literal into
-    //     the file the check names. The strongest form.
-    //   Forbidden - the same, with no file at all - but ONLY on an item bound
-    //     Always. `serve::absent_guard::find_forbidden_violation` is fed the
-    //     Always pool and nothing else, so a Forbidden check on a moment- or
-    //     target-bound item passes the write gate, looks like the strongest
-    //     form, and can never block. It is counted as blocking nothing.
-    //   Contains - refuses only a write to that same file that REMOVES the
-    //     literal (`absent_guard::find_missing_required`). Real, but narrow:
-    //     it protects a line, it never tests whether the rule's claim is true.
-    //   PathExists - blocks nothing ON ITS OWN, but it is exactly what the
-    //     LOCATION arm blocks with: Irreversible severity plus a Path/Dir
-    //     binding equal to the check's own path makes the whole location out
-    //     of bounds (`absent_guard::location_anchor`). Counted separately,
-    //     because it refuses a write for WHERE it lands, not what it carries.
+    // Absent / AbsentAll - refuse a write that INTRODUCES the literal into
+    // the file the check names. The strongest form.
+    // Forbidden - the same, with no file at all - but ONLY on an item bound
+    // Always. `serve::absent_guard::find_forbidden_violation` is fed the
+    // Always pool and nothing else, so a Forbidden check on a moment- or
+    // target-bound item passes the write gate, looks like the strongest
+    // form, and can never block. It is counted as blocking nothing.
+    // Contains - refuses only a write to that same file that REMOVES the
+    // literal (`absent_guard::find_missing_required`). Real, but narrow:
+    // it protects a line, it never tests whether the rule's claim is true.
+    // PathExists - blocks nothing ON ITS OWN, but it is exactly what the
+    // LOCATION arm blocks with: Irreversible severity plus a Path/Dir
+    // binding equal to the check's own path makes the whole location out
+    // of bounds (`absent_guard::location_anchor`). Counted separately,
+    // because it refuses a write for WHERE it lands, not what it carries.
     //
     // Reporting one figure let a store full of Contains checks read as if it
     // were enforced. Counting by FORM rather than by capability then let a
@@ -1497,7 +1497,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
             None => {}
         }
     }
-    // The other population, and until 2026-08-14 nothing counted it: the rules
+    // The other population, and nothing counted it: the rules
     // that were ASKED whether they could refuse and answered no. That answer is
     // the one exit from the gate nothing can verify, so the only honest thing
     // to do with it is show how much of the store rests on it - and how much of
@@ -1581,7 +1581,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
 
 // ------------------------------------------------------ the checkouts root
 //
-// THE DEFECT THIS CLOSES, reported at the end of two separate sessions:
+// Why: reported at the end of two separate sessions:
 // "decay and crowding not measured (requires --checkouts)". `decay_line` and
 // `crowding_line` below already say so when `checkouts` is `None` - but that
 // left a new reader to somehow already know the flag exists, and what a
@@ -1599,7 +1599,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
 /// the filesystem root.
 ///
 /// A LINKED WORKTREE counts as its MAIN checkout (`serve::project::
-/// checkout_for`). Measured 2026-09-26: a session standing in a detached
+/// checkout_for`). a session standing in a detached
 /// worktree kept in a scratch folder got that scratch folder as its inferred
 /// checkouts root, so doctor judged every check against a worktree six
 /// commits behind main, called a true fact false, and the session revised
@@ -1632,8 +1632,8 @@ fn nearest_repo_root(start_dir: &Path) -> Option<std::path::PathBuf> {
 /// and is still valid (`serve::project::registered_checkout`: the runtime's own
 /// reading). Found by the scan above it, a repository nested one level deeper
 /// (`<root>/<group>/<repo>`) was never seen, so every anchor of its project
-/// read as dead while `serve why` resolved the same file correctly (measured
-/// 2026-10-07, field test 12). A registered folder outside `root` is left to
+/// read as dead while `serve why` resolved the same file correctly
+/// Field test 12). A registered folder outside `root` is left to
 /// the scan: `--checkouts` still bounds what doctor measures.
 fn checkout_roots(store: &EventStore, root: &Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
     let mut roots = scanned_roots(root);
@@ -1752,7 +1752,7 @@ pub fn checkouts_root_line(root: &CheckoutsRoot) -> String {
 /// WHY THIS LINE EXISTS. A memory decays between writes, not during them.
 /// The write gate can refuse a bad declaration and the neighbourhood toll
 /// can refuse a write next to rot, but neither ever fires while a file is
-/// simply moved or deleted by ordinary work. On 2026-08-06 that had left
+/// simply moved or deleted by ordinary work. On that had left
 /// 128 anchors in four projects pointing at nothing: those facts fired
 /// NOWHERE, and no surface said so. Repairing them took a full sweep. The
 /// point of counting it here is that the next hundred announce themselves
@@ -1763,7 +1763,7 @@ pub fn checkouts_root_line(root: &CheckoutsRoot) -> String {
 /// guess where that is.
 /// One rotted item, NAMED.
 ///
-/// THE DEFECT THIS CLOSES, reported by an agent on 2026-08-14 after it went
+/// Why: reported by an agent after it went
 /// looking. This check knew exactly which item was broken - it holds the id
 /// in its own loop - and returned a number. The line then said "run doctor to
 /// see them", and doctor said "8". Nothing anywhere could turn that 8 into a
@@ -1869,7 +1869,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
     // with the marker, and a repository nested inside it that is the
     // registered working copy), and a session stands in either. An anchor or
     // a proof that holds in the folder the scan found is not decay, even when
-    // the registered working copy is the other one (measured 2026-10-07: two
+    // the registered working copy is the other one (two
     // anchors written relative to the outer folder fire from it, and read as
     // dead against the nested repository alone).
     let scanned = scanned_roots(root);
@@ -1887,7 +1887,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
         // An anchor on something DELIBERATELY absent is not decay. A rule
         // guarding a gitignored secrets file is anchored there exactly so it
         // fires the moment that file appears; counting it as rot is what got
-        // six of them swept into the archive on 2026-08-07.
+        // six of them swept into the archive.
         if li.item.tags.iter().any(|t| t == model::store::DELIBERATE_ANCHOR_TAG) {
             continue;
         }
@@ -1896,7 +1896,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
             // Path AND Dir. A fact anchored to a directory that no longer
             // exists fires exactly as nowhere as one anchored to a deleted
             // file, and this loop counted only the first kind: reported by a
-            // session on 2026-08-14 that had a dead Dir anchor in front of it
+            // session that had a dead Dir anchor in front of it
             // while this line said zero. `proof_line`'s location arm above
             // already treats the two kinds as one thing; this is the same
             // pair, and leaving Dir out here made "no decay" mean "no decay
@@ -1954,7 +1954,7 @@ pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
         // Both live arms say WHOSE rot this is. The session-start notice
         // counts the repository you are standing in and this counts every
         // project under --checkouts, so the two numbers legitimately differ -
-        // and until 2026-08-14 neither line said which it was, which read as
+        // and neither line said which it was, which read as
         // the tool contradicting itself.
         DecayCheck::Counted { dead, failing, judged } if dead.is_empty() && failing.is_empty() => {
             format!("decay: none - across every project under --checkouts, every anchor of {judged} project-scoped item(s) resolves and every proof holds")
@@ -1991,7 +1991,7 @@ pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
 /// until a line here said so out loud, and it is 246 a day later.
 pub fn unjudged_line(db: &Path) -> String {
     // The same number the judgement debt starts at (it was 40 until
-    // 2026-11-01): a count of servings here, of sessions there, but one
+    // A count of servings here, of sessions there, but one
     // threshold for "served enough that someone should have judged it".
     const HEAVY: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
     let Ok(store) = EventStore::open_existing(db) else {
@@ -2025,7 +2025,7 @@ pub fn unjudged_line(db: &Path) -> String {
     // applies. These counts are folded from event kinds, which keep every
     // serving an item ever had - including the ones it had before somebody
     // retracted it. Counting those made doctor name four items owed a
-    // judgement that were all retracted (2026-08-19), and marking one of them
+    // judgement that were all retracted, and marking one of them
     // moved the number: a debt payable with the dead is not a debt.
     let alive: std::collections::HashSet<String> =
         serve::live::live_items(&store).into_iter().map(|li| li.id).collect();
@@ -2100,8 +2100,8 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// (`serve::usefulness::judgement_debt_counts`), so this line can never
 /// silently disagree with the mechanism it reports on - including about
 /// pinned items, which both this line and `unjudged_line` above now exclude
-/// (see `usefulness::owed_items`'s own doc comment for the brief 2026-09-08
-/// to 2026-09-12 window where the two disagreed about that, and why).
+/// (see `usefulness::owed_items`'s own doc comment for the brief
+/// window where the two disagreed about that, and why).
 ///
 /// A SEPARATE LINE, ADDED RATHER THAN REPLACING `unjudged_line`: the two
 /// still differ in scope (store-wide plus this checkout's own share, versus
@@ -2109,7 +2109,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// the number `doctor` had no way to report before today.
 ///
 /// WHY THIS EXISTS AT ALL, recorded as `oordeelschuld-komt-binnen-de-sessie-
-/// terug` (2026-09-08). The Stop hook itself now floors each item to at most
+/// terug`. The Stop hook itself now floors each item to at most
 /// one ask per session and only ever asks about what the CURRENT session and
 /// its own project actually saw fire - correctly quieter, but that also
 /// means no single session is ever shown the size of the whole backlog
@@ -2118,7 +2118,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// checkout specifically - without re-introducing the nagging the session
 /// floor exists to stop.
 ///
-/// NAMED, not just counted, since 2026-09-12 - `doctor` counted this backlog
+/// NAMED, not just counted, - `doctor` counted this backlog
 /// from the day above, but never listed it, so the owner's end-of-session
 /// evaluation had a number and nothing to walk: neither `audit` nor the MCP
 /// tools can turn "35 owed" into which 35, the same gap `Rot` above was built
@@ -2135,8 +2135,8 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// is not a finding, and a permanent "0 owed" line on every quiet run would
 /// be exactly the noise that trains a reader to stop reading this report.
 ///
-/// CARRIES THE EVALUATION DEBT'S OWN SIGNALS TOO, since 2026-09-12 (the
-/// trigger rewritten four times, three of them on 2026-09-16 - see
+/// CARRIES THE EVALUATION DEBT'S OWN SIGNALS TOO, (the
+/// trigger rewritten four times, three of them - see
 /// `serve::usefulness`'s own "evaluation debt" section for why), appended to
 /// this same first line rather than a separate one: the NEWEST live
 /// evaluation-report Report this store holds for this project - read fresh
@@ -2146,7 +2146,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// answer this) - and the day it was first seen; whether the last one still
 /// COVERS this project (a rolling `serve::usefulness::
 /// EVAL_REPORT_COVERS_HOURS`-hour window, `serve::usefulness::
-/// eval_report_covers` - replaced the UTC calendar day 2026-09-17, seventh
+/// eval_report_covers` - replaced the UTC calendar day seventh
 /// rewrite, `serve::usefulness`'s own "evaluation debt" section, for the
 /// measured case a calendar day got wrong); and, only when it does NOT, how
 /// many times this project has been asked since its last report, since
@@ -2157,7 +2157,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// certainty how long any PARTICULAR session has worked here right now
 /// (`serve::usefulness::EVAL_FIRST_WORK_MINUTES`/`EVAL_REPEAT_WORK_
 /// MINUTES`) - only a real Stop, inside a real session, can ever know that
-/// for certain. Since 2026-09-17 (fifth rewrite, `serve::usefulness`'s own
+/// for certain. (fifth rewrite, `serve::usefulness`'s own
 /// "evaluation debt" section) this line also names the MOST RECENTLY ACTIVE
 /// session's own accrued total from the sidecar (`serve::usefulness::
 /// most_recently_active_session`) and when it is next due - the closest a
@@ -2188,7 +2188,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// comment), but reading it anyway would invite exactly the drift this
 /// whole line exists to avoid.
 ///
-/// COUNTS ONLY WHAT AN ASSISTANT WAS SERVED, since 2026-09-19 - for free,
+/// COUNTS ONLY WHAT AN ASSISTANT WAS SERVED, - for free,
 /// from `judgement_debt_counts` itself (built on `serve::usefulness::
 /// served_since_last_verdict`, which now filters by `serve::usefulness::
 /// ASSISTANT_DELIVERY_ACTOR`; see that constant's own doc comment for why).
@@ -2206,7 +2206,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
     let store = EventStore::open_existing(db).ok()?;
     let (total, in_project) = serve::usefulness::judgement_debt_counts(&store, checkout_project);
     let other_actors = serve::usefulness::served_to_other_actors(&store);
-    // D9 (step 12): a verdict counts toward the debt only once a Stop has
+    // D9: a verdict counts toward the debt only once a Stop has
     // verified it was made through an attested THOR call. The rest are
     // written and kept, and named here, so a verdict that cleared nothing is
     // never silent.
@@ -2259,7 +2259,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         Some(_) => {
             let state = serve::usefulness::project_eval_state(db, checkout_project);
             let now = serve::time::now_unix();
-            // THE VALIDATOR'S ANSWER, read from the log (step 16): only a
+            // THE VALIDATOR'S ANSWER, read from the log: only a
             // report whose filing THOR checked and found valid is this
             // project's evaluation; one merely on file is named below with
             // the reason it does not count.
@@ -2322,7 +2322,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                 }
             }
             // THE MOST RECENTLY ACTIVE SESSION'S OWN ACCRUAL, since the fifth
-            // rewrite (2026-09-17, `serve::usefulness`'s own "evaluation
+            // rewrite (`serve::usefulness`'s own "evaluation
             // debt" section): `doctor` has no session of its own to measure
             // "how long has THIS session worked here" the way a real Stop
             // can, but the sidecar now carries every session's own accrued
@@ -2336,14 +2336,14 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
             if let Some((session_id, work)) = serve::usefulness::most_recently_active_session(&state) {
                 let accrued_minutes = work.accrued_secs / 60;
                 let threshold = serve::usefulness::EVAL_FIRST_WORK_MINUTES;
-                // Since step 17 the PROJECT's clock decides (every session
+                // The PROJECT's clock decides (every session
                 // together); it is never below any one session's own.
                 let project_minutes = (state.work.accrued_secs / 60).max(accrued_minutes);
                 let due_clause = match (threshold - project_minutes).max(0) {
                     0 => "already due".to_string(),
                     remaining => format!("due after {remaining} more minute(s) of accrued work"),
                 };
-                // THE REPEAT'S OWN RISK (sixth rewrite, 2026-09-17 - see
+                // THE REPEAT'S OWN RISK (sixth rewrite - see
                 // `serve::usefulness`'s own "the repeat's own risk" doc
                 // comment): named here too, alongside the accrued minutes, so
                 // a cold read of `doctor` sees exactly what a live Stop would
@@ -2379,7 +2379,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         // trigger`'s own doc comment for the three cases that answer `None`.
         // Without this an evaluation could see WHERE an item was BOUND but
         // not where among that binding's own reach it had actually been
-        // firing - measured 2026-09-17 (acme-shop eval 1 and 2): five
+        // firing - (acme-shop eval 1 and 2): five
         // owed items were skipped outright for exactly that gap.
         let last_fired = match &item.last_trigger {
             Some(trigger) => {
@@ -2443,7 +2443,7 @@ fn report_problem_lines(store: &EventStore, project: &str) -> Vec<String> {
         .collect()
 }
 
-/// THE EVALUATIONS OF THIS CHECKOUT'S PROJECT (step 16, B7): the newest one
+/// THE EVALUATIONS OF THIS CHECKOUT'S PROJECT: the newest one
 /// that counts, then the last five valid ones, each with how its verdicts
 /// split - "eval-<id>: <u> useful, <n> noise, <s> skipped (<p>% useful)" -
 /// and a flag on one whose five or more verdicts all went one way (a blind
@@ -2492,7 +2492,7 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
     Some(out.join("\n"))
 }
 
-/// THE CADENCE (step 17): which rule decides when a project owes its
+/// THE CADENCE: which rule decides when a project owes its
 /// evaluation - a code constant, named on every doctor run so a flip can
 /// never go unseen.
 pub fn cadence_line(db: &Path) -> String {
@@ -2526,13 +2526,13 @@ pub fn cadence_line_for(db: &Path, project: Option<&str>) -> String {
 }
 
 /// How many minutes the work-clock sidecar and the transcripts may disagree
-/// before doctor names it (step 17).
+/// before doctor names it.
 pub const WORK_CLOCK_TOLERANCE_MINUTES: i64 = 15;
 
 /// At most this many sessions' transcripts are read for the cross-check.
 const WORK_CLOCK_SESSIONS_READ: usize = 40;
 
-/// THE WORK CLOCK CROSS-CHECK (step 17, N3): the project's clock in the
+/// THE WORK CLOCK CROSS-CHECK: the project's clock in the
 /// sidecar against what the transcripts of the project's sessions say, since
 /// its newest valid evaluation (or the last `EVAL_FLOOR_DAYS` days, whichever
 /// is later) - the sessions the sidecar holds for the project and the Claude
@@ -2589,7 +2589,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     })
 }
 
-/// THE OWNER QUEUE (step 16, B5, B6): per project, how many of THOR's own open
+/// THE OWNER QUEUE: per project, how many of THOR's own open
 /// points wait on the owner - a subject a valid evaluation already filed past
 /// while it held - against `model::store::OPEN_POINTS_OWNER_BUDGET`. Over the
 /// budget the line opens with the same banner the owner's session start
@@ -2620,7 +2620,7 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
             out.push(format!("  {} - carried by {}", point.id, model::store::carriers_in_words(carriers)));
         }
     }
-    // THOR's one store-wide point (the rules with no project, step 21):
+    // THOR's one store-wide point:
     // counted once here, against no project's budget.
     for (point, carriers) in model::store::store_wide_owner_queue(&store) {
         out.push(format!(
@@ -2636,7 +2636,7 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
 /// The old rules the next evaluation of this checkout's project starts with
 /// (`model::store::evaluation_teeth_batch`, which reads
 /// `model::store::settlement`): a PREVIEW of what THOR's machine pass will
-/// try at that start (step 14) - it decides what it can itself, and only
+/// try at that start - it decides what it can itself, and only
 /// what needs the agent lands in the evaluation's frozen batch. The ones
 /// behind the first eight are named too, so nothing is hidden. Silent
 /// outside a project (no report can be filed there) and when no rule is owed.
@@ -2673,7 +2673,7 @@ pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bo
 }
 
 /// Every open point on the store, THOR's own apart from the legacy ones
-/// (step 14). THOR writes and closes its own - one per subject a machine
+/// THOR writes and closes its own - one per subject a machine
 /// blocker holds, each saying in its text what clears it. A LEGACY point is
 /// one an agent filed before THOR wrote them itself: it settles nothing and
 /// holds no filing, so each is listed here for the owner to decide about.
@@ -2828,7 +2828,7 @@ fn split_scope_words(scopes: &[(String, i64)]) -> Vec<String> {
 /// `checkouts` resolves to - items that can never reach a pushed surface
 /// because nothing answers to their name.
 ///
-/// WHY THIS LINE EXISTS. Three separate defects on 2026-08-03 had exactly
+/// WHY THIS LINE EXISTS. Three separate defects had exactly
 /// one shape: an item named a project that resolution could not produce.
 /// The global tier stored as a project called "global"; 1.0's marker file
 /// name that 2.0 never read; a linked worktree resolving to its own slug.
@@ -3028,12 +3028,12 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check::Outcome`'s own doc comment), and this says nothing about whether
 /// the two checks could ever coexist in principle. That structural question
 /// - can they NEVER both hold, regardless of the file's content - is GROUND
-///   29's own job (`model::gate::opposing_literals`), refused at write time;
-///   this line answers a narrower, purely empirical one about right now, and
-///   on purpose does NOT feed the write gate either way: a false alarm here is
-///   exactly as expensive as one at write time, and this signal is measured
-///   against the file as it happens to stand today, never proven the way
-///   GROUND 29's structural test is.
+/// 29's own job (`model::gate::opposing_literals`), refused at write time;
+/// this line answers a narrower, purely empirical one about right now, and
+/// on purpose does NOT feed the write gate either way: a false alarm here is
+/// exactly as expensive as one at write time, and this signal is measured
+/// against the file as it happens to stand today, never proven the way
+/// GROUND 29's structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -3050,7 +3050,7 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// orphan-projects above already say, once, whether `--checkouts` was
 /// resolved at all, so a fourth line repeating that would only be noise.
 ///
-/// MEASURED on the owner's real store, 2026-09-09, before this line existed:
+/// before this line existed:
 /// 0 same-file pairs disagree right now - see `serve/examples/
 /// check_contradictions.rs`'s own phase-1 report for the full count this was
 /// built from (357 checked items, 323 naming a file, 265 same-file pairs).
@@ -3121,11 +3121,11 @@ fn wal_raw_size(db: &Path) -> Option<u64> {
 /// all the time by design.
 ///
 /// WHY THIS TAKES `wal_size` AS A PARAMETER INSTEAD OF READING THE FILE
-/// ITSELF. THE DEFECT THIS CLOSES, measured directly by a black-box
+/// ITSELF. Why: measured directly by a black-box
 /// verification: a 500 MB `-wal` beside a copy of the store produced no wal
 /// line at all, and the file was gone afterwards. The cause was ordering -
-/// `report` used to call this function AFTER `store_line` had already opened
-/// and closed the report's own connection to `db`, and when that connection
+/// `report` must call this function BEFORE `store_line` opens
+/// and closes the report's own connection to `db`: when that connection
 /// is the only one on the store (exactly the single-session case a new user
 /// is in, on their very first `doctor` run), SQLite is free to checkpoint
 /// and shrink the WAL back down to the `journal_size_limit` cap the moment
@@ -3178,23 +3178,23 @@ pub fn wal_line(db: &Path) -> Option<String> {
 /// (`model::store::settlement`), and what the log holds as field evidence
 /// (`serve::attest::is_field_refusal`). Line by line:
 /// - the SHAPE claim (kept): how many heavy rules carry a check shaped to
-///   refuse at all, the rest named as `toothless`;
+/// refuse at all, the rest named as `toothless`;
 /// - ROT: every live rule and orientation, whatever its weight (D8), with no
-///   current verdict and no machine blocker holding - with its heavy subset
-///   beside the plan's starting line, and the share owing only the A4 naming
-///   fix with its drain estimate; each named as `undecided`, with the reason;
+/// current verdict and no machine blocker holding - with its heavy subset
+/// beside the plan's starting line, and the share owing only the A4 naming
+/// fix with its drain estimate; each named as `undecided`, with the reason;
 /// - the VERDICTS: proven, wired, notes (by dispute, with a pending check),
-///   rules kept by `accept_refusing`, wired forbidden rules whose literal no
-///   real call ever carried and that no real session was ever refused by (a
-///   requires check has no literal to carry, so it is never counted), and the
-///   blocked ones per project and blocker;
+/// rules kept by `accept_refusing`, wired forbidden rules whose literal no
+/// real call ever carried and that no real session was ever refused by (a
+/// requires check has no literal to carry, so it is never counted), and the
+/// blocked ones per project and blocker;
 /// - FIELD EVIDENCE: rules holding a field refusal, beside the ones passing
-///   only its structural part, and every refusal that does not count, sorted
-///   by why (not a Claude Code session, no matching tool call, no tool call
-///   id at all, not verified yet, and the THOR actors counted apart);
+/// only its structural part, and every refusal that does not count, sorted
+/// by why (not a Claude Code session, no matching tool call, no tool call
+/// id at all, not verified yet, and the THOR actors counted apart);
 /// - rules TAKEN OFF the rule track in the last 30 days, with reason and door,
-///   and the REWORD line: refused for a tooth, then stored as a note that no
-///   longer names it - information, never a verdict on the writer.
+/// and the REWORD line: refused for a tooth, then stored as a note that no
+/// longer names it - information, never a verdict on the writer.
 ///
 /// Tags are never read here: a label is only a readable copy of a record.
 pub fn teeth_line(db: &Path, full: bool) -> String {
@@ -3218,7 +3218,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let (mut heavy, mut heavy_with_teeth) = (0usize, 0usize);
     let mut toothless: Vec<(u8, usize, Rot)> = Vec::new();
 
-    // THE ONE READER (step 9): every live rule and orientation, whatever its
+    // THE ONE READER: every live rule and orientation, whatever its
     // weight, through `model::store::settlement` - the answer the filing gate
     // and the Stop hook read too.
     let (mut proven_n, mut wired_n, mut notes_n) = (0usize, 0usize, 0usize);
@@ -3500,7 +3500,7 @@ struct RefusalsApart {
     teeth_write: usize,
     /// Under any other actor: a hand-fed payload with `--actor`.
     other_actor: usize,
-    /// A real refusal met by a session during its own evaluation (step 20,
+    /// A real refusal met by a session during its own evaluation (
     /// NEW-2, `serve::attest::self_proof`): never proof.
     own_evaluation: usize,
     /// A real refusal met by the session that wrote the rule's check: never
@@ -3620,7 +3620,7 @@ fn refusals_apart(store: &EventStore, active: &std::collections::HashSet<&str>, 
                     out.no_tool_call_id += 1;
                 } else {
                     // A self-proof is shown apart, whether its verdict was
-                    // recorded as one (step 20) or recorded field before.
+                    // recorded as one or recorded field before.
                     let self_why = |why: &str| {
                         if why.starts_with(serve::attest::OWN_EVALUATION_WHY) {
                             Some(true)
@@ -3656,7 +3656,7 @@ const TAKEN_OFF_DAYS: i64 = 30;
 /// Every Rule or Orientation taken off the rule track in the last
 /// `TAKEN_OFF_DAYS` days - retracted, archived, or revised to a kind that
 /// never fires (D16) - and every rule whose check was cleared, moved to another
-/// file or changed by a write that is not THOR's own (step 22: a clear_check
+/// file or changed by a write that is not THOR's own (a clear_check
 /// with a because is a weakening the owner must be able to see) - newest
 /// first, each with its reason and the door (the actor that wrote it), under
 /// the label it is listed by. An event carries no time of its own, so each one
@@ -3710,7 +3710,7 @@ fn taken_off_the_rule_track(events: &[Event]) -> Vec<(&'static str, String)> {
                                 model::store::check_in_words(new)
                             ),
                             // The literals are named: kind and file alone read as
-                            // no change when only the literal moved (field test 13, D6).
+                            // no change when only the literal moved.
                             Some(new) => format!(
                                 "check changed from {} to {}",
                                 model::store::check_named(&old),
@@ -3782,7 +3782,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
         if model::store::current_verdict(store, id) != model::store::CurrentVerdict::Note {
             continue;
         }
-        // "forbidden '--force' on 'git push' refuses ..." -> the tooth, and
+        // "forbidden '--force' on 'git push' refuses..." -> the tooth, and
         // its literal (the first quoted span).
         let named = tooth.split(" refuses ").next().unwrap_or(&tooth).to_string();
         let Some(literal) = named.split('\'').nth(1) else { continue };
@@ -3799,7 +3799,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
 /// WHY THIS LINE EXISTS. A pinned item is excluded from decay (pinning is a
 /// PLACEMENT decision - "this fires at every session start" - and decay
 /// checks anchors/proofs, which most pins never carry at all). Until
-/// 2026-09-07 it was ALSO excluded from the judgement debt outright, on the
+/// It was ALSO excluded from the judgement debt outright, on the
 /// reasoning that pinning is itself a verdict, so "did it belong where it
 /// fired" has no honest answer - measured never to let go again: 44 of 48
 /// pinned items had never been examined by anything, a permanent blind spot,
@@ -3812,7 +3812,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
 /// never crowded out of a share of servings), because a pin's first verdict
 /// takes as many sessions to arrive as any other item's does - the exclusion
 /// this line was built to expose is narrower now, not gone: measured
-/// 2026-08-08, 31 pinned items were 48.9% of every serving this store had
+/// 31 pinned items were 48.9% of every serving this store had
 /// ever made, and 23 of them had never been examined by anything.
 ///
 /// No mechanism beyond that one verdict is proposed here. The number is
@@ -3903,7 +3903,7 @@ pub fn pinned_block_lines(db: &Path) -> Vec<String> {
         .collect()
 }
 
-/// THE PINS KEPT AS EXCEPTIONS (owner's decision, 2026-11-24): every pin bound to a place that was
+/// THE PINS KEPT AS EXCEPTIONS: every pin bound to a place that was
 /// kept with a reason ("must hold in every conversation"), and every overflow pin (written on the
 /// owner's own go). The reasons are in each note's history. Silent when there are none.
 pub fn pin_exception_lines(db: &Path) -> Vec<String> {
@@ -3964,7 +3964,7 @@ const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_ACTOR, model:
 ///
 /// THE POINT OF THIS LINE. Everything else in this report counts what the
 /// store CONTAINS. This is the only line that counts what it DID. Until
-/// 2026-08-08 no such number existed anywhere, which is how a gate that
+/// No such number existed anywhere, which is how a gate that
 /// stood down after one refusal per file per session survived unnoticed from
 /// the first day of 2.0: an allow left no trace, so the failure mode was
 /// literally unobservable. Two counts, deliberately side by side - a refusal
@@ -4008,11 +4008,11 @@ pub fn gate_line(db: &Path) -> String {
     if refused == 0 && stood_aside == 0 {
         return "gate: has never refused a write, and has never stood aside from one".to_string();
     }
-    // WHICH rules, not just how many, since 2026-08-14. This is the one line
+    // WHICH rules, not just how many,. This is the one line
     // that claims 2.0 works, and it was unreadable in the exact case that
     // matters: a probe fired against the real store writes a refusal that
     // counts the same as a real one (13 of the first 13 were probes, recorded
-    // 2026-08-08). A total cannot be un-mixed afterwards. The ids can - a
+    // A total cannot be un-mixed afterwards. The ids can - a
     // throwaway probe id is obvious on sight, and a rule that has really
     // stopped something deserves to be named anyway.
     let mut named: Vec<(String, usize)> = rules.into_iter().collect();
@@ -4033,7 +4033,7 @@ pub fn gate_line(db: &Path) -> String {
     // one written by a CLI is somebody testing the gate against the real
     // store, which is the thing that quietly inflates this whole line (see
     // the store's own note on probing against a throwaway instead). Measured
-    // 2026-08-14: all of them were "hook", so a per-actor list would have been
+    // All of them were "hook", so a per-actor list would have been
     // one line saying nothing - it earns its place the moment a second actor
     // appears, and not before.
     if actors.len() > 1 {
@@ -4057,7 +4057,7 @@ pub fn gate_line(db: &Path) -> String {
 const REFUSAL_OUTCOMES_DAYS: i64 = 30;
 
 /// FALSE BLOCKS AS A NUMBER, from the log alone (`model::refusal_outcome`):
-/// every real refusal (field evidence, as `teeth_line` counts it, judged
+/// every real refusal
 /// against the check in force when it happened, so a rule weakened since
 /// still counts) in the last `REFUSAL_OUTCOMES_DAYS` days, and how many were
 /// followed within `OUTCOME_WINDOW_DAYS` by a weakening or retract of the
@@ -4299,7 +4299,7 @@ fn project_crowding_text(
     // resolves to one of the checkouts above - probed the same way a Path
     // anchor is, just below, but with nothing on disk to check for existence
     // against: a command is text a Rule/Orientation names, never a file this
-    // function could look up. Added 2026-09-17 (measured, Investments eval
+    // function could look up.
     // 2): `serve why --command "node tools/push.mjs"` showed 7 items
     // applying and 4 shown, while this line, probing files only, reported
     // nothing for that project - the crowd was real and this line could not
@@ -4433,7 +4433,7 @@ fn project_crowding_text(
 /// WHY A SECOND PASS. `project_crowding_text` probes an item only in the
 /// project that owns it, so a global item was never probed at its own anchor
 /// at all, and counted only when a project's probe happened to reach it
-/// (measured 2026-10-07, field test 12: six global command-anchored items
+///
 /// hidden in at least one registered project, one of them in all six, while
 /// the line said "1 of 1112"). A global item hidden in one project is not
 /// healthy because it wins in another: the project of the incident is the
@@ -4633,7 +4633,7 @@ pub fn secrets_in_notes_line(db: &Path) -> Option<String> {
     Some(out)
 }
 
-/// Doctor's `command anchors never fired` line (step 40): the live rules and
+/// Doctor's `command anchors never fired` line: the live rules and
 /// orientations whose command anchors have ALL never fired, on a real call or on
 /// the owner's own prompt, and that no call can reach (`serve::dead_anchor`: a
 /// short tool name, a fragment without its program, a stored sentence, a
@@ -4710,7 +4710,7 @@ pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
     lines.join("\n")
 }
 
-/// Doctor's volume lines (step 28): for the last 24 hours and 7 days, how many
+/// Doctor's volume lines: for the last 24 hours and 7 days, how many
 /// facts were shown in full and how many repeats were left out, the five most
 /// shown facts, and how many Stops held a turn per session on average - so the
 /// owner sees whether sessions get nagged. Read from the sidecar the hooks
@@ -4819,7 +4819,7 @@ pub fn report(
     lines
 }
 
-/// THE TEST SIGNAL (part G): whether step 1 of the evaluation has to run the
+/// THE TEST SIGNAL (part G): whether the evaluation has to run the
 /// project's tests again, from the real-call corpus (`serve::test_signal`).
 /// `None` outside a project: there is no project whose tests it could name.
 pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {
@@ -4961,45 +4961,45 @@ pub enum GateVerdict {
 /// FAILS the gate (`Failing`):
 ///
 /// - The event chain is broken (`chain_intact`, the same check `store_line`
-///   reports as "CHAIN BROKEN"): the store's own audit trail no longer
-///   holds together. Not a matter of degree or opinion, and worse than any
-///   single item being wrong, so this applies regardless of `project`.
+/// reports as "CHAIN BROKEN"): the store's own audit trail no longer
+/// holds together. Not a matter of degree or opinion, and worse than any
+/// single item being wrong, so this applies regardless of `project`.
 /// - A dead anchor, or a proof that now comes out FALSE (`decay_check`): a
-///   fact that fires nowhere, or a rule whose own machine-checkable claim is
-///   presently untrue. Both are current and concrete, not historical debt -
-///   scoped to `project`'s own items when one is given, so one repository's
-///   gate can never be failed by another checkout's rot under the same
-///   `--checkouts` directory.
+/// fact that fires nowhere, or a rule whose own machine-checkable claim is
+/// presently untrue. Both are current and concrete, not historical debt -
+/// scoped to `project`'s own items when one is given, so one repository's
+/// gate can never be failed by another checkout's rot under the same
+/// `--checkouts` directory.
 ///
 /// Does NOT fail the gate (`Clean`, even where the line above may read as
 /// less than perfect) - and why each was left out:
 ///
 /// - Code index / replica lines report a COMPANION system's staleness or
-///   reachability, never the memory's own correctness. A replica that is
-///   merely unreachable (no network, a cloud sandbox) would fail every
-///   single commit for a reason that has nothing to do with what changed -
-///   exactly the kind of noise that trains people to skip a gate.
+/// reachability, never the memory's own correctness. A replica that is
+/// merely unreachable (no network, a cloud sandbox) would fail every
+/// single commit for a reason that has nothing to do with what changed -
+/// exactly the kind of noise that trains people to skip a gate.
 /// - Falsifier coverage and provable-rule coverage are whole-store
-///   PERCENTAGES of historical debt, not a defect introduced by this run.
-///   Forcing either up in bulk was already tried and explicitly rejected
-///   (raise per fact where being wrong is costly, never bulk-link the whole
-///   store) because it reintroduces the noise this whole feature exists to
-///   keep out - so the gate must not recreate that same pressure by another
-///   route. (Also: `declare` already requires a falsifier for anything that
-///   can fire, so a missing one is legacy debt from before that rule
-///   existed, never something a normal write can create today.)
+/// PERCENTAGES of historical debt, not a defect introduced by this run.
+/// Forcing either up in bulk was already tried and explicitly rejected
+/// (raise per fact where being wrong is costly, never bulk-link the whole
+/// store) because it reintroduces the noise this whole feature exists to
+/// keep out - so the gate must not recreate that same pressure by another
+/// route. (Also: `declare` already requires a falsifier for anything that
+/// can fire, so a missing one is legacy debt from before that rule
+/// existed, never something a normal write can create today.)
 /// - Unjudged items are explicitly a nudge, not a defect: silence decides
-///   nothing about whether an item belongs where it fired.
+/// nothing about whether an item belongs where it fired.
 /// - Semantic search mode is a build/deploy fact (is the feature compiled
-///   in, is a model installed on THIS machine) - never a statement about
-///   any store's content, so it can never be a store's finding.
+/// in, is a model installed on THIS machine) - never a statement about
+/// any store's content, so it can never be a store's finding.
 /// - Orphan project keys are real, but only as trustworthy as the
-///   `--checkouts` directory is complete. Miss one sibling checkout, rename
-///   a project, or archive one on purpose, and this reports an orphan that
-///   has nothing to do with the commit being gated - a false positive with
-///   no way for `project` to rule it out the way it can for decay. Left out
-///   until it can be scoped as safely as decay already is, rather than risk
-///   exactly the false positive this function exists to avoid.
+/// `--checkouts` directory is complete. Miss one sibling checkout, rename
+/// a project, or archive one on purpose, and this reports an orphan that
+/// has nothing to do with the commit being gated - a false positive with
+/// no way for `project` to rule it out the way it can for decay. Left out
+/// until it can be scoped as safely as decay already is, rather than risk
+/// exactly the false positive this function exists to avoid.
 ///
 /// FAILS OPEN (`NotAvailable`) when the store is missing or cannot be read.
 /// A cloud session has no thor.db at all, and must never be blocked by its
@@ -5305,7 +5305,7 @@ mod tests {
     /// marker (which the scan finds) and the repository nested in it (the
     /// registered working copy). Anchors written relative to either one fire
     /// from the folder a session stands in, so neither is decay. Measured on
-    /// the owner's store (2026-10-07): preferring the registered copy alone
+    /// the owner's store: preferring the registered copy alone
     /// turned two live anchors into false dead ones.
     #[test]
     fn an_anchor_alive_in_either_folder_of_one_project_is_not_decay() {
@@ -5372,7 +5372,7 @@ mod tests {
         report.project = Some("proj".to_string());
         report.tags = vec![store::EVALUATION_REPORT_TAG.to_string()];
         // Filed through THOR's remember tool, the way Claude Code files one
-        // (step 15), by the shared attested fixture.
+        // By the shared attested fixture.
         serve::attest::fixture::attested_filing(&mut s, &dir.path().join("transcripts"), "doctor-fixture", &report, "toolu_batch_0")
             .unwrap();
         let owed = store::EVALUATION_TEETH_BATCH + 3;
@@ -5394,7 +5394,7 @@ mod tests {
     }
 
     /// Pulls the plain integer immediately before `marker` out of a report
-    /// line - e.g. `number_before("teeth: 3 of 9 ... the other 6 can only
+    /// line - e.g. `number_before("teeth: 3 of 9... the other 6 can only
     /// inform", " can only inform")` returns `6`. Used only by the two
     /// summary-versus-named-list invariant tests below: reading the actual
     /// claimed number out of the real sentence, rather than re-deriving it
@@ -5416,7 +5416,7 @@ mod tests {
 
     // ---------------------------------------------------- checkouts root
     //
-    // THE DEFECT THESE PREVENT, reported at the end of two separate
+    // Why: reported at the end of two separate
     // sessions: "decay and crowding not measured (requires --checkouts)" -
     // doctor left its two most important lines unmeasured and gave a new
     // reader no way to learn the flag even existed. `resolve_checkouts_root`
@@ -5509,7 +5509,7 @@ mod tests {
         assert!(line.contains(&dir.path().display().to_string()), "{line}");
     }
 
-    /// THE DEFECT THIS CLOSES, reported from a real session 2026-08-19:
+    /// Why:
     /// doctor named four items owed a judgement and all four were retracted,
     /// so the debt could be settled with the dead and the number meant
     /// nothing. The Stop-time ask already dropped them; this line did not.
@@ -5544,7 +5544,7 @@ mod tests {
     // `bin/serve.rs`'s own Stop-time `judgement_debt` now shares - see
     // `judgement_debt_line`'s own doc comment for why `doctor` needs this at
     // all now that the Stop hook floors each item to at most one ask per
-    // session (`oordeelschuld-komt-binnen-de-sessie-terug`, 2026-09-08).
+    // session (`oordeelschuld-komt-binnen-de-sessie-terug`).
 
     /// Silent at zero, the same convention `ship_line` already uses above: a
     /// clean backlog is not a finding - `--full` must not change that.
@@ -5584,7 +5584,7 @@ mod tests {
     /// Once something is owed, the line names both the store-wide count and
     /// this checkout's own share of it - built on the exact same fold the
     /// Stop hook acts on, so it can never disagree with what it reports on -
-    /// and, since 2026-09-12, NAMES the item itself: id, how many times it
+    /// and, NAMES the item itself: id, how many times it
     /// fired, its kind, and WHERE it fires, so an evaluation has a place to
     /// judge "did it belong there" against rather than only a number.
     #[test]
@@ -5644,7 +5644,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17): acme-shop eval 1
+    /// Why: acme-shop eval 1
     /// skipped two owed items because it could not see where they fired;
     /// eval 2 skipped three more from the same gap in another session of the
     /// same project. The named list now prints the newest serving's own
@@ -5712,7 +5712,7 @@ mod tests {
             let mut store = EventStore::new(&db).unwrap();
             // NOT `rule()`'s own default binding (`Always`, i.e. pinned): a
             // pinned item is excluded from the judgement debt entirely since
-            // 2026-09-12, so this fixture needs a real trigger to still be
+            // So this fixture needs a real trigger to still be
             // "owed" - a global Moment, since this test is specifically about
             // a checkout that resolves to no project at all.
             let mut item = rule("owed-global-2");
@@ -5752,7 +5752,7 @@ mod tests {
                 item.text = format!("fixture debt case {n:02}");
                 // NOT `rule()`'s own default binding (`Always`, i.e.
                 // pinned): a pinned item is excluded from the judgement
-                // debt entirely since 2026-09-12, and `Always` also exists
+                // debt entirely and `Always` also exists
                 // in this fixture to dodge the crowding limit this loop
                 // would otherwise hit (`model::item::MAX_ITEMS`) - a unique
                 // Command anchor per item does both jobs at once, with no
@@ -5794,7 +5794,7 @@ mod tests {
                 item.text = format!("fixture debt case {n:02}");
                 // NOT `rule()`'s own default binding (`Always`, i.e.
                 // pinned): a pinned item is excluded from the judgement
-                // debt entirely since 2026-09-12, and `Always` also exists
+                // debt entirely and `Always` also exists
                 // in this fixture to dodge the crowding limit this loop
                 // would otherwise hit (`model::item::MAX_ITEMS`) - a unique
                 // Command anchor per item does both jobs at once, with no
@@ -5816,7 +5816,7 @@ mod tests {
 
     /// Declares `n` never-judged, trigger-bound items owed to `project` -
     /// shared by every evaluation-debt tail test below. NOT `rule()`'s own
-    /// default `Always` binding - pinned since 2026-09-12 means excluded
+    /// default `Always` binding - pinned means excluded
     /// from the judgement debt entirely, which is exactly the count these
     /// fixtures need to actually reach.
     fn declare_owed_for_eval_debt(store: &mut EventStore, n: usize, project: &str) {
@@ -5853,9 +5853,9 @@ mod tests {
         }
     }
 
-    /// `item` filed the way Claude Code files one (step 15: through THOR's
+    /// `item` filed the way Claude Code files one (through THOR's
     /// remember tool, for a quiet evaluation of its own session) and
-    /// validated the way the next Stop validates it (step 16), by the shared
+    /// validated the way the next Stop validates it, by the shared
     /// fixture - made at unix time `at` as far as the transcript tells, the
     /// time its coverage is measured from. The tests calling this pair it
     /// with `declare_owed_for_eval_debt` on the SAME project, on purpose, to
@@ -5884,15 +5884,15 @@ mod tests {
     /// An instant `serve::usefulness::eval_report_covers` will always agree
     /// still covers, relative to the real "now" - regardless of what
     /// wall-clock hour the test suite happens to run at. Replaces the
-    /// retired `start_of_today_utc` (seventh rewrite, 2026-09-17: the UTC
+    /// retired `start_of_today_utc` (seventh rewrite the UTC
     /// calendar day it measured against is gone). Mirrors `bin/serve.rs`'s
     /// own test-only `recently_covered` helper.
     fn recently_covered() -> i64 {
         serve::time::now_unix() - 3600
     }
 
-    /// THE EVALUATION DEBT'S OWN TAIL, since 2026-09-12 (trigger rewritten
-    /// several times, most recently (2026-09-17, seventh rewrite) from a UTC
+    /// THE EVALUATION DEBT'S OWN TAIL, (trigger rewritten
+    /// several times, most recently from a UTC
     /// calendar day to a rolling `serve::usefulness::EVAL_REPORT_COVERS_
     /// HOURS`-hour window, with no `tracking_since` grace period at all -
     /// see `serve::usefulness`'s own "evaluation debt" section for why: with
@@ -5955,11 +5955,11 @@ mod tests {
     /// project` above), but the evaluation tail names nothing at all - not
     /// a report clause, not a coverage status, not an ask count
     /// - and says plainly that the evaluation is only ever asked inside a
-    ///   project. Proven even with a sidecar entry already carrying an ask
-    ///   count and a first-asked clock - the exact shape a sidecar written
-    ///   before this fix could still carry (see `usefulness::update_eval_
+    /// project. Proven even with a sidecar entry already carrying an ask
+    /// count and a first-asked clock - the exact shape a sidecar written
+    /// before this fix could still carry (see `usefulness::update_eval_
     /// debt_state`'s own doc comment) - to show that legacy entry is read
-    ///   for nothing here, not merely unmentioned by coincidence.
+    /// for nothing here, not merely unmentioned by coincidence.
     #[test]
     fn judgement_debt_line_names_no_clock_at_all_for_a_checkout_with_no_project() {
         let dir = tempfile::tempdir().unwrap();
@@ -6027,7 +6027,7 @@ mod tests {
 
     /// UNLIKE THE OLD CEILING GATE: the evaluation tail no longer depends on
     /// how many items are owed at all - even a single owed item (nowhere
-    /// near what used to be the ceiling of ten) still shows the "no
+    /// near any ceiling) still shows the "no
     /// evaluation in the window" note.
     #[test]
     fn the_evaluation_tail_speaks_regardless_of_how_few_items_are_owed() {
@@ -6036,7 +6036,7 @@ mod tests {
         {
             let mut store = EventStore::new(&db).unwrap();
             // Exactly one owed item: real judgement debt (the line must
-            // still speak), but nowhere near what used to be the ceiling.
+            // still speak), but nowhere near any ceiling.
             declare_owed_for_eval_debt(&mut store, 1, "thor");
         }
         let line = judgement_debt_line(&db, Some("thor"), false).expect("one item is still owed, the line must speak");
@@ -6049,14 +6049,14 @@ mod tests {
 
     // -------------------------------------- the most recently active session
     //
-    // Added 2026-09-17 (fifth rewrite, `serve::usefulness`'s own "evaluation
+    // (fifth rewrite, `serve::usefulness`'s own "evaluation
     // debt" section): the sidecar now carries every session's own accrued
     // work (`ProjectEvalState::sessions`), so `doctor` names the most
     // recently active one and how much more accrued work it needs before
     // the next evaluation is due - the closest a cold read gets to the
     // per-session detail only a real Stop can know for certain.
 
-    /// Step 17 and part G: doctor names the cadence on every run, with the plan
+    /// And part G: doctor names the cadence on every run, with the plan
     /// it follows - a small plan when nothing is on record, Max when the sidecar
     /// says so.
     #[test]
@@ -6080,7 +6080,7 @@ mod tests {
         assert!(lines.iter().any(|l| l == &for_project), "{lines:?}");
     }
 
-    /// Step 17 (N3): a work-clock sidecar that disagrees with the project's
+    /// A work-clock sidecar that disagrees with the project's
     /// transcripts by more than 15 minutes is named with both numbers; one
     /// that agrees is not.
     #[test]
@@ -6366,7 +6366,7 @@ mod tests {
         );
     }
 
-    /// Step 16: every report on file that does NOT count is named with the
+    /// Every report on file that does NOT count is named with the
     /// validator's reason - here one written past the tool server's gate,
     /// the way an older binary leaves one.
     #[test]
@@ -6395,7 +6395,7 @@ mod tests {
     /// `--full` - the doctor-facing half of the exclusion
     /// `usefulness::owed_items` now applies before either the count or the
     /// named list ever sees a pinned item, closing the defect measured
-    /// 2026-09-12: the named list once carried more than thirty Always-bound
+    /// The named list once carried more than thirty Always-bound
     /// items, two of them pinned by the owner on purpose.
     #[test]
     fn judgement_debt_line_and_its_named_list_exclude_a_pinned_item() {
@@ -6433,7 +6433,7 @@ mod tests {
     /// `judgement_debt_line`, run against the SAME store, must name and
     /// count the identical outstanding item - never the pinned one sitting
     /// right next to it - closing the disagreement `judgement_debt_line`'s
-    /// own doc comment records for the 2026-09-08 to 2026-09-12 window where
+    /// own doc comment records for the window where
     /// the two lines quietly meant different things by "owed".
     #[test]
     fn the_unjudged_line_and_judgement_debt_line_agree_on_the_same_store() {
@@ -6466,7 +6466,7 @@ mod tests {
         assert!(!debt.contains("pinned-heavy"), "both lines must agree: neither ever names the pinned item: {debt}");
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-09-19): a program that is not an
+    /// Why: a program that is not an
     /// assistant can drive this same boundary and rack up firings past the
     /// judgement-debt threshold on its own - `judgement_debt_counts` (and so
     /// this line's own "N item(s) owed" count) must never name that item as
@@ -6651,7 +6651,7 @@ mod tests {
 
     // --------------------------------------------------------------- ship
     //
-    // THE DEFECT THESE PREVENT A REPEAT OF: a hung, silently-refused ship
+    // Why: A REPEAT OF: a hung, silently-refused ship
     // left no trace anywhere for four weeks (see `ops::ship_state`'s own doc
     // comment). These prove the three shapes this line must take: silent
     // when shipping was never this machine's job, brief when a ship just
@@ -6865,7 +6865,7 @@ mod tests {
 
     #[test]
     fn an_old_tool_server_under_another_program_is_no_claude_session() {
-        // Measured 2026-11-20: a local model's harness (node.exe) kept a THOR tool
+        // a local model's harness (node.exe) kept a THOR tool
         // server from days before, and the old line told every Claude session to
         // restart for it.
         let line = stale_servers_line(1_790_000_000, &[(333, 1_789_000_000, "node.exe".to_string()), (444, 1_790_000_500, "claude.exe".to_string())])
@@ -6987,7 +6987,7 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("ship:")), "{lines:#?}");
     }
 
-    /// THE DEFECT THIS PREVENTS: counting a check by its FORM instead of by
+    /// Why: counting a check by its FORM instead of by
     /// what it can do. A `Forbidden` check reads as the strongest thing in the
     /// store, and it is - but only on an item bound Always, because
     /// `absent_guard::find_forbidden_violation` is fed the Always pool and
@@ -7103,9 +7103,9 @@ mod tests {
         assert!(line.contains("1 block nothing at all"), "severity below Irreversible does not block: {line}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a health check that reads as fully healthy
+    /// Why: a health check that reads as fully healthy
     /// while almost nothing in the store can actually block anything. Every
-    /// other line here was green on 2026-08-06 with proof coverage at 2 of
+    /// other line here was green with proof coverage at 2 of
     /// 2999, and no line said so.
     #[test]
     fn the_proof_line_reports_coverage_and_never_stays_silent_at_zero() {
@@ -7160,7 +7160,7 @@ mod tests {
         assert!(line.contains("1 of those anchored to a command"), "names the new population: {line}");
     }
 
-    /// THE GAP THIS CLOSES: `without_reason` was a bare count nobody could
+    /// Why: `without_reason` was a bare count nobody could
     /// act on, because nothing said which rules made it up. Sorted OLDEST
     /// first (`first_seq` - the earliest event this
     /// store holds for the id), because a bare answer is never re-asked by
@@ -7302,7 +7302,7 @@ mod tests {
         assert!(line.contains("the other 1 can only inform"), "{line}");
     }
 
-    /// Step 20 (NEW-2): a refusal the evaluating session provoked during its
+    /// A refusal the evaluating session provoked during its
     /// own evaluation is recorded and shown apart - "refused during the
     /// session's own evaluation - not proof" - and holds no field refusal.
     #[test]
@@ -7340,7 +7340,7 @@ mod tests {
         assert!(line.contains("the evaluating session made those calls itself"), "{line}");
     }
 
-    /// Step 9 (A7, K6, EV B7): the field column counts only what passes
+    /// (A7, K6, EV B7): the field column counts only what passes
     /// `serve::attest::is_field_refusal` - a refusal of the hook in a Claude
     /// Code session whose transcript holds the call and its block - and
     /// every other refusal is counted apart, sorted by why. A label, a
@@ -7415,7 +7415,7 @@ mod tests {
         assert!(line.contains("1 refusal(s) not verified yet"), "{line}");
     }
 
-    /// FALSE BLOCKS AS A NUMBER: each real refusal (field evidence, verified in
+    /// FALSE BLOCKS AS A NUMBER: each real refusal
     /// a transcript) is linked to what happened to its rule within 7 days. A
     /// rule weakened or retracted after refusing is a probable false block; one
     /// left alone, one weakened only after the window, a refusal nobody
@@ -7536,7 +7536,7 @@ mod tests {
         assert_eq!(full.len(), 1 + 10, "--full names every one: {full:?}");
     }
 
-    /// Step 14 (Z8, K14): doctor names every `answer-guard:` tag whose entry
+    /// Doctor names every `answer-guard:` tag whose entry
     /// is not in the response rulebook beside the store; one whose entry is
     /// there is not named. No rulebook at all: every entry is missing.
     #[test]
@@ -7575,7 +7575,7 @@ mod tests {
         assert_eq!(answer_guard_line(&db), None, "every named entry exists: silent");
     }
 
-    /// Step 14 (B4): the open points line - THOR's own counted and named
+    /// The open points line - THOR's own counted and named
     /// apart from the legacy ones an agent filed, which are listed for the
     /// owner. Silent on a store with none.
     #[test]
@@ -7615,7 +7615,7 @@ mod tests {
         assert!(line.contains("  legacy: open-old-fixture [gamma] held-fixture still needs a real call, later."), "{line}");
     }
 
-    /// Step 9: the ROT line - every live rule and orientation without a
+    /// The ROT line - every live rule and orientation without a
     /// current verdict, whatever its weight (D8), its heavy subset beside the
     /// plan's starting line, and the A4-only share with its drain estimate -
     /// and the verdict line, read through `model::store::settlement`. A
@@ -7695,7 +7695,7 @@ mod tests {
         );
     }
 
-    /// The "wired, literal never seen" count (measured 2026-10-03: 70 listed,
+    /// The "wired, literal never seen" count (70 listed,
     /// 29 of them requires rules whose trial can never count a literal, and 35
     /// that a real session had been refused by - the call corpus drops refused
     /// calls). It now names only a forbidden rule whose literal no call carried
@@ -7741,7 +7741,7 @@ mod tests {
         assert!(!named.contains("ban-bitten") && !named.contains("requires-quiet"), "{line}");
     }
 
-    /// Step 9: rules settled only by a machine blocker are listed per project
+    /// Rules settled only by a machine blocker are listed per project
     /// and blocker, and never counted as rot.
     #[test]
     fn teeth_line_lists_blocked_rules_per_project_and_blocker() {
@@ -7806,7 +7806,7 @@ mod tests {
         );
     }
 
-    /// Step 22 (C3b B4): a check an agent cleared or moved with a because is a
+    /// A check an agent cleared or moved with a because is a
     /// weakening the owner sees in doctor, beside the rules taken off the rule
     /// track - not only in the item's history. THOR's own writes are not.
     #[test]
@@ -7853,7 +7853,7 @@ mod tests {
         );
     }
 
-    /// Step 9 (R7): refused because a tooth THOR built from the text bites,
+    /// Refused because a tooth THOR built from the text bites,
     /// then stored as a note whose text no longer names it - the reword line;
     /// and a rule taken off the rule track, with its reason and door.
     #[test]
@@ -8041,7 +8041,7 @@ mod tests {
     }
 
     /// THE BLIND SPOT THIS REPORTS. A pinned item is skipped by decay outright
-    /// and, until 2026-09-07, was skipped by the judgement debt outright too -
+    /// and, was skipped by the judgement debt outright too -
     /// both on the reasoning that pinning is itself a verdict. It is also
     /// served in full at every session start. Measured on the real store,
     /// that made 31 items 48.9% of every serving ever made, with 23 of them
@@ -8171,7 +8171,7 @@ mod tests {
         // Apart, and never summed: a refusal is visible to whoever it
         // refused, a stand-aside is visible to nobody, and it was exactly the
         // invisible half that hid a broken gate for the whole of 2.0 until
-        // 2026-08-08.
+        //
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("t.db");
         {
@@ -8195,7 +8195,7 @@ mod tests {
     /// stand-aside: the attester's verification of every write at each Stop,
     /// the evaluation validator's record and the A4 cutoff. Counted as
     /// stand-asides they would swell the one count that says the gate held
-    /// off (step 19, measured on a store copy: the cutoff alone turned 0 into 1).
+    /// off.
     #[test]
     fn the_gate_line_never_counts_thors_own_records_as_stand_asides() {
         let dir = tempfile::tempdir().unwrap();
@@ -8289,8 +8289,8 @@ mod tests {
         // comment - it never contributes a line unless the WAL has actually
         // outgrown both the 64 MB floor and the store itself), but
         // `dead_moment_bindings_line` always says something, "none" included,
-        // and so does `working_copy_lines`, the volume line (step 28, "nothing
-        // recorded yet") and (step 17) the cadence line.
+        // and so does `working_copy_lines`, the volume line ("nothing
+        // recorded yet") and the cadence line.
         assert_eq!(lines.len(), 18);
         assert!(lines[0].starts_with("memory store:"));
         assert!(lines[1].starts_with("dead moments:"));
@@ -8317,7 +8317,7 @@ mod tests {
         assert!(lines[17].starts_with("evaluation cadence:"));
     }
 
-    /// STEP 28: doctor shows the volume - what was shown in full, what was left
+    /// Doctor shows the volume - what was shown in full, what was left
     /// out, the most shown facts and the Stop holds per session - for the last
     /// 24 hours and 7 days, from the record the hooks keep.
     #[test]
@@ -8457,7 +8457,7 @@ mod tests {
         assert!(full[1].contains("'alpha'") && full[1].contains(&expected.hidden_ids[0]), "{}", full[1]);
     }
 
-    /// THE DEFECT THIS PREVENTS: a health line that goes quiet exactly when it
+    /// Why: a health line that goes quiet exactly when it
     /// has nothing to read. Without a checkout there is no way to know which
     /// pool an item competes in, and guessing would be worse than saying so -
     /// the same stance `decay_line` takes one line above.
@@ -8484,7 +8484,7 @@ mod tests {
         assert!(!line.contains("--checkouts"), "a checkout WAS given: {line}");
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17, Investments eval 2):
+    /// Why: (Investments eval 2):
     /// `serve why --command "node tools/push.mjs"` showed 7 items applying
     /// and 4 shown, while this line - probing `TargetKind::Path` bindings
     /// only - reported nothing for that project at all. More than
@@ -8546,7 +8546,7 @@ mod tests {
         (db, checkouts)
     }
 
-    /// THE DEFECT THIS PREVENTS (field test 12, R1): a GLOBAL item was never
+    /// Why: a GLOBAL item was never
     /// probed at its own anchor, and counted only when a project's probe
     /// reached it - so a global rule outranked in the one project of an
     /// incident, but shown in another, was invisible to this line.
@@ -8603,7 +8603,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS LINE EXISTS FOR. Three times on 2026-08-03 an item
+    /// Why this line exists: an item can
     /// named a project that resolution could never produce, and every time it
     /// was invisible: a scoped-out rule looks exactly like a rule that never
     /// matched. This asserts the report NAMES such a key and says how many
@@ -8647,7 +8647,7 @@ mod tests {
 
     // --------------------------------------------------------- gate_verdict
 
-    /// THE DEFECT THIS PREVENTS: a cloud session with no thor.db at all
+    /// Why: a cloud session with no thor.db at all
     /// getting blocked by --gate for the absence of something it was never
     /// going to have. FAIL OPEN on a missing store is not a nicety here - it
     /// is the one behaviour --gate must never regress on.
@@ -8659,7 +8659,7 @@ mod tests {
         assert!(!missing.exists(), "judging the gate must never create a store");
     }
 
-    /// THE DEFECT THIS PREVENTS: a store that is present but corrupt or
+    /// Why: a store that is present but corrupt or
     /// mid-sync (a half-written replica, a file that is not a database at
     /// all) turning --gate into a build failure that says nothing about
     /// whether the change actually being gated is wrong.
@@ -8671,7 +8671,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, None, None), GateVerdict::NotAvailable);
     }
 
-    /// THE DEFECT THIS PREVENTS: --gate failing every single commit just
+    /// Why: --gate failing every single commit just
     /// because decay could never be checked (no --checkouts given) or
     /// because most rules are prose-only - neither is a defect in what
     /// changed, both are whole-store debt, and failing on either is exactly
@@ -8687,7 +8687,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, None, None), GateVerdict::Clean);
     }
 
-    /// THE DEFECT THIS PREVENTS: an item whose anchor points at nothing - it
+    /// Why: an item whose anchor points at nothing - it
     /// fires nowhere - reading as a clean gate, the exact rot that sat
     /// undetected across 128 anchors in four projects until `decay_line` was
     /// built (see `decay_check`'s own doc comment).
@@ -8722,7 +8722,7 @@ mod tests {
         std::fs::write(worktree.join(file), worktree_text).unwrap();
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-09-26): doctor, run from a detached
+    /// Why: doctor, run from a detached
     /// worktree kept in a scratch folder, took that scratch folder as its
     /// checkouts root and judged every check against a worktree that was
     /// behind main - it called a true fact false, and the session revised
@@ -8779,7 +8779,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, Some(&checkouts), None), GateVerdict::Clean);
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule whose own machine-runnable claim is
+    /// Why: a rule whose own machine-runnable claim is
     /// presently false reading as a clean gate because nothing besides the
     /// anchor was ever checked.
     #[test]
@@ -8799,7 +8799,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, Some(&checkouts), None), GateVerdict::Failing);
     }
 
-    /// THE DEFECT THIS PREVENTS: two checkouts sharing one --checkouts
+    /// Why: two checkouts sharing one --checkouts
     /// directory means one repository's rot could fail a DIFFERENT
     /// repository's gate - the exact reason --project exists.
     #[test]
@@ -8838,7 +8838,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: a tampered event log reading as a clean
+    /// Why: a tampered event log reading as a clean
     /// gate because --gate only ever looked at decay. A broken chain is
     /// worse than any single item's rot, so it fails regardless of
     /// --project, exactly as `gate_verdict`'s own doc comment says it must.
@@ -8867,7 +8867,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: an incomplete --checkouts directory (one
+    /// Why: an incomplete --checkouts directory (one
     /// sibling checkout missing, a project renamed or archived on purpose)
     /// failing a commit for a reason that has nothing to do with the commit
     /// itself - exactly the false positive `gate_verdict`'s own doc comment
@@ -8890,7 +8890,7 @@ mod tests {
 
     // ------------------------------------------------------------- wal_line
     //
-    // THE DEFECT THIS CLOSES, measured directly: thor.db sat at 75 MB while
+    // Why: measured directly: thor.db sat at 75 MB while
     // thor.db-wal sat at 3.4 GB, after weeks of a repair storm nobody could
     // see - store_line reads the store, never the WAL sidecar beside it.
     // `File::set_len` builds the oversized fixture without actually writing
@@ -8944,8 +8944,8 @@ mod tests {
         assert_eq!(wal_line(&db), None, "no -wal file at all is not a finding");
     }
 
-    /// THE DEFECT THIS CLOSES, found by a black-box verification: `report`
-    /// used to measure the `-wal` file only after `store_line` had already
+    /// Why: found by a black-box verification: `report`
+    /// must measure the `-wal` file before `store_line` had already
     /// opened and closed the report's own connection to the store, and on a
     /// single-session store - exactly what a new user has on their very
     /// first `doctor` run - that connection closing is enough for SQLite to
@@ -9127,7 +9127,7 @@ mod tests {
         assert!(!line.contains(&token), "{line}");
     }
 
-    // ------------------------------------------------ command_anchors_never_fired_line (step 40)
+    // ------------------------------------------------ command_anchors_never_fired_line
 
     /// A rule bound only to the given command anchors (and `Always` too when
     /// `also_always`), written straight to the log.
@@ -9227,7 +9227,7 @@ mod tests {
         assert_eq!(all.matches("command anchor never fired: dead-").count(), 22, "{all}");
     }
 
-    // ------------------------------------------ the evaluations (step 16)
+    // ------------------------------------------ the evaluations
 
     /// One VALID evaluation of project `p` by `DOCTOR_EVALUATOR`: `useful`
     /// items judged useful, `noise` judged noise and `skipped` skipped with a
@@ -9311,7 +9311,7 @@ mod tests {
     /// validator's record are written raw here - what doctor reads, not how
     /// the machine pass makes them (`serve/tests/owner_queue_banner.rs` and
     /// `serve::eval_filing`'s units prove that).
-    /// Step 21: THOR's one store-wide point (the rules with no project) is
+    /// THOR's one store-wide point (the rules with no project) is
     /// carried by every project's valid evaluations together and counted ONCE
     /// in the owner queue - never against a project's budget: eight points of
     /// fxp's own plus that one open no banner.

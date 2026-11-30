@@ -3,7 +3,7 @@
 //! against the REAL compiled `install` binary.
 //!
 //! THE LEAK THIS CLOSES. A rule's file check is only worth trusting when it
-//! is tried against the project's real checkout, and "real" used to be
+//! is tried against the project's real checkout, and "real" must not be
 //! whatever folder the session ran in: a clone with one planted line could
 //! prove anything, and the per-project install run from that clone simply
 //! re-pointed the project at it. Now the installer records the checkout once

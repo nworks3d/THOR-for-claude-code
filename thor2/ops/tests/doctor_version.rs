@@ -1,5 +1,5 @@
 //! `doctor`'s version surface, proven against the REAL compiled binary: THE
-//! GAP THIS CLOSES, verified 2026-09-08 by grepping every binary in the
+//! GAP THIS CLOSES, by grepping every binary in the
 //! workspace for `CARGO_PKG_VERSION` and finding it nowhere - `--version`/
 //! `-V` did not exist, and a pasted report carried no build number at all,
 //! so a new user's bug report could not say which THOR was running except
@@ -28,8 +28,8 @@ fn short_version_flag_answers_identically() {
     assert_eq!(stdout.trim(), format!("doctor {}", env!("CARGO_PKG_VERSION")), "full stdout: {stdout:?}");
 }
 
-/// THE DEFECT THIS PREVENTS: fails if `main`'s `println!("{}",
-/// ops::health::version_line())` call is ever reverted while the function
+/// Why: fails if `main`'s `println!("{}",
+/// ops::health::version_line)` call is ever reverted while the function
 /// itself survives - a pure unit test of `version_line()` alone could not
 /// catch that, only running the real binary can.
 #[test]

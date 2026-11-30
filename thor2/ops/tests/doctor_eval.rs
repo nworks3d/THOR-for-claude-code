@@ -147,7 +147,7 @@ fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_
     // Every line of it, bar the footer, is a line of the full report - the same
     // computation, not a second one - and in the same order.
     let full_set: HashSet<&str> = full.iter().map(String::as_str).collect();
-    // (the short form's own "and N more ... line(s)" notes aside)
+    // (the short form's own "and N more... line(s)" notes aside)
     let body: Vec<String> = eval[..eval.len() - 1].iter().filter(|l| !l.starts_with("  and ") || !l.contains("--eval --full")).cloned().collect();
     for line in &body {
         assert!(full_set.contains(line.as_str()), "--eval line is not in the full report: {line}");

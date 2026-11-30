@@ -114,7 +114,7 @@ fn doctor_exits_zero_on_a_copy_and_on_a_memory_with_a_problem_line() {
     assert_eq!(code, Some(0), "{out}");
 }
 
-/// A reader that goes away (`| head`, a harness that stopped reading) used to
+/// A reader that goes away (`| head`, a harness that stopped reading) must not
 /// make doctor panic on its next print and exit 101 though nothing was wrong.
 #[test]
 fn doctor_exits_zero_when_whoever_reads_its_output_goes_away() {

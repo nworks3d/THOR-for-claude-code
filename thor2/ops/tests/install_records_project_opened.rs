@@ -1,7 +1,7 @@
 //! Proof that a successful `install` run opens the project it just read in
 //! the MEMORY itself, not only in the code-index sidecar.
 //!
-//! THE DEFECT THIS GUARDS AGAINST. `install` (no `--project`) reads a
+//! Why: `install` (no `--project`) reads a
 //! repository's code under its resolved project name (`build_project_index`
 //! in `../src/bin/install.rs`), but until `ops::install::record_project_opened`
 //! existed, nothing ever told the MAIN store that name was open. The write
@@ -267,7 +267,7 @@ fn a_second_install_run_does_not_duplicate_the_record() {
 /// its record some other way) but the main store holds no record naming the
 /// project open. This is what an owner sees after upgrading THOR and
 /// re-running `install` over a repository it had already indexed: the
-/// already-read branch (`Ok(Some(None))` in `../src/bin/install.rs`) used to
+/// already-read branch (`Ok(Some(None))` in `../src/bin/install.rs`) must not just
 /// print its one line and stop, so the gap never closed on its own. Proven
 /// here by running install once to build the sidecar for real, then removing
 /// only the main store - the sidecar lives at an entirely different path

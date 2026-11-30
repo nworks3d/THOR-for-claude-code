@@ -169,9 +169,9 @@ pub enum StoreOutcome {
 /// WHY THE INSTALLER HAS TO DO THIS. `EventStore::open_existing` refuses a
 /// missing file on purpose, and `doctor` uses it - so on a brand new machine
 /// the documented "check it works before you install anything" step failed
-/// with "no THOR store at ...", which reads like a broken program rather than
+/// with "no THOR store at...", which reads like a broken program rather than
 /// like a first run. Everything that WRITES creates the store as a side
-/// effect, so the store used to appear halfway through the first session,
+/// effect, so the store would appear halfway through the first session,
 /// after the health check had already said no. Creating it here puts the
 /// steps back in an order a person can follow.
 ///
@@ -226,7 +226,7 @@ pub fn response_rulebook_rule_count() -> usize {
 /// Give a store a working Response Guard from its first session, without
 /// ever touching a rulebook that is already there.
 ///
-/// THE GAP THIS CLOSES. `respond::default_rulebook_path` always resolves to
+/// Why: `respond::default_rulebook_path` always resolves to
 /// one fixed place beside the store, and `install` is the one place that
 /// already knows `db` before anything else runs - so where to put this is
 /// never in question here. Without this function, the `Stop` hook
@@ -319,7 +319,7 @@ pub fn doctor_invocation(bin_dir: &Path, db: &Path, windows: bool) -> String {
 
 /// The `allowed-tools` entry that pre-approves running `doctor` from the eval
 /// command's own frontmatter (`{{THOR_DOCTOR_ALLOW}}` in `eval-command.
-/// example.md`) - the owner's decision, 2026-09-17: an evaluation command
+/// example.md`) - the owner's an evaluation command
 /// pre-approves Bash only per command, never a bare `Bash` that would let any
 /// shell command through unasked during an evaluation, including a wrong or
 /// whispered one (see this file's own `EVAL_COMMAND_TEMPLATE` doc comment).
@@ -444,11 +444,11 @@ pub fn settle_mode(db: &Path, told: Option<serve::bug_report::Mode>) -> anyhow::
 /// Write THOR's end-of-session evaluation routine to `path`, with its two
 /// placeholders filled in from `bin_dir` and `db`.
 ///
-/// THE GAP THIS CLOSES. THOR holds a turn open for a verdict on one served
+/// Why: THOR holds a turn open for a verdict on one served
 /// note at a time (see the working-contract notes on judgement, and the
 /// `Stop` hook this whole install wires up), but that debt still needs a way
 /// to be settled in bulk, deliberately, at the end of a session - not one
-/// item at a time forever. That routine used to exist only as the
+/// item at a time forever. That routine must not exist only as the
 /// maintainer's own private slash command: written for one person, in one
 /// language, naming one machine's paths. A fresh install had no copy of it
 /// and no way to write one, so every debt THOR ever accrues for a new user
@@ -465,11 +465,11 @@ pub fn settle_mode(db: &Path, told: Option<serve::bug_report::Mode>) -> anyhow::
 /// the date of the file, and nothing the owner wrote is lost:
 /// - exactly what this build renders: left alone;
 /// - different, and its hash is the one THOR recorded when it last wrote it
-///   (`eval_routine_record_path`): nobody changed it, so it is replaced;
+/// (`eval_routine_record_path`): nobody changed it, so it is replaced;
 /// - different, and there is no record or the hash differs from it (the owner
-///   edited it, or it was written before the record existed): first copied
-///   to `eval_routine_backup_dir` (never the commands folder, where any `.md`
-///   file would become a slash command), then replaced.
+/// edited it, or it was written before the record existed): first copied
+/// to `eval_routine_backup_dir` (never the commands folder, where any `.md`
+/// file would become a slash command), then replaced.
 pub fn seed_eval_command(path: &Path, bin_dir: &Path, db: &Path) -> anyhow::Result<EvalCommandReport> {
     let wanted = render_eval_command(bin_dir, db);
     let wanted_hash = eval_routine_hash(&wanted);
@@ -643,7 +643,7 @@ pub fn launch_problem(serve_exe: &Path) -> Option<String> {
 ///
 /// The `--db` goes BEFORE the subcommand, because that is where `serve`'s CLI
 /// puts it (`serve --db <DB> hook`, a global option on the parser, not on the
-/// subcommand). This file had it the other way round until 2026-08-03 and was
+/// subcommand). This file had it the other way round and was
 /// caught the first time anyone actually RAN the command it writes: every hook
 /// would have exited with "unexpected argument '--db'". Hooks fail open by
 /// design, so nothing would have complained - the memory would simply never
@@ -687,7 +687,7 @@ fn exe_in_command(command: &str) -> Option<&str> {
 /// True iff `group` holds a command that calls a binary with the same FILE
 /// NAME as `exe`, at a path that no longer exists.
 ///
-/// THE DEFECT THIS CLOSES. Move the binaries and run this again, and the old
+/// Why: Move the binaries and run this again, and the old
 /// hooks stayed: the skip check compares the whole command line, so a
 /// different path read as a different hook and the installer simply appended
 /// a second one. The stale entry then calls a binary that is not there, and a
@@ -826,7 +826,7 @@ pub struct InstallReport {
 /// happened to be phrased.
 ///
 /// "The same command" means the same program and the same arguments in ANY
-/// spelling of the paths: see `same_spelling`. Until 2026-10-08 this was a
+/// spelling of the paths: see `same_spelling`. this was a
 /// byte comparison, so running the installer with `C:/x/thor.db` over hooks
 /// written as `C:\x\thor.db` appended a duplicate of every hook.
 fn group_has_command(group: &Value, command: &str) -> bool {
@@ -1000,15 +1000,15 @@ pub fn backup_once(path: &Path, raw: &str) -> std::io::Result<std::path::PathBuf
 ///
 /// - Missing file: starts from `{}` (a fresh install has nothing to preserve).
 /// - Existing file that is not valid JSON, or not a JSON object, or whose
-///   `hooks` key (or one `hooks.<event>` key) is not the shape this tool
-///   expects: refused with a reason. Nothing is written.
+/// `hooks` key (or one `hooks.<event>` key) is not the shape this tool
+/// expects: refused with a reason. Nothing is written.
 /// - Otherwise: the file is backed up to `<path>.bak` first (copied verbatim,
-///   before any parse result is acted on; an existing `.bak` is kept, see
-///   `backup_once`), then for each spec, its event's
-///   array gets exactly one new group appended IF no existing group in that
-///   array already carries the same command - every other group (anyone
-///   else's hook, or THOR's own from an earlier install) is left byte-for-
-///   byte as it was.
+/// before any parse result is acted on; an existing `.bak` is kept, see
+/// `backup_once`), then for each spec, its event's
+/// array gets exactly one new group appended IF no existing group in that
+/// array already carries the same command - every other group (anyone
+/// else's hook, or THOR's own from an earlier install) is left byte-for-
+/// byte as it was.
 pub fn install_hooks(path: &Path, specs: &[HookSpec]) -> anyhow::Result<InstallReport> {
     install_hooks_as(path, specs, exec_form_here())
 }
@@ -1116,7 +1116,7 @@ pub fn install_hooks_as(path: &Path, specs: &[HookSpec], exec: bool) -> anyhow::
 
         // Before appending, look for one of OURS that has gone stale: same
         // binary name, path that no longer exists. Repointing it beats
-        // appending a second hook beside a dead one, which is what used to
+        // appending a second hook beside a dead one, which is what would
         // happen after a move (see `stale_thor_command`).
         let ours = exe_in_command(&spec.command).unwrap_or_default().to_string();
         let mut repointed = None;
@@ -1262,7 +1262,7 @@ pub fn working_contract() -> Vec<model::item::Item> {
             "A rule carrying no runnable check is found blocking a write.",
         ),
         // The fifth, and the only one here that is not about WRITING a fact.
-        // It earned its place from the field, 2026-08-09: a session told to
+        // It earned its place from the field a session told to
         // report literally what it got, including when nothing happened, did
         // markedly better work than one left to summarise. Everything else in
         // this contract keeps the memory honest; this one keeps the report
@@ -1277,7 +1277,7 @@ pub fn working_contract() -> Vec<model::item::Item> {
             "A report omits a step that produced nothing and the reader turns out not to be misled \
              by the omission.",
         ),
-        // The sixth, added 2026-08-09 and rewritten for the two tracks (step 8):
+        // The sixth, and rewritten for the two tracks:
         // the one a newcomer meets as a REFUSAL before they meet it as advice.
         // Every rule is tried when it is written, so the first serious rule
         // someone writes may come back refused with the check to hang - and
@@ -1385,7 +1385,7 @@ pub fn working_contract() -> Vec<model::item::Item> {
              session and read back as background, never mistaken for an instruction to carry \
              out.",
         ),
-        // A twenty-second, added 2026-09-07, and the only one here that
+        // A twenty-second, and the only one here that
         // clears itself. `install` can now seed a WORKING rulebook (see
         // `seed_response_rulebook`) so the Response Guard never sits idle on
         // a fresh store, but the content it seeds is a neutral example, not
@@ -1454,7 +1454,7 @@ pub fn order_earlier_note() -> model::item::Item {
 /// is about, once per context.
 ///
 /// HELPER-AGENT MODE IS NOT IN THE PACK. Its two notes (`helper_mode_notes`)
-/// are seeded into a new memory beside the pack (it is ON since 2026-11-18;
+/// are seeded into a new memory beside the pack (it is ON
 /// a helper costs a fixed start-up context and the user cannot steer it
 /// halfway, so `install --set-helpers off` retracts them, with the three
 /// helper notes of the starting set).
@@ -1473,7 +1473,7 @@ pub fn order_earlier_note() -> model::item::Item {
 /// `control.exe`, `.cpl`, `http://`, `https://` or `file:///`) and
 /// `scheduled-task-not-interactive` (`forbidden` `/it` on `schtasks /create`).
 /// Replayed through the real guard over the same 145,976 recorded calls
-/// (2026-10-09): the first refused 4 calls once `file:///` was an answer - three
+/// The first refused 4 calls once `file:///` was an answer - three
 /// were probes of the rule itself (two with a program that does not exist, one
 /// with a stand-in function), none a browser or control panel the user wanted -
 /// and the second refused none. The match is on words, so `/it` also refuses a
@@ -1481,11 +1481,11 @@ pub fn order_earlier_note() -> model::item::Item {
 /// is not seen by the guard at all (a miss, never a false block). Every other
 /// note carries no check, on evidence. Seven candidate checks were
 /// replayed through the real guard over 145,976 recorded tool calls
-/// (2026-10-09): a ban on --no-verify refused 11 legitimate commits in
+/// A ban on --no-verify refused 11 legitimate commits in
 /// scratch trees; "names a model" refused 9 agent calls, "says subagent"
 /// refused 1,052 and "names a working folder or says read-only" refused 982
 /// (a brief can be sound in its own words); "start a process hidden" refused
-/// 9 (opening a browser, a control panel); a ban on staging .env refused 3
+/// 9 (opening a browser, a control panel); a ban on staging.env refused 3
 /// exclusion pathspecs and
 /// is a deliberate practice in some private repositories; a force-push ban
 /// refused nothing, but it would also refuse the one legitimate history
@@ -2241,7 +2241,7 @@ pub struct ServerReport {
 /// One deliberate difference. Hooks live in a LIST, so a foreign hook is
 /// simply appended past. A server lives under a NAME, and there can only be
 /// one `thor`. An existing entry that differs is therefore REPLACED, and the
-/// command it used to point at comes back in the report. Refusing instead
+/// command it pointed at comes back in the report. Refusing instead
 /// would make an upgrade impossible - the 1.0 entry would stay registered and
 /// the person would believe 2.0 was installed - and replacing it quietly
 /// would be worse still.
@@ -2693,10 +2693,10 @@ fn own_registration(store: &EventStore, key: &str, per_machine: bool) -> Option<
 /// The registered folder is the top of the checkout (`git_root(cwd)`), and it
 /// must resolve to `key`. Then:
 /// - no record yet: the record is created carrying the root (`files` names
-///   how much code was read, `None` when none was);
+/// how much code was read, `None` when none was);
 /// - a record without a root: one `fact_revised` by the installer adds it;
 /// - a record retracted before this build: `project-<key>-root-by-install`
-///   carries it instead;
+/// carries it instead;
 /// - the same root: nothing is written;
 /// - another root that no longer exists: moved;
 /// - another root that still exists: refused (`registration_plan`).
@@ -2821,7 +2821,7 @@ fn write_registration(
 /// (`register_root`). This closes the gap `mcp::refuse_a_new_collection`
 /// otherwise leaves open.
 ///
-/// THE DEFECT THIS CLOSES. `build_project_index` (above) reads a project's
+/// Why: `build_project_index` (above) reads a project's
 /// code into its own sidecar, under project name `key`, but never told the
 /// MAIN store that name was open. The write gate's own collection check
 /// (`mcp::refuse_a_new_collection`, `mcp/src/lib.rs`) passes a project only
@@ -3027,7 +3027,7 @@ mod tests {
         }
     }
 
-    /// 2026-10-08: running the installer with `C:/x/thor.db` over hooks written
+    /// Running the installer with `C:/x/thor.db` over hooks written
     /// with backslashes added a duplicate of every hook. The same program and
     /// store in another spelling (separators, quoting, case on Windows) is the
     /// same hook.
@@ -3268,7 +3268,7 @@ mod tests {
 
     /// Refusal test: invalid JSON must never be silently replaced with a
     /// fresh `{}` (that would look like a successful install while quietly
-    /// discarding every setting the file used to hold).
+    /// discarding every setting the file held).
     #[test]
     fn install_refuses_invalid_json_and_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -3354,7 +3354,6 @@ mod tests {
         // ".../serve.exe", so it never matched our file name and the repoint
         // silently did not fire. That made this test pass on Windows and fail on
         // the Linux CI runner - caught the first time a v2 tag actually built,
-        // on 2026-08-14.
         let gone = dir.path().join("gone");
         let old_command =
             format!("\"{}\" --db \"{}\" hook", gone.join("serve.exe").display(), gone.join("thor.db").display());
@@ -3451,7 +3450,7 @@ mod tests {
 
     /// The defect this guards against: `doctor` refuses a missing store on
     /// purpose, so the documented "check it before you install anything" step
-    /// used to fail on every brand new machine. The installer creates one, and
+    /// would fail on every brand new machine. The installer creates one, and
     /// the store it creates has to be a real openable store, not a blank file.
     #[test]
     fn ensure_store_creates_one_that_actually_opens() {
@@ -3682,7 +3681,7 @@ mod tests {
 
     /// The defect `ensure_and_seed_store` exists to fix: a container's entry
     /// point calling `mcp` straight against an empty volume got "no THOR
-    /// store at ... this command never creates one" and nothing that speaks
+    /// store at... this command never creates one" and nothing that speaks
     /// the tool protocol. This is the whole bootstrap in one call, proving it
     /// leaves a store with the full working contract (22 notes, matching
     /// `working_contract().len()`), the workflow starter pack
@@ -3731,7 +3730,7 @@ mod tests {
 
     /// The new starter note rides the same three tests above (they iterate
     /// `working_contract()` generically), plus this one, targeted: its tags
-    /// are exactly `working-contract` - since step 8 no seed carries a
+    /// are exactly `working-contract` - no seed carries a
     /// `no-literal:` reason, which answers nothing any more.
     #[test]
     fn the_answer_guard_note_is_present_and_carries_no_literal_tag() {
@@ -3762,7 +3761,7 @@ mod tests {
         assert!(note.text.chars().count() <= 300, "{} characters", note.text.chars().count());
     }
 
-    /// Step 8: every seed is written with only its own tag - no `no-literal:`
+    /// Every seed is written with only its own tag - no `no-literal:`
     /// reason (it answers nothing now) - and the one install command a seed
     /// spells out names the store it registers into (`--db`, F7).
     #[test]
@@ -3777,7 +3776,7 @@ mod tests {
         assert!(!install.text.contains("--") && !install.text.contains('`'), "{}", install.text);
     }
 
-    /// THE DEFECT THIS GUARDS AGAINST: a starter pack that is stored and then
+    /// Why: a starter pack that is stored and then
     /// never speaks (bound to a moment nothing produces), or that carries the
     /// owner's own life into someone else's memory. A friend who installs
     /// THOR on one sentence gets exactly this set; it has to fire where it
@@ -3828,7 +3827,7 @@ mod tests {
         assert!(pinned <= 3, "{pinned} starter notes are pinned: every one of them is read at every session start");
     }
 
-    /// The efficiency rules measured on 2026-10-09 (a main session at $166 and
+    /// The efficiency rules (a main session at $166 and
     /// its helpers at $492: 65k of start context per helper, bundled tasks of
     /// 150 to 350 steps, repeated full suites, polling, re-read reports) live in
     /// the two notes bound to the Agent tool, with no model names (they go
@@ -3862,8 +3861,8 @@ mod tests {
         }
     }
 
-    /// Helper-agent mode is ON in a new memory (owner decision, 2026-11-18, it
-    /// had been off since 2026-10-09): its two notes are seeded into a NEW
+    /// Helper-agent mode is ON in a new memory (owner it
+    /// had been off): its two notes are seeded into a NEW
     /// store beside the pack, never in the pack itself, and they are as
     /// generic and as small as every other starter note.
     #[test]
@@ -3904,7 +3903,7 @@ mod tests {
         assert!(note.bindings.contains(&model::item::Binding::Moment(intent::Action::Commit)));
     }
 
-    /// Found in three real evaluation reports (2026-10-22 to 2026-10-30): the refusal
+    /// Found in three real evaluation reports: the refusal
     /// of a visible `Start-Process` carries the note's text, so that text must
     /// say in one plain sentence what to do for a window the user asked for.
     #[test]
@@ -3915,7 +3914,7 @@ mod tests {
         assert!(note.text.chars().count() <= 300, "{} characters", note.text.chars().count());
     }
 
-    /// Found in a real evaluation report (2026-10-19): PowerShell 5.1 re-quotes escaped double
+    /// Found in a real evaluation report: PowerShell 5.1 re-quotes escaped double
     /// quotes inside an ssh argument and it cost three tries. The note about
     /// script files says to feed the remote script to ssh on stdin, and
     /// informs only. Its places are unchanged: a command place holds four
@@ -4184,7 +4183,7 @@ mod tests {
         }
     }
 
-    /// THE GAP THIS CLOSES: a fresh store got the `Stop` hook wired in from
+    /// Why: a fresh store got the `Stop` hook wired in from
     /// the very first run, but no rulebook for it to read - `respond::block_reason`
     /// fails open on a missing file BY DESIGN, so the guard ran on every
     /// reply and blocked nothing, silently, until someone found the example
@@ -4371,7 +4370,7 @@ mod tests {
         assert!(rendered.contains("Bash(C:/thor2/bin/doctor.exe:*)"), "{rendered}");
     }
 
-    /// THE GAP THIS GUARDS AGAINST: a template shipped with `{{THOR_DOCTOR}}`
+    /// Why: a template shipped with `{{THOR_DOCTOR}}`
     /// still sitting in it is worse than no file at all - it reads as
     /// finished and silently tells a new user to run a command that can
     /// never resolve. The placeholder must be gone, replaced by the real
@@ -4393,7 +4392,7 @@ mod tests {
         assert!(!written.contains("{{"), "no placeholder may survive substitution: {written}");
     }
 
-    /// THE GAP SECTION 2 OF THIS TASK CLOSES (owner's decision, 2026-09-17):
+    /// THE GAP SECTION 2 OF THIS TASK CLOSES:
     /// the shipped evaluation command must pre-approve Bash only per
     /// command, never a bare `Bash` that would let ANY shell command through
     /// unasked during an evaluation, including a wrong or whispered one.

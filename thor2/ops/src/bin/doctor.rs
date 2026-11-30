@@ -45,7 +45,7 @@ struct Cli {
     /// to is reported - the class of defect that is otherwise invisible from
     /// every surface (see `ops::health::orphan_projects_line`).
     ///
-    /// Optional since 2026-09-07: omitted, doctor INFERS one from where it is
+    /// Optional omitted, doctor INFERS one from where it is
     /// standing (the parent of the nearest repo above the current directory -
     /// see `ops::health::infer_checkouts_root`) rather than leaving decay and
     /// crowding unmeasured. This flag always overrides that guess; the report
@@ -76,7 +76,7 @@ struct Cli {
     project: Option<String>,
     /// Name every finding instead of the first twenty. The capped lists keep a
     /// daily report readable; a cleanup needs the whole list, and until
-    /// 2026-08-15 there was no way to get it - the only route was reading the
+    /// There was no way to get it - the only route was reading the
     /// store by hand, which is exactly the kind of detour this report exists to
     /// remove.
     #[arg(long)]
@@ -124,7 +124,7 @@ fn main() -> ExitCode {
         _ => None,
     };
 
-    // THE DEFECT THIS CLOSES, reported at the end of two separate sessions:
+    // Why: reported at the end of two separate sessions:
     // "decay and crowding not measured (requires --checkouts)" - doctor left
     // its two most important lines unmeasured and gave no hint the flag even
     // existed. An explicit --checkouts still always wins
@@ -165,9 +165,9 @@ fn main() -> ExitCode {
     say!("{}", ops::health::checkouts_root_line(&checkouts_root));
     // THOR failing to run at all comes before the per-component lines, because
     // nothing below can be trusted while it holds: a running tool server older
-    // than its program on disk (field test 5, D4) and installed programs built
+    // than its program on disk and installed programs built
     // from different sources. Each is silent when there is nothing to say, so
-    // the fast `--eval` form prints them too (field test 13, D1): they are the
+    // the fast `--eval` form prints them too: they are the
     // two lines that predict a report that would be on file and dead.
     if let Some(bin_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf)) {
         let lines = [ops::health::stale_tool_server_line(&bin_dir), ops::health::version_skew_line(&bin_dir)];

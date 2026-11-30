@@ -47,7 +47,7 @@ struct Cli {
     /// WHY THIS FLAG EXISTS. `thor_core::backup::restore_jsonl` was written,
     /// tested and reachable from nowhere: 2.0 could write a backup every session
     /// and had no way on earth to read one back. A backup you cannot restore is
-    /// a promise, not a fallback - found 2026-08-15 while documenting the
+    /// a promise, not a fallback - while documenting the
     /// restore steps and discovering there were none.
     ///
     /// Restores only into a store that does not exist yet or is empty, and
@@ -142,7 +142,7 @@ fn main() -> ExitCode {
     }
 
     // A backup is a write and a declaration, so it fails loudly (CONTRACT R5).
-    // THE SECOND LANE TRAVELS WITH THE FIRST. Until 2026-08-18 the hourly
+    // THE SECOND LANE TRAVELS WITH THE FIRST. the hourly
     // backup carried the event log and nothing else, so the library - the
     // owner's recipes, books, training log - existed in exactly one file on
     // one machine. Written before the export below, so both land in the same
@@ -210,7 +210,7 @@ fn main() -> ExitCode {
     let requested = (!local_only).then_some(remote_name.as_str());
     match backup::backup_to_remote(&store, &repo, &cli.subdir, cli.force, requested) {
         Ok(line) => {
-            // "backup is Nh old ... skipping" sent nothing: the time of the last copy stays.
+            // "backup is Nh old... skipping" sent nothing: the time of the last copy stays.
             let pushed = !line.starts_with("backup is ");
             ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), pushed);
             if local_only {

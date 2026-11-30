@@ -6,9 +6,9 @@
 //! does the whole job in order and says what it did in plain words:
 //!
 //! 1. checks nothing on this machine is replaced (a memory that is not a copy
-//!    is never touched),
+//! is never touched),
 //! 2. builds the copy from the backup with `pull` and writes the marker that
-//!    makes every hook read-only,
+//! makes every hook read-only,
 //! 3. connects THOR's four hooks to Claude Code,
 //! 4. writes the small file that keeps replies tidy.
 //!
