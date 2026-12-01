@@ -4,11 +4,11 @@
 //! filed. These cases pin the two halves of the fix through the library the
 //! hook and the tool server both use:
 //! - an attested THOR call of ANOTHER session never voids an evaluation: the
-//! item it changed counts as settled by that session, credited to it in the
-//! machine section, and drops off this evaluation's obligations;
+//!   item it changed counts as settled by that session, credited to it in the
+//!   machine section, and drops off this evaluation's obligations;
 //! - a write stamped as another session's call that is not verified yet is
-//! neither: the evaluating session's own Stop checks it against that
-//! session's transcript, and one that cannot be checked is a side door.
+//!   neither: the evaluating session's own Stop checks it against that
+//!   session's transcript, and one that cannot be checked is a side door.
 //!
 //! The one-evaluation-per-project half is pinned in `serve::eval_session`'s
 //! own tests and, through the real hook, in `evaluation_debt_stop_hook.rs`.

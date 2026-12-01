@@ -3,12 +3,12 @@
 //! Two plain lines THOR hands the assistant, never the person:
 //!
 //! - `named_in_prompt` / `prompt_note`: the person's prompt names ANOTHER
-//! project or topic folder THOR knows (case, spaces and hyphens ignored, the
-//! same name resolution `model::checkout::same_project_name` uses), and that
-//! project has a registered folder. The assistant is told to propose
-//! continuing in a session there.
+//!   project or topic folder THOR knows (case, spaces and hyphens ignored, the
+//!   same name resolution `model::checkout::same_project_name` uses), and that
+//!   project has a registered folder. The assistant is told to propose
+//!   continuing in a session there.
 //! - `no_project_line`: a session opened in a folder that belongs to no project
-//! is told to propose a folder for this work and to move the session there.
+//!   is told to propose a folder for this work and to move the session there.
 //!
 //! WHY WORDS, NOT SUBSTRINGS. The prompt is cut into words and a project only
 //! matches when whole consecutive words (up to five) spell its name; a project

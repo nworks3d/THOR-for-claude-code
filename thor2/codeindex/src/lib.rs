@@ -10,14 +10,14 @@
 //!
 //! What each module does:
 //! - [`gitutil`]: every fact about the repository (HEAD, tracked files, a
-//! file's content, whether the working tree is dirty) comes from running
-//! `git` as a subprocess, never from parsing `.git` by hand.
+//!   file's content, whether the working tree is dirty) comes from running
+//!   `git` as a subprocess, never from parsing `.git` by hand.
 //! - [`chunk`]: splits one file's text into stored pieces.
 //! - [`store`]: the sqlite-backed index itself - [`store::build_full`] (a
-//! full build from HEAD), [`store::refresh`] (a cheap, per-file update),
-//! [`store::search`] (the lookup, always paired with
-//! [`store::Provenance`]) and [`store::human_status`] (a status line a
-//! person can read without knowing any of this).
+//!   full build from HEAD), [`store::refresh`] (a cheap, per-file update),
+//!   [`store::search`] (the lookup, always paired with
+//!   [`store::Provenance`]) and [`store::human_status`] (a status line a
+//!   person can read without knowing any of this).
 //!
 //! Deliberately NOT built here: any serve path, hook, or injection channel.
 //! Requirement 5 of the design note this crate answers is explicit that code

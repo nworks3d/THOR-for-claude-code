@@ -169,7 +169,6 @@ pub fn in_use_refusal(id: &str, reasons: &[String], quote_unwitnessed: bool, how
 /// first, then proof that it is out of date and unused - or the owner's own words,
 /// which only a hook record can vouch for. On success the reason and the stamp the
 /// write carries (`Att::unpin`).
-#[allow(clippy::too_many_arguments)]
 pub fn judge(
     store: &EventStore,
     item: &Item,
@@ -280,9 +279,9 @@ fn names_as_a_token(reason: &str, id: &str) -> bool {
 /// 1. the survivor's id stands in the reason as a whole token;
 /// 2. the survivor is live and pinned (and is another note);
 /// 3. the survivor is OLD: created more than 24 hours ago (the tool server does not know
-/// when its session started);
+///    when its session started);
 /// 4. the survivor's TEXT was changed by a revise AFTER this note's last change and within
-/// the last 60 minutes - the fold itself, the survivor rewritten to carry the point.
+///    the last 60 minutes - the fold itself, the survivor rewritten to carry the point.
 ///
 /// Rule 4 makes the survivor "revised in the last 30 days", so it is protected afterwards.
 /// Returns the survivor's id, or what is missing for the nearest candidate named in the reason.

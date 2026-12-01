@@ -3,12 +3,12 @@
 //! isolation:
 //!
 //! - a repeatedly-served, never-marked item disappears from every injection
-//! surface (moment of action, session start) but stays fully findable via
-//! `lookup::search` - decay is never deletion;
+//!   surface (moment of action, session start) but stays fully findable via
+//!   `lookup::search` - decay is never deletion;
 //! - an item marked useful even once never decays, no matter how many times
-//! it is served afterward;
+//!   it is served afterward;
 //! - decay is reversible: marking an already-decayed item useful brings it
-//! back on the very next call, with nothing else to "undo".
+//!   back on the very next call, with nothing else to "undo".
 
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity};

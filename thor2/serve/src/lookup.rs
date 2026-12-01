@@ -4,14 +4,14 @@
 //! that, per CONTRACT.md:
 //!
 //! - **No project scope-default.** Every live item, from every project,
-//! participates - unlike `session_start`, which deliberately DOES scope by
-//! project. There is no "current project" concept here at all.
+//!   participates - unlike `session_start`, which deliberately DOES scope by
+//!   project. There is no "current project" concept here at all.
 //! - **Archive kinds participate.** `Report` and `Chunk` are "archive exactly
-//! like Report" (see `model::item::Kind`'s own doc comment: "found only by
-//! searching, never served at a gate" / "fully searchable") - `search`
-//! below does NOT filter on `Kind::can_fire()` the way every injection
-//! surface does; that gate belongs to the moment/prompt/session-start
-//! doors, not this one.
+//!   like Report" (see `model::item::Kind`'s own doc comment: "found only by
+//!   searching, never served at a gate" / "fully searchable") - `search`
+//!   below does NOT filter on `Kind::can_fire()` the way every injection
+//!   surface does; that gate belongs to the moment/prompt/session-start
+//!   doors, not this one.
 //!
 //! `Lookup` is the one kind excluded from `search`: per its own doc comment
 //! it "is served only on an explicit request for its key" - a different
@@ -77,13 +77,13 @@ pub fn search_with_expired(store: &EventStore, query: &str) -> (Vec<LookupHit>, 
 /// ranking step can keep each group in its own place.
 ///
 /// * `text_hits`: items whose text or tags hold the query (the whole phrase,
-/// or else every word). Exactly what this search found before ids and word
-/// stems existed, in the same order (by id).
+///   or else every word). Exactly what this search found before ids and word
+///   stems existed, in the same order (by id).
 /// * `id_hits`: items found ONLY because their id holds the query (see
-/// `id_matches`). They come after every hit above, never among them.
+///   `id_matches`). They come after every hit above, never among them.
 /// * `stem_hits`: only filled when both groups above found nothing at all:
-/// items holding every word, where each long word may match by its first
-/// letters (see `stem_len`). They stand where the literal hits would.
+///   items holding every word, where each long word may match by its first
+///   letters (see `stem_len`). They stand where the literal hits would.
 pub struct LiteralLeg {
     pub text_hits: Vec<LookupHit>,
     pub id_hits: Vec<LookupHit>,
@@ -1066,8 +1066,8 @@ const BM25_B: f64 = 0.75;
 /// A pure-BM25 arm (lambda=0, isolating whether cosine reordering was
 /// ACTIVELY harmful) tied fusion on hold-out recall@1 and lost on recall@3
 /// - fusion (not lexical-only) is what ships, since it never underperforms
-/// lexical-only and keeps a semantic fallback for query shapes outside this
-/// battery.
+///   lexical-only and keeps a semantic fallback for query shapes outside this
+///   battery.
 #[cfg(feature = "semantic")]
 const BM25_LAMBDA: f64 = 2.5;
 

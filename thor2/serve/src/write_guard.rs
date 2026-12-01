@@ -6,7 +6,7 @@
 //! PreToolUse hook refuses, with nothing done, a call that WRITES to
 //!
 //! (a) a saved conversation: a `.jsonl` file under the `projects` folder of Claude Code's
-//! folder (the home folder's `.claude`, or `CLAUDE_CONFIG_DIR`);
+//!     folder (the home folder's `.claude`, or `CLAUDE_CONFIG_DIR`);
 //! (b) THOR's memory file or any file in the folder it lives in;
 //! (c) THOR's own programs (the folder the running program sits in).
 //!

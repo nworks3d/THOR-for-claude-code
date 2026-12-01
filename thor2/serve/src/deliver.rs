@@ -26,15 +26,15 @@ pub const REDACTED: &str = "[redacted]";
 ///
 /// 1. an `Authorization` header's value;
 /// 2. the value after `=` or `:` in a name that holds `token`, `secret`,
-/// `password`, `passwd`, `pwd` or `key` (`API_TOKEN=...`, `?key=...`), and
-/// the value after a `--password`, `--token`, `--secret` or `--api-key` flag;
+///    `password`, `passwd`, `pwd` or `key` (`API_TOKEN=...`, `?key=...`), and
+///    the value after a `--password`, `--token`, `--secret` or `--api-key` flag;
 /// 3. well-known token shapes (`sk_live_`, `ghp_`, `github_pat_`, `xoxb-`,
-/// `AKIA...`, `tskey-`, `sk-ant-`, `AIza`, a JWT, a PEM private key
-/// header): the ONE list the write gate refuses in a note too, kept in
-/// `model::secrets` so the two can never drift apart;
+///    `AKIA...`, `tskey-`, `sk-ant-`, `AIza`, a JWT, a PEM private key
+///    header): the ONE list the write gate refuses in a note too, kept in
+///    `model::secrets` so the two can never drift apart;
 /// 4. any other long run of 32 or more letters and digits that is all hex, or
-/// mixes upper case, lower case and digits (a hash or base64 blob). A long
-/// hyphenated name or a path is neither.
+///    mixes upper case, lower case and digits (a hash or base64 blob). A long
+///    hyphenated name or a path is neither.
 ///
 /// It looks for likely secrets and never claims to find all of them. What a
 /// rule's trial needs from a command (the program, its flags, the paths)
@@ -136,10 +136,10 @@ pub const LEGACY_TRIGGER_LIMIT: usize = 120;
 
 /// Record one `ItemServed` event per shown item id, each carrying `trigger`
 /// - see `ItemServed::trigger`'s own doc comment for what the three shapes
-/// (a command, a file path, or `"session start"`) mean and the defect naming
-/// them closes. Every other behaviour (fail-open on a broken log, one event
-/// per id) is identical to `record_delivery` above, which is now simply this
-/// function called with `None`.
+///   (a command, a file path, or `"session start"`) mean and the defect naming
+///   them closes. Every other behaviour (fail-open on a broken log, one event
+///   per id) is identical to `record_delivery` above, which is now simply this
+///   function called with `None`.
 ///
 /// `trigger` is truncated to `TRIGGER_LIMIT` HERE, once, rather than trusted
 /// to every caller: `bin/serve.rs`'s own call sites pass a raw command line

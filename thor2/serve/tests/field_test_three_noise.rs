@@ -3,7 +3,7 @@
 //!
 //! - D1: one fact put in front of one agent over and over;
 //! - D3: a negated action read as the action, and other parties' messages read
-//! as the owner's prompts;
+//!   as the owner's prompts;
 //! - D2: a call that trips several `requires` rules refused one rule at a time;
 //! - D9: where a fact fired, cut at the wrong place.
 //!

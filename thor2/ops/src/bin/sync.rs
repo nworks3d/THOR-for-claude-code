@@ -1,9 +1,9 @@
 //! CLI for the replica sync transport (see `ops::transport`):
 //!
-//! recv run the receiver: listen, and append only what continues our
-//! chain - refuse anything else, with a reason, and write nothing.
-//! ship ask a receiver where it stands, then send it the difference.
-//! status say whether both sides agree, and by how much they do not.
+//!   recv run the receiver: listen, and append only what continues our
+//!           chain - refuse anything else, with a reason, and write nothing.
+//!   ship ask a receiver where it stands, then send it the difference.
+//!   status say whether both sides agree, and by how much they do not.
 //!
 //! The shared secret is read from THOR_SYNC_TOKEN, never a CLI flag - a
 //! secret on the command line ends up in shell history and `ps`.

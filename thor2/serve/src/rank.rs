@@ -5,10 +5,10 @@
 //! Ranking order (CONTRACT.md, this crate's own brief):
 //! 1. severity: irreversible > costly > house_style > no severity at all.
 //! 2. a derived overlap key: how many distinctive words of the ACTUAL input
-//! (never the item's own declared tags) the item's text also contains.
+//!    (never the item's own declared tags) the item's text also contains.
 //! 3. never sentence length - see `ranking_never_falls_back_to_sentence_length`
-//! below for the defect this refuses to reintroduce. The final tiebreaker
-//! is the item's own id, which is arbitrary but never a length-shaped bias.
+//!    below for the defect this refuses to reintroduce. The final tiebreaker
+//!    is the item's own id, which is arbitrary but never a length-shaped bias.
 
 use crate::input::ServeInput;
 use crate::live::LiveItem;
@@ -347,43 +347,43 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
 
     hits.sort_by(|a, b| {
         // 0. A FACT REACHED ONLY THROUGH A SCRIPT COMES AFTER EVERY FACT THE CALL
-        // ITSELF REACHES. The route is an inference, so it never takes a
-        // direct fact's place, whatever its weight.
+        //    ITSELF REACHES. The route is an inference, so it never takes a
+        //    direct fact's place, whatever its weight.
         a.via.is_some()
             .cmp(&b.via.is_some())
             // 1. IRREVERSIBLE KEEPS THE TOP BAND, always. Nothing lighter may
-            // displace a warning about something that cannot be undone, whatever
-            // else is true of it. This band is what makes the rest of this
-            // ordering safe to change at all.
+            //    displace a warning about something that cannot be undone, whatever
+            //    else is true of it. This band is what makes the rest of this
+            //    ordering safe to change at all.
             .then_with(|| irreversible(&a.item).cmp(&irreversible(&b.item)))
             // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. If severity decided
-            // everything and closeness were never consulted across bands, opening the
-            // busiest file would show general warnings about deploying and none of the
-            // facts about that very file. A
-            // general rule still reaches you at the moment it is about; the
-            // specific one has only this one chance. This holds for files,
-            // folders AND commands: a note bound to the very command being
-            // run (`git tag`) is read before the notes that only reach the
-            // call through the broad moment it maps to (commit); otherwise the
-            // notes bound to the command itself are never shown.
+            //    everything and closeness were never consulted across bands, opening the
+            //    busiest file would show general warnings about deploying and none of the
+            //    facts about that very file. A
+            //    general rule still reaches you at the moment it is about; the
+            //    specific one has only this one chance. This holds for files,
+            //    folders AND commands: a note bound to the very command being
+            //    run (`git tag`) is read before the notes that only reach the
+            //    call through the broad moment it maps to (commit); otherwise the
+            //    notes bound to the command itself are never shown.
             .then_with(|| {
                 let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
                 at_a_place(b).cmp(&at_a_place(a))
             })
             // 2b. AND AMONG PLACES, THE EXACT ONE FIRST. Since a directory
-            // anchor reaches the files inside it (see
-            // `normalize::target_matches`), one rule about a whole tree
-            // could otherwise sit in front of the rule about the very file
-            // being touched. The broad one still reaches you; the precise
-            // one has only this place.
+            //     anchor reaches the files inside it (see
+            //     `normalize::target_matches`), one rule about a whole tree
+            //     could otherwise sit in front of the rule about the very file
+            //     being touched. The broad one still reaches you; the precise
+            //     one has only this place.
             .then_with(|| at_this_exact_place(&b.item, input).cmp(&at_this_exact_place(&a.item, input)))
             // 3. Then weight, as before, among items equally close.
             .then_with(|| severity_rank(a.item.severity).cmp(&severity_rank(b.item.severity)))
             // 3b. AT EQUAL WEIGHT, THE RULE THAT CAN REFUSE BEFORE THE NOTE THAT
-            // CAN ONLY INFORM. Measured at command `Agent`: five notes
-            // applied, four fit, and the one with a refusing check (no
-            // severity) fell out behind an informing note of the same
-            // severity, on id order alone. Severity stays the first key.
+            //     CAN ONLY INFORM. Measured at command `Agent`: five notes
+            //     applied, four fit, and the one with a refusing check (no
+            //     severity) fell out behind an informing note of the same
+            //     severity, on id order alone. Severity stays the first key.
             .then_with(|| crate::sweep::can_refuse(&b.item).cmp(&crate::sweep::can_refuse(&a.item)))
             .then_with(|| {
                 let ca = closeness(&a.item.text, &input.context);

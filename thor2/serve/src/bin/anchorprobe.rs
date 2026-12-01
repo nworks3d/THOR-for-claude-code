@@ -15,8 +15,8 @@
 //! the hook - no delivery event and no gate event, so probing never inflates
 //! the serving counts or the gate counter it checks.
 //!
-//! anchorprobe <db> --file <path> [--project <key>]
-//! anchorprobe <db> --command "<command line>" [--project <key>]
+//!   anchorprobe <db> --file <path> [--project <key>]
+//!   anchorprobe <db> --command "<command line>" [--project <key>]
 //!
 //! It prints every item that reaches that place, capped exactly as a real
 //! block would be, and marks which ones are shown versus crowded out.

@@ -1179,21 +1179,21 @@ fn backup_line_at(db: &Path, now: u64) -> Option<String> {
 /// FOUR SHAPES, CHECKED IN THIS ORDER, once a sidecar carries the newer
 /// per-attempt fields (`ShipState::last_attempt_unix` is `Some` - see below
 /// for the sidecar that does not):
-/// 1. THE MOST RECENT ATTEMPT FAILED (`last_attempt_error` is `Some`) - an
-/// alarm naming when it failed, the one-line reason, and when the last
-/// success was (or that there has never been one).
-/// 2. NOTHING HAS BEEN WRITTEN TO THE STORE SINCE THE LAST SUCCESS (our
-/// current local tip is no further than `covered_seq`) - fresh, no
-/// matter how many hours old, because nothing is waiting to be lost.
-/// 3. CHANGES ARE WAITING and the last success is still within
-/// `SHIP_STALE_CEILING_HOURS` - fresh, the same line this has always
-/// printed for a healthy hourly cadence.
-/// 4. CHANGES ARE WAITING and the last success is OLDER than the ceiling -
-/// never worded as a failure, because it may not be one: the hourly
-/// task simply may not have had a chance to run (the machine could be
-/// asleep, not broken). Says how much is waiting, how long ago the
-/// last ship was, and that the hourly ship has not run since, so the
-/// owner can tell a sleeping PC from a broken task.
+///   1. THE MOST RECENT ATTEMPT FAILED (`last_attempt_error` is `Some`) - an
+///      alarm naming when it failed, the one-line reason, and when the last
+///      success was (or that there has never been one).
+///   2. NOTHING HAS BEEN WRITTEN TO THE STORE SINCE THE LAST SUCCESS (our
+///      current local tip is no further than `covered_seq`) - fresh, no
+///      matter how many hours old, because nothing is waiting to be lost.
+///   3. CHANGES ARE WAITING and the last success is still within
+///      `SHIP_STALE_CEILING_HOURS` - fresh, the same line this has always
+///      printed for a healthy hourly cadence.
+///   4. CHANGES ARE WAITING and the last success is OLDER than the ceiling -
+///      never worded as a failure, because it may not be one: the hourly
+///      task simply may not have had a chance to run (the machine could be
+///      asleep, not broken). Says how much is waiting, how long ago the
+///      last ship was, and that the hourly ship has not run since, so the
+///      owner can tell a sleeping PC from a broken task.
 ///
 /// A SIDECAR WRITTEN BEFORE THIS SPLIT EXISTED (`last_attempt_unix` is
 /// `None`) falls back to exactly the two-shape (fresh/STALE) text this line
@@ -1430,21 +1430,21 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     // reviews caught that it does not. What a check can actually do depends
     // entirely on its FORM, and the forms differ more than the single
     // percentage suggested:
-    // Absent / AbsentAll - refuse a write that INTRODUCES the literal into
-    // the file the check names. The strongest form.
-    // Forbidden - the same, with no file at all - but ONLY on an item bound
-    // Always. `serve::absent_guard::find_forbidden_violation` is fed the
-    // Always pool and nothing else, so a Forbidden check on a moment- or
-    // target-bound item passes the write gate, looks like the strongest
-    // form, and can never block. It is counted as blocking nothing.
-    // Contains - refuses only a write to that same file that REMOVES the
-    // literal (`absent_guard::find_missing_required`). Real, but narrow:
-    // it protects a line, it never tests whether the rule's claim is true.
-    // PathExists - blocks nothing ON ITS OWN, but it is exactly what the
-    // LOCATION arm blocks with: Irreversible severity plus a Path/Dir
-    // binding equal to the check's own path makes the whole location out
-    // of bounds (`absent_guard::location_anchor`). Counted separately,
-    // because it refuses a write for WHERE it lands, not what it carries.
+    //   Absent / AbsentAll - refuse a write that INTRODUCES the literal into
+    //     the file the check names. The strongest form.
+    //   Forbidden - the same, with no file at all - but ONLY on an item bound
+    //     Always. `serve::absent_guard::find_forbidden_violation` is fed the
+    //     Always pool and nothing else, so a Forbidden check on a moment- or
+    //     target-bound item passes the write gate, looks like the strongest
+    //     form, and can never block. It is counted as blocking nothing.
+    //   Contains - refuses only a write to that same file that REMOVES the
+    //     literal (`absent_guard::find_missing_required`). Real, but narrow:
+    //     it protects a line, it never tests whether the rule's claim is true.
+    //   PathExists - blocks nothing ON ITS OWN, but it is exactly what the
+    //     LOCATION arm blocks with: Irreversible severity plus a Path/Dir
+    //     binding equal to the check's own path makes the whole location out
+    //     of bounds (`absent_guard::location_anchor`). Counted separately,
+    //     because it refuses a write for WHERE it lands, not what it carries.
     //
     // Reporting one figure let a store full of Contains checks read as if it
     // were enforced. Counting by FORM rather than by capability then let a
@@ -3028,12 +3028,12 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check::Outcome`'s own doc comment), and this says nothing about whether
 /// the two checks could ever coexist in principle. That structural question
 /// - can they NEVER both hold, regardless of the file's content - is GROUND
-/// 29's own job (`model::gate::opposing_literals`), refused at write time;
-/// this line answers a narrower, purely empirical one about right now, and
-/// on purpose does NOT feed the write gate either way: a false alarm here is
-/// exactly as expensive as one at write time, and this signal is measured
-/// against the file as it happens to stand today, never proven the way
-/// GROUND 29's structural test is.
+///   29's own job (`model::gate::opposing_literals`), refused at write time;
+///   this line answers a narrower, purely empirical one about right now, and
+///   on purpose does NOT feed the write gate either way: a false alarm here is
+///   exactly as expensive as one at write time, and this signal is measured
+///   against the file as it happens to stand today, never proven the way
+///   GROUND 29's structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -3178,23 +3178,23 @@ pub fn wal_line(db: &Path) -> Option<String> {
 /// (`model::store::settlement`), and what the log holds as field evidence
 /// (`serve::attest::is_field_refusal`). Line by line:
 /// - the SHAPE claim (kept): how many heavy rules carry a check shaped to
-/// refuse at all, the rest named as `toothless`;
+///   refuse at all, the rest named as `toothless`;
 /// - ROT: every live rule and orientation, whatever its weight (D8), with no
-/// current verdict and no machine blocker holding - with its heavy subset
-/// beside the plan's starting line, and the share owing only the A4 naming
-/// fix with its drain estimate; each named as `undecided`, with the reason;
+///   current verdict and no machine blocker holding - with its heavy subset
+///   beside the plan's starting line, and the share owing only the A4 naming
+///   fix with its drain estimate; each named as `undecided`, with the reason;
 /// - the VERDICTS: proven, wired, notes (by dispute, with a pending check),
-/// rules kept by `accept_refusing`, wired forbidden rules whose literal no
-/// real call ever carried and that no real session was ever refused by (a
-/// requires check has no literal to carry, so it is never counted), and the
-/// blocked ones per project and blocker;
+///   rules kept by `accept_refusing`, wired forbidden rules whose literal no
+///   real call ever carried and that no real session was ever refused by (a
+///   requires check has no literal to carry, so it is never counted), and the
+///   blocked ones per project and blocker;
 /// - FIELD EVIDENCE: rules holding a field refusal, beside the ones passing
-/// only its structural part, and every refusal that does not count, sorted
-/// by why (not a Claude Code session, no matching tool call, no tool call
-/// id at all, not verified yet, and the THOR actors counted apart);
+///   only its structural part, and every refusal that does not count, sorted
+///   by why (not a Claude Code session, no matching tool call, no tool call
+///   id at all, not verified yet, and the THOR actors counted apart);
 /// - rules TAKEN OFF the rule track in the last 30 days, with reason and door,
-/// and the REWORD line: refused for a tooth, then stored as a note that no
-/// longer names it - information, never a verdict on the writer.
+///   and the REWORD line: refused for a tooth, then stored as a note that no
+///   longer names it - information, never a verdict on the writer.
 ///
 /// Tags are never read here: a label is only a readable copy of a record.
 pub fn teeth_line(db: &Path, full: bool) -> String {
@@ -4719,7 +4719,7 @@ pub fn volume_lines(db: &Path) -> Vec<String> {
     serve::volume::lines(db, serve::time::now_unix())
 }
 
-// Public; each argument is one thing doctor was told on its command line, passed as it stands; a struct would only move them.
+// Each argument is a different input of one operation, passed as they are by about 130 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn report(
     db: &Path,
@@ -4961,45 +4961,45 @@ pub enum GateVerdict {
 /// FAILS the gate (`Failing`):
 ///
 /// - The event chain is broken (`chain_intact`, the same check `store_line`
-/// reports as "CHAIN BROKEN"): the store's own audit trail no longer
-/// holds together. Not a matter of degree or opinion, and worse than any
-/// single item being wrong, so this applies regardless of `project`.
+///   reports as "CHAIN BROKEN"): the store's own audit trail no longer
+///   holds together. Not a matter of degree or opinion, and worse than any
+///   single item being wrong, so this applies regardless of `project`.
 /// - A dead anchor, or a proof that now comes out FALSE (`decay_check`): a
-/// fact that fires nowhere, or a rule whose own machine-checkable claim is
-/// presently untrue. Both are current and concrete, not historical debt -
-/// scoped to `project`'s own items when one is given, so one repository's
-/// gate can never be failed by another checkout's rot under the same
-/// `--checkouts` directory.
+///   fact that fires nowhere, or a rule whose own machine-checkable claim is
+///   presently untrue. Both are current and concrete, not historical debt -
+///   scoped to `project`'s own items when one is given, so one repository's
+///   gate can never be failed by another checkout's rot under the same
+///   `--checkouts` directory.
 ///
 /// Does NOT fail the gate (`Clean`, even where the line above may read as
 /// less than perfect) - and why each was left out:
 ///
 /// - Code index / replica lines report a COMPANION system's staleness or
-/// reachability, never the memory's own correctness. A replica that is
-/// merely unreachable (no network, a cloud sandbox) would fail every
-/// single commit for a reason that has nothing to do with what changed -
-/// exactly the kind of noise that trains people to skip a gate.
+///   reachability, never the memory's own correctness. A replica that is
+///   merely unreachable (no network, a cloud sandbox) would fail every
+///   single commit for a reason that has nothing to do with what changed -
+///   exactly the kind of noise that trains people to skip a gate.
 /// - Falsifier coverage and provable-rule coverage are whole-store
-/// PERCENTAGES of historical debt, not a defect introduced by this run.
-/// Forcing either up in bulk was already tried and explicitly rejected
-/// (raise per fact where being wrong is costly, never bulk-link the whole
-/// store) because it reintroduces the noise this whole feature exists to
-/// keep out - so the gate must not recreate that same pressure by another
-/// route. (Also: `declare` already requires a falsifier for anything that
-/// can fire, so a missing one is legacy debt from before that rule
-/// existed, never something a normal write can create today.)
+///   PERCENTAGES of historical debt, not a defect introduced by this run.
+///   Forcing either up in bulk was already tried and explicitly rejected
+///   (raise per fact where being wrong is costly, never bulk-link the whole
+///   store) because it reintroduces the noise this whole feature exists to
+///   keep out - so the gate must not recreate that same pressure by another
+///   route. (Also: `declare` already requires a falsifier for anything that
+///   can fire, so a missing one is legacy debt from before that rule
+///   existed, never something a normal write can create today.)
 /// - Unjudged items are explicitly a nudge, not a defect: silence decides
-/// nothing about whether an item belongs where it fired.
+///   nothing about whether an item belongs where it fired.
 /// - Semantic search mode is a build/deploy fact (is the feature compiled
-/// in, is a model installed on THIS machine) - never a statement about
-/// any store's content, so it can never be a store's finding.
+///   in, is a model installed on THIS machine) - never a statement about
+///   any store's content, so it can never be a store's finding.
 /// - Orphan project keys are real, but only as trustworthy as the
-/// `--checkouts` directory is complete. Miss one sibling checkout, rename
-/// a project, or archive one on purpose, and this reports an orphan that
-/// has nothing to do with the commit being gated - a false positive with
-/// no way for `project` to rule it out the way it can for decay. Left out
-/// until it can be scoped as safely as decay already is, rather than risk
-/// exactly the false positive this function exists to avoid.
+///   `--checkouts` directory is complete. Miss one sibling checkout, rename
+///   a project, or archive one on purpose, and this reports an orphan that
+///   has nothing to do with the commit being gated - a false positive with
+///   no way for `project` to rule it out the way it can for decay. Left out
+///   until it can be scoped as safely as decay already is, rather than risk
+///   exactly the false positive this function exists to avoid.
 ///
 /// FAILS OPEN (`NotAvailable`) when the store is missing or cannot be read.
 /// A cloud session has no thor.db at all, and must never be blocked by its
@@ -5955,11 +5955,11 @@ mod tests {
     /// project` above), but the evaluation tail names nothing at all - not
     /// a report clause, not a coverage status, not an ask count
     /// - and says plainly that the evaluation is only ever asked inside a
-    /// project. Proven even with a sidecar entry already carrying an ask
-    /// count and a first-asked clock - the exact shape a sidecar written
-    /// before this fix could still carry (see `usefulness::update_eval_
+    ///   project. Proven even with a sidecar entry already carrying an ask
+    ///   count and a first-asked clock - the exact shape a sidecar written
+    ///   before this fix could still carry (see `usefulness::update_eval_
     /// debt_state`'s own doc comment) - to show that legacy entry is read
-    /// for nothing here, not merely unmentioned by coincidence.
+    ///   for nothing here, not merely unmentioned by coincidence.
     #[test]
     fn judgement_debt_line_names_no_clock_at_all_for_a_checkout_with_no_project() {
         let dir = tempfile::tempdir().unwrap();

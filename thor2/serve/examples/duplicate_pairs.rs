@@ -24,7 +24,7 @@
 //!
 //! Read-only: `open_existing`, SELECT-only reads, no writes anywhere.
 //!
-//! DUP_DB=<copy> cargo run --release -p serve --example duplicate_pairs
+//!   DUP_DB=<copy> cargo run --release -p serve --example duplicate_pairs
 
 use model::store::{jaccard_similarity, normalize_for_comparison, word_set, NEAR_DUPLICATE_JACCARD_THRESHOLD};
 use std::collections::BTreeMap;

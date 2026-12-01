@@ -5,16 +5,16 @@
 //! Ported from 1.0's `thor/src/symbols.rs`, which measured well enough to be
 //! worth keeping, with two deliberate changes:
 //!
-//! 1. No sidecar. 1.0 kept a separate `thor-symbols.db` next to the store and
-//! needed a `thor symbols` command to rebuild it when the two drifted
-//! apart - a rebuild nobody remembers to run is exactly the kind of
-//! convention CONTRACT R7 forbids. Here the symbol rows live in the same
-//! database as the chunks they came from and are written in the same
-//! transaction, so they cannot lag behind the index they describe.
-//! 2. No footer strip. 1.0 had to call `footer::strip` first because a stored
-//! chunk carried a prose metadata footer. 2.0's chunks are plain source
-//! text (FINDINGS-1.0.md F1 is precisely about why that footer had to go),
-//! so the extractor reads the text as it is.
+//!  1. No sidecar. 1.0 kept a separate `thor-symbols.db` next to the store and
+//!     needed a `thor symbols` command to rebuild it when the two drifted
+//!     apart - a rebuild nobody remembers to run is exactly the kind of
+//!     convention CONTRACT R7 forbids. Here the symbol rows live in the same
+//!     database as the chunks they came from and are written in the same
+//!     transaction, so they cannot lag behind the index they describe.
+//!  2. No footer strip. 1.0 had to call `footer::strip` first because a stored
+//!     chunk carried a prose metadata footer. 2.0's chunks are plain source
+//!     text (FINDINGS-1.0.md F1 is precisely about why that footer had to go),
+//!     so the extractor reads the text as it is.
 //!
 //! What this is NOT: a compiler, a parser, or a resolver. It matches on line
 //! shapes, resolves by bare name, and knows nothing about scopes, imports or
@@ -175,6 +175,12 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
     out
 }
 
+/// The definitions of one chunk: name, shape, line.
+pub type ChunkDefs = Vec<(String, DefShape, i64)>;
+
+/// The calls of one chunk: name, line.
+pub type ChunkCalls = Vec<(String, i64)>;
+
 /// One chunk's names, with the line each was seen on. `(defs, refs)`, deduped
 /// per LINE - the same name twice on one line is one site, the same name on
 /// two lines is two.
@@ -189,14 +195,9 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
 /// dropping it would let a function defined and called within the same 200 lines
 /// read as "used at (0)". Only the definition line itself is left out
 /// (`calls_on_line`), so a definition is never a use of itself.
-// The (definitions, calls) pair of plain lists is what its callers and tests destructure; named types would only move the tuples.
-#[allow(clippy::type_complexity)]
-pub fn extract_chunk(
-    text: &str,
-    first_line: i64,
-) -> (Vec<(String, DefShape, i64)>, Vec<(String, i64)>) {
-    let mut defs: Vec<(String, DefShape, i64)> = Vec::new();
-    let mut calls: Vec<(String, i64)> = Vec::new();
+pub fn extract_chunk(text: &str, first_line: i64) -> (ChunkDefs, ChunkCalls) {
+    let mut defs: ChunkDefs = Vec::new();
+    let mut calls: ChunkCalls = Vec::new();
     let mut seen_d: HashSet<(String, i64)> = HashSet::new();
     let mut seen_c: HashSet<(String, i64)> = HashSet::new();
     for (offset, line) in text.lines().enumerate() {

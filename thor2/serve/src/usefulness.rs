@@ -1533,16 +1533,26 @@ pub fn project_due(
     weekly_floor_due(store, project, now_unix).then_some(true)
 }
 
+/// What the Stop knows when it asks `stop_decision`: the session's transcript timeline, whether
+/// the Stop just counted was in this project, whether a first Stop is free, the time and the
+/// cadence.
+#[derive(Clone, Copy)]
+pub struct StopFacts<'a> {
+    pub timeline: &'a [crate::attest::TimedLine],
+    pub stop_here: bool,
+    pub first_stop_is_free: bool,
+    pub now_unix: i64,
+    pub cadence: EvalCadence,
+}
+
 /// What a main session's Stop decides about one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// One value per Stop, matched by the Stop hook and the copy evaluation; boxing the Elsewhere record would change every match on it.
-#[allow(clippy::large_enum_variant)]
 pub enum StopDecision {
     /// Hold the turn with the evaluation ask.
     Ask(EvalClock),
     /// Due, but another session runs its evaluation (D12): one line, no hold.
     /// With how many minutes that session has been quiet on the log.
-    Elsewhere(model::store::EvaluationStart, i64),
+    Elsewhere(Box<model::store::EvaluationStart>, i64),
     /// Not this session's ask, and why.
     Quiet(&'static str),
 }
@@ -1556,18 +1566,8 @@ pub enum StopDecision {
 /// shows an earlier turn there); and no other session runs the evaluation
 /// right now (D12). `stop_here` says the Stop just counted was in this
 /// project. `state` is as `update_eval_debt_state` left it.
-#[allow(clippy::too_many_arguments)]
-pub fn stop_decision(
-    store: &EventStore,
-    state: &ProjectEvalState,
-    project: &str,
-    session: &str,
-    timeline: &[crate::attest::TimedLine],
-    stop_here: bool,
-    first_stop_is_free: bool,
-    now_unix: i64,
-    cadence: EvalCadence,
-) -> StopDecision {
+pub fn stop_decision(store: &EventStore, state: &ProjectEvalState, project: &str, session: &str, facts: &StopFacts) -> StopDecision {
+    let StopFacts { timeline, stop_here, first_stop_is_free, now_unix, cadence } = *facts;
     let own_minutes = own_minutes_in(state, project, session, timeline);
     let mut work = state.work.clone();
     work.accrued_secs = work.accrued_secs.max(own_minutes * 60);
@@ -1593,7 +1593,7 @@ pub fn stop_decision(
         return StopDecision::Quiet(FIRST_STOP);
     }
     if let Some((start, idle)) = evaluation_running_elsewhere(store, project, session, now_unix) {
-        return StopDecision::Elsewhere(start, idle);
+        return StopDecision::Elsewhere(Box::new(start), idle);
     }
     StopDecision::Ask(EvalClock { work, own_minutes, by_floor })
 }
@@ -3342,9 +3342,9 @@ mod eval_debt_state_tests {
     /// clock. A sidecar written carrying the field under
     /// its old name, must still supply the same instant as `tracking_since`
     /// - the whole point of the `serde(alias)` on that field: the clock the
-    /// owner's machine already started keeps running under the new name
-    /// instead of silently resetting to `None` on the first read after the
-    /// upgrade.
+    ///   owner's machine already started keeps running under the new name
+    ///   instead of silently resetting to `None` on the first read after the
+    ///   upgrade.
     ///
     /// ALSO PROVES the same for `asked_count`/`first_asked_since_report`
     /// (added by the fourth rewrite, this file's own "evaluation debt"

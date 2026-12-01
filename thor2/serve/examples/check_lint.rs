@@ -89,31 +89,31 @@
 //! uses for its own seven anchor classes, and `model::anchor_shape::
 //! unmatchable` for its three:
 //!
-//! 1. `filename-token` - the literal, compared case-insensitively, equals
-//! one WHOLE token of the target path's own file stem (extension
-//! stripped, then split on every non-alphanumeric character). "RELEASE"
-//! inside RELEASE-CHECKLIST.md, or "BACKUP" inside BACKUP.md: the check
-//! cannot ever fail while the file simply exists under that name, so it
-//! is a `PathExists` wearing a `Contains` costume.
-//! 2. `too-short` - the literal is six characters or fewer, counted as
-//! Unicode scalar values, never bytes. Short enough that it is
-//! plausible almost anywhere in a real file by pure chance, proving
-//! little about the specific fact it claims to guard.
-//! 3. `too-common` - the literal occurs 25 or more times in the file (a
-//! plain, non-overlapping substring count). A literal repeated that
-//! often is background noise, not a specific claim - it would keep
-//! matching through almost any unrelated edit to the file.
-//! 4. `comment-only` - EVERY occurrence of the literal in the file sits
-//! inside something this tool's own textual heuristic considers a
-//! comment; see "COMMENT-ONLY DETECTION" below for exactly what that
-//! does and does not catch, in both directions. The most dangerous
-//! shape of the four: a check like this can hold indefinitely while the
-//! real implementation it claims to describe drifts arbitrarily far
-//! away, because the fact never once has to agree with working code.
-//! 5. `healthy` - none of the four above applied. Not a certificate that
-//! the check is well-chosen, only that this tool's four specific
-//! hollowness patterns did not fire - see HEALTHY below for exactly
-//! what that does and does not promise.
+//!   1. `filename-token` - the literal, compared case-insensitively, equals
+//!      one WHOLE token of the target path's own file stem (extension
+//!      stripped, then split on every non-alphanumeric character). "RELEASE"
+//!      inside RELEASE-CHECKLIST.md, or "BACKUP" inside BACKUP.md: the check
+//!      cannot ever fail while the file simply exists under that name, so it
+//!      is a `PathExists` wearing a `Contains` costume.
+//!   2. `too-short` - the literal is six characters or fewer, counted as
+//!      Unicode scalar values, never bytes. Short enough that it is
+//!      plausible almost anywhere in a real file by pure chance, proving
+//!      little about the specific fact it claims to guard.
+//!   3. `too-common` - the literal occurs 25 or more times in the file (a
+//!      plain, non-overlapping substring count). A literal repeated that
+//!      often is background noise, not a specific claim - it would keep
+//!      matching through almost any unrelated edit to the file.
+//!   4. `comment-only` - EVERY occurrence of the literal in the file sits
+//!      inside something this tool's own textual heuristic considers a
+//!      comment; see "COMMENT-ONLY DETECTION" below for exactly what that
+//!      does and does not catch, in both directions. The most dangerous
+//!      shape of the four: a check like this can hold indefinitely while the
+//!      real implementation it claims to describe drifts arbitrarily far
+//!      away, because the fact never once has to agree with working code.
+//!   5. `healthy` - none of the four above applied. Not a certificate that
+//!      the check is well-chosen, only that this tool's four specific
+//!      hollowness patterns did not fire - see HEALTHY below for exactly
+//!      what that does and does not promise.
 //!
 //! COMMENT-ONLY DETECTION - read this before trusting that number. This is
 //! deliberately NOT a parser for any language: it never tokenises, never
@@ -122,46 +122,46 @@
 //! a comment", and an occurrence of the literal counts as commented only if
 //! its start position falls inside a span EITHER pass produced:
 //!
-//! - LINE COMMENTS: `//`, `#` and `--`, tried per physical line - the
-//! EARLIEST of the three that appears (if any) wins, and everything from
-//! there to the end of that line counts as commented.
-//! - BLOCK COMMENTS: `/* .. */` and `<!-- .. -->`, first opening marker to
-//! the next closing marker (or to end of file when no closing marker
-//! ever appears), scanned independently of line boundaries.
+//!   - LINE COMMENTS: `//`, `#` and `--`, tried per physical line - the
+//!     EARLIEST of the three that appears (if any) wins, and everything from
+//!     there to the end of that line counts as commented.
+//!   - BLOCK COMMENTS: `/* .. */` and `<!-- .. -->`, first opening marker to
+//!     the next closing marker (or to end of file when no closing marker
+//!     ever appears), scanned independently of line boundaries.
 //!
 //! WHERE THIS OVER-DETECTS (marks real, non-comment text as commented, which
 //! can misclassify a genuinely healthy check as `comment-only`):
-//! - Neither pass knows about string literals. A `//` inside a URL
-//! (`"http://example.com"`), a `#` inside almost any string, or a plain
-//! double hyphen that is not a comment at all (a CLI flag like
-//! `--release`, `--features`, this very workspace's own convention)
-//! still starts a "comment" that swallows the rest of that physical
-//! line - including a real, non-comment occurrence of the literal
-//! sitting later on the same line.
-//! - `#` is treated as a line comment regardless of language. In Rust
-//! source specifically (most of what this workspace's own checks are
-//! likely to be pointed at) this is wrong for an attribute line -
-//! `#[derive(Debug)]`, `#[cfg(test)]` - and in C it is wrong for a
-//! preprocessor directive (`#define`, `#include`); neither is a comment,
-//! both get swept in as one anyway.
-//! - Nesting is not modelled. Rust block comments really do nest
-//! (`/* outer /* inner */ still outer */`); this scanner still closes at
-//! the FIRST `*/`, so it marks less than the true nested comment, not
-//! more - see the under-detection case directly below for what that
-//! costs the other way.
+//!   - Neither pass knows about string literals. A `//` inside a URL
+//!     (`"http://example.com"`), a `#` inside almost any string, or a plain
+//!     double hyphen that is not a comment at all (a CLI flag like
+//!     `--release`, `--features`, this very workspace's own convention)
+//!     still starts a "comment" that swallows the rest of that physical
+//!     line - including a real, non-comment occurrence of the literal
+//!     sitting later on the same line.
+//!   - `#` is treated as a line comment regardless of language. In Rust
+//!     source specifically (most of what this workspace's own checks are
+//!     likely to be pointed at) this is wrong for an attribute line -
+//!     `#[derive(Debug)]`, `#[cfg(test)]` - and in C it is wrong for a
+//!     preprocessor directive (`#define`, `#include`); neither is a comment,
+//!     both get swept in as one anyway.
+//!   - Nesting is not modelled. Rust block comments really do nest
+//!     (`/* outer /* inner */ still outer */`); this scanner still closes at
+//!     the FIRST `*/`, so it marks less than the true nested comment, not
+//!     more - see the under-detection case directly below for what that
+//!     costs the other way.
 //!
 //! WHERE THIS UNDER-DETECTS (fails to mark real comment text as commented,
 //! which can let a genuinely hollow `comment-only` check read as `healthy`
 //! or another class instead):
-//! - Any comment style outside the two forms above is invisible to this
-//! tool: a Python triple-quoted string used as a comment, a Lua
-//! `--[[ .. ]]` block, a PowerShell `<# .. #>` block, a Bash heredoc. A
-//! literal that appears ONLY inside one of these reads as ordinary code.
-//! - The nesting gap above cuts both ways: text between an inner `*/` and
-//! the real outer `*/` is lexically still inside the block comment, but
-//! this scanner reads it as plain code once the first `*/` closes the
-//! span early - an occurrence sitting in exactly that gap is treated as
-//! NOT commented, when a real parser would say it is.
+//!   - Any comment style outside the two forms above is invisible to this
+//!     tool: a Python triple-quoted string used as a comment, a Lua
+//!     `--[[ .. ]]` block, a PowerShell `<# .. #>` block, a Bash heredoc. A
+//!     literal that appears ONLY inside one of these reads as ordinary code.
+//!   - The nesting gap above cuts both ways: text between an inner `*/` and
+//!     the real outer `*/` is lexically still inside the block comment, but
+//!     this scanner reads it as plain code once the first `*/` closes the
+//!     span early - an occurrence sitting in exactly that gap is treated as
+//!     NOT commented, when a real parser would say it is.
 //!
 //! HEALTHY - the residual bucket, not a certificate. It includes a check
 //! that is presently `Fails` (the literal is not in the file at all right
@@ -177,18 +177,18 @@
 //! Outcome::CannotRun`'s own doctrine that "could not be checked" is a real,
 //! distinct answer from every other one. Three reasons, each counted
 //! separately:
-//! - `no-project` - the item names no project at all, so there is no
-//! checkout to resolve its relative path against.
-//! - `no-checkout` - the item names a project, but no directory under
-//! CHECK_LINT_CHECKOUTS resolves to that same project key (see
-//! `ops::health::orphan_projects_line` for the standing inventory of
-//! exactly this situation).
-//! - `cannot-run` - a project and a checkout both resolved, but
-//! `model::check::run` still came back `CannotRun`: the file is missing
-//! under that checkout, is not valid UTF-8, exceeds
-//! `model::check::MAX_CHECK_FILE_BYTES`, or the path escapes the
-//! checkout entirely (see that function's own doc comment for the
-//! complete list).
+//!   - `no-project` - the item names no project at all, so there is no
+//!     checkout to resolve its relative path against.
+//!   - `no-checkout` - the item names a project, but no directory under
+//!     CHECK_LINT_CHECKOUTS resolves to that same project key (see
+//!     `ops::health::orphan_projects_line` for the standing inventory of
+//!     exactly this situation).
+//!   - `cannot-run` - a project and a checkout both resolved, but
+//!     `model::check::run` still came back `CannotRun`: the file is missing
+//!     under that checkout, is not valid UTF-8, exceeds
+//!     `model::check::MAX_CHECK_FILE_BYTES`, or the path escapes the
+//!     checkout entirely (see that function's own doc comment for the
+//!     complete list).
 //!
 //! Writes the full detail - every checked item, healthy or not, plus every
 //! unresolved one - to check-lint-report.json in the current working
@@ -197,9 +197,9 @@
 //! by class, for a person to act on right now.
 //!
 //! Run (from the `thor2` workspace root):
-//! CHECK_LINT_DB=<path to a COPY of a store> \
-//! CHECK_LINT_CHECKOUTS=<path to a directory of per-project checkouts> \
-//! cargo run --release -p serve --example check_lint
+//!   CHECK_LINT_DB=<path to a COPY of a store> \
+//!   CHECK_LINT_CHECKOUTS=<path to a directory of per-project checkouts> \
+//!   cargo run --release -p serve --example check_lint
 
 use model::check::{run, Outcome, MAX_CHECK_FILE_BYTES};
 use model::item::Check;

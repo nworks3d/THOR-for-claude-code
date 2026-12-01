@@ -8,7 +8,7 @@
 //!
 //! - every file in the memory's folder whose name starts with `guard-`, plus the four files above;
 //! - every file the judge settings run: the `command` and each argument of `guard-judge-config.json`
-//! that names a file that exists (a wrapper script, a program in a folder);
+//!   that names a file that exists (a wrapper script, a program in a folder);
 //! - every file in the `githooks` folder beside the memory (the dispatchers git runs after a commit).
 //!
 //! Each session start the owner reads records them, and the NEXT session start and `doctor` print one

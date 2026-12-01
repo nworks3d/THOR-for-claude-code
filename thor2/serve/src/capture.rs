@@ -14,53 +14,53 @@
 //! Three moments, one mechanism:
 //!
 //! - C1 (UserPromptSubmit) - cheap and dumb about BLOCKING, deliberately:
-//! `flag_marker_text` records the raw prompt text and the store's current
-//! max event seq (`seq_at_flag`) for this session, unconditionally, for
-//! every non-empty prompt. No judge call happens here - a model call takes
-//! seconds, and paying that in front of every single prompt, before the
-//! model has even started answering, is far worse than paying it once at
-//! the end while the owner reads the reply (see `judge`'s own doc comment
-//! and `JUDGE-TRANSPORT.md`). C1 DOES still run the cheap, free,
-//! deterministic rulebook match (`decide_capture`) and stores its result
-//! as `Marker::provisional_tier` - available immediately, before Stop has
-//! judged anything, for C3 to warn on (never to block on - see C3 below
-//! and `sink_verdict`'s own doc comment for exactly why).
+//!   `flag_marker_text` records the raw prompt text and the store's current
+//!   max event seq (`seq_at_flag`) for this session, unconditionally, for
+//!   every non-empty prompt. No judge call happens here - a model call takes
+//!   seconds, and paying that in front of every single prompt, before the
+//!   model has even started answering, is far worse than paying it once at
+//!   the end while the owner reads the reply (see `judge`'s own doc comment
+//!   and `JUDGE-TRANSPORT.md`). C1 DOES still run the cheap, free,
+//!   deterministic rulebook match (`decide_capture`) and stores its result
+//!   as `Marker::provisional_tier` - available immediately, before Stop has
+//!   judged anything, for C3 to warn on (never to block on - see C3 below
+//!   and `sink_verdict`'s own doc comment for exactly why).
 //! - C2 (Stop) - the AUTHORITATIVE classification happens HERE, once, at
-//! turn end. The caller (`serve/src/bin/serve.rs`'s `capture_stop_check`)
-//! reads the marker, checks whether the debt is already paid (`debt_paid`,
-//! unchanged from before - a later `fact_created`/`fact_revised` event
-//! proves it), and ONLY if unpaid asks the judge (`judge::run_judge`) what
-//! this prompt was. `decide_stop` below is the pure decision: a paid debt
-//! is always Allow, whatever the judge said; otherwise a `Block` verdict
-//! blocks turn end exactly once (`block_reason`, naming the judge's own
-//! citation), and a `Warn` verdict (or no verdict at all) never blocks.
-//! The judge is measured (`AB-JUDGE-VS-RULEBOOK.md`) at
-//! 100%/0% (catch/false-block) against the rulebook's 55%/11.4% on the
-//! SAME frozen hold-out - so the judge decides here, not the rulebook.
+//!   turn end. The caller (`serve/src/bin/serve.rs`'s `capture_stop_check`)
+//!   reads the marker, checks whether the debt is already paid (`debt_paid`,
+//!   unchanged from before - a later `fact_created`/`fact_revised` event
+//!   proves it), and ONLY if unpaid asks the judge (`judge::run_judge`) what
+//!   this prompt was. `decide_stop` below is the pure decision: a paid debt
+//!   is always Allow, whatever the judge said; otherwise a `Block` verdict
+//!   blocks turn end exactly once (`block_reason`, naming the judge's own
+//!   citation), and a `Warn` verdict (or no verdict at all) never blocks.
+//!   The judge is measured (`AB-JUDGE-VS-RULEBOOK.md`) at
+//!   100%/0% (catch/false-block) against the rulebook's 55%/11.4% on the
+//!   SAME frozen hold-out - so the judge decides here, not the rulebook.
 //! - The rulebook (`decide_capture`, `parse_rulebook`, unchanged matching
-//! logic) feeds TWO places, and may BLOCK turn end in NEITHER of them: as
-//! C1's `provisional_tier` above, and as C2's FALLBACK
-//! (`fallback_decision`), used exclusively when the judge is unreachable
-//! (no config, the command fails to spawn, it times out, or its answer
-//! does not parse). Both are capped to `Tier::Warn` NO MATTER WHAT TIER THE
-//! RULEBOOK RULE ITSELF CARRIES: the measured 11.4% false-block rate rules
-//! out ever blocking turn end - or a tool call - on the rulebook alone.
-//! This is the fail-open doctrine already in force for every other error
-//! path here, made explicit for the rulebook specifically.
+//!   logic) feeds TWO places, and may BLOCK turn end in NEITHER of them: as
+//!   C1's `provisional_tier` above, and as C2's FALLBACK
+//!   (`fallback_decision`), used exclusively when the judge is unreachable
+//!   (no config, the command fails to spawn, it times out, or its answer
+//!   does not parse). Both are capped to `Tier::Warn` NO MATTER WHAT TIER THE
+//!   RULEBOOK RULE ITSELF CARRIES: the measured 11.4% false-block rate rules
+//!   out ever blocking turn end - or a tool call - on the rulebook alone.
+//!   This is the fail-open doctrine already in force for every other error
+//!   path here, made explicit for the rulebook specifically.
 //! - C3 (PreToolUse) - `sink_verdict` decides what happens to a Write/Edit
-//! at a known mirror sink (CLAUDE.md, BRAND.md, AGENTS.md, or a
-//! `decisions/` path segment), to fire WITHIN the same
-//! turn the decision was stated, not only after that turn's Stop: a
-//! `Some(Tier::Block)` `provisional_tier` (C1's cheap rulebook match, often
-//! available before Stop has even run) may only ever WARN - a visible,
-//! non-blocking nudge - never block, since the rulebook's own 11.4%
-//! false-block rate must never reach a real block through this path
-//! either. A REAL block requires the Stop-decided `tier` to be
-//! `Some(Tier::Block)` AND to have come from an actual judge verdict
-//! (`rule_id == JUDGE_RULE_ID`) - which, by construction, is the only way
-//! `tier` can ever BE `Some(Block)` at all (the Stop-time fallback can only
-//! ever produce `Warn`), so the `rule_id` check is a second line of
-//! defense, not the only one.
+//!   at a known mirror sink (CLAUDE.md, BRAND.md, AGENTS.md, or a
+//!   `decisions/` path segment), to fire WITHIN the same
+//!   turn the decision was stated, not only after that turn's Stop: a
+//!   `Some(Tier::Block)` `provisional_tier` (C1's cheap rulebook match, often
+//!   available before Stop has even run) may only ever WARN - a visible,
+//!   non-blocking nudge - never block, since the rulebook's own 11.4%
+//!   false-block rate must never reach a real block through this path
+//!   either. A REAL block requires the Stop-decided `tier` to be
+//!   `Some(Tier::Block)` AND to have come from an actual judge verdict
+//!   (`rule_id == JUDGE_RULE_ID`) - which, by construction, is the only way
+//!   `tier` can ever BE `Some(Block)` at all (the Stop-time fallback can only
+//!   ever produce `Warn`), so the `rule_id` check is a second line of
+//!   defense, not the only one.
 //!
 //! A THIRD mode, added because the judge transport's own measured cost (9-16s
 //! and roughly 3 cents per call on this machine, JUDGE-TRANSPORT.md's own
@@ -174,16 +174,16 @@ pub fn default_mode_config_path(db: &Path) -> PathBuf {
 /// decision itself is unit-tested without spawning anything):
 ///
 /// 1. An explicit, parseable `mode_config_text` always wins outright - this
-/// is the ONLY way `Off` is ever reached, and the only way `Judge` or
-/// `SelfAdjudicate` can be FORCED even when the other signal below would
-/// suggest differently (e.g. forcing `self` even though a judge is
-/// configured, for a side-by-side comparison).
+///    is the ONLY way `Off` is ever reached, and the only way `Judge` or
+///    `SelfAdjudicate` can be FORCED even when the other signal below would
+///    suggest differently (e.g. forcing `self` even though a judge is
+///    configured, for a side-by-side comparison).
 /// 2. Otherwise (no mode config file, or it fails to parse): `Judge` when a
-/// real, usable judge is configured (`judge_configured` - preserves every
-/// deployment that only ever wrote `guard-judge-config.json` and never
-/// knew mode selection existed at all), else `SelfAdjudicate` - the new
-/// default now that the judge transport's own measured cost rules it out
-/// as an always-on choice (see this file's own doc comment).
+///    real, usable judge is configured (`judge_configured` - preserves every
+///    deployment that only ever wrote `guard-judge-config.json` and never
+///    knew mode selection existed at all), else `SelfAdjudicate` - the new
+///    default now that the judge transport's own measured cost rules it out
+///    as an always-on choice (see this file's own doc comment).
 pub fn resolve_capture_mode(mode_config_text: Option<&str>, judge_configured: bool) -> CaptureMode {
     if let Some(mode) = mode_config_text.and_then(parse_mode_config) {
         return mode;
@@ -725,46 +725,46 @@ pub fn block_reason(marker: &Marker) -> String {
 /// must not delete a line below without re-reading which number it carries:
 ///
 /// 1. "The owner may have just stated a NEW durable decision this turn" -
-/// states the possibility plainly, in the THIRD person (the OWNER, never
-/// "you"): a claim about what was SAID, not an accusation about what the
-/// assistant did or failed to do. "NEW" and "this turn" scope the
-/// question to the current turn's own words, never the whole session.
+///    states the possibility plainly, in the THIRD person (the OWNER, never
+///    "you"): a claim about what was SAID, not an accusation about what the
+///    assistant did or failed to do. "NEW" and "this turn" scope the
+///    question to the current turn's own words, never the whole session.
 /// 2. The exact matched phrase is quoted verbatim, so the assistant judges
-/// the SAME text the trigger fired on, never a paraphrase.
+///    the SAME text the trigger fired on, never a paraphrase.
 /// 3. "That only counts if it is genuinely new - not the owner quoting,
-/// citing, or restating a rule that already exists" - directly targets
-/// the QUOTED-RULE failure class, the single sharpest, most consistent
-/// pollution source measured at BOTH trigger widths (50% on n=2 in
-/// OPTION4-SELF-JUDGING.md's arm-4b, 28.6% on n=7 in
-/// WIDE-TRIGGER-POLLUTION.md): the assistant mistaking the owner citing an
-/// EXTERNAL rule ("the style guide says...", "the linked ticket quotes the
-/// team lead...") for the owner stating a NEW one. Without this line,
-/// both measured pollution cases from that class (`B014`, `B018`,
-/// WIDE-TRIGGER-POLLUTION.md) would very plausibly recur.
+///    citing, or restating a rule that already exists" - directly targets
+///    the QUOTED-RULE failure class, the single sharpest, most consistent
+///    pollution source measured at BOTH trigger widths (50% on n=2 in
+///    OPTION4-SELF-JUDGING.md's arm-4b, 28.6% on n=7 in
+///    WIDE-TRIGGER-POLLUTION.md): the assistant mistaking the owner citing an
+///    EXTERNAL rule ("the style guide says...", "the linked ticket quotes the
+///    team lead...") for the owner stating a NEW one. Without this line,
+///    both measured pollution cases from that class (`B014`, `B018`,
+///    WIDE-TRIGGER-POLLUTION.md) would very plausibly recur.
 /// 4. "If it is new, record it now with remember or revise before
-/// finishing" - the one instruction this whole guard exists to produce,
-/// phrased as an ordinary next step, not a demand.
+///    finishing" - the one instruction this whole guard exists to produce,
+///    phrased as an ordinary next step, not a demand.
 /// 5. "If not, one line saying so is enough, then finish as normal" - given
-/// EQUAL weight to the recording instruction, never a grudging
-/// afterthought: the trigger is deliberately wide (most firings are
-/// false), so a one-line dismissal must read as the CORRECT, expected
-/// outcome most of the time, not a burden to justify.
+///    EQUAL weight to the recording instruction, never a grudging
+///    afterthought: the trigger is deliberately wide (most firings are
+///    false), so a one-line dismissal must read as the CORRECT, expected
+///    outcome most of the time, not a burden to justify.
 /// 6. "this is one narrow question about that phrase, not a cue to run any
-/// other capture rule you know" - targets a SECOND, distinct failure
-/// mechanism WIDE-TRIGGER-POLLUTION.md surfaced (its `B057`/`B058`, both
-/// non-normative-trigger): the assistant correctly judged "not a durable
-/// decision" and then recorded a fact ANYWAY, reasoning from its OWN
-/// unrelated standing capture instructions rather than the narrow
-/// question this note actually asked. This line exists specifically to
-/// stop this hook from being read as a general invitation to run any
-/// other capture habit - it is one question about one phrase, nothing
-/// else is in scope here.
+///    other capture rule you know" - targets a SECOND, distinct failure
+///    mechanism WIDE-TRIGGER-POLLUTION.md surfaced (its `B057`/`B058`, both
+///    non-normative-trigger): the assistant correctly judged "not a durable
+///    decision" and then recorded a fact ANYWAY, reasoning from its OWN
+///    unrelated standing capture instructions rather than the narrow
+///    question this note actually asked. This line exists specifically to
+///    stop this hook from being read as a general invitation to run any
+///    other capture habit - it is one question about one phrase, nothing
+///    else is in scope here.
 /// 7. Nothing here says "you forgot", "you were told and did not record", or
-/// any other phrasing that implies a mistake already happened. The
-/// measured risk of an accusatory tone is DEFENSIVE OVER-RECORDING, which
-/// pollutes the store with facts the owner never actually stated - a
-/// message that reads as blame would be worse than one that said nothing
-/// at all.
+///    any other phrasing that implies a mistake already happened. The
+///    measured risk of an accusatory tone is DEFENSIVE OVER-RECORDING, which
+///    pollutes the store with facts the owner never actually stated - a
+///    message that reads as blame would be worse than one that said nothing
+///    at all.
 pub const SELF_ADJUDICATE_MESSAGE: &str = "[THOR] The owner may have just stated a NEW durable decision this turn: \"{QUOTE}\". That only counts if it is genuinely new - not the owner quoting, citing, or restating a rule that already exists. If it is new, record it now with remember or revise before finishing. If not, one line saying so is enough, then finish as normal - this is one narrow question about that phrase, not a cue to run any other capture rule you know.";
 
 /// Render `SELF_ADJUDICATE_MESSAGE` with the matched phrase substituted in -
@@ -864,16 +864,16 @@ fn provisional_sink_warning(marker: &Marker) -> String {
 /// signals decide the rest:
 ///
 /// - `marker.tier == Some(Tier::Block)` AND `marker.rule_id == JUDGE_RULE_ID`
-/// (an ACTUAL judge verdict, decided at this session's most recent Stop) ->
-/// `Block`. By construction this is the only way `tier` can ever be
-/// `Some(Block)` at all (the Stop-time fallback can only ever produce
-/// `Warn` - `fallback_decision`), so checking `rule_id` here is a second
-/// line of defense, not the only one.
+///   (an ACTUAL judge verdict, decided at this session's most recent Stop) ->
+///   `Block`. By construction this is the only way `tier` can ever be
+///   `Some(Block)` at all (the Stop-time fallback can only ever produce
+///   `Warn` - `fallback_decision`), so checking `rule_id` here is a second
+///   line of defense, not the only one.
 /// - Otherwise, `marker.provisional_tier == Some(Tier::Block)` (C1's own
-/// cheap, immediate rulebook match - possibly all that exists yet, if
-/// Stop has not run this turn) -> `Warn`, never `Block`: the rulebook's
-/// measured 11.4% false-block rate (`FRESH-HOLDOUT-RESULTS.md`) must never
-/// reach a real block through this path.
+///   cheap, immediate rulebook match - possibly all that exists yet, if
+///   Stop has not run this turn) -> `Warn`, never `Block`: the rulebook's
+///   measured 11.4% false-block rate (`FRESH-HOLDOUT-RESULTS.md`) must never
+///   reach a real block through this path.
 /// - Neither signal present -> `Allow`.
 pub fn sink_verdict(marker: Option<&Marker>, debt_paid: bool, file_path: Option<&str>) -> SinkVerdict {
     let Some(marker) = marker else { return SinkVerdict::Allow };
@@ -1064,8 +1064,8 @@ mod tests {
 
     /// C1 DOES store a cheap, immediate PROVISIONAL signal from the rulebook
     /// - so C3 has something to warn on within the same
-    /// turn - but that signal never reaches the AUTHORITATIVE `tier` field,
-    /// which stays `None` until Stop actually judges this prompt.
+    ///   turn - but that signal never reaches the AUTHORITATIVE `tier` field,
+    ///   which stays `None` until Stop actually judges this prompt.
     #[test]
     fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
         let text = flag_marker_text(

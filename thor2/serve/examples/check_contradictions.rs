@@ -16,26 +16,26 @@
 //! separate because they are decided two different ways and carry two
 //! different confidences:
 //!
-//! (a) DIRECT OPPOSITION - purely structural, decided by the two checks'
-//! own SHAPE, never by reading the file: one side's check requires an
-//! exact literal to be PRESENT (`Contains`; `Requires` in principle -
-//! see "REQUIRES CANNOT ACTUALLY REACH HERE" below) while the other
-//! requires the exact SAME literal ABSENT (`Absent`, `AbsentAll`).
-//! These two conditions can never both be true, for any content the
-//! file could ever hold, so deciding this needs no root and no
-//! filesystem read - a root is only used afterwards, to also report
-//! what each side's check happens to produce RIGHT NOW, for the
-//! record.
-//! (b) BOTH RUNNABLE, DISAGREEING NOW - empirical, decided by actually
-//! running both checks against a real checkout: neither comes back
-//! `CannotRun`, and one comes back `Holds` while the other comes back
-//! `Fails`. This says nothing about whether the two checks could ever
-//! coexist in principle (unlike (a)) - only that, on the file as it
-//! stands right now, they disagree. A much noisier signal than (a):
-//! two checks can legitimately read differently on the same file
-//! without either one being wrong (a `PathExists` and a `Contains` on
-//! the same file ask unrelated questions and can easily land on
-//! different answers with nothing wrong on either side).
+//!   (a) DIRECT OPPOSITION - purely structural, decided by the two checks'
+//!       own SHAPE, never by reading the file: one side's check requires an
+//!       exact literal to be PRESENT (`Contains`; `Requires` in principle -
+//!       see "REQUIRES CANNOT ACTUALLY REACH HERE" below) while the other
+//!       requires the exact SAME literal ABSENT (`Absent`, `AbsentAll`).
+//!       These two conditions can never both be true, for any content the
+//!       file could ever hold, so deciding this needs no root and no
+//!       filesystem read - a root is only used afterwards, to also report
+//!       what each side's check happens to produce RIGHT NOW, for the
+//!       record.
+//!   (b) BOTH RUNNABLE, DISAGREEING NOW - empirical, decided by actually
+//!       running both checks against a real checkout: neither comes back
+//!       `CannotRun`, and one comes back `Holds` while the other comes back
+//!       `Fails`. This says nothing about whether the two checks could ever
+//!       coexist in principle (unlike (a)) - only that, on the file as it
+//!       stands right now, they disagree. A much noisier signal than (a):
+//!       two checks can legitimately read differently on the same file
+//!       without either one being wrong (a `PathExists` and a `Contains` on
+//!       the same file ask unrelated questions and can easily land on
+//!       different answers with nothing wrong on either side).
 //!
 //! Every other same-file pair is class (c): not a contradiction, and never
 //! reported as one.
@@ -97,9 +97,9 @@
 //! ground 12).
 //!
 //! Run (from the `thor2` workspace root):
-//! CHECK_CONTRADICTIONS_DB=<path to a COPY of a store> \
-//! CHECK_CONTRADICTIONS_CHECKOUTS=<path to a directory of per-project checkouts> \
-//! cargo run -p serve --example check_contradictions
+//!   CHECK_CONTRADICTIONS_DB=<path to a COPY of a store> \
+//!   CHECK_CONTRADICTIONS_CHECKOUTS=<path to a directory of per-project checkouts> \
+//!   cargo run -p serve --example check_contradictions
 
 use model::check::{named_path, run, Outcome};
 use model::item::{Check, Kind};

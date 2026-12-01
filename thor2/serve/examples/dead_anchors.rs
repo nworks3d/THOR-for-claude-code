@@ -21,8 +21,8 @@
 //! Read-only throughout: `open_existing` (never creates), SELECT-only reads,
 //! and `read_dir` on the checkouts. Point DEAD_ANCHOR_DB at a COPY anyway.
 //!
-//! DEAD_ANCHOR_DB=<copy of thor.db> DEAD_ANCHOR_CHECKOUTS=<dir of checkouts> \
-//! cargo run --release -p serve --example dead_anchors
+//!   DEAD_ANCHOR_DB=<copy of thor.db> DEAD_ANCHOR_CHECKOUTS=<dir of checkouts> \
+//!     cargo run --release -p serve --example dead_anchors
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

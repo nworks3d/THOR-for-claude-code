@@ -16,8 +16,8 @@
 //! - the first showing carries the fact in full;
 //! - every later showing shows nothing at all, no reminder line either;
 //! - the count is reset only by `reset`, called at a new session start (also a
-//! resume or a compaction, which lose what the agent was shown). An owner's
-//! prompt resets nothing: a fact seen once in this context stays seen.
+//!   resume or a compaction, which lose what the agent was shown). An owner's
+//!   prompt resets nothing: a fact seen once in this context stays seen.
 //!
 //! Only DISPLAY is limited. Every refusal, requirement and check runs before
 //! this and knows nothing of it: a rule that blocks a call blocks it the

@@ -17,52 +17,52 @@
 //!
 //! Governing doctrine the CONTENT guard exists to prove:
 //! - Only a rule that carries a runnable check may block. Prose alone (a
-//! `falsifier`, an item with no `check` at all) never blocks anything
-//! here, and neither does a check of the `PathExists`/`Contains` form -
-//! see `first_violation`'s, `first_dir_violation`'s and
-//! `first_command_violation`'s own filters, which all go through the
-//! shared `absent_literals` helper and so consider
-//! `Check::Absent` and its set form `Check::AbsentAll` only, ignoring
-//! every other rule entirely (a `PathExists` check is exactly what the
-//! SEPARATE location guard below requires instead - see
-//! `location_anchor`). `AbsentAll` blocks as soon as ANY one of its
-//! literals is present - see `absent_literals`'s own doc comment for how
-//! the two forms share one loop instead of `AbsentAll` getting a second,
-//! parallel implementation.
+//!   `falsifier`, an item with no `check` at all) never blocks anything
+//!   here, and neither does a check of the `PathExists`/`Contains` form -
+//!   see `first_violation`'s, `first_dir_violation`'s and
+//!   `first_command_violation`'s own filters, which all go through the
+//!   shared `absent_literals` helper and so consider
+//!   `Check::Absent` and its set form `Check::AbsentAll` only, ignoring
+//!   every other rule entirely (a `PathExists` check is exactly what the
+//!   SEPARATE location guard below requires instead - see
+//!   `location_anchor`). `AbsentAll` blocks as soon as ANY one of its
+//!   literals is present - see `absent_literals`'s own doc comment for how
+//!   the two forms share one loop instead of `AbsentAll` getting a second,
+//!   parallel implementation.
 //! - A rule may only block if its currency is provable AT THAT INSTANT: the
-//! check's own anchored path must resolve on disk right now
-//! (`anchor_is_current`), or there is no block, no warning, nothing. The
-//! location guard, and this guard's own `Dir`-anchored half
-//! (`first_dir_violation`), reuse this SAME helper for their own currency
-//! proof - never a second one.
+//!   check's own anchored path must resolve on disk right now
+//!   (`anchor_is_current`), or there is no block, no warning, nothing. The
+//!   location guard, and this guard's own `Dir`-anchored half
+//!   (`first_dir_violation`), reuse this SAME helper for their own currency
+//!   proof - never a second one.
 //! - Any error, anywhere, is silence: an unreadable marker file, a store
-//! read failure, a payload missing the field this guard needs, a check
-//! whose path escapes its root - every one of these allows, never blocks
-//! and never warns. This guard never emits a permission decision of
-//! "allow" either - only a real block, or nothing at all, mirroring every
-//! other guard's own decision shape in this crate (see `capture`'s own
-//! doc comment). The location guard follows the identical stance: no
-//! matching anchor, a stale one, or an unresolvable root all fall through
-//! to "nothing to say", never a block.
+//!   read failure, a payload missing the field this guard needs, a check
+//!   whose path escapes its root - every one of these allows, never blocks
+//!   and never warns. This guard never emits a permission decision of
+//!   "allow" either - only a real block, or nothing at all, mirroring every
+//!   other guard's own decision shape in this crate (see `capture`'s own
+//!   doc comment). The location guard follows the identical stance: no
+//!   matching anchor, a stale one, or an unresolvable root all fall through
+//!   to "nothing to say", never a block.
 //! - The noise-retirement doctrine in `serve/src/decay.rs` never reaches any
-//! of this. An item twice called noise since anyone last called it useful
-//! stops reaching the three INJECTION surfaces only (session start, the
-//! per-prompt/per-action render, their `why`/`check` previews) - see that
-//! file's own doc comment, and the one it carries on
-//! the single function every injection surface calls, for why this guard
-//! is deliberately not a fourth one. Investigated the same day against
-//! another memory server's own rule ("an agent cannot write its own
-//! success story"): `mark::record_noise` is callable by the very agent a
-//! block just refused, so if this file's own candidate pools were ever
-//! taken AFTER that retirement, two such noise verdicts plus the write a
-//! rule exists to stop would have been enough to get it through. They are
-//! not - every pool here comes straight off `live::candidates_for`/
-//! `live::live_items`/`live::always_candidates`, and `serve/tests/
-//! decay_is_decided_in_exactly_one_place.rs`'s own `the_write_guard_
-//! never_applies_decay_to_its_candidate_pool` fails the build the day this
-//! file's source ever names that retirement machinery at all. See
-//! `serve/tests/decay_never_disarms_the_write_guard.rs` for the end-to-end
-//! proof through the real compiled binary.
+//!   of this. An item twice called noise since anyone last called it useful
+//!   stops reaching the three INJECTION surfaces only (session start, the
+//!   per-prompt/per-action render, their `why`/`check` previews) - see that
+//!   file's own doc comment, and the one it carries on
+//!   the single function every injection surface calls, for why this guard
+//!   is deliberately not a fourth one. Investigated the same day against
+//!   another memory server's own rule ("an agent cannot write its own
+//!   success story"): `mark::record_noise` is callable by the very agent a
+//!   block just refused, so if this file's own candidate pools were ever
+//!   taken AFTER that retirement, two such noise verdicts plus the write a
+//!   rule exists to stop would have been enough to get it through. They are
+//!   not - every pool here comes straight off `live::candidates_for`/
+//!   `live::live_items`/`live::always_candidates`, and `serve/tests/
+//!   decay_is_decided_in_exactly_one_place.rs`'s own `the_write_guard_
+//!   never_applies_decay_to_its_candidate_pool` fails the build the day this
+//!   file's source ever names that retirement machinery at all. See
+//!   `serve/tests/decay_never_disarms_the_write_guard.rs` for the end-to-end
+//!   proof through the real compiled binary.
 //!
 //! Governing doctrine the LOCATION guard exists to prove (see
 //! `location_anchor`'s own doc comment for the full three-condition rule):
@@ -821,17 +821,17 @@ pub fn find_missing_required(
         // `model::item::Check::Contains`'s own doc comment on the two
         // shapes) - decided purely by what is on disk right now, exactly as
         // `model::check::run` itself decides it. Identity then splits in two:
-        // - a FILE keeps the original rule exactly, unchanged - check_path
-        // must equal file_path, and `model::check::run` on the check AS
-        // STORED answers whether the literal currently sits there.
-        // - a DIRECTORY narrows scope to a DIRECT child only (never
-        // recursive - see `file_is_direct_child_of`'s own doc comment),
-        // and asks whether THAT FILE'S OWN current content holds the
-        // literal - a synthetic single-file `Contains` (the same trick
-        // `anchor_is_current` already plays with a synthetic
-        // `PathExists`), never the directory's aggregate answer. A
-        // sibling file that never carried the literal must never be
-        // blamed for a DIFFERENT file's text disappearing.
+        //   - a FILE keeps the original rule exactly, unchanged - check_path
+        //     must equal file_path, and `model::check::run` on the check AS
+        //     STORED answers whether the literal currently sits there.
+        //   - a DIRECTORY narrows scope to a DIRECT child only (never
+        //     recursive - see `file_is_direct_child_of`'s own doc comment),
+        //     and asks whether THAT FILE'S OWN current content holds the
+        //     literal - a synthetic single-file `Contains` (the same trick
+        //     `anchor_is_current` already plays with a synthetic
+        //     `PathExists`), never the directory's aggregate answer. A
+        //     sibling file that never carried the literal must never be
+        //     blamed for a DIFFERENT file's text disappearing.
         let currently_holds_here = if check_path_abs.is_dir() {
             file_is_direct_child_of(&check_path_abs, &file_abs_path)
                 && model::check::run(
@@ -1295,34 +1295,34 @@ pub fn find_forbidden_violation(items: &[LiveItem], content: &str) -> Option<Str
 /// ALL THREE of the following must hold together (see this module's own doc
 /// comment for the reasoning behind each; repeated here, briefly, because
 /// none of the three is safe to skip on its own):
-/// - a live `Rule`/`Orientation` (`Kind::can_fire`) - checked explicitly
-/// here even though the write gate already refuses a `check` on any
-/// other kind (`gate::declare`, ground 12): the SAME second lock on the
-/// same door `rank::select`'s own `eligible` filter keeps for the
-/// content guard above, needed here because this guard's own candidate
-/// fetch does not run through `rank::select` (see this module's own doc
-/// comment for why) and so never gets that filter for free.
-/// - `severity: Irreversible` - a plain `!=` against `Option<Severity>`,
-/// so a lighter severity (`Costly`, `HouseStyle`) or a missing one is
-/// refused exactly alike, never treated as a lesser form of yes. This is
-/// what turns a rule into a PROHIBITION rather than a description:
-/// without it, every ordinary rule that happens to carry a `PathExists`
-/// check (which proves only "the thing I am describing is still there",
-/// nothing about whether writing to it is forbidden) would block all
-/// editing of the file or directory it merely describes - which is
-/// absurd, and would make `PathExists` radioactive for every rule that
-/// is not meant to be a hard stop.
-/// - a `Check::PathExists` whose OWN path is the exact same string as one
-/// of the item's `Target(Path|Dir)` binding values - "for that same
-/// path", compared by plain string equality, never
-/// `model::normalize::normalize_target` (unlike the anchor-vs-file
-/// comparison in `path_is_or_contains` below, both halves of THIS
-/// comparison are authored by the same person at the same time - see
-/// this module's own test fixtures, which reuse one literal for both -
-/// so an exact match is the realistic, least-surprising bar). This is
-/// what proves the rule is CURRENT: `PathExists` observed to hold, right
-/// now, against the very path the binding anchors to - never a currency
-/// proof for one path standing in for a block on a different one.
+///   - a live `Rule`/`Orientation` (`Kind::can_fire`) - checked explicitly
+///     here even though the write gate already refuses a `check` on any
+///     other kind (`gate::declare`, ground 12): the SAME second lock on the
+///     same door `rank::select`'s own `eligible` filter keeps for the
+///     content guard above, needed here because this guard's own candidate
+///     fetch does not run through `rank::select` (see this module's own doc
+///     comment for why) and so never gets that filter for free.
+///   - `severity: Irreversible` - a plain `!=` against `Option<Severity>`,
+///     so a lighter severity (`Costly`, `HouseStyle`) or a missing one is
+///     refused exactly alike, never treated as a lesser form of yes. This is
+///     what turns a rule into a PROHIBITION rather than a description:
+///     without it, every ordinary rule that happens to carry a `PathExists`
+///     check (which proves only "the thing I am describing is still there",
+///     nothing about whether writing to it is forbidden) would block all
+///     editing of the file or directory it merely describes - which is
+///     absurd, and would make `PathExists` radioactive for every rule that
+///     is not meant to be a hard stop.
+///   - a `Check::PathExists` whose OWN path is the exact same string as one
+///     of the item's `Target(Path|Dir)` binding values - "for that same
+///     path", compared by plain string equality, never
+///     `model::normalize::normalize_target` (unlike the anchor-vs-file
+///     comparison in `path_is_or_contains` below, both halves of THIS
+///     comparison are authored by the same person at the same time - see
+///     this module's own test fixtures, which reuse one literal for both -
+///     so an exact match is the realistic, least-surprising bar). This is
+///     what proves the rule is CURRENT: `PathExists` observed to hold, right
+///     now, against the very path the binding anchors to - never a currency
+///     proof for one path standing in for a block on a different one.
 fn location_anchor(item: &Item) -> Option<&str> {
     if !item.kind.can_fire() {
         return None;
@@ -1770,9 +1770,9 @@ pub fn find_dir_content_violation(items: &[LiveItem], file_path: &str, content: 
 /// The first live candidate among `items` whose check is a still-current
 /// `Check::Absent`/`Check::AbsentAll` (`absent_literals` + `anchor_is_current`
 /// - the SAME two steps every other arm in this file already uses) whose OWN
-/// check_path currently resolves to a DIRECTORY that DIRECTLY contains
-/// `file_path`, and whose forbidden literal appears in `content` - the
-/// PROPOSED content, never the file on disk.
+///   check_path currently resolves to a DIRECTORY that DIRECTLY contains
+///   `file_path`, and whose forbidden literal appears in `content` - the
+///   PROPOSED content, never the file on disk.
 ///
 /// `check_path_abs.is_dir()` is the ONLY signal this function ever uses to
 /// decide it applies at all: when check_path names an ordinary FILE (or
@@ -1949,11 +1949,11 @@ pub fn find_command_violation(items: &[LiveItem], command: &str, root: Option<&P
 /// [`find_command_violation`] over a call already cut into `segments`, each
 /// judged under its own project when `scope` is given. Reuses `block_message`
 /// - the SAME message shape `find_violation`/`find_dir_content_violation`
-/// already produce - quoted from the reached segment's unit, around the
-/// occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
-/// reason (unlike its two siblings, which return only the reason) because the
-/// caller cannot know the once-per-session marker key up front the way it can
-/// for a file path - see this module's own top-of-file doc comment.
+///   already produce - quoted from the reached segment's unit, around the
+///   occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
+///   reason (unlike its two siblings, which return only the reason) because the
+///   caller cannot know the once-per-session marker key up front the way it can
+///   for a file path - see this module's own top-of-file doc comment.
 pub fn find_command_violation_in(
     items: &[LiveItem],
     segments: &[crate::shell::Segment],
@@ -2125,13 +2125,13 @@ pub fn classify_moment(ranked: &[RankedItem], command: &str, content: Option<&st
 /// otherwise have mattered. Kept as two distinct values, never collapsed
 /// into one "stale" bit, because they mean different things to whoever
 /// triages this list afterward:
-/// - `Failed` - the check actually RAN and decided false: the anchored
-/// path is definitely not there any more, right now
-/// (`model::check::Outcome::Fails`). The rule is provably out of date.
-/// - `CouldNotRun` - the check could not even be attempted: an escaping
-/// path, an empty one, or no resolvable root at all
-/// (`model::check::Outcome::CannotRun`). The rule is not necessarily
-/// wrong, but nothing here could prove it right either.
+///   - `Failed` - the check actually RAN and decided false: the anchored
+///     path is definitely not there any more, right now
+///     (`model::check::Outcome::Fails`). The rule is provably out of date.
+///   - `CouldNotRun` - the check could not even be attempted: an escaping
+///     path, an empty one, or no resolvable root at all
+///     (`model::check::Outcome::CannotRun`). The rule is not necessarily
+///     wrong, but nothing here could prove it right either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StaleOutcome {

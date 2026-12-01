@@ -580,7 +580,7 @@ fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_e
 /// A per-project point for the rules with no project - the shape
 /// the build wrote, `open-no-working-copy-global-rules-in-<p>`
 /// - is closed by the next start of that project, replaced by the one
-/// store-wide point, so the rules are never held twice.
+///   store-wide point, so the rules are never held twice.
 #[test]
 fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     let mut fx = Fx::new();

@@ -178,7 +178,7 @@ pub fn render_within(items: &[RankedItem], budget: usize) -> Option<Rendered> {
 /// 2. the global heavy rules (irreversible, then costly);
 /// 3. the global house-style rules;
 /// 4. the global facts with no weight at all (no severity): reply habits, other
-/// areas, experiments - last, so they only fill what is left.
+///    areas, experiments - last, so they only fill what is left.
 ///
 /// Inside a place, a fact that fired in this project's own sessions lately
 /// (`recent`: shown at a prompt or before a tool call, never counting a session

@@ -10,34 +10,34 @@
 //!
 //! Usage: `fake_judge <mode> [args...]`
 //!
-//! block <citation words...> -> "VERDICT: BLOCK\nJUSTIFICATION: <citation>"
-//! warn <citation words...> -> "VERDICT: WARN\nJUSTIFICATION: <citation>"
-//! allow -> "VERDICT: ALLOW\nJUSTIFICATION: nothing stood out"
-//! garbage -> output that does not parse as a verdict at all
-//! sleep <ms> <mode...> -> sleeps `ms` milliseconds, THEN behaves like <mode...>
-//! sentinel <path> <mode...> -> writes a marker file at `<path>` (proof this
-//! command was actually invoked), then behaves
-//! like <mode...>
-//! respawn <serve_exe> <db> <session_id> <counter_file> <inner_stdout_file>
-//! <inner_exit_file> <mode...>
-//! -> THE REENTRANCY-PROOF FIXTURE. Behaves like a
-//! real headless `claude` CLI whose child session
-//! fires THOR's own hooks: appends one line to
-//! `counter_file` (proof this judge command was
-//! actually invoked - once per real invocation,
-//! never once per recursion level if the guard
-//! holds), then re-invokes `<serve_exe> --db <db>
-//! hook`, feeding it a synthetic Stop payload for
-//! `session_id` on its OWN (inherited) environment -
-//! exactly the shape a nested Claude Code session's
-//! own Stop hook would take. That inner call's raw
-//! stdout and exit code are written to
-//! `inner_stdout_file`/`inner_exit_file` for the
-//! test to inspect, then this process finally
-//! answers like <mode...> so the REAL, outer judge
-//! call it is standing in for still completes
-//! normally. See
-//! `serve/tests/judge_reentrancy.rs`.
+//!   block <citation words...> -> "VERDICT: BLOCK\nJUSTIFICATION: <citation>"
+//!   warn <citation words...> -> "VERDICT: WARN\nJUSTIFICATION: <citation>"
+//!   allow -> "VERDICT: ALLOW\nJUSTIFICATION: nothing stood out"
+//!   garbage -> output that does not parse as a verdict at all
+//!   sleep <ms> <mode...> -> sleeps `ms` milliseconds, THEN behaves like <mode...>
+//!   sentinel <path> <mode...> -> writes a marker file at `<path>` (proof this
+//!                                      command was actually invoked), then behaves
+//!                                      like <mode...>
+//!   respawn <serve_exe> <db> <session_id> <counter_file> <inner_stdout_file>
+//!           <inner_exit_file> <mode...>
+//!                                   -> THE REENTRANCY-PROOF FIXTURE. Behaves like a
+//!                                      real headless `claude` CLI whose child session
+//!                                      fires THOR's own hooks: appends one line to
+//!                                      `counter_file` (proof this judge command was
+//!                                      actually invoked - once per real invocation,
+//!                                      never once per recursion level if the guard
+//!                                      holds), then re-invokes `<serve_exe> --db <db>
+//!                                      hook`, feeding it a synthetic Stop payload for
+//!                                      `session_id` on its OWN (inherited) environment -
+//!                                      exactly the shape a nested Claude Code session's
+//!                                      own Stop hook would take. That inner call's raw
+//!                                      stdout and exit code are written to
+//!                                      `inner_stdout_file`/`inner_exit_file` for the
+//!                                      test to inspect, then this process finally
+//!                                      answers like <mode...> so the REAL, outer judge
+//!                                      call it is standing in for still completes
+//!                                      normally. See
+//!                                      `serve/tests/judge_reentrancy.rs`.
 //!
 //! Reads (and discards) stdin fully before doing anything else, exactly like
 //! a real judge command would, so the caller's stdin write can never block on

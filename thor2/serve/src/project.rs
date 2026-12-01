@@ -8,11 +8,11 @@
 //!
 //! Resolution order, cheapest and most explicit first:
 //! 1. A marker file (see [`MARKER_FILE_NAMES`]) directly in the starting
-//! directory - its first non-blank line, trimmed, IS the project key.
+//!    directory - its first non-blank line, trimmed, IS the project key.
 //! 2. Otherwise the repository this directory belongs to, found by walking up
-//! to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
-//! at its main repository, and resolution follows it: a worktree is a
-//! place you work, never a project of its own (see [`git_root`]).
+//!    to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
+//!    at its main repository, and resolution follows it: a worktree is a
+//!    place you work, never a project of its own (see [`git_root`]).
 //! 3. That repository's own marker file, if it has one.
 //! 4. Otherwise that repository directory's basename.
 //! 5. Otherwise, no project: the caller falls back to the global layer only.
@@ -122,9 +122,9 @@ fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool
 /// - An item with no project of its own is global: it applies everywhere.
 /// - An item that names a project applies only inside that project.
 /// - A session whose project could not be resolved gets the global layer
-/// only. That is deliberately the conservative direction: serving one
-/// project's rules inside another is worse than serving fewer, because a
-/// rule that does not apply here teaches the reader to skim past the block.
+///   only. That is deliberately the conservative direction: serving one
+///   project's rules inside another is worse than serving fewer, because a
+///   rule that does not apply here teaches the reader to skim past the block.
 ///
 /// Why: measured on the live store. Session
 /// start already scoped by project; the moment-of-action surface did not, so
@@ -173,13 +173,13 @@ pub fn session_project(db: &Path, session_id: &str, cwd: Option<&Path>) -> Optio
 /// checkout the session works in.
 ///
 /// - The working folder resolves to a project (`folder_project` is
-/// `Some`): the top of the checkout it sits in (`checkout_top`), a linked
-/// worktree's own root included.
+///   `Some`): the top of the checkout it sits in (`checkout_top`), a linked
+///   worktree's own root included.
 /// - It resolves to none, but the session kept a project (the answer of
-/// `session_project()` came from its fallback): that project's registered
-/// checkout (`registered_checkout`), when it is registered and still valid.
+///   `session_project()` came from its fallback): that project's registered
+///   checkout (`registered_checkout`), when it is registered and still valid.
 /// - Anything else: `checkout_top(cwd)`, which for a folder of no project is
-/// the folder itself - exactly as before.
+///   the folder itself - exactly as before.
 ///
 /// THE HALF OF D4 THIS CLOSES. The path-anchored guards (contains, absent,
 /// absent_all, location) take no project filter: their anchors are resolved
@@ -250,7 +250,7 @@ pub fn registration_notice(
 /// to. The inventory `doctor` needs, because the two defects this module has
 /// now had are both of one shape - an item names a project nothing answers to
 /// - and neither was visible from any surface. A rule scoped out is
-/// indistinguishable from a rule that simply never matched.
+///   indistinguishable from a rule that simply never matched.
 ///
 /// `resolvable` is what the caller found by resolving every checkout it knows
 /// about; anything an item claims that is not in there is orphaned.

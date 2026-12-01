@@ -26,8 +26,8 @@
 //! nothing to do.
 //!
 //! Usage:
-//! restore_attribution --db <2.0 store> --legacy <1.0 store> --checkouts <dir>
-//! ... --apply to make the changes
+//!     restore_attribution --db <2.0 store> --legacy <1.0 store> --checkouts <dir>
+//!     ... --apply to make the changes
 
 use clap::Parser;
 use model::store;

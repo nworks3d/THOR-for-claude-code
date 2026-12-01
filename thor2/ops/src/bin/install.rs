@@ -1767,7 +1767,7 @@ fn run(cli: Cli) -> ExitCode {
     // binary that is not present is the same silent half-install the serve
     // check below refuses - the agent would simply never be able to write,
     // with nothing saying why. A missing binary here becomes `None`, which the
-    // step-3 match turns into a loud refusal, not a dead registration.
+    // old-version match turns into a loud refusal, not a dead registration.
     let mcp_exe = cli.mcp_exe.or_else(|| sibling("mcp")).filter(|p| p.exists());
     let db = match cli.db.or_else(|| data_dir.as_ref().map(|d| thor_core::app_data::resolve(&d.join("thor.db")))) {
         Some(p) => p,

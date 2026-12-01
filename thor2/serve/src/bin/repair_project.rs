@@ -17,8 +17,8 @@
 //! before that fix. It is idempotent: a second run finds nothing to do.
 //!
 //! Usage:
-//! repair_project --db <path> report what it would change
-//! repair_project --db <path> --apply make the changes
+//!     repair_project --db <path> report what it would change
+//!     repair_project --db <path> --apply make the changes
 
 use clap::Parser;
 use model::normalize::normalize_project;

@@ -229,14 +229,14 @@ pub fn project_root_id(key: &str) -> String {
 /// reserved for THOR itself; `None` for every ordinary id.
 ///
 /// - `project-<key>-opened-by-install` and `project-<key>-root-by-install`:
-/// only `installer`. Retracting the project record would otherwise
-/// tombstone it, and no registration could ever land again (D2).
+///   only `installer`. Retracting the project record would otherwise
+///   tombstone it, and no registration could ever land again (D2).
 /// - `evaluation-start-*`: only `eval-machine`.
 /// - `open-no-working-copy-*` and `open-working-tree-differs-*` (THOR's own
-/// open points, `machine_point_id`): only `eval-machine` - it writes one
-/// when a blocker holds a rule and closes it when the blocker lifts.
+///   open points, `machine_point_id`): only `eval-machine` - it writes one
+///   when a blocker holds a rule and closes it when the blocker lifts.
 /// - `teeth-a4-cutoff` (`A4_CUTOFF_ID`): only `retest` - THOR's record of the
-/// one point before which a contains check counts as old stock (Q24).
+///   one point before which a contains check counts as old stock (Q24).
 pub fn reserved_id_owner(entity_id: &str) -> Option<&'static str> {
     let project_record = entity_id.starts_with("project-")
         && (entity_id.ends_with("-opened-by-install") || entity_id.ends_with("-root-by-install"));
@@ -287,7 +287,7 @@ fn db_argument(db: Option<&Path>) -> String {
 /// Two grounds, both refused before anything is read or appended:
 /// - a reserved actor name passed as a plain string (`refuse_reserved_actor`);
 /// - an event on a reserved id (`reserved_id_owner`) by any other actor - a
-/// `SystemActor` of the wrong name included.
+///   `SystemActor` of the wrong name included.
 ///
 /// Public so a write outside this module that appends an event on an item
 /// (the mark writers in `serve::mark`) goes through the very same fence.
@@ -760,14 +760,14 @@ pub fn unsettled_neighbours(
 ///
 /// Deliberately narrow, in three ways:
 /// - It is local. You pay for the one target you are touching, never for a
-/// backlog somewhere else. A toll that says "clear everything first" gets
-/// routed around, and then the store stops growing, which is worse than a
-/// store that is slightly stale.
+///   backlog somewhere else. A toll that says "clear everything first" gets
+///   routed around, and then the store stops growing, which is worse than a
+///   store that is slightly stale.
 /// - It fires on `declare` only, never on `revise` or `retract`. Those ARE
-/// the maintenance; tolling them would charge people for doing the thing.
+///   the maintenance; tolling them would charge people for doing the thing.
 /// - It needs a root. Without one there is nothing to run a check against
-/// and the toll simply does not exist, exactly like every other check in
-/// this system when its anchor does not resolve.
+///   and the toll simply does not exist, exactly like every other check in
+///   this system when its anchor does not resolve.
 pub fn declare_in<'a>(
     store: &mut EventStore,
     session_id: &str,
@@ -788,6 +788,7 @@ pub fn declare_in<'a>(
 /// event body as `"teeth_trial"` (`body_with_trial`); `att` is the tool
 /// server's stamp of the call that makes the write, spliced after it as
 /// `"att"`. `None` for either writes no key.
+// Each argument is a different input of one operation, passed as they are by its 11 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn declare_in_scoped<'a>(
     store: &mut EventStore,
@@ -807,6 +808,7 @@ pub fn declare_in_scoped<'a>(
 /// into the event body (`body_with_because`) the way a revise's is, so `history`
 /// shows it. A dispute (`legitimate_calls`, `may_change`, `accept_refusing`)
 /// on a new rule carries one, and the evaluation reads it back from here.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn declare_in_scoped_because<'a>(
     store: &mut EventStore,
@@ -896,6 +898,7 @@ pub fn declare_scoped<'a>(
 /// carries (`body_with_trial`) and - for the installer's project record only
 /// (`declare_project_record`) - the registered working copy spliced onto the
 /// body as the trailing `"root"`/`"root_at"` keys.
+// Each argument is a different input of one operation, passed as they are by its 4 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn declare_gated(
     store: &mut EventStore,
@@ -1101,7 +1104,7 @@ pub fn revise<'a>(
 /// for every caller with nothing to explain - `pin`, `unpin`, every one-off
 /// repair binary, every test written before this existed. This is strictly
 /// additive.
-// Public and called from model, serve and ops; the values are the whole of one revision, and a parameter struct would change every caller.
+// Each argument is a different input of one operation, passed as they are by about 22 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn revise_because<'a>(
     store: &mut EventStore,
@@ -1118,6 +1121,7 @@ pub fn revise_because<'a>(
 
 /// `revise_because`, with the filing context `declare_in_scoped`
 /// describes - for a revise that files an evaluation report.
+// Each argument is a different input of one operation, passed as they are by its 3 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn revise_because_scoped<'a>(
     store: &mut EventStore,
@@ -1153,6 +1157,7 @@ pub fn revise_because_scoped<'a>(
 /// `teeth_tag_ground` (a new `teeth:` label only with the record that
 /// implies it), and `without_stale_teeth_tags` (a revise that changes what a
 /// trial tried, with no record, drops every old label).
+// Each argument is a different input of one operation, passed as they are by about 36 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn revise_tried_scoped<'a>(
     store: &mut EventStore,
@@ -1581,12 +1586,12 @@ pub fn evaluation_frozen_disputes_owed(store: &EventStore, start: &EvaluationSta
 // SEALED, because a record is data that is built in another crate and read
 // back from the log, so no type can hold it alone (X6):
 // - `TrialRecord` has a private field and no `Deserialize`. From the log a
-// record comes only through `trial_of`; a new one only through
-// `TrialRecord::seal`; and its fields are read-only (`fields`), so a record
-// read back can never be edited into another one.
+//   record comes only through `trial_of`; a new one only through
+//   `TrialRecord::seal`; and its fields are read-only (`fields`), so a record
+//   read back can never be edited into another one.
 // - Two grep tests below (`trial_record_is_built_only_in_teeth_rs`,
-// `trial_record_is_deserialized_only_in_trial_of`) fail when `seal` is
-// called, a record is built, or the key is read anywhere else.
+//   `trial_record_is_deserialized_only_in_trial_of`) fail when `seal` is
+//   called, a record is built, or the key is read anywhere else.
 //
 // Nothing writes a record yet: every caller of the write functions passes
 // `None`, so no write changes behaviour until the trial is switched on.
@@ -2070,22 +2075,22 @@ pub fn current_record(store: &EventStore, id: &str) -> Option<TrialRecord> {
 // text. Exempting `contains` from A4 outright would open a new exit - any
 // line of any file hung on any rule as a "tooth". So:
 // - A4 stays in force for every new write and every revise that sets or
-// changes a check, of every kind (`gate::a4_ground`, untouched here).
+//   changes a check, of every kind (`gate::a4_ground`, untouched here).
 // - The OLD stock gets a one-time exemption: a contains check that stood on
-// the rule, with its text and anchors, at a FIXED cutoff, and that THOR's
-// retest finds biting both ways in the working copy registered for the
-// rule's project, counts as a tooth although its text does not name it.
+//   the rule, with its text and anchors, at a FIXED cutoff, and that THOR's
+//   retest finds biting both ways in the working copy registered for the
+//   rule's project, counts as a tooth although its text does not name it.
 // - The cutoff is recorded ONCE, by THOR's retest, as its own record on the
-// reserved id `A4_CUTOFF_ID` in the log the migration keeps its state in
-// (the trial records); the first record is the only one ever read, so no
-// later write can move it (`a4_cutoff`).
+//   reserved id `A4_CUTOFF_ID` in the log the migration keeps its state in
+//   (the trial records); the first record is the only one ever read, so no
+//   later write can move it (`a4_cutoff`).
 // - The record carries the guarded fragment (`OldContainsStock`) - which
-// literal, in which file - in a form only THOR's retest writes
-// (`old_stock_ground`), so every reader can judge whether it guards the
-// rule's subject.
+//   literal, in which file - in a form only THOR's retest writes
+//   (`old_stock_ground`), so every reader can judge whether it guards the
+//   rule's subject.
 // - Any revise of the rule's check, text or anchors after the cutoff ends it
-// for good: `old_contains_stock` reads the whole log, so even a revise that
-// puts them back does not bring it back, and A4 applies from then on.
+//   for good: `old_contains_stock` reads the whole log, so even a revise that
+//   puts them back does not bring it back, and A4 applies from then on.
 // - No other check kind is ever exempt.
 
 /// The reserved id THOR's record of the A4 cutoff lives on (Q24). Only
@@ -2371,13 +2376,13 @@ impl Settlement {
 /// start record (`Frozen::machine`), never the state of a folder at filing
 /// time:
 /// - a rule the pass found BLOCKED is settled by that blocker for this
-/// evaluation - the machine's open point holds it, not the agent;
+///   evaluation - the machine's open point holds it, not the agent;
 /// - a rule the pass handed to the agent (the frozen batch or the A4 list)
-/// is settled only by a verdict written AFTER the start, by being retracted
-/// or taken off the rule track, or - for a contains check whose literal was
-/// gone - by the literal being back in the registered working copy. A
-/// blocker that appears later settles nothing here: it did not hold at the
-/// start, so the rule was this evaluation's to decide;
+///   is settled only by a verdict written AFTER the start, by being retracted
+///   or taken off the rule track, or - for a contains check whose literal was
+///   gone - by the literal being back in the registered working copy. A
+///   blocker that appears later settles nothing here: it did not hold at the
+///   start, so the rule was this evaluation's to decide;
 /// - any other rule is read by its current verdict alone, with no blocker.
 pub fn settlement(store: &EventStore, id: &str, start: Option<&EvaluationStart>) -> Settlement {
     match start {
@@ -2726,11 +2731,11 @@ fn busiest_narrower_call<'a>(
 /// `pool_rivals` counts completely (see `full_reliable_anchor`), so a write
 /// that would put this item on one already holding `item::MAX_ITEMS` of them
 /// - at ANY weight, not only equal-or-heavier - is refused too, before the
-/// two answers above are even asked. A Moment binding still only ever gets
-/// the warning: the facts that would truly collide with it live at whatever
-/// file or command the moment next fires on, a set this function cannot
-/// enumerate before that happens, and refusing on a guess is how a gate
-/// teaches people to route around it.
+///   two answers above are even asked. A Moment binding still only ever gets
+///   the warning: the facts that would truly collide with it live at whatever
+///   file or command the moment next fires on, a set this function cannot
+///   enumerate before that happens, and refusing on a guess is how a gate
+///   teaches people to route around it.
 pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let mut bindings: Vec<&Binding> =
@@ -3140,11 +3145,12 @@ pub fn pin_block(store: &EventStore, item: &Item) -> Option<PinBlock> {
     standing_overflow_refusal(&candidates, item).map(|refusal| PinBlock::Full { refusal, overflow: is_overflow_pin(item) })
 }
 
+/// Pins as (id, project).
+pub type PinList = Vec<(String, Option<String>)>;
+
 /// The pins kept as exceptions, for doctor: (kept for every conversation although bound to a place,
 /// overflow pins), each as (id, project).
-// Two plain lists of (id, project) pairs, the shape its callers destructure; named types would change that signature.
-#[allow(clippy::type_complexity)]
-pub fn pin_exceptions(store: &EventStore) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
+pub fn pin_exceptions(store: &EventStore) -> (PinList, PinList) {
     let mut place = Vec::new();
     let mut overflow = Vec::new();
     for (id, item) in all_live_items(store).into_iter().filter(|(_, i)| is_standing(i)) {
@@ -4148,8 +4154,8 @@ pub const TEETH_ANCHOR_COLLAPSED_TAG: &str = "teeth:anchor-collapsed";
 /// fires), or there is genuinely nothing that could ever refuse anything
 /// here (no check at all, or `path_exists`, which blocks nothing on its own
 /// - see `serve::absent_guard::location_anchor`'s own doc comment for what
-/// actually turns IT into a block). NEVER used for a check that
-/// simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that.
+///   actually turns IT into a block). NEVER used for a check that
+///   simply could not be TRIED here - see `TEETH_NOT_TRIED_TAG` for that.
 pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 
 /// `TEETH_INFORMING_TAG` does not also
@@ -4173,7 +4179,7 @@ pub const TEETH_INFORMING_TAG: &str = "teeth:informing";
 /// kind (`gate::is_refusing_check`) or `contains`, whose synthesised attempt
 /// never ran at all (`serve::prove::TeethBox::Informing`'s own `tried: None`)
 /// - a check that WAS tried and came back silent (`tried: Some(_)`) is a
-/// real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
+///   real, working test that found nothing, and stays `TEETH_INFORMING_TAG`.
 ///
 /// RESERVED FROM A WRITER exactly like every other `TEETH_TAG_PREFIX` tag -
 /// see that constant's own doc comment; nothing new is needed to protect it,
@@ -4570,41 +4576,32 @@ pub struct WriteVerdict {
     pub why: String,
 }
 
+/// What the attester found about one write: the item, the log seq of the write, whether it was
+/// an attested THOR call, the agent that made it and the reason.
+#[derive(Clone, Copy)]
+pub struct WriteCheck<'a> {
+    pub entity_id: &'a str,
+    pub event_seq: i64,
+    pub attested: bool,
+    pub agent_id: Option<&'a str>,
+    pub why: &'a str,
+}
+
 /// Record the verification of the write at log seq `event_seq` (on item
 /// `entity_id`), once. Only THOR's attester writes this (`actor` must be
 /// `ATTESTER_ACTOR`); a second verification of the same write appends nothing
 /// and returns `Ok(None)` - the first recorded verdict is the one every
 /// reader uses.
-#[allow(clippy::too_many_arguments)]
-pub fn record_write_verification(
-    store: &mut EventStore,
-    session_id: &str,
-    actor: SystemActor,
-    entity_id: &str,
-    event_seq: i64,
-    attested: bool,
-    agent_id: Option<&str>,
-    why: &str,
-) -> Result<Option<Event>, WriteError> {
-    record_write_verification_by(store, session_id, session_id, actor, entity_id, event_seq, attested, agent_id, why)
+pub fn record_write_verification(store: &mut EventStore, session_id: &str, actor: SystemActor, check: &WriteCheck) -> Result<Option<Event>, WriteError> {
+    record_write_verification_by(store, session_id, session_id, actor, check)
 }
 
 /// `record_write_verification`, recorded at the Stop of ANOTHER session
 /// The verdict names the write's own session in its
 /// body, while the event itself is stamped with the recording session - so a
 /// session that checks another's writes never makes that one look active.
-#[allow(clippy::too_many_arguments)]
-pub fn record_write_verification_by(
-    store: &mut EventStore,
-    recorder: &str,
-    session_id: &str,
-    actor: SystemActor,
-    entity_id: &str,
-    event_seq: i64,
-    attested: bool,
-    agent_id: Option<&str>,
-    why: &str,
-) -> Result<Option<Event>, WriteError> {
+pub fn record_write_verification_by(store: &mut EventStore, recorder: &str, session_id: &str, actor: SystemActor, check: &WriteCheck) -> Result<Option<Event>, WriteError> {
+    let WriteCheck { entity_id, event_seq, attested, agent_id, why } = *check;
     if actor.name() != ATTESTER_ACTOR {
         return Err(WriteError::Refused(Refusal {
             problem: format!("a write's verification is recorded by THOR's attester only, not by '{}'", actor.name()),
@@ -4986,12 +4983,12 @@ fn bindings_changed_at(events: &[Event]) -> i64 {
 /// the trigger text only (a command, a file path, "session start" or nothing),
 /// not which binding matched it, so:
 /// - PRECISE where the record is enough: a session-start firing counts only
-/// while the item is still pinned (an `Always` binding);
+///   while the item is still pinned (an `Always` binding);
 /// - FALLBACK for every other firing: one from before the item's last change
-/// of bindings does not count (`bindings_changed_at`).
-/// A revise that leaves the bindings as they are changes nothing here, so it
-/// is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
-/// sessions is returned as it is: it cannot reach the debt either way.
+///   of bindings does not count (`bindings_changed_at`).
+///   A revise that leaves the bindings as they are changes nothing here, so it
+///   is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
+///   sessions is returned as it is: it cannot reach the debt either way.
 pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> HashSet<String> {
     let all: HashSet<String> = servings.iter().map(|(_, s)| s.clone()).collect();
     if all.len() < JUDGEMENT_DEBT_AFTER {
@@ -6220,7 +6217,7 @@ pub fn record_machine_filed_report(store: &mut EventStore, actor: SystemActor, s
 /// froze - the session, N, the judgement list, the open points - is carried
 /// over unchanged. Refused when the record already holds a batch: an
 /// evaluation's lists are written once.
-// Public and called from model and serve; each argument is a different part of the batch record, and a parameter struct would change every caller.
+// Each argument is a different input of one operation, passed as they are by its 12 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn record_evaluation_batch(
     store: &mut EventStore,
@@ -7288,17 +7285,17 @@ fn skip_seqs(store: &EventStore, project: Option<&str>, until_seq: i64) -> HashM
 /// verification of a write (`recorded_write_verdicts`), never from who the
 /// log says wrote it:
 /// - a verdict (`mark`) after the start whose verification says it came
-/// through an attested THOR call of the evaluating session (its subagents
-/// included). A verdict from another session, or one outside an attested
-/// call (a `serve mark` from a shell, a side-door client), settles nothing;
+///   through an attested THOR call of the evaluating session (its subagents
+///   included). A verdict from another session, or one outside an attested
+///   call (a `serve mark` from a shell, a side-door client), settles nothing;
 /// - the item gone from the rule track since the start - retracted, archived,
-/// or revised into a Report (folding a duplicate into another item is
-/// legitimate work) - when the write that took it off is attested for the
-/// evaluating session. The same change through any other door settles
-/// nothing: the item stays owed, and the report can still skip it with a
-/// reason (`not-judgeable`);
+///   or revised into a Report (folding a duplicate into another item is
+///   legitimate work) - when the write that took it off is attested for the
+///   evaluating session. The same change through any other door settles
+///   nothing: the item stays owed, and the report can still skip it with a
+///   reason (`not-judgeable`);
 /// - a `not-judgeable:<id>:<reason>` tag on the report skips it for this
-/// filing (the item stays owed store-wide).
+///   filing (the item stays owed store-wide).
 ///
 /// A PINNED item is skipped: neither owed nor settled (mark refuses a pinned
 /// item, so a verdict could never be given).
@@ -7823,23 +7820,23 @@ pub const STILL_DECIDING: &str =
 ///
 /// IN ORDER:
 /// - `ctx: None` - the write brings no filing context (`FilingContext`): the
-/// model CLI, a replica's drain, a one-off binary, a test without an
-/// attested fixture, the tool server on a side door. REFUSED, never waived:
-/// such a report could never count.
+///   model CLI, a replica's drain, a one-off binary, a test without an
+///   attested fixture, the tool server on a side door. REFUSED, never waived:
+///   such a report could never count.
 /// - the evaluation is void, or an item on its frozen lists (or its start
-/// record) was written in its window outside an attested THOR call of the
-/// evaluating session and not by one of THOR's own actors (D10): refused -
-/// an evaluation whose list was changed behind it cannot count. The tool
-/// server then closes the start record as void (`record_evaluation_void`).
+///   record) was written in its window outside an attested THOR call of the
+///   evaluating session and not by one of THOR's own actors (D10): refused -
+///   an evaluation whose list was changed behind it cannot count. The tool
+///   server then closes the start record as void (`record_evaluation_void`).
 /// - THOR's machine pass has not finished (the start record holds no batch:
-/// the hook was killed between its two writes): nothing can be filed yet,
-/// and the session's next Stop finishes the pass.
+///   the hook was killed between its two writes): nothing can be filed yet,
+///   and the session's next Stop finishes the pass.
 /// - the frozen judgement list (`evaluation_judgement_owed`) and the frozen
-/// batch and A4 list (`evaluation_frozen_batch_owed`) are settled. Only the
-/// frozen ids are read. Every verdict and every write that settles one is
-/// judged by its RECORDED attestation; a write of the filing turn has none
-/// yet, counts as not yet attested, and the refusal says to end the turn
-/// once (`TURN_NOT_ENDED`).
+///   batch and A4 list (`evaluation_frozen_batch_owed`) are settled. Only the
+///   frozen ids are read. Every verdict and every write that settles one is
+///   judged by its RECORDED attestation; a write of the filing turn has none
+///   yet, counts as not yet attested, and the refusal says to end the turn
+///   once (`TURN_NOT_ENDED`).
 fn check_evaluation_report_filing(store: &EventStore, item: &Item, ctx: Option<&FilingContext>) -> Option<Refusal> {
     if !gate::is_evaluation_report(item) {
         return None;
@@ -8659,9 +8656,8 @@ struct HealthFacts {
 }
 
 fn health_facts(window: &[Event], place: &str, host_wide_ids: &HashSet<String>) -> HealthFacts {
-    // A local pair of lists of (flag, text) pairs, used on the next few lines only; a named type would add more than it names.
-    #[allow(clippy::type_complexity)]
-    let (host_wide, faults): (Vec<(bool, String)>, Vec<(bool, String)>) = window
+    type Flagged = Vec<(bool, String)>;
+    let (host_wide, faults): (Flagged, Flagged) = window
         .iter()
         .filter(|e| e.kind == EventKind::GateStoodAside && e.actor == ATTESTER_ACTOR)
         .filter_map(|e| {
@@ -10426,6 +10422,7 @@ pub fn retract_on_owner_words<'a>(
     retract_gated(store, session_id, lineage_id, actor, entity_id, reason, att, true)
 }
 
+// Each argument is a different input of one operation, passed as they are by its one call site; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn retract_gated<'a>(
     store: &mut EventStore,
@@ -10616,7 +10613,7 @@ fn retract_would_lose_a_check(store: &EventStore, id: &str, item: &Item, reason:
 ///
 /// `att` is the tool server's stamp of the call that makes the resolve (step
 /// 12), spliced onto the body as `"att"`; `None` writes no key.
-// Public and called from the tool server and the installer with these values; a parameter struct would change every caller.
+// Each argument is a different input of one operation, passed as they are by about 55 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve<'a>(
     store: &mut EventStore,
@@ -10856,8 +10853,8 @@ pub fn revise_project_root_for(
 // - `nothing`: `serve inventory` itself found nothing in an unordered place;
 // - `tidy`: `install --tidy` itself carried a plan out (folders, files, log);
 // - `settled`: the Stop hook verified the rest (a refusal quoted from the
-// person's own prompt, or a tidy event that follows the person's answer)
-// and wrote this as its last act, right before it retracts the note.
+//   person's own prompt, or a tidy event that follows the person's answer)
+//   and wrote this as its last act, right before it retracts the note.
 //
 // The model layer only keeps the log and the guard; the transcript checks
 // live in `serve::order_earlier`.
@@ -12849,7 +12846,7 @@ mod tests {
     /// Record the write at `seq` on `id` as an attested THOR call of
     /// `session`, the way the session's Stop records it.
     fn attest(store: &mut EventStore, session: &str, id: &str, seq: i64) {
-        record_write_verification(store, session, SystemActor::new(ATTESTER_ACTOR), id, seq, true, None, "fixture: attested").unwrap();
+        record_write_verification(store, session, SystemActor::new(ATTESTER_ACTOR), &WriteCheck { entity_id: id, event_seq: seq, attested: true, agent_id: None, why: "fixture: attested" }).unwrap();
     }
 
     #[test]
@@ -13218,7 +13215,7 @@ mod tests {
     fn mark_verified(store: &mut EventStore, id: &str, session: &str, attested: bool) -> i64 {
         let seq = store.append_event(session, session, "mcp", EventKind::ItemMarkedUseful, id, None, "{}").unwrap().seq;
         let why = if attested { "fixture: attested" } else { "fixture: no toolUseId in the call's _meta" };
-        record_write_verification(store, session, SystemActor::new(ATTESTER_ACTOR), id, seq, attested, None, why).unwrap();
+        record_write_verification(store, session, SystemActor::new(ATTESTER_ACTOR), &WriteCheck { entity_id: id, event_seq: seq, attested, agent_id: None, why }).unwrap();
         seq
     }
 
@@ -14209,7 +14206,7 @@ mod tests {
 
         let useful = mark_verified(&mut store, "mp-useful", "mp-session", true);
         let noise = store.append_event("mp-session", "mp-session", "mcp", EventKind::ItemMarkedNoise, "mp-noise", None, "{}").unwrap().seq;
-        record_write_verification(&mut store, "mp-session", SystemActor::new(ATTESTER_ACTOR), "mp-noise", noise, true, Some("a1"), "fixture").unwrap();
+        record_write_verification(&mut store, "mp-session", SystemActor::new(ATTESTER_ACTOR), &WriteCheck { entity_id: "mp-noise", event_seq: noise, attested: true, agent_id: Some("a1"), why: "fixture" }).unwrap();
         let settled = settle_by_naming_the_trigger(&mut store, "mp-batch");
         attest(&mut store, "mp-session", "mp-batch", settled.seq);
         store.append_event("x", "x", "hook", EventKind::GateRefused, "mp-batch", None, "{}").unwrap();
@@ -17493,9 +17490,8 @@ mod tests {
     }
     #[test]
     fn the_verdict_names_every_field_that_changed_since_the_trial() {
-        // A table of (name, change to apply, expected words) used by this test only; a named type would only rename it.
-        #[allow(clippy::type_complexity)]
-        let cases: Vec<(&str, Box<dyn Fn(&mut Item)>, &str)> = vec![
+        type Change = Box<dyn Fn(&mut Item)>;
+        let cases: Vec<(&str, Change, &str)> = vec![
             ("k", Box::new(|i: &mut Item| i.kind = Kind::Orientation), "its kind changed after its last trial"),
             (
                 "b",
@@ -17937,9 +17933,8 @@ mod tests {
     /// key keeps it.
     #[test]
     fn a_revise_without_a_record_that_changes_the_fingerprint_drops_every_teeth_label() {
-        // A table of (name, change to apply) used by this test only; a named type would only rename it.
-        #[allow(clippy::type_complexity)]
-        let changes: Vec<(&str, Box<dyn Fn(&mut Item)>)> = vec![
+        type Change = Box<dyn Fn(&mut Item)>;
+        let changes: Vec<(&str, Change)> = vec![
             ("kind", Box::new(|i: &mut Item| i.kind = Kind::Orientation)),
             ("text", Box::new(|i: &mut Item| i.text = "Never run `git push --force` on main, ever.".to_string())),
             ("bindings", Box::new(|i: &mut Item| i.bindings.push(Binding::Always))),
@@ -17959,9 +17954,7 @@ mod tests {
             assert_eq!(head_tags(&store, &item.id), vec!["gotcha".to_string()], "{field}: the stale label is gone");
             assert!(matches!(current_verdict(&store, &item.id), CurrentVerdict::Undecided { .. }), "{field}");
         }
-        // A table of (name, change to apply) used by this test only; a named type would only rename it.
-        #[allow(clippy::type_complexity)]
-        let keeps: Vec<(&str, Box<dyn Fn(&mut Item)>)> = vec![
+        let keeps: Vec<(&str, Change)> = vec![
             ("tags", Box::new(|i: &mut Item| i.tags.push("more".to_string()))),
             ("falsifier", Box::new(|i: &mut Item| i.falsifier = Some("A force push to main turns out harmless, twice.".to_string()))),
             ("key", Box::new(|i: &mut Item| i.key = Some("k".to_string()))),

@@ -11,14 +11,14 @@
 //!
 //! SAFE BY CONSTRUCTION
 //! - The copy is never edited in place: the pull works on a staged copy of the
-//! store file (`<db>.pulling`) and swaps it in with two renames only when
-//! the staged chain tip equals the source's last event, hash included.
+//!   store file (`<db>.pulling`) and swaps it in with two renames only when
+//!   the staged chain tip equals the source's last event, hash included.
 //! - The swap is refused (the old copy stays) if anything holds the live copy
-//! open, if a stale `-wal` sits beside it, or if a rename fails.
+//!   open, if a stale `-wal` sits beside it, or if a rename fails.
 //! - A store that exists and carries no copy marker is NEVER replaced: the
-//! pull cannot be pointed at a main store by mistake.
+//!   pull cannot be pointed at a main store by mistake.
 //! - Every failure is recorded in the marker (`last_error`) and leaves the old
-//! copy in use: fail open, one line.
+//!   copy in use: fail open, one line.
 //!
 //! SELECTIVE COPY. When the marker holds a selection (`scopes`,
 //! `include_global`), the copy is not the whole log but a filtered derivative
@@ -266,6 +266,7 @@ impl Drop for Source {
 }
 
 /// Delete a folder tree, including the read-only files git leaves in it.
+// The Windows read-only attribute is cleared here; clippy's concern is the world-writable mode bit on Unix.
 #[allow(clippy::permissions_set_readonly_false)]
 fn remove_tree(path: &Path) {
     fn writable(path: &Path) {

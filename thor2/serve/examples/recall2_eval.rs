@@ -5,23 +5,23 @@
 //! the rebuild shape the method:
 //!
 //! 1. 2.0's lookup has NO bm25 side - it is a plain substring match plus a pure
-//! cosine sidecar. So there is no fusion lambda to tune (unlike 1.0). The one
-//! tunable knob is the silence-gate FLOOR (`MIN_SIMILARITY`, live default
-//! 0.45). This harness sweeps it.
+//!    cosine sidecar. So there is no fusion lambda to tune (unlike 1.0). The one
+//!    tunable knob is the silence-gate FLOOR (`MIN_SIMILARITY`, live default
+//!    0.45). This harness sweeps it.
 //! 2. The 460 battery was built for 1.0, which also held code/doc CHUNKS that 2.0
-//! deliberately offloads to the code index (the fact store has 0 chunks). A
-//! query whose gold is such a chunk is unanswerable by 2.0's *fact* lookup by
-//! design. So a query counts ONLY if its gold fact actually EXISTS in the 2.0
-//! store - a content-match (>= half of the gold's key terms) against the live
-//! corpus. The surviving count per category is reported: it is itself part of
-//! the answer ("how much of the old battery even applies to 2.0's fact door").
+//!    deliberately offloads to the code index (the fact store has 0 chunks). A
+//!    query whose gold is such a chunk is unanswerable by 2.0's *fact* lookup by
+//!    design. So a query counts ONLY if its gold fact actually EXISTS in the 2.0
+//!    store - a content-match (>= half of the gold's key terms) against the live
+//!    corpus. The surviving count per category is reported: it is itself part of
+//!    the answer ("how much of the old battery even applies to 2.0's fact door").
 //!
 //! Matching is at the CONTENT level (the gold's key terms), never the 1.0 seq/id,
 //! because the migration re-typed every fact into a new id space but preserved the
 //! text. Read-only; point it at a COPY of the store, never the live one.
 //!
 //! Run: RECALL2_DB=<copy of thor.db> \
-//! cargo run --release --features semantic --example recall2_eval
+//!      cargo run --release --features semantic --example recall2_eval
 
 use model::item::Kind;
 use serde_json::Value;

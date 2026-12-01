@@ -43,9 +43,9 @@
 //! tool only ever reads, never redefines.
 //!
 //! Run (from the `thor2` workspace root):
-//! CHECK_CENSUS_DB=<path to a COPY of a store> \
-//! CHECK_CENSUS_ROOT=<path to a checkout the checks were written against> \
-//! cargo run -p serve --example check_census
+//!   CHECK_CENSUS_DB=<path to a COPY of a store> \
+//!   CHECK_CENSUS_ROOT=<path to a checkout the checks were written against> \
+//!   cargo run -p serve --example check_census
 
 use model::check::{run, Outcome};
 use model::item::Check;

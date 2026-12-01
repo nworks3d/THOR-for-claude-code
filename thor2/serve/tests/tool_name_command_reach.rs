@@ -96,7 +96,7 @@ fn a_command_bound_rule_is_served_on_the_named_tools_own_call() {
 /// Why: a Command anchor naming a specific tool must
 /// not turn into a blanket rule that fires on every tool call. A Read call
 /// - unrelated, and carrying no "command" field either - must not serve an
-/// item bound only to Command "Agent".
+///   item bound only to Command "Agent".
 #[test]
 fn a_command_bound_rule_is_not_served_on_an_unrelated_tools_call() {
     let dir = tempfile::tempdir().unwrap();

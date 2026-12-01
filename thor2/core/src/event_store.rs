@@ -5,6 +5,12 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
+/// A verdict event: seq, kind, item id and the place its body names, when it names one.
+pub type VerdictPlace = (i64, EventKind, String, Option<String>);
+
+/// A firing or verdict event: seq, kind, item id, actor and session.
+pub type FiringOrVerdict = (i64, EventKind, String, String, String);
+
 #[derive(Debug, Clone)]
 pub struct Event {
     pub seq: i64,
@@ -203,15 +209,15 @@ fn frame(field: &str) -> String {
 /// of fields are deliberately OUTSIDE the hash:
 ///
 /// - the storage `seq`: a hub-assigned counter, not part of the event's
-/// meaning; its integrity is enforced structurally by fsck (seq must be
-/// contiguous from 1, and the prev_hash chain binds every event to its exact
-/// position - rewriting a position forces rewriting the whole suffix, true
-/// with or without seq in the hash, since M0 carries no external signature);
+///   meaning; its integrity is enforced structurally by fsck (seq must be
+///   contiguous from 1, and the prev_hash chain binds every event to its exact
+///   position - rewriting a position forces rewriting the whole suffix, true
+///   with or without seq in the hash, since M0 carries no external signature);
 /// - the provenance fields `actor`, `session_id`, `lineage_id`: per the schema
-/// these are display/provenance-only and never decision input, so M0 does
-/// NOT make them tamper-evident. A rewrite of actor/session/lineage on a row
-/// passes fsck; that is an accepted M0 stance, not a covered field. (If
-/// provenance ever needs tamper-evidence, add it to the canonical then.)
+///   these are display/provenance-only and never decision input, so M0 does
+///   NOT make them tamper-evident. A rewrite of actor/session/lineage on a row
+///   passes fsck; that is an accepted M0 stance, not a covered field. (If
+///   provenance ever needs tamper-evidence, add it to the canonical then.)
 ///
 /// An empty-string parent_rev is normalized to "no parent" before hashing (see
 /// insert_event), so `None` and `Some("")` can never denote distinct events.
@@ -443,7 +449,7 @@ fn query_events_by_entity(conn: &Connection, entity_id: &str) -> SqlResult<Vec<E
 /// write lock. seq and prev_hash are read on that same handle, inside the
 /// transaction: two writers can therefore never observe the same
 /// MAX(seq)/last hash and race each other. The caller commits.
-// Each argument is a different column of the one event row, and six call sites pass them as they are; a struct would only move them.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn insert_event(
     conn: &Connection,
@@ -687,16 +693,16 @@ impl EventStore {
     /// leaves them behind (on a closed copy: two new files
     /// after one read). So:
     /// - no `-wal` beside the store: nothing is writing to it right now and
-    /// every committed page is in the main file, so it is opened
-    /// `immutable` - read straight from the file, no companion created. The
-    /// price, stated rather than hidden: a writer that starts DURING this
-    /// read is not seen, and in the worst case the read fails, which a
-    /// hook caller treats as "nothing to say".
+    ///   every committed page is in the main file, so it is opened
+    ///   `immutable` - read straight from the file, no companion created. The
+    ///   price, stated rather than hidden: a writer that starts DURING this
+    ///   read is not seen, and in the worst case the read fails, which a
+    ///   hook caller treats as "nothing to say".
     /// - a `-wal` present: another connection is live (or one was copied along
-    /// with the store), so the companions already exist and are read
-    /// through normally. Every reader of a live WAL store takes its read
-    /// lock in the `-shm` index; that is SQLite's own coordination file,
-    /// not store content, and it is the one file a read can still touch.
+    ///   with the store), so the companions already exist and are read
+    ///   through normally. Every reader of a live WAL store takes its read
+    ///   lock in the `-shm` index; that is SQLite's own coordination file,
+    ///   not store content, and it is the one file a read can still touch.
     pub fn open_read_only(path: &Path) -> anyhow::Result<Self> {
         anyhow::ensure!(path.is_file(), "no THOR store at {} - a read-only open never creates one", path.display());
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -1560,7 +1566,7 @@ impl EventStore {
         Ok(issues)
     }
 
-    // Public and called all over the workspace with these values; a parameter struct would change every caller.
+    // Each argument is a different input of one operation, passed as they are by about 386 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn append_event(
         &mut self,
@@ -1605,6 +1611,7 @@ impl EventStore {
     /// spliced onto the body as the trailing key `"att"`. Every reader of a
     /// resolve body reads `keep_rev` and `discarded` by name, so the extra key
     /// changes nothing for them.
+    // Each argument is a different input of one operation, passed as they are by its 3 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn append_resolve_stamped(
         &mut self,
@@ -1674,7 +1681,7 @@ impl EventStore {
     /// diverged entity then rejects with "resolve first". This is the safe write
     /// path for agents (MCP): plain `append_event` stays the raw, branch-capable
     /// primitive.
-    // Public and called with the same values as append_event; a parameter struct would change every caller.
+    // Each argument is a different input of one operation, passed as they are by about 49 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn append_mutate_checked(
         &mut self,
@@ -1790,12 +1797,12 @@ impl EventStore {
     /// write lock, so a concurrent writer process (another MCP server, a running
     /// `thor import`) cannot slip an equal fact between check and append:
     /// - the entity must not exist yet: a second parentless root would silently
-    /// ADD a contested head (create is never an upsert);
+    ///   ADD a contested head (create is never an upsert);
     /// - no live (non-retracted) head accepted by `is_dup` may exist; the caller
-    /// supplies the near-duplicate predicate over
-    /// (entity_id, effective_project, head_body).
-    /// On conflict nothing is written and a typed MutateConflict names the
-    /// blocking entity (reason "already exists" or "near-duplicate").
+    ///   supplies the near-duplicate predicate over
+    ///   (entity_id, effective_project, head_body).
+    ///   On conflict nothing is written and a typed MutateConflict names the
+    ///   blocking entity (reason "already exists" or "near-duplicate").
     pub fn append_created_unique<F>(
         &mut self,
         session_id: &str,
@@ -1974,9 +1981,7 @@ impl EventStore {
     /// body names, when it names one. The body is read only for the rows that
     /// carry a place at all (a `LIKE` on the column), so a long log of plain
     /// verdicts costs no more than `event_kinds_of` did.
-    // One log row as a plain tuple, the shape its callers destructure; a named row type would change that signature.
-    #[allow(clippy::type_complexity)]
-    pub fn verdict_places(&self) -> SqlResult<Vec<(i64, EventKind, String, Option<String>)>> {
+    pub fn verdict_places(&self) -> SqlResult<Vec<VerdictPlace>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, CASE WHEN body LIKE '%\"place\"%' THEN body ELSE NULL END FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise') ORDER BY seq",
         )?;
@@ -2025,9 +2030,7 @@ impl EventStore {
     /// WHICH session it fired (so a session is only asked about what it was
     /// there to see). Same scan shape as `event_kinds_with_actor`: three
     /// small columns more, still no bodies.
-    // One log row as a plain tuple, the shape its callers destructure; a named row type would change that signature.
-    #[allow(clippy::type_complexity)]
-    pub fn firings_and_verdicts(&self) -> SqlResult<Vec<(i64, EventKind, String, String, String)>> {
+    pub fn firings_and_verdicts(&self) -> SqlResult<Vec<FiringOrVerdict>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, actor, session_id FROM event \
              WHERE kind IN ('item_served', 'item_marked_useful', 'item_marked_noise') ORDER BY seq",
@@ -3263,10 +3266,10 @@ mod tests {
         // Two independent claims, each with its own assertion (the earlier
         // version asserted only is_err, which passes whether or not seq is
         // hashed - so it proved neither half):
-        // (a) seq is NOT in the hash: the stored this_hash still equals a
-        // recompute over the semantic fields after seq is changed;
-        // (b) the tamper is nonetheless caught, specifically by the
-        // contiguity check (not incidentally by a hash mismatch).
+        //   (a) seq is NOT in the hash: the stored this_hash still equals a
+        //       recompute over the semantic fields after seq is changed;
+        //   (b) the tamper is nonetheless caught, specifically by the
+        //       contiguity check (not incidentally by a hash mismatch).
         use crate::auditor::verify_chain_integrity;
         let mut store = EventStore::in_memory().unwrap();
         store

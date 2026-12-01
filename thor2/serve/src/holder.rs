@@ -13,11 +13,11 @@
 //! project, the HOLDER is:
 //!
 //! 1. the session that runs the project's open evaluation (the one-evaluation-per-project rule,
-//! read from the log), else
+//!    read from the log), else
 //! 2. the session currently held for the project's debt - a lease in a small
-//! sidecar beside the store, written when a Stop holds a session for the
-//! project's debt and released at a Stop of that session that holds it for
-//! nothing, else
+//!    sidecar beside the store, written when a Stop holds a session for the
+//!    project's debt and released at a Stop of that session that holds it for
+//!    nothing, else
 //! 3. the first session asked: it takes the lease.
 //!
 //! Another session working in the same project is not held for any of those

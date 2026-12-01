@@ -140,13 +140,13 @@ pub struct Judgement {
 /// Every PreToolUse guard, in hook order, for one tool call - the three
 /// values the hook resolves from the payload's working directory:
 /// - `project`: the session's project (`project::session_project` - the
-/// folder's own, else the one the session last worked in);
+///   folder's own, else the one the session last worked in);
 /// - `root`: the folder every check path resolves against, the top of the
-/// checkout the session works in (`project::guard_root` - after a drift
-/// into a folder of no project, the registered checkout of the project the
-/// session kept);
+///   checkout the session works in (`project::guard_root` - after a drift
+///   into a folder of no project, the registered checkout of the project the
+///   session kept);
 /// - `cwd`: the session's working folder itself, which a RELATIVE path in a
-/// call is relative to (`judged_path`).
+///   call is relative to (`judged_path`).
 pub fn pre_tool(
     store: &EventStore,
     tool_name: &str,
@@ -237,23 +237,23 @@ fn judged_in(
 /// The five arms, in order:
 /// 1. location (`find_location_violation`);
 /// 2. the ranked content pool (`find_violation`) - a path-anchored content
-/// rule, the most specific statement about this file;
+///    rule, the most specific statement about this file;
 /// 3. content for a rule bound to a DIRECTORY (`find_dir_content_violation`):
-/// `rank::select` drops such an item on a kind mismatch before it compares
-/// a path, so it has to come from the kind-narrowed location pool;
+///    `rank::select` drops such an item on a kind mismatch before it compares
+///    a path, so it has to come from the kind-narrowed location pool;
 /// 4. the self-contained form (`find_forbidden_violation`): a `Forbidden`
-/// check has no anchor, so its Always binding carries its reach - every
-/// write to every file. It needs no root but does need the session's
-/// project, like the command arms: the literal carries no location, so
-/// without it one project's forbidden text would refuse a write in every
-/// other checkout (see `in_session_project`);
+///    check has no anchor, so its Always binding carries its reach - every
+///    write to every file. It needs no root but does need the session's
+///    project, like the command arms: the literal carries no location, so
+///    without it one project's forbidden text would refuse a write in every
+///    other checkout (see `in_session_project`);
 /// 5. the mirror image of all four (`find_missing_required`): not a literal
-/// that must not appear, but one that must not disappear. Fed the file's
-/// content AFTER the call (`absent_guard::content_after_write`), never the
-/// fragment the call carries - a replacement fragment almost never
-/// contains the required literal. A content it cannot resolve means this
-/// arm simply does not run. Last, because an offending fragment someone
-/// can see beats an absence they cannot.
+///    that must not appear, but one that must not disappear. Fed the file's
+///    content AFTER the call (`absent_guard::content_after_write`), never the
+///    fragment the call carries - a replacement fragment almost never
+///    contains the required literal. A content it cannot resolve means this
+///    arm simply does not run. Last, because an offending fragment someone
+///    can see beats an absence they cannot.
 ///
 /// A relative `file_path` names a file under the session's working folder
 /// `cwd`, not under `root`; every arm judges the file it really names

@@ -53,8 +53,8 @@
 //! difference.
 //!
 //! Usage:
-//! import_noise --db <2.0 store> --ledger <1.0 ledger.db>
-//! ... --apply to write
+//!     import_noise --db <2.0 store> --ledger <1.0 ledger.db>
+//!     ... --apply to write
 
 use clap::Parser;
 use std::collections::BTreeMap;

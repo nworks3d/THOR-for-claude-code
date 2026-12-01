@@ -47,18 +47,18 @@
 //! is on disk at the Stop (the hook's
 //! attachments are written only after the tool finished):
 //! - `check_call_in_flight` (the writer) looks for POSITIVE evidence of a side
-//! door only - no tool call id in the call's `_meta`, no session id in the
-//! server's environment, or the transcript already holding that id under
-//! another tool or other arguments. A line not on disk yet is `Unseen`,
-//! never a refusal and never a wait. It refuses nothing by itself: the
-//! answer rides in the write's `att` stamp.
+//!   door only - no tool call id in the call's `_meta`, no session id in the
+//!   server's environment, or the transcript already holding that id under
+//!   another tool or other arguments. A line not on disk yet is `Unseen`,
+//!   never a refusal and never a wait. It refuses nothing by itself: the
+//!   answer rides in the write's `att` stamp.
 //! - `verify_write` (the reader, at the Stop) demands all three lines: the
-//! tool_use with the same THOR tool and argument digest, THOR's PreToolUse
-//! marker for it in a hook attachment (`write_marker` - a hand-fed hook run
-//! prints it into a Bash result, never into an attachment), and a result
-//! naming this write's own `event seq N` (a replayed real id names another
-//! seq). `record_write_verifications` records the answer once per write, at
-//! every Stop of the session; every reader uses only that record.
+//!   tool_use with the same THOR tool and argument digest, THOR's PreToolUse
+//!   marker for it in a hook attachment (`write_marker` - a hand-fed hook run
+//!   prints it into a Bash result, never into an attachment), and a result
+//!   naming this write's own `event seq N` (a replayed real id names another
+//!   seq). `record_write_verifications` records the answer once per write, at
+//!   every Stop of the session; every reader uses only that record.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -487,16 +487,16 @@ pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's ch
 /// was recorded as field evidence - the rules it was judging became
 /// "proven" by calls made for that purpose. Two shapes the log can show:
 /// - the session had its own evaluation open at the refusal
-/// (`model::store::evaluation_open_in_session_at`);
+///   (`model::store::evaluation_open_in_session_at`);
 /// - the session itself wrote the rule's check in force at the refusal, the
-/// refusal side of D6
-/// nothing; a refusal it provokes proves nothing either). A check THOR's
-/// own actors set is not a writing session's.
+///   refusal side of the rule (a real call planted by the writing session stops
+///   nothing; a refusal it provokes proves nothing either). A check THOR's
+///   own actors set is not a writing session's.
 ///
 /// `Some(why)` for a self-proof, `None` otherwise. What stays open: a
 /// session that plants a refused call outside both - before its evaluation
-/// starts, on a rule someone else wrote - looks exactly like a real call
-/// (N15 in the step-20 report); a refusal only ever sets the "proven" label,
+/// starts, on a rule someone else wrote - looks exactly like a real call;
+/// a refusal only ever sets the "proven" label,
 /// never a settlement.
 ///
 /// While a `keep_self_proofs` guard is held, each answer is kept: a report asks
@@ -680,15 +680,15 @@ fn reads_a_command(item: &Item) -> bool {
 /// THE ONE PREDICATE (K6): whether refusal `event` is field evidence for
 /// `item`'s CURRENT check. All of:
 /// - a `gate_refused` stamped by the hook, from a UUID-shaped session the log
-/// shows other served activity for;
+///   shows other served activity for;
 /// - after the current check was set (`since`, from `check_since`);
 /// - carrying a tool call id;
 /// - with a recorded `attester` verdict (`verdicts`, from
-/// `model::store::recorded_refusal_verdicts`) saying the session's
-/// transcript holds that call and the hook's block of it naming this rule;
+///   `model::store::recorded_refusal_verdicts`) saying the session's
+///   transcript holds that call and the hook's block of it naming this rule;
 /// - and, for a check that reads a command, the refused command is still
-/// refused by the check as it stands - tried through the hook's own
-/// pipeline (`teeth::refuses_call`), never a second matcher.
+///   refused by the check as it stands - tried through the hook's own
+///   pipeline (`teeth::refuses_call`), never a second matcher.
 ///
 /// Nothing else ever counts: not an unrecorded refusal, however real, and
 /// not a served event (a hand-fed payload can make those).
@@ -726,6 +726,7 @@ fn session_was_served(store: &EventStore, session: &str) -> bool {
 
 /// `is_field_refusal_known`, with the "the session was served something"
 /// question given as a function.
+// Each argument is a different input of one operation, passed as they are by its 2 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn field_refusal_with(
     store: &EventStore,
@@ -1154,17 +1155,7 @@ pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &s
         if session_transcripts(root, &writer).is_empty() {
             for (id, seq) in writes {
                 let why = format!("no transcript of session {writer} is on this machine, so its call cannot be checked");
-                let written = model::store::record_write_verification_by(
-                    store,
-                    session,
-                    &writer,
-                    SystemActor::new(ATTESTER_ACTOR),
-                    &id,
-                    seq,
-                    false,
-                    None,
-                    &why,
-                );
+                let written = model::store::record_write_verification_by(store, session, &writer, SystemActor::new(ATTESTER_ACTOR), &model::store::WriteCheck { entity_id: &id, event_seq: seq, attested: false, agent_id: None, why: &why });
                 if matches!(written, Ok(Some(_))) {
                     recorded += 1;
                 }
@@ -1529,17 +1520,7 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
             }
             WriteAttestation::Unattested(why) => (false, None, why),
         };
-        let written = model::store::record_write_verification_by(
-            store,
-            recorder,
-            session,
-            SystemActor::new(ATTESTER_ACTOR),
-            &event.entity_id,
-            event.seq,
-            attested,
-            agent_id.as_deref(),
-            &why,
-        );
+        let written = model::store::record_write_verification_by(store, recorder, session, SystemActor::new(ATTESTER_ACTOR), &model::store::WriteCheck { entity_id: &event.entity_id, event_seq: event.seq, attested, agent_id: agent_id.as_deref(), why: &why });
         if matches!(written, Ok(Some(_))) {
             recorded += 1;
         }
@@ -2525,6 +2506,7 @@ pub mod fixture {
     /// under `target`, the session's transcript under `root` holds the call
     /// and its block, and the verification is recorded as a Stop would.
     /// Returns the refusal's log seq.
+    // Each argument is a different input of one operation, passed as they are by its 16 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn field_refusal(
         store: &mut EventStore,
@@ -2715,7 +2697,7 @@ pub mod fixture {
         for event in writes.iter().filter(|e| !done.contains_key(&e.seq)) {
             let actor = SystemActor::new(ATTESTER_ACTOR);
             let why = "fixture: the session's transcript holds the call";
-            if let Ok(Some(_)) = model::store::record_write_verification(store, session, actor, &event.entity_id, event.seq, true, None, why) {
+            if let Ok(Some(_)) = model::store::record_write_verification(store, session, actor, &model::store::WriteCheck { entity_id: &event.entity_id, event_seq: event.seq, attested: true, agent_id: None, why }) {
                 recorded += 1;
             }
         }

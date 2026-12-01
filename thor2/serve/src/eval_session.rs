@@ -17,13 +17,13 @@
 //! WHAT STARTS ONE. Three signals, all in the hook (`bin/serve.rs`):
 //! - the Stop hook asking for the evaluation;
 //! - the owner typing the routine's command as the first word of a prompt
-//! (`/t-eval` or `/thor-eval`, or a name listed in `extra_names_path`) -
-//! always, whether or not the evaluation is due yet, and never from a
-//! prompt a subagent receives;
+//!   (`/t-eval` or `/thor-eval`, or a name listed in `extra_names_path`) -
+//!   always, whether or not the evaluation is due yet, and never from a
+//!   prompt a subagent receives;
 //! - a `Skill` (or `SlashCommand`) call naming the routine, but ONLY while
-//! the evaluation is actually due (the Stop hook would ask for it now).
-//! Otherwise that call starts nothing and gets one of two plain answers
-//! (`not_due_note`, `continue_note`).
+//!   the evaluation is actually due (the Stop hook would ask for it now).
+//!   Otherwise that call starts nothing and gets one of two plain answers
+//!   (`not_due_note`, `continue_note`).
 //!
 //! An evaluation stays open until its own report is on the log (or it grows
 //! older than `model::store::EVALUATION_OPEN_HOURS`), so a second signal - an
@@ -51,8 +51,8 @@
 //! `retest`, the only name the store takes that mark from). A rule held by
 //! something only the owner can lift
 //! - no registered working copy, a working tree that is mid-change - goes to
-//! THOR's own open point for that subject, written and closed by
-//! `eval-machine`. Only what needs the agent is handed to the session.
+//!   THOR's own open point for that subject, written and closed by
+//!   `eval-machine`. Only what needs the agent is handed to the session.
 
 use crate::legit::Corpus;
 use crate::project;

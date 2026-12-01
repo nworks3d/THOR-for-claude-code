@@ -14,8 +14,8 @@
 //! Pure text matching only, same as capture_eval.rs - no store is opened.
 //!
 //! Run (from the thor2 workspace root), pointing at a candidate rulebook:
-//! CAPTURE_EVAL_RULEBOOK=guard-capture-trigger-wide.example.json \
-//! cargo run -p serve --example capture_eval_wide
+//!   CAPTURE_EVAL_RULEBOOK=guard-capture-trigger-wide.example.json \
+//!     cargo run -p serve --example capture_eval_wide
 //!
 //! Reads ONLY the tuning sets (capture-eval-decisions.json,
 //! capture-eval-near-miss.json) by default - the fresh hold-out sets are

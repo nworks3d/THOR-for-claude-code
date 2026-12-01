@@ -9,50 +9,50 @@
 //! code, and two open a second, fully separate lane for the owner's everyday
 //! knowledge:
 //!
-//! remember declare a NEW item, through `model::store::declare` - the
-//! write gate's refusal grounds apply unconditionally, and a
-//! refusal comes back as a loud, reasoned reply, never silence
-//! and never a partial write.
-//! revise correct an EXISTING item, through `model::store::revise` -
-//! the same gate, plus its own field-preservation check (no
-//! field the item already carried may silently vanish).
-//! retract take a wrong item OUT (`model::store::retract`). A reason is
-//! required. Nothing is deleted: the log keeps every step.
-//! resolve settle an entity with more than one head
-//! (`model::store::resolve`), the state `get` calls DIVERGED.
-//! pin add the Always binding (`model::store::revise`) so an item is
-//! served in full at every session start - idempotent, and
-//! refused (loudly) when this kind may carry no binding at all.
-//! unpin remove the Always binding (`model::store::revise`) -
-//! idempotent, and refused (loudly) when that would leave the
-//! item with no binding left to ever fire on.
-//! get show one item whole, by id, through `model::store::show`.
-//! history walk one item's whole life (`model::store::history`), oldest
-//! first, retractions included.
-//! lookup search - every project, archive kinds included, exactly the
-//! doctrine `serve::lookup` documents for surface 4 (OPZOEKEN);
-//! also the only door onto a `Lookup` item's own key.
-//! search_code substring search over the indexed SOURCE
-//! (`serve::lookup::search_code`).
-//! where_used who defines and who uses one symbol name
-//! (`serve::lookup::where_used`) - the blast radius of a change.
-//! outline what one file declares, in line order
-//! (`serve::lookup::outline`).
-//! mark record that an item actually helped
-//! (`serve::mark::record_useful`) - recorded and reported, but
-//! it decides nothing about what fires.
-//! status what the store holds right now: counts per kind, how many
-//! fireable items never fired, how many were served repeatedly, how many
-//! carry no falsifier (`serve::status::store_status`).
-//! library read the second lane: the owner's everyday knowledge - recipes,
-//! books, a training log and the like - through the `library`
-//! crate, which depends on nothing from the code side at all.
-//! shelve write into that same second lane. Different in kind from the
-//! fourteen above, not just a fourteenth-and-fifteenth: nothing
-//! filed here can ever be injected, ranked against a standing
-//! rule, or counted toward any cap - see `library`'s own
-//! Cargo.toml for why that is a dependency-graph guarantee, not
-//! a promise kept by care.
+//!   remember declare a NEW item, through `model::store::declare` - the
+//!             write gate's refusal grounds apply unconditionally, and a
+//!             refusal comes back as a loud, reasoned reply, never silence
+//!             and never a partial write.
+//!   revise correct an EXISTING item, through `model::store::revise` -
+//!             the same gate, plus its own field-preservation check (no
+//!             field the item already carried may silently vanish).
+//!   retract take a wrong item OUT (`model::store::retract`). A reason is
+//!             required. Nothing is deleted: the log keeps every step.
+//!   resolve settle an entity with more than one head
+//!             (`model::store::resolve`), the state `get` calls DIVERGED.
+//!   pin add the Always binding (`model::store::revise`) so an item is
+//!             served in full at every session start - idempotent, and
+//!             refused (loudly) when this kind may carry no binding at all.
+//!   unpin remove the Always binding (`model::store::revise`) -
+//!             idempotent, and refused (loudly) when that would leave the
+//!             item with no binding left to ever fire on.
+//!   get show one item whole, by id, through `model::store::show`.
+//!   history walk one item's whole life (`model::store::history`), oldest
+//!             first, retractions included.
+//!   lookup search - every project, archive kinds included, exactly the
+//!             doctrine `serve::lookup` documents for surface 4 (OPZOEKEN);
+//!             also the only door onto a `Lookup` item's own key.
+//!   search_code substring search over the indexed SOURCE
+//!             (`serve::lookup::search_code`).
+//!   where_used who defines and who uses one symbol name
+//!             (`serve::lookup::where_used`) - the blast radius of a change.
+//!   outline what one file declares, in line order
+//!             (`serve::lookup::outline`).
+//!   mark record that an item actually helped
+//!             (`serve::mark::record_useful`) - recorded and reported, but
+//!             it decides nothing about what fires.
+//!   status what the store holds right now: counts per kind, how many
+//!             fireable items never fired, how many were served repeatedly, how many
+//!             carry no falsifier (`serve::status::store_status`).
+//!   library read the second lane: the owner's everyday knowledge - recipes,
+//!             books, a training log and the like - through the `library`
+//!             crate, which depends on nothing from the code side at all.
+//!   shelve write into that same second lane. Different in kind from the
+//!             fourteen above, not just a fourteenth-and-fifteenth: nothing
+//!             filed here can ever be injected, ranked against a standing
+//!             rule, or counted toward any cap - see `library`'s own
+//!             Cargo.toml for why that is a dependency-graph guarantee, not
+//!             a promise kept by care.
 //!
 //! Every code answer carries the commit its index was read at and whether the
 //! checkout has moved on since, so a stale line number is always a LABELLED
@@ -1327,6 +1327,7 @@ fn refuse_a_short_confirmation(store: &EventStore, args: &ReviseArgs) -> Result<
 /// server's cached corpus of real calls: loaded once per process and
 /// refreshed from the last seq it read on every later write (the trial does
 /// the refresh).
+// Each argument is a different input of one operation, passed as they are by its 3 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn run_trial(
     store: &mut EventStore,
@@ -1450,15 +1451,15 @@ fn normalized_item(item: &Item) -> Item {
 /// `Ok(None)`: this write files nothing (it is no evaluation report, or a
 /// revise of one that was filed before). Otherwise, in order:
 /// - the call is a side door (`att.inflight`: no tool call id in its `_meta`,
-/// no session for this server, or the session's transcript holds that id
-/// under another tool or other arguments): refused, with the why;
+///   no session for this server, or the session's transcript holds that id
+///   under another tool or other arguments): refused, with the why;
 /// - this server's session has no evaluation of the report's project open in
-/// the log: refused - there is nothing to file;
+///   the log: refused - there is nothing to file;
 /// - an item on the evaluation's frozen lists was written in its window
-/// outside an attested THOR call of it (D10): the start record is closed as
-/// void right here (`serve::eval_session::void`), and the filing refused;
+///   outside an attested THOR call of it (D10): the start record is closed as
+///   void right here (`serve::eval_session::void`), and the filing refused;
 /// - else the context: what the writer saw of the call
-/// line not on disk yet is never a refusal) and the open start record.
+///   line not on disk yet is never a refusal) and the open start record.
 ///
 /// No wait and no "try again": the filing call's own result and hook
 /// attachment cannot exist while it runs, so the writer never asks for them.
@@ -1527,7 +1528,7 @@ fn filing_context(
 /// so. When `item` carries a check that holds now - a command check always
 /// does; a file check when it holds in the project's registered working copy
 /// - the warning names it. A file check THOR cannot try here is named too, as
-/// "could not be tried". `None` for an item with no check.
+///   "could not be tried". `None` for an item with no check.
 fn lost_check_warning(store: &EventStore, item: &model::item::Item) -> Option<String> {
     let check = item.check.as_ref()?;
     let named = model::store::check_named(check);
@@ -2228,13 +2229,13 @@ fn owner_pin_refusal(id: &str, quoted: &str, record_hint: &str) -> String {
 /// written. The start block is for rules that hold in every conversation:
 ///
 /// - a write that ADDS `Always` to a rule that names a place is refused unless `because` (at least
-/// 20 characters) says why it must hold in every conversation; the pin is then written with
-/// `PIN_PLACE_REASON_TAG`, the reason is in the item's history and doctor lists it;
+///   20 characters) says why it must hold in every conversation; the pin is then written with
+///   `PIN_PLACE_REASON_TAG`, the reason is in the item's history and doctor lists it;
 /// - a pin that would not fit the full block is refused unless `because` quotes, between double
-/// quotes, one whole message the owner typed in one of his last two messages about this note (the hook leaves its
-/// witness record, `serve::unpin_gate`, the same check an unpin by the owner's go uses); the pin
-/// is then written as an overflow pin (`OVERFLOW_PIN_TAG`), delivered at the first prompt of each
-/// context instead of in the block, as far as that second budget goes.
+///   quotes, one whole message the owner typed in one of his last two messages about this note (the hook leaves its
+///   witness record, `serve::unpin_gate`, the same check an unpin by the owner's go uses); the pin
+///   is then written as an overflow pin (`OVERFLOW_PIN_TAG`), delivered at the first prompt of each
+///   context instead of in the block, as far as that second budget goes.
 ///
 /// A pin that already stands is never touched; only the tags it carried stay. A caller's own
 /// copies of the two tags are dropped: only this function adds them, after the check. The gate in
@@ -2303,7 +2304,7 @@ fn settle_pin_exceptions(
 /// Write a pin or unpin: the binding change goes through the same gate and
 /// the same trial as any revise (it changes what a trial tries: the reach of
 /// the rule), and lands with the trial's record.
-// Private, two callers (pin and unpin); each argument is a different part of one binding change, and a struct would only move them.
+// Each argument is a different input of one operation, passed as they are by its 2 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn write_binding_change(
     store: &mut EventStore,
@@ -2334,7 +2335,7 @@ fn write_binding_change(
     ) {
         serve::teeth::WriteTrial::Refused { message, receipt, .. } => return Err(trial_refusal(&message, &receipt)),
         serve::teeth::WriteTrial::Unchanged { item, receipt } => (item, None, receipt, None),
-        serve::teeth::WriteTrial::Tried { item, record, receipt, because, .. } => (item, Some(record), receipt, because),
+        serve::teeth::WriteTrial::Tried { item, record, receipt, because, .. } => (item, Some(*record), receipt, because),
     };
     let mut baseline = existing.clone();
     baseline.tags.retain(|t| !t.starts_with(model::store::TEETH_TAG_PREFIX));
@@ -3510,7 +3511,7 @@ impl ThorMcpServer {
             let (item, record, notes) = match run_trial(s, &corpus, &session, &item, None, None, &disputes, false) {
                 serve::teeth::WriteTrial::Refused { message, receipt, .. } => return Err(trial_refusal(&message, &receipt)),
                 serve::teeth::WriteTrial::Unchanged { item, receipt } => (item, None, receipt),
-                serve::teeth::WriteTrial::Tried { item, record, receipt, .. } => (item, Some(record), receipt),
+                serve::teeth::WriteTrial::Tried { item, record, receipt, .. } => (item, Some(*record), receipt),
             };
             let att = stamp.att();
             refuse_a_side_door_on_a_frozen_item(s, &item.id, &att)?;
@@ -3714,7 +3715,7 @@ impl ThorMcpServer {
                 serve::teeth::WriteTrial::Refused { message, receipt, .. } => return Err(trial_refusal(&message, &receipt)),
                 serve::teeth::WriteTrial::Unchanged { item, receipt } => (item, None, receipt, true, None),
                 serve::teeth::WriteTrial::Tried { item, record, receipt, because, .. } => {
-                    (item, Some(record), receipt, false, because)
+                    (item, Some(*record), receipt, false, because)
                 }
             };
             // A trial that put the rule on the note track cleared the check
@@ -4419,9 +4420,9 @@ impl ThorMcpServer {
             let now = serve::time::now_iso8601();
             let att = stamp.att();
             let written = if noise {
-                serve::mark::record_noise_at(s, stamp.column(), LINEAGE_ID, ACTOR, &now, &args.id, Some(&att), place.as_deref())
+                serve::mark::record_noise_at(s, stamp.column(), LINEAGE_ID, ACTOR, &serve::mark::MarkVerdict { marked_at: &now, id: &args.id, att: Some(&att), place: place.as_deref() })
             } else {
-                serve::mark::record_useful_at(s, stamp.column(), LINEAGE_ID, ACTOR, &now, &args.id, Some(&att), place.as_deref())
+                serve::mark::record_useful_at(s, stamp.column(), LINEAGE_ID, ACTOR, &serve::mark::MarkVerdict { marked_at: &now, id: &args.id, att: Some(&att), place: place.as_deref() })
             };
             match written {
                 Ok(event) => {

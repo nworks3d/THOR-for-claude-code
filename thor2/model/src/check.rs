@@ -179,17 +179,17 @@ fn lines_in_help_strings(body: &str, extension: &str) -> Vec<bool> {
 ///
 /// Two escapes are refused, neither of which needs the path to exist to
 /// recognise:
-/// - an absolute path. Plain `Path::join` does not report an error for
-/// this - it REPLACES `root` with the absolute path outright (a well
-/// known footgun: `Path::new("/root").join("/etc/passwd")` is
-/// `/etc/passwd`, not an error). `Path::is_absolute` alone is not
-/// enough on Windows either: a root-anchored path with no drive prefix
-/// (`\temp`) is not "absolute" by that method, yet `join` still
-/// replaces everything except the prefix of `root` with it. Both
-/// shapes are refused explicitly below, via `Component::Prefix` and
-/// `Component::RootDir`, rather than trusting `is_absolute` alone.
-/// - a `..` component, which walks back out of `root` one level at a
-/// time regardless of whether the walk ever touches disk.
+///   - an absolute path. Plain `Path::join` does not report an error for
+///     this - it REPLACES `root` with the absolute path outright (a well
+///     known footgun: `Path::new("/root").join("/etc/passwd")` is
+///     `/etc/passwd`, not an error). `Path::is_absolute` alone is not
+///     enough on Windows either: a root-anchored path with no drive prefix
+///     (`\temp`) is not "absolute" by that method, yet `join` still
+///     replaces everything except the prefix of `root` with it. Both
+///     shapes are refused explicitly below, via `Component::Prefix` and
+///     `Component::RootDir`, rather than trusting `is_absolute` alone.
+///   - a `..` component, which walks back out of `root` one level at a
+///     time regardless of whether the walk ever touches disk.
 ///
 /// Returns `None` for either escape, and for an empty (or whitespace-only)
 /// path, since there is nothing to resolve.
@@ -230,15 +230,15 @@ fn resolve_within_root(root: &Path, relative: &str) -> Option<PathBuf> {
 /// `resolved` need not exist: only the nearest EXISTING ancestor is ever
 /// canonicalised, walking upward one component at a time. This matters for
 /// two reasons:
-/// - a missing target is a real, meaningful outcome for every check form
-/// (see `Outcome`), never an error to raise here - `PathExists` on a
-/// path that is simply not there must still come back `Fails`, not
-/// `CannotRun`, exactly as it did before this guard existed.
-/// - a symlink can still sit on an EXISTING ancestor of an otherwise
-/// missing leaf (`root/link/not-written-yet.txt`, where `link` itself
-/// escapes) - canonicalising only the leaf would miss that case
-/// entirely, so the walk keeps popping the last component off and
-/// retrying until it finds something that is actually there.
+///   - a missing target is a real, meaningful outcome for every check form
+///     (see `Outcome`), never an error to raise here - `PathExists` on a
+///     path that is simply not there must still come back `Fails`, not
+///     `CannotRun`, exactly as it did before this guard existed.
+///   - a symlink can still sit on an EXISTING ancestor of an otherwise
+///     missing leaf (`root/link/not-written-yet.txt`, where `link` itself
+///     escapes) - canonicalising only the leaf would miss that case
+///     entirely, so the walk keeps popping the last component off and
+///     retrying until it finds something that is actually there.
 ///
 /// Returns `true` (treat as an escape) whenever `root` itself cannot be
 /// canonicalised - there is then nothing to prove containment against, so

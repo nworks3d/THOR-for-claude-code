@@ -28,6 +28,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+/// Reads one script file for `routes_of_paths`; shared by the job threads.
+pub type Reader = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
 /// How long the whole look-through may take, reading included: a 400 ms ceiling
 /// on the wall clock, less the roughly 15 ms tick of the Windows timer a wait
 /// can overshoot by (measured: a dead share returned at 414 ms with 400 here).
@@ -248,13 +251,7 @@ pub fn read_script(path: &Path) -> Option<String> {
 /// The hosts and words of every script in `paths` (at most [`MAX_SCRIPTS`]),
 /// each read by `read` on its own thread, all within `budget` in total. A read
 /// that does not answer in time, or answers `None`, adds nothing.
-// The reader is a shared closure handed to the job threads; a type alias would only rename it.
-#[allow(clippy::type_complexity)]
-pub fn routes_of_paths(
-    paths: Vec<PathBuf>,
-    budget: Duration,
-    read: Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>,
-) -> Vec<RouteTargets> {
+pub fn routes_of_paths(paths: Vec<PathBuf>, budget: Duration, read: Reader) -> Vec<RouteTargets> {
     let deadline = Instant::now() + budget;
     let jobs: Vec<_> = paths
         .into_iter()
@@ -428,9 +425,7 @@ mod tests {
     #[test]
     fn a_read_that_never_answers_returns_within_the_budget() {
         let started = Instant::now();
-        // The same shared reader closure as the function takes, here one that never answers; a type alias would only rename it.
-        #[allow(clippy::type_complexity)]
-        let never: Arc<dyn Fn(&Path) -> Option<String> + Send + Sync> = Arc::new(|_| {
+        let never: Reader = Arc::new(|_| {
             std::thread::sleep(Duration::from_secs(5));
             Some("http://late.example.org".to_string())
         });

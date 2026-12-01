@@ -5,7 +5,7 @@
 //! NEW writes - everything declared before that is grandfathered in and still
 //! served in every project on the machine. This counts what is left.
 //!
-//! GLOBAL_REF_DB=<copy> cargo run --release -p serve --example global_source_refs
+//!   GLOBAL_REF_DB=<copy> cargo run --release -p serve --example global_source_refs
 
 use std::path::PathBuf;
 use thor_core::event_store::EventStore;

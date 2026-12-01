@@ -272,6 +272,7 @@ fn a_note_bound_only_to_its_project_in_a_code_project_says_it_rarely_comes_back(
 
 fn set_read_only(path: &std::path::Path, on: bool) {
     let mut perms = std::fs::metadata(path).unwrap().permissions();
+    // The Windows read-only attribute is cleared here; clippy's concern is the world-writable mode bit on Unix.
     #[allow(clippy::permissions_set_readonly_false)]
     perms.set_readonly(on);
     std::fs::set_permissions(path, perms).unwrap();

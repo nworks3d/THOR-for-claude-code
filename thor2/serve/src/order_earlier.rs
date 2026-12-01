@@ -8,17 +8,17 @@
 //! module judges what only the session's own transcript can show:
 //!
 //! 1. a proposal: the first assistant message with visible text that comes
-//! after a tool call running `serve ... inventory` (not `--digest`) and holds
-//! a numbered list starting at 1. (nothing is added to the message: this is
-//! read from what really happened in the record);
+//!    after a tool call running `serve ... inventory` (not `--digest`) and holds
+//!    a numbered list starting at 1. (nothing is added to the message: this is
+//!    read from what really happened in the record);
 //! 2. the person's answer: a real message they typed AFTER it (never a hook's
-//! text, a tool result, a helper's text or a quoted line: the same reader
-//! the owner-approval guard uses, `attest::owner_text`);
+//!    text, a tool result, a helper's text or a quoted line: the same reader
+//!    the owner-approval guard uses, `attest::owner_text`);
 //! 3. what settles it: `install --tidy` ran after that answer (its own
-//! `tidy` evidence), or the assistant filed the Report
-//! `order-earlier-work-answer` quoting the person's refusal exactly and
-//! THOR found those words in the answer. An answer that refuses only some
-//! items needs both.
+//!    `tidy` evidence), or the assistant filed the Report
+//!    `order-earlier-work-answer` quoting the person's refusal exactly and
+//!    THOR found those words in the answer. An answer that refuses only some
+//!    items needs both.
 //!
 //! "Nothing to order" is not judged here: `serve inventory` writes that
 //! evidence itself (`model::store::nothing_evidence_counts`).

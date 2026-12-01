@@ -79,14 +79,14 @@ pub const DISPATCHED_EVENTS: &[&str] = &[
 /// changes what git does, so a pass-through file would do harm:
 ///
 /// - `push-to-checkout`: when the hook exists git runs it INSTEAD of its own
-/// `receive.denyCurrentBranch=updateInstead` work (it updates the working
-/// tree itself). A dispatcher that finds no repository hook and exits 0 would
-/// make every such push leave the working tree behind. A repository's own
-/// `push-to-checkout` hook therefore stays silent under a hooks folder, and
-/// so does the default behaviour stay intact for everyone else.
+///   `receive.denyCurrentBranch=updateInstead` work (it updates the working
+///   tree itself). A dispatcher that finds no repository hook and exits 0 would
+///   make every such push leave the working tree behind. A repository's own
+///   `push-to-checkout` hook therefore stays silent under a hooks folder, and
+///   so does the default behaviour stay intact for everyone else.
 /// - `fsmonitor-watchman`: git runs the program named in `core.fsmonitor`
-/// directly, never through `core.hooksPath`, so no repository hook goes
-/// silent and a file here would never be asked.
+///   directly, never through `core.hooksPath`, so no repository hook goes
+///   silent and a file here would never be asked.
 pub const NOT_DISPATCHED: &[(&str, &str)] = &[
     ("push-to-checkout", "git runs a hook of this name INSTEAD of its own updateInstead work, so a file that only passes control on would break that"),
     ("fsmonitor-watchman", "git runs the program named in core.fsmonitor itself, never through core.hooksPath"),
@@ -164,16 +164,16 @@ fi
 ///
 /// Limits, all on purpose:
 /// - A removed file is never listed, and a rename counts as a new file (the
-/// diff runs with `--no-renames`), so renaming a tracked video is refused.
+///   diff runs with `--no-renames`), so renaming a tracked video is refused.
 /// - A submodule is not a file and is skipped.
 /// - A name with a double quote, backslash, tab or newline in it is shown by git
-/// between double quotes with C escapes; the gate checks it all the same and
-/// prints it in that form.
+///   between double quotes with C escapes; the gate checks it all the same and
+///   prints it in that form.
 /// - A commit that finishes a merge is not checked: its diff against HEAD lists
-/// everything the other side brought in, which is already part of the history.
+///   everything the other side brought in, which is already part of the history.
 /// - It fails open. A missing helper program, an old git without `--batch-check`
-/// formats or a value it cannot read finds nothing; it never stops a commit
-/// because of a problem of its own, only because of a file it has seen.
+///   formats or a value it cannot read finds nothing; it never stops a commit
+///   because of a problem of its own, only because of a file it has seen.
 const MEDIA_GATE: &str = r##"
 # THOR media gate: refuses a commit that adds a video file or a file above a size limit.
 # It reads the index, so `git add -A`, `git add .` and `git commit -a` are all seen.

@@ -11,31 +11,31 @@
 //!
 //! WHAT IS TRIED (`trial`, in `decide`'s order):
 //! 1. UNTRYABLE - a file check with no registered working copy (K20): refused
-//! when the session stands in that project (the one fix, registering it,
-//! can run right there), else stored as a note that keeps the check
-//! PENDING in its record, for the machine to try once the project is
-//! registered. A global rule's file check, an unreadable file and a
-//! malformed dispute are refused naming their fix.
+//!    when the session stands in that project (the one fix, registering it,
+//!    can run right there), else stored as a note that keeps the check
+//!    PENDING in its record, for the machine to try once the project is
+//!    registered. A global rule's file check, an unreadable file and a
+//!    malformed dispute are refused naming their fix.
 //! 2. A4 - a check whose literal the rule's own text does not name is refused
-//! when this write attaches or changes it; a write that leaves an old
-//! failure untouched (pin, unpin, tags) lands, undecided (K23). At a
-//! retest only, OLD contains stock (`model::store::old_contains_stock`,
-//! Q24) is tried on as if named: when it bites in the registered working
-//! copy it is a rule, and its record carries the fragment it guards;
-//! otherwise A4 answers exactly as before.
+//!    when this write attaches or changes it; a write that leaves an old
+//!    failure untouched (pin, unpin, tags) lands, undecided (K23). At a
+//!    retest only, OLD contains stock (`model::store::old_contains_stock`,
+//!    Q24) is tried on as if named: when it bites in the registered working
+//!    copy it is a rule, and its record carries the fragment it guards;
+//!    otherwise A4 answers exactly as before.
 //! 3. FALSE NOW - a file check that does not hold in the registered checkout:
-//! a note with the check pending when it holds in the session's own
-//! checkout (a worktree or another branch), else refused.
+//!    a note with the check pending when it holds in the session's own
+//!    checkout (a worktree or another branch), else refused.
 //! 4. A COLLAPSED CHECK (its anchor carries its own literal) is a
-//! whole-command ban and is tried as one (K19).
+//!    whole-command ban and is tried as one (K19).
 //! 5. THE WRITER'S CHECK BITES - its forbidden form is refused and every
-//! clean form THOR builds is let through - so it is a rule, unless it
-//! would refuse more than half of at least 5 real calls it reaches
-//! (K8(d)): then the writer narrows it, or names one listed call in
-//! `accept_refusing`.
+//!    clean form THOR builds is let through - so it is a rule, unless it
+//!    would refuse more than half of at least 5 real calls it reaches
+//!    (K8(d)): then the writer narrows it, or names one listed call in
+//!    `accept_refusing`.
 //! 6. It does not bite (no reach, or it refuses a clean form): it is not
-//! stored, and a tooth THOR builds from the rule's own text (`derive`)
-//! that bites FORCES the write to be refused naming it (8); else a note.
+//!    stored, and a tooth THOR builds from the rule's own text (`derive`)
+//!    that bites FORCES the write to be refused naming it (8); else a note.
 //! 7. No check and nothing to build one from: a note.
 //!
 //! A DERIVED TOOTH FORCES (`forces`) only when it bites, refuses no real call
@@ -2832,7 +2832,6 @@ fn no_reach_why(check: &Check) -> String {
 /// item's registered checkout (`project::registered_checkout`); `reality`
 /// is not a parameter of its own - field evidence is read from `env.store`
 /// (`attest::field_refusals`) for a check that is not changing.
-#[allow(clippy::too_many_arguments)]
 pub fn trial(
     env: &Env<'_>,
     write: &Write<'_>,
@@ -2847,6 +2846,7 @@ pub fn trial(
     finish(work, decision)
 }
 
+// Each argument is a different input of one operation, passed as they are by its one call site; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn new_work<'a>(
     env: &'a Env<'a>,
@@ -3450,8 +3450,6 @@ pub fn blob_hashes(root: &Path, paths: &[String]) -> std::collections::HashMap<S
 
 /// What THOR's trial decided for one write.
 #[derive(Debug, Clone)]
-// One value per write, matched by the tool server; boxing the Tried variant would change every match on it.
-#[allow(clippy::large_enum_variant)]
 pub enum WriteTrial {
     /// No trial ran: the kind is never tried, or the write changes nothing a
     /// trial tries. `item` keeps the head's `teeth:` label.
@@ -3460,7 +3458,7 @@ pub enum WriteTrial {
     /// `record`. `because` is the trial's own reason when it cleared a check
     /// the item carried before and the writer gave none - it goes into the
     /// item's history.
-    Tried { item: Item, record: TrialRecord, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
+    Tried { item: Item, record: Box<TrialRecord>, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
     /// Refused: nothing may be written on the item. Recorded once as a
     /// `GateRefused` by `teeth-write` (K5).
     Refused { code: RefuseCode, message: String, receipt: Vec<String> },
@@ -3499,6 +3497,7 @@ pub fn record_refused_write(
 /// revise that names no field at all still runs the trial when no trial
 /// record counts for the head - the one way an old rule is tried without
 /// inventing a change to it.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn trial_for_write(
     store: &mut EventStore,
@@ -3572,7 +3571,7 @@ pub fn trial_for_write(
                 )),
                 _ => None,
             };
-            WriteTrial::Tried { item: stored, record, outcome, receipt: trial_result.receipt, because: trial_because }
+            WriteTrial::Tried { item: stored, record: Box::new(record), outcome, receipt: trial_result.receipt, because: trial_because }
         }
     }
 }

@@ -8,7 +8,7 @@
 //! step.
 //!
 //! Usage: verify <path-to-thor.db> [--rebuild-fts] [--rebuild-heads]
-//! verify --version | -V
+//!        verify --version | -V
 //!
 //! `--rebuild-fts` only matters when the FTS step fails: it rebuilds the
 //! index from the log (see `rebuild_fts`'s own doc comment for why that is

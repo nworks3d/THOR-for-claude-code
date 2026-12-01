@@ -300,19 +300,19 @@ fn check_path(path: &str) -> Result<(), Refusal> {
 /// `declare_in`'s own narrower use of this (see that function's doc comment
 /// for exactly when it calls this and why it only ever exercises two of the
 /// three):
-/// - `path`, resolved against `root`, is a real, existing directory that is
-/// not one of the filesystem's own roots: accepted.
-/// - it does not exist there at all: refused - unlike an ordinary FILE
-/// check_path (which may legitimately name something not written yet;
-/// see the `deliberate-anchor` tag `store::archive` already honours for
-/// that pattern), a directory this check is meant to scan cannot mean
-/// anything before it exists, so a typo is caught here instead of
-/// silently producing a check that can only ever report `CannotRun`.
-/// - it resolves to one of `anchor_shape::is_a_root_directory`'s own closed
-/// list: refused, the same judgement `check_path` above already makes
-/// lexically, reproven here against the real, resolved path rather than
-/// the raw string, for a check_path that only becomes root-like once
-/// `root` is joined onto it.
+///   - `path`, resolved against `root`, is a real, existing directory that is
+///     not one of the filesystem's own roots: accepted.
+///   - it does not exist there at all: refused - unlike an ordinary FILE
+///     check_path (which may legitimately name something not written yet;
+///     see the `deliberate-anchor` tag `store::archive` already honours for
+///     that pattern), a directory this check is meant to scan cannot mean
+///     anything before it exists, so a typo is caught here instead of
+///     silently producing a check that can only ever report `CannotRun`.
+///   - it resolves to one of `anchor_shape::is_a_root_directory`'s own closed
+///     list: refused, the same judgement `check_path` above already makes
+///     lexically, reproven here against the real, resolved path rather than
+///     the raw string, for a check_path that only becomes root-like once
+///     `root` is joined onto it.
 pub fn check_dir_check_path_exists(path: &str, root: &Path) -> Result<(), Refusal> {
     // Cheap and lexical first, exactly the order `check_path` above already
     // keeps between its own glob check and this same judgement: a root-level
@@ -567,11 +567,11 @@ pub fn inner_trigger_is_specific(when: &str) -> bool {
 // extracted items it refused 566 of them (19%), and every sampled refusal was
 // a correctly bound, useful item:
 //
-// target lib/analyze.js <- "Capt machine-volumes op de safe envelope."
-// target consumer-orders.test.js
-// <- "Zet alle imports voor de eerste test-aanroep."
-// target docs/BUILD-NOTES.md
-// <- "De veiligheidswaarschuwingen hier... nooit afzwakken."
+//   target lib/analyze.js <- "Capt machine-volumes op de safe envelope."
+//   target consumer-orders.test.js
+//                          <- "Zet alle imports voor de eerste test-aanroep."
+//   target docs/BUILD-NOTES.md
+//                          <- "De veiligheidswaarschuwingen hier... nooit afzwakken."
 //
 // A sentence delivered AT a file does not repeat that file's name - supplying
 // that context is what delivery is for, and "hier" is a correct way to write it.
@@ -2477,14 +2477,14 @@ pub fn opposing_literals(a: &Check, b: &Check) -> Vec<String> {
 ///
 /// Deliberately narrow, the same three ways `declare_in`'s own toll is:
 /// - Structural only, as above - never dependent on which checkout the
-/// writer happens to be standing in, or on being able to reach one at all.
+///   writer happens to be standing in, or on being able to reach one at all.
 /// - Fires on a NEW write only. `revise` corrects an item already allowed to
-/// exist - and may be the very fix an opposition here asks for - so it is
-/// never blocked by this ground, the same reasoning `find_near_duplicate`
-/// already applies to itself.
+///   exist - and may be the very fix an opposition here asks for - so it is
+///   never blocked by this ground, the same reasoning `find_near_duplicate`
+///   already applies to itself.
 /// - Refuses only an EXACT opposition on the SAME literal. Two checks that
-/// merely share a file, or share a topic but not a literal, are ground
-/// 18's business (a weak check) or nobody's, never this one's.
+///   merely share a file, or share a topic but not a literal, are ground
+///   18's business (a weak check) or nobody's, never this one's.
 pub fn check_opposition(item_check: &Check, rival_id: &str, rival_text: &str, rival_check: &Check) -> Result<(), Refusal> {
     let shared = opposing_literals(item_check, rival_check);
     if shared.is_empty() {
@@ -2539,36 +2539,36 @@ pub fn check_opposition(item_check: &Check, rival_id: &str, rival_text: &str, ri
 /// with each other (plus a ninth, for completeness: an unrecognised
 /// check_kind name):
 /// - a `check_path`/`check_literal`/`check_literals` given with no
-/// `check_kind`.
+///   `check_kind`.
 /// - `check_kind` given with no `check_path` - every kind EXCEPT
-/// `forbidden`, which takes no path at all (see the next two grounds).
+///   `forbidden`, which takes no path at all (see the next two grounds).
 /// - both `check_literal` and `check_literals` given together - a check is
-/// either a single literal or a set of them, never both at once.
+///   either a single literal or a set of them, never both at once.
 /// - `path_exists` given together with a `check_literal` or `check_literals`.
 /// - `contains`/`absent` given `check_literals` (the set form) instead of a
-/// single `check_literal`.
+///   single `check_literal`.
 /// - `contains`/`absent` given with no `check_literal`.
 /// - `absent_all` given a single `check_literal` instead of `check_literals`,
-/// or given an empty `check_literals` list. Caught HERE, at this
-/// argument-shape layer, rather than left solely to `check_check`'s own
-/// (content-level) empty-list refusal: a `Vec` has no way to distinguish
-/// "never mentioned" from "mentioned, empty" the way `Option<String>`
-/// distinguishes `None` from `Some("")`, so both shapes read as "no
-/// literals were named" here and get the same argument-shape refusal a
-/// missing singular `check_literal` gets above - never silently building
-/// an `AbsentAll` with zero literals and letting it fail later for a
-/// less specific reason. `check_check`'s own empty-list refusal (ground
-/// 15) still exists unconditionally underneath this, for any `Check::
-/// AbsentAll` built another way (directly, bypassing this translator).
+///   or given an empty `check_literals` list. Caught HERE, at this
+///   argument-shape layer, rather than left solely to `check_check`'s own
+///   (content-level) empty-list refusal: a `Vec` has no way to distinguish
+///   "never mentioned" from "mentioned, empty" the way `Option<String>`
+///   distinguishes `None` from `Some("")`, so both shapes read as "no
+///   literals were named" here and get the same argument-shape refusal a
+///   missing singular `check_literal` gets above - never silently building
+///   an `AbsentAll` with zero literals and letting it fail later for a
+///   less specific reason. `check_check`'s own empty-list refusal (ground
+///   15) still exists unconditionally underneath this, for any `Check::
+///   AbsentAll` built another way (directly, bypassing this translator).
 /// - `forbidden` given a `check_path` - unlike every other kind, `forbidden`
-/// carries no path at all (see `Check::Forbidden`'s own doc comment), so a
-/// supplied one is refused by name rather than silently accepted and
-/// dropped, or silently accepted and misread as an anchor it will never
-/// actually be.
+///   carries no path at all (see `Check::Forbidden`'s own doc comment), so a
+///   supplied one is refused by name rather than silently accepted and
+///   dropped, or silently accepted and misread as an anchor it will never
+///   actually be.
 /// - `forbidden` given a single `check_literal` instead of `check_literals`,
-/// or given an empty `check_literals` list - the same shape `absent_all`
-/// refuses just above, for the same reason: `forbidden` is a SET form
-/// too, never a singular one.
+///   or given an empty `check_literals` list - the same shape `absent_all`
+///   refuses just above, for the same reason: `forbidden` is a SET form
+///   too, never a singular one.
 pub fn build_check(
     kind: Option<&str>,
     path: Option<String>,
@@ -2771,39 +2771,39 @@ pub fn build_check_exempt(
 // from an item's own fields the certain way a refusal ground must be (see
 // `Warning`'s own doc comment for why that line matters):
 //
-// 1. A falsifier that is ALREADY TRUE the moment it is written is a
-// guaranteed false alarm later, and nothing today checks a falsifier
-// against the text it is meant to guard - only that one exists at all
-// (ground 10, above). Whether a falsifier truly contradicts or restates
-// the text is a judgement call free text cannot settle mechanically.
-// What CAN be settled mechanically, and is settled below, is the
-// degenerate case: a falsifier built entirely out of words the text
-// itself already uses cannot be naming an observation distinct from
-// what the text already claims, so it cannot do a falsifier's one job.
-// General contradiction detection (text now reading "without a space"
-// against a falsifier still reading "wrong as soon as a format other
-// than with a space appears") is deliberately NOT attempted here - see
-// `falsifier_restates_text_warning`'s own doc comment for why, and
-// ground 7's removal note earlier in this file for the precedent: a
-// plausible-sounding rule with no corpus behind it is exactly how a
-// false-positive rate nobody measured gets shipped.
+//   1. A falsifier that is ALREADY TRUE the moment it is written is a
+//      guaranteed false alarm later, and nothing today checks a falsifier
+//      against the text it is meant to guard - only that one exists at all
+//      (ground 10, above). Whether a falsifier truly contradicts or restates
+//      the text is a judgement call free text cannot settle mechanically.
+//      What CAN be settled mechanically, and is settled below, is the
+//      degenerate case: a falsifier built entirely out of words the text
+//      itself already uses cannot be naming an observation distinct from
+//      what the text already claims, so it cannot do a falsifier's one job.
+//      General contradiction detection (text now reading "without a space"
+//      against a falsifier still reading "wrong as soon as a format other
+//      than with a space appears") is deliberately NOT attempted here - see
+//      `falsifier_restates_text_warning`'s own doc comment for why, and
+//      ground 7's removal note earlier in this file for the precedent: a
+//      plausible-sounding rule with no corpus behind it is exactly how a
+//      false-positive rate nobody measured gets shipped.
 //
-// 2. A check that cannot fail is worse than no check at all (ground 18's
-// own doc comment already makes this case for a refusal; the same
-// reasoning applies one notch down, to a check that is merely weak
-// rather than provably useless). Two of the four sub-cases measured on
-// a real 127-check corpus are decidable from the check's own fields,
-// with no file to read: a literal pulled from its own check path's
-// filename (`filename_overlap_warning`), and a literal under 8
-// characters (`short_literal_warning`). The other two - a literal with
-// 25 or more occurrences in the file, and a literal that only ever
-// appears inside a comment - need the file's actual content, which
-// this gate never reads (see `check.rs`'s own module doc comment: that
-// runner ends at the model boundary, and this file sits above even
-// that). Those two belong beside `crate::check::run`, in a tool that
-// already opens the file - `serve/examples/check_census.rs` is the
-// natural home; this file does not grow a filesystem dependency to
-// reach them.
+//   2. A check that cannot fail is worse than no check at all (ground 18's
+//      own doc comment already makes this case for a refusal; the same
+//      reasoning applies one notch down, to a check that is merely weak
+//      rather than provably useless). Two of the four sub-cases measured on
+//      a real 127-check corpus are decidable from the check's own fields,
+//      with no file to read: a literal pulled from its own check path's
+//      filename (`filename_overlap_warning`), and a literal under 8
+//      characters (`short_literal_warning`). The other two - a literal with
+//      25 or more occurrences in the file, and a literal that only ever
+//      appears inside a comment - need the file's actual content, which
+//      this gate never reads (see `check.rs`'s own module doc comment: that
+//      runner ends at the model boundary, and this file sits above even
+//      that). Those two belong beside `crate::check::run`, in a tool that
+//      already opens the file - `serve/examples/check_census.rs` is the
+//      natural home; this file does not grow a filesystem dependency to
+//      reach them.
 // ---------------------------------------------------------------------------
 
 /// A write-time observation that never blocks. Unlike `Refusal`, nothing
@@ -3148,13 +3148,13 @@ pub fn retract(entity_id: &str, answers_recorded: bool) -> Result<(), Refusal> {
 // answer them.
 //
 // - `literal_is_named` / `check_names_its_literals` (A4): a check's literal
-// must be named in the rule's own words. A made-up literal the rule never
-// speaks about is the leak this closes at the source.
+//   must be named in the rule's own words. A made-up literal the rule never
+//   speaks about is the leak this closes at the source.
 // - `teeth_candidates` (A5's raw material): every fragment in a rule's text
-// or anchors THOR could build a tooth from.
+//   or anchors THOR could build a tooth from.
 // - `weakenings_widened` (A6): `weakenings`, widened to every Rule and
-// Orientation, plus a candidate leaving the text and the kind leaving the
-// rule track.
+//   Orientation, plus a candidate leaving the text and the kind leaving the
+//   rule track.
 
 /// How many characters of the 300-character text naming one literal may
 /// take before the A4 refusal proposes a shorter literal instead.
@@ -3281,17 +3281,17 @@ fn spelled_in(text: &str, pieces: &[String], short: bool) -> bool {
 /// A4: whether `text` names `literal` in its own words.
 ///
 /// - Case does not matter, and every run of whitespace counts as one space,
-/// in the text and in the literal alike.
+///   in the text and in the literal alike.
 /// - A literal shorter than four characters must stand as a whole word (the
-/// same rule `mentions` holds a short trigger to): `-a` is never named by
-/// `--all`, `gh` never by `ghost`.
+///   same rule `mentions` holds a short trigger to): `-a` is never named by
+///   `--all`, `gh` never by `ghost`.
 /// - A literal outside plain ASCII is ALSO named by its code points in
-/// `U+XXXX` notation: an em dash by `U+2014`, so a rule can name the glyph
-/// it forbids without typing it.
+///   `U+XXXX` notation: an em dash by `U+2014`, so a rule can name the glyph
+///   it forbids without typing it.
 /// - A literal that MIXES the two is named when its ASCII runs appear as text
-/// and each other character appears as `U+XXXX`, in order, with at most one
-/// space between them: `"\u{2500}\u{2500} end"` is named by
-/// `U+2500 U+2500 end`, never by `end` alone.
+///   and each other character appears as `U+XXXX`, in order, with at most one
+///   space between them: `"\u{2500}\u{2500} end"` is named by
+///   `U+2500 U+2500 end`, never by `end` alone.
 ///
 /// An empty or whitespace-only literal is never named: it would be named by
 /// every text.
@@ -3878,15 +3878,15 @@ fn anchor_removed(before: &[Binding], updated: &[Binding]) -> bool {
 ///
 /// Everything `weakenings` finds, plus, for any `before` that can fire:
 /// - a teeth candidate of the text (`teeth_candidates`, text sources only)
-/// that the new text no longer holds - THOR builds teeth from the text, so
-/// dropping a fragment from it is dropping a tooth it could build;
+///   that the new text no longer holds - THOR builds teeth from the text, so
+///   dropping a fragment from it is dropping a tooth it could build;
 /// - a Command, Path or Dir anchor removed or replaced;
 /// - the check changed or cleared (`weakenings` already names this for every
-/// item that carries a check, so nothing is added for it here);
+///   item that carries a check, so nothing is added for it here);
 /// - severity lowered or cleared;
 /// - the kind changed to one that can never fire (a Report above all): it is
-/// never tried and never fires, so this takes the rule off the rule track
-/// exactly like a retract (D16).
+///   never tried and never fires, so this takes the rule off the rule track
+///   exactly like a retract (D16).
 ///
 /// A shape `weakenings` already names is listed once, in its words. The
 /// ground of the two tracks: `revise_weakening` reads this.

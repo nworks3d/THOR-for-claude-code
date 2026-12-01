@@ -40,45 +40,45 @@
 //! anchor - a real path shorter than the anchor is never truncated to fit.
 //!
 //! WHERE THIS CAN BE WRONG, both directions:
-//! - False "resolves": a short or bare-filename anchor (e.g. "gate.rs")
-//! matches ANY file with that exact tail anywhere under the root. If the
-//! file the rule actually meant was deleted and an unrelated file with
-//! the same name exists elsewhere in the tree, this reports the anchor as
-//! still resolving. Bare filenames are the anchors this is least able to
-//! be precise about; a longer anchor ("model/src/gate.rs") narrows this a
-//! lot but never to zero.
-//! - False "does not resolve": an anchor stored as a longer path than any
-//! real file's path relative to this root - most plausibly a full
-//! absolute path captured on a different machine, drive letter or user
-//! account (e.g. "C:/Users/other/dev/thor2/model/src/gate.rs") - can
-//! never match, because the real candidate is shorter than the anchor and
-//! this never trims the anchor down to the real candidate's length. Every
-//! such anchor is reported as non-resolving even when the file is right
-//! there under the root. If a meaningful share of anchors were ever
-//! captured as absolute paths rather than authored as partial ones, this
-//! is the more likely systematic error of the two, and it overcounts
-//! staleness.
-//! - The comparison is case-insensitive (normalize_target lowercases both
-//! sides), which can only ever cause an OVER-match between two distinctly
-//! cased files that coexist on a case-sensitive filesystem - not possible
-//! on the Windows filesystem this ships against, noted for completeness.
-//! - The root's own directory itself is never a match candidate, only what
-//! is found WALKING the root is indexed - a Dir anchor that names the
-//! checkout root by its own folder name is reported as non-resolving even
-//! though the root plainly exists. Deliberate: STALE_ANCHOR_ROOT is very
-//! likely a differently-named copy of the original repository (see
-//! above), so matching against ITS incidental folder name would be a
-//! coincidence, not a real answer.
-//! - Symlinks, junctions and other reparse points are handled however
-//! `DirEntry::file_type()` reports them on this platform - not specially
-//! detected, not specially excluded, and not verified against a real
-//! symlinked tree. If a target is reachable only through such a link and
-//! `file_type()` reports it as neither a file nor a directory here, it is
-//! simply not indexed and reads as non-resolving.
-//! - A `read_dir` failure on any one directory (permissions, a path past
-//! Windows' legacy MAX_PATH) is skipped rather than reported: that
-//! subtree is treated as empty rather than aborting the whole run. This
-//! can only ever produce MORE "does not resolve" results, never fewer.
+//!   - False "resolves": a short or bare-filename anchor (e.g. "gate.rs")
+//!     matches ANY file with that exact tail anywhere under the root. If the
+//!     file the rule actually meant was deleted and an unrelated file with
+//!     the same name exists elsewhere in the tree, this reports the anchor as
+//!     still resolving. Bare filenames are the anchors this is least able to
+//!     be precise about; a longer anchor ("model/src/gate.rs") narrows this a
+//!     lot but never to zero.
+//!   - False "does not resolve": an anchor stored as a longer path than any
+//!     real file's path relative to this root - most plausibly a full
+//!     absolute path captured on a different machine, drive letter or user
+//!     account (e.g. "C:/Users/other/dev/thor2/model/src/gate.rs") - can
+//!     never match, because the real candidate is shorter than the anchor and
+//!     this never trims the anchor down to the real candidate's length. Every
+//!     such anchor is reported as non-resolving even when the file is right
+//!     there under the root. If a meaningful share of anchors were ever
+//!     captured as absolute paths rather than authored as partial ones, this
+//!     is the more likely systematic error of the two, and it overcounts
+//!     staleness.
+//!   - The comparison is case-insensitive (normalize_target lowercases both
+//!     sides), which can only ever cause an OVER-match between two distinctly
+//!     cased files that coexist on a case-sensitive filesystem - not possible
+//!     on the Windows filesystem this ships against, noted for completeness.
+//!   - The root's own directory itself is never a match candidate, only what
+//!     is found WALKING the root is indexed - a Dir anchor that names the
+//!     checkout root by its own folder name is reported as non-resolving even
+//!     though the root plainly exists. Deliberate: STALE_ANCHOR_ROOT is very
+//!     likely a differently-named copy of the original repository (see
+//!     above), so matching against ITS incidental folder name would be a
+//!     coincidence, not a real answer.
+//!   - Symlinks, junctions and other reparse points are handled however
+//!     `DirEntry::file_type()` reports them on this platform - not specially
+//!     detected, not specially excluded, and not verified against a real
+//!     symlinked tree. If a target is reachable only through such a link and
+//!     `file_type()` reports it as neither a file nor a directory here, it is
+//!     simply not indexed and reads as non-resolving.
+//!   - A `read_dir` failure on any one directory (permissions, a path past
+//!     Windows' legacy MAX_PATH) is skipped rather than reported: that
+//!     subtree is treated as empty rather than aborting the whole run. This
+//!     can only ever produce MORE "does not resolve" results, never fewer.
 //!
 //! CLASSIFICATION - a single "N do not resolve" number is worse than no
 //! number: most of what fails to resolve here was never going to resolve
@@ -92,25 +92,25 @@
 //! order and the first match wins, so a value that could fit more than one
 //! description (a Windows absolute path with an environment variable inside
 //! it, say) always lands in the earlier one:
-//! 1. `unc` - starts with two backslashes, e.g. `\\fileserver\web\site\`.
-//! 2. `posix-absolute` - starts with a single forward slash and has at
-//! least one further separator after it, e.g. `/srv/x`,
-//! `/etc/crontab`.
-//! 3. `windows-absolute` - an ASCII letter followed by a colon, e.g.
-//! `C:\Users\other\dev\thor2\model\src\gate.rs`.
-//! 4. `env-template` - contains a `%NAME%` or `$NAME` / `${NAME}` style
-//! variable placeholder anywhere in the value, e.g.
-//! `%LOCALAPPDATA%\thor\guard-rulebook.json`.
-//! 5. `route-like` - starts with a single forward slash and, having
-//! already failed class 2 above, has no further separator, e.g.
-//! `/admin`.
-//! 6. `not-a-path` - no file extension, and either no separator anywhere
-//! (a bare word, e.g. `gate`) or nothing but two or more short (six
-//! characters or fewer) all-upper-case tokens joined by forward
-//! slashes - the shape a list of stock tickers takes when it ends up as
-//! the value of a Path binding, e.g. `AAPL/MSFT/GOOG`.
-//! 7. `relative-missing` - everything left over: a plain relative path
-//! that simply did not resolve.
+//!   1. `unc` - starts with two backslashes, e.g. `\\fileserver\web\site\`.
+//!   2. `posix-absolute` - starts with a single forward slash and has at
+//!      least one further separator after it, e.g. `/srv/x`,
+//!      `/etc/crontab`.
+//!   3. `windows-absolute` - an ASCII letter followed by a colon, e.g.
+//!      `C:\Users\other\dev\thor2\model\src\gate.rs`.
+//!   4. `env-template` - contains a `%NAME%` or `$NAME` / `${NAME}` style
+//!      variable placeholder anywhere in the value, e.g.
+//!      `%LOCALAPPDATA%\thor\guard-rulebook.json`.
+//!   5. `route-like` - starts with a single forward slash and, having
+//!      already failed class 2 above, has no further separator, e.g.
+//!      `/admin`.
+//!   6. `not-a-path` - no file extension, and either no separator anywhere
+//!      (a bare word, e.g. `gate`) or nothing but two or more short (six
+//!      characters or fewer) all-upper-case tokens joined by forward
+//!      slashes - the shape a list of stock tickers takes when it ends up as
+//!      the value of a Path binding, e.g. `AAPL/MSFT/GOOG`.
+//!   7. `relative-missing` - everything left over: a plain relative path
+//!      that simply did not resolve.
 //!
 //! SHARED VS LOCAL - class 4 (`env-template`), class 5 (`route-like`) and
 //! the bare-word half of class 6 (`not-a-path` when there is no separator at
@@ -136,24 +136,24 @@
 //!
 //! WHERE THE CLASSIFIER ITSELF CAN BE WRONG (a separate question from where
 //! `resolves()` can be wrong, above):
-//! - `not-a-path` requires NO file extension, so a bare filename WITH one
-//! and no directory in front of it (`gate.rs` on its own) is reported as
-//! `relative-missing`, even though it may never have lived under the
-//! supplied root at all - this scheme cannot tell "a bare filename that
-//! never had a directory" apart from "a bare filename whose directory
-//! got stripped before it was stored".
-//! - the ticker-list case inside `not-a-path` only ever looks at forward
-//! slashes, matching the one example this was built from; the same list
-//! joined with backslashes instead falls through to `relative-missing`.
-//! - `env-template` fires on the placeholder syntax appearing ANYWHERE in
-//! the value, so an otherwise plain relative path with one `%VAR%`
-//! segment in the middle is `env-template`, not `relative-missing`, even
-//! if the rest of that path is also genuinely gone.
-//! - classification reads the raw anchor value with only leading/trailing
-//! whitespace trimmed - no case-folding, no slash-direction
-//! normalisation, by design, since `unc` depends on a real backslash -
-//! so the same target spelled with the other slash direction can sort
-//! into a different class than the one a person would expect.
+//!   - `not-a-path` requires NO file extension, so a bare filename WITH one
+//!     and no directory in front of it (`gate.rs` on its own) is reported as
+//!     `relative-missing`, even though it may never have lived under the
+//!     supplied root at all - this scheme cannot tell "a bare filename that
+//!     never had a directory" apart from "a bare filename whose directory
+//!     got stripped before it was stored".
+//!   - the ticker-list case inside `not-a-path` only ever looks at forward
+//!     slashes, matching the one example this was built from; the same list
+//!     joined with backslashes instead falls through to `relative-missing`.
+//!   - `env-template` fires on the placeholder syntax appearing ANYWHERE in
+//!     the value, so an otherwise plain relative path with one `%VAR%`
+//!     segment in the middle is `env-template`, not `relative-missing`, even
+//!     if the rest of that path is also genuinely gone.
+//!   - classification reads the raw anchor value with only leading/trailing
+//!     whitespace trimmed - no case-folding, no slash-direction
+//!     normalisation, by design, since `unc` depends on a real backslash -
+//!     so the same target spelled with the other slash direction can sort
+//!     into a different class than the one a person would expect.
 //!
 //! STALE_ANCHOR_CLASS (optional, no effect on any of the above) - unset,
 //! this prints the same "sample of at most 15" mixed across the four
@@ -174,16 +174,16 @@
 //! is ever opened on that path.
 //!
 //! Run (from the `thor2` workspace root):
-//! STALE_ANCHOR_DB=<path to a COPY of a store> \
-//! STALE_ANCHOR_ROOT=<path to a checkout the anchors were written against> \
-//! cargo run -p serve --example stale_anchors
+//!   STALE_ANCHOR_DB=<path to a COPY of a store> \
+//!   STALE_ANCHOR_ROOT=<path to a checkout the anchors were written against> \
+//!   cargo run -p serve --example stale_anchors
 //!
 //! ...or, for the complete list of one class instead of the mixed sample of
 //! 15:
-//! STALE_ANCHOR_DB=<path to a COPY of a store> \
-//! STALE_ANCHOR_ROOT=<path to a checkout the anchors were written against> \
-//! STALE_ANCHOR_CLASS=route-like \
-//! cargo run -p serve --example stale_anchors
+//!   STALE_ANCHOR_DB=<path to a COPY of a store> \
+//!   STALE_ANCHOR_ROOT=<path to a checkout the anchors were written against> \
+//!   STALE_ANCHOR_CLASS=route-like \
+//!   cargo run -p serve --example stale_anchors
 
 use model::anchor_shape::{self, UnmatchableAnchor};
 use model::item::{Binding, TargetKind};

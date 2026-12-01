@@ -13,42 +13,42 @@
 //!
 //! WHICH FUNCTIONS THIS MEASURES. Exactly the two public, pure decision
 //! functions `serve::absent_guard` exports:
-//! - `absent_guard::find_location_violation` (the location prohibition)
-//! - `absent_guard::find_violation` (the content prohibition)
-//! composed by `decide` below in the SAME order the real caller uses:
-//! location first, content second, via `.or_else` - see
-//! `serve::guard_verdict::file_write`, which documents that ordering
-//! ("LOCATION FIRST, deliberately: it is the broader refusal"). That
-//! function is the hook's whole file guard - five arms, not two - so it is
-//! not what this corpus measures. `decide` below is a composition of the
-//! two real, already-tested, already-public decision
-//! functions in their documented order, never a reimplementation of either
-//! one's own matching, currency or ranking logic - that logic all still
-//! lives, unmodified, in `serve::absent_guard`, `serve::live` and
-//! `serve::rank`, exactly as it does for the real `hook` binary.
+//!   - `absent_guard::find_location_violation` (the location prohibition)
+//!   - `absent_guard::find_violation` (the content prohibition)
+//!     composed by `decide` below in the SAME order the real caller uses:
+//!     location first, content second, via `.or_else` - see
+//!     `serve::guard_verdict::file_write`, which documents that ordering
+//!     ("LOCATION FIRST, deliberately: it is the broader refusal"). That
+//!     function is the hook's whole file guard - five arms, not two - so it is
+//!     not what this corpus measures. `decide` below is a composition of the
+//!     two real, already-tested, already-public decision
+//!     functions in their documented order, never a reimplementation of either
+//!     one's own matching, currency or ranking logic - that logic all still
+//!     lives, unmodified, in `serve::absent_guard`, `serve::live` and
+//!     `serve::rank`, exactly as it does for the real `hook` binary.
 //!
 //! DELIBERATELY NOT MODELLED, and why that is still an honest measurement:
-//! - The once-per-session-per-file marker file
-//! (`absent_guard::default_marker_path` /
-//! `already_blocked` / `mark_blocked_text`). That is session-repetition
-//! bookkeeping on top of the decision, not the decision itself, and it
-//! already has its own dedicated coverage (`a_second_write_to_the_same_
-//! file_in_the_same_session_is_not_blocked_again` in both
-//! `serve/tests/absent_check_guard.rs` and `serve/tests/location_guard.rs`).
-//! Every case in this corpus is an independent simulated tool call - a
-//! fresh moment, not a session replaying itself - so each one is run
-//! against a marker-free decision on purpose: nothing here should be
-//! allowed to "pass" only because an earlier case in this same process
-//! already tripped the marker for the same path.
-//! - Project scoping (`serve::project::applies_to`). Every seeded rule and
-//! every simulated call in this corpus carries `project: None` (the
-//! global tier), so scoping can never hide or manufacture a result here.
-//! - The compiled `serve hook` binary's JSON stdout envelope. The two test
-//! files named above already spawn the real binary end to end and prove
-//! that wiring; re-spawning a process per case here would add nothing to
-//! THIS measurement (the JSON envelope is a pure function of whatever
-//! `decide` below already returns) while making a 100-plus-case corpus
-//! far slower to run.
+//!   - The once-per-session-per-file marker file
+//!     (`absent_guard::default_marker_path` /
+//!     `already_blocked` / `mark_blocked_text`). That is session-repetition
+//!     bookkeeping on top of the decision, not the decision itself, and it
+//!     already has its own dedicated coverage (`a_second_write_to_the_same_
+//!     file_in_the_same_session_is_not_blocked_again` in both
+//!     `serve/tests/absent_check_guard.rs` and `serve/tests/location_guard.rs`).
+//!     Every case in this corpus is an independent simulated tool call - a
+//!     fresh moment, not a session replaying itself - so each one is run
+//!     against a marker-free decision on purpose: nothing here should be
+//!     allowed to "pass" only because an earlier case in this same process
+//!     already tripped the marker for the same path.
+//!   - Project scoping (`serve::project::applies_to`). Every seeded rule and
+//!     every simulated call in this corpus carries `project: None` (the
+//!     global tier), so scoping can never hide or manufacture a result here.
+//!   - The compiled `serve hook` binary's JSON stdout envelope. The two test
+//!     files named above already spawn the real binary end to end and prove
+//!     that wiring; re-spawning a process per case here would add nothing to
+//!     THIS measurement (the JSON envelope is a pure function of whatever
+//!     `decide` below already returns) while making a 100-plus-case corpus
+//!     far slower to run.
 //!
 //! CORPUS CONSTRUCTION. See the `SHOULD-BLOCK` and `SHOULD-PASS` sections
 //! below for the full, commented list. In short: six realistic content
@@ -73,7 +73,7 @@
 //! beyond the minimum list.
 //!
 //! Run (no environment variables, no external store - fully self-contained):
-//! cargo run -p serve --example guard_acceptance
+//!   cargo run -p serve --example guard_acceptance
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use serve::absent_guard;

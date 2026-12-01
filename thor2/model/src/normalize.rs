@@ -457,21 +457,21 @@ pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
 ///
 /// THE THREE RULES:
 /// 1. The touched file is INSIDE `root`: a RELATIVE anchor is resolved
-/// against that SAME root (`root.join(item_value)`) and compared EXACTLY
-/// from there - a `Path` anchor must now equal the file, a `Dir` anchor
-/// must contain it on a segment boundary (`path_is_or_contains`, the same
-/// comparison the location guard above already uses) - never a suffix.
-/// Consequence: "README.md" does not also match "docs/README.md" - that is a
-/// DIFFERENT file, and a suffix match could never tell the two apart.
+///    against that SAME root (`root.join(item_value)`) and compared EXACTLY
+///    from there - a `Path` anchor must now equal the file, a `Dir` anchor
+///    must contain it on a segment boundary (`path_is_or_contains`, the same
+///    comparison the location guard above already uses) - never a suffix.
+///    Consequence: "README.md" does not also match "docs/README.md" - that is a
+///    DIFFERENT file, and a suffix match could never tell the two apart.
 /// 2. The touched file is OUTSIDE `root`: a relative anchor is relative to a
-/// root the file is not even in. An item SCOPED to a project
-/// (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
-/// item (`item_project: None`) keeps today's suffix reach unchanged -
-/// there is no root to resolve it against, and a global rule about
-/// "README.md" is meant everywhere, not only inside one checkout.
+///    root the file is not even in. An item SCOPED to a project
+///    (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
+///    item (`item_project: None`) keeps today's suffix reach unchanged -
+///    there is no root to resolve it against, and a global rule about
+///    "README.md" is meant everywhere, not only inside one checkout.
 /// 3. `root` is `None` (never resolved for this session): behaviour is
-/// entirely unchanged - every comparison falls straight through to
-/// `target_matches`.
+///    entirely unchanged - every comparison falls straight through to
+///    `target_matches`.
 ///
 /// An ABSOLUTE (root-anchored) anchor compares as today in every case,
 /// inside or outside `root` alike: it already names one exact location, so

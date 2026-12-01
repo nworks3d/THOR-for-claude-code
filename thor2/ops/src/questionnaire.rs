@@ -19,12 +19,12 @@
 //! read. So each rendering has two layers:
 //!
 //! 1. What the USER is shown (`render_list`): an intro of two lines, then ONE
-//! line per item (what it is, and the default), then how to answer. Nothing
-//! else.
+//!    line per item (what it is, and the default), then how to answer. Nothing
+//!    else.
 //! 2. What the ASSISTANT keeps (`ASSISTANT_RULES` and `render_detail`): the full
-//! what, why, default and way to say no per item. The assistant states an
-//! item's why once, only when the user asks about that number or refuses it,
-//! and then respects the choice.
+//!    what, why, default and way to say no per item. The assistant states an
+//!    item's why once, only when the user asks about that number or refuses it,
+//!    and then respects the choice.
 //!
 //! NON-BLOCKING BY DESIGN. The defaults are applied first, in the same turn;
 //! the list is then shown with "tell me by number what you want different".

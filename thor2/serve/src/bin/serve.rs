@@ -1,11 +1,11 @@
 //! The four channels over the one serving path (`serve` crate's `lib.rs`):
 //!
-//! hook Claude Code PreToolUse: JSON on stdin, JSON on stdout, ALWAYS
-//! exit 0, silent on any failure (R5's "read and inject" policy).
-//! check human-facing: what would fire for a given command/file/target.
-//! why everything that applies, including what the block would withhold.
-//! audit declared items vs. their ItemServed history - "declared, never
-//! delivered" as a query, not a thing read off a report by eye.
+//!   hook Claude Code PreToolUse: JSON on stdin, JSON on stdout, ALWAYS
+//!          exit 0, silent on any failure (R5's "read and inject" policy).
+//!   check human-facing: what would fire for a given command/file/target.
+//!   why everything that applies, including what the block would withhold.
+//!   audit declared items vs. their ItemServed history - "declared, never
+//!          delivered" as a query, not a thing read off a report by eye.
 //!
 //! check/why/audit are diagnostic tools for a person and are allowed to
 //! report a real error (R5's "write and declare" policy does not apply here
@@ -1089,6 +1089,7 @@ fn payload_says_the_owner_reads_the_answer(payload: &Value) -> bool {
 /// (`serve::corpus`), with what the guard said, so the standing sweep can try
 /// the answer rulebook against it later. Nothing is read again: the reply, the
 /// prompt and the turn's commands are what the verdict was made from.
+// Each argument is a different input of one operation, passed as they are by its 2 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn record_reply_in_corpus(
     db_path: &Path,
@@ -3839,12 +3840,12 @@ fn crowded_hold_text(id: &str, place: &str, names: &[String]) -> String {
 /// What a `Skill` (or `SlashCommand`) call opening the evaluation routine
 /// is told, and whether it starts an evaluation. In order:
 /// - an evaluation of `project` already open in THIS session: named again,
-/// "continue it", with its start note - nothing new is written;
+///   "continue it", with its start note - nothing new is written;
 /// - the evaluation is due now (`evaluation_debt` would ask for it at this
-/// session's Stop): it starts here, one start record in the log, and the
-/// answer is its start note. Never for a subagent: the Stop never asks one;
+///   session's Stop): it starts here, one start record in the log, and the
+///   answer is its start note. Never for a subagent: the Stop never asks one;
 /// - an evaluation of `project` open in ANOTHER session: where, and since
-/// when - nothing starts;
+///   when - nothing starts;
 /// - otherwise: none is due - nothing starts.
 ///
 /// A hook run that records nothing (`no_record`) starts nothing either.
@@ -3884,7 +3885,7 @@ fn skill_call_answer(
                 .map(|root| serve::attest::session_timeline(&root, session_id))
                 .unwrap_or_default();
             matches!(
-                usefulness::stop_decision(store, &state, project, session_id, &timeline, false, false, now, usefulness::cadence_in(db_path)),
+                usefulness::stop_decision(store, &state, project, session_id, &usefulness::StopFacts { timeline: &timeline, stop_here: false, first_stop_is_free: false, now_unix: now, cadence: usefulness::cadence_in(db_path) }),
                 usefulness::StopDecision::Ask(_)
             )
         };
@@ -4188,14 +4189,14 @@ fn session_did_something_since(store: &EventStore, session_id: &str, at_seq: i64
 /// THE EVALUATION OWED INSIDE AN ALREADY-HELD TURN.
 /// `None`: this session owes no evaluation report now. Otherwise:
 /// - its evaluation is open and its report not filed: hold again, saying to
-/// file it now (the writes of this turn were just checked at this Stop),
-/// with what is still owed;
+///   file it now (the writes of this turn were just checked at this Stop),
+///   with what is still owed;
 /// - its newest evaluation of a project was closed as VOID and none is open:
-/// the fresh evaluation the void promised starts now when the project is
-/// still due here - or one line says which session runs it, or that none is
-/// due;
+///   the fresh evaluation the void promised starts now when the project is
+///   still due here - or one line says which session runs it, or that none is
+///   due;
 /// - and never a hold when nothing was done since the last one, or after
-/// `REHOLD_MAX` holds in this turn: then one line says it is still owed.
+///   `REHOLD_MAX` holds in this turn: then one line says it is still owed.
 fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) -> Option<Rehold> {
     let store = serve::store_dir::open_existing(db_path).ok()?;
     let now = time::now_unix();
@@ -4471,7 +4472,7 @@ fn eval_stop_ask(
             continue;
         }
         let stop_here = folder_project == Some(project.as_str());
-        match usefulness::stop_decision(store, &state, &project, session_id, &timeline, stop_here, true, now, usefulness::cadence_in(db_path)) {
+        match usefulness::stop_decision(store, &state, &project, session_id, &usefulness::StopFacts { timeline: &timeline, stop_here, first_stop_is_free: true, now_unix: now, cadence: usefulness::cadence_in(db_path) }) {
             usefulness::StopDecision::Ask(clock) => {
                 // A NEW ASK WAITS WHILE THE FIRST TURN ONLY READS (report of
                 // A session that typed one prompt and has
@@ -4836,8 +4837,8 @@ fn load_capture_mode(db_path: &Path) -> capture::CaptureMode {
 /// fallback. See `judge`'s own doc comment and `JUDGE-TRANSPORT.md` for the
 /// whole fallback ladder. Only ever called from `capture_stop_check` (Stop)
 /// - never from `capture_flag` (UserPromptSubmit), which is the whole point
-/// of moving classification here (SPEC: "the judge runs at Stop, never at
-/// UserPromptSubmit").
+///   of moving classification here (SPEC: "the judge runs at Stop, never at
+///   UserPromptSubmit").
 fn classify_capture(db_path: &Path, prompt_text: &str) -> Option<capture::FlagDecision> {
     let judge_config_text = std::fs::read_to_string(judge::default_judge_config_path(db_path)).ok();
     if let Some(config) = judge_config_text.as_deref().and_then(judge::parse_judge_config) {
@@ -4895,12 +4896,12 @@ fn capture_sink_check(
 /// `subject` is the id the outcome is filed under: a rule id for a real
 /// prohibition (read back out of the wording with `absent_guard::rule_id_of`
 /// - for the PreToolUse guards by `serve::guard_verdict`, into
-/// `Verdict::rule_id`), or the NAME of a
-/// guard when what stood aside was the guard itself rather than any one rule.
-/// Head-neutral either way, so neither can ever create or move an item.
-/// `actor` is the REAL actor this hook run is stamped with (`hook_once`'s own
-/// `actor` argument - "hook" for a normal Claude Code run, whatever
-/// `--actor` validated otherwise) - never a hardcoded `"hook"`.
+///   `Verdict::rule_id`), or the NAME of a
+///   guard when what stood aside was the guard itself rather than any one rule.
+///   Head-neutral either way, so neither can ever create or move an item.
+///   `actor` is the REAL actor this hook run is stamped with (`hook_once`'s own
+///   `actor` argument - "hook" for a normal Claude Code run, whatever
+///   `--actor` validated otherwise) - never a hardcoded `"hook"`.
 ///
 /// Why: Piping a hand-built payload into
 /// `serve hook --actor probe` produced a real refusal, and the log recorded
@@ -4941,14 +4942,14 @@ fn record_gate(
 /// decision:
 ///
 /// - the staleness sidecar (`record_absent_guard_staleness`,
-/// `record_command_guard_staleness`), recorded from the SAME candidate pools
-/// the decision was made on - never a second fetch - for each arm that got
-/// as far as fetching them, whether or not anything is refused. Observation
-/// only: it never influences the refusal;
+///   `record_command_guard_staleness`), recorded from the SAME candidate pools
+///   the decision was made on - never a second fetch - for each arm that got
+///   as far as fetching them, whether or not anything is refused. Observation
+///   only: it never influences the refusal;
 /// - the once-per-session marker, which changes only the WORDING of a refusal
-/// (`with_repeat_wording`), never whether it happens;
+///   (`with_repeat_wording`), never whether it happens;
 /// - the refusal's record in the log (`record_gate`), under the rule the
-/// refusal names.
+///   refusal names.
 ///
 /// In that order, as when the hook decided these itself: the staleness
 /// sidecar stamps its findings with the store's current last seq, and the
@@ -4956,6 +4957,7 @@ fn record_gate(
 ///
 /// Every failure is silence (`None`), never a block - the same "any error,
 /// anywhere, is silence" doctrine every other guard in this file follows.
+// Each argument is a different input of one operation, passed as they are by its one call site; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn pre_tool_guard_block(
     store: &EventStore,
@@ -5171,9 +5173,9 @@ fn record_command_guard_staleness(
 /// Settlement is decided per item: for every entry in the stale sidecar,
 /// this reads that ONE item's own history (`EventStore::get_events_by_entity`
 /// - the same call `model::store::show`/`history` already use), filters it
-/// to events after that entry's own `seq_at_record`, and asks
-/// `stale_guard::item_settled` (built on the same kind-membership approach
-/// `capture::debt_paid` already uses for its own, unrelated debt).
+///   to events after that entry's own `seq_at_record`, and asks
+///   `stale_guard::item_settled` (built on the same kind-membership approach
+///   `capture::debt_paid` already uses for its own, unrelated debt).
 ///
 /// Every failure - no stale sidecar (nothing has ever gone stale), an
 /// unreadable/malformed sidecar or marker, a store that will not open, a
@@ -6546,9 +6548,9 @@ mod evaluation_debt_tests {
 
     /// A `SessionWorkState` fixture carrying `minutes` worth of accrued work
     /// - `evaluation_debt` reads accrued seconds directly from this struct
-    /// (`usefulness`'s own "evaluation debt" section), rather than measuring
-    /// wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
-    /// making real wall-clock time pass.
+    ///   (`usefulness`'s own "evaluation debt" section), rather than measuring
+    ///   wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
+    ///   making real wall-clock time pass.
     fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
         usefulness::SessionWorkState {
             anchor_unix: Some(time::now_unix()),
@@ -6916,7 +6918,7 @@ mod remember_moment_tests {
     /// Why: a namespaced call to this memory's own
     /// `remember` tool is not recognised at all, so `intent::Action::Remember`
     /// - which nothing else can ever derive - never fires on the one call it
-    /// exists for.
+    ///   exists for.
     #[test]
     fn a_namespaced_remember_call_is_detected() {
         assert!(is_remember_moment("mcp__47d4a877-5022-48ae-b05f-dfbe635261fc__remember"));
@@ -8670,9 +8672,9 @@ fn cmd_mark(db_path: &Path, id: &str, noise: bool, place: Option<&str>) {
         },
     };
     let written = if noise {
-        mark::record_noise_at(&mut store, "cli", "cli", "cli", &now, id, None, place.as_deref())
+        mark::record_noise_at(&mut store, "cli", "cli", "cli", &mark::MarkVerdict { marked_at: &now, id, att: None, place: place.as_deref() })
     } else {
-        mark::record_useful_at(&mut store, "cli", "cli", "cli", &now, id, None, place.as_deref())
+        mark::record_useful_at(&mut store, "cli", "cli", "cli", &mark::MarkVerdict { marked_at: &now, id, att: None, place: place.as_deref() })
     };
     // A verdict typed here is written, and counts for decay, but it clears no
     // judgement debt: only a verdict made through THOR's own `mark` tool in a

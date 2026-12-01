@@ -12,16 +12,16 @@
 //! so the owner reviews every loss before the new build is installed:
 //!
 //! 1. lost refusals caused by segmenting and the unit (the old matcher
-//! refused, the new one does not, even with substring matching);
+//!    refused, the new one does not, even with substring matching);
 //! 2. lost refusals caused ONLY by the token boundaries (the new matcher
-//! refuses the same call when its literals are matched as plain
-//! substrings);
+//!    refuses the same call when its literals are matched as plain
+//!    substrings);
 //! 3. per rule, the calls it would refuse among the real calls it reaches,
-//! flagging every rule that refuses more than half of at least 5 (the
-//! preview of the "refuses most of what it reaches" check);
+//!    flagging every rule that refuses more than half of at least 5 (the
+//!    preview of the "refuses most of what it reaches" check);
 //! 4. lost reach: a command anchor the old matcher said reached a call and
-//! the new one does not, with the average number of command-anchored
-//! items reached per call before and after.
+//!    the new one does not, with the average number of command-anchored
+//!    items reached per call before and after.
 //!
 //! THE CORPUS. `--transcripts <dir>`: every Bash and PowerShell call in the
 //! Claude Code transcripts under that folder (`*.jsonl`, walked recursively),
@@ -42,7 +42,7 @@
 //! repository.
 //!
 //! Run (from the `thor2` workspace root):
-//! cargo run --release --example door_replay -p serve -- --db <store copy> [--transcripts <dir>] [--since <day>] [--samples <n>] [--rule <id>]...
+//!   cargo run --release --example door_replay -p serve -- --db <store copy> [--transcripts <dir>] [--since <day>] [--samples <n>] [--rule <id>]...
 //!
 //! `--rule <id>` (repeatable) replays only those items - for a quick look at
 //! one rule; the lost-reach list then covers only them too.

@@ -13,12 +13,12 @@
 //! real and unrelated to that removed gate:
 //!
 //! - the owner's own main session still gets its standing-rules block on
-//! `SessionStart` (this was always true and remains true with no gate on
-//! that arm at all);
+//!   `SessionStart` (this was always true and remains true with no gate on
+//!   that arm at all);
 //! - a subagent's own moment-of-action (`PreToolUse`) surface still fires
-//! normally - `render::FRAMING_LINE`
-//! file's rename) is what makes that surface safe to read as background
-//! rather than an order, and this test keeps proving it.
+//!   normally - `render::FRAMING_LINE`
+//!   file's rename) is what makes that surface safe to read as background
+//!   rather than an order, and this test keeps proving it.
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;

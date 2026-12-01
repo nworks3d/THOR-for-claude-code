@@ -76,8 +76,8 @@
 //! time it runs.
 //!
 //! Run (from the `thor2` workspace root):
-//! TEETH_CENSUS_DB=<path to a store, live or a copy> \
-//! cargo run -p serve --example teeth_census
+//!   TEETH_CENSUS_DB=<path to a store, live or a copy> \
+//!   cargo run -p serve --example teeth_census
 //!
 //! Add `--unanswered` to print only the unanswered rows (the worklist), not
 //! every heavy row.

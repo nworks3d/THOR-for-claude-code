@@ -43,7 +43,7 @@
 //! the population.
 //!
 //! Run (from the `thor2` workspace root):
-//! SNU_DB=<path to a COPY of a store> cargo run -p serve --example served_never_useful
+//!   SNU_DB=<path to a COPY of a store> cargo run -p serve --example served_never_useful
 
 use model::item::{Binding, Kind};
 use serve::audit::audit_rows;

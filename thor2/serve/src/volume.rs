@@ -10,14 +10,14 @@
 //! line per hook call that showed or hid something, and one per Stop:
 //!
 //! - `{"t":<unix>,"k":"show","s":"<session>","i":["<id>", ...],"r":<n>}` - the
-//! facts shown in full (`i`) and how many repeats were left out (`r`);
+//!   facts shown in full (`i`) and how many repeats were left out (`r`);
 //! - `{"t":<unix>,"k":"stop","s":"<session>","h":0|1}` - a Stop, and whether it
-//! held the turn;
+//!   held the turn;
 //! - `{"t":<unix>,"k":"start","s":"<session>","i":["<id>", ...],"n":<n>,"b":<bytes>}` -
-//! a session start: the standing rules actually put in the
-//! block (`i`), how many did not fit and were left out (`n`), and the bytes
-//! the block carried (`b`). Claude Code keeps only about the first 2 KB of a
-//! hook output over 10,000 characters, so a session start's size matters.
+//!   a session start: the standing rules actually put in the
+//!   block (`i`), how many did not fit and were left out (`n`), and the bytes
+//!   the block carried (`b`). Claude Code keeps only about the first 2 KB of a
+//!   hook output over 10,000 characters, so a session start's size matters.
 //!
 //! Best effort like every sidecar: a line that cannot be written is lost, never
 //! an error for the hook. Nothing here ever reads the store, and doctor only

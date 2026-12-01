@@ -465,11 +465,11 @@ pub fn settle_mode(db: &Path, told: Option<serve::bug_report::Mode>) -> anyhow::
 /// the date of the file, and nothing the owner wrote is lost:
 /// - exactly what this build renders: left alone;
 /// - different, and its hash is the one THOR recorded when it last wrote it
-/// (`eval_routine_record_path`): nobody changed it, so it is replaced;
+///   (`eval_routine_record_path`): nobody changed it, so it is replaced;
 /// - different, and there is no record or the hash differs from it (the owner
-/// edited it, or it was written before the record existed): first copied
-/// to `eval_routine_backup_dir` (never the commands folder, where any `.md`
-/// file would become a slash command), then replaced.
+///   edited it, or it was written before the record existed): first copied
+///   to `eval_routine_backup_dir` (never the commands folder, where any `.md`
+///   file would become a slash command), then replaced.
 pub fn seed_eval_command(path: &Path, bin_dir: &Path, db: &Path) -> anyhow::Result<EvalCommandReport> {
     let wanted = render_eval_command(bin_dir, db);
     let wanted_hash = eval_routine_hash(&wanted);
@@ -1000,15 +1000,15 @@ pub fn backup_once(path: &Path, raw: &str) -> std::io::Result<std::path::PathBuf
 ///
 /// - Missing file: starts from `{}` (a fresh install has nothing to preserve).
 /// - Existing file that is not valid JSON, or not a JSON object, or whose
-/// `hooks` key (or one `hooks.<event>` key) is not the shape this tool
-/// expects: refused with a reason. Nothing is written.
+///   `hooks` key (or one `hooks.<event>` key) is not the shape this tool
+///   expects: refused with a reason. Nothing is written.
 /// - Otherwise: the file is backed up to `<path>.bak` first (copied verbatim,
-/// before any parse result is acted on; an existing `.bak` is kept, see
-/// `backup_once`), then for each spec, its event's
-/// array gets exactly one new group appended IF no existing group in that
-/// array already carries the same command - every other group (anyone
-/// else's hook, or THOR's own from an earlier install) is left byte-for-
-/// byte as it was.
+///   before any parse result is acted on; an existing `.bak` is kept, see
+///   `backup_once`), then for each spec, its event's
+///   array gets exactly one new group appended IF no existing group in that
+///   array already carries the same command - every other group (anyone
+///   else's hook, or THOR's own from an earlier install) is left byte-for-
+///   byte as it was.
 pub fn install_hooks(path: &Path, specs: &[HookSpec]) -> anyhow::Result<InstallReport> {
     install_hooks_as(path, specs, exec_form_here())
 }
@@ -2693,10 +2693,10 @@ fn own_registration(store: &EventStore, key: &str, per_machine: bool) -> Option<
 /// The registered folder is the top of the checkout (`git_root(cwd)`), and it
 /// must resolve to `key`. Then:
 /// - no record yet: the record is created carrying the root (`files` names
-/// how much code was read, `None` when none was);
+///   how much code was read, `None` when none was);
 /// - a record without a root: one `fact_revised` by the installer adds it;
 /// - a record retracted before this build: `project-<key>-root-by-install`
-/// carries it instead;
+///   carries it instead;
 /// - the same root: nothing is written;
 /// - another root that no longer exists: moved;
 /// - another root that still exists: refused (`registration_plan`).

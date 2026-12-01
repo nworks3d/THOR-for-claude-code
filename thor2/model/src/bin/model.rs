@@ -24,7 +24,7 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
-// Built once from the command line and matched once; boxing the big variant would change nothing a person sees.
+// One value per process, built from the command line: the size of its largest variant costs nothing.
 #[allow(clippy::large_enum_variant)]
 enum Command {
     /// Write a new item. Refuses loudly if the write gate rejects it: the

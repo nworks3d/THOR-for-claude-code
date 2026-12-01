@@ -1885,7 +1885,7 @@ fn a_running_evaluation_elsewhere_is_not_asked_twice() {
     assert!(out.contains(&format!("[THOR] the evaluation of fxp is running in session {s1}")), "{out}");
 }
 
-/// R17.2 (EV B8, the step-16 leftover): the sidecar's minutes zeroed for S2
+/// R17.2 (EV B8): the sidecar's minutes zeroed for S2
 /// between Stops. S2's own transcript shows 25 minutes of work in the
 /// project, so the ask still lands: with the project's clock intact the
 /// transcript restores S2's own minutes; with the project's zeroed too, the

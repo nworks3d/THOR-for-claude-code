@@ -1,35 +1,35 @@
 //! The five surfaces (CONTRACT.md), never sharing a candidate pool:
 //!
 //! 1. `session_start` - every `Always` item, global plus the current
-//! project, full and never capped. `rank::select` never matches `Always`
-//! (see `rank::binding_matches`), so this is the ONLY door it fires
-//! through. "The current project" is derived from a filesystem location
-//! by `project::resolve_project` - the one place in the workspace that
-//! does this; a caller may still name a project explicitly instead.
+//!    project, full and never capped. `rank::select` never matches `Always`
+//!    (see `rank::binding_matches`), so this is the ONLY door it fires
+//!    through. "The current project" is derived from a filesystem location
+//!    by `project::resolve_project` - the one place in the workspace that
+//!    does this; a caller may still name a project explicitly instead.
 //! 2. MOMENT OF ACTION - `serve()` below: `live::live_items` + `rank::select`
-//! + `render::cap`/`render::render_text`, keyed to a real command/file
-//! about to happen.
+//!    + `render::cap`/`render::render_text`, keyed to a real command/file
+//!      about to happen.
 //! 3. `prompt` - PER PROMPT: `prompt::resolve` turns a raw prompt into a
-//! `ServeInput`, then the exact same select/cap/render pipeline as
-//! surface 2. A prompt that resolves to nothing selects nothing; there is
-//! no ranked fallback.
+//!    `ServeInput`, then the exact same select/cap/render pipeline as
+//!    surface 2. A prompt that resolves to nothing selects nothing; there is
+//!    no ranked fallback.
 //! 4. `lookup` - OPZOEKEN: an explicit search/key request, over every
-//! project, with archive kinds (`Report`/`Chunk`) fully participating, plus
-//! a code search (`lookup::search_code`) with the commit and any
-//! working-copy drift carried on every hit. Never called on its own;
-//! never an injection surface - `lookup` is also the ONLY file in this
-//! crate allowed to reach into the code index (see this crate's own
-//! "code index reachable only via lookup" guard test under `serve/tests`).
-//! Behind the optional `semantic` feature, `lookup::search_best_effort`
-//! also ranks by MEANING (a local ONNX embedding model plus a
-//! precomputed vector sidecar, `embed`/`vectors`) - still exclusively on
-//! this one surface: `serve/tests/semantic_is_lookup_only.rs` greps this
-//! crate's own source and fails if a similarity score's machinery ever
-//! turns up outside `lookup.rs`/`embed.rs`/`vectors.rs`. A build without
-//! the feature, or one where the model files are simply absent, degrades
-//! silently to the same plain text match `search` always did - `status`/
-//! `doctor` are the ones that say which mode is active, never `lookup`
-//! itself (see `semantic_paths::mode_line`).
+//!    project, with archive kinds (`Report`/`Chunk`) fully participating, plus
+//!    a code search (`lookup::search_code`) with the commit and any
+//!    working-copy drift carried on every hit. Never called on its own;
+//!    never an injection surface - `lookup` is also the ONLY file in this
+//!    crate allowed to reach into the code index (see this crate's own
+//!    "code index reachable only via lookup" guard test under `serve/tests`).
+//!    Behind the optional `semantic` feature, `lookup::search_best_effort`
+//!    also ranks by MEANING (a local ONNX embedding model plus a
+//!    precomputed vector sidecar, `embed`/`vectors`) - still exclusively on
+//!    this one surface: `serve/tests/semantic_is_lookup_only.rs` greps this
+//!    crate's own source and fails if a similarity score's machinery ever
+//!    turns up outside `lookup.rs`/`embed.rs`/`vectors.rs`. A build without
+//!    the feature, or one where the model files are simply absent, degrades
+//!    silently to the same plain text match `search` always did - `status`/
+//!    `doctor` are the ones that say which mode is active, never `lookup`
+//!    itself (see `semantic_paths::mode_line`).
 //! 5. `model::gate` - SCHRIJVEN: unchanged by this crate.
 //!
 //! `audit` is the odd one out by design: it is a query over declared items

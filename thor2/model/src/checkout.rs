@@ -15,11 +15,11 @@
 //!
 //! Resolution order, cheapest and most explicit first:
 //! 1. A marker file (see [`MARKER_FILE_NAMES`]) directly in the starting
-//! directory - its first non-blank line, trimmed, IS the project key.
+//!    directory - its first non-blank line, trimmed, IS the project key.
 //! 2. Otherwise the repository this directory belongs to, found by walking up
-//! to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
-//! at its main repository, and resolution follows it: a worktree is a
-//! place you work, never a project of its own (see [`git_root`]).
+//!    to the nearest `.git`. A linked worktree carries a `.git` FILE pointing
+//!    at its main repository, and resolution follows it: a worktree is a
+//!    place you work, never a project of its own (see [`git_root`]).
 //! 3. That repository's own marker file, if it has one.
 //! 4. Otherwise that repository directory's basename.
 //! 5. Otherwise, no project: the caller falls back to the global layer only.
@@ -834,15 +834,15 @@ pub fn check_root(store: &EventStore, item: &Item) -> Result<PathBuf, RootProble
 /// same way `serve::teeth::retest` judges it, so a reader never demands a
 /// retest whose answer is "blocked" (F9):
 /// - `NoWorkingCopy` - a file check of a project whose registered working
-/// copy cannot be used (`registered_checkout` fails: none registered, the
-/// folder gone, not a checkout top, a linked worktree, or resolving to
-/// another project). A rule with NO project whose check reads a file is
-/// `Blocker::global_rules`: it has no working copy anywhere,
-/// and giving it a project would narrow a rule meant for every repository.
+///   copy cannot be used (`registered_checkout` fails: none registered, the
+///   folder gone, not a checkout top, a linked worktree, or resolving to
+///   another project). A rule with NO project whose check reads a file is
+///   `Blocker::global_rules`: it has no working copy anywhere,
+///   and giving it a project would narrow a rule meant for every repository.
 /// - `WorkingTreeDiffers` - a `contains` check whose literals the text names
-/// (A4 holds, which the retest asks first), whose file is in the registered
-/// checkout without the literal, while the default branch's HEAD still has
-/// it: the owner's checkout is mid-change or on another branch.
+///   (A4 holds, which the retest asks first), whose file is in the registered
+///   checkout without the literal, while the default branch's HEAD still has
+///   it: the owner's checkout is mid-change or on another branch.
 ///
 /// Reads the log and the filesystem; runs `git show` only for a contains
 /// check whose file lacks its literal. `None` for every item nothing blocks.

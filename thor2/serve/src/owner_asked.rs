@@ -8,19 +8,19 @@
 //! assistant's and the proof is the owner's own words:
 //! - a refusal that can yield ends with one sentence saying how (`HINT`);
 //! - the assistant gives the owner's WHOLE message behind the words `owner asked:`, between
-//! double quotes, in one of two ways. A call that has text of its own (a shell command, a
-//! helper's brief) is run again with the quote in it (a shell command: as a comment at the
-//! end of its line). Any other call (a file edit has no place for a quote that would not
-//! end up in the file) is repeated UNCHANGED after a shell command that is nothing but the
-//! comment line `# owner asked: "..."`: that line runs nothing, and it lets the call this
-//! session had refused last go through once (`grant`, `take_grant`);
+//!   double quotes, in one of two ways. A call that has text of its own (a shell command, a
+//!   helper's brief) is run again with the quote in it (a shell command: as a comment at the
+//!   end of its line). Any other call (a file edit has no place for a quote that would not
+//!   end up in the file) is repeated UNCHANGED after a shell command that is nothing but the
+//!   comment line `# owner asked: "..."`: that line runs nothing, and it lets the call this
+//!   session had refused last go through once (`grant`, `take_grant`);
 //! - the hook compares the quote with what the owner typed in his last two messages, read
-//! from the session's main conversation and confirmed by THOR's own record of his prompts
-//! (`prompt_record`), the same check a take-down on his words passes. A quote that is not a
-//! whole message of his changes nothing: the call is refused;
+//!   from the session's main conversation and confirmed by THOR's own record of his prompts
+//!   (`prompt_record`), the same check a take-down on his words passes. A quote that is not a
+//!   whole message of his changes nothing: the call is refused;
 //! - a call let through is written into the log (`record`), and every one is listed for the
-//! owner in the next evaluation and in doctor (`passes`). The list is the protection: THOR
-//! proves the words are his and recent, never that they ask for this very step.
+//!   owner in the next evaluation and in doctor (`passes`). The list is the protection: THOR
+//!   proves the words are his and recent, never that they ask for this very step.
 //!
 //! WHAT NEVER YIELDS: the wall around THOR's own files and the forged-hook guard (they are no
 //! rules of the memory and are decided before any rule is read), and a rule that needs the

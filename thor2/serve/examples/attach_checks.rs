@@ -17,8 +17,8 @@
 //!
 //! Dry run by default. Set ATTACH_APPLY=1 to write.
 //!
-//! ATTACH_PLAN=plan.json ATTACH_DB=<copy of thor.db> \
-//! cargo run --release -p serve --example attach_checks
+//!   ATTACH_PLAN=plan.json ATTACH_DB=<copy of thor.db> \
+//!     cargo run --release -p serve --example attach_checks
 
 use model::item::{Binding, Check, TargetKind};
 use model::store;

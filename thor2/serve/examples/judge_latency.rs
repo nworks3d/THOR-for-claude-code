@@ -13,18 +13,18 @@
 //! transport is configured, without writing a new tool at that time.
 //!
 //! Run (from the `thor2` workspace root):
-//! cargo run -p serve --example judge_latency
+//!   cargo run -p serve --example judge_latency
 //!
 //! Overridable via env vars (no config file need be edited to try a
 //! different one):
-//! JUDGE_LATENCY_CONFIG - path to a judge config JSON (default: the
-//! repo-root `guard-judge-config.example.json`, DOCUMENTED-BUT-UNVERIFIED
-//! - see that file's own comment).
-//! JUDGE_LATENCY_PROMPT - the one prompt text sent on every call (default:
-//! a generic, synthetic durable-decision sentence, never a real one).
-//! JUDGE_LATENCY_CALLS - how many calls to make (default 20; the SPEC's own
-//! floor - this harness refuses to report a percentile off fewer than
-//! that, see `MIN_CALLS` below).
+//!   JUDGE_LATENCY_CONFIG - path to a judge config JSON (default: the
+//!     repo-root `guard-judge-config.example.json`, DOCUMENTED-BUT-UNVERIFIED
+//!     - see that file's own comment).
+//!   JUDGE_LATENCY_PROMPT - the one prompt text sent on every call (default:
+//!     a generic, synthetic durable-decision sentence, never a real one).
+//!   JUDGE_LATENCY_CALLS - how many calls to make (default 20; the SPEC's own
+//!     floor - this harness refuses to report a percentile off fewer than
+//!     that, see `MIN_CALLS` below).
 
 use serve::judge;
 use std::path::PathBuf;

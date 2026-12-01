@@ -1,7 +1,7 @@
 //! `mcp --db <path>`: serve the agent surface over stdio for one store.
 //! Never creates the store (see `EventStore::open_existing`'s own doc comment)
 //! - a typo'd `--db` is a plain startup error, not a fresh, healthy-looking
-//! empty memory.
+//!   empty memory.
 //!
 //! `--code-index-db` and `--repo` are optional and go together: without them
 //! the `search_code` tool still exists and says plainly that no index is

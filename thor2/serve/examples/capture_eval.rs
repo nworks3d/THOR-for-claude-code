@@ -12,7 +12,7 @@
 //! nothing here that could touch the live store or a copy of it.
 //!
 //! Run (from the `thor2` workspace root):
-//! cargo run --example capture_eval
+//!   cargo run --example capture_eval
 //!
 //! Both JSON paths, and the rulebook path, can be overridden via env vars
 //! (CAPTURE_EVAL_DECISIONS / CAPTURE_EVAL_NEAR_MISS / CAPTURE_EVAL_RULEBOOK)

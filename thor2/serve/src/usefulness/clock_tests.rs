@@ -75,7 +75,7 @@ fn project_clock_counts_parallel_sessions_once() {
 
 /// Only a new VALID evaluation, read from the log at a Stop, resets the
 /// clock: a hand-set `last_evaluation_seen` resets nothing at the next hook
-/// event (the step-16 leftover), a report on file that does not count resets
+/// event (a report on file that does not count resets
 /// nothing, and the valid one resets the project and its sessions - keeping
 /// each session's Stop count.
 #[test]
@@ -372,7 +372,7 @@ fn serve_at(store: &mut EventStore, session: &str, id: &str, trigger: &str) {
 
 fn noise(store: &mut EventStore, id: &str, place: Option<&str>) {
     let at = crate::time::iso8601_from_unix(crate::time::now_unix());
-    crate::mark::record_noise_at(store, "mark-session", "l", "a", &at, id, None, place).unwrap();
+    crate::mark::record_noise_at(store, "mark-session", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
 }
 
 fn declared(store: &mut EventStore, id: &str) {

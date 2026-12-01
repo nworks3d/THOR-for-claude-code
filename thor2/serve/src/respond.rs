@@ -487,24 +487,24 @@ pub fn block_reason(rulebook_text: Option<&str>, message: &str) -> Option<String
 // rule's own `any_of`), and why over two alternatives considered:
 //
 // - A fixed "opening window" (does term X occur within the first N
-// characters), independent of where the trigger term sits. Rejected: it
-// cannot tell "TLDR:... commit..." (compliant) apart from "commit...
-// TLDR:..." (not compliant) when both markers land inside the same
-// window - it checks presence-in-a-region, not ORDER, and the defect this
-// exists to fix (RESPONSE-GUARD-BLIND.md's b01 false block) and this
-// task's own required tests are both specifically about order: the same
-// two words, swapped, must flip the verdict. A window check cannot
-// express that on its own.
+//   characters), independent of where the trigger term sits. Rejected: it
+//   cannot tell "TLDR:... commit..." (compliant) apart from "commit...
+//   TLDR:..." (not compliant) when both markers land inside the same
+//   window - it checks presence-in-a-region, not ORDER, and the defect this
+//   exists to fix (RESPONSE-GUARD-BLIND.md's b01 false block) and this
+//   task's own required tests are both specifically about order: the same
+//   two words, swapped, must flip the verdict. A window check cannot
+//   express that on its own.
 // - A fully general "A before B" primitive taking two independently-named
-// term lists, rather than reusing `any_of`. More reusable in the
-// abstract, but it is a second vocabulary to read, validate and default
-// on every rule, for a relation this rulebook shape already has half of:
-// `any_of` already IS "the trigger vocabulary" for any rule that has one.
-// Anchoring `before` to `any_of`'s own earliest hit reuses that instead of
-// naming the same terms twice, and is the smaller shape for the one case
-// this task asks to fix. A fully general two-list version could still be
-// added later without breaking this one - the same way this one was added
-// without breaking `Rule`.
+//   term lists, rather than reusing `any_of`. More reusable in the
+//   abstract, but it is a second vocabulary to read, validate and default
+//   on every rule, for a relation this rulebook shape already has half of:
+//   `any_of` already IS "the trigger vocabulary" for any rule that has one.
+//   Anchoring `before` to `any_of`'s own earliest hit reuses that instead of
+//   naming the same terms twice, and is the smaller shape for the one case
+//   this task asks to fix. A fully general two-list version could still be
+//   added later without breaking this one - the same way this one was added
+//   without breaking `Rule`.
 //
 // `before` empty (every rulebook shipped so far, since the field does not
 // exist in any of them) means no positional constraint at all - the rule
@@ -901,15 +901,15 @@ fn pattern_escaped(rule: &OptInRule, haystack_lower: &str) -> bool {
 // all through the ".rs:" literal. When the caller can look, each of them now
 // counts only when it is real, the way a citation does:
 // - a sha-shaped token, and the literal "commit", count only when a token names
-// a commit that exists in the working directory's git repository. Where no
-// repository answers (no git, no repository there), a sha cannot be looked up
-// and is judged by its shape, as before - the same stance as a citation with
-// no working directory to look in;
+//   a commit that exists in the working directory's git repository. Where no
+//   repository answers (no git, no repository there), a sha cannot be looked up
+//   and is judged by its shape, as before - the same stance as a citation with
+//   no working directory to look in;
 // - the literals "line"/"regel" count only for a line number that a file named
-// on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
-// van src/lib.rs", "src/lib.rs, line 3");
+//   on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
+//   van src/lib.rs", "src/lib.rs, line 3");
 // - an extension literal such as ".rs:" counts only inside a citation that
-// checked out.
+//   checked out.
 // Everything else stays as it was: the honest escapes ("not checked"), and a
 // rule that names neither `path_line` nor `commit_sha` among its
 // `none_of_patterns` - it never treated a citation or a sha as evidence, so
@@ -1131,16 +1131,16 @@ fn none_of_escaped_checked(rule: &Rule, checked: &CheckedEvidence) -> bool {
 // still reads every word, whoever said it). For such a rule, one occurrence of
 // a trigger term does not count when it sits in another party's words:
 // - REPORTED: earlier in the same sentence a reporting word ("meldde", "zei",
-// "volgens", "said", "reported", "according to", ...) introduces it, with no
-// clause boundary (a comma, a semicolon, "en", "maar", "and", "but", ...)
-// between that word and the trigger, and no first-person word ("ik", "we",
-// "I", "my", ...) in the clause of the reporting word - nor in the trigger
-// itself, unless a colon after the reporting word has opened the other
-// party's own words ("the agent said: I don't have access");
+//   "volgens", "said", "reported", "according to", ...) introduces it, with no
+//   clause boundary (a comma, a semicolon, "en", "maar", "and", "but", ...)
+//   between that word and the trigger, and no first-person word ("ik", "we",
+//   "I", "my", ...) in the clause of the reporting word - nor in the trigger
+//   itself, unless a colon after the reporting word has opened the other
+//   party's own words ("the agent said: I don't have access");
 // - QUOTED: it sits inside quotation marks, inline code, a blockquote or a
-// fenced block, and the words framing the quote (the clause before it, or an
-// attribution right after it such as '"...", zei ik') carry no first-person
-// word.
+//   fenced block, and the words framing the quote (the clause before it, or an
+//   attribution right after it such as '"...", zei ik') carry no first-person
+//   word.
 // Everything else is the assistant's own voice, and the rule fires on it as
 // before. The rule fires when at least one occurrence is in the assistant's
 // own voice, so a report next to a real claim still fires.
@@ -1507,15 +1507,15 @@ fn inside_quotes(hay: &str, at: usize) -> bool {
 //
 // A rule opts in with `expected_language: "nl"` (also "de", "fr", "es"). It
 // then fires only when ALL of this holds, and stays silent on any doubt:
-// - the reply's plain prose is at least `LANGUAGE_MIN_PROSE_CHARS` long
-// (fenced code, inline code, blockquotes and quoted text are left out);
-// - that prose clearly reads as English: at least a fifth of its words are
-// English function words that are no word of the expected language, and
-// the expected language's own words are rare in it;
-// - the owner's last prompt shows the expected language: at least two of its
-// words, and more than it has English ones. A prompt that is short, in
-// English, mixed or unreadable never fires the rule, so an owner who
-// switches to English for a moment is never answered with a reminder.
+//   - the reply's plain prose is at least `LANGUAGE_MIN_PROSE_CHARS` long
+//     (fenced code, inline code, blockquotes and quoted text are left out);
+//   - that prose clearly reads as English: at least a fifth of its words are
+//     English function words that are no word of the expected language, and
+//     the expected language's own words are rare in it;
+//   - the owner's last prompt shows the expected language: at least two of its
+//     words, and more than it has English ones. A prompt that is short, in
+//     English, mixed or unreadable never fires the rule, so an owner who
+//     switches to English for a moment is never answered with a reminder.
 // A language with no word list (or "en") never fires. Words, not guesses: a
 // reply is judged on function-word counts only, so a wrong verdict needs a
 // reply that is mostly English function words inside a conversation the owner

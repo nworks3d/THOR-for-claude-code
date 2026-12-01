@@ -11,11 +11,11 @@
 //!
 //! What keeps it from becoming a tax people route around is how narrow it
 //! is, and each of the three limits below has its own test here:
-//! - only the target you are touching, never a backlog elsewhere
-//! - only `declare`, never `revise`/`retract`, which ARE the maintenance
-//! - only a check that actually came out false, never one that could not
-//! run - "the file is not here" is a different checkout, not a defect,
-//! and the doctrine has always said an unresolvable anchor may not block
+//!   - only the target you are touching, never a backlog elsewhere
+//!   - only `declare`, never `revise`/`retract`, which ARE the maintenance
+//!   - only a check that actually came out false, never one that could not
+//!     run - "the file is not here" is a different checkout, not a defect,
+//!     and the doctrine has always said an unresolvable anchor may not block
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use model::store;

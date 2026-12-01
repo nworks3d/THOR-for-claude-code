@@ -53,12 +53,12 @@ fn heads_before(
 /// Spec, restated as removal events on a graph:
 /// 1. every create/mutate event INTRODUCES its this_hash as a rev;
 /// 2. a rev is REMOVED at the seq of the first later same-entity mutation
-/// that cites it as parent_rev (a citation of a non-introduced or
-/// not-yet-introduced rev removes nothing: that write branched);
+///    that cites it as parent_rev (a citation of a non-introduced or
+///    not-yet-introduced rev removes nothing: that write branched);
 /// 3. a rev is REMOVED at the seq of a valid resolve naming it in
-/// discarded[]; a resolve is valid iff keep_rev is a head at that moment,
-/// keep_rev is not itself discarded, and {keep_rev} union discarded[]
-/// equals the head-set at that moment;
+///    discarded[]; a resolve is valid iff keep_rev is a head at that moment,
+///    keep_rev is not itself discarded, and {keep_rev} union discarded[]
+///    equals the head-set at that moment;
 /// 4. heads = introduced revs never removed.
 fn spec_heads_for_entity(events: &[&Event]) -> HashSet<String> {
     let mut introduced_at: HashMap<String, i64> = HashMap::new();

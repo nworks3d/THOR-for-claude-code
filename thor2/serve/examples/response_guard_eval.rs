@@ -10,13 +10,13 @@
 //! the REAL live rulebook (named by `RESPONSE_GUARD_EVAL_RULEBOOK`, read
 //! directly - never copied, never modified):
 //!
-//! - `serve/eval/response-guard-should-block.json` (replies that each
-//! genuinely break one rule, labelled with the rule number it breaks -
-//! 60 for the original six rules, plus a handful more added for later
-//! rules) -> reports the catch rate, overall and per rule.
-//! - `serve/eval/response-guard-should-pass.json` (replies that must NOT
-//! be blocked, labelled by class) -> reports the false-block rate,
-//! overall and per class, plus every false block quoted in full.
+//!   - `serve/eval/response-guard-should-block.json` (replies that each
+//!     genuinely break one rule, labelled with the rule number it breaks -
+//!     60 for the original six rules, plus a handful more added for later
+//!     rules) -> reports the catch rate, overall and per rule.
+//!   - `serve/eval/response-guard-should-pass.json` (replies that must NOT
+//!     be blocked, labelled by class) -> reports the false-block rate,
+//!     overall and per class, plus every false block quoted in full.
 //!
 //! A case may also carry a `"prompt"` field: the owner's own last prompt, as
 //! `guard_verdict`'s `list_request_any_of` exemption (FALSE BLOCK A) needs
@@ -28,7 +28,7 @@
 //! live rulebook, the live db, or any settings file.
 //!
 //! Run (from the `thor2` workspace root):
-//! cargo run --example response_guard_eval
+//!   cargo run --example response_guard_eval
 //!
 //! Both JSON paths, and the rulebook path, can be overridden via env vars
 //! (RESPONSE_GUARD_EVAL_BLOCK / RESPONSE_GUARD_EVAL_PASS /
@@ -67,8 +67,8 @@ struct Case {
     reply: String,
     /// The owner's own last prompt, for the `list_request_any_of` exemption
     /// - empty when the case carries no `"prompt"` field at all (every case
-    /// written before that field existed), which `guard_verdict` already
-    /// reads as "no signal".
+    ///   written before that field existed), which `guard_verdict` already
+    ///   reads as "no signal".
     prompt: String,
     rule: Option<u64>,
     class: String,

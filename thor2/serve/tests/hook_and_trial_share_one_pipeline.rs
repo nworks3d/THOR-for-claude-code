@@ -12,14 +12,14 @@
 //!
 //! Three things are held here:
 //! - the compiled `serve hook --no-record` prints exactly the golden output
-//! for every case, and there is a golden file for every case and a case for
-//! every golden file;
+//!   for every case, and there is a golden file for every case and a case for
+//!   every golden file;
 //! - `guard_verdict::pre_tool`, called directly on the same store with the
-//! same payload, refuses exactly where the golden output refuses, names the
-//! same rule, and words it the same (a held hook call keeps no marker, so
-//! every refusal is a first attempt's);
+//!   same payload, refuses exactly where the golden output refuses, names the
+//!   same rule, and words it the same (a held hook call keeps no marker, so
+//!   every refusal is a first attempt's);
 //! - the comparison itself can fail: one byte changed in one golden file (in
-//! a temporary copy) makes it name exactly that case.
+//!   a temporary copy) makes it name exactly that case.
 //!
 //! EDITED ON PURPOSE, by hand, when the door landed (`serve::shell`): four
 //! golden files say what the hook now says, each for a change the door was

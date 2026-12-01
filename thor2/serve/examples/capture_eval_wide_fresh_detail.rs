@@ -21,8 +21,8 @@
 //! other eval set/rulebook/source file. No store is opened.
 //!
 //! Run (from the thor2 workspace root):
-//! CAPTURE_EVAL_FRESH_RULEBOOK=../guard-capture-trigger-wide.example.json \
-//! cargo run --release -p serve --example capture_eval_wide_fresh_detail
+//!   CAPTURE_EVAL_FRESH_RULEBOOK=../guard-capture-trigger-wide.example.json \
+//!     cargo run --release -p serve --example capture_eval_wide_fresh_detail
 
 use serde_json::Value;
 use serve::capture;

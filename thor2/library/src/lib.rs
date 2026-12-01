@@ -12,13 +12,13 @@
 //! from. In short:
 //!
 //! - Nothing is optional that must be filled in, because an optional field
-//! nobody fills stays empty (1362 items on the code side prove it).
+//!   nobody fills stays empty (1362 items on the code side prove it).
 //! - Nothing is a reminder that could be a refusal, because a reminder was
-//! measured not to change behaviour and a gate was.
+//!   measured not to change behaviour and a gate was.
 //! - Nothing that shows less than everything stays quiet about it, because a
-//! silent cap reads as "that is all there is".
+//!   silent cap reads as "that is all there is".
 //! - A search that finds nothing answers with a list to read, never with
-//! "nothing" - the words a person asks with are not the words they wrote.
+//!   "nothing" - the words a person asks with are not the words they wrote.
 
 mod time;
 

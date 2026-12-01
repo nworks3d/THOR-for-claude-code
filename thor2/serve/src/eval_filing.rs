@@ -12,17 +12,17 @@
 //! transcript only:
 //!
 //! 1. the event that filed the report is an attested THOR call of its session
-//! S - the three lines `attest::verify_write` demands, now on disk;
+//!    S - the three lines `attest::verify_write` demands, now on disk;
 //! 2. an evaluation start record of (S, project) began at the log position
-//! the report's machine section names, is not void, and its start note is
-//! in S's transcript (a Stop ask, the typed command, or the skill call);
+//!    the report's machine section names, is not void, and its start note is
+//!    in S's transcript (a Stop ask, the typed command, or the skill call);
 //! 3. the filing gate, run again on the log as it stood at the filing
-//! (`EventStore::truncated_copy`), lets it through;
+//!    (`EventStore::truncated_copy`), lets it through;
 //! 4. the machine block is byte for byte the one THOR derives from that log;
 //! 5. the filing call's result carries a transcript timestamp (`filed_at`);
 //! 6. no item on the evaluation's frozen lists was written in its window
-//! from outside an attested call of S (D10), judged by every verification
-//! recorded since - this same Stop records them first.
+//!    from outside an attested call of S (D10), judged by every verification
+//!    recorded since - this same Stop records them first.
 //!
 //! THE ANSWER IS RECORDED ONCE: one `gate_stood_aside` by `eval-validator`
 //! per filing (`model::store::record_evaluation_validation`). Every later
@@ -62,11 +62,11 @@ pub const DRIFT_LINE: &str = "[THOR] this Claude Code version writes its transcr
 pub const NOT_ATTESTED: &str = "not filed through an attested THOR tool call";
 
 /// Why a report filed before THOR checked filings does not count,
-/// in the words a reader needs: the rule stands - such a report never counts
-/// - but it was not written by another program. Field case a
-/// report filed through the THOR tool itself at 06:36, before the checking
-/// build was installed, was described as "written by another program (the
-/// command line, a repair tool or an older build)".
+/// in the words a reader needs: the rule stands, such a report never counts,
+/// but it was not written by another program. A report filed through the THOR
+/// tool itself before the checking build was installed must not be described
+/// as "written by another program (the command line, a repair tool or an older
+/// build)".
 pub const FILED_BEFORE_CHECKS: &str = "filed before THOR 2.5 checked filings; does not count after the upgrade";
 
 /// The log seq of the first write THOR's attester ever verified as an

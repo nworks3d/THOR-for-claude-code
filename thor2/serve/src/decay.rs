@@ -12,19 +12,19 @@
 //! now exist, and they falsify it outright:
 //!
 //! - Marks of usefulness recorded in a full day of real work: ZERO. Not few.
-//! None. Nothing in any surface asks for one, and an agent with work to do
-//! does not stop to press a button. So "never marked useful" is not a
-//! signal about the item - it is a constant.
+//!   None. Nothing in any surface asks for one, and an agent with work to do
+//!   does not stop to press a button. So "never marked useful" is not a
+//!   signal about the item - it is a constant.
 //! - With that constant, the rule degenerates into an unconditional timer:
-//! every item that fires often enough disappears, whatever it says.
+//!   every item that fires often enough disappears, whatever it says.
 //! - It therefore retires the MOST relevant items first, because firing often
-//! is what relevance looks like. Backwards by construction.
+//!   is what relevance looks like. Backwards by construction.
 //! - Observed after ONE day: four rules had already gone silent. All four
-//! bound to the `prod_data` moment, three of severity `costly`, one
-//! `irreversible`. Rules about not testing a write path against the real
-//! store, and about not running a reseed inside the live container. The
-//! mechanism's first act in production was to remove the owner's data-loss
-//! protection, silently, on the day he started using it.
+//!   bound to the `prod_data` moment, three of severity `costly`, one
+//!   `irreversible`. Rules about not testing a write path against the real
+//!   store, and about not running a reseed inside the live container. The
+//!   mechanism's first act in production was to remove the owner's data-loss
+//!   protection, silently, on the day he started using it.
 //!
 //! WHAT CHANGED. Silence no longer removes anything from an injection
 //! surface. The counters stay, and `status`/`doctor` report "served N times,
@@ -781,9 +781,9 @@ mod tests {
         for i in 0..n {
             let at = format!("2026-11-{:02}T00:00:00Z", i + 1);
             if noise {
-                crate::mark::record_noise_at(store, "s", "l", "a", &at, id, None, place).unwrap();
+                crate::mark::record_noise_at(store, "s", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
             } else {
-                crate::mark::record_useful_at(store, "s", "l", "a", &at, id, None, place).unwrap();
+                crate::mark::record_useful_at(store, "s", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
             }
         }
     }

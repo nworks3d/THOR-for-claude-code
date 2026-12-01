@@ -22,15 +22,15 @@
 //! below). Decay only ever touches the INFORMATIONAL surfaces - session
 //! start, the per-prompt/per-action render, and their `why`/`check` previews
 //! - and the second test here confirms that half still works exactly as
-//! documented: a plain note (no check that can refuse) really does stop
-//! appearing in `serve why`. A rule that CAN refuse does not (third
-//! test): it is never hidden, so no refusal comes from an unseen rule. See `serve/src/decay.rs`'s own `retain_live` doc comment and
-//! `serve/src/absent_guard.rs`'s own module doc comment for the two halves
-//! of this same invariant stated where the code lives, and `serve/tests/
+//!   documented: a plain note (no check that can refuse) really does stop
+//!   appearing in `serve why`. A rule that CAN refuse does not (third
+//!   test): it is never hidden, so no refusal comes from an unseen rule. See `serve/src/decay.rs`'s own `retain_live` doc comment and
+//!   `serve/src/absent_guard.rs`'s own module doc comment for the two halves
+//!   of this same invariant stated where the code lives, and `serve/tests/
 //! decay_is_decided_in_exactly_one_place.rs`'s own
-//! `the_write_guard_never_applies_decay_to_its_candidate_pool` for the
-//! static (source-level) half of this same proof, which never depends on
-//! running anything.
+//!   `the_write_guard_never_applies_decay_to_its_candidate_pool` for the
+//!   static (source-level) half of this same proof, which never depends on
+//!   running anything.
 
 use std::io::Write as _;
 use std::path::Path;

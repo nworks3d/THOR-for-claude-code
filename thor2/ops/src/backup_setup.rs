@@ -9,15 +9,15 @@
 //! says:
 //!
 //! - `local`: a git folder beside the memory (`backup-repo`) with NO remote.
-//! The backup program commits into it and nothing leaves the machine. It
-//! protects against a damaged or wrongly edited memory file; it does not
-//! survive the disk dying, and the list says so.
+//!   The backup program commits into it and nothing leaves the machine. It
+//!   protects against a damaged or wrongly edited memory file; it does not
+//!   survive the disk dying, and the list says so.
 //! - a place (a folder on a NAS, another computer, a private repository): the
-//! same folder gets a remote called `nas`, exactly as `AGENTS.md` describes,
-//! and the branch is pushed once so the first backup has something to sync
-//! with.
+//!   same folder gets a remote called `nas`, exactly as `AGENTS.md` describes,
+//!   and the branch is pushed once so the first backup has something to sync
+//!   with.
 //! - `off`: only the SessionStart hook that runs the backup is removed. The
-//! copies already made stay where they are.
+//!   copies already made stay where they are.
 //!
 //! The hook is placed with `install_hooks`, so it is idempotent and the same
 //! command in another path spelling is the same hook.

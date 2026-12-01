@@ -11,21 +11,21 @@
 //! decide about - and separates the rest out honestly.
 //!
 //! FOUR BUCKETS, in this order (first match wins):
-//! has-proof already carries a check. Nothing to do.
-//! anchored no check, but anchored at a path that EXISTS right now.
-//! These are the shortlist: a person can open that file.
-//! anchor-gone no check, anchored at a path that is not there. The anchor
-//! is the problem, not the missing proof - fix that first.
-//! unanchorable no check and no path anchor at all: bound to a moment, to
-//! a command, or to nothing that lives in a file. Most of
-//! these will never carry a proof and that is the design, not
-//! a backlog.
+//!   has-proof already carries a check. Nothing to do.
+//!   anchored no check, but anchored at a path that EXISTS right now.
+//!                 These are the shortlist: a person can open that file.
+//!   anchor-gone no check, anchored at a path that is not there. The anchor
+//!                 is the problem, not the missing proof - fix that first.
+//!   unanchorable no check and no path anchor at all: bound to a moment, to
+//!                 a command, or to nothing that lives in a file. Most of
+//!                 these will never carry a proof and that is the design, not
+//!                 a backlog.
 //!
 //! Read-only throughout: `open_existing` (never creates), SELECT-only reads,
 //! and `exists()` on the checkout. Point PROOF_DB at a COPY anyway.
 //!
-//! PROOF_DB=<copy> PROOF_PROJECT=<key> PROOF_ROOT=<checkout> \
-//! cargo run --release -p serve --example proof_candidates
+//!   PROOF_DB=<copy> PROOF_PROJECT=<key> PROOF_ROOT=<checkout> \
+//!     cargo run --release -p serve --example proof_candidates
 
 use model::item::{Binding, TargetKind};
 use std::path::PathBuf;

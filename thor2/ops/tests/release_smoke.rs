@@ -13,22 +13,22 @@
 //! IGNORED BY DEFAULT: it needs the whole set of built programs, so a plain
 //! `cargo test` stays fast. Run it explicitly:
 //!
-//! cargo build --release --workspace --features semantic
-//! cargo test --release --features semantic -p ops --test release_smoke \
-//! -- --ignored --nocapture
+//!   cargo build --release --workspace --features semantic
+//!   cargo test --release --features semantic -p ops --test release_smoke \
+//!       -- --ignored --nocapture
 //!
 //! and in the release workflow against the packaged archive, unpacked:
 //!
-//! THOR_SMOKE_BIN_DIR=<unpacked folder> THOR_SMOKE_SEMANTIC=yes|no cargo test...
+//!   THOR_SMOKE_BIN_DIR=<unpacked folder> THOR_SMOKE_SEMANTIC=yes|no cargo test...
 //!
 //! THOR_SMOKE_BIN_DIR folder holding the programs. Default: the folder this
-//! test's own `install` was built into (target/release).
-//! A plain `cargo test` rebuilds some programs there
-//! without meaning search, and this test then fails on
-//! purpose: build the workspace again before running it.
+//!                      test's own `install` was built into (target/release).
+//!                      A plain `cargo test` rebuilds some programs there
+//!                      without meaning search, and this test then fails on
+//!                      purpose: build the workspace again before running it.
 //! THOR_SMOKE_SEMANTIC `yes` (default) or `no`: whether the programs under
-//! test are meant to carry meaning search. The plain
-//! server asset is `no`, the two client assets `yes`.
+//!                      test are meant to carry meaning search. The plain
+//!                      server asset is `no`, the two client assets `yes`.
 //!
 //! SAFETY. Everything a new user's `install` writes is redirected into one
 //! temp folder: HOME, USERPROFILE, LOCALAPPDATA, APPDATA and the XDG folders

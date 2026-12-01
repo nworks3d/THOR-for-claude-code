@@ -22,35 +22,35 @@
 //! HOW AN ANCHOR IS JUDGED, in this order, stopping at the first that holds.
 //! Nothing here guesses; every verdict names the fact it stands on.
 //! 1. FIRED BEFORE, on either surface. Some real call in the log
-//! (`legit::Corpus`, the calls a rule was served on, refused ones included)
-//! was reached by the anchor, by the live matcher itself
-//! (`shell::reaches_any`); or some item was ever served by the owner's own
-//! prompt on the anchor's phrase (the `(prompt) word` place a prompt firing
-//! records). Either one: not judged. The named limit is the log's own: only
-//! a call or prompt that fired some rule is in it at all.
+//!    (`legit::Corpus`, the calls a rule was served on, refused ones included)
+//!    was reached by the anchor, by the live matcher itself
+//!    (`shell::reaches_any`); or some item was ever served by the owner's own
+//!    prompt on the anchor's phrase (the `(prompt) word` place a prompt firing
+//!    records). Either one: not judged. The named limit is the log's own: only
+//!    a call or prompt that fired some rule is in it at all.
 //! 2. NOT DECIDABLE, so not judged: an anchor that is more than one simple
-//! command, or whose first word is a path (`./x.sh`, `C:\x\y.exe`), a `~` or
-//! a `$` - what they name depends on a folder or a variable no reader here
-//! knows.
+//!    command, or whose first word is a path (`./x.sh`, `C:\x\y.exe`), a `~` or
+//!    a `$` - what they name depends on a folder or a variable no reader here
+//!    knows.
 //! 3. STARTS WITH A FLAG (`-f x`): a call starts with its program, never a flag.
 //! 4. BARE TOOL NAME: one word, equal to the short name of a tool THOR itself
-//! serves (`remember`, `shelve`), and not a program here. A tool call offers
-//! its whole name, so the short one matches no tool call; it still fires
-//! when the owner's prompt contains the word.
+//!    serves (`remember`, `shelve`), and not a program here. A tool call offers
+//!    its whole name, so the short one matches no tool call; it still fires
+//!    when the owner's prompt contains the word.
 //! 5. A PROGRAM HERE, so a call can reach it and not judged: the first word is
-//! an executable on PATH or in the folders given (the store's `bin`), a
-//! PowerShell cmdlet by shape (an approved verb, a hyphen, a noun), a shell
-//! builtin or alias, the name of a tool the hook sees (`mcp__...`, or one
-//! capitalised word such as `Agent`), or the program of some real call in the
-//! log - which is how a command that lives only on another machine (`docker`
-//! over ssh) is recognised without claiming it exists here.
+//!    an executable on PATH or in the folders given (the store's `bin`), a
+//!    PowerShell cmdlet by shape (an approved verb, a hyphen, a noun), a shell
+//!    builtin or alias, the name of a tool the hook sees (`mcp__...`, or one
+//!    capitalised word such as `Agent`), or the program of some real call in the
+//!    log - which is how a command that lives only on another machine (`docker`
+//!    over ssh) is recognised without claiming it exists here.
 //! 6. FRAGMENT OF A LONGER COMMAND: the anchor's words stand, right after a
-//! program (or after its flags), in a real call (`push --all` in `git push
-//! --all`). The program is named - derived from a recorded call, never from
-//! a list.
+//!    program (or after its flags), in a real call (`push --all` in `git push
+//!    --all`). The program is named - derived from a recorded call, never from
+//!    a list.
 //! 7. Otherwise NEVER REACHED AND NOT A PROGRAM HERE: no real call started with
-//! it and its first word is not a program here. This does NOT claim the
-//! command does not exist anywhere: it may live on another machine.
+//!    it and its first word is not a program here. This does NOT claim the
+//!    command does not exist anywhere: it may live on another machine.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

@@ -12,17 +12,17 @@
 //!
 //! WHICH SIGNALS COUNT. Only ones a user cannot cause by writing rules:
 //! - a report refused as version skew, as a machine-section mismatch with the
-//! same format on both sides, or by the filing gate re-run at the Stop;
+//!   same format on both sides, or by the filing gate re-run at the Stop;
 //! - a hook launch failure that is not host-wide (the machine going to sleep);
 //! - several unrelated rules loosened after refusing the same kind of call (a
-//! pattern of false blocks, not one rule's wording) - and a sweep hit, for
-//! the sweep that replays real calls (`sweep_finding`, called by its owner);
+//!   pattern of false blocks, not one rule's wording) - and a sweep hit, for
+//!   the sweep that replays real calls (`sweep_finding`, called by its owner);
 //! - a panic inside a hook (`record_panic`);
 //! - the write gate refusing one of THOR's own starting notes (`add`, called by
-//! the installer);
+//!   the installer);
 //! - a start note that had to cut an item that needs action;
 //! - a doctor line the installed evaluation routine never mentions (`routine_gaps`,
-//! called by doctor).
+//!   called by doctor).
 //!
 //! WHAT A CANDIDATE IS NOT. It carries no rule id, no project name, no path:
 //! the evidence is built from counts, formats, exit codes and THOR's own

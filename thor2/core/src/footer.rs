@@ -45,7 +45,6 @@ pub fn compose(
 /// field so project stays the footer's last field (the project parser keys on
 /// that). Stripped for ranking like every other footer field; only the courier
 /// reads it, to append a reconcile hint to an inferred fact when it resurfaces.
-#[allow(clippy::too_many_arguments)]
 pub fn compose_full(
     fact_type: &str,
     tags: &[String],

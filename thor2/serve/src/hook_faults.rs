@@ -549,7 +549,7 @@ mod tests {
         append(&[other(29, 10)]);
         scan(everything_settled, &mut got);
         // 2. Its partner of THOR's lands after the cursor; and a failure of THOR's that an other
-        // program's failure is about to follow (the scan is a moment after it was written).
+        //    program's failure is about to follow (the scan is a moment after it was written).
         append(&[ours("after", 29, 11), ours("before", 30, 10)]);
         scan(ms(&at(30, 10)) + 1_000, &mut got);
         assert_eq!(got, vec![("after".to_string(), true)], "the recent failure waits to be settled");

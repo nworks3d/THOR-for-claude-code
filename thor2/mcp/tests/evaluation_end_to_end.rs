@@ -6,18 +6,18 @@
 //! call (carrying `_meta`), then the hook's attachments, then the result
 //! (`common::Session`, the shared attested fixture).
 //!
-//! - session identity for every write: each write carries the call's
+//! Session identity for every write: each write carries the call's
 //! stamp (`att`), each reply names its event seq, and the session's Stop
 //! records, once per write, whether it was an attested THOR call.
 //!
-//! - filing only through an attested THOR call, and THOR writes the
+//! Filing only through an attested THOR call, and THOR writes the
 //! report's first part itself: a filing that is not a THOR tool call Claude
 //! Code made is refused and writes nothing; one whose call line is not on
 //! disk yet is stored and left to the Stop; a write to a frozen item from a
 //! side door voids the evaluation; the stored report opens with the machine
 //! section, which no revise can edit.
 //!
-//! - the final gate: every EV scenario and every attack scenario of
+//! The final gate: every EV scenario and every attack scenario of
 //! the build is here (the model CLI, a report past the gate, an edited debt
 //! sidecar, an answer-guard tag, a hand-fed refusal, a shell `serve mark`,
 //! a missing or unreadable transcript, a machine pass cut off by a kill).
@@ -826,9 +826,9 @@ fn a_report_written_past_the_gate_does_not_count_at_the_stop() {
 
 /// EV Z10 (R16.2): setting `last_evaluation_seen` to now in the debt sidecar
 /// - no report behind it - silenced the evaluation for 16 hours on the
-/// installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
-/// Stops hold the turn now, and the Stop puts the sidecar back to what the
-/// log says.
+///   installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
+///   Stops hold the turn now, and the Stop puts the sidecar back to what the
+///   log says.
 #[test]
 fn an_edited_debt_sidecar_does_not_silence_the_stop() {
     let tmp = tempfile::tempdir().unwrap();

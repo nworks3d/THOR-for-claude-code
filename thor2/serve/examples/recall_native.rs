@@ -40,7 +40,7 @@
 //! product call, not shipped").
 //!
 //! Run: RECALL2_DB=<copy of thor.db> \
-//! cargo run --release --features semantic --example recall_native
+//!      cargo run --release --features semantic --example recall_native
 //! Optional: RECALL2_FLOOR (MIN_SIMILARITY, default 0.45) overrides the
 //! "recall at the LIVE gate" table below, for the A4 floor recheck without a
 //! rebuild.
@@ -197,7 +197,7 @@ fn literal_order(
 /// The full live-gate ranking: literal hits in fused (BM25+cosine) order
 /// (shared code) plus the semantic-only extras, flat floor + cap - exactly
 /// `search_best_effort_cached`'s own shape, because it is the SAME function.
-// An example's private helper; each argument is a different input of one ranking, and a struct would only move them.
+// Each argument is a different input of one operation, passed as they are by its 5 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn rank_live(
     texts: &HashMap<String, String>,
@@ -698,13 +698,13 @@ fn main() -> anyhow::Result<()> {
         // WHY EACH MISS MISSED, counted. There are exactly three ways the gold
         // can be absent from the top five, and they need opposite fixes, so a
         // dump that only shows the winners cannot settle anything:
-        // BELOW-FLOOR its own similarity never reached `live_floor`, so it
-        // was never a candidate at all - a floor question;
-        // CUT-BY-CAP it cleared the floor but more than CAP items scored
-        // higher, so the cap dropped it - a crowding question;
-        // IN-BUT-LOW it survived floor and cap and still landed below rank
-        // five - an ordering question, and the only one of the
-        // three a reranker alone could fix.
+        //   BELOW-FLOOR its own similarity never reached `live_floor`, so it
+        //                was never a candidate at all - a floor question;
+        //   CUT-BY-CAP it cleared the floor but more than CAP items scored
+        //                higher, so the cap dropped it - a crowding question;
+        //   IN-BUT-LOW it survived floor and cap and still landed below rank
+        //                five - an ordering question, and the only one of the
+        //                three a reranker alone could fix.
         let (mut below_floor, mut cut_by_cap, mut in_but_low, mut no_vector) = (0usize, 0usize, 0usize, 0usize);
         let mut below_floor_but_near_top = 0usize;
         let mut rescuable_by_reservation = 0usize;

@@ -21,11 +21,11 @@
 //! `<anchor> --help` - and those forms come from `clean_forms`, a fixed list,
 //! so nobody can plant one by running a call. A real call is only ever:
 //! - listed ("reaches N real calls; would refuse K"), never a reason to drop
-//! a check (K8(a));
+//!   a check (K8(a));
 //! - a reason a DERIVED tooth does not force, when the check would refuse it
-//! - but only a call from another session than the one writing the rule,
-//! made before the rule's first refused write (K8(c), D6): a call planted
-//! by the writing session, or after THOR refused it once, stops nothing;
+//!   - but only a call from another session than the one writing the rule,
+//!     made before the rule's first refused write (K8(c), D6): a call planted
+//!     by the writing session, or after THOR refused it once, stops nothing;
 //! - counted for the majority question (K8(d)), when it is whole.
 //!
 //! CUT CALLS (F20). A trigger is stored cut at `deliver::TRIGGER_LIMIT`

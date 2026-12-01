@@ -11,11 +11,11 @@
 //! answer away and read the log again at every Stop), for
 //! one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
-//! candidates and the sweep): anything else that is written changes it, and the readings are
-//! made again;
+//!   candidates and the sweep): anything else that is written changes it, and the readings are
+//!   made again;
 //! - the evaluation the ask started. While it is open the readings are the ones it was asked
-//! with, so every later Stop of the held turn finds them, whatever else the log gained
-//! meanwhile (the start's own records, its sweep).
+//!   with, so every later Stop of the held turn finds them, whatever else the log gained
+//!   meanwhile (the start's own records, its sweep).
 //!
 //! A file that cannot be read or written only means they are made again.
 
@@ -133,6 +133,7 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
 /// The verdict-list words and (when `want_rot`) the reason for the daily rhythm, from the kept
 /// answer when it is still valid, else worked out by the two functions and kept. `open_start`
 /// is the record of the evaluation this session has open for the project, when it has one.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn readings(
     db: &Path,
