@@ -45,7 +45,7 @@ mod collect;
 mod resume;
 mod cursor;
 mod evidence;
-pub use collect::*;
+pub(crate) use collect::*;
 pub use resume::*;
 pub use cursor::*;
 pub use evidence::*;

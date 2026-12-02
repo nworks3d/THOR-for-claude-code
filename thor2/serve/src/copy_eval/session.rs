@@ -202,5 +202,3 @@ pub fn find_filing(files: &[PathBuf], session: &str, project: Option<&str>) -> F
         .sealed(),
     ))
 }
-
-// ---------------------------------------------------------- the copy's own state

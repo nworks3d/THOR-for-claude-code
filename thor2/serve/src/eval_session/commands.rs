@@ -6,7 +6,7 @@ pub const EVAL_COMMAND_NAME: &str = "thor-eval";
 
 /// Every built-in name of the routine: the seeded one, and the name the
 /// owner's own routine uses (`/t-eval`). Typing either one, or opening either
-/// as a skill, is the same signal (F16).
+/// as a skill, is the same signal.
 pub const EVAL_COMMAND_NAMES: &[&str] = &[EVAL_COMMAND_NAME, "t-eval"];
 
 /// Where an owner who keeps the routine under yet another name lists that

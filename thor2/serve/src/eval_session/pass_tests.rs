@@ -21,6 +21,12 @@ mod note_fit_and_worker;
 
 use busy_start_note::*;
 
+/// `decide_by` with its pass thread held by `gate`.
+fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, end: Instant, gate: Option<PassGate>) -> EvaluationStart {
+    PASS_GATE.with(|g| *g.borrow_mut() = gate);
+    decide_by(store, start, end)
+}
+
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";

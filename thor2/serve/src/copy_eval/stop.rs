@@ -204,5 +204,3 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
     }
     CopyStop::Quiet
 }
-
-// ------------------------------------------------- the main machine's half (drain)

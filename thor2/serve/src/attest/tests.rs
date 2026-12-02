@@ -256,7 +256,7 @@ fn a_real_tool_use_id_without_the_error_result_is_not_field_evidence() {
 /// G7a.1: the real block shape - tool_use T, then an error result for T
 /// naming the rule - with a UUID session and ordinary served events is
 /// field evidence, recorded once; and the recorded verdict outlives the
-/// transcript (N8).
+/// transcript.
 #[test]
 fn verification_is_recorded_once_and_outlives_the_transcript() {
     let root = tempfile::tempdir().unwrap();

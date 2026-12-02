@@ -1,7 +1,6 @@
 //! TEST SUPPORT, shared by every crate that needs a refusal to count: writes
-//! Claude Code transcript fixtures in the order a real session writes them
-//! And the whole chain a counting
-//! refusal needs. Writes only under the folder it is given.
+//! Claude Code transcript fixtures in the order a real session writes them, and the whole chain
+//! a counting refusal needs. Writes only under the folder it is given.
 
 use super::*;
 

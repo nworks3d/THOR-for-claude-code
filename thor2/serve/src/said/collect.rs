@@ -120,15 +120,14 @@ pub(crate) fn main_transcripts(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// THE REFERENCE READER, kept only so a test or the comparison example can prove
-/// that `collect_in` gives the same list: it reads every file whole. Never
-/// called by THOR itself.
+/// THE REFERENCE READER, kept only so a test can prove that `collect_in` gives the same list:
+/// it reads every file whole.
 ///
 /// Every message the owner typed in the main sessions of `project` after
 /// `since_ms` and at or before `until_ms`: 20 characters or longer, identical
 /// texts once (the oldest), secrets blanked, oldest first. A session belongs to
 /// every project a working folder in its first lines or its tail resolves to.
-#[doc(hidden)]
+#[cfg(test)]
 pub fn collect_in_full(root: &Path, project: &str, since_ms: i64, until_ms: i64) -> Collected {
     let mut found: Vec<Said> = Vec::new();
     let mut unreadable = 0;

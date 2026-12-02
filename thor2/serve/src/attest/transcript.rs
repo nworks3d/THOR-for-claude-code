@@ -46,9 +46,13 @@ pub fn session_transcripts(root: &Path, session: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Every `.jsonl` file under `dir`, sorted, at most 16 folders deep.
+/// How many folders deep a session's own folder is searched for helpers' transcripts: far deeper
+/// than helpers nest, so it only stops a folder loop (a link back to a parent).
+const WALK_MAX_DEPTH: usize = 16;
+
+/// Every `.jsonl` file under `dir`, sorted, at most `WALK_MAX_DEPTH` folders deep.
 pub(crate) fn walk_jsonl(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 16 {
+    if depth > WALK_MAX_DEPTH {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else { return };

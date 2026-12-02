@@ -32,13 +32,10 @@ fn serve_n(store: &mut EventStore, id: &str, times: usize) {
     }
 }
 
-/// `model` cannot import this crate's constants, so it keeps its own copies;
-/// they must never drift apart (the owner's numbers).
+/// The owner's numbers: ten sessions before a verdict is owed, at least five notes per list.
 #[test]
-fn the_judgement_numbers_are_the_same_in_model_and_serve() {
-    assert_eq!(JUDGEMENT_DEBT_AFTER, model::store::JUDGEMENT_DEBT_AFTER);
-    assert_eq!(EVALUATION_JUDGEMENT_LIST_MIN, model::store::EVALUATION_JUDGEMENT_LIST_MIN);
-    assert_eq!((JUDGEMENT_DEBT_AFTER, EVALUATION_JUDGEMENT_LIST_MIN), (10, 5));
+fn the_judgement_numbers_are_the_owners() {
+    assert_eq!((JUDGEMENT_DEBT_AFTER, model::store::EVALUATION_JUDGEMENT_LIST_MIN), (10, 5));
 }
 
 #[test]

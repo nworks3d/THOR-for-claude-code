@@ -3,10 +3,9 @@ use super::*;
 /// How many Edit/Write/NotebookEdit calls on a non-doc file, since the last
 /// test or build command, are enough to count as a risk on their own - see
 /// `HookEventKind::UntestedEdit`/`SessionWorkState::edits_since_test`. Three,
-/// not one: a single edit is routine and would make the repeat fire on
-/// almost any three-hour stretch of real work, which is exactly the
-/// unconditional-repeat defect this rewrite exists to close; three in a row
-/// with no test or build run in between is a real pattern, not noise.
+/// not one: a single edit is routine and would count on almost any stretch of
+/// real work; three in a row with no test or build run in between is a real
+/// pattern, not noise.
 pub const EVAL_REPEAT_MIN_UNTESTED_EDITS: u32 = 3;
 
 /// Commands that reset `SessionWorkState::edits_since_test` back to zero when
@@ -93,7 +92,7 @@ pub fn classify_hook_event(event_name: &str, tool_name: &str, file_path: Option<
 }
 
 /// One session's own running account of ACCRUED WORK inside one project -
-/// see this section's own doc comment, fifth rewrite, for the whole story.
+/// the clock behind the weekly check's "enough work here" test.
 /// Lives inside that project's `ProjectEvalState`, keyed by session id
 /// (`ProjectEvalState::sessions`), since the obligation this backs is
 /// always asked of ONE session at a time, never the project as a whole.
@@ -149,30 +148,16 @@ pub struct SessionWorkState {
 }
 
 /// Whether `session`'s own accrual must restart rather than fold one more
-/// gap onto what it already carries - see this section's own doc comment,
-/// fifth rewrite. Two cases, both "start over": no event has ever been seen
+/// gap onto what it already carries. Two cases, both "start over": no event has ever been seen
 /// for this (project, session) pair (`anchor_unix` is `None`); or a newer
 /// evaluation report has been seen for the project than this accrual period
 /// ever accounted for (`last_evaluation_seen` strictly later than
 /// `anchor_unix` - a report seen BEFORE this period began was already the
 /// reason for the reset that started it, most recently).
 ///
-/// NO LONGER TAKES `now_unix`, AND NO LONGER RESETS ON A CALENDAR-DAY
-/// CROSSING - (seventh rewrite, this section's own doc
-/// comment) alongside `eval_done_today`/`crate::time::same_utc_day`, which
-/// this does not call for that clause. `eval_report_covers`'s own
-/// rolling window has no midnight to cross in the first place, so there is
-/// no longer an instant "a fresh `EVAL_FIRST_WORK_MINUTES` ask becomes
-/// possible again" tied to the calendar for this to chase - only the two
-/// cases above ever restart the accrual now. This also retired the elaborate
-/// "pin the fixture at noon UTC" workaround `serve/tests/evaluation_debt_
-/// stop_hook.rs`'s own `seed_session_work_with_risk` needed for the old
-/// clause: measured there, a fixture built from literal "now" could land on
-/// a different UTC day than the real hook subprocess's own clock read
-/// moments later when a test happened to run within the fixture's own
-/// minutes of real UTC midnight, so `seed_session_work_with_risk` had to
-/// dodge the boundary instead of just using "now" - a race that no longer
-/// exists once nothing here reads a calendar day at all.
+/// It takes no `now_unix` and never resets on a calendar-day crossing: the rolling window of
+/// `eval_report_covers` has no midnight to cross, so only the two cases above restart the
+/// accrual, and a test needs no fixture pinned away from UTC midnight.
 pub(crate) fn session_work_reset_needed(session: &SessionWorkState, last_evaluation_seen: Option<i64>) -> bool {
     match session.anchor_unix {
         None => true,
@@ -181,8 +166,7 @@ pub(crate) fn session_work_reset_needed(session: &SessionWorkState, last_evaluat
 }
 
 /// One hook event's worth of work, folded onto `session`'s own running
-/// total - the pure heart of the accrual (see this section's own doc
-/// comment, fifth rewrite). A reset (`session_work_reset_needed` above)
+/// total - the pure heart of the accrual. A reset (`session_work_reset_needed` above)
 /// discards whatever was accrued before it outright and starts a fresh
 /// anchor at `now_unix`, contributing no gap of its own - there is no
 /// honest "previous event" to measure against once the period it belonged
@@ -198,15 +182,12 @@ pub(crate) fn session_work_reset_needed(session: &SessionWorkState, last_evaluat
 /// on the write throttle for why that one is safe and this one would not
 /// be). A negative gap (clock skew) is clamped to zero, never subtracted.
 ///
-/// `event` (sixth rewrite - see this section's own "the repeat's
-/// own risk" doc comment) folds onto the two risk counters the identical way
-/// a reset already folds onto `accrued_secs`: a reset discards them outright,
-/// then this same event's own kind seeds the fresh period (an `UntestedEdit`
-/// that itself triggered a reset still counts as the period's first edit;
-/// nothing else does). Otherwise: `UntestedEdit` adds one to `edits_since_
-/// test`, `TestRun` drops it straight back to zero, `CompactStart` sets
-/// `compacted_since_anchor` (sticky - never cleared by anything but a reset),
-/// and `Other` touches neither.
+/// `event` folds onto the two risk counters the same way a reset folds onto `accrued_secs`: a
+/// reset discards them outright, then this same event's own kind seeds the fresh period (an
+/// `UntestedEdit` that itself triggered a reset still counts as the period's first edit; nothing
+/// else does). Otherwise: `UntestedEdit` adds one to `edits_since_test`, `TestRun` drops it
+/// straight back to zero, `CompactStart` sets `compacted_since_anchor` (sticky - never cleared by
+/// anything but a reset), and `Other` touches neither.
 pub fn accrue_session_work(session: &SessionWorkState, now_unix: i64, last_evaluation_seen: Option<i64>, event: HookEventKind) -> SessionWorkState {
     if session_work_reset_needed(session, last_evaluation_seen) {
         return SessionWorkState {

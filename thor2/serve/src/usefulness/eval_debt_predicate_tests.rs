@@ -45,7 +45,7 @@ fn the_window_is_a_week_unless_a_max_project_shows_rot() {
 
 // --------------------------------------------------------- eval_debt_owed
 //
-// THE RHYTHM (part G): ONE evaluation per week per project. A small plan
+// THE RHYTHM: ONE evaluation per week per project. A small plan
 // is strictly weekly (`EvalCadence::Weekly`); Max is weekly too but goes
 // daily while rot is found (`EvalCadence::WeeklyUnlessRot`) and falls back
 // to weekly the moment a counting evaluation finds none.

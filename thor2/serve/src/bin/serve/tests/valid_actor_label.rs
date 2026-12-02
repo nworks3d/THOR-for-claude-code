@@ -1,6 +1,6 @@
 use super::*;
 
-/// THE LEAK THIS CLOSES (D1): `serve hook --actor teeth-eval` stamped
+/// THE LEAK THIS CLOSES: `serve hook --actor teeth-eval` stamped
 /// every event it recorded with a name only THOR may use. Refused now
 /// with the store's sentence; the hook's own default and an ordinary
 /// probe name still pass.

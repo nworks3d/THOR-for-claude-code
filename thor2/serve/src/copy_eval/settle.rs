@@ -18,10 +18,12 @@ pub fn pending_path(db: &Path) -> PathBuf {
     thor_core::sidecar::named_after(db, ".copy-evals.json")
 }
 
-/// How many settled captures `Pending` remembers, newest last.
+/// How many settled captures `Pending` remembers, newest last: enough that a capture the copy
+/// sends again after it was settled is still recognised, small enough to keep the file short.
 const DONE_KEPT: usize = 500;
 
-/// The session a report is filed under when no attestation names a real one.
+/// The session a report is filed under when no attestation names a real one: a label, not a
+/// session id, so nothing mistakes it for a transcript to look up.
 const UNATTESTED_SESSION: &str = "copy-session";
 
 impl Pending {

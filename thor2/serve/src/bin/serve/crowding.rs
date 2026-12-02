@@ -106,8 +106,8 @@ pub(crate) fn reaches_a_block(store: &EventStore, id: &str, item: &model::item::
 /// The watermark alone cannot tell, so two things are read off the event
 /// itself. (1) A write by one of THOR's own actors (`RESERVED_ACTORS`: the
 /// retest pass, repair, migration, the machine's notes) is never the
-/// session's work, even when it ran from inside the session: measured
-/// The install ran `serve retest --all --apply` from a session and
+/// session's work, even when it ran from inside the session: an
+/// install ran `serve retest --all --apply` from a session and
 /// its 1586 revisions (session id "retest") were then named one per turn as
 /// "stored this session". (2) A write stamped with a DIFFERENT real session id
 /// is another session's. The two shared constants a write carries when it has
@@ -121,56 +121,9 @@ pub(crate) fn written_by_a_session_write(event: &thor_core::event_store::Event, 
     matches!(event.session_id.as_str(), "mcp" | "cli") || event.session_id == session_id
 }
 
-/// The crowded facts THIS session wrote and has not dealt with.
-///
-/// WHY THIS IS FORCED AND THE EVALUATION IS NOT. The write response already
-/// says "this may well never be shown there" the moment somebody stores a fact
-/// onto a full pool. Saying it was not enough: measured across two real
-/// sessions, the note was reported and then left alone, and the fact stayed
-/// invisible. A maintenance step that depends on somebody remembering is the
-/// same shape as the useful-mark was before it was fixed - it works exactly as
-/// often as people feel like it.
-///
-/// So this holds the turn, like the judgement debt does, and for the same
-/// reason: it is the only thing that ever produced maintenance. It is asked
-/// BEFORE that older debt because this answer decays - the person who wrote
-/// the fact still knows what it was for, and tomorrow nobody does.
-///
-/// WHAT "THIS SESSION" MEANS HERE, AND WHY IT IS NOT THE SESSION ID. A first
-/// version filtered events on `session_id` and was UNREACHABLE in real use:
-/// every write through the tool server is stamped with the constant "mcp"
-/// (`mcp::SESSION_ID`), never the caller's own session, so the Stop hook -
-/// which does know the real one - matched nothing and the debt never fired.
-/// Its unit tests passed because they handed the same id to both sides. Found
-/// by a real session running the test end to end and reporting that a write
-/// simply did not block. (the tool server stamps a write with
-/// its `CLAUDE_CODE_SESSION_ID` when it has one - a hint fixed when the server
-/// started, still "mcp" without one - so the watermark stays the boundary.)
-///
-/// So the boundary is a WATERMARK: the store's tip as it stood when this
-/// session started (`session_watermark`). Anything written above it was
-/// written during this session, whoever stamped it.
-///
-/// Beyond that watermark it holds no state. `capacity` is a pure function of
-/// the store as it stands now, so the debt clears by construction the moment
-/// the fact is folded away, re-anchored somewhere with room, or retracted.
-///
-/// It only ever asks about what THIS session made. A session that stores
-/// nothing never sees it, and it never becomes a backlog nag about older mess.
-/// THE THING THE OWNER ASKED FOR THREE DAYS RUNNING, and did not have until
-/// The system finding, by itself, which facts deserve to reach the
-/// gate.
-#[cfg(test)]
-pub(crate) fn crowding_debt(
-    store: &EventStore,
-    db_path: &Path,
-    session_id: &str,
-    current_project: Option<&str>,
-) -> Option<String> {
-    crowding_debt_within(store, db_path, session_id, current_project, &serve::stop_budget::StopBudget::unlimited())
-}
-
-/// `crowding_debt` that examines only what is new since this session's last
+/// The crowded facts THIS session wrote and has not dealt with. A write counts as this
+/// session's when it lies above the session's watermark (`session_watermark`) and
+/// `written_by_a_session_write` holds. It examines only what is new since this session's last
 /// look (`serve::crowding_seen`): the notes written above the stored log
 /// position plus the notes still owed an answer. A note found fine is not
 /// looked at again. When `budget` runs out part-way, the notes not yet looked at

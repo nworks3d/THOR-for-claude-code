@@ -10,7 +10,7 @@ use super::*;
 // really worked: Claude Code stamps every line with a `timestamp` and the
 // working folder (`cwd`) it was written in. The Stop hook reads it once per
 // Stop, bounded to the tail of each file, and takes the larger of the two.
-// Forging a transcript is a forged artifact (N9); it can only ever make the
+// Forging a transcript is a forged artifact; it can only ever make the
 // ask come SOONER here, since only the larger number is used.
 
 /// How much of each transcript file the work clock reads, from its end: one
@@ -316,15 +316,9 @@ pub fn minutes_in<'a>(lines: impl IntoIterator<Item = &'a TimedLine>, project: &
     secs / 60
 }
 
-/// This session's own minutes in `project` since `since_unix`, from its
-/// transcript tail under `root` - `minutes_in` of `session_timeline`.
-pub fn session_minutes_from_transcript(root: &Path, session: &str, project: &str, since_unix: Option<i64>) -> i64 {
-    minutes_in(&session_timeline(root, session), project, since_unix)
-}
-
 /// Whether the timeline shows a turn of the session that began in `project`
 /// (or in no known project) before its newest turn: that turn ended with a
-/// Stop, so the Stop now is not the session's first there (Q10).
+/// Stop, so the Stop now is not the session's first there.
 pub fn earlier_turn_in(timeline: &[TimedLine], project: &str) -> bool {
     let prompts: Vec<&TimedLine> = timeline.iter().filter(|l| l.prompt).collect();
     prompts.len() >= 2
@@ -332,10 +326,9 @@ pub fn earlier_turn_in(timeline: &[TimedLine], project: &str) -> bool {
 }
 
 /// THE SESSION IS STILL IN ITS FIRST TURN AND HAS ONLY READ FILES
-/// the weekly ask landed while the session was
-/// reading a long routine for the first time).
+/// (the weekly ask would land while the session is reading a long routine for the first time).
 ///
-/// The first Stop of a session is free (Q10), but a Stop that held the first
+/// The first Stop of a session is free, but a Stop that held the first
 /// turn (any hold) makes the next Stop of that same turn the second one, and
 /// that one could be asked. A session that has typed exactly ONE prompt and has
 /// done nothing since but read (`Read`, `Grep`, `Glob`, `NotebookRead`) is

@@ -294,14 +294,20 @@ pub fn short_evaluation_line(frozen: &Frozen) -> Option<String> {
     ))
 }
 
+/// The words in front of the part of the Stop ask that sends the session to the routine file.
+/// `evaluation_ask` writes them and `without_routine` looks for them, so they are one constant.
+pub const ASK_BEFORE_FINISH: &str = "before you finish: ";
+
+/// The words that end that part: the sentence that says the turn is held.
+pub const ASK_TURN_CANNOT_END: &str = "A turn cannot end";
+
 /// The words that tell the session to read the routine file, up to the place
 /// the short path replaces them (see `ask_with_note`).
 pub(crate) fn without_routine(ask: &str) -> String {
-    const FROM: &str = "before you finish: ";
-    const TO: &str = " A turn cannot end";
-    match (ask.find(FROM), ask.find(TO)) {
-        (Some(a), Some(b)) if a + FROM.len() <= b => {
-            format!("{}the steps are below.{}", &ask[..a + FROM.len()], &ask[b..])
+    let end = format!(" {ASK_TURN_CANNOT_END}");
+    match (ask.find(ASK_BEFORE_FINISH), ask.find(&end)) {
+        (Some(a), Some(b)) if a + ASK_BEFORE_FINISH.len() <= b => {
+            format!("{}the steps are below.{}", &ask[..a + ASK_BEFORE_FINISH.len()], &ask[b..])
         }
         _ => ask.to_string(),
     }

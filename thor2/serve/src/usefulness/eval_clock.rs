@@ -66,7 +66,7 @@ pub struct StopFacts<'a> {
 pub enum StopDecision {
     /// Hold the turn with the evaluation ask.
     Ask(EvalClock),
-    /// Due, but another session runs its evaluation (D12): one line, no hold.
+    /// Due, but another session runs its evaluation: one line, no hold.
     /// With how many minutes that session has been quiet on the log.
     Elsewhere(Box<model::store::EvaluationStart>, i64),
     /// Not this session's ask, and why.
@@ -80,19 +80,17 @@ pub enum StopDecision {
 /// tamper check); with `first_stop_is_free`, this is not its first Stop in
 /// the project (Q10: neither the sidecar's Stop count nor the transcript
 /// shows an earlier turn there); and no other session runs the evaluation
-/// right now (D12). `stop_here` says the Stop just counted was in this
+/// right now. `stop_here` says the Stop just counted was in this
 /// project. `state` is as `update_eval_debt_state` left it.
 pub fn stop_decision(store: &EventStore, state: &ProjectEvalState, project: &str, session: &str, facts: &StopFacts) -> StopDecision {
     let StopFacts { timeline, stop_here, first_stop_is_free, now_unix, cadence } = *facts;
     let own_minutes = own_minutes_in(state, project, session, timeline);
     let mut work = state.work.clone();
     work.accrued_secs = work.accrued_secs.max(own_minutes * 60);
-    // THIS SESSION'S OWN OPEN EVALUATION FIRST: it was started for
-    // this session, so it is owed here until its report is filed - whatever
-    // the clock, the gates, or another session's start say. Measured
-    // A session with an open evaluation was told "running in
-    // another session" about a second evaluation that should never have
-    // started, and was never asked for its own again.
+    // THIS SESSION'S OWN OPEN EVALUATION FIRST: it was started for this session, so it is owed
+    // here until its report is filed - whatever the clock, the gates, or another session's start
+    // say. Otherwise a session with an open evaluation was told "running in another session" about
+    // a second evaluation that should never have started, and was never asked for its own again.
     if model::store::open_evaluation_start_at(store, session, project, now_unix).is_some() {
         return StopDecision::Ask(EvalClock { work, own_minutes, by_floor: false });
     }
@@ -128,7 +126,7 @@ pub fn own_minutes_in(state: &ProjectEvalState, project: &str, session: &str, ti
     (own_secs / 60).max(crate::attest::minutes_in(timeline, project, state.last_evaluation_seen))
 }
 
-/// Whether the Stop just counted is this session's first in `project` (Q10):
+/// Whether the Stop just counted is this session's first in `project`:
 /// neither the sidecar's Stop count nor the transcript shows an earlier turn
 /// there. `stop_here` says the Stop just counted was in this project.
 pub fn first_stop_here(
@@ -156,7 +154,7 @@ pub fn timeline_floor(all: &EvalDebtState, session: &str, folder_project: Option
     folder.into_iter().chain(worked).min().flatten()
 }
 
-/// THE ASK FOLLOWS THE WORK (D11): every project the Stop considers for
+/// THE ASK FOLLOWS THE WORK: every project the Stop considers for
 /// `session`, in order - the folder's own project first, then every other
 /// project the sidecar holds this session's work in (newest first), then
 /// every project its transcript attributes a line to. A `cd` into another
@@ -215,20 +213,9 @@ pub(crate) fn project_key(project: Option<&str>) -> &str {
     project.unwrap_or("")
 }
 
-// --------------------------------------------------- the repeat's own risk
+// --------------------------------------------------- the risk counters
 //
-// THE SIXTH REWRITE: a REPEAT ask (a report
-// already exists for today) must no longer fire on accrued time alone.
-// Measured on two of the owner's own real sessions: an unconditional repeat
-// landed on a calm moment - no code touched since the last test or build
-// run, nothing summarized - six times out of ten. The FIRST evaluation of
-// the day (no report yet today) is UNCHANGED: it keeps no risk condition at
-// all, only the accrued-time floor (`eval_debt_owed` below).
-//
-// Two risks, either one enough: `SessionWorkState::edits_since_test`
-// reaching `EVAL_REPEAT_MIN_UNTESTED_EDITS`, or `SessionWorkState::
-// compacted_since_anchor` being true. Both live alongside `accrued_secs` in
-// the exact same per-(project, session) struct, and reset at the exact same
-// moments (a new UTC day, or a new evaluation report seen for the project -
-// `session_work_reset_needed`), since they answer the identical question
-// "since the last reset" that `accrued_secs` already does.
+// `SessionWorkState::edits_since_test` and `compacted_since_anchor` live beside `accrued_secs`
+// and reset at the same moments (a newer evaluation report seen for the project,
+// `session_work_reset_needed`). No ask reads them: the Stop decides by the accrued work and the
+// weekly cadence alone (`eval_debt_owed`). `doctor` shows them as a plain line.

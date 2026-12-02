@@ -193,5 +193,3 @@ pub fn machine_lines(att: Option<&CopyAttestation>, verdict: &Result<(), String>
     );
     out
 }
-
-// ------------------------------------------------------- is this session connected

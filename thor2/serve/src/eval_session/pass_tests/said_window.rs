@@ -247,5 +247,3 @@ fn unreadable_transcripts_are_counted_in_the_machine_section() {
     let got = crate::said::collect_in(&said.root, "demo", 0, i64::MAX);
     assert_eq!((got.list.len(), got.unreadable), (1, 0));
 }
-
-// ------------------------------------------------ a firing at a tool call with no command

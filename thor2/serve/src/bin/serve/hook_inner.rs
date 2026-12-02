@@ -134,7 +134,7 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
     // (`project::session_project`) falls back to the project this session
     // last worked in when the folder belongs to none - the answer the work
     // clock, the evaluation and the hard guards use, so a `cd` into a scratch
-    // folder never switches a project's guards off (D4): its text guards
+    // folder never switches a project's guards off: its text guards
     // through this answer, its path guards through `project::guard_root`.
     let session_cwd = payload
         .get("cwd")
@@ -143,9 +143,8 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
         .or_else(|| std::env::current_dir().ok());
     let folder_project = session_cwd.as_deref().and_then(project::resolve_project);
 
-    // THE EVALUATION DEBT'S OWN ACCRUAL (`usefulness::record_hook_event`,
-    // fifth rewrite - see `usefulness`'s own "evaluation debt"
-    // section): every hook event of a session inside a project counts
+    // THE EVALUATION DEBT'S OWN ACCRUAL (`usefulness::record_hook_event`, see `usefulness`'s
+    // "evaluation debt" section): every hook event of a session inside a project counts
     // toward how long it has worked there, not only `Stop` (which also
     // calls this same function, in `hook_stop`) - `SessionStart`,
     // `UserPromptSubmit` and `PreToolUse` (this match's own three arms
@@ -157,8 +156,7 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
     // `EventStore::new` below - which is what keeps this affordable on
     // EVERY `PreToolUse` call rather than only at `Stop`.
     //
-    // THE RISK CLASSIFICATION (sixth rewrite - see `usefulness`'s
-    // own "the repeat's own risk" doc comment) is decided here, straight off
+    // THE RISK CLASSIFICATION (see `usefulness`'s "risk counters" comment) is decided here, straight off
     // the raw payload, before the match below ever parses `tool_name`/
     // `file_path` for its own purposes: `usefulness::classify_hook_event`
     // needs nothing but these borrowed fields, all already sitting in

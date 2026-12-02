@@ -5,29 +5,19 @@ use super::*;
 /// a turn's end. It counts once per session, however often the item
 /// was shown there (the owner's the number then means
 /// that many sessions). One number shared by the evaluation's judgement list, the filing
-/// gate and doctor, so none of them can drift from it. It was 40 until
-/// Which was too high to ever ask anything: every evaluation report
-/// of the previous two weeks listed 0 items while hundreds of notes were served
-/// again and again and never judged. The evaluation lists at most
-/// `model::store::judgement_list_cap` of the owed notes, most-served first, so the
-/// lower threshold does not turn into a wall of verdicts.
+/// gate and doctor, so none of them can drift from it. The evaluation lists at most
+/// `model::store::judgement_list_cap` of the owed notes, most-served first, so a low
+/// threshold does not turn into a wall of verdicts.
 ///
 /// "SINCE its last verdict", not "with no verdict ever", and the difference
 /// is the whole point. A lifetime judged-set meant one answer settled an
-/// item for good, which is the same defect `decay::is_stale` carried until
-/// A verdict given once, about an item that has since drifted,
-/// outranked a reader who would answer differently today. It also made the
+/// item for good, which is the defect `decay::is_stale` also avoids: a verdict given once,
+/// about an item that has since drifted, would outrank a reader who would answer differently
+/// today. It also made the
 /// cheap answer the damaging one, because the debt asks first about the
 /// items that fire most - exactly the ones whose bindings are worth
 /// revisiting. Ten more sessions is a long way to earn a second question.
-pub const JUDGEMENT_DEBT_AFTER: usize = 10;
-
-/// The fewest notes one evaluation lists for a verdict when anything is owed,
-/// most-served first - the owner's the
-/// list grows with the backlog up to `model::store::EVALUATION_JUDGEMENT_LIST_MAX`
-/// (`model::store::judgement_list_cap`). Mirrors
-/// `model::store::EVALUATION_JUDGEMENT_LIST_MIN` (kept equal by a test).
-pub const EVALUATION_JUDGEMENT_LIST_MIN: usize = 5;
+pub const JUDGEMENT_DEBT_AFTER: usize = model::store::JUDGEMENT_DEBT_AFTER;
 
 /// The actor the hook stamps on every delivery (`ItemServed`) it records for
 /// a real assistant session - and the ONLY actor whose firings ever become

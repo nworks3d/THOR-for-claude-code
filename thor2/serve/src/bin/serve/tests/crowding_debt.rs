@@ -4,6 +4,16 @@ use model::item::{Binding, Item, Kind};
 /// A crowded pool to write into: MAX_ITEMS items of equal weight already
 /// claiming one moment, so the next arrival gets the note rather than a
 /// refusal (a refusal needs HEAVIER rivals - see `model::store::capacity`).
+/// `crowding_debt_within` with no time limit.
+pub(super) fn crowding_debt(
+    store: &EventStore,
+    db_path: &Path,
+    session_id: &str,
+    current_project: Option<&str>,
+) -> Option<String> {
+    crowding_debt_within(store, db_path, session_id, current_project, &serve::stop_budget::StopBudget::unlimited())
+}
+
 fn crowd_a_moment(store: &mut EventStore, project: &str) {
     const DISTINCT: [&str; 5] = [
         "a webhook retry backs off before it gives up entirely",

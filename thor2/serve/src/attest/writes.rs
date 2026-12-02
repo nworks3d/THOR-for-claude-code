@@ -46,7 +46,7 @@ pub enum InFlight {
     SideDoor(String),
 }
 
-/// The writer's check (K21): SideDoor only on positive evidence, Unseen when
+/// The writer's check: SideDoor only on positive evidence, Unseen when
 /// the call's tool_use line is not on disk (yet), Seen when it is there under
 /// this tool with these arguments. `meta` is the call's `_meta` object,
 /// `env_session` the server's `CLAUDE_CODE_SESSION_ID`, `args` the call's
@@ -249,7 +249,7 @@ fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttest
     Some(WriteAttestation::Attested { session: session.clone(), agent_id: call.agent_id, file: call.file })
 }
 
-/// THE READER (K21): whether write `event` was made through an attested THOR
+/// THE READER: whether write `event` was made through an attested THOR
 /// call of its session, against the transcripts under `root` - see this
 /// module's doc comment for the three lines it demands. `None` when it cannot
 /// be decided yet: no transcript of the session on this machine, or the call
@@ -282,7 +282,7 @@ pub fn record_write_verifications_in(store: &mut EventStore, session: &str, root
     record_writes_of(store, session, session, root, false)
 }
 
-/// FIELD TEST 5 (D5). Called when an evaluation report is being filed: attest,
+/// Called when an evaluation report is being filed: attest,
 /// right now, the writes of `session` whose three transcript lines are already
 /// on disk (the call, THOR's hook marker, the result naming the write), so a
 /// report that settles rules by writes to them does not have to end the turn

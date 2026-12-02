@@ -26,7 +26,8 @@ use std::time::{Duration, Instant};
 const ATTEST_UNIT: &[&str] = &["refusal verifications", "write verifications", "foreign write verifications", "report validation"];
 const ATTEST_KEY: &str = "attest unit";
 
-/// How many sessions' owed steps the record keeps.
+/// How many sessions' owed steps the record keeps: the newest ones, far more than run at once,
+/// so a session that never comes back does not grow the file.
 const KEEP_SESSIONS: usize = 40;
 
 fn unit_of(step: &str) -> String {

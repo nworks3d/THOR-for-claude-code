@@ -70,7 +70,7 @@ pub(crate) fn cmd_mark(db_path: &Path, id: &str, noise: bool, place: Option<&str
     };
     // A verdict typed here is written, and counts for decay, but it clears no
     // judgement debt: only a verdict made through THOR's own `mark` tool in a
-    // Claude Code session - one the session's Stop can verify - does (D9).
+    // Claude Code session - one the session's Stop can verify - does.
     let debt = "written from the command line, so it clears no judgement debt - to clear that, judge it with THOR's \
                 mark tool inside the Claude Code session it fired in";
     match written {

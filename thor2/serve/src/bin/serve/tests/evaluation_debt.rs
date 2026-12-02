@@ -2,6 +2,21 @@ use super::*;
 use model::item::{Binding, Item, Kind};
 use usefulness::JUDGEMENT_DEBT_AFTER;
 
+/// The evaluation ask for `work` as the project's clock, or `None` when none is due: the test
+/// door to the project half of the Stop's decision (`usefulness::project_due`).
+pub(super) fn evaluation_debt(
+    store: &EventStore,
+    db_path: &Path,
+    current_project: Option<&str>,
+    work: &usefulness::SessionWorkState,
+) -> Option<String> {
+    let project = current_project?;
+    let state = usefulness::project_eval_state(db_path, Some(project));
+    let by_floor = usefulness::project_due(store, &state, project, work, time::now_unix(), usefulness::cadence_in(db_path))?;
+    let clock = usefulness::EvalClock { work: work.clone(), own_minutes: work.accrued_secs / 60, by_floor };
+    Some(evaluation_ask(store, db_path, project, &clock, Some(project), "test-session"))
+}
+
 fn declare(store: &mut EventStore, id: &str, project: Option<&str>) {
     let item = Item {
         id: id.to_string(),

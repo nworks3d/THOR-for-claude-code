@@ -2,6 +2,11 @@ use super::*;
 
 const S: &str = "5e1f0c3a-0000-4000-8000-00000000c10c";
 
+/// This session's own minutes in `project` since `since_unix`, from its transcript tail.
+fn session_minutes_from_transcript(root: &Path, session: &str, project: &str, since_unix: Option<i64>) -> i64 {
+    minutes_in(&session_timeline(root, session), project, since_unix)
+}
+
 fn project_dir(home: &Path, name: &str) -> PathBuf {
     let dir = home.join("checkouts").join(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -115,22 +120,21 @@ fn result() -> String {
 /// helper's own lines change the answer toward asking.
 #[test]
 fn a_first_turn_that_only_read_files_is_told_from_the_others() {
-    let lines = |v: &[String]| v.to_vec();
     let reading = [typed("run the routine in routine.md"), call("Read"), result(), call("Grep"), result(), call("Glob"), result()];
-    assert!(first_turn_only_read_in(&lines(&reading)));
+    assert!(first_turn_only_read_in(&reading));
     let stop_feedback = [reading.to_vec(), vec![typed("Stop hook feedback:\n[THOR] shorten it"), call("Read"), result()]].concat();
     assert!(first_turn_only_read_in(&stop_feedback), "a hold's feedback is no second prompt");
 
     let ran_a_command = [typed("go"), call("Read"), result(), call("Bash"), result()];
-    assert!(!first_turn_only_read_in(&lines(&ran_a_command)), "a command is work");
+    assert!(!first_turn_only_read_in(&ran_a_command), "a command is work");
     let edited = [typed("go"), call("Read"), result(), call("Edit"), result()];
-    assert!(!first_turn_only_read_in(&lines(&edited)));
+    assert!(!first_turn_only_read_in(&edited));
     let launched = [typed("go"), call("Agent"), result()];
-    assert!(!first_turn_only_read_in(&lines(&launched)), "launching a helper is not reading");
+    assert!(!first_turn_only_read_in(&launched), "launching a helper is not reading");
     let second_prompt = [typed("go"), call("Read"), result(), typed("and now?"), call("Read"), result()];
-    assert!(!first_turn_only_read_in(&lines(&second_prompt)), "only the first turn is protected");
+    assert!(!first_turn_only_read_in(&second_prompt), "only the first turn is protected");
     let no_calls = [typed("what is 2+2")];
-    assert!(!first_turn_only_read_in(&lines(&no_calls)), "no reads, nothing to protect");
+    assert!(!first_turn_only_read_in(&no_calls), "no reads, nothing to protect");
     assert!(!first_turn_only_read_in(Vec::<&str>::new()));
     let compacted = [
         serde_json::json!({"type": "user", "isCompactSummary": true, "message": {"role": "user", "content": "summary"}}).to_string(),
@@ -138,7 +142,7 @@ fn a_first_turn_that_only_read_files_is_told_from_the_others() {
         call("Read"),
         result(),
     ];
-    assert!(!first_turn_only_read_in(&lines(&compacted)), "a compacted session is not at its start");
+    assert!(!first_turn_only_read_in(&compacted), "a compacted session is not at its start");
     let helper_ran_a_command = [
         typed("go"),
         call("Read"),
@@ -146,7 +150,7 @@ fn a_first_turn_that_only_read_files_is_told_from_the_others() {
             {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "ls"}}]}})
         .to_string(),
     ];
-    assert!(first_turn_only_read_in(&lines(&helper_ran_a_command)), "a helper's own lines are not this session's turn");
+    assert!(first_turn_only_read_in(&helper_ran_a_command), "a helper's own lines are not this session's turn");
     assert!(!first_turn_only_read_in(["not json".to_string(), typed("go")]), "no calls, no claim");
 }
 

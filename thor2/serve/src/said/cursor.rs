@@ -177,5 +177,3 @@ pub fn print_for(store: &EventStore, root: Option<&Path>, project: &str) -> Resu
     let collected = collect_in(root, project, said.since_ms, said.until_ms);
     Ok(render(project, &collected.list))
 }
-
-// ------------------------------------------------------------- evidence

@@ -23,7 +23,7 @@ pub(crate) fn cut_words(text: &str, max: usize) -> String {
 }
 
 /// The text of THOR's open point for `blocker`: the rules it holds and the
-/// step that clears it, with the exact command (F7).
+/// step that clears it, with the exact command.
 pub(crate) fn point_text(
     store: &EventStore,
     project: &str,

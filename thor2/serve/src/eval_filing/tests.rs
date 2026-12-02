@@ -142,5 +142,3 @@ impl Fx {
         filed_past_the_gate(self, S1, sent, stored_text, "toolu_past")
     }
 }
-
-// ------------------------------------------------------------- (2) the start note

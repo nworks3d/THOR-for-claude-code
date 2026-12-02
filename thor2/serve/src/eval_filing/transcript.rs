@@ -17,7 +17,7 @@ pub fn filing_event(store: &EventStore, report_id: &str) -> Option<(Event, Item)
 }
 
 /// Whether the transcript `files` hold tool calls THOR cannot read although one
-/// must be there (D14): the transcript is large, no line is a tool call of the
+/// must be there: the transcript is large, no line is a tool call of the
 /// known shape, and EITHER some line carries a tool call in another shape OR
 /// the log proves the session made a THOR call (`made_a_thor_call`: a write
 /// stamped by the tool server, whose call must be in the transcript). Size
@@ -32,7 +32,7 @@ pub fn transcript_drifted(files: &[PathBuf], made_a_thor_call: impl FnOnce() -> 
 
 /// Whether the transcript `files` hold no tool call THOR can read although the
 /// log proves one was made (the filing call of an attested report): such a
-/// transcript is large enough that it must hold it (D14).
+/// transcript is large enough that it must hold it.
 pub(crate) fn filing_call_unreadable(files: &[PathBuf]) -> bool {
     large_enough_to_hold_calls(files) && !files.iter().any(|f| holds_a_known_tool_use(f))
 }

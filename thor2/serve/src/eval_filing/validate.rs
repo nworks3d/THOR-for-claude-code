@@ -26,8 +26,8 @@ pub(crate) fn filed_before_checks(store: &EventStore, event: &Event) -> bool {
     model::store::att_of(&event.body).is_none() && first_checked_write_seq(store).is_none_or(|first| event.seq < first)
 }
 
-/// The reason a validator record gives, in today's words: a record written
-/// For a report filed before checked filings began says
+/// The reason a validator record gives, in today's words: for a report filed before checked
+/// filings began it says
 /// `FILED_BEFORE_CHECKS` instead of "written by another program".
 pub fn why_in_words(store: &EventStore, v: &EvaluationValidation) -> String {
     let unstamped = v.why.starts_with(NOT_ATTESTED) && v.why.contains("carries no stamp of THOR's tool server");
@@ -58,7 +58,7 @@ pub struct Valid {
 pub enum Validation {
     Valid(Valid),
     Invalid(String),
-    /// The session's transcript is in a shape THOR cannot read (D14).
+    /// The session's transcript is in a shape THOR cannot read.
     Drift(String),
     /// Not decidable yet - the filing call has no result on disk, or a write
     /// of its window is not verified yet. Nothing is recorded; a later Stop

@@ -36,7 +36,7 @@
 //! transcript on this machine yet is left unrecorded, not recorded as false,
 //! so a later Stop can still decide it.
 //!
-//! WHAT STAYS OPEN (N9): a hand-written transcript line, or a patched build,
+//! WHAT STAYS OPEN: a hand-written transcript line, or a patched build,
 //! can forge any of this. Each leaves the forged file behind.
 //!
 //! THE SECOND HALF: WHICH SESSION MADE A WRITE. The tool server

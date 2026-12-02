@@ -269,7 +269,7 @@ fn reads_a_command(item: &Item) -> bool {
     }
 }
 
-/// THE ONE PREDICATE (K6): whether refusal `event` is field evidence for
+/// THE ONE PREDICATE: whether refusal `event` is field evidence for
 /// `item`'s CURRENT check. All of:
 /// - a `gate_refused` stamped by the hook, from a UUID-shaped session the log
 ///   shows other served activity for;

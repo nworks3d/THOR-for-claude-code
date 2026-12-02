@@ -305,7 +305,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     let stop_project = project::session_project(db_path, &session_id, stop_root.as_deref());
     // EVERY FIRST-PASS STOP IS COUNTED, whoever holds
     // it: a Stop the Response Guard (or any debt below) holds is still a
-    // Stop of this session, and the first-Stop gate (Q10) reads this
+    // Stop of this session, and the first-Stop gate reads this
     // count. It must not be taken only when nothing earlier had returned,
     // so a session whose replies the guard always held was never counted
     // and never reached its second Stop. A subagent's Stop is work of its
@@ -316,7 +316,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     } else {
         usefulness::record_main_stop(db_path, stop_project.as_deref(), &session_id, stop_now);
     }
-    // FORMAT DRIFT (D14): this session's transcript is in a shape THOR
+    // FORMAT DRIFT: this session's transcript is in a shape THOR
     // cannot read. Then no report can be checked or counted, so the
     // evaluation is not asked for - it could not be filed - and every
     // turn says so instead, riding with whatever else this Stop says.
@@ -540,8 +540,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // checkout's own project, never a backlog that belongs to a
     // different one.
     //
-    // THE ACCRUAL ITSELF (`usefulness::record_hook_event`, fifth
-    // rewrite) RUNS UNCONDITIONALLY FOR EVERY STOP OF A
+    // THE ACCRUAL ITSELF (`usefulness::record_hook_event`) RUNS UNCONDITIONALLY FOR EVERY STOP OF A
     // CHECKOUT THAT RESOLVES TO A PROJECT, subagent included - a
     // subagent's own Stop still counts as work of ITS session (see that
     // function's own doc comment), it simply can never be the Stop that
@@ -572,13 +571,10 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // changed underneath it. NEVER RUN AT ALL WHEN `stop_project` IS
     // `None` - see the `stop_project.is_some()` paragraph below for why.
     //
-    // NO LONGER GATED ONCE PER SESSION (fourth
-    // rewrite - decision by the owner: he does not want to ever have to
-    // run an evaluation himself, and a debt that could be waited out
-    // once per session was not enough). `evaluation_debt` below now
-    // decides the whole thing on its own, reading the accrual `record_
-    // hook_event` just computed rather than measuring anything itself.
-    // The debt now BLOCKS THE FIRST STOP OF EVERY TURN for as long as it
+    // THE DEBT IS NOT GATED ONCE PER SESSION: the owner does not want to ever have to run an
+    // evaluation himself, and a debt that could be waited out once per session was not enough.
+    // The stop decision reads the accrual `record_hook_event` just computed rather than
+    // measuring anything itself, and BLOCKS THE FIRST STOP OF EVERY TURN for as long as it
     // holds - the "once per turn, not once per session" loop safety this
     // needs is the SAME `stop_hook_active` handling already at the very
     // top of this `Stop` arm (the `already_fired` branch above), not a
