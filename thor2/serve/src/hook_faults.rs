@@ -41,29 +41,16 @@ pub struct Scanned {
 /// these are accepted.
 pub fn is_thor_hook_command(command: &str) -> bool {
     let command = command.trim();
+    if crate::missing_programs::program_stem(command) != "serve" {
+        return false;
+    }
     let program = match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next().unwrap_or(""),
         None => command.split_whitespace().next().unwrap_or(""),
     };
-    let name = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-    if name != "serve.exe" && name != "serve" {
-        return false;
-    }
     let tail = command.trim_end_matches('"');
     let bare_program = command == program || command == format!("\"{program}\"");
     bare_program || tail.ends_with(" hook") || tail.ends_with(" \"hook")
-}
-
-/// The command of a hook attachment as one line: `command`, followed by its
-/// `args` (exec form) when the record carries them, each word quoted.
-fn attachment_command(attachment: &Value) -> Option<String> {
-    let command = attachment.get("command")?.as_str()?;
-    let Some(args) = attachment.get("args").and_then(Value::as_array) else { return Some(command.to_string()) };
-    let mut line = format!("\"{command}\"");
-    for arg in args.iter().filter_map(Value::as_str) {
-        line.push_str(&format!(" \"{arg}\""));
-    }
-    Some(line)
 }
 
 /// The cause of a launch failure in plain words, from the exit code and the
@@ -277,14 +264,7 @@ enum Failure {
 /// the tool server...). A failure of one of those at the same moment is not
 /// evidence of the machine going to sleep: it is THOR's own.
 fn runs_a_thor_program(command: &str) -> bool {
-    let command = command.trim();
-    let program = match command.strip_prefix('"') {
-        Some(rest) => rest.split('"').next().unwrap_or(""),
-        None => command.split_whitespace().next().unwrap_or(""),
-    };
-    let name = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name);
-    ["serve", "backup", "mcp", "doctor", "install", "sync", "library"].contains(&name)
+    crate::missing_programs::THOR_PROGRAMS.contains(&crate::missing_programs::program_stem(command).as_str())
 }
 
 fn failure_of(line: &str) -> Option<Failure> {
@@ -293,7 +273,7 @@ fn failure_of(line: &str) -> Option<Failure> {
     if attachment.get("type")?.as_str()? != MARK {
         return None;
     }
-    let command = attachment_command(attachment)?;
+    let command = crate::missing_programs::hook_command_line(attachment)?;
     let command = command.as_str();
     if is_thor_hook_command(command) {
         return scanned_of(&record, attachment).map(Failure::Thor);
@@ -408,10 +388,10 @@ mod tests {
     #[test]
     fn an_attachment_with_args_is_read_as_one_command() {
         let attachment = serde_json::json!({"command": "C:\\thor2\\serve.exe", "args": ["--db", "C:\\x\\thor.db", "hook"]});
-        let line = attachment_command(&attachment).unwrap();
+        let line = crate::missing_programs::hook_command_line(&attachment).unwrap();
         assert!(is_thor_hook_command(&line), "{line}");
         let plain = serde_json::json!({"command": "C:\\thor2\\serve.exe --db C:\\x\\thor.db hook"});
-        assert!(is_thor_hook_command(&attachment_command(&plain).unwrap()));
+        assert!(is_thor_hook_command(&crate::missing_programs::hook_command_line(&plain).unwrap()));
     }
 
     #[test]

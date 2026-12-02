@@ -76,17 +76,15 @@ static IPV4: OnceLock<Regex> = OnceLock::new();
 static HOST: OnceLock<Regex> = OnceLock::new();
 static SESSION: OnceLock<Regex> = OnceLock::new();
 
-/// THOR's own program names: a path ending in one keeps that name, because
-/// "which program" is evidence and the folder it sits in is not.
-const PROGRAMS: &[&str] = &["serve", "mcp", "doctor", "install", "backup", "sync", "library"];
-
+/// A path ending in one of THOR's own program names keeps that name (`missing_programs::THOR_PROGRAMS`),
+/// because "which program" is evidence and the folder it sits in is not.
 fn keep_program_name(matched: &str) -> String {
     // Punctuation that ends a sentence is not part of the path.
     let path = matched.trim_end_matches(['.', ',', ';', ':', ')']);
     let tail = &matched[path.len()..];
     let last = path.rsplit(['/', '\\']).next().unwrap_or("");
     let stem = last.strip_suffix(".exe").unwrap_or(last);
-    if PROGRAMS.contains(&stem) && last != path {
+    if crate::missing_programs::THOR_PROGRAMS.contains(&stem) && last != path {
         format!("<path>/{last}{tail}")
     } else {
         format!("<path>{tail}")

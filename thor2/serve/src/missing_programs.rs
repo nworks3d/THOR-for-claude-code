@@ -15,8 +15,16 @@
 
 use std::path::{Path, PathBuf};
 
-/// The file stems of THOR's own programs.
-pub const THOR_PROGRAMS: [&str; 7] = ["serve", "mcp", "doctor", "sync", "backup", "install", "initstore"];
+/// The file stems of THOR's own programs: the one list every reader of a command line uses.
+pub const THOR_PROGRAMS: [&str; 8] = ["serve", "mcp", "doctor", "sync", "backup", "install", "initstore", "library"];
+
+/// The program a command line runs, as its lower-case file name without `.exe`: `serve` for
+/// `"C:/thor2/Serve.exe" --db x hook`. Empty for an empty command.
+pub(crate) fn program_stem(command: &str) -> String {
+    let program = first_word(command).unwrap_or_default();
+    let name = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_string()
+}
 
 /// The first word of a command line, honouring double quotes.
 fn first_word(command: &str) -> Option<String> {
