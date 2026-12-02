@@ -1,13 +1,13 @@
-//! Small helper for the thor2 migration tooling (tools/convert.py): reads
+//! Small helper for migration scripts: reads
 //! JSON-lines `{"id": ..., "body": ...}` from stdin and, for each, calls
 //! `thor_core::footer`'s own `strip` / `extract` / `anchors` / `fact_type` -
 //! never re-ported in Python - writing one JSON-line result per input line to
 //! stdout: `{"id", "stripped_body", "footer_line", "anchors", "fact_type"}`.
 //!
 //! Lives here (in `core`, not `model`) because `model` must never call
-//! `core::footer` (see `model/tests/no_footer_calls.rs`, `FINDINGS-1.0.md`
-//! F1): reading a 1.0-era prose footer during migration is exactly the one
-//! purpose `core::footer`'s own doc comment says it survives for.
+//! `core::footer` (see `model/tests/no_footer_calls.rs`): items keep their
+//! metadata in typed fields, and the footer parser exists only to read the
+//! prose footer of an older note.
 
 use serde::Serialize;
 use std::io::{self, BufRead, Write};

@@ -5,7 +5,9 @@
 //! own: a black box that flashes in front of whatever the person was doing. Every program
 //! THOR starts goes through here. Elsewhere these functions change nothing.
 
-use std::process::Command;
+use std::io::{Read, Write};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 /// The Windows process-creation flag that starts a console program without a console window.
 #[cfg(windows)]
@@ -43,6 +45,63 @@ pub fn spawn_detached_without_console_window(command: &mut Command) -> std::io::
     }
     #[cfg(not(windows))]
     command.spawn()
+}
+
+/// How a program run under a time limit ended.
+pub enum Finished {
+    Done(Output),
+    /// It ran past the limit and was killed.
+    TimedOut,
+}
+
+/// How often a waiting caller looks whether the program has finished.
+const POLL_EVERY: Duration = Duration::from_millis(20);
+
+/// Run `command` and wait at most `limit` for it, so a program that hangs cannot hold the
+/// caller for ever. `stdin`, when given, is fed to it; both output pipes are read while it runs,
+/// so a program that prints a lot cannot stall on a full pipe. The command's console window
+/// setting is the caller's (`without_console_window`).
+pub fn output_within(command: &mut Command, stdin: Option<Vec<u8>>, limit: Duration) -> std::io::Result<Finished> {
+    let mut child = command
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let feeder = stdin.and_then(|bytes| {
+        let mut pipe = child.stdin.take()?;
+        Some(std::thread::spawn(move || {
+            let _ = pipe.write_all(&bytes);
+        }))
+    });
+    let reader = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if let Some(feeder) = feeder {
+                let _ = feeder.join();
+            }
+            let stdout = out.join().unwrap_or_default();
+            let stderr = err.join().unwrap_or_default();
+            return Ok(Finished::Done(Output { status, stdout, stderr }));
+        }
+        if started.elapsed() > limit {
+            // The readers are not joined: a program the child started may still hold the pipes open.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(Finished::TimedOut);
+        }
+        std::thread::sleep(POLL_EVERY);
+    }
 }
 
 #[cfg(windows)]

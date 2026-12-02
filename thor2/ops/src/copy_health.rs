@@ -152,14 +152,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
         EventStore::new(&db).unwrap();
-        assert!(lines(&db, copy_mode::now_unix()).is_empty());
-        assert_eq!(summary_line(&db, copy_mode::now_unix()), None);
+        assert!(lines(&db, thor_core::time::now_unix()).is_empty());
+        assert_eq!(summary_line(&db, thor_core::time::now_unix()), None);
     }
 
     #[test]
     fn a_fresh_selective_copy_says_what_it_is_and_reports_no_problem() {
         let (_dir, db) = copy();
-        let now = copy_mode::now_unix();
+        let now = thor_core::time::now_unix();
         let report = lines(&db, now);
         let first = &report[0];
         assert!(first.contains("this is a copy"), "{first}");
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn an_old_pull_is_warned_about_and_a_failed_one_is_named() {
         let (_dir, db) = copy();
-        let now = copy_mode::now_unix();
+        let now = thor_core::time::now_unix();
         let report = lines(&db, now + 5 * 86400);
         assert!(report.iter().any(|l| l.contains("WARNING") && l.contains("5 days")), "{report:?}");
         let mut marker = copy_mode::read_marker(&db);
@@ -190,7 +190,7 @@ mod tests {
         let mut marker = copy_mode::read_marker(&db);
         marker.scopes = vec!["alpha".into(), "beta".into()];
         copy_mode::write_marker(&db, &marker).unwrap();
-        assert!(lines(&db, copy_mode::now_unix()).iter().any(|l| l.contains("selection was changed")));
+        assert!(lines(&db, thor_core::time::now_unix()).iter().any(|l| l.contains("selection was changed")));
     }
 
     #[test]
@@ -198,7 +198,7 @@ mod tests {
         let (dir, db) = copy();
         let repo = dir.path().join("backup");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
-        assert!(lines(&db, copy_mode::now_unix()).iter().any(|l| l.contains("COMPLETE memory")));
+        assert!(lines(&db, thor_core::time::now_unix()).iter().any(|l| l.contains("COMPLETE memory")));
     }
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
         let (dir, db) = copy();
         let options = PullOptions { repo: Some(dir.path().join("backup")), no_fetch: true, whole: true, ..Default::default() };
         pull(&db, &options).unwrap();
-        let first = lines(&db, copy_mode::now_unix()).remove(0);
+        let first = lines(&db, thor_core::time::now_unix()).remove(0);
         assert!(first.contains("selection: the whole memory"), "{first}");
         assert!(first.contains("3 items"), "{first}");
     }

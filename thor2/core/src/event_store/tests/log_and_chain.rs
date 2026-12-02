@@ -270,7 +270,7 @@ fn a_retracted_fact_cannot_be_revived_by_revising_its_tombstone() {
     // But a RETRACT of an already-retracted fact is the same decision
     // arriving twice, not a revival, and it must stay idempotent: the
     // replica inbox is at-least-once, and a deterministic refusal there
-    // froze the whole batch (found by two adversarial verifiers).
+    // froze the whole batch.
     let again = store.append_mutate_checked(
         "s", "l", "a", EventKind::FactRetracted, "e1", None, "still wrong",
     );
@@ -284,22 +284,20 @@ fn a_retracted_fact_cannot_be_revived_by_revising_its_tombstone() {
     assert_eq!(kind, EventKind::FactRetracted, "the tombstone is still the head");
 }
 
+/// A footer line in the format `footer::carry_over` and the readers parse.
+fn footer_of(fact_type: &str, tag: &str, fires_when: Option<&str>, anchor: &str) -> String {
+    let fires = fires_when.map(|f| format!(" | fires-when: {f}")).unwrap_or_default();
+    format!("[memory/{fact_type} | tags: {tag}{fires} | anchors: {anchor} | project: global]")
+}
+
 /// A revise that rewrites the body must keep the fact's footer: it holds
 /// the type, tags, fires-when vocabulary and the guard's ANCHORS, and losing
-/// them is invisible (recall still finds the fact - it just never fires at
-/// the moment of action again). Hit live: a revise meant to widen a memory's
-/// anchors wiped them instead.
+/// them is invisible (recall still finds the fact, it just never fires at
+/// the moment of action again).
 #[test]
 fn revise_keeps_the_facts_footer_but_retract_does_not_inherit_it() {
     let mut store = EventStore::in_memory().unwrap();
-    let footer = crate::footer::compose(
-        "gotcha",
-        &["nas".into()],
-        "global",
-        &["ssh".into()],
-        &["ssh admin@host".into()],
-        None,
-    );
+    let footer = footer_of("gotcha", "nas", Some("ssh"), "ssh admin@host");
     let v1 = store
         .append_event("s", "l", "a", EventKind::FactCreated, "e1", None, &format!("old\n\n{footer}"))
         .unwrap();
@@ -315,7 +313,7 @@ fn revise_keeps_the_facts_footer_but_retract_does_not_inherit_it() {
     // a caller's own footer still wins (retyping in one call)
     let retyped = format!(
         "newer\n\n{}",
-        crate::footer::compose("decision", &["x".into()], "global", &[], &["other".into()], None)
+        footer_of("decision", "x", None, "other")
     );
     let v3 = store
         .append_mutate_checked("s", "l", "a", EventKind::FactRevised, "e1", Some(&v2.this_hash), &retyped)

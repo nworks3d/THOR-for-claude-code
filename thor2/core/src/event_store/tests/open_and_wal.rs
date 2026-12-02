@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_store::open::WAL_SIZE_LIMIT_BYTES;
 
 /// A resolve of a diverged item deletes heads and adds none: the newest
 /// seq stays, the fingerprint must still move.
@@ -40,15 +41,14 @@ fn the_cache_fingerprint_moves_with_each_append_and_reads_no_rows() {
 /// to stay after a checkpoint reclaims it - `journal_size_limit` is a
 /// per-connection setting SQLite does not persist to the database file,
 /// so it has to be set again on every open, not just the one that
-/// created the store
-/// 75 MB store because nothing ever capped it).
+/// created the store.
 #[test]
 fn new_and_open_existing_both_cap_the_wal_journal_size() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("cap.db");
     let expect_cap = |conn: &Connection, who: &str| {
         let limit: i64 = conn.query_row("PRAGMA journal_size_limit", [], |r| r.get(0)).unwrap();
-        assert_eq!(limit, 67_108_864, "{who} must set the 64 MiB journal_size_limit cap");
+        assert_eq!(limit, WAL_SIZE_LIMIT_BYTES as i64, "{who} must set the journal_size_limit cap");
     };
 
     let store = EventStore::new(&db_path).unwrap();
@@ -69,7 +69,7 @@ fn dir_snapshot(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// Why: a read-only SQLite connection to a closed
+/// A read-only SQLite connection to a closed
 /// WAL-mode store creates `-wal` and `-shm` beside it and leaves them there,
 /// so a caller that promised to change nothing in the store's directory
 /// still changed it. The directory also carries a space and a `#`, the two

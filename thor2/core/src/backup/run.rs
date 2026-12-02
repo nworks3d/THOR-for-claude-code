@@ -6,12 +6,9 @@ use super::*;
 /// never collides with anything else living in the same repo. Returns a
 /// human-readable status line.
 ///
-/// `subdir` is a parameter, and this is the one place this file departs from the
-/// 1.0 original it was ported from. 1.0 hardcoded "thor". A 2.0 store is a
-/// DIFFERENT hash chain over the same memory, so writing it to the same
-/// `thor/events.jsonl` would overwrite 1.0's backup with a log that does not
-/// continue it - destroying the fallback at the exact moment a switchover makes
-/// you need it. Two chains, two directories, no shared file.
+/// `subdir` names the directory the export lives in, so two stores with
+/// different hash chains never share a file in one backup repository: a second
+/// chain written over the first would replace a log it does not continue.
 pub fn backup_to_repo(
     store: &EventStore,
     repo: &Path,

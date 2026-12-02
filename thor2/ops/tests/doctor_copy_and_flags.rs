@@ -90,7 +90,7 @@ fn doctor_status(db: &Path, home: &Path) -> (Option<i32>, String) {
 
 fn fixture_copy(dir: &Path) -> std::path::PathBuf {
     let db = fixture(dir);
-    let now = thor_core::copy_mode::now_unix();
+    let now = thor_core::time::now_unix();
     let marker = thor_core::copy_mode::Marker { scopes: vec!["alpha".to_string()], include_global: true, pulled_at_unix: now, checked_at_unix: now, ..Default::default() };
     thor_core::copy_mode::write_marker(&db, &marker).unwrap();
     db

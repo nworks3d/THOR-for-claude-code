@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 /// A git command that never ends (a sleeping NAS) is stopped at its limit and
 /// reported, instead of holding the session start that runs the backup.
@@ -9,8 +10,7 @@ fn a_git_command_that_hangs_is_stopped_and_reported() {
     let started = Instant::now();
 
     let err = run_git(dir.path(), &["-c", "alias.hang=!sleep 5", "hang"], None, Duration::from_millis(300))
-        .err()
-        .expect("a command that outlives its limit is an error");
+        .expect_err("a command that outlives its limit is an error");
 
     assert!(started.elapsed() < Duration::from_secs(4), "it was waited for: {:?}", started.elapsed());
     assert!(err.to_string().contains("took longer than") && err.to_string().contains("hang"), "{err}");

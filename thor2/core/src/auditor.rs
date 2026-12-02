@@ -265,6 +265,7 @@ pub fn verify_chain_integrity(events: &[Event]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn detect_fork(events: &[Event]) -> Result<(), String> {
     let mut prev_hash_to_events: HashMap<String, Vec<&Event>> = HashMap::new();
 

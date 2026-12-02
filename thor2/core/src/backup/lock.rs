@@ -1,25 +1,21 @@
 use super::*;
 
-/// The file in the backup repository's own `.git` folder that says a backup is
-/// running in it. It never sits beside the memory (so it is not one of the state
-/// files the uninstall lists): the backup repository is kept by the uninstall on
-/// purpose, and a lock left in it goes stale after an hour.
+use std::fs::TryLockError;
+
+/// The file in the backup repository's own `.git` folder that carries the
+/// run lock. It never sits beside the memory (so it is not one of the state
+/// files the uninstall lists): the backup repository is kept by the uninstall
+/// on purpose.
 pub(crate) const RUN_LOCK_NAME: &str = "thor-backup.lock";
 
-/// A lock this old belongs to a run that was killed (Claude Code stops a hook at
-/// its time limit, a machine can lose power): no run takes this long, because
-/// every git command is stopped at its own limit. It is taken over.
-const RUN_LOCK_STALE: Duration = Duration::from_secs(3600);
-
-/// A backup running in this repository. The lock goes when this value does.
+/// A backup running in this repository. The operating system's lock on the
+/// open file is the lock: it goes when this value is dropped, and also when
+/// the process dies (Claude Code stops a hook at its time limit, a machine can
+/// lose power), so a killed run never leaves a lock behind that needs a
+/// timeout. The file itself stays on disk; removing it would let two runs hold
+/// locks on two different files.
 pub(crate) struct RunLockGuard {
-    pub(crate) path: PathBuf,
-}
-
-impl Drop for RunLockGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
+    _file: std::fs::File,
 }
 
 pub(crate) enum RunLock {
@@ -38,26 +34,24 @@ pub(crate) fn take_run_lock(repo: &Path) -> RunLock {
         return RunLock::Unavailable;
     }
     let path = git_dir.join(RUN_LOCK_NAME);
-    // Twice: the first attempt may find a stale lock, which is removed before the second.
-    for _ in 0..2 {
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                let _ = writeln!(file, "{}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
-                return RunLock::Taken(RunLockGuard { path });
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-                match age {
-                    Some(age) if age >= RUN_LOCK_STALE => {
-                        let _ = std::fs::remove_file(&path);
-                    }
-                    Some(age) => return RunLock::Busy { minutes: age.as_secs() / 60 },
-                    // Its age cannot be read: treat it as fresh, never as a reason to run twice.
-                    None => return RunLock::Busy { minutes: 0 },
-                }
-            }
-            Err(_) => return RunLock::Unavailable,
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path) else {
+        return RunLock::Unavailable;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            // The write moves the file's modification time to now, which is
+            // what a waiting run reports as "started N min ago".
+            let _ = writeln!(file, "{}", std::process::id());
+            RunLock::Taken(RunLockGuard { _file: file })
         }
+        Err(TryLockError::WouldBlock) => {
+            let minutes = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map_or(0, |age| age.as_secs() / 60);
+            RunLock::Busy { minutes }
+        }
+        Err(TryLockError::Error(_)) => RunLock::Unavailable,
     }
-    RunLock::Busy { minutes: 0 }
 }

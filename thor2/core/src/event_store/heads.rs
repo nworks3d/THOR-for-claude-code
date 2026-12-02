@@ -5,11 +5,12 @@ impl EventStore {
         next_seq(&self.conn)
     }
 
+    #[cfg(test)]
     pub fn get_prev_hash(&self) -> SqlResult<String> {
         last_hash(&self.conn)
     }
 
-    // ---- Heads projection (M2) readers -------------------------------------
+    // ---- Heads projection readers -------------------------------------
     //
     // Only meaningful when `heads_projection_current()` - every caller checks
     // that first and falls back to the cas fold otherwise. The check is two
@@ -25,13 +26,7 @@ impl EventStore {
             Ok(v) => v,
             Err(_) => return false,
         };
-        let max_seq: i64 = match self
-            .conn
-            .query_row("SELECT COALESCE(MAX(seq), 0) FROM event", [], |r| r.get(0))
-        {
-            Ok(v) => v,
-            Err(_) => return false,
-        };
+        let Ok(max_seq) = self.log_tip() else { return false };
         tip == max_seq && max_seq > 0
     }
 
@@ -54,6 +49,7 @@ impl EventStore {
     }
 
     /// Is this rev a CURRENT head of its entity? (Point lookup on the PK.)
+    #[cfg(test)]
     pub fn projected_is_head(&self, entity_id: &str, rev_hash: &str) -> bool {
         self.conn
             .query_row(
@@ -65,6 +61,7 @@ impl EventStore {
     }
 
     /// Number of current heads (>1 = DIVERGED).
+    #[cfg(test)]
     pub fn projected_head_count(&self, entity_id: &str) -> i64 {
         self.conn
             .query_row(
@@ -77,6 +74,7 @@ impl EventStore {
 
     /// The entity's effective project. Outer None = entity never seen;
     /// inner None = global.
+    #[cfg(test)]
     pub fn projected_project(&self, entity_id: &str) -> Option<Option<String>> {
         self.conn
             .query_row(
@@ -250,18 +248,6 @@ impl EventStore {
         rows.collect()
     }
 
-    /// The current heads of ONE entity as (rev_hash, head_seq) rows. Only
-    /// meaningful when the projection is current.
-    pub fn projected_heads_of(&self, entity_id: &str) -> SqlResult<Vec<(String, i64)>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT rev_hash, head_seq FROM head_state WHERE entity_id = ? ORDER BY rev_hash")?;
-        let rows = stmt.query_map(params![entity_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-        })?;
-        rows.collect()
-    }
-
     /// One event by seq (the projected recall path fetches candidates
     /// point-wise instead of loading the whole log).
     pub fn get_event_by_seq(&self, seq: i64) -> SqlResult<Option<Event>> {
@@ -274,7 +260,7 @@ impl EventStore {
 
     /// Rebuild the heads projection from the log, in one transaction. The
     /// explicit form of what the next append would do anyway - for a store
-    /// upgraded from a pre-M2 binary that wants the fast path before its
+    /// from before the projection existed that wants the fast path before its
     /// first write (`verify <path-to-thor.db> --rebuild-heads`).
     pub fn rebuild_heads_projection(&mut self) -> anyhow::Result<i64> {
         let tx = self
@@ -287,8 +273,7 @@ impl EventStore {
 
     /// Differential audit: the stored projection must equal the from-scratch
     /// fold (heads, divergence and projects). Returns a list of human-readable
-    /// mismatches; empty = consistent. `fsck` calls this; the M0 comment on
-    /// init_schema always promised it.
+    /// mismatches; empty = consistent. `fsck` calls this.
     pub fn verify_heads_projection(&self) -> anyhow::Result<Vec<String>> {
         let mut issues = Vec::new();
         if !self.heads_projection_current() {

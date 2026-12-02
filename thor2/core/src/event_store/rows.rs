@@ -43,8 +43,8 @@ pub(crate) struct BindingRow {
 /// Mirrors that type's own (default, externally-tagged) wire shape exactly:
 /// `"always"` (a bare string), `{"moment":"<action>"}`, or
 /// `{"target":{"kind":"<kind>","value":"<value>"}}` - pinned against the real
-/// shape by `model`'s own round-trip tests (`model/src/item/tests.rs`) and by this
-/// module's `item_binding_rows_match_the_real_wire_shape` test below. A body
+/// shape by `model`'s own round-trip tests (`model/src/item/tests.rs`) and by the
+/// `extract_binding_rows_reads_the_real_wire_shape` test. A body
 /// with no `bindings` array, or one that does not parse at all, yields no
 /// rows rather than an error - this is a read path, not a write path, same as
 /// every other reader on this boundary.
@@ -211,9 +211,9 @@ pub(crate) fn insert_event(
         params![seq, &body_ch],
     )?;
 
-    // Heads projection (M2), SAME transaction. Incremental when the
+    // Heads projection, SAME transaction. Incremental when the
     // projection is exactly one event behind; any gap (fresh table, a store
-    // written by a pre-M2 binary, a bulk path that bypassed append) triggers
+    // written before the projection existed, a bulk path that bypassed append) triggers
     // a full in-transaction rebuild - amortized once, and the projection can
     // never advance from a wrong base.
     let tip: i64 = conn

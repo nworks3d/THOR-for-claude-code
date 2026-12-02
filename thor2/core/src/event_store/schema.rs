@@ -2,13 +2,12 @@ use super::*;
 
 impl EventStore {
     pub(crate) fn init_schema(conn: &Connection) -> SqlResult<()> {
-        // Projections stance: head-sets WERE a pure fold recomputed from the
-        // event log on every read (M0/M1a, see cas::compute_head_sets). M2
-        // materializes that fold - as the M0 comment here always prescribed:
-        // written in the SAME transaction as the append, and fsck asserts
-        // stored projection == from-scratch fold. The log stays the only
-        // truth; every projection table is derived, rebuildable, and readers
-        // fall back to the fold whenever the projection is not current.
+        // Projections: the head sets are a pure fold of the event log (see
+        // cas::compute_head_sets), materialized here in the SAME transaction as
+        // the append, and fsck asserts stored projection == from-scratch fold.
+        // The log stays the only truth; every projection table is derived and
+        // rebuildable, and readers fall back to the fold whenever the
+        // projection is not current.
         conn.execute_batch(
             "
             CREATE TABLE IF NOT EXISTS event (
@@ -307,59 +306,37 @@ impl EventStore {
     }
 
     /// Rebuild the FTS projection from the log if the two ever disagree in row
-    /// count (e.g. a store written by a pre-M1 binary that had no FTS table, or
-    /// an aborted backfill). Cheap no-op when they already match. Append keeps
-    /// them in lockstep in-transaction; this only heals a cold-open mismatch.
+    /// count (a store written before the index existed, an aborted backfill).
+    /// Cheap no-op when they already match. Append keeps them in lockstep
+    /// in-transaction; this only heals a cold-open mismatch.
     ///
-    /// TWO BUGS FOUND LIVE in the previous shape of this
-    /// function, on a store 73k rows behind: it kept a `Rows` cursor over
-    /// `event` open for the whole reinsert loop while writing `event_fts` one
-    /// row at a time on the SAME connection - SQLite will not actually commit
-    /// a write statement while a sibling statement on the same connection is
-    /// still active, so the "per row" inserts never autocommitted
-    /// individually, the whole rebuild ran as one very long-held write lock,
-    /// and it pinned the WAL against checkpointing for as long as that cursor
-    /// stayed open. And the mismatch check above was never exclusive across
-    /// processes: `new()` runs on every `model show`, every `serve
-    /// hook`/`why`/`scope`, so a second caller that also saw a mismatch
-    /// before the first one committed just restarted the same DELETE-ALL,
-    /// and the index could livelock forever under concurrent callers instead
-    /// of converging - measured as the event/event_fts gap swinging between
-    /// roughly 500 and 60000 rows sample to sample while several `serve`
-    /// processes ran, instead of climbing smoothly to completion.
+    /// The heal is ONE set-based transaction with no statement left open
+    /// across it: it either fully lands, closing the mismatch for every later
+    /// open, or fully rolls back for the next caller to retry. A cursor over
+    /// `event` held open while `event_fts` is written one row at a time would
+    /// keep SQLite from committing, pin the WAL against checkpointing and hold
+    /// the write lock for the whole rebuild. The counts are checked again once
+    /// the write lock is held, so a second process that raced the first one in
+    /// finds nothing left to do instead of redoing the rebuild (and several
+    /// processes opening at once cannot keep restarting each other's rebuild).
+    /// When `event_fts` holds no orphan rows (every indexed rowid names a real
+    /// event, the ordinary "just behind" case) only the missing tail is
+    /// inserted; a genuine disagreement (an orphan rowid: a restore, a store
+    /// from before the index existed, tampering) gets the full
+    /// delete-all-and-rebuild that `rebuild_fts` also uses.
     ///
-    /// Fixed by making the heal ONE set-based transaction with no statement
-    /// left open across it (either it fully lands, closing the mismatch for
-    /// every later open, or it fully rolls back to the exact pre-heal state
-    /// for the next caller to retry - never a half-rebuilt state that forces
-    /// every caller to repeat the whole thing), and by rechecking the counts
-    /// once the write lock is actually held: a second caller that raced the
-    /// first one in now finds nothing left to do instead of redoing the same
-    /// rebuild for no reason. When `event_fts` holds no orphan rows (every
-    /// indexed rowid still names a real event - the ordinary "just behind"
-    /// case) only the missing tail is inserted, one set-based statement, not
-    /// a delete-and-replace of rows that were already correct; a genuine
-    /// disagreement (an orphan rowid: a restore, a pre-M1 store, tampering)
-    /// still gets the full delete-all-and-rebuild `rebuild_fts` also uses.
-    ///
-    /// A THIRD case surfaced from a straggler running the OLD binary above:
-    /// a contentless FTS5 table does not reject an INSERT that repeats an
-    /// already-indexed rowid, so a straggler process finishing its own stale
-    /// heal AFTER this one already landed can leave `event_fts` with MORE
-    /// rows than `event` while every rowid it holds is still perfectly
-    /// real - `indexed > events` with ZERO orphans. The incremental branch
-    /// only adds a seq that is NOT YET present, so it cannot remove that
-    /// extra copy, and would otherwise leave the mismatch to be
-    /// re-detected, and re-no-op'd, on every later open forever. Rechecking
-    /// the count AFTER the incremental insert (instead of trusting the
-    /// orphan test alone to decide "done") closes that: any disagreement
-    /// still standing, from either cause, falls through to the same full
+    /// A contentless FTS5 table does not reject an INSERT that repeats an
+    /// already-indexed rowid, so a stale heal finishing after this one can leave
+    /// `event_fts` with MORE rows than `event` while every rowid it holds is
+    /// real: `indexed > events` with zero orphans. The incremental branch only
+    /// adds a seq that is not yet present, so the count is checked again after
+    /// it, and any disagreement still standing falls through to the full
     /// delete-all-and-rebuild.
     pub(crate) fn sync_fts(conn: &Connection) -> SqlResult<()> {
-        // THE QUICK LOOK at every open: the newest row of the log and the newest row of the index
+        // The quick look at every open: the newest row of the log and the newest row of the index
         // (the index is keyed by the log's own `seq`). Both are a single step at the end of their
-        // table; the two full counts of `sync_fts_full` cost 23 ms and 8 ms on a 400 MB log
-        // at every hook call. An index that holds the newest event is left
+        // table, where the two full counts of `sync_fts_full` read whole tables on every hook
+        // call. An index that holds the newest event is left
         // alone here; one that does not, or whose newest row differs, goes through the full count
         // and the heal. A hole in the MIDDLE of the index, with its newest row in place, is not seen
         // by this look: `heal_fts_in_full` (once a day at a session start, and `doctor` through
@@ -379,7 +356,10 @@ impl EventStore {
         if events == indexed {
             return Ok(());
         }
-        let tx = conn.unchecked_transaction()?;
+        // Immediate: the write lock is taken before the counts below, so they
+        // cannot go stale between the read and the first write (a deferred
+        // transaction would fail with BUSY_SNAPSHOT instead of waiting).
+        let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
         let events: i64 = tx.query_row("SELECT COUNT(*) FROM event", [], |r| r.get(0))?;
         let mut indexed: i64 = tx.query_row("SELECT COUNT(*) FROM event_fts", [], |r| r.get(0))?;
         if events == indexed {

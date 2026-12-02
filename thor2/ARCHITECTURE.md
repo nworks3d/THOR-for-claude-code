@@ -30,7 +30,7 @@ call it instead; if it almost fits, extend it. The test `ops/tests/structure_gat
 checks that every path and name below exists.
 
 - `core/src/file_write.rs`: `write_in_one_piece`, `write_in_one_piece_durably` - replace a whole file so a reader never sees half of it (temporary file, then a rename that is retried). Never `std::fs::write` over a file other programs read.
-- `core/src/process.rs`: `without_console_window`, `spawn_detached_without_console_window` - start every program through these so Windows shows no console window; a program that outlives its hook is started by the second, which also keeps the hook's pipes from leaking into it.
+- `core/src/process.rs`: `without_console_window`, `spawn_detached_without_console_window` - start every program through these so Windows shows no console window; a program that outlives its hook is started by the second, which also keeps the hook's pipes from leaking into it. `output_within` runs a program under a time limit (stdin fed, both pipes read) so a hung git cannot hold a hook.
 - `core/src/sidecar.rs`: `beside`, `named_after` - the path of a file kept next to the memory file (a fixed name, or one named after the memory file).
 - `core/src/event_store/heads.rs`: `kept_heads_fingerprint` - the key a list derived from the live items is kept under; `None` means work it out and keep nothing.
 - `core/src/json_config.rs`: `strip_bom` - read a JSON file that may start with a byte-order mark.
@@ -65,7 +65,7 @@ shared between files is `pub(crate)`. The public API is re-exported from `mod.rs
 - `core/src/backup/git.rs`: starting git (`command`, the run limits, `run_git`), the failure text and the media-gate exemption.
 - `core/src/backup/target.rs`: where a backup goes: the remotes, the upstream, `resolve_target` and the commit-age reads.
 - `core/src/backup/run.rs`: `backup_to_repo`, `backup_to_remote`, `backup_to_repo_sized` and the push of unpushable commits.
-- `core/src/backup/lock.rs`: the run lock that keeps two backups apart.
+- `core/src/backup/lock.rs`: the run lock (an operating-system lock on a file in `.git`) that keeps two backups apart.
 - `core/src/backup/export.rs`: the log as JSONL segments.
 - `core/src/backup/restore.rs`: replaying a backup into an empty store.
 - `core/src/backup/tests/`: the unit tests, one file per behaviour.

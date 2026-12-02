@@ -1,6 +1,7 @@
 use super::*;
 
 impl EventStore {
+    #[cfg(test)]
     pub fn get_event_by_uuid(&self, event_uuid: &str) -> SqlResult<Option<Event>> {
         let mut stmt = self
             .conn
@@ -44,6 +45,7 @@ impl EventStore {
     /// for those kinds, in the same order, with or without `idx_event_kind_seq`:
     /// the index only decides how fast. A store that lacks it (opened read-only,
     /// a copy, an older store) is scanned. An empty `kinds` reads nothing.
+    #[cfg(test)]
     pub fn event_kinds_of(&self, kinds: &[EventKind]) -> SqlResult<Vec<(EventKind, String)>> {
         if kinds.is_empty() {
             return Ok(Vec::new());
@@ -77,7 +79,7 @@ impl EventStore {
     /// entity_id, place)`, in log order, `place` being the `"place"` the verdict's
     /// body names, when it names one. The body is read only for the rows that
     /// carry a place at all (a `LIKE` on the column), so a long log of plain
-    /// verdicts costs no more than `event_kinds_of` did.
+    /// verdicts costs no more than a read of the kinds alone.
     pub fn verdict_places(&self) -> SqlResult<Vec<VerdictPlace>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, CASE WHEN body LIKE '%\"place\"%' THEN body ELSE NULL END FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise') ORDER BY seq",
@@ -96,15 +98,12 @@ impl EventStore {
 
     /// Every event's `(kind, entity_id, actor)`, in log order - the same
     /// shape as `event_kinds` above, plus the actor column, for a caller
-    /// that needs to tell WHO a delivery was served to apart (see
-    /// `serve::usefulness::ASSISTANT_DELIVERY_ACTOR`'s own doc comment for
-    /// why that distinction exists). A SIBLING function, not a widening of
-    /// `event_kinds` itself: that function's other callers
-    /// (`ever_marked_useful`, `noise_counts`, `noise_since_last_useful`)
-    /// only ever read two columns, and would pay for a third they never
-    /// touch on every row of the whole log. Same `prepare_cached` shape,
-    /// same `ORDER BY seq`, same error handling as `event_kinds` - the two
-    /// must never quietly drift apart on what they agree about.
+    /// that needs to tell WHO a delivery was served to apart (the serving
+    /// actor `hook` is the assistant's own delivery, see `ASSISTANT_DELIVERY_ACTOR`
+    /// in `model::store`). A sibling of `event_kinds` rather than a widening of
+    /// it: the callers of that function read two columns and would pay for a
+    /// third on every row of the log. Same query shape and ordering, so the two
+    /// agree on kind and entity.
     pub fn event_kinds_with_actor(&self) -> SqlResult<Vec<(EventKind, String, String)>> {
         let mut stmt = self.conn.prepare_cached("SELECT kind, entity_id, actor FROM event ORDER BY seq")?;
         let rows = stmt.query_map([], |row| {
@@ -180,7 +179,8 @@ impl EventStore {
     }
 
     /// The log's highest seq (0 when empty): the staleness mark of the memo,
-    /// and the read error stays visible to the caller.
+    /// and the one place that reads the tip, so a read error stays visible to
+    /// the caller instead of passing for an empty log.
     pub fn log_tip(&self) -> SqlResult<i64> {
         self.conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM event", [], |row| row.get(0))
     }

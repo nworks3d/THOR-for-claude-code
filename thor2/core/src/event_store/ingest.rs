@@ -38,7 +38,7 @@ impl EventStore {
     /// canonical quad: kind, entity_id, parent_rev, canonicalized body), because
     /// `this_hash = sha256(our_tail || canonical(event))` - a fork (our tail is
     /// not the authority's prefix) or an edit to any HASHED field diverges. NOT
-    /// covered (see canonical_repr_parts - an accepted M0 stance): provenance
+    /// covered (see canonical_repr_parts - an accepted stance): provenance
     /// fields (actor/session/lineage) and whitespace-only body differences sit
     /// outside the hash, and ORIGIN authenticity comes from the transport's
     /// bearer token, not this check. A gap, a fork on shared history, or a tampered payload rejects
@@ -160,9 +160,5 @@ impl EventStore {
 
     pub fn conn(&self) -> &Connection {
         &self.conn
-    }
-
-    pub fn conn_mut(&mut self) -> &mut Connection {
-        &mut self.conn
     }
 }

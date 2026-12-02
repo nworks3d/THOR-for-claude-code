@@ -17,7 +17,7 @@ pub(crate) fn last_commit_age_hours_at(repo: &Path, subdir: &str, rev: &str) -> 
     let pathspec = format!("{subdir}/");
     let out = run_git(repo, &["log", "-1", "--format=%ct", rev, "--", &pathspec], None, LOCAL_LIMIT).ok()?;
     let ts: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let now = u64::try_from(crate::time::now_unix()).ok()?;
     Some(now.saturating_sub(ts) / 3600)
 }
 
