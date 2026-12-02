@@ -136,7 +136,7 @@ pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
     };
     // An unreadable log gives an empty corpus, as `Corpus::load` does.
     let corpus = all_events(&store, db).map(|events| serve::legit::Corpus::load_from(&events, &store)).unwrap_or_default();
-    let judge = serve::dead_anchor::Judge::new(&corpus, &mcp::served_tool_tails(), &serve::dead_anchor::own_dirs(Some(db)));
+    let judge = serve::dead_anchor::Judge::new(&corpus, &mcp::served_tool_names(), &serve::dead_anchor::own_dirs(Some(db)));
     let mut verdicts: std::collections::HashMap<String, Option<serve::dead_anchor::Reason>> = Default::default();
     let mut with_anchors = 0usize;
     // (fires nowhere, id, project, what, class)

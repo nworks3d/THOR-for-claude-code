@@ -270,7 +270,7 @@ fn an_invented_literal_is_never_stored_as_a_proven_guard() {
     // Red: a literal the rule's own words never name is refused.
     let reply = mcp.call("remember", fact("Probe: never repartition the data disk without a fresh backup."));
     assert!(reply.starts_with("REFUSED") && reply.contains("'zqxj-never-typed' is not named anywhere in the rule's own text"), "{reply}");
-    // Green (K7): named, it is wired - never proven, whatever it is.
+    // Green: named, it is wired - never proven, whatever it is.
     let reply = mcp.call("remember", fact("Probe: never run diskpart with zqxj-never-typed without a fresh backup."));
     assert!(reply.starts_with("stored") && reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(!reply.contains("teeth: proven guard"), "an invented literal must never count as a proven tooth: {reply}");

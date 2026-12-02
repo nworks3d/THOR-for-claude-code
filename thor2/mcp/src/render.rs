@@ -91,9 +91,8 @@ pub(crate) fn history_line(rev: &model::store::Revision) -> String {
     if let Some(reason) = &rev.because {
         out.push_str(&format!(" (because: {reason})"));
     }
-    // THOR's own mark (Q24), from the step's trial record - never from
-    // anything a writer passes: an old contains check counted as a tooth
-    // although the text does not name it, and the fragment it guards.
+    // THOR's own mark, from the step's trial record and never from anything a writer passes: an
+    // old contains check that counted as a tooth although the text does not name it.
     if let Some(mark) = &rev.a4_old_stock {
         out.push_str(&format!(
             " (THOR: old contains check counted as a tooth although the text does not name it - {})",
@@ -108,10 +107,6 @@ pub(crate) fn history_line(rev: &model::store::Revision) -> String {
     out
 }
 
-/// The `history` reply. With `all` every event is one full line. Without it a
-/// run of consecutive `item_served` events (hundreds, for a rule that fires
-/// often, which drowned the refusals and revisions) is ONE line with the
-/// count and the date range; every other event stays in full.
 /// `lookup_hit_lines` for a query that IS the first hit's own id. Whoever types a whole id wants
 /// that item: it is shown first and as whole as the limit allows, and every other hit (an item
 /// that merely mentions the id) is shown short. Otherwise one such lookup brings the item
@@ -180,6 +175,9 @@ pub(crate) fn history_answer(log: &[model::store::Revision], args: &HistoryArgs)
     )
 }
 
+/// The `history` reply. With `all` every event is one full line. Without it a run of consecutive
+/// `item_served` events (hundreds, for a rule that fires often, which would drown the refusals and
+/// revisions) is ONE line with the count and the date range; every other event stays in full.
 pub(crate) fn render_history(log: &[model::store::Revision], all: bool) -> String {
     let mut out = String::new();
     let mut i = 0;

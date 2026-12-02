@@ -134,13 +134,7 @@ impl ThorMcpServer {
             })
         };
         if let Some(captured) = self.capture("revise", &args) {
-            let note = if replica_takedown {
-                Some(REPLICA_TAKEDOWN_NOTE)
-            } else if replica_loosen {
-                Some(REPLICA_LOOSEN_NOTE)
-            } else {
-                None
-            };
+            let note = replica_note(replica_takedown, replica_loosen);
             return captured.map(|queued| with_note(queued, note)).unwrap_or_else(failed);
         }
         let stamp = self.stamp("revise", meta, raw);
@@ -247,8 +241,8 @@ impl ThorMcpServer {
             // and, once something else refuses, A4 too.
             // The same project-root test `remember` makes (a file at the top of
             // the project's folder is a precise anchor, not a bare role name).
-            let revise_root = model::store::project_root_for(s, updated.project.as_deref());
-            model::gate::with_project_root(revise_root, || {
+            let project_root = model::store::project_root_for(s, updated.project.as_deref());
+            model::gate::with_project_root(project_root, || {
                 model::gate::revise_refusals(
                     &normalized_item(&gate_existing),
                     &normalized_item(&existing),

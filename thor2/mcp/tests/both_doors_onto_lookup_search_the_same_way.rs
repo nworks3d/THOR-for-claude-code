@@ -73,7 +73,7 @@ fn the_agent_door_reaches_the_same_search_as_the_terminal_door() {
 /// `best` counts both the plain and the cached entry point
 /// (`search_best_effort`/`search_best_effort_cached`): the MCP server calls
 /// the cached one so a long-lived process reuses an already-loaded embedder
-/// instead of reloading it on every `lookup` (GAP 1) - still the same
+/// instead of reloading it on every `lookup` - still the same
 /// meaning-aware call this test is pinning, just through the entry point
 /// that lets a caller keep the load cached across calls.
 #[test]

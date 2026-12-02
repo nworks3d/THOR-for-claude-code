@@ -3,7 +3,7 @@ use super::*;
 /// One target binding as an MCP argument: a JSON-schema-friendly stand-in for
 /// `model::item::Binding::Target`, since `TargetKind` itself has no direct
 /// schema derive wired up for external callers.
-#[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(Clone, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct TargetArg {
     /// One of: path, dir, symbol, command, project, route, host.
     pub kind: String,
@@ -86,11 +86,11 @@ pub(crate) fn parse_string_list(field: &str, v: serde_json::Value) -> Result<Vec
         .collect()
 }
 
-/// One deserializer per list field: `deserialize_with` takes no argument, so
-/// the field name is baked into each function. `null` reads as no list.
+/// One deserializer per list field: `deserialize_with` takes no argument, so the field name is
+/// baked into each function. `null` reads as no list. A field that can also be left out of a
+/// revise (`None` keeps it, an empty list clears it) names a second reader after the first.
 macro_rules! string_list_readers {
-    ($($list:ident, $option:ident => $field:literal;)*) => {$(
-        #[allow(dead_code)]
+    ($($list:ident $(, $option:ident)? => $field:literal;)*) => {$(
         pub(crate) fn $list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
             let v = serde_json::Value::deserialize(d)?;
             if v.is_null() {
@@ -99,25 +99,26 @@ macro_rules! string_list_readers {
             parse_string_list($field, v).map_err(serde::de::Error::custom)
         }
 
-        #[allow(dead_code)]
-        pub(crate) fn $option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
-            let v = serde_json::Value::deserialize(d)?;
-            if v.is_null() {
-                return Ok(None);
+        $(
+            pub(crate) fn $option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+                let v = serde_json::Value::deserialize(d)?;
+                if v.is_null() {
+                    return Ok(None);
+                }
+                parse_string_list($field, v).map(Some).map_err(serde::de::Error::custom)
             }
-            parse_string_list($field, v).map(Some).map_err(serde::de::Error::custom)
-        }
+        )?
     )*};
 }
 
 string_list_readers! {
     tags_list, tags_option => "tags";
     moments_list, moments_option => "moments";
-    check_literals_list, check_literals_option => "check_literals";
-    check_exempt_list, check_exempt_option => "check_exempt";
-    legitimate_calls_list, legitimate_calls_option => "legitimate_calls";
-    may_change_list, may_change_option => "may_change";
-    accept_refusing_list, accept_refusing_option => "accept_refusing";
+    check_literals_list => "check_literals";
+    check_exempt_list => "check_exempt";
+    legitimate_calls_list => "legitimate_calls";
+    may_change_list => "may_change";
+    accept_refusing_list => "accept_refusing";
 }
 
 /// `always` read from JSON: a real boolean, or an error that shows the spelling

@@ -210,8 +210,7 @@ pub(crate) fn evaluation_receipt(store: &EventStore, item: &Item, ctx: Option<&m
         })
         .unwrap_or_default();
     let m = model::store::machine_section_summary(store, &ctx.start, filed_seq);
-    // The ONE count the ask at the end of a turn and doctor use too
-    // 5, D4: three counts, 13 / 140 / 13, because one of them ran an older fold).
+    // The one count the ask at the end of a turn and doctor use too, so the three never differ.
     let (_, store_wide) = serve::usefulness::judgement_debt_counts(store, item.project.as_deref());
     // Over the owner's budget of open points: said here too.
     let queue = item.project.as_deref().and_then(|p| {

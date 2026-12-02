@@ -1,17 +1,10 @@
 use super::*;
 
-/// Turn the three flat MCP fields (moments, targets, always) into the
-/// `Binding` list `model::item::Item` actually stores. The one place both
-/// `remember` and `revise` build a binding list, so the two tools can never
-/// disagree about what a moment/target name means.
-///
 /// Append the scopes that exist to the one refusal that needs them.
 ///
-/// THE FRICTION THIS REMOVES. The gate is handed an item and never the store,
-/// so a write with no scope could only be told the rule - leaving a fresh
-/// agent to write, be refused, look the scopes up, and write again. Three
-/// calls for one fact, and the write gate has been reworded repeatedly to
-/// avoid exactly that. With the list attached the second call is the last one.
+/// The gate is handed an item and never the store, so a write with no scope can only be told the
+/// rule, which leaves a fresh agent to write, be refused, look the scopes up and write again.
+/// With the list attached the second call is the last one.
 ///
 /// Matched on `gate::NO_SCOPE_PROBLEM` rather than on a phrase, so rewording
 /// the refusal can never quietly unhook this.
@@ -50,17 +43,10 @@ pub(crate) fn checkout_project(root: Option<&std::path::Path>) -> Option<String>
 /// REFUSE OPENING A NEW COLLECTION. The owner names collections; an agent
 /// picks from the ones that exist or asks.
 ///
-/// Why: measured twice in two days on the owner's own
-/// store. A register holding his personal profile was written with a
-/// collection nobody had ever named, without a single question, and the next
-/// session proposed a second one beside it - both times material about his own
-/// life, both times in the work lane rather than in the library, and both
-/// times the only thing standing in the way was a sentence in a tool
-/// description. This workspace's own doctrine says exactly what that is worth:
-/// a reminder was measured not to change behaviour and a gate was, which is
-/// why `library::add` refuses an unknown shelf outright. The work lane had no
-/// equivalent, so the one door with no question on it was the one an agent
-/// reached for.
+/// Without this door, material about the owner's own life landed in an unnamed collection of the
+/// work lane without a question, and the only thing in the way was a sentence in a tool
+/// description. A reminder does not change behaviour and a gate does, which is also why
+/// `library::add` refuses an unknown shelf outright.
 ///
 /// Deliberately an EXISTENCE check and never a judgement about the text: this
 /// door cannot tell a recipe from a deploy rule, and a heuristic that tried
@@ -142,19 +128,13 @@ pub(crate) fn refuse_a_new_collection(
              which of the two he meant."
         ));
     }
-    // A checkout with no marker is the "new project" case, and the way to fix
-    // it is one command the agent has no other way of learning about.
-    //
-    // The hint must not send the owner to `install
-    // --project {wanted}`, back when the plain command indexed nothing at all
-    // without that flag. `install` (see `ops/src/bin/install/register.rs`) now reads a
-    // checkout's code under its own resolved name whether or not `--project`
-    // is given, and records that name in this very store
-    // (`ops::install::record_project_opened`) the moment the read succeeds -
-    // so the flag is no longer what opens the scope, and telling the owner to
-    // pass it was pointing at a step that no longer does the job.
+    // A checkout with no marker is the "new project" case, and the way to fix it is one command
+    // the agent has no other way of learning about. `install` reads a checkout's code under its
+    // own resolved name whether or not `--project` is given and records that name in this very
+    // store the moment the read succeeds, so the hint does not send the owner to
+    // `install --project {wanted}`.
     let unscoped_here = root.is_some() && checkout_project(root).is_none();
-    // The printed command names this very store (`--db`, F7): without it the
+    // The printed command names this very store (`--db`): without it the
     // install would open the project in a default memory, which may not be
     // the one this server writes to.
     let how = if unscoped_here {

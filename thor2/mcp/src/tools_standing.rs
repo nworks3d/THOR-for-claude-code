@@ -2,17 +2,11 @@ use super::*;
 
 #[tool_router(router = standing_tools, vis = "pub(crate)")]
 impl ThorMcpServer {
-    /// Why: (GAP 2, found auditing this crate's own tool
-    /// set): a standing rule in 2.0 is an item bound `Always`
-    /// (served in full at every session start - see the crate-level doc
-    /// comment above for which hook decides that, and why it has no tool of
-    /// its own here) - but this crate had no way for an agent to add or
-    /// remove that binding during a session at all. 1.0 had
-    /// `pin`/`unpin`; 2.0 simply had no tool onto the same capability. Both
-    /// go through `model::store`'s revise path, so the write gate still
-    /// governs what may carry an `Always` binding (a Report or Chunk carrying
-    /// any binding at all is refused there, exactly as it is for `remember`),
-    /// and both are tried like any revise: the binding is the rule's reach
+    /// A standing rule is an item bound `Always`, served in full at every session start; `pin` and
+    /// `unpin` are how an agent adds or removes that binding during a session. Both go through
+    /// `model::store`'s revise path, so the write gate still governs what may carry an `Always`
+    /// binding (a Report or Chunk carrying any binding at all is refused there, as for
+    /// `remember`), and both are tried like any revise: the binding is the rule's reach
     /// (`write_binding_change`).
     #[tool(description = "Code lane: adds the Always binding to an existing item, so it is served in full at every session start; every other binding and field stays untouched. A pinned item owes no verdict from that point on: it is never called noise (mark refuses that) and the weekly evaluation only has it re-read - confirmed with a useful mark or rewritten with revise - never unpinned; unpinning is the owner's call. Use revise instead when anything besides the binding needs to change. THE START BLOCK IS THE OWNER'S: a pin is refused, nothing written, unless `because` quotes the OWNER'S whole message between double quotes (ask him first, naming the note's id in your question). THE START BLOCK IS FOR RULES THAT HOLD IN EVERY CONVERSATION: pinning a rule that names a place (a file, directory, command, symbol, route or host) is refused unless `because` (at least 20 characters) says why it must hold in every conversation, and a pin that would not fit the full block is refused unless `because` quotes the OWNER'S whole message (an overflow pin, delivered at the first prompt instead). Remember and revise follow the same two rules whenever they add Always. Idempotent - pinning an already-pinned item changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when the item's kind may carry no binding at all (a Report or Chunk). Replies 'pinned' with the event sequence, 'already pinned', or the refusal text.", annotations(title = "Pin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn pin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<PinArgs>) -> String {
@@ -105,13 +99,7 @@ impl ThorMcpServer {
             model::store::show(&store, &args.id).ok().is_some_and(|existing| model::store::is_owner_approval(&existing))
         };
         if let Some(captured) = self.capture("retract", &args) {
-            let note = if replica_takedown {
-                Some(REPLICA_TAKEDOWN_NOTE)
-            } else if replica_loosen {
-                Some(REPLICA_LOOSEN_NOTE)
-            } else {
-                None
-            };
+            let note = replica_note(replica_takedown, replica_loosen);
             return captured.map(|queued| with_note(queued, note)).unwrap_or_else(failed);
         }
         let stamp = self.stamp("retract", meta, raw);

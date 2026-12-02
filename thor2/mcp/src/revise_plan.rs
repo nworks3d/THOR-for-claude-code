@@ -1,19 +1,12 @@
 use super::*;
 
-/// What the body becomes: replaced wholesale, added to, or patched in one
-/// place. Exactly one of the three, or none at all.
+/// What the body becomes: replaced wholesale, added to, or patched in one place. Exactly one of
+/// the three, or none at all.
 ///
-/// WHY THE SMALL EDITS EXIST. Replacing the whole body was the only way to
-/// correct anything, so fixing one word in a 290-character rule meant
-/// retyping all 290 and only then finding out whether the result still fit
-/// the limit. That is friction on precisely the act this memory most needs
-/// to be easy, and it is why corrections got skipped in favour of storing a
-/// second copy - the exact defect `correct-instead-of-duplicating` exists to
-/// prevent.
-///
-/// Nothing here bypasses anything: the result is handed to the same gate,
-/// so the length limit, the typography rules and every other ground still
-/// apply to what comes out.
+/// The small edits exist so that fixing one word in a long rule does not mean retyping all of it
+/// and only then finding out whether the result still fits the length limit; a correction that is
+/// hard to make is skipped in favour of storing a second copy. The result goes through the same
+/// gate as any body, so the length limit, the typography rules and every other ground still apply.
 pub(crate) fn edited_text(current: &str, args: &ReviseArgs) -> Result<String, String> {
     let given: Vec<&str> = [("text", args.text.is_some()), ("append", args.append.is_some()), ("replace_from", args.replace_from.is_some())]
         .into_iter()
@@ -67,30 +60,20 @@ pub(crate) fn edited_text(current: &str, args: &ReviseArgs) -> Result<String, St
     Ok(current.to_string())
 }
 
-/// Merges a `clear_<field>` boolean into that field's own raw argument, so
-/// `revise` below reads exactly what it always read - `None` keeps the
-/// field, `Some("")` (or whitespace) clears it, `Some(v)` replaces it -
-/// whichever of the two ways asked for it. The flag is never a second
-/// clearing mechanism: it is turned into the SAME `Some("")` the empty
-/// string has always meant, right here, before the one `match` per field in
-/// `revise` (and the `is_clear` check beside it) ever sees either.
+/// Merges a `clear_<field>` boolean into that field's own raw argument, so a revise reads one
+/// value per field: `None` keeps the field, `Some("")` (or whitespace) clears it, `Some(v)`
+/// replaces it, whichever of the two ways asked for it. The flag turns into the same `Some("")`
+/// the empty string means, before the one `match` per field in `plan_revise` sees either.
 ///
-/// Why: bitten twice: the
-/// empty-string clear `ReviseArgs`' own doc comments have always documented
-/// does not survive an assistant's tool-call layer - the argument is dropped
-/// before this server ever sees it (it arrives as though never mentioned, or
-/// the call itself is rejected), and a literal `'""'` arrives as two quote
-/// characters, not an empty value. So the one documented way to clear a
-/// field was never actually reachable from an assistant, and both sessions
-/// gave up, retracted the rule they meant to correct, and stored a fresh one
-/// with no check - silently losing its history instead of fixing it. A plain
-/// JSON boolean survives every tool-call layer this crate has measured a
-/// string getting dropped by, which is the whole reason the six `clear_*`
-/// fields exist.
+/// The flag exists because an empty string does not survive an assistant's tool-call layer: the
+/// argument is dropped before this server sees it (it arrives as though never mentioned, or the
+/// call is rejected), and a literal `'""'` arrives as two quote characters. A plain JSON boolean
+/// survives every tool-call layer, so it is the one way to clear a field that an assistant can
+/// reach.
 ///
-/// Refused, naming both `field` and `flag_name`, when `flag` is true and
-/// `value` is real (non-empty, non-whitespace): asking to both clear a field
-/// and set it to something is a contradiction, never a "last one wins".
+/// Refused, naming both `field` and `flag_name`, when `flag` is true and `value` is real
+/// (non-empty, non-whitespace): asking to both clear a field and set it is a contradiction, never
+/// a "last one wins".
 pub(crate) fn merge_clear_flag(field: &str, flag_name: &str, value: Option<&str>, flag: bool) -> Result<Option<String>, String> {
     if !flag {
         return Ok(value.map(str::to_string));
@@ -135,6 +118,9 @@ pub(crate) fn bindings_change_note(before: &[Binding], after: &[Binding], given:
     Some(note)
 }
 
+/// Turns the three flat MCP fields (moments, targets, always) into the `Binding` list an item
+/// stores. The one place both `remember` and `revise` build a binding list, so the two tools can
+/// never disagree about what a moment or target name means.
 pub(crate) fn build_bindings(moments: &[String], targets: &[TargetArg], always: bool) -> Result<Vec<Binding>, String> {
     let mut bindings = Vec::new();
     for name in moments {
@@ -167,143 +153,127 @@ pub(crate) struct RevisePlan {
     pub(crate) bare: bool,
 }
 
-pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String> {
-    // EACH KIND OF BINDING IS REPLACED ON ITS OWN. A revise that gives `moments` replaces the
-    // moments and keeps the targets; one that gives `targets` replaces the targets and keeps the
-    // moments; an empty list removes that kind. The tool says "a field left unmentioned keeps its current
-    // value", so giving one kind must never empty the other: a revise with `moments: []` on a
-    // note with one target would leave it with no binding at all.
-    let bindings = if args.moments.is_some() || args.targets.is_some() || args.always.is_some() {
-        let given = build_bindings(args.moments.as_deref().unwrap_or(&[]), args.targets.as_deref().unwrap_or(&[]), false)
-            .map_err(|e| format!("invalid binding: {e}"))?;
-        let of_kind = |list: &[Binding], moments: bool| -> Vec<Binding> {
-            list.iter().filter(|b| matches!(b, Binding::Moment(_)) == moments && **b != Binding::Always).cloned().collect()
-        };
-        let mut bindings = match args.moments {
-            Some(_) => of_kind(&given, true),
-            None => of_kind(&existing.bindings, true),
-        };
-        bindings.extend(match args.targets {
-            Some(_) => of_kind(&given, false),
-            None => of_kind(&existing.bindings, false),
-        });
-        // A revise that does not mention `always` KEEPS the pin: only an explicit
-        // `always: false` (or the unpin tool) takes it off, and both pass the owner's rule.
-        if args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)) {
-            bindings.push(Binding::Always);
-        }
-        bindings
-    } else {
-        existing.bindings.clone()
+/// A blank value (empty or only whitespace) is how a call asks to clear a text field.
+fn is_clear(v: Option<&str>) -> bool {
+    matches!(v, Some(s) if s.trim().is_empty())
+}
+
+/// What one optional text field becomes in a revise, and whether THIS call cleared it: the
+/// `clear_<field>` flag and the raw argument are merged first, then an omitted field keeps its
+/// current value, a blank one clears it and anything else replaces it. The cleared bit is what the
+/// write gate needs to tell a deliberate clear from a field the caller forgot to mention.
+fn text_field(
+    field: &str,
+    flag_name: &str,
+    given: Option<&str>,
+    flag: bool,
+    current: Option<&String>,
+) -> Result<(Option<String>, bool), String> {
+    let arg = merge_clear_flag(field, flag_name, given, flag)?;
+    let value = match arg.as_deref() {
+        None => current.cloned(),
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(v.to_string()),
     };
-    // Each field below also records whether THIS call is what
-    // cleared it - a deliberate clear (the flag, or an explicit
-    // empty string), never merely omitted - so `cleared` (built
-    // further down) can carry that intent to
-    // the write gate. `model::gate::revise`'s field-preservation
-    // check (ground 9) compares two finished `Item`s and cannot
-    // tell "the caller forgot to mention this" from "the caller
-    // asked to clear it": both end up as `existing.field.is_some
-    // && updated.field.is_none`. The bool captured right here,
-    // at the one place that still knows which it was, is what lets
-    // `ClearedFields::baseline` (see `model::gate`) tell the gate
-    // the difference without weakening it for anyone who never
-    // asked for a clear at all - see that function's own doc
-    // comment for the full reasoning, and this task's own report.
-    // WHAT COUNTS AS A CLEAR, and why an empty string is not the only
-    // spelling. The documented convention has always been "pass an
-    // empty string to clear", and for a caller that can actually send
-    // one - the JSON-RPC harness - it still works exactly as before.
-    // For an ASSISTANT it never worked: measured six times on
-    // An empty string does not survive the MCP call
-    // layer, and bitten twice more since by
-    // sessions that never found a way around it and gave up,
-    // retracting the rule they meant to correct instead - see
-    // `merge_clear_flag`'s own doc comment for the fix, the six
-    // `clear_*` booleans on `ReviseArgs` that reach this server from
-    // an assistant. Each field below merges its own flag with its own
-    // raw argument FIRST, so everything from here down reads one
-    // value exactly as it always read `args.<field>` - this match,
-    // and the `is_clear` check beside it, never change. A
-    // whitespace-only value still clears too, same as before: none of
-    // these five fields has any use for a value made of spaces.
-    let is_clear = |v: Option<&str>| matches!(v, Some(s) if s.trim().is_empty());
-    let severity_arg =
-        merge_clear_flag("severity", "clear_severity", args.severity.as_deref(), args.clear_severity)?;
+    Ok((value, is_clear(arg.as_deref())))
+}
+
+/// The bindings after a revise. Each kind is replaced on its own: giving `moments` replaces the
+/// moments and keeps the targets, giving `targets` replaces the targets and keeps the moments,
+/// and an empty list removes that kind, so giving one kind never empties the other. A revise that
+/// does not mention `always` keeps the pin: only an explicit `always: false` (or the unpin tool)
+/// takes it off, and both pass the owner's rule.
+fn revised_bindings(existing: &Item, args: &ReviseArgs) -> Result<Vec<Binding>, String> {
+    if args.moments.is_none() && args.targets.is_none() && args.always.is_none() {
+        return Ok(existing.bindings.clone());
+    }
+    let given = build_bindings(args.moments.as_deref().unwrap_or(&[]), args.targets.as_deref().unwrap_or(&[]), false)
+        .map_err(|e| format!("invalid binding: {e}"))?;
+    let of_kind = |list: &[Binding], moments: bool| -> Vec<Binding> {
+        list.iter().filter(|b| matches!(b, Binding::Moment(_)) == moments && **b != Binding::Always).cloned().collect()
+    };
+    let mut bindings = match args.moments {
+        Some(_) => of_kind(&given, true),
+        None => of_kind(&existing.bindings, true),
+    };
+    bindings.extend(match args.targets {
+        Some(_) => of_kind(&given, false),
+        None => of_kind(&existing.bindings, false),
+    });
+    if args.always.unwrap_or_else(|| existing.bindings.contains(&Binding::Always)) {
+        bindings.push(Binding::Always);
+    }
+    Ok(bindings)
+}
+
+/// The check after a revise. Naming none of check_kind, check_path, check_literal and
+/// check_literals keeps the check; check_kind "" (or `clear_check`) clears it and is refused when
+/// any of the others is also given (clear AND set at once); only `check_exempt` replaces the
+/// exemption of a requires check and keeps its trigger and answers; anything else builds a new
+/// check the way remember does and replaces the old one. check_literals is a list with no way to
+/// say "given, but empty", so an empty one reads as omitted.
+fn revised_check(existing: &Item, args: &ReviseArgs, check_kind: Option<&str>) -> Result<Option<model::item::Check>, String> {
+    let names_a_check_part =
+        check_kind.is_some() || args.check_path.is_some() || args.check_literal.is_some() || !args.check_literals.is_empty();
+    if !names_a_check_part && !args.check_exempt.is_empty() {
+        return match &existing.check {
+            Some(model::item::Check::Requires { when, required, .. }) => {
+                let mut literals = vec![when.clone()];
+                literals.extend(required.iter().cloned());
+                model::gate::build_check_exempt(Some("requires"), None, None, literals, args.check_exempt.clone())
+                    .map_err(|e| format!("invalid check: {e}"))
+            }
+            _ => Err("invalid check: check_exempt was given, but this item carries no requires check - only a requires check takes an exemption"
+                .to_string()),
+        };
+    }
+    if !names_a_check_part {
+        return Ok(existing.check.clone());
+    }
+    if check_kind == Some("") {
+        if args.check_path.is_some() || args.check_literal.is_some() || !args.check_literals.is_empty() || !args.check_exempt.is_empty() {
+            return Err("invalid check: the check was cleared (check_kind \"\" or clear_check) but \
+                 check_path, check_literal or check_literals was also given - clearing a \
+                 check takes none of them; drop them to clear the check, or give a real \
+                 check_kind to replace it instead"
+                .to_string());
+        }
+        return Ok(None);
+    }
+    model::gate::build_check_exempt(
+        check_kind,
+        args.check_path.clone(),
+        args.check_literal.clone(),
+        args.check_literals.clone(),
+        args.check_exempt.clone(),
+    )
+    .map_err(|e| format!("invalid check: {e}"))
+}
+
+pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePlan, String> {
+    let bindings = revised_bindings(existing, args)?;
+    // Each text field also records whether THIS call cleared it, so the field-preservation ground
+    // of `model::gate::revise` (which compares two finished items and cannot tell a forgotten
+    // field from a cleared one) can be told the difference through `ClearedFields`.
+    let severity_arg = merge_clear_flag("severity", "clear_severity", args.severity.as_deref(), args.clear_severity)?;
     let severity = match severity_arg.as_deref() {
         None => existing.severity,
         Some(v) if v.trim().is_empty() => None,
         Some(v) => Some(Severity::from_str(v).map_err(|e| format!("invalid 'severity': {e}"))?),
     };
     let severity_cleared = is_clear(severity_arg.as_deref());
-    let project_arg =
-        merge_clear_flag("project", "clear_project", args.project.as_deref(), args.clear_project)?;
-    let project = match project_arg.as_deref() {
-        None => existing.project.clone(),
-        Some(p) if p.trim().is_empty() => None,
-        Some(p) => Some(p.to_string()),
-    };
-    let project_cleared = is_clear(project_arg.as_deref());
-    let expires_arg =
-        merge_clear_flag("expires", "clear_expires", args.expires.as_deref(), args.clear_expires)?;
-    let expires = match expires_arg.as_deref() {
-        None => existing.expires.clone(),
-        Some(e) if e.trim().is_empty() => None,
-        Some(e) => Some(e.to_string()),
-    };
-    let expires_cleared = is_clear(expires_arg.as_deref());
-    let key_arg = merge_clear_flag("key", "clear_key", args.key.as_deref(), args.clear_key)?;
-    let key = match key_arg.as_deref() {
-        None => existing.key.clone(),
-        Some(k) if k.trim().is_empty() => None,
-        Some(k) => Some(k.to_string()),
-    };
-    let key_cleared = is_clear(key_arg.as_deref());
-    let falsifier_arg =
-        merge_clear_flag("falsifier", "clear_falsifier", args.falsifier.as_deref(), args.clear_falsifier)?;
-    let falsifier = match falsifier_arg.as_deref() {
-        None => existing.falsifier.clone(),
-        Some(f) if f.trim().is_empty() => None,
-        Some(f) => Some(f.to_string()),
-    };
-    let falsifier_cleared = is_clear(falsifier_arg.as_deref());
-    // Same "omit keeps, empty clears" convention as the five string
-    // fields above, but `tags` is a LIST: `Option<Vec<String>>`
-    // already tells "omitted" (`None`) apart from "given, but
-    // deliberately empty" (`Some(vec![])`) without any string-trim
-    // heuristic, because an empty JSON array survives the MCP call
-    // layer exactly like a non-empty one - the transport quirk
-    // `is_clear` works around for a bare empty string never applied
-    // to a list. `model::gate::ClearedFields` (the six-field signal
-    // `severity`/`project`/`expires`/`key`/`falsifier`/`check` use to
-    // tell ground 9 a deliberate clear apart from a silent drop)
-    // deliberately has no `tags` member - see that type's own doc
-    // comment - so this stays a purely local MCP-layer signal: the
-    // caller's intent is already fully captured in `args.tags`
-    // itself, and `gate_existing` below is blanked by hand the same
-    // way `ClearedFields::baseline` blanks its own six fields, for
-    // the one field that type does not cover.
+    let (project, project_cleared) =
+        text_field("project", "clear_project", args.project.as_deref(), args.clear_project, existing.project.as_ref())?;
+    let (expires, expires_cleared) =
+        text_field("expires", "clear_expires", args.expires.as_deref(), args.clear_expires, existing.expires.as_ref())?;
+    let (key, key_cleared) = text_field("key", "clear_key", args.key.as_deref(), args.clear_key, existing.key.as_ref())?;
+    let (falsifier, falsifier_cleared) =
+        text_field("falsifier", "clear_falsifier", args.falsifier.as_deref(), args.clear_falsifier, existing.falsifier.as_ref())?;
+    // `tags` is a list: `None` is "omitted" and `Some(vec![])` is "given, deliberately empty",
+    // which survives the tool-call layer. `ClearedFields` has no `tags` member, so the baseline of
+    // the one field it does not cover is blanked below.
     let tags_cleared = matches!(args.tags.as_deref(), Some(t) if t.is_empty());
-    // Same convention as every flat MCP check field: omitting
-    // check_kind/check_path/check_literal/check_literals ALL FOUR
-    // keeps the existing check untouched (mirrors `bindings` above -
-    // nothing mentioned means nothing changes). check_literals is a
-    // `Vec`, not an `Option`, so it has no way to say "given, but
-    // deliberately empty" the way check_kind's "" does - an empty
-    // check_literals is therefore treated exactly like an omitted
-    // one here, consistent with how `gate::build_check` itself reads
-    // an empty list for check_kind absent_all (see that function's
-    // own doc comment). check_kind "" clears it, refused if
-    // check_path/check_literal/check_literals are also given (a
-    // self-contradictory request: clear AND set at once).
-    // `clear_check` (see its own doc comment on `ReviseArgs` for the
-    // defect it fixes) is folded into `check_kind` right here, before
-    // any of that runs, so a caller that sends the flag is refused by
-    // the exact same check_path/check_literal/check_literals branch
-    // below, for the exact same reason. Anything else runs through
-    // the same gate::build_check remember uses, replacing the check
-    // wholesale.
-    let check_kind_arg = if args.clear_check {
+    let check_kind = if args.clear_check {
         if let Some(k) = args.check_kind.as_deref() {
             if !k.trim().is_empty() {
                 return Err(format!(
@@ -316,65 +286,12 @@ pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePl
     } else {
         args.check_kind.clone()
     };
-    let only_exempt = check_kind_arg.is_none()
-        && args.check_path.is_none()
-        && args.check_literal.is_none()
-        && args.check_literals.is_empty()
-        && !args.check_exempt.is_empty();
-    let check = if only_exempt {
-        // Only the exemption was given: the trigger and the answers stay,
-        // the exemption is replaced.
-        match &existing.check {
-            Some(model::item::Check::Requires { when, required, .. }) => {
-                let mut literals = vec![when.clone()];
-                literals.extend(required.iter().cloned());
-                model::gate::build_check_exempt(Some("requires"), None, None, literals, args.check_exempt.clone())
-                    .map_err(|e| format!("invalid check: {e}"))?
-            }
-            _ => {
-                return Err(
-                    "invalid check: check_exempt was given, but this item carries no requires check - only a requires check takes an exemption"
-                        .to_string(),
-                );
-            }
-        }
-    } else if check_kind_arg.is_none()
-        && args.check_path.is_none()
-        && args.check_literal.is_none()
-        && args.check_literals.is_empty()
-    {
-        existing.check.clone()
-    } else if check_kind_arg.as_deref() == Some("") {
-        if args.check_path.is_some()
-            || args.check_literal.is_some()
-            || !args.check_literals.is_empty()
-            || !args.check_exempt.is_empty()
-        {
-            return Err(
-                "invalid check: the check was cleared (check_kind \"\" or clear_check) but \
-                 check_path, check_literal or check_literals was also given - clearing a \
-                 check takes none of them; drop them to clear the check, or give a real \
-                 check_kind to replace it instead"
-                    .to_string(),
-            );
-        }
-        None
-    } else {
-        model::gate::build_check_exempt(
-            check_kind_arg.as_deref(),
-            args.check_path.clone(),
-            args.check_literal.clone(),
-            args.check_literals.clone(),
-            args.check_exempt.clone(),
-        )
-        .map_err(|e| format!("invalid check: {e}"))?
-    };
-    let check_cleared = check_kind_arg.as_deref() == Some("");
-    // Prefixed like every other refusal on this surface: a caller
-    // that keys on "REFUSED" must not have to learn a second shape
-    // just because the reason came from the edit modes.
+    let check = revised_check(existing, args, check_kind.as_deref())?;
+    let check_cleared = check_kind.as_deref() == Some("");
+    // Prefixed like every other refusal on this surface, so a caller that keys on "REFUSED" does
+    // not need a second shape for a reason that came from the edit modes.
     let text = edited_text(&existing.text, args).map_err(|e| format!("REFUSED: {e}"))?;
-    let updated = Item {
+    let mut updated = Item {
         id: existing.id.clone(),
         kind: existing.kind,
         text,
@@ -387,15 +304,9 @@ pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePl
         falsifier,
         check,
     };
-    // `existing` itself is used by `model::store::revise` for
-    // exactly one thing: the ground-9 comparison against `updated`
-    // (the persisted body always comes from `updated` - see
-    // `store::revise`'s own body). Handing it the CLEARED baseline
-    // instead of the raw `existing` is what turns a field named
-    // here into a legitimate drop, without touching `revise`
-    // itself or its own unconditional protection for every field
-    // NOT named - see `model::gate::ClearedFields` for why this is
-    // sound and `model/src/gate/tests/moments_and_cleared.rs`'s `cleared_fields` tests.
+    // Handing the gate the cleared baseline instead of the raw `existing` turns a field the call
+    // named into a legitimate drop, without weakening the protection of every field it did not
+    // name (see `model::gate::ClearedFields`).
     let cleared = model::gate::ClearedFields {
         severity: severity_cleared,
         project: project_cleared,
@@ -405,12 +316,10 @@ pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePl
         check: check_cleared,
     };
     let mut gate_existing = cleared.baseline(existing);
-    // FIELD TEST 5 (D3): THOR's own "Hang it" line names a call with no tags
-    // in it, and the gate refused that call whenever the rule carried a
-    // `no-literal:` reason beside the check it was hanging (four of five first
-    // tries). A call that hangs a check that refuses and leaves the tags alone
-    // drops the reason itself - the check says the opposite - and says so.
-    let mut updated = updated;
+    // THOR's own "Hang it" line names a call with no tags in it, and the gate refuses that call
+    // when the rule carries a `no-literal:` reason beside the check it is hanging. A call that
+    // hangs a check that refuses and leaves the tags alone drops the reason itself, since the
+    // check says the opposite, and says so.
     let mut dropped_reasons: Vec<String> = Vec::new();
     let hangs_a_guard = updated.check != existing.check
         && updated.kind.can_fire()
@@ -420,39 +329,19 @@ pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePl
         updated.tags.retain(|t| !dropped_reasons.contains(t));
         gate_existing.tags.retain(|t| !dropped_reasons.contains(t));
     }
-    // `ClearedFields::baseline` above only knows the six fields it
-    // was built for. `tags` never joined that type (see
-    // `tags_cleared`'s own comment), so its baseline is blanked
-    // right here instead, by the same reasoning: ground 9 in
-    // `model::gate::revise` sees only `gate_existing`/`updated`, and
-    // `store::revise` uses `gate_existing` for nothing but that one
-    // comparison - the persisted body always comes from `updated`
-    // (see `model::store::revise`'s own body) - so blanking `tags`
-    // on a value that is never written keeps the check honest
-    // without needing the model crate to know this call asked for a
-    // deliberate clear.
     if tags_cleared {
         gate_existing.tags = Vec::new();
     }
-    let bare = args.text.is_none()
-        && args.append.is_none()
-        && args.replace_from.is_none()
-        && args.replace_to.is_none()
-        && args.severity.is_none()
-        && args.project.is_none()
-        && args.tags.is_none()
-        && args.expires.is_none()
-        && args.key.is_none()
-        && args.falsifier.is_none()
-        && args.check_kind.is_none()
-        && args.check_path.is_none()
-        && args.check_literal.is_none()
-        && args.check_literals.is_empty()
-        && args.check_exempt.is_empty()
-        && args.moments.is_none()
-        && args.targets.is_none()
-        && args.always.is_none()
-        && !(args.clear_severity || args.clear_project || args.clear_expires || args.clear_key)
-        && !(args.clear_falsifier || args.clear_check);
+    // The call names no field at all: the ones that only qualify a change are left out.
+    let names_a_field = ReviseArgs {
+        id: String::new(),
+        because: None,
+        new_collection_named_by_owner: None,
+        legitimate_calls: vec![],
+        may_change: vec![],
+        accept_refusing: vec![],
+        ..args.clone()
+    };
+    let bare = names_a_field == ReviseArgs::default();
     Ok(RevisePlan { updated, gate_existing, tags_cleared, dropped_reasons, bare })
 }

@@ -77,8 +77,7 @@ async fn a_captured_write_replays_into_the_authority_as_a_normal_item() {
     assert_eq!(item.kind, ItemKind::Rule);
 }
 
-/// Why: the gate being skipped on the way in through
-/// the back door. (F13) a replica judges every ground it can
+/// The gate must not be skipped on the way in through the back door. A replica judges every ground it can
 /// on the spot - so the rule with no falsifier is refused right there and
 /// never queued - and a capture that still arrives with a problem (from
 /// an older replica) is refused at the drain with its reason kept.

@@ -3,7 +3,7 @@ use super::*;
 /// A write call's arguments exactly as they arrived, cloned before
 /// `Parameters<T>` takes them - so the schema stays generated from `T`, and
 /// the digest is of what the client really sent (the transcript's
-/// tool_use input digests to the same value, measured). Must come before
+/// tool_use input digests to the same value). Must come before
 /// `Parameters<T>` in a handler's arguments.
 #[derive(Debug, Clone, Default)]
 pub struct RawArgs(pub serde_json::Value);

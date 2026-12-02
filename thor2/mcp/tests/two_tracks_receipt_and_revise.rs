@@ -55,7 +55,7 @@ fn r8_12_the_receipt_names_the_real_calls_a_check_would_refuse() {
     assert!(common::events_of(&db, "tag-annotated").iter().all(|e| e.kind == thor_core::event_store::EventKind::GateRefused));
 }
 
-/// R8.11 (D5): '--force' is not a whole token of '--force-with-lease', so a
+/// R8.11: '--force' is not a whole token of '--force-with-lease', so a
 /// planted over-match call can never drop the writer's check.
 #[test]
 fn r8_11_an_over_match_never_drops_a_check() {
@@ -195,7 +195,7 @@ fn g8_11_a_refused_write_is_head_neutral() {
     assert_eq!(verdict(&db, "refused-then-hung"), CurrentVerdict::RuleWired);
 }
 
-/// G8.12 (F12, K23): unpin of a pinned rule whose literal is partly unnamed
+/// G8.12: unpin of a pinned rule whose literal is partly unnamed
 /// lands, undecided with the reason; a revise naming it gives the verdict.
 #[test]
 fn g8_12_an_old_a4_failure_never_blocks_an_unpin() {
@@ -301,7 +301,7 @@ fn g8_14_a_ban_meant_to_refuse_every_push_is_kept_by_accept_refusing() {
     assert!(reply.contains("refusing these real calls is accepted: git push origin main"), "{reply}");
 }
 
-/// Field test 5 (D3): THOR's "Hang it" line was refused whenever the rule also
+/// THOR's "Hang it" line was refused whenever the rule also
 /// carried a no-literal reason tag - four of five first tries. Hanging a
 /// check that refuses on a rule whose tags the call does not touch now drops
 /// the reason tag itself, and the reply says so. A call that names the tags

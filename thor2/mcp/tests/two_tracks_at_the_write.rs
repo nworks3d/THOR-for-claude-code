@@ -100,7 +100,7 @@ fn r8_2_and_g8_2_a_checkless_rule_whose_text_composes_a_tooth_is_refused_and_han
     assert!(note.check.is_none());
 }
 
-/// R8.3 (K20): a file check whose project has no registered working copy.
+/// R8.3: a file check whose project has no registered working copy.
 /// From inside that project's checkout the write is refused naming the one
 /// command to run there; from another project it is a note with the check
 /// pending.
@@ -229,7 +229,7 @@ fn g8_3_and_g8_6_a_biting_check_is_wired_and_a_check_that_reaches_nothing_become
     assert!(get(&mut mcp, "readme-marker").check.is_none());
 }
 
-/// R8.5 (K19): a collapsed check is a whole-command ban, stored wired with
+/// R8.5: a collapsed check is a whole-command ban, stored wired with
 /// the cleaner anchor as advice; the retired anchor-collapsed label is never
 /// written.
 #[test]
@@ -324,7 +324,7 @@ fn r8_7_to_r8_9_a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands
     assert!(reply.contains("'git push --force' is the forbidden form THOR built itself, not a legitimate call"), "{reply}");
 }
 
-/// G8.5 (K22): a valid dispute neutralises the tooth it names, and a rule
+/// G8.5: a valid dispute neutralises the tooth it names, and a rule
 /// whose every forcing tooth is disputed is stored as a note by dispute,
 /// listed for the owner. This text composes THREE teeth - forbidden
 /// 'list-heads' on 'git bundle', and both polarities of '--mirror' on the

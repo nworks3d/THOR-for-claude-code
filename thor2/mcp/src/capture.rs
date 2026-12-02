@@ -30,6 +30,18 @@ pub(crate) const REPLICA_EVALUATION_HINT: &str = " This is a weekly-check report
 this turn ends, THOR checks the filing against the session's own transcript and hands you one more call to make (a note \
 tagged copy-attestation, with the text copied exactly); the report is then applied on the next drain.";
 
+/// The note a queued take-down or loosening carries: a pinned note coming down, or a rule that
+/// needs the owner's go changing, is judged on the main machine only.
+pub(crate) fn replica_note(takedown: bool, loosen: bool) -> Option<&'static str> {
+    if takedown {
+        Some(REPLICA_TAKEDOWN_NOTE)
+    } else if loosen {
+        Some(REPLICA_LOOSEN_NOTE)
+    } else {
+        None
+    }
+}
+
 /// `queued` with a replica's note appended, when there is one.
 pub(crate) fn with_note(queued: String, note: Option<&str>) -> String {
     match note {

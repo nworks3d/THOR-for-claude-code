@@ -308,12 +308,10 @@ async fn an_unknown_scope_names_itself_and_points_back_at_the_catalogue() {
     assert!(reply.contains("no arguments"), "the way back is named: {reply}");
 }
 
-/// Why: (GAP 1): before this server cached a loaded
-/// embedder (see `ThorMcpServer`'s own `embedder_cache` field and
-/// `serve::lookup::search_best_effort_cached`), every `lookup` call
-/// reloaded the ONNX model from disk from scratch, even on a long-lived
-/// server. This wires a (fresh, empty) vectors sidecar so `lookup` takes
-/// the SAME code path production does (`Some(path) =>
+/// Guards the cached embedder: the server keeps a loaded embedder (see `ThorMcpServer`'s own
+/// `embedder_cache` field and `serve::lookup::search_best_effort_cached`) instead of reloading the
+/// ONNX model from disk on every `lookup`. This wires a (fresh, empty) vectors sidecar so `lookup`
+/// takes the SAME code path production does (`Some(path) =>
 /// search_best_effort_cached`/`search`, see the `lookup` tool's own
 /// match), then calls it twice and asserts the two answers agree - the
 /// regression guard this workspace's own convention prefers when a
