@@ -1039,7 +1039,7 @@ enum HookOutput {
     /// way to reach the owner at all (a rulebook rule could already carry
     /// `"tier":"warn"` and `respond::guard_verdict` would already compute the
     /// text, but nothing ever read `GuardVerdict::warn_reason` - see
-    /// `respond.rs`'s own "WARN TIER" section for the state this left off
+    /// `respond/opt_in.rs`'s own "WARN TIER" section for the state this left off
     /// at, and `hook_once`'s `Stop` arm below for where this is now built).
     ///
     /// `cmd_hook` renders this as a top-level `systemMessage` ONLY: a line
@@ -1829,7 +1829,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
         // subagent: `is_subagent` is PASSED INTO it instead, and each rule in
         // the rulebook carries its own optional `owner_reading_only` field
         // deciding whether THAT rule is exempt for a subagent payload - see
-        // `respond.rs`'s own "READER SCOPE" doc comment, right above
+        // `respond/verdict.rs`'s own "READER SCOPE" doc comment, right above
         // `evaluate_opt_in`, for the field, its default, and the
         // measurement (15 of 25 real agent reports refused on style rules
         // alone, zero on the honesty rules) that decided it.
