@@ -17,8 +17,8 @@ impl ThorMcpServer {
     #[tool(description = "Code lane: adds the Always binding to an existing item, so it is served in full at every session start; every other binding and field stays untouched. A pinned item owes no verdict from that point on: it is never called noise (mark refuses that) and the weekly evaluation only has it re-read - confirmed with a useful mark or rewritten with revise - never unpinned; unpinning is the owner's call. Use revise instead when anything besides the binding needs to change. THE START BLOCK IS THE OWNER'S: a pin is refused, nothing written, unless `because` quotes the OWNER'S whole message between double quotes (ask him first, naming the note's id in your question). THE START BLOCK IS FOR RULES THAT HOLD IN EVERY CONVERSATION: pinning a rule that names a place (a file, directory, command, symbol, route or host) is refused unless `because` (at least 20 characters) says why it must hold in every conversation, and a pin that would not fit the full block is refused unless `because` quotes the OWNER'S whole message (an overflow pin, delivered at the first prompt instead). Remember and revise follow the same two rules whenever they add Always. Idempotent - pinning an already-pinned item changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when the item's kind may carry no binding at all (a Report or Chunk). Replies 'pinned' with the event sequence, 'already pinned', or the refusal text.", annotations(title = "Pin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn pin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<PinArgs>) -> String {
         refuse_a_secret!(raw);
-        if let Some(queued) = self.capture("pin", &args) {
-            return format!("{queued} {REPLICA_PIN_NOTE}");
+        if let Some(captured) = self.capture("pin", &args) {
+            return captured.map(|queued| with_note(queued, Some(REPLICA_PIN_NOTE))).unwrap_or_else(failed);
         }
         let stamp = self.stamp("pin", meta, raw);
         let corpus = self.corpus.clone();
@@ -39,8 +39,8 @@ impl ThorMcpServer {
     #[tool(description = "Code lane: removes the Always binding from an existing item; every other binding and field stays untouched. THE OWNER'S RULE: a pinned note is the owner's standing choice and comes down only when it is proven out of date, has no use any more and cannot be replaced by a corrected text. `because` is required (one sentence, at least 20 characters, kept in the note's history). The unpin is REFUSED, with nothing written, while the note carries a check that holds right now, got a useful mark in the last 90 days, or was revised in the last 30 days; revise its text instead. When the owner himself asked for it, put his whole message in `because` between double quotes: THOR checks it against what he typed in his last two messages (the note's id must appear in that message or in the assistant message right before it), and then the unpin goes through. A revise that removes the pin and a retract of a pinned note pass the same gate. EVERY pinned note taken down through a tool call is listed for the owner, saying how it was let through. Use revise instead when anything besides the binding needs to change. Idempotent - unpinning an item with no Always binding changes nothing and is not an error. On a replica this queues instead of writing ('queued for the main machine' is not an error). Refused, loudly, when removing Always would leave the item with no binding left to ever fire on - give it a Moment or Target binding first, or leave it pinned. Replies 'unpinned' with the event sequence, 'already unpinned', or the refusal text.", annotations(title = "Unpin an item", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn unpin(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<UnpinArgs>) -> String {
         refuse_a_secret!(raw);
-        if let Some(queued) = self.capture("unpin", &args) {
-            return format!("{queued} {REPLICA_TAKEDOWN_NOTE}");
+        if let Some(captured) = self.capture("unpin", &args) {
+            return captured.map(|queued| with_note(queued, Some(REPLICA_TAKEDOWN_NOTE))).unwrap_or_else(failed);
         }
         let stamp = self.stamp("unpin", meta, raw);
         let corpus = self.corpus.clone();
@@ -54,7 +54,7 @@ impl ThorMcpServer {
             // THE OWNER'S RULE (`serve::unpin_gate`): a reason first, then proof that the
             // note is out of date and unused - or the owner's own words, which only the
             // hook can check against the transcript and leaves a record of.
-            let root = root.as_deref().cloned().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            let root = gate_root(root.as_deref().map(|p| p.as_path()))?;
             let (because, stamped) = serve::unpin_gate::judge(
                 s,
                 &existing,
@@ -89,12 +89,12 @@ impl ThorMcpServer {
         // settles. Refused before anything is queued or written; the store's
         // fence is the authority, this is the plain first message.
         if model::store::is_machine_point_id(args.id.trim()) {
-            return format!(
+            return failed(format!(
                 "{}. Nothing was written. What clears it is in its own text (get shows it): for a project with no \
                  registered working copy, the owner registers the folder; for a working tree that is mid-change, the \
                  change is committed or dropped. The next evaluation start then closes the point by itself.",
                 model::store::MACHINE_POINT_REFUSAL
-            );
+            ));
         }
         let replica_takedown = self.inbox.is_some() && {
             let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
@@ -104,14 +104,15 @@ impl ThorMcpServer {
             let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
             model::store::show(&store, &args.id).ok().is_some_and(|existing| model::store::is_owner_approval(&existing))
         };
-        if let Some(queued) = self.capture("retract", &args) {
-            return if replica_takedown {
-                format!("{queued} {REPLICA_TAKEDOWN_NOTE}")
+        if let Some(captured) = self.capture("retract", &args) {
+            let note = if replica_takedown {
+                Some(REPLICA_TAKEDOWN_NOTE)
             } else if replica_loosen {
-                format!("{queued} {REPLICA_LOOSEN_NOTE}")
+                Some(REPLICA_LOOSEN_NOTE)
             } else {
-                queued
+                None
             };
+            return captured.map(|queued| with_note(queued, note)).unwrap_or_else(failed);
         }
         let stamp = self.stamp("retract", meta, raw);
         let root = self.root.clone();
@@ -136,7 +137,7 @@ impl ThorMcpServer {
             // its refusal says to rewrite the text or bring the owner's own words.
             if let Ok(existing) = model::store::show(s, &args.id) {
                 if serve::unpin_gate::is_pinned(&existing.bindings) {
-                    let root = root.as_deref().cloned().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+                    let root = gate_root(root.as_deref().map(|p| p.as_path()))?;
                     let (_, stamped) = serve::unpin_gate::judge(
                         s,
                         &existing,
@@ -173,8 +174,8 @@ impl ThorMcpServer {
     #[tool(description = "Code lane: settles an item with more than one current head - what get reports as DIVERGED, from two machines revising the same fact apart. Read history first; never guess which head is real. Name the surviving revision hash in keep and every other current head in discard - leaving one out fails rather than silently discarding it. On a replica this queues instead of writing ('queued for the main machine' is not an error). The head set is rechecked under the write lock, so a head that appears mid-decision fails the call loudly instead of being dropped. Replies 'resolved <id> onto <keep> (event seq N)', or the refusal text.", annotations(title = "Resolve a divergence", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn resolve(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ResolveArgs>) -> String {
         refuse_a_secret!(raw);
-        if let Some(queued) = self.capture("resolve", &args) {
-            return queued;
+        if let Some(captured) = self.capture("resolve", &args) {
+            return captured.unwrap_or_else(failed);
         }
         let stamp = self.stamp("resolve", meta, raw);
         let resolve_root = self.root.clone();

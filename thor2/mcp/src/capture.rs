@@ -14,23 +14,31 @@ pub(crate) const REPLICA_PIN_NOTE: &str = "A pin is added on the main machine on
 pub(crate) const REPLICA_LOOSEN_NOTE: &str = "A rule that needs the owner's go is changed on the main machine only: the owner's own words cannot be witnessed from a copy, so this is judged there, by the same rule (his whole message quoted in the reason).";
 
 /// The on-the-spot refusal of a REVISE that would turn an item into an
-/// evaluation report at a replica (F13). A copy's weekly-check report is filed
+/// evaluation report at a replica. A copy's weekly-check report is filed
 /// NEW with remember: the copy's Stop attests that one from the session's
 /// transcript (`serve::copy_eval`), and nothing attests a revise.
 pub(crate) const REPLICA_EVALUATION_REFUSAL: &str = "REFUSED: a weekly-check report is filed with remember (kind report, tag \
 evaluation-report), in the session that ran the check - a revise cannot turn an existing item into one from a replica. \
 Nothing was queued.";
 
-/// What a replica adds to the 'queued' reply of a weekly-check report.
 /// What every writing tool answers when the memory it serves is a read-only
 /// copy (a laptop's): nothing is written there.
 pub(crate) const READ_ONLY_COPY_LINE: &str = "This memory is a read-only copy of another computer's memory, so nothing was saved here. Notes are saved on the main computer: say it again in a session there, and it shows up here after the next refresh.";
 
+/// What a replica adds to the 'queued' reply of a weekly-check report.
 pub(crate) const REPLICA_EVALUATION_HINT: &str = " This is a weekly-check report: it counts once the main machine has its proof. When \
 this turn ends, THOR checks the filing against the session's own transcript and hands you one more call to make (a note \
 tagged copy-attestation, with the text copied exactly); the report is then applied on the next drain.";
 
-/// A REPLICA JUDGES WHAT IT CAN, ON THE SPOT (F13). A replica queues a write
+/// `queued` with a replica's note appended, when there is one.
+pub(crate) fn with_note(queued: String, note: Option<&str>) -> String {
+    match note {
+        Some(note) => format!("{queued} {note}"),
+        None => queued,
+    }
+}
+
+/// A REPLICA JUDGES WHAT IT CAN, ON THE SPOT. A replica queues a write
 /// for the main machine, and a refusal there reaches only the drain's report
 /// (and doctor), never the session that wrote it. So every ground that needs
 /// no working copy runs here first and refuses right away: an evaluation
@@ -99,20 +107,51 @@ pub enum CapturedOutcome {
     NotApplied(String),
 }
 
-/// Every tool this build can replay from a capture inbox.
-///
-/// THE HANDSHAKE THIS EXISTS FOR. A replica queues CALLS, and the authority
-/// replays them; if the replica runs a newer build it can queue a call this
-/// one has never heard of. Discovering that one op at a time, in the middle of
-/// applying a batch, would ack the batch anyway and lose the write, with a message
-/// claiming it had been kept. With this list the
-/// drain can check the WHOLE batch before applying any of it and stop.
-///
-/// Kept beside `apply_captured` and asserted against it by
-/// `mcp/tests/replica_never_writes_locally.rs`, so a new tool cannot be
-/// replayable-but-unlisted or listed-but-unreplayable.
-pub const REPLAYABLE_TOOLS: &[&str] =
-    &["remember", "revise", "retract", "pin", "unpin", "resolve", "mark", "shelve"];
+/// The tools a capture inbox can hold, and how a drain replays each one against the authority's
+/// store: ONE table, so a tool cannot be replayable but unlisted or listed but unreplayable.
+/// Every one of them appends to the log (a mark writes an event, pin and unpin go through revise,
+/// resolve settles a divergence), so a replica must queue them all, or its chain stops being a
+/// prefix of the authority's and the next shipment is refused as a fork.
+macro_rules! replayable_tools {
+    ($($tool:literal => $args:ty, |$server:ident, $raw:ident, $call:ident| $replay:expr;)*) => {
+        /// Every tool this build can replay from a capture inbox.
+        ///
+        /// A replica queues CALLS, and the authority replays them; a newer replica can queue a call
+        /// this build has never heard of. With this list the drain checks the WHOLE batch before
+        /// applying any of it (`unreplayable_tools`), instead of finding out one op at a time in
+        /// the middle of a batch it then acks.
+        pub const REPLAYABLE_TOOLS: &[&str] = &[$($tool),*];
+
+        impl ThorMcpServer {
+            /// The text the tool answers for the captured call, or `None` for a tool this build
+            /// does not replay.
+            async fn replay(&self, op: &InboxOp) -> Option<String> {
+                match op.tool.as_str() {
+                    $($tool => {
+                        let $server = self;
+                        let $raw = RawArgs(op.args.clone());
+                        Some(match serde_json::from_value::<$args>(op.args.clone()) {
+                            Ok($call) => $replay.await,
+                            Err(e) => format!("arguments do not parse as a {} call: {e}", $tool),
+                        })
+                    })*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+replayable_tools! {
+    "remember" => RememberArgs, |srv, raw, args| srv.remember(Meta::new(), raw, Parameters(args));
+    "revise" => ReviseArgs, |srv, raw, args| srv.revise(Meta::new(), raw, Parameters(args));
+    "retract" => RetractArgs, |srv, raw, args| srv.retract(Meta::new(), raw, Parameters(args));
+    "pin" => PinArgs, |srv, raw, args| srv.pin(Meta::new(), raw, Parameters(args));
+    "unpin" => UnpinArgs, |srv, raw, args| srv.unpin(Meta::new(), raw, Parameters(args));
+    "resolve" => ResolveArgs, |srv, raw, args| srv.resolve(Meta::new(), raw, Parameters(args));
+    "mark" => MarkArgs, |srv, raw, args| srv.mark(Meta::new(), raw, Parameters(args));
+    "shelve" => ShelveArgs, |srv, raw, args| srv.shelve(raw, Parameters(args));
+}
 
 /// The captures in `ops` naming a tool THIS build cannot replay, deduplicated
 /// and in a stable order. Empty means the batch can be applied in full.
@@ -132,13 +171,13 @@ impl ThorMcpServer {
     /// it here. The write gate runs now, at the authority, which is the whole
     /// reason the capture kept the CALL instead of a finished item.
     ///
-    /// WHY THE CLASSIFICATION MATCHES THE SUCCESS SHAPE AND NOT A FAILURE
-    /// SHAPE: the tools answer in prose, and their refusals share no single
-    /// prefix ("REFUSED: " from the gate on remember/revise, "refused: " from
-    /// retract, "invalid 'kind': " from argument parsing). Matching the three
-    /// success lines instead means an answer nobody anticipated counts as NOT
-    /// applied. That is the safe direction: a capture wrongly reported failed
-    /// gets looked at, while one wrongly reported applied is simply gone.
+    /// The classification matches the SUCCESS shape and not a failure shape:
+    /// the tools answer in prose, and their refusals share no single prefix
+    /// ("REFUSED: " from the gate on remember/revise, "refused: " from
+    /// retract, "invalid 'kind': " from argument parsing). Matching the success
+    /// lines instead means an answer nobody anticipated counts as NOT applied.
+    /// That is the safe direction: a capture wrongly reported failed gets
+    /// looked at, while one wrongly reported applied is simply gone.
     pub async fn apply_captured(&self, op: &InboxOp) -> CapturedOutcome {
         if self.inbox.is_some() {
             return CapturedOutcome::NotApplied(
@@ -147,81 +186,37 @@ impl ThorMcpServer {
                     .to_string(),
             );
         }
-        let text = match op.tool.as_str() {
-            "remember" => match serde_json::from_value::<RememberArgs>(op.args.clone()) {
-                Ok(args) => self.remember(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a remember call: {e}"),
-            },
-            "revise" => match serde_json::from_value::<ReviseArgs>(op.args.clone()) {
-                Ok(args) => self.revise(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a revise call: {e}"),
-            },
-            "retract" => match serde_json::from_value::<RetractArgs>(op.args.clone()) {
-                Ok(args) => self.retract(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a retract call: {e}"),
-            },
-            // THE FOUR THAT LEAKED, wired. Every one of these
-            // appends to the log (mark writes an event; pin/unpin go through
-            // revise; resolve settles a divergence), and every one of them was
-            // running STRAIGHT INTO THE REPLICA'S OWN LOG - the exact thing
-            // `capture`'s own doc comment says a replica must never do,
-            // because its chain has to stay a pure prefix of the authority's
-            // or the next shipment is refused as a fork. `mark` is the worst
-            // of the four in practice: every session is nudged to judge what
-            // it was served, so it is the write a remote agent makes most.
-            "pin" => match serde_json::from_value::<PinArgs>(op.args.clone()) {
-                Ok(args) => self.pin(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a pin call: {e}"),
-            },
-            "unpin" => match serde_json::from_value::<UnpinArgs>(op.args.clone()) {
-                Ok(args) => self.unpin(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as an unpin call: {e}"),
-            },
-            "resolve" => match serde_json::from_value::<ResolveArgs>(op.args.clone()) {
-                Ok(args) => self.resolve(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a resolve call: {e}"),
-            },
-            "mark" => match serde_json::from_value::<MarkArgs>(op.args.clone()) {
-                Ok(args) => self.mark(Meta::new(), RawArgs(op.args.clone()), Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a mark call: {e}"),
-            },
-            // The second lane travels the same road. One inbox, one owner:
-            // a library written on the replica could never be reconciled with
-            // the one here, so a filing is queued exactly like a fact.
-            "shelve" => match serde_json::from_value::<ShelveArgs>(op.args.clone()) {
-                Ok(args) => self.shelve(Parameters(args)).await,
-                Err(e) => format!("arguments do not parse as a shelve call: {e}"),
-            },
-            // The reply must not promise "the capture is kept
-            // until it applies": the drain acks the batch whether or not a call landed, so
-            // the capture is gone. A message that says a write is safe when it is not is
-            // worse than no message, so it says where the copy actually is.
-            other => format!(
-                "unknown captured tool '{other}' - the replica that captured this runs a NEWER \
+        // The queue clears whether or not a call landed, so the reply must not promise that
+        // the capture is kept; it says where the copy is instead.
+        let text = self.replay(op).await.unwrap_or_else(|| {
+            format!(
+                "unknown captured tool '{}' - the replica that captured this runs a NEWER \
                  build than this authority, so this call cannot be replayed here and the queue \
-                 clears anyway. It is written to the store's own .stranded-captures.jsonl. \
-                 Update the authority to the replica's build, then replay it from that file."
-            ),
-        };
-        // Every success line of every captured tool, listed once. A tool whose
-        // line is missing here is reported NOT applied even when it landed -
-        // the safe direction, per this function's own doc comment: a capture
-        // wrongly reported failed gets looked at, one wrongly reported applied
-        // is simply gone.
+                 clears anyway. The drain that replays a queue keeps every call that did not \
+                 land in .stranded-captures.jsonl beside the store: update the authority to the \
+                 replica's build, then replay it from that file.",
+                op.tool
+            )
+        });
+        // The first words of every success line of every captured tool, listed once. A tool
+        // whose line is missing here is reported NOT applied even when it landed. "already
+        // pinned" and "already unpinned" are successes: the item is in the state the call asked
+        // for.
         const LANDED: &[&str] = &[
             "stored ",
             "revised ",
             "retracted ",
             "pinned ",
             "unpinned ",
+            "already pinned",
+            "already unpinned",
             "resolved ",
             "marked useful: ",
             "marked noise: ",
             "filed ",
             "retired ",
         ];
-        let landed = LANDED.iter().any(|prefix| text.starts_with(prefix));
-        if landed {
+        if LANDED.iter().any(|prefix| text.starts_with(prefix)) {
             CapturedOutcome::Applied(text)
         } else {
             CapturedOutcome::NotApplied(text)

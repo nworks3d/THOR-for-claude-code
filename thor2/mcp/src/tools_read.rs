@@ -11,7 +11,7 @@ impl ThorMcpServer {
                 serve::prove::with_current_teeth_label(s, &args.id, &mut item);
                 let shown = serde_json::to_string_pretty(&item).map_err(|e| format!("could not render item: {e}"))?;
                 match args.fired {
-                    Some(true) => Ok(format!("{shown}\n\n{}", recent_firings(s, &item.id, session.as_deref()))),
+                    Some(true) => Ok(format!("{shown}\n\n{}", recent_firings(s, &item, session.as_deref())?)),
                     _ => Ok(shown),
                 }
             }

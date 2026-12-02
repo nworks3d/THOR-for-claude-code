@@ -11,7 +11,7 @@ async fn shelve_with_a_number_corrects_that_entry_instead_of_filing_a_second_one
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let filed = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: None,
             shelf: "eten".to_string(),
             title: "Spareribs met kersenhout".to_string(),
@@ -25,7 +25,7 @@ async fn shelve_with_a_number_corrects_that_entry_instead_of_filing_a_second_one
     let id: i64 = filed.split_whitespace().nth(1).unwrap().parse().unwrap();
 
     let fixed = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: Some(id),
             shelf: "eten".to_string(),
             title: "Spareribs met appelhout".to_string(),
@@ -57,7 +57,7 @@ async fn a_long_body_with_no_answer_is_refused_and_says_to_split_it() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("fitness", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: None,
             shelf: "fitness".to_string(),
             title: "Alles over mijn training".to_string(),
@@ -84,7 +84,7 @@ async fn an_answer_given_before_the_question_was_asked_does_not_count() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("fitness", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: None,
             shelf: "fitness".to_string(),
             title: "Bovenlichaamtraining na 8 maanden pauze".to_string(),
@@ -120,9 +120,9 @@ async fn a_long_body_that_names_the_one_thing_it_is_lands() {
     };
     // The first call is refused even WITH the reason: answering a question
     // that was never asked is what let a five-part pile in.
-    let first = srv.shelve(Parameters(args())).await;
+    let first = srv.shelve(RawArgs::default(), Parameters(args())).await;
     assert!(first.contains("REFUSED"), "the question comes first: {first}");
-    let second = srv.shelve(Parameters(args())).await;
+    let second = srv.shelve(RawArgs::default(), Parameters(args())).await;
     assert!(second.starts_with("filed"), "and the same call after it lands: {second}");
 }
 
@@ -144,8 +144,8 @@ async fn a_one_word_excuse_does_not_get_a_pile_past_the_question() {
         one_thing_because: Some("ja".to_string()),
         ..Default::default()
     };
-    assert!(srv.shelve(Parameters(args())).await.contains("REFUSED"));
-    let again = srv.shelve(Parameters(args())).await;
+    assert!(srv.shelve(RawArgs::default(), Parameters(args())).await.contains("REFUSED"));
+    let again = srv.shelve(RawArgs::default(), Parameters(args())).await;
     assert!(again.contains("REFUSED"), "a tick is not an answer, however often it is sent: {again}");
 }
 
@@ -159,7 +159,7 @@ async fn a_normal_sized_entry_is_never_asked_the_question() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: None,
             shelf: "eten".to_string(),
             title: "Spareribs op de Kamado".to_string(),
@@ -185,7 +185,7 @@ async fn filing_onto_an_unknown_shelf_is_refused_and_names_the_field_to_answer_w
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "sport".to_string(),
             title: "Push pull legs".to_string(),
             ..Default::default()
@@ -214,7 +214,7 @@ async fn a_shelf_the_owner_named_himself_is_created_and_the_entry_filed_in_one_c
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "sport".to_string(),
             title: "Push pull legs".to_string(),
             new_shelf_named_by_owner: Some("sport".to_string()),
@@ -240,7 +240,7 @@ async fn a_new_shelf_name_that_does_not_match_what_is_being_filed_is_refused() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "sport".to_string(),
             title: "Push pull legs".to_string(),
             new_shelf_named_by_owner: Some("hardlopen".to_string()),
@@ -268,7 +268,7 @@ async fn a_new_shelf_past_the_ceiling_is_refused_even_when_the_owner_named_it() 
     }
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "nog-een".to_string(),
             title: "iets".to_string(),
             new_shelf_named_by_owner: Some("nog-een".to_string()),
@@ -291,7 +291,7 @@ async fn retiring_an_entry_through_shelve_hides_it_from_listing_and_search_but_n
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let keep = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "eten".to_string(),
             title: "Pizzadeeg voor de Kamado".to_string(),
             ..Default::default()
@@ -300,7 +300,7 @@ async fn retiring_an_entry_through_shelve_hides_it_from_listing_and_search_but_n
     assert!(keep.starts_with("filed"), "{keep}");
 
     let filed = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "eten".to_string(),
             title: "Mislukt experiment met bier in het deeg".to_string(),
             ..Default::default()
@@ -310,7 +310,7 @@ async fn retiring_an_entry_through_shelve_hides_it_from_listing_and_search_but_n
     let id: i64 = filed.split_whitespace().nth(1).unwrap().parse().unwrap();
 
     let retired = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: Some(id),
             shelf: "eten".to_string(),
             retire: true,
@@ -350,7 +350,7 @@ async fn retire_without_an_id_is_refused() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "eten".to_string(),
             retire: true,
             retire_because: Some("omdat".to_string()),
@@ -372,7 +372,7 @@ async fn retire_together_with_a_body_change_is_refused() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let filed = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "eten".to_string(),
             title: "Spareribs op de Kamado".to_string(),
             ..Default::default()
@@ -381,7 +381,7 @@ async fn retire_together_with_a_body_change_is_refused() {
     let id: i64 = filed.split_whitespace().nth(1).unwrap().parse().unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             id: Some(id),
             shelf: "eten".to_string(),
             body: "een nieuwe tekst".to_string(),
@@ -407,7 +407,7 @@ async fn retire_without_a_reason_is_refused() {
     ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
 
     let filed = srv
-        .shelve(Parameters(ShelveArgs {
+        .shelve(RawArgs::default(), Parameters(ShelveArgs {
             shelf: "eten".to_string(),
             title: "Spareribs op de Kamado".to_string(),
             ..Default::default()
@@ -416,7 +416,7 @@ async fn retire_without_a_reason_is_refused() {
     let id: i64 = filed.split_whitespace().nth(1).unwrap().parse().unwrap();
 
     let reply = srv
-        .shelve(Parameters(ShelveArgs { id: Some(id), shelf: "eten".to_string(), retire: true, ..Default::default() }))
+        .shelve(RawArgs::default(), Parameters(ShelveArgs { id: Some(id), shelf: "eten".to_string(), retire: true, ..Default::default() }))
         .await;
     assert!(reply.contains("REFUSED"), "{reply}");
     assert!(reply.contains("reason"), "{reply}");

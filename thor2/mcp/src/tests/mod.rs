@@ -7,6 +7,7 @@ mod checks_revise;
 mod clear_by_empty_value;
 mod clear_flags;
 mod collections;
+mod failed_calls;
 mod history;
 mod lookup;
 mod mark;
@@ -25,6 +26,17 @@ mod write_gate;
 /// A Claude Code session id, the shape `serve::attest` requires of a
 /// session whose refusals count as field evidence.
 pub(super) const FIXTURE_SESSION: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
+
+/// Runs one tool call the way the transport does and also returns whether the call was flagged
+/// as failed (`isError` on the wire).
+pub(super) async fn called<T>(call: impl std::future::Future<Output = T>) -> (T, bool) {
+    CALL_FAILED
+        .scope(std::cell::Cell::new(false), async {
+            let out = call.await;
+            (out, CALL_FAILED.with(|failed| failed.get()))
+        })
+        .await
+}
 
 pub(super) fn server() -> ThorMcpServer {
     ThorMcpServer::new(EventStore::in_memory().unwrap())

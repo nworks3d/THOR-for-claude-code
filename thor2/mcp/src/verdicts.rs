@@ -89,6 +89,20 @@ impl MarkRecord {
             None => String::new(),
         }
     }
+
+    /// The answer to a repeat of this verdict: nothing is counted again.
+    pub(crate) fn already_judged(self) -> String {
+        format!("already judged {} this session{}; not counted again", self.verdict_word(), self.seq_suffix())
+    }
+
+    /// The clause a reply adds when a DIFFERENT verdict follows this one in the same session.
+    pub(crate) fn stands_in_history(self) -> String {
+        format!(
+            " - this session's earlier {}{} stands in history; the later verdict is the one that stands",
+            self.verdict_word(),
+            self.seq_suffix()
+        )
+    }
 }
 
 /// The sentence a revise adds when this session had already judged the item

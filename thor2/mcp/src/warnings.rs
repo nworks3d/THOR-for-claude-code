@@ -240,15 +240,6 @@ pub(crate) fn suggested_check(item: &model::item::Item, root: &std::path::Path) 
     Vec::new()
 }
 
-/// A SIDE-DOOR WRITE TO A FROZEN ITEM IS REFUSED ON THE SPOT.
-/// An item on the frozen lists of an open evaluation may only be changed by
-/// an attested THOR call of the evaluating session; any other write would
-/// make that evaluation's filing refused. A call whose in-flight check
-/// already says side door is therefore refused here, before anything is
-/// written, so a script or a second client learns it at once - and the
-/// evaluation stands. Every other write through a side door still lands
-/// (it simply never counts as attested), and a verdict (`mark`) is never
-/// refused here: it settles nothing and is listed in the machine section.
 /// THE GUARD A RETRACT TAKES WITH IT: a fold retracted
 /// a rule whose check still held (`contains durable dark`) and no reply said
 /// so. When `item` carries a check that holds now - a command check always

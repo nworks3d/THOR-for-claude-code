@@ -54,10 +54,9 @@ pub(crate) fn secret_in_arguments(raw: &RawArgs) -> Option<String> {
     }
     let first = hits.first()?;
     let more = if hits.len() > 1 { format!(" (and {} more)", hits.len() - 1) } else { String::new() };
-    let _ = CALL_FAILED.try_with(|failed| failed.set(true));
-    Some(format!(
+    Some(failed(format!(
         "REFUSED: this call looks like it carries a real secret: {first}{more}. Nothing was written. Say WHERE the secret lives (the file or the variable name), never its value; and if this value was real, rotate it now, because the log keeps every argument of a write and the daily backup copies it, so a stored secret can never be removed. This is refused with no override."
-    ))
+    )))
 }
 
 /// The first step of every writing tool: return the refusal at once when the call carries a

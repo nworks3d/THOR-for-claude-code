@@ -207,13 +207,30 @@ pub(crate) fn refuse_a_resolve_that_loosens(
             serve::unpin_gate::owner_rule_go(s, &args.id, args.because.as_deref(), session, serve::time::now_unix(), &what, "because")?;
         }
         if unpinned {
-            let root = root.map(std::path::Path::to_path_buf).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            let root = gate_root(root)?;
             serve::unpin_gate::judge(s, &old, args.because.as_deref(), &root, session, serve::time::now_unix(), serve::unpin_gate::Takedown::Revise)?;
         }
     }
     Ok(())
 }
 
+/// The folder the unpin gate judges a pinned note's check in: the checkout this server was started
+/// in, else its working folder. With neither the gate has nowhere to look, and an empty path would
+/// read every file as missing, so the call is refused instead.
+pub(crate) fn gate_root(root: Option<&Path>) -> Result<PathBuf, String> {
+    root.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok()).ok_or_else(|| {
+        "REFUSED: this server has no checkout and its working folder cannot be read, so there is nowhere to judge the \
+            note's check. Nothing was changed. Start the tool server inside the project's folder."
+            .to_string()
+    })
+}
+
+/// A write to an item an open evaluation froze may only be made by an attested THOR call of the
+/// evaluating session; any other write would make that evaluation's filing refused. A call whose
+/// in-flight check already says side door is therefore refused here, before anything is written,
+/// so a script or a second client learns it at once and the evaluation stands. Every other write
+/// through a side door still lands (it simply never counts as attested), and a verdict (`mark`)
+/// is never refused here: it settles nothing and is listed in the machine section.
 pub(crate) fn refuse_a_side_door_on_a_frozen_item(store: &EventStore, id: &str, att: &model::store::Att) -> Result<(), String> {
     if att.inflight.as_deref() != Some(model::store::INFLIGHT_SIDE_DOOR) {
         return Ok(());

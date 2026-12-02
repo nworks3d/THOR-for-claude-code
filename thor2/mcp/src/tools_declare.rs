@@ -11,16 +11,13 @@ impl ThorMcpServer {
                 replica_refusal_for_remember(&store, &args)
             };
             if let Err(refused) = judged {
-                return refused;
+                return failed(refused);
             }
         }
-        if let Some(queued) = self.capture("remember", &args) {
+        if let Some(captured) = self.capture("remember", &args) {
             let weekly_check = Kind::from_str(&args.kind).is_ok_and(|k| k == Kind::Report)
                 && args.tags.iter().any(|t| t == model::store::EVALUATION_REPORT_TAG);
-            return match weekly_check && queued.starts_with("queued") {
-                true => format!("{queued}{REPLICA_EVALUATION_HINT}"),
-                false => queued,
-            };
+            return captured.map(|queued| if weekly_check { format!("{queued}{REPLICA_EVALUATION_HINT}") } else { queued }).unwrap_or_else(failed);
         }
         let stamp = self.stamp("remember", meta, raw);
         let root = self.root.clone();
@@ -118,7 +115,7 @@ impl ThorMcpServer {
                 replica_refusal_for_revise(&store, &args)
             };
             if let Err(refused) = judged {
-                return refused;
+                return failed(refused);
             }
         }
         let replica_takedown = self.inbox.is_some() && {
@@ -136,14 +133,15 @@ impl ThorMcpServer {
                 })
             })
         };
-        if let Some(queued) = self.capture("revise", &args) {
-            return if replica_takedown {
-                format!("{queued} {REPLICA_TAKEDOWN_NOTE}")
+        if let Some(captured) = self.capture("revise", &args) {
+            let note = if replica_takedown {
+                Some(REPLICA_TAKEDOWN_NOTE)
             } else if replica_loosen {
-                format!("{queued} {REPLICA_LOOSEN_NOTE}")
+                Some(REPLICA_LOOSEN_NOTE)
             } else {
-                queued
+                None
             };
+            return captured.map(|queued| with_note(queued, note)).unwrap_or_else(failed);
         }
         let stamp = self.stamp("revise", meta, raw);
         // The checkout this server was started in, for the worktree check and
@@ -191,7 +189,7 @@ impl ThorMcpServer {
             // A revise that removes the pin takes the note down like the unpin tool does, and
             // passes the very same gate (`serve::unpin_gate`).
             if serve::unpin_gate::is_pinned(&existing.bindings) && !serve::unpin_gate::is_pinned(&updated.bindings) {
-                let root = revise_root.as_deref().cloned().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+                let root = gate_root(revise_root.as_deref().map(|p| p.as_path()))?;
                 let (_, stamped) = serve::unpin_gate::judge(
                     s,
                     &existing,

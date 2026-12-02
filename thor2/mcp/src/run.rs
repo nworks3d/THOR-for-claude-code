@@ -101,7 +101,10 @@ pub fn run_http(
     // is one line instead of an hour.
     if !is_loopback_bind(bind) && allowed_hosts.is_empty() {
         anyhow::bail!(
-            "binding {bind} reaches beyond this machine, so every request will arrive with a Host              header this transport refuses by default (403), and nothing in the log will say so.              Name the address clients will actually use, e.g. --allowed-host 10.0.0.50 (a bare              host matches any port). Bind 127.0.0.1 instead if this was only ever meant to be local."
+            "binding {bind} reaches beyond this machine, so every request will arrive with a Host \
+                header this transport refuses by default (403), and nothing in the log will say so. \
+                Name the address clients will actually use, e.g. --allowed-host 10.0.0.50 (a bare \
+                host matches any port). Bind 127.0.0.1 instead if this was only ever meant to be local."
         );
     }
 
