@@ -42,8 +42,13 @@ fn a_similarity_score_never_reaches_an_injection_surface() {
 
     let mut offenders = Vec::new();
     for file in &files {
-        if file.file_name().is_some_and(|n| ALLOWED_FILES.contains(&n.to_str().unwrap_or(""))) {
-            continue; // the three files allowed to know meaning search exists
+        let own_file = file.file_name().is_some_and(|n| ALLOWED_FILES.contains(&n.to_str().unwrap_or("")));
+        let own_folder = file
+            .parent()
+            .and_then(|dir| dir.file_name())
+            .is_some_and(|n| ALLOWED_FILES.iter().any(|f| f.trim_end_matches(".rs") == n.to_str().unwrap_or("")));
+        if own_file || own_folder {
+            continue; // the three modules allowed to know meaning search exists, with the files split off them
         }
         let text = std::fs::read_to_string(file).unwrap();
         for needle in NEEDLES {
