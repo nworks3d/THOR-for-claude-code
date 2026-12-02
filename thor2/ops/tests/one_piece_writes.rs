@@ -219,7 +219,7 @@ fn the_functions_that_replace_a_whole_file_hold_no_bare_write_any_more() {
         ("src/backup_setup.rs", &["remove_backup_hook"]),
         ("src/pull.rs", &["carry_rulebook", "restore_rulebook", "install_rulebook"]),
         ("src/tidy.rs", &["save_log"]),
-        ("../core/src/backup.rs", &["export_segments"]),
+        ("../core/src/backup/export.rs", &["export_segments"]),
     ];
     for (file, names) in guarded {
         let text = source(file);

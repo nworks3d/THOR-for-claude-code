@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 # Only "bundled" is needed here: nothing in the ported storage layer touches
 # rusqlite's chrono trait impls (verified - grep for "chrono" across
-# event_store/cas.rs/auditor.rs/backup.rs turns up none), so the "chrono"
+# event_store/, cas.rs, auditor.rs and backup/ turns up none), so the "chrono"
 # rusqlite feature and the chrono crate itself are both left out. The 1.0
 # Cargo.toml carries chrono for layers that are not ported here (mcp.rs,
 # doctor.rs, footer.rs's non-ported half, ...).
