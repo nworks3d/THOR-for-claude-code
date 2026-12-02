@@ -6,17 +6,27 @@
 //! Checks: (a) no history comment, (b) no forbidden typographic character in any
 //! tracked text file, (c) no unfinished-work marker in a comment, (d) the shared
 //! helpers are the only home of the no-window flag and of the memory-name fallback,
-//! (e) every helper `ARCHITECTURE.md` names exists. Each check has a unit test that
-//! feeds it a bad sample and expects a refusal, so a check cannot go quietly blind.
+//! (e) every helper `ARCHITECTURE.md` names exists, (f) no Rust file is longer than
+//! 800 lines. Each check has a unit test that feeds it a bad sample and expects a
+//! refusal, so a check cannot go quietly blind.
 //!
-//! No allow list: the code is fixed instead. The one exemption is this file, which has
-//! to spell the forbidden patterns out to look for them (`THE_GATE_ITSELF`).
+//! No allow list: the code is fixed instead. The exemptions are this file, which has
+//! to spell the forbidden patterns out to look for them (`THE_GATE_ITSELF`), and the
+//! length check's own list (`LONG_FILE_ALLOWANCES`), which is empty and would hold a
+//! file only with a written reason.
 
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 const THE_GATE_ITSELF: &str = "ops/tests/structure_gate.rs";
+
+/// The longest a Rust file may be: past it a file holds more than one responsibility.
+const MAX_FILE_LINES: usize = 800;
+
+/// Files allowed above `MAX_FILE_LINES`, each as (path, the reason it cannot be split).
+/// Empty: a long file is split by responsibility instead.
+const LONG_FILE_ALLOWANCES: &[(&str, &str)] = &[];
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("ops sits in the workspace").to_path_buf()
@@ -260,6 +270,15 @@ fn duplicate_findings(file: &str, source: &str) -> Vec<Finding> {
     out
 }
 
+/// A finding for a file longer than `MAX_FILE_LINES`, unless `allowances` names it.
+fn long_file_findings(file: &str, source: &str, allowances: &[(&str, &str)]) -> Vec<Finding> {
+    let lines = source.lines().count();
+    if lines <= MAX_FILE_LINES || allowances.iter().any(|(path, _)| file.ends_with(path)) {
+        return Vec::new();
+    }
+    vec![Finding { file: file.to_string(), line: 1, what: format!("{lines} lines, the limit is {MAX_FILE_LINES}") }]
+}
+
 /// The helpers `ARCHITECTURE.md` lists: every bullet of its "Shared helpers" section names a
 /// file and then the functions, traits or macros in it.
 fn architecture_findings(map: &str, workspace: &Path) -> Vec<Finding> {
@@ -344,6 +363,19 @@ fn every_helper_the_architecture_map_names_exists() {
     assert!(map.lines().any(|l| l.starts_with("- `core/src/file_write.rs`")), "the map lists the shared helpers");
 }
 
+#[test]
+fn no_rust_file_is_longer_than_800_lines() {
+    let mut findings = Vec::new();
+    for path in rust_sources() {
+        let source = std::fs::read_to_string(&path).unwrap_or_default();
+        findings.extend(long_file_findings(&shown(&path), &source, LONG_FILE_ALLOWANCES));
+    }
+    refuse("file length", "split it by responsibility into files of at most 800 lines", &findings);
+    for (path, reason) in LONG_FILE_ALLOWANCES {
+        assert!(reason.split_whitespace().count() >= 6, "the allowance for {path} must give a real reason, as a sentence");
+    }
+}
+
 #[cfg(test)]
 mod each_check_bites {
     use super::*;
@@ -401,6 +433,19 @@ mod each_check_bites {
         let name = "let n = db.file_name().and_then(|n| n.to_str()).unwrap_or(\"thor.db\");\n";
         assert_eq!(duplicate_findings("ops/src/x.rs", name).len(), 1);
         assert_eq!(duplicate_findings("core/src/sidecar.rs", name).len(), 0);
+    }
+
+    #[test]
+    fn a_file_over_the_line_limit_is_found_unless_it_has_a_written_allowance() {
+        let at_limit = "x\n".repeat(MAX_FILE_LINES);
+        let over = "x\n".repeat(MAX_FILE_LINES + 1);
+        assert_eq!(long_file_findings("a/src/x.rs", &at_limit, &[]).len(), 0);
+        let found = long_file_findings("a/src/x.rs", &over, &[]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].what.contains("801 lines"), "{}", found[0].what);
+        let allowed = [("a/src/x.rs", "it is generated from a table and cannot be cut by responsibility")];
+        assert_eq!(long_file_findings("thor2/a/src/x.rs", &over, &allowed).len(), 0);
+        assert_eq!(long_file_findings("thor2/a/src/y.rs", &over, &allowed).len(), 1);
     }
 
     #[test]
