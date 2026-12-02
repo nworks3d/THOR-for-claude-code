@@ -67,7 +67,7 @@ fn a_retracted_item_is_no_longer_counted_as_owing_a_judgement() {
 // ----------------------------------------------- judgement_debt_line
 //
 // Built on `serve::usefulness::judgement_debt_counts`, the same fold
-// `bin/serve.rs`'s own Stop-time `judgement_debt` now shares - see
+// `bin/serve/hook_stop.rs`'s own Stop-time `judgement_debt` now shares - see
 // `judgement_debt_line`'s own doc comment for why `doctor` needs this at
 // all now that the Stop hook floors each item to at most one ask per
 // session (`oordeelschuld-komt-binnen-de-sessie-terug`).

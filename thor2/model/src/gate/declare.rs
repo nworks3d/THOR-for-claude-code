@@ -213,7 +213,7 @@ pub(crate) fn declare_inner(
         }
         // The ANCHOR, not only the text. the same day
         // this ground shipped: a global rule about `revise` carried no
-        // filename in its words but was anchored at `model/src/store.rs`, and
+        // filename in its words but was anchored at `model/src/store/mod.rs`, and
         // sailed straight through. An anchor is worse than a mention, because
         // it is the thing that decides WHERE the item fires - a global item
         // anchored at `src/main.rs` fires in every project that happens to

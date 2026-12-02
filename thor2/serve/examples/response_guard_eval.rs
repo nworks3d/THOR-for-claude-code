@@ -3,7 +3,7 @@
 //! Runs two eval sets written BEFORE the rulebook or matcher source was ever
 //! read (only the six plain-language rule intents were known at authoring
 //! time) through the REAL matcher (`serve::respond::guard_verdict` - the one
-//! the Stop hook in `serve/src/bin/serve.rs` actually calls; this ran against
+//! the Stop hook in `serve/src/bin/serve/hook_stop.rs` actually calls; this ran against
 //! `block_reason` which ignores the `before` and `tier`
 //! keys the live rulebook carries, so every number it printed described a
 //! code path production does not use) against

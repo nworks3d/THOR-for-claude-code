@@ -91,7 +91,7 @@ pub fn content_after_write(
     }
 }
 
-/// The command about to run, read the SAME way `serve/src/bin/serve.rs`
+/// The command about to run, read the SAME way `serve/src/bin/serve/hook_pre_tool.rs`
 /// already reads it when building a `ServeInput` for the informational
 /// surface (`tool_input.get("command")`) - never a second, guessed field
 /// name; that call site now calls this function too, so there is exactly one

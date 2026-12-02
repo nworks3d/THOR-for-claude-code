@@ -3,7 +3,7 @@
 //! next reader, and relied on to justify a change.
 //!
 //! THE CASE THIS WAS BUILT FROM. On a comment in
-//! `model/src/store.rs` asserted that "every serving surface builds its input
+//! `model/src/store/mod.rs` asserted that "every serving surface builds its input
 //! with `ServeInput::add_file`, which adds a Path target AND a Dir target for
 //! the same touch". It does not - `add_file` pushes one target, a Path. On the
 //! strength of that sentence a rival rule was added to the crowding count,

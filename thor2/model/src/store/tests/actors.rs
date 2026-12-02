@@ -239,9 +239,8 @@ const REVIEWED_RAW_APPENDS: &[(&str, usize)] = &[
     ("core/src/backup/restore.rs", 1),
     // The mark writers: each goes through `fence` before it appends.
     ("serve/src/mark.rs", 2),
-    // (`probe-teeth`'s one event in serve/src/bin/serve.rs went with the
-    // subcommand: `retest --apply` writes through the fenced
-    // `revise_tried_scoped`.)
+    // `retest --apply` (serve/src/teeth/retest.rs) writes through the fenced
+    // `revise_tried_scoped`, so it needs no entry.
 ];
 
 fn raw_append_sites(root: &Path) -> std::collections::BTreeMap<String, usize> {

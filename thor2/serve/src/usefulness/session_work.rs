@@ -37,7 +37,7 @@ pub const EVAL_TEST_RUNNER_COMMANDS: &[&str] =
 pub(crate) const EVAL_UNTESTED_EDIT_EXEMPT_EXTENSIONS: &[&str] = &[".md", ".txt", ".rst"];
 
 /// What one hook event means for the two risk counters above - decided once,
-/// at the call site in `bin/serve.rs` where the raw JSON payload is still in
+/// at the call site in `bin/serve/hook_inner.rs` where the raw JSON payload is still in
 /// scope (`classify_hook_event` below), so `accrue_session_work` itself never
 /// needs to know Claude Code's own payload shape, only this closed
 /// vocabulary. `Copy`: cheap enough, and passed by value everywhere it is
@@ -57,7 +57,7 @@ pub enum HookEventKind {
     Other,
 }
 
-/// The pure classification `bin/serve.rs` calls once per hook event, straight
+/// The pure classification `bin/serve/hook_inner.rs` calls once per hook event, straight
 /// off the raw payload fields it already has in scope, before ever touching
 /// `accrue_session_work`/`record_hook_event` below - see `HookEventKind`'s
 /// own doc comment for why this stays a plain function of a few borrowed

@@ -112,8 +112,9 @@ pub fn classify_item(item: &Item, command: &str, content: Option<&str>) -> Verdi
 /// output, exactly as `check`/`why`/`hook` already serve it) - paired with
 /// each item's own id so a caller never has to zip two lists back together
 /// by hand. No rendering, no I/O: a caller turns this into JSON or prose,
-/// never this function (see `serve/src/bin/serve.rs`'s own `check_rows`,
-/// `mark_prohibitions` and `why_lines`, the only places that do).
+/// never this function (see `check_rows` in `serve/src/bin/serve/check_rows.rs`
+/// and `mark_prohibitions` and `why_lines` in `serve/src/bin/serve/cmd_serving.rs`,
+/// the only places that do).
 pub fn classify_moment(ranked: &[RankedItem], command: &str, content: Option<&str>) -> Vec<(String, Verdict)> {
     ranked.iter().map(|r| (r.id.clone(), classify_item(&r.item, command, content))).collect()
 }

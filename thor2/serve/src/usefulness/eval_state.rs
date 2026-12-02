@@ -87,13 +87,13 @@ pub type EvalDebtState = std::collections::BTreeMap<String, ProjectEvalState>;
 /// Where the evaluation debt's trigger state lives, next to the store - the
 /// same directory and the same naming convention as every other sidecar on
 /// this boundary (`eval-debt-asked.json`, `teeth-asked.json`, `session-
-/// watermark.json`, all in `bin/serve.rs`).
+/// watermark.json`, the last kept by `bin/serve/crowding.rs`).
 pub fn eval_debt_state_path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, "eval-debt-state.json")
 }
 
 /// Read the whole sidecar. FAIL-OPEN, the same stance every sidecar on this
-/// boundary already takes (`capture::read_markers`, `bin/serve.rs`'s own
+/// boundary already takes (`capture::read_markers`, `bin/serve/crowding.rs`'s own
 /// session-watermark reader): a missing file, an unreadable one, or one that
 /// fails to parse all come back as an empty map - "nothing known yet", never
 /// an error, since this backs a Stop-time read/write path that must never

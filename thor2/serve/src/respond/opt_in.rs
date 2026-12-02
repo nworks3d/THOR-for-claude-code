@@ -10,7 +10,7 @@ use super::*;
 // itself and not used by any caller yet - a rulebook has to opt in by
 // adding a `before` and/or `tier` key before either does anything, and
 // today's live rulebook adds neither
-// `serve/tests/response_guard_live_rulebook_unchanged.rs`).
+// `serve/tests/response_guard_additive.rs`).
 //
 // WHY A NEW TYPE (`OptInRule`) INSTEAD OF NEW FIELDS ON `Rule` ITSELF: this
 // module is not the only place a `Rule` gets built. `capture/rulebook.rs`'s

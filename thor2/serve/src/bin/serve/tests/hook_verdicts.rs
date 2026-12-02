@@ -68,7 +68,7 @@ fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 /// THE GAP THIS PROVES CLOSED. A `Check::Forbidden` item bound to a
 /// `Path` target is never enforced by any existing hard guard - the
 /// content guard's own `absent_literals` names only `Absent`/`AbsentAll`
-/// (see that function's own doc comment in `absent_guard.rs`), and the
+/// (see that function's own doc comment in `absent_guard/content_guard.rs`), and the
 /// self-contained/command arms require an `Always`/`Command` binding
 /// respectively, neither of which this item carries. So this exact call
 /// reaches the informational Context branch untouched by any block -

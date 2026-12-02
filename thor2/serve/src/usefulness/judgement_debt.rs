@@ -53,7 +53,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// How many times each item has fired since its own last verdict - a mark of
 /// usefulness OR noise resets its running count back to zero, same as a
 /// verdict resets `judgement_debt`'s own question about that item. Extracted
-/// From `bin/serve.rs`'s `judgement_debt`, which does not fold
+/// From `bin/serve/hook_stop.rs`'s `judgement_debt`, which does not fold
 /// this inline: that left `ops::health` with no honest way to report the
 /// same backlog the Stop hook actually acts on short of hand-rolling a
 /// second copy of this exact fold and risking it drift from the real one.
@@ -142,7 +142,7 @@ pub fn served_to_other_actors(store: &EventStore) -> HashMap<String, usize> {
 /// ask "is this owed a verdict" (the Stop-time ask, doctor's two judgement-
 /// debt lines, and the evaluation debt's own owed count) can never drift
 /// apart about what "pinned" means. `owed_items` below routes three of the
-/// four through this directly; `bin/serve.rs`'s own `judgement_debt` (the
+/// four through this directly; `bin/serve/hook_stop.rs`'s own `judgement_debt` (the
 /// Stop-time ask) calls it too, since it cannot call `owed_items` itself -
 /// see that function's own doc comment for why its session-scoped filters
 /// keep it a separate fold - but must still exclude the identical set.
@@ -246,7 +246,7 @@ pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::deca
 /// checkout's own project accounts for) - backs a `doctor` line naming both
 /// numbers.
 ///
-/// WHY THIS EXISTS SEPARATELY FROM `bin/serve.rs`'s OWN `judgement_debt`.
+/// WHY THIS EXISTS SEPARATELY FROM `bin/serve/hook_stop.rs`'s OWN `judgement_debt`.
 /// That function additionally scopes to one live session's own
 /// `EventStore::served_ids_in_session` - "did the reader being asked ever
 /// see this fire" - which only has a truthful answer inside a real session.
@@ -260,7 +260,7 @@ pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::deca
 ///
 /// PINNED ITEMS ARE EXCLUDED, the same as `ops::health::unjudged_line`
 /// already excludes them - the two disagreeing, for the few days
-/// `judgement_debt` (`bin/serve.rs`) counted them, was exactly the drift
+/// `judgement_debt` (`bin/serve/hook_stop.rs`) counted them, was exactly the drift
 /// `owed_items` now exists to close: this count and `judgement_debt_named`
 /// below both read the exclusion from that one shared fold, so a doctor line
 /// can never again silently disagree with the mechanism it reports on.

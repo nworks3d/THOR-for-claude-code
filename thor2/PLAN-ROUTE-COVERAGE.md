@@ -1,7 +1,10 @@
 # PLAN: route coverage (collect item 71)
 
 A rule anchored to one route of a capability stays silent on another route.
-This is a design only. No code was changed. Every number below was counted by
+This is a design only. No code was changed. File names and line numbers below are
+those of the code when the plan was written; since then the large files were split
+into folders (`serve/src/bin/serve/`, `guard_verdict/`, `route_probe/`, `sweep/`,
+`model/src/store/`). Every number below was counted by
 a script over the live store (opened read-only) and the 30-day record of real
 calls (`real-calls.jsonl`, 105 MB, read-only), on 2026-11-24. How each number
 was counted is given next to it, and what was NOT verified is listed at the end.
@@ -225,8 +228,8 @@ pays for it.
   refusal basis.
 
 **It never refuses.** Structurally, not by flag: the refusing path is
-`pre_tool_guard_block` (serve.rs:4630) to `guard_verdict::pre_tool`
-(guard_verdict.rs:150) to `command` (:353) to `absent_guard::find_command_violation_in`
+`pre_tool_guard_block` (`bin/serve/pre_tool_guard.rs`) to `guard_verdict::pre_tool`
+(`guard_verdict/entry.rs`) to `command` (same file) to `absent_guard::find_command_violation_in`
 over the call's own segments. It builds its own inputs and never sees
 `ServeInput`. `routes` is read only in rank.rs, render.rs and the recording
 call. A test (section 6) pins this.
@@ -263,12 +266,12 @@ lines (route_probe.rs:530-547, serve.rs:8110). Changes:
 
 **B2 (the evaluation list, owed).** Only for the gaps A cannot reach, and only
 for rules whose check can refuse or whose severity is costly or worse
-(`sweep::can_refuse`, sweep.rs; `severity_rank`), because for the others a
+(`sweep::can_refuse`, `sweep/state.rs`; `severity_rank`), because for the others a
 missed note is not worth holding a report. Shape, copied from the sweep item
 (`d.`):
 - Fill: `eval_session/machine_pass.rs` next to `crate::sweep::for_evaluation`, a
   `crate::route_probe::for_evaluation(store, SWEEP_BOX_SECS)` with the same
-  time box, frozen into `SignalsSoFar` (model/src/store.rs:8812 area) as a new
+  time box, frozen into `SignalsSoFar` (model/src/store/machine_section.rs) as a new
   `route_gaps: Vec<RouteGapHit>` (serde default, like `sweep`), capped like
   `EVALUATION_DISPUTE_LIST` (8) with a `route_gaps_more` count.
 - Render: a new `route_section` after `sweep_section` (eval_session/note_sections.rs)

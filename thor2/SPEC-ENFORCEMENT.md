@@ -499,8 +499,7 @@ one.
 `serve/src/usefulness/clock_tests.rs`,
 `serve/tests/the_teeth_instructions_agree.rs` (the routine and AGENTS.md say what
 the code does), `ops/tests/install_eval_command.rs` (the seeded routine files a
-TLDR and remarks only and never asks for an open point),
-`serve/tests/teeth_debt_rotates_and_follows_the_session.rs`.
+TLDR and remarks only and never asks for an open point).
 
 ### 7.8 What stays open (named limits)
 

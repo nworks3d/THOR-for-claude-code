@@ -148,7 +148,7 @@ fn seed_eval_debt_state(db: &Path, project: &str, state: serve::usefulness::Proj
 /// still covers, relative to the real "now" - regardless of what
 /// wall-clock hour the test suite happens to run at. Replaces the
 /// retired `start_of_today_utc` (seventh rewrite the UTC
-/// calendar day it measured against is gone). Mirrors `bin/serve.rs`'s
+/// calendar day it measured against is gone). Mirrors `bin/serve/tests/evaluation_debt.rs`'s
 /// own test-only `recently_covered` helper.
 fn recently_covered() -> i64 {
     serve::time::now_unix() - 3600

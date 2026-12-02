@@ -9,7 +9,7 @@ use super::*;
 /// reasoning that pinning is itself a verdict, so "did it belong where it
 /// fired" has no honest answer - measured never to let go again: 44 of 48
 /// pinned items had never been examined by anything, a permanent blind spot,
-/// not a temporary one. `judgement_debt` (`bin/serve.rs`) now gives each
+/// not a temporary one. `judgement_debt` (`bin/serve/hook_stop.rs`) now gives each
 /// never-judged pin exactly ONE verdict - the same `mark` call any other
 /// item gets - after which it is treated identically to everything else
 /// (asked again only if it fires `JUDGEMENT_DEBT_AFTER` more times since

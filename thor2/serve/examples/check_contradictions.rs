@@ -66,7 +66,7 @@
 //!
 //! PROJECT RESOLUTION for running a check (needed for (b), and for the
 //! "right now" outcome this tool prints even on an (a) pair) - resolved
-//! EXACTLY like `ops::health::decay_line` and `serve/examples/check_lint.rs`:
+//! EXACTLY like `ops::health::decay_line` and `serve/examples/check_lint/main.rs`:
 //! every immediate subdirectory of CHECK_CONTRADICTIONS_CHECKOUTS is handed
 //! to `serve::project::resolve_project`, and whatever project key that
 //! returns becomes the checkout a same-named item's relative paths resolve
@@ -286,7 +286,7 @@ fn main() -> anyhow::Result<()> {
     let store = EventStore::open_existing(&db)?;
 
     // Same per-project checkout resolution as ops::health::decay_line and
-    // serve/examples/check_lint.rs - see this file's own "PROJECT
+    // serve/examples/check_lint/main.rs - see this file's own "PROJECT
     // RESOLUTION" doc comment. A checkouts directory that cannot be read at
     // all degrades to an empty map rather than an error, the same fails-open
     // stance those tools take on this identical read.

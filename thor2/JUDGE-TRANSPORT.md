@@ -119,8 +119,8 @@ reached at all.
   section below).
 - `serve/tests/capture_guard_subagent_gate.rs` (new) - the subagent-gating
   tests (see "Subagent gating" below).
-- `serve/tests/subagent_session_start_suppression.rs` -> renamed to
-  `serve/tests/subagent_hook_behavior.rs`, dropping the one test that
+- `serve/tests/subagent_hook_behavior.rs` (the former session-start suppression
+  test, renamed), dropping the one test that
   exercised the now-removed dead `SessionStart` gate and keeping the two that
   describe behavior still real (see "SessionStart gate removed" below).
 - `serve/tests/judge_parse_fixtures.rs` (new, 2026-08-05 addendum) - the
@@ -364,7 +364,7 @@ subagent at all (confirmed above), that gate could never execute - dead code
 that reads as protection is worse than no code, so it was removed from
 `serve/src/bin/serve.rs`. `render::FRAMING_LINE` (the fix that DOES cover a
 surface subagents actually reach, `PreToolUse`) is untouched.
-`serve/tests/subagent_session_start_suppression.rs` was renamed to
+The session-start suppression test was renamed to
 `serve/tests/subagent_hook_behavior.rs`, dropping the test that exercised the
 removed gate and keeping the two that describe behavior still real. Full
 account: `INJECTION-FRAMING.md`'s own "Addendum (2026-08-05)" section.
@@ -840,7 +840,7 @@ all in `serve/src/judge.rs`. The remaining +2 in each total above is
 No pre-existing test outside `capture.rs`/`judge.rs`/`serve.rs`/
 `capture_guard_hook.rs` was touched by the judge-transport work itself. The
 subagent-gating and C3-restoration corrections additionally touched
-`serve/tests/subagent_session_start_suppression.rs` (renamed to
+the session-start suppression test (renamed to
 `serve/tests/subagent_hook_behavior.rs`, per direction - see "SessionStart
 gate removed" above) - `render::FRAMING_LINE` in `serve/src/render.rs` and
 `serve/src/session_start.rs` was left exactly as found and still passes.

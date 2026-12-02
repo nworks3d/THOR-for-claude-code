@@ -82,7 +82,7 @@ pub(crate) fn file_is_direct_child_of(anchor_abs: &Path, file_abs: &Path) -> boo
 /// CURRENT (reuses `anchor_is_current` above, never a second currency
 /// check) and whose protected path is or contains `file_path`. `items` is
 /// expected to already be the caller's own candidate fetch - see this
-/// function's caller in `serve/src/bin/serve.rs`: `live::candidates_for`
+/// function's caller in `serve/src/guard_verdict/live_pool.rs`: `live::candidates_for`
 /// with BOTH a `Path` and a `Dir` placeholder target, never `rank::select`
 /// (see this module's own doc comment for why `rank::select`'s matching is
 /// the wrong tool here). Worst-first ordering is moot among matches (every

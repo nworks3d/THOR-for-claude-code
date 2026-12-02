@@ -11,7 +11,7 @@ use super::*;
 // anything below). This sidecar is a one-way ledger: nothing here ever
 // reads it, and nothing here ever decides a block from it -
 // `stale_in_content`/`stale_in_location` are called purely for their return
-// value, which the caller (`serve/src/bin/serve.rs`) folds into the file
+// value, which the caller (`serve/src/bin/serve/pre_tool_guard.rs`) folds into the file
 // with `record_stale_text` ALONGSIDE the real block decision
 // (`find_violation`/`find_location_violation`), never in a way that can
 // change it.
@@ -126,7 +126,7 @@ pub fn stale_in_content(ranked: &[RankedItem], file_path: &str, root: Option<&Pa
 
 /// The location guard's own mirror of `stale_in_content` above, over `items`
 /// (the caller's own `Path`+`Dir`-narrowed candidate pool - see
-/// `bin/serve.rs`'s own comment on why that pool is fetched the way it is,
+/// `serve/src/guard_verdict/entry.rs`'s own comment on why that pool is fetched the way it is,
 /// never through `rank::select`). "Matches the file being written" means
 /// something different here than it does for the content guard above:
 /// `items` is NOT already narrowed to this exact file (the placeholder

@@ -39,7 +39,8 @@ pub fn launch_problem(serve_exe: &Path) -> Option<String> {
 /// The four hooks the CONTRACT asks for: session start, before a tool call,
 /// per prompt, and at the end of a turn (Stop) - all four calling the same
 /// `serve hook --db <db>` command,
-/// exactly like `serve/src/bin/serve.rs`'s own `hook` subcommand expects
+/// exactly like the `hook` subcommand of `serve/src/bin/serve.rs` (run by `cmd_hook` in
+/// `serve/src/bin/serve/hook_entry.rs`) expects
 /// (it tells the events apart by the JSON payload's `hook_event_name`, not by
 /// which command line ran it).
 ///

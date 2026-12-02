@@ -108,7 +108,7 @@ pub fn current_depth() -> u32 {
 
 /// Whether THIS process is a descendant of a judge invocation - the one
 /// question both guards actually gate on (`cmd_hook` in `serve/src/bin/
-/// serve.rs`, and `judge::run_judge_command`).
+/// serve/hook_entry.rs`, and `judge::run_judge_command`).
 pub fn is_reentrant() -> bool {
     is_reentrant_at(current_depth())
 }
