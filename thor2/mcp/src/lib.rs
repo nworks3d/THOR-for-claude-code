@@ -436,6 +436,23 @@ fn with_warnings(
     format!("{success}\n{}", notes.join("\n"))
 }
 
+/// The reply of a write of a Report with the line that proposes storing its owner agreements as
+/// notes (`serve::report_decisions`). The write has happened; the line only informs.
+fn with_report_proposal(
+    reply: String,
+    store: &thor_core::event_store::EventStore,
+    session_id: Option<&str>,
+    written: &model::item::Item,
+    before: Option<&model::item::Item>,
+) -> String {
+    let Some(db) = store.path() else { return reply };
+    match serve::report_decisions::proposal_line(&db, session_id, written, before) {
+        Some(line) => format!("{reply}
+{line}"),
+        None => reply,
+    }
+}
+
 /// The moments that, in helper-agent mode, only a helper agent runs: the main
 /// session judges and writes the briefs but never pushes or deploys itself.
 const HELPER_ONLY_MOMENTS: [&str; 2] = ["push", "deploy"];
@@ -2798,6 +2815,12 @@ pub struct LookupArgs {
     /// see `key` above for the door that actually answers one.
     #[serde(default)]
     pub kind: Option<String>,
+    /// Keep THOR's own evaluation reports in a search answer. Left out by
+    /// default (they are long and restate the notes they judged); they stay in
+    /// when `kind` names report, when the query names the `evaluation-report`
+    /// tag, or when the query is an `eval-` id.
+    #[serde(default)]
+    pub include_evaluations: Option<bool>,
 }
 
 
@@ -3530,7 +3553,7 @@ impl ThorMcpServer {
             ) {
                 Ok(event) => {
                     let files = registered_root(s, &item);
-                    Ok(with_warnings(
+                    let reply = with_warnings(
                         format!(
                             "stored '{}' ({:?}, event seq {}){}",
                             item.id,
@@ -3544,7 +3567,8 @@ impl ThorMcpServer {
                         Some(s),
                         notes,
                         &corpus,
-                    ))
+                    );
+                    Ok(with_report_proposal(reply, s, session.session_id.as_deref(), &item, None))
                 }
                 Err(e) => Err(with_scope_menu(format!("REFUSED: {e}"), s)),
             }
@@ -3789,7 +3813,8 @@ impl ThorMcpServer {
                     // receipt a remember gives.
                     success.push_str(&evaluation_receipt(s, &written, ctx.as_ref(), event.seq));
                     let files = registered_root(s, &written);
-                    Ok(with_warnings(success, &written, Some(&existing), files.as_deref(), Some(s), notes, &corpus))
+                    let reply = with_warnings(success, &written, Some(&existing), files.as_deref(), Some(s), notes, &corpus);
+                    Ok(with_report_proposal(reply, s, session.session_id.as_deref(), &written, Some(&existing)))
                 }
                 Err(e) => Err(with_scope_menu(format!("REFUSED: {e}"), s)),
             }
@@ -3894,7 +3919,7 @@ impl ThorMcpServer {
         .await
     }
 
-    #[tool(description = "Code lane: searches THOR's memory - every project, archive kinds (Report, Chunk) included - never scoped to only the current project. Call this before remember, so an existing near-duplicate becomes a revise instead. No arguments returns the catalogue of scopes; scope alone lists everything filed there; scope with query narrows a search to it; query alone searches everywhere; key answers only a Lookup item's own exact key (query, scope and kind are then ignored); kind narrows a search to rule, orientation, report or chunk - several at once with a comma, and 'fires' as shorthand for every kind that can fire at a moment, which is what you want when the fact has to steer an action (case-insensitive, an obvious plural such as 'rules' accepted) - without it, Report hits tend to dominate a plain search since their own text runs long, and asking for kind lookup is refused rather than silently answered empty, since a Lookup register only ever answers to its own key. Read-only, and never an injection surface - nothing here reaches you unprompted. A query word is looked for in an item's text, tags and id: an id is read as words only when it is a readable slug and the word has 4 or more letters, or when the word is the whole id (so a machine-made id can be pasted whole); a hit found only by its id comes after the others. When no item holds the exact words, a multi-word query is tried again with each long word matched by its first letters (other word forms), and the reply says so in one line. A lookup with no clear hit is not an answer: check the project's own files, and say 'not found' rather than guess. Replies with up to 25 matching lines (id, kind, text) and how many more exist, the catalogue, or a plain 'no matches'. The whole reply stays near 20000 characters: a long body (a Report) is cut to its first part and says to use get with its id for the rest, short rules stay whole, and the reply ends with how many were cut.", annotations(title = "Search the memory", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Code lane: searches THOR's memory - every project, archive kinds (Report, Chunk) included - never scoped to only the current project. Call this before remember, so an existing near-duplicate becomes a revise instead. No arguments returns the catalogue of scopes; scope alone lists everything filed there; scope with query narrows a search to it; query alone searches everywhere; key answers only a Lookup item's own exact key (query, scope and kind are then ignored); kind narrows a search to rule, orientation, report or chunk - several at once with a comma, and 'fires' as shorthand for every kind that can fire at a moment, which is what you want when the fact has to steer an action (case-insensitive, an obvious plural such as 'rules' accepted) - without it, Report hits tend to dominate a plain search since their own text runs long, and asking for kind lookup is refused rather than silently answered empty, since a Lookup register only ever answers to its own key. THOR's own evaluation reports are left out of a search answer (the reply says how many); pass kind: report, include_evaluations: true, a query that names the evaluation-report tag, or an eval- id to get them, and note that other Reports rank after rules, orientations and chunks. Read-only, and never an injection surface - nothing here reaches you unprompted. A query word is looked for in an item's text, tags and id: an id is read as words only when it is a readable slug and the word has 4 or more letters, or when the word is the whole id (so a machine-made id can be pasted whole); a hit found only by its id comes after the others. When no item holds the exact words, a multi-word query is tried again with each long word matched by its first letters (other word forms), and the reply says so in one line. A lookup with no clear hit is not an answer: check the project's own files, and say 'not found' rather than guess. Replies with up to 25 matching lines (id, kind, text) and how many more exist, the catalogue, or a plain 'no matches'. The whole reply stays near 20000 characters: a long body (a Report) is cut to its first part and says to use get with its id for the rest, short rules stay whole, and the reply ends with how many were cut.", annotations(title = "Search the memory", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn lookup(&self, Parameters(args): Parameters<LookupArgs>) -> String {
         let vectors = self.vectors.clone();
         #[cfg(feature = "semantic")]
@@ -3956,26 +3981,21 @@ impl ThorMcpServer {
                 Some(_) => serve::lookup::search(s, query),
                 None => serve::lookup::search(s, query),
             };
-            // Narrowing to one scope happens LAST, on the finished ranking, so
-            // a scoped search returns exactly the hits an unscoped one would
-            // have returned in the same order - minus the ones filed
-            // elsewhere. It can never surface something the plain search
-            // would not have found.
-            let hits = match scope {
-                Some(sc) => serve::lookup::only_scope(hits, sc),
-                None => hits,
-            };
-            // Captured HERE, after scope but before kind, so a kind-filtered
-            // empty answer can say how many hits of OTHER kinds this exact
-            // (scope-narrowed) ranking found - see `other_kind_hint`'s own
-            // doc comment. When `kind` is never given below, this equals
-            // `hits.len()` at the empty check anyway, so it is harmless to
-            // have computed it regardless.
-            let unfiltered_count = hits.len();
-            // Kind narrows LAST, on top of the scope-narrowed ranking, so the
-            // three arguments compose: a query+scope+kind search returns
-            // exactly what query+scope would have, minus the other kinds.
-            let hits = serve::lookup::only_kinds(hits, &kinds);
+            // The shared finishing step (`serve::lookup::finish`, the CLI's own too): the scope
+            // narrows the finished ranking, the kinds narrow it again, evaluation reports go
+            // unless asked for, and the other Reports rank behind the rules. It only ever
+            // removes or moves hits, so a scoped search is the unscoped one minus what is filed
+            // elsewhere. `unfiltered_count` is what `other_kind_hint` names when a kind
+            // filter leaves nothing.
+            let serve::lookup::Finished { hits, unfiltered_count, evaluations_left_out } = serve::lookup::finish(
+                hits,
+                &serve::lookup::Ask {
+                    query,
+                    scope,
+                    kinds: &kinds,
+                    include_evaluations: args.include_evaluations.unwrap_or(false),
+                },
+            );
             // How many the expiry rule held back, so a thin answer is never
             // mistaken for an empty memory (see lookup::search_with_expired),
             // and whether the LITERAL leg (search's own text match) found
@@ -4071,6 +4091,10 @@ impl ThorMcpServer {
                 out.push_str(&format!(
                     "({withheld} match(es) held back: their own expiry date has passed. Ask for one by id with get if you need it.)\n"
                 ));
+            }
+            if let Some(note) = serve::lookup::left_out_note(evaluations_left_out, "kind: report or include_evaluations: true") {
+                out.push_str(&note);
+                out.push('\n');
             }
             if cut > 0 {
                 out.push_str(&format!(
@@ -5417,7 +5441,7 @@ mod tests {
         stored(&srv, "short-zebrafish-rule", "A zebrafish rule that is short and must stay whole.").await;
 
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("zebrafish".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("zebrafish".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.chars().count() <= 20_000, "{} characters", reply.chars().count());
         assert!(reply.contains("A zebrafish rule that is short and must stay whole."), "the short rule stays whole: {reply}");
@@ -5433,7 +5457,7 @@ mod tests {
         let stored = srv.remember(Meta::new(), RawArgs::default(), Parameters(big_report("small-1", "a short octopus note".to_string()))).await;
         assert!(stored.starts_with("stored"), "{stored}");
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("octopus".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("octopus".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.contains("small-1 (Report): a short octopus note\n"), "{reply}");
         assert!(!reply.contains("cut"), "{reply}");
@@ -9706,10 +9730,46 @@ mod tests {
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(b)).await.starts_with("stored"));
 
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("filament".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("filament".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.contains("cross-proj-a"), "{reply}");
         assert!(reply.contains("cross-proj-b"), "expected an item from a different project too: {reply}");
+    }
+
+    /// The agent's tool and the CLI's `search` finish an answer through one function
+    /// (`serve::lookup::finish`): evaluation reports are left out and counted, and come back on
+    /// `kind: report`, on `include_evaluations`, and on an exact id.
+    #[tokio::test]
+    async fn both_doors_onto_lookup_leave_out_evaluation_reports_alike() {
+        let srv = server_knowing(&["test-project"]);
+        let mut weekly = blank_report("eval-shop-2026-12-01");
+        weekly.text = "weekly review of the shop notes".to_string();
+        let mut plain = blank_report("shop-notes");
+        plain.text = "plain notes about the shop".to_string();
+        assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(plain)).await.starts_with("stored"));
+        let filed = remembered_item(&weekly).unwrap();
+        let mut filed = filed;
+        filed.tags = vec![model::store::EVALUATION_REPORT_TAG.to_string()];
+        srv.store.lock().unwrap().append_created_unless_live("s", "l", "a", &filed.id, &model::store::canonical_body(&filed).unwrap()).unwrap();
+
+        let ask = |kind: Option<&str>, include: Option<bool>, query: &str| LookupArgs {
+            scope: None,
+            query: Some(query.to_string()),
+            key: None,
+            kind: kind.map(str::to_string),
+            include_evaluations: include,
+        };
+        let plain_reply = srv.lookup(Parameters(ask(None, None, "shop"))).await;
+        assert!(!plain_reply.contains("eval-shop-2026-12-01"), "{plain_reply}");
+        assert!(plain_reply.contains("(1 evaluation report(s) left out; pass kind: report or include_evaluations: true)"), "{plain_reply}");
+        let flagged = srv.lookup(Parameters(ask(None, Some(true), "shop"))).await;
+        assert!(flagged.contains("eval-shop-2026-12-01") && !flagged.contains("left out"), "{flagged}");
+        let by_kind = srv.lookup(Parameters(ask(Some("report"), None, "shop"))).await;
+        assert!(by_kind.contains("eval-shop-2026-12-01"), "{by_kind}");
+        let by_id = srv.lookup(Parameters(ask(None, None, "eval-shop-2026-12-01"))).await;
+        assert!(by_id.starts_with("eval-shop-2026-12-01"), "{by_id}");
+        let empty = srv.lookup(Parameters(ask(None, None, "weekly review"))).await;
+        assert!(empty.contains("no matches") && empty.contains("1 evaluation report(s) left out"), "{empty}");
     }
 
     #[tokio::test]
@@ -9723,12 +9783,12 @@ mod tests {
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(lookup_item)).await.starts_with("stored"));
 
         let hit = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: None, key: Some("release-checklist".to_string()), kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: None, key: Some("release-checklist".to_string()), kind: None, include_evaluations: None }))
             .await;
         assert!(hit.contains("RELEASE.md"), "{hit}");
 
         let miss = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: None, key: Some("no-such-key".to_string()), kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: None, key: Some("no-such-key".to_string()), kind: None, include_evaluations: None }))
             .await;
         assert!(miss.contains("no lookup found"), "{miss}");
     }
@@ -9754,7 +9814,7 @@ mod tests {
         register.expires = None;
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(register)).await.starts_with("stored"));
 
-        let reply = srv.lookup(Parameters(LookupArgs { scope: None, query: None, key: None, kind: None })).await;
+        let reply = srv.lookup(Parameters(LookupArgs { scope: None, query: None, key: None, kind: None, include_evaluations: None })).await;
         assert!(reply.contains("boeken"), "the scope must be named: {reply}");
         assert!(reply.contains("2 rows"), "the row count must be exact: {reply}");
         assert!(reply.contains("2026-08-11"), "the span must show when it starts: {reply}");
@@ -9772,7 +9832,7 @@ mod tests {
         register.expires = None;
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(register)).await.starts_with("stored"));
 
-        let reply = srv.lookup(Parameters(LookupArgs { scope: None, query: None, key: None, kind: None })).await;
+        let reply = srv.lookup(Parameters(LookupArgs { scope: None, query: None, key: None, kind: None, include_evaluations: None })).await;
         assert!(reply.contains("scope uitgaven"), "the first word of the key is the scope: {reply}");
     }
 
@@ -9797,7 +9857,7 @@ mod tests {
         }
 
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: Some("boeken".to_string()), query: None, key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: Some("boeken".to_string()), query: None, key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.contains("scope boeken: 3 item(s)"), "the true size comes first, seed included: {reply}");
         let listed: Vec<&str> = reply.lines().filter(|l| l.starts_with("  boek-")).collect();
@@ -9821,7 +9881,7 @@ mod tests {
         }
 
         let wide = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("desem".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("desem".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(wide.contains("boek-desem") && wide.contains("recept-desem"), "{wide}");
 
@@ -9831,6 +9891,7 @@ mod tests {
                 query: Some("desem".to_string()),
                 key: None,
                 kind: None,
+                include_evaluations: None,
             }))
             .await;
         assert!(narrow.contains("boek-desem"), "the hit filed here survives: {narrow}");
@@ -10589,7 +10650,7 @@ mod tests {
     async fn an_unknown_scope_names_itself_and_points_back_at_the_catalogue() {
         let srv = server();
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: Some("bestaatniet".to_string()), query: None, key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: Some("bestaatniet".to_string()), query: None, key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.contains("bestaatniet"), "{reply}");
         assert!(reply.contains("no arguments"), "the way back is named: {reply}");
@@ -10617,10 +10678,10 @@ mod tests {
         srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("cache-regression-1"))).await;
 
         let first = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         let second = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert_eq!(first, second, "two consecutive lookups on the same server must answer identically");
         assert!(first.contains("cache-regression-1"), "{first}");
@@ -10650,6 +10711,7 @@ mod tests {
                 query: Some("widget".to_string()),
                 key: None,
                 kind: Some("rules".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("widget-rule"), "the rule must be found: {reply}");
@@ -10689,6 +10751,7 @@ mod tests {
                 query: Some("widget".to_string()),
                 key: None,
                 kind: Some("report".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("widget-in-boeken"), "the matching report inside the scope must survive: {reply}");
@@ -10712,6 +10775,7 @@ mod tests {
                 query: Some("anything".to_string()),
                 key: None,
                 kind: Some("lookup".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("kind 'lookup' is never searchable"), "{reply}");
@@ -10734,6 +10798,7 @@ mod tests {
                 query: Some("findable".to_string()),
                 key: None,
                 kind: Some("bogus".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("unknown 'kind' value 'bogus'"), "{reply}");
@@ -10763,6 +10828,7 @@ mod tests {
                 query: Some("gizmo".to_string()),
                 key: None,
                 kind: Some("rule".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("no matches for 'gizmo'"), "{reply}");
@@ -10787,6 +10853,7 @@ mod tests {
                 query: Some("gizmo".to_string()),
                 key: None,
                 kind: Some("rule".to_string()),
+                include_evaluations: None,
             }))
             .await;
         assert!(reply.contains("1 hit(s) of other kind(s)"), "must name how many other-kind hits the ranking found: {reply}");
@@ -10804,7 +10871,7 @@ mod tests {
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
         let reply = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("gizmo".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("gizmo".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(reply.contains("gizmo-1"), "{reply}");
         assert!(
@@ -10818,7 +10885,7 @@ mod tests {
         let mut report = blank_report("gizmo-1");
         report.text = text.to_string();
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
-        srv.lookup(Parameters(LookupArgs { scope: None, query: Some(query.to_string()), key: None, kind: None }))
+        srv.lookup(Parameters(LookupArgs { scope: None, query: Some(query.to_string()), key: None, kind: None, include_evaluations: None }))
             .await
     }
 
@@ -11186,7 +11253,7 @@ mod tests {
             );
         }
         let found = srv
-            .lookup(Parameters(LookupArgs { scope: None, query: Some("noisy-1".to_string()), key: None, kind: None }))
+            .lookup(Parameters(LookupArgs { scope: None, query: Some("noisy-1".to_string()), key: None, kind: None, include_evaluations: None }))
             .await;
         assert!(found.contains("noisy-1"), "and it must stay findable via lookup: {found}");
     }
@@ -11926,6 +11993,30 @@ mod tests {
         }
         let srv = ThorMcpServer::new(EventStore::new(&db_path).unwrap()).with_root(dir.path().to_path_buf());
         (dir, db_path, srv)
+    }
+
+    #[tokio::test]
+    async fn remember_of_a_report_with_a_decision_still_writes_and_replies_with_the_proposal() {
+        let (_dir, _db, srv) = unpin_fixture();
+        let mut args = blank_report("mobile-vikings-notes");
+        args.project = Some("some-project".to_string());
+        args.text = "Mobile Vikings sends one invoice a month. From now on the invoice is paid by hand.".to_string();
+        let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
+        assert!(reply.starts_with("stored 'mobile-vikings-notes'"), "{reply}");
+        assert!(reply.contains("[THOR] This Report holds 1 sentence(s)"), "{reply}");
+        assert!(reply.contains("From now on the invoice is paid by hand."), "{reply}");
+        assert!(reply.contains("project:\"some-project\""), "{reply}");
+        assert!(model::store::show(&srv.store.lock().unwrap(), "mobile-vikings-notes").is_ok());
+    }
+
+    #[tokio::test]
+    async fn remember_of_a_rule_gets_no_proposal() {
+        let (_dir, _db, srv) = unpin_fixture();
+        let mut args = base_remember("pay-by-hand");
+        args.text = "From now on never force-push to main".to_string();
+        let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
+        assert!(reply.starts_with("stored 'pay-by-hand'"), "{reply}");
+        assert!(!reply.contains("[THOR] This Report"), "{reply}");
     }
 
     /// A serving dated `at`, so the writes after it are dated the same.

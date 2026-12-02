@@ -132,6 +132,12 @@ pub fn recent_texts(db: &Path, session: &str, k: usize) -> Vec<String> {
     found
 }
 
+/// Every prompt the record holds for `session` (at most `KEPT_PER_SESSION`), as the owner typed
+/// them, oldest first.
+pub fn recent_for_session(db: &Path, session: &str) -> Vec<String> {
+    recent_texts(db, session, KEPT_PER_SESSION)
+}
+
 /// Does the record hold any prompt of `session` (of any session when `None`)?
 pub fn has_any(db: &Path, session: Option<&str>) -> bool {
     !own_entries(db, session).is_empty()

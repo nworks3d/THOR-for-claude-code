@@ -635,6 +635,78 @@ pub fn only_kinds(hits: Vec<LookupHit>, kinds: &[Kind]) -> Vec<LookupHit> {
     hits.into_iter().filter(|h| kinds.contains(&h.item.kind)).collect()
 }
 
+/// What a search is asked, as both doors (the agent's `lookup` tool and the CLI's `search`) hand
+/// it to `finish`.
+pub struct Ask<'a> {
+    pub query: &'a str,
+    pub scope: Option<&'a str>,
+    pub kinds: &'a [Kind],
+    pub include_evaluations: bool,
+}
+
+/// A finished answer: the hits in the order they are shown, how many the scope left standing
+/// before the kind filter (for `other_kind_hint`), and how many evaluation reports were left out.
+pub struct Finished {
+    pub hits: Vec<LookupHit>,
+    pub unfiltered_count: usize,
+    pub evaluations_left_out: usize,
+}
+
+/// Take the evaluation reports out of `hits`, and say how many there were. They are THOR's own
+/// weekly filings: long, and they restate the notes they judged, so a plain search drowns in them.
+pub fn without_evaluation_reports(hits: Vec<LookupHit>) -> (Vec<LookupHit>, usize) {
+    let total = hits.len();
+    let kept: Vec<LookupHit> = hits.into_iter().filter(|h| !model::gate::is_evaluation_report(&h.item)).collect();
+    let left_out = total - kept.len();
+    (kept, left_out)
+}
+
+/// Move the Reports that are no evaluation report behind the rules, orientations and chunks,
+/// keeping the order inside each group. A hit whose id is the whole query stays first.
+pub fn reports_after_the_rest(hits: Vec<LookupHit>, query: &str) -> Vec<LookupHit> {
+    let wanted = query.trim();
+    let is_late_report = |h: &LookupHit| h.item.kind == Kind::Report && !model::gate::is_evaluation_report(&h.item);
+    let (mut late, mut first): (Vec<LookupHit>, Vec<LookupHit>) = hits.into_iter().partition(is_late_report);
+    first.append(&mut late);
+    move_to_front(&mut first, Some(wanted), |h| h.id.as_str());
+    first
+}
+
+/// Was an evaluation report asked for? Yes when the kinds name Report, when the caller said so,
+/// when the query names the evaluation tag, or when it is an `eval-` id or the whole id of a hit.
+pub fn evaluations_asked(kinds: &[Kind], include_evaluations: bool, query: &str, hits: &[LookupHit]) -> bool {
+    let wanted = query.trim();
+    kinds.contains(&Kind::Report)
+        || include_evaluations
+        || wanted.to_lowercase().contains(model::store::EVALUATION_REPORT_TAG)
+        || wanted.to_lowercase().starts_with("eval-")
+        || hits.iter().any(|h| h.id == wanted)
+}
+
+/// The one line that names how many evaluation reports an answer left out. `how_to_ask` is the
+/// door's own way to ask for them.
+pub fn left_out_note(count: usize, how_to_ask: &str) -> Option<String> {
+    (count > 0).then(|| format!("({count} evaluation report(s) left out; pass {how_to_ask})"))
+}
+
+/// The last steps of every search answer, shared by both doors so they cannot drift apart: the
+/// scope narrows, the kinds narrow, the evaluation reports go unless asked for, and the Reports
+/// that remain rank behind the rules.
+pub fn finish(hits: Vec<LookupHit>, ask: &Ask) -> Finished {
+    let hits = match ask.scope {
+        Some(scope) => only_scope(hits, scope),
+        None => hits,
+    };
+    let unfiltered_count = hits.len();
+    let hits = only_kinds(hits, ask.kinds);
+    let (hits, evaluations_left_out) = if evaluations_asked(ask.kinds, ask.include_evaluations, ask.query, &hits) {
+        (hits, 0)
+    } else {
+        without_evaluation_reports(hits)
+    };
+    Finished { hits: reports_after_the_rest(hits, ask.query), unfiltered_count, evaluations_left_out }
+}
+
 /// The four kinds a search may be narrowed to. `Kind::Lookup` is deliberately
 /// not among them - see `parse_searchable_kind` for why asking for it is
 /// refused outright rather than quietly answered empty.
@@ -2489,6 +2561,103 @@ mod tests {
         rule.severity = Some(Severity::HouseStyle);
         store::declare(&mut db, "s", "l", "a", &rule).unwrap();
         assert!(by_key(&db, "release-checklist").is_none(), "only a real Lookup's key may answer here");
+    }
+
+    // ------------------------------------------------ evaluation reports in a search answer
+
+    fn evaluation_report(id: &str, text: &str) -> Item {
+        let mut report = item(id, Kind::Report, text, None);
+        report.tags = vec![model::store::EVALUATION_REPORT_TAG.to_string()];
+        report
+    }
+
+    fn hit(item: Item) -> LookupHit {
+        LookupHit { id: item.id.clone(), item }
+    }
+
+    fn mixed_hits() -> Vec<LookupHit> {
+        vec![
+            hit(evaluation_report("eval-shop-2026-12-01", "weekly review of the shop notes")),
+            hit(item("shop-notes", Kind::Report, "plain notes about the shop", None)),
+            hit(item("shop-rule", Kind::Rule, "the shop rule", None)),
+        ]
+    }
+
+    fn ask<'a>(query: &'a str, kinds: &'a [Kind], include_evaluations: bool) -> Ask<'a> {
+        Ask { query, scope: None, kinds, include_evaluations }
+    }
+
+    #[test]
+    fn plain_query_omits_evaluation_reports_and_counts_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["shop-rule", "shop-notes"]);
+        assert_eq!(done.evaluations_left_out, 1);
+    }
+
+    #[test]
+    fn kind_report_keeps_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[Kind::Report], false));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert!(ids(&done.hits).contains(&"eval-shop-2026-12-01"));
+    }
+
+    #[test]
+    fn flag_keeps_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[], true));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert!(ids(&done.hits).contains(&"eval-shop-2026-12-01"));
+    }
+
+    #[test]
+    fn query_naming_the_tag_keeps_them() {
+        let done = finish(mixed_hits(), &ask("Evaluation-Report shop", &[], false));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert_eq!(done.hits.len(), 3);
+    }
+
+    #[test]
+    fn exact_id_query_returns_the_report_first() {
+        let done = finish(mixed_hits(), &ask("eval-shop-2026-12-01", &[], false));
+        assert_eq!(ids(&done.hits)[0], "eval-shop-2026-12-01");
+        assert_eq!(done.evaluations_left_out, 0);
+        let exact = finish(mixed_hits(), &ask("shop-notes", &[], false));
+        assert_eq!(ids(&exact.hits)[0], "shop-notes", "a hit whose id is the query stays first");
+    }
+
+    #[test]
+    fn other_reports_rank_after_rules() {
+        let hits = vec![
+            hit(item("a-report", Kind::Report, "shop report", None)),
+            hit(item("a-chunk", Kind::Chunk, "shop chunk", None)),
+            hit(item("an-orientation", Kind::Orientation, "shop orientation", None)),
+            hit(item("a-rule", Kind::Rule, "shop rule", None)),
+        ];
+        let done = finish(hits, &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["a-chunk", "an-orientation", "a-rule", "a-report"]);
+    }
+
+    #[test]
+    fn rank_among_rules_is_unchanged() {
+        let hits = vec![
+            hit(item("rule-b", Kind::Rule, "shop b", None)),
+            hit(item("rule-a", Kind::Rule, "shop a", None)),
+            hit(item("rule-c", Kind::Rule, "shop c", None)),
+        ];
+        let done = finish(hits, &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["rule-b", "rule-a", "rule-c"]);
+        assert_eq!(done.unfiltered_count, 3);
+    }
+
+    #[test]
+    fn empty_answer_names_the_omitted_count() {
+        let hits = vec![hit(evaluation_report("eval-shop-2026-12-01", "weekly review")), hit(evaluation_report("eval-shop-2026-12-08", "weekly review"))];
+        let done = finish(hits, &ask("review", &[], false));
+        assert!(done.hits.is_empty());
+        assert_eq!(
+            left_out_note(done.evaluations_left_out, "kind: report or include_evaluations: true").as_deref(),
+            Some("(2 evaluation report(s) left out; pass kind: report or include_evaluations: true)")
+        );
+        assert!(left_out_note(0, "x").is_none());
     }
 }
 
