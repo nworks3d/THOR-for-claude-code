@@ -88,14 +88,8 @@ pub enum EventKind {
     /// the three above: it records that enforcement happened, never fact
     /// content. Body carries the rule id, the target, and the reason.
     ///
-    /// WHY THIS EXISTS. Nothing in this log ever recorded that
-    /// the gate did anything. Four independent reviews of this system on one
-    /// day all reached the same place: the gate is the whole reason 2.0 was
-    /// built, and it was the one capability with no measurement at all. This
-    /// project had already been caught twice by exactly that shape - proof
-    /// coverage nobody counted, crowding the contract forbade reporting - and
-    /// both times the lesson was written down and both times it was applied
-    /// to something other than the gate itself.
+    /// Without this the log would never record that the gate did anything,
+    /// and the gate is the one capability whose effect has to be measurable.
     GateRefused,
     /// The write guard STOOD ASIDE: it had something to say and did not say
     /// it, because this session had already been refused for this attempt.

@@ -84,12 +84,11 @@ pub(crate) const MEDIA_GATE_SWITCH: &str = "thor.mediagate.enabled";
 
 /// Make sure THOR's own media gate can never stop a backup commit in `repo`.
 ///
-/// WHY THIS EXISTS. The machine-wide `pre-commit` hook refuses any staged file
-/// above 25 MiB by default, and an export segment is cut at up to
-/// `SEGMENT_MAX_BYTES` (50 MB). Where the hook is wired, the first backup
-/// commit that touched a full segment was refused and the backup stopped
-/// for good: segments of 47.7, 47.7 and 40.5 MB were seen on the owner's PC.
-/// The backup repository is THOR's own, and it holds nothing but the export, so
+/// The machine-wide `pre-commit` hook refuses any staged file above 25 MiB by
+/// default, and an export segment is cut at up to `SEGMENT_MAX_BYTES` (50 MB).
+/// Where the hook is wired, the first backup commit that touches a full
+/// segment would be refused and the backup would stop for good. The backup
+/// repository is THOR's own, and it holds nothing but the export, so
 /// the gate has no job there.
 ///
 /// HOW. `thor.mediagate.enabled=false` in the repository's LOCAL config only:

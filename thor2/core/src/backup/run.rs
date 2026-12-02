@@ -87,8 +87,8 @@ pub(crate) fn backup_inner(
     if let Some(tracking) = tracking.as_deref() {
         if let Some(ahead) = commits_ahead_of(repo, tracking) {
             if ahead > 0 {
-                // A local commit holding a file GitHub will never take (the
-                // old single events.jsonl) would fail every push for ever.
+                // A local commit holding a file GitHub will never take (a
+                // single-file events.jsonl) would fail every push for ever.
                 let dropped = drop_unpushable_backup_commits(repo, subdir, sizes.push_limit_bytes, tracking)?;
                 if dropped > 0 {
                     pushed_note = Some(format!(
@@ -107,11 +107,11 @@ pub(crate) fn backup_inner(
     };
 
     if !force {
-        // Measured from what the REMOTE has, not the local branch - a local
+        // The age is taken from what the REMOTE has, not the local branch - a local
         // commit that never reached the upstream must not make the NEXT run
         // think a backup just landed (see this file's own doc comment). With
-        // no upstream configured at all, there is nothing to measure from
-        // but the local branch, so that stays today's behaviour unchanged.
+        // no upstream configured at all, the local branch is all there is to
+        // measure from.
         let age = match tracking.as_deref() {
             Some(tracking) => last_commit_age_hours_at(repo, subdir, tracking),
             None => last_commit_age_hours(repo, subdir),

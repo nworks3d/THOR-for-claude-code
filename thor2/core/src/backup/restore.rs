@@ -1,9 +1,9 @@
 use super::*;
 
 /// Replay an export into `store` from a path: a folder holding the segments,
-/// one segment or legacy single file, or the old `events.jsonl` path (which
-/// no longer exists once the export is segmented - the segments beside it are
-/// read instead). Returns the number of events restored.
+/// one segment or a single-file export, or an `events.jsonl` path that does not
+/// exist because the export is segmented (the segments beside it are read
+/// instead). Returns the number of events restored.
 pub fn restore_path(store: &mut EventStore, path: &Path) -> anyhow::Result<usize> {
     let files: Vec<std::path::PathBuf> = if path.is_file() {
         vec![path.to_path_buf()]

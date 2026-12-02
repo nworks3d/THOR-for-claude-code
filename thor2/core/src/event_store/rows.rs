@@ -9,7 +9,7 @@ pub(crate) fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
     // exists only to be matched against `EventKind::from_name` and thrown away
     // immediately after, so the allocation `get::<_, String>` would do on
     // EVERY row (this runs once per row of the whole log, not just the head
-    // set) was pure waste. Every other field is returned to the caller, so it
+    // set) would be pure waste. Every other field is returned to the caller, so it
     // still needs its own owned `String`.
     let kind_str: &str = row.get_ref(5)?.as_str()?;
     Ok(Event {

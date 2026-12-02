@@ -24,8 +24,8 @@ const DEBOUNCE_HOURS: u64 = 20;
 
 /// One export segment never grows past this many bytes. GitHub refuses any
 /// file over 100 MiB (104,857,600 bytes) and warns above 50 MB, so a segment
-/// is cut well under both: the single `events.jsonl` crossed the limit on
-/// And every backup since then failed at the push.
+/// is cut well under both. A single `events.jsonl` that grows past the limit
+/// would make every later backup fail at the push.
 pub const SEGMENT_MAX_BYTES: usize = 50_000_000;
 
 /// A local, never-pushed commit holding an object bigger than this can never

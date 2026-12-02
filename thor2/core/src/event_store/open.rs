@@ -69,8 +69,8 @@ impl EventStore {
         // more than once in a single hook call (the heads projection join,
         // then the verdict read of the decay context), and the
         // default cache is smaller than the log on any real store, so the
-        // second and third reads were paying for a disk fetch that the first
-        // read had already done moments earlier. Read-only tuning: changes
+        // second and third reads would pay for a disk fetch that the first
+        // read already did moments earlier. Read-only tuning: changes
         // nothing about what any query returns.
         conn.execute_batch("PRAGMA cache_size = -20000")?;
         cap_wal_size(&conn)?;
