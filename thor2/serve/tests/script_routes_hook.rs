@@ -207,7 +207,20 @@ fn the_guards_verdict_is_the_same_with_and_without_routes() {
 #[test]
 fn no_guard_module_reads_a_route() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for file in ["guard_verdict.rs", "absent_guard.rs", "capture.rs", "stale_guard.rs"] {
+    for file in [
+        "guard_verdict.rs",
+        "guard_verdict/entry.rs",
+        "guard_verdict/live_pool.rs",
+        "guard_verdict/paths.rs",
+        "guard_verdict/projects.rs",
+        "absent_guard.rs",
+        "capture.rs",
+        "capture/mode.rs",
+        "capture/rulebook.rs",
+        "capture/marker.rs",
+        "capture/stop.rs",
+        "stale_guard.rs",
+    ] {
         let text = std::fs::read_to_string(src.join(file)).unwrap();
         for forbidden in ["script_routes", ".routes", "add_script_routes"] {
             assert!(!text.contains(forbidden), "{file} must not read a route ({forbidden})");

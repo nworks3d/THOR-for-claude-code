@@ -2942,8 +2942,15 @@ pub fn stored_item(item: &Item, trial: &Trial) -> Option<Item> {
 /// (`model::shell`), which rules reach a call (`rank`), and how the guard
 /// answers (`guard_verdict`). A trial verdict is only as good as the matcher
 /// that made it, so the verdict records a hash of these.
-const MATCHER_SOURCES: [&str; 3] =
-    [include_str!("../../model/src/shell.rs"), include_str!("rank.rs"), include_str!("guard_verdict.rs")];
+const MATCHER_SOURCES: [&str; 7] = [
+    include_str!("../../model/src/shell.rs"),
+    include_str!("rank.rs"),
+    include_str!("guard_verdict.rs"),
+    include_str!("guard_verdict/entry.rs"),
+    include_str!("guard_verdict/projects.rs"),
+    include_str!("guard_verdict/live_pool.rs"),
+    include_str!("guard_verdict/paths.rs"),
+];
 
 /// `source` without its blank lines, full-line comments and the indentation
 /// and line endings around the rest: a comment or a reformat is no change of

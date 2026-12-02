@@ -101,7 +101,7 @@ fn every_injection_surface_caller_applies_retain_live() {
 /// `first_check_path_dir_violation`, `find_requires_violation`,
 /// `first_command_violation`, `find_missing_required`, `find_forbidden_
 /// violation`) lives in `absent_guard.rs`, and the pools they are handed are
-/// fetched in `guard_verdict.rs` straight off `live::candidates_for`/
+/// fetched in `guard_verdict.rs` and its parts straight off `live::candidates_for`/
 /// `live::live_items`/`live::always_candidates` - never through
 /// `decay::retain_live` or `DecayContext::is_stale`. This is the static half
 /// of that proof: neither source names any of decay's own machinery at all,
@@ -115,7 +115,14 @@ fn the_write_guard_never_applies_decay_to_its_candidate_pool() {
         .parent()
         .expect("serve/ has a parent directory (the workspace root)")
         .to_path_buf();
-    for file in ["serve/src/absent_guard.rs", "serve/src/guard_verdict.rs"] {
+    for file in [
+        "serve/src/absent_guard.rs",
+        "serve/src/guard_verdict.rs",
+        "serve/src/guard_verdict/entry.rs",
+        "serve/src/guard_verdict/live_pool.rs",
+        "serve/src/guard_verdict/paths.rs",
+        "serve/src/guard_verdict/projects.rs",
+    ] {
         let source = std::fs::read_to_string(workspace_root.join(file))
             .unwrap_or_else(|e| panic!("{file} must be readable: {e}"));
         for needle in ["decay::", "DecayContext", "retain_live", "is_stale"] {
