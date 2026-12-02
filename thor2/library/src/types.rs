@@ -49,31 +49,10 @@ pub enum Reached {
     Phrase,
     EveryWord,
     Prefix,
-    /// Not every word was found, and that is not a reason to answer nothing.
-    ///
-    /// Why: "eiwit training spier
-    /// creatine gym" returned nothing at all, on a library holding an entry
-    /// about protein and creatine - because one word of the five ("gym") was
-    /// absent, and every step before this one demands ALL of them. A search
-    /// that only answers a perfect question is a search you have to guess
-    /// your way into.
+    /// Not every word was found, which is no reason to answer nothing: one
+    /// absent word ("gym" in a five-word question) must not hide an entry
+    /// that holds the other four.
     SomeWords { matched: usize, of: usize },
-}
-
-impl Reached {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Reached::Phrase => "on the exact phrase",
-            Reached::EveryWord => "on every word you used",
-            Reached::Prefix => "on the start of your words, so these are near misses on wording",
-            Reached::SomeWords { matched, of } => {
-                // Leaked as a leading number by `render_found`, because a
-                // &'static str cannot carry a count.
-                let _ = (matched, of);
-                "on some of your words - the rest of what you typed is not in here"
-            }
-        }
-    }
 }
 
 /// The answer to a search. There is no empty variant on purpose: a library

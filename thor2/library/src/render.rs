@@ -24,10 +24,9 @@ pub fn render_shelf(shelf: &str, entries: &[Entry], shown: usize, total: usize) 
     if entries.is_empty() {
         return format!("shelf '{shelf}' is empty.\n");
     }
-    // WHY `total` IS A SEPARATE NUMBER: a listing narrowed by a label must not
-    // print its own length as the size of the shelf, so "shelf eten: 12
-    // entries" appeared for a shelf holding 25. A reader who believes that
-    // number stops looking for the other thirteen.
+    // `total` is a separate number because a listing narrowed by a label must
+    // not print its own length as the size of the shelf: a reader who believes
+    // "shelf eten: 12 entries" stops looking for the others.
     let mut out = if total > entries.len() {
         format!("shelf {shelf}: {} of {total} entries, narrowed by your label\n", entries.len())
     } else {
@@ -60,7 +59,9 @@ pub fn render_found(found: &Found, shown: usize) -> String {
                 Reached::SomeWords { matched, of } => {
                     format!("on {matched} of the {of} words you used - the rest is not in here")
                 }
-                other => other.as_str().to_string(),
+                Reached::Phrase => "on the exact phrase".to_string(),
+                Reached::EveryWord => "on every word you used".to_string(),
+                Reached::Prefix => "on the start of your words, so these are near misses on wording".to_string(),
             };
             let mut out = format!("{} match(es), {how}\n", entries.len());
             for e in entries.iter().take(shown) {

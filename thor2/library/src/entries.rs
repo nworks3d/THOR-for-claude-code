@@ -90,16 +90,12 @@ impl Library {
 
     /// Correct an entry that already exists, keeping its number.
     ///
-    /// WHY THIS EXISTS. the only way to fix a title, a typo
-    /// or a wrong label was to retire the entry and file a new one - which
-    /// changes the number every reference points at, and splits one thing's
-    /// story across two entries. The code lane has had `revise` from the
-    /// start, for exactly the reason its own doctrine gives: a memory is to
-    /// MAINTAIN, not only to fill.
+    /// Correcting a title, a typo or a label must not mean retiring the entry
+    /// and filing a new one: that changes the number every reference points
+    /// at and splits one thing's story across two entries.
     ///
-    /// NOTHING IS LOST: the version being replaced is copied into `revision`
-    /// first, so `history` can walk what an entry said before. Same promise
-    /// the event log makes, kept the cheap way.
+    /// Nothing is lost: the version being replaced is copied into `revision`
+    /// first, so `history` can walk what an entry said before.
     pub fn revise(
         &self,
         id: i64,
@@ -171,9 +167,8 @@ impl Library {
 
     /// Move an entry to another shelf, keeping its number and its history.
     ///
-    /// The repair for a misfile. Without it the only way was to retire the
-    /// entry and file it again, which changes the number every reference
-    /// points at and splits one thing's story in two.
+    /// The repair for a misfile; retiring and re-filing would change the
+    /// number every reference points at.
     pub fn move_to(&self, id: i64, shelf: &str) -> Result<(), Refusal> {
         let Some(entry) = self.get(id).map_err(|e| Refusal::new(e, "the library could not be read"))? else {
             return Err(Refusal::new(format!("no entry {id}"), "check the number in the shelf listing"));

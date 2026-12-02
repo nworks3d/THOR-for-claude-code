@@ -22,9 +22,8 @@ fn retiring_without_a_reason_is_refused() {
 
 // -------------------------------------------------------------- revise
 
-/// Why: correcting a typo must not mean retiring the
-/// entry and filing a new one, which changes the number every reference
-/// points at.
+/// Correcting a typo must not mean retiring the entry and filing a new one,
+/// which changes the number every reference points at.
 #[test]
 fn revising_keeps_the_number_and_the_old_version_stays_readable() {
     let (lib, _d) = stocked();

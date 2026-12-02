@@ -1,7 +1,6 @@
 use super::*;
 
-/// Nothing on the code side checked before writing, and near-duplicates
-/// accumulated for months.
+/// Filing is checked before writing, so near-duplicates cannot accumulate.
 #[test]
 fn a_second_entry_saying_the_same_thing_is_refused_pointing_at_the_first() {
     let (lib, _d) = stocked();
