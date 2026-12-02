@@ -76,6 +76,20 @@ fn sed_edits_in_place(seg: &Segment) -> bool {
     })
 }
 
+/// Whether a program that mostly reads is told to write a file: `sort -o`, `sort --output`,
+/// `tree -o`, `uniq` given an output file as its second operand, and any `--output` option (a
+/// `git diff --output=file`). A short-option cluster is looked at as well (`sort -ro file`).
+fn writes_a_file_by_option(seg: &Segment, program: &str) -> bool {
+    let words = seg.head.iter().skip(1).map(String::as_str);
+    let short_o = |w: &str| w.starts_with('-') && !w.starts_with("--") && w[1..].contains('o');
+    match program {
+        "sort" | "tree" if words.clone().any(short_o) => return true,
+        "uniq" if words.clone().filter(|w| !w.starts_with('-')).count() >= 2 => return true,
+        _ => {}
+    }
+    words.clone().any(|w| w == "--output" || w.starts_with("--output="))
+}
+
 /// A redirect target that is no file: the bit bucket (`/dev/null`, `NUL`,
 /// PowerShell's `$null`) or a standard stream. File-descriptor duplication
 /// (`2>&1`) never reaches the segment's redirects at all.
@@ -89,6 +103,9 @@ fn segment_is_read_only(seg: &Segment) -> bool {
         return false;
     }
     let program = program_name(seg);
+    if writes_a_file_by_option(seg, program) {
+        return false;
+    }
     match program {
         "git" => git_subcommand(seg).is_some_and(|sub| READ_ONLY_GIT.contains(&sub)),
         "find" => !seg.head.iter().any(|w| FIND_ACTIONS.contains(&w.as_str())),
@@ -162,6 +179,16 @@ mod tests {
             "rg needle src",
             "cd server && grep -n x lib/a.js",
         ] {
+            assert!(read_only(command), "{command} only reads");
+        }
+    }
+
+    #[test]
+    fn a_reader_told_to_write_a_file_is_not_read_only() {
+        for command in ["sort -o out.txt in.txt", "sort -ro out.txt in.txt", "sort --output=out.txt in.txt", "tree -o out.txt", "uniq in.txt out.txt", "git diff --output=patch.txt"] {
+            assert!(!read_only(command), "{command} writes a file");
+        }
+        for command in ["sort -r in.txt", "uniq in.txt", "tree src"] {
             assert!(read_only(command), "{command} only reads");
         }
     }
