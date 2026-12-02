@@ -29,6 +29,25 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(thor2().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// The text of every file of the store module (`model/src/store/`, its tests
+/// included), joined in path order.
+fn read_store() -> String {
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    collect(&thor2().join("model/src/store"), &mut files);
+    files.sort();
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// The evaluation routine with one space for every run of whitespace, so a
 /// line break in the prose never hides a phrase.
 fn routine() -> String {
@@ -230,7 +249,7 @@ fn agents_md_gives_the_numbers_the_evaluation_really_uses() {
 
 #[test]
 fn neither_sends_an_agent_to_a_bulk_relabel() {
-    let refusal = read("model/src/store.rs");
+    let refusal = read("model/src/store/filing.rs");
     let start = refusal.find("fn check_evaluation_report_filing").expect("the filing gate exists");
     let end = start + refusal[start..].find("\n}\n").expect("the function ends");
     assert!(
@@ -275,7 +294,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
 fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     let routine = routine();
     let note = read("serve/src/eval_session.rs");
-    let model = read("model/src/store.rs");
+    let model = read_store();
     for (phrase, why) in [
         ("A DEMOTION in the batch", "the demotion bullet"),
         ("`retest --id '<id>' --apply`", "exit (a), the retest command in the pre-approved form"),
@@ -345,7 +364,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
         note.contains("1b. PINNED NOTES TO RE-READ") && note.contains("do not unpin it, and do not mark it noise"),
         "the start note must say it"
     );
-    let gate = joined("model/src/store.rs");
+    let gate = squash(read_store().replace("\\\n", ""));
     assert!(
         gate.contains("it is re-read, never unpinned") && gate.contains("do not unpin it, and do not mark it noise"),
         "the filing refusal must say it"

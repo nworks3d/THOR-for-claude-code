@@ -420,7 +420,7 @@ mod tests {
 
     /// The Archive subcommand's own flag wiring - the one thing only this CLI
     /// can prove, mirroring the declare wiring tests above. `store::archive`'s
-    /// behaviour is proven canonically beside the function in store.rs; what
+    /// behaviour is proven canonically beside the function in the store module; what
     /// stays here is that `--id`/`--reason` reach the parameters clap's
     /// kebab-case derivation is expected to name.
     #[test]
