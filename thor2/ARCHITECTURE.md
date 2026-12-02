@@ -78,6 +78,69 @@ starts with `use super::*;`, and an item shared between files is `pub(crate)`.
 - `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
 - `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 
+## The serve crate, capture to work_folders
+
+Each module here is a root file `serve/src/<name>.rs` that keeps the module docs, the imports and
+the re-exports of its parts, so every public path stays what it was. A part starts with
+`use super::*;`, and an item two parts share is `pub(crate)`. The unit tests of a module sit
+beside it in `<name>/tests.rs` (or a named test file); a test file that outgrew one file is split
+into `<name>/tests/` the same way.
+
+- `serve/src/capture/mode.rs`: the capture tier and mode, the mode config and how the mode is resolved.
+- `serve/src/capture/rulebook.rs`: the capture rulebook, its phrase rules, the decision for a prompt and the judge verdict path.
+- `serve/src/capture/marker.rs`: the flag marker of an owner decision, its file, pruning and the debt check.
+- `serve/src/capture/stop.rs`: the Stop and sink verdicts on a marker, the self-adjudication message and the block texts.
+- `serve/src/copy_eval/attestation.rs`: the copy attestation record, its digest, check and verification.
+- `serve/src/copy_eval/session.rs`: finding the connector and the filing of a report in a session transcript.
+- `serve/src/copy_eval/stop.rs`: the copy's weekly-check state and `copy_stop`, the ask and the proof it holds a turn for.
+- `serve/src/copy_eval/settle.rs`: the pending queue of a copy's report and proof at the main machine, and `settle`.
+- `serve/src/corpus/rows.rs`: the size limits, the call and reply rows and how a row is clipped and scrubbed.
+- `serve/src/corpus/store.rs`: appending, pruning and reading the call and reply files.
+- `serve/src/corpus/slice.rs`: the read cursor of a transcript file and `read_slice`, which turns it into call rows.
+- `serve/src/corpus/record.rs`: `read_replies`, the backfill and the recording of the transcripts into the corpus.
+- `serve/src/guard_verdict/entry.rs`: the entry points of the guard: `pre_tool`, `file_write`, `command` and `requires`.
+- `serve/src/guard_verdict/projects.rs`: the project a command segment works in and the scratch folder it made.
+- `serve/src/guard_verdict/live_pool.rs`: `Live`, the live items and candidate pools one guard call reads.
+- `serve/src/guard_verdict/paths.rs`: reading a path, a working folder and the fields of a tool input.
+- `serve/src/guard_verdict/judged_path_tests.rs`, `serve/src/guard_verdict/tool_input_values_tests.rs`, `serve/src/guard_verdict/field_token_shape_tests.rs`: the unit tests of the path and tool-input readers.
+- `serve/src/input/clamp.rs`: the limits on a hook payload and how an over-long text is cut.
+- `serve/src/input/shell_writes.rs`: what files a shell command writes, read from its segments.
+- `serve/src/input/extreme_input_tests.rs`: the tests of the payload limits.
+- `serve/src/inventory/places.rs`: which folders are broad, system or scratch places, and the folder-name comparison.
+- `serve/src/inventory/sessions.rs`: reading the earlier sessions and building the `Inventory`.
+- `serve/src/inventory/snapshot.rs`: the snapshot of loose files and what has vanished since.
+- `serve/src/inventory/render.rs`: the inventory as text and the digest of one session.
+- `serve/src/prove/reality.rs`: what the log and the file history say about a rule (`Reality`, `bitten`).
+- `serve/src/prove/proof.rs`: the trial of a rule's check, per check kind (`prove`, `prove_clean`).
+- `serve/src/prove/teeth_box.rs`: the teeth label of a rule and the hint that goes with it.
+- `serve/src/rank/route_tests.rs`, `serve/src/rank/tests/`: the ranking tests, one file per behaviour (projects, moments, targets, read-only calls, ordering).
+- `serve/src/route_probe/rows.rs`: the literals of a rule, what one recorded call reached, and its example and missing binding.
+- `serve/src/route_probe/gaps.rs`: probing the rules against the calls and the gaps found.
+- `serve/src/route_probe/disk.rs`: the scripts a call runs, read from disk, and `probe_with`.
+- `serve/src/route_probe/lines.rs`: the gaps as text and the lines the evaluation shows.
+- `serve/src/said/collect.rs`: finding the owner's messages in the transcripts of one project.
+- `serve/src/said/resume.rs`: the time-boxed, resumable collection and its progress.
+- `serve/src/said/cursor.rs`: the cursor, the freeze at the start of an evaluation and the printed list.
+- `serve/src/said/evidence.rs`: recognising that a command printed the list and recording that evidence.
+- `serve/src/session_start/render.rs`: the pinned-note block, its byte budget and the note for what does not fit.
+- `serve/src/session_start/extras.rs`: the lines the start adds after the notes (recent facts, shared and project extras, open points).
+- `serve/src/session_start/headless.rs`: attended and headless sessions, what a headless start leaves out and the compact reminder.
+- `serve/src/shell/tests/`: the shell reader's tests (compound shapes, boundaries, the scanner, folders, PowerShell, requires answers, exemptions).
+- `serve/src/sweep/state.rs`: the sweep's kept state, `Judge` and the fingerprint of a rule.
+- `serve/src/sweep/rows.rs`: excerpts of a call, the options, the report types and the times a rule changed.
+- `serve/src/sweep/calls.rs`: `run` and the replay of the recorded calls through the guard.
+- `serve/src/sweep/replies.rs`: the replay of the recorded replies through the answer rulebook.
+- `serve/src/sweep/report.rs`: building the report, its doctor and detail lines and `would_refuse_note`.
+- `serve/src/thor_bugs/findings.rs`: the signals, the findings and the text of each one.
+- `serve/src/thor_bugs/book.rs`: the candidate book, the mode file, the hook panics and the upsert of a finding.
+- `serve/src/vectors/split_tests.rs`: the tests of the splitting of a text for embedding.
+- `serve/src/work_folders/settings.rs`: the work-folders settings file, folder checks and the time-boxed reader.
+- `serve/src/work_folders/temp.rs`: the temp-until-live folder and what is judged old or live there.
+- `serve/src/work_folders/tools.rs`: the tools folder, its README summaries and the overview text.
+- `serve/src/work_folders/cache_lines.rs`: the overview cache, and the session-start and doctor lines built from both folders.
+- `serve/examples/guard_acceptance/`: the write-guard acceptance run; `fixtures.rs` builds the rules and files, `cases.rs` holds the cases.
+- `serve/examples/check_lint/` and `serve/examples/redundancy_gate/`: each example is a `main.rs` with its tests in `tests.rs`.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,
