@@ -74,9 +74,7 @@ fn prune(file: &Path, now: i64) {
     let text = String::from_utf8_lossy(&bytes);
     let from = now - KEEP_DAYS * 24 * 3600;
     let kept: Vec<&str> = text.lines().filter(|l| crate::corpus::line_time(l).is_some_and(|t| t >= from)).collect();
-    let _ = crate::store_dir::write_always(file, format!("{}
-", kept.join("
-")));
+    let _ = crate::store_dir::write_always(file, format!("{}\n", kept.join("\n")));
 }
 
 /// One hook call showed `shown` facts in full and left `suppressed` repeats

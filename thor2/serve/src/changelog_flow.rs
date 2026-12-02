@@ -162,7 +162,7 @@ pub fn commit_line(project: &str, install: &str, db: &Path) -> String {
 /// read or written means the line is shown, never lost.
 pub fn ask_once_this_session(db: &Path, session_id: &str, project: &str, record: bool) -> bool {
     let file = thor_core::sidecar::beside(db, ASKED_FILE);
-    let entry = format!("{session_id}	{}", key_of(project));
+    let entry = format!("{session_id}\t{}", key_of(project));
     let seen = |asked: &Vec<String>| asked.contains(&entry);
     if !record {
         let asked: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

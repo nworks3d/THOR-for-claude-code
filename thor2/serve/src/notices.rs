@@ -5,7 +5,7 @@
 //! agent to do about either. They are shown at most once per day per project; `doctor` has both
 //! whenever the owner wants them.
 //!
-//! One small file beside the store, `info-notice-log.json`: `{"<project>	<kind>": <unix time
+//! One small file beside the store, `info-notice-log.json`: `{"<project>\t<kind>": <unix time
 //! last shown>}`. Changed under its lock; best effort like every sidecar: a file that cannot be
 //! read or written means the line is shown, never that it is lost.
 
@@ -27,7 +27,7 @@ fn path(db: &Path) -> PathBuf {
 /// `record`, a due line is stamped shown now, so the next start stays quiet.
 pub fn due(db: &Path, project: &str, kind: &str, now: i64, record: bool) -> bool {
     type Log = BTreeMap<String, i64>;
-    let key = format!("{project}	{kind}");
+    let key = format!("{project}\t{kind}");
     let quiet = |log: &Log| log.get(&key).is_some_and(|last| *last <= now && now - *last < QUIET_SECONDS);
     if !record {
         let log: Log = std::fs::read_to_string(path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
