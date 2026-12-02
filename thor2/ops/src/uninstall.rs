@@ -51,9 +51,6 @@ impl Targets {
     /// named by hand (`--settings`, `--mcp-json`); they win. `None` when a file is
     /// neither named nor findable (no home folder at all).
     ///
-    /// Until 4.8 the uninstall was told the home folder's files, and on a machine
-    /// with `CLAUDE_CONFIG_DIR` set it looked in `~/.claude` for hooks that the
-    /// install had put elsewhere, found nothing to remove and said so.
     pub fn found(
         config_dir: Option<&std::ffi::OsStr>,
         home: Option<&std::ffi::OsStr>,
@@ -118,9 +115,16 @@ pub struct PhaseOneReport {
     pub git_hooks_path_cleared: Option<String>,
     /// `Some(path)` when git's hooks folder is somebody else's and was left.
     pub git_hooks_path_left: Option<String>,
+    /// What could not be removed, each with its reason.
+    pub problems: Vec<String>,
 }
 
 impl PhaseOneReport {
+    /// Whether something THOR owns could not be removed.
+    pub fn has_problems(&self) -> bool {
+        !self.problems.is_empty()
+    }
+
     pub fn nothing_to_remove(&self) -> bool {
         self.hooks_removed == 0
             && !self.tool_server_removed
@@ -149,7 +153,10 @@ impl PhaseOneReport {
         if let Some(path) = &self.git_hooks_path_left {
             lines.push(format!("= git's helper folder ({path}) is not THOR's, so it was left alone"));
         }
-        if self.nothing_to_remove() {
+        for problem in &self.problems {
+            lines.push(format!("! {problem}"));
+        }
+        if self.nothing_to_remove() && self.problems.is_empty() {
             lines.push("= nothing of THOR was left in Claude Code's settings".to_string());
         }
         lines.push("Next step: close Claude Code completely and open it again, then say: finish removing THOR.".to_string());
@@ -353,8 +360,21 @@ pub fn phase_one(targets: &Targets, git: &dyn GitHooksPath) -> anyhow::Result<Ph
     report.tool_server_removed = remove_thor_tool_server(&targets.claude_json)?;
 
     if let Some(path) = targets.eval_command.as_ref().filter(|p| p.exists()) {
-        let ours = std::fs::read_to_string(path).map(|t| t.to_lowercase().contains("thor")).unwrap_or(false);
-        if ours && std::fs::remove_file(path).is_ok() {
+        let ours = std::fs::read_to_string(path)
+            .map(|t| t.to_lowercase().contains("thor"))
+            .unwrap_or(false);
+        let removed = if ours {
+            Some(std::fs::remove_file(path))
+        } else {
+            None
+        };
+        if let Some(Err(e)) = &removed {
+            report.problems.push(format!(
+                "the /thor-eval command ({}) could not be removed ({e})",
+                path.display()
+            ));
+        }
+        if matches!(removed, Some(Ok(()))) {
             report.eval_command_removed = true;
             // The folder THOR's routine sat in goes too, but only when nothing else is in it
             // (somebody else's command, or a folder that was never ours, stays).
@@ -370,6 +390,10 @@ pub fn phase_one(targets: &Targets, git: &dyn GitHooksPath) -> anyhow::Result<Ph
         if hooks_path_is_thors(Some(&current), &targets.db) {
             if git.unset() {
                 report.git_hooks_path_cleared = Some(current);
+            } else {
+                report.problems.push(format!(
+                    "git's helper folder ({current}) is THOR's but git would not clear it"
+                ));
             }
         } else {
             report.git_hooks_path_left = Some(current);
@@ -437,23 +461,43 @@ pub struct PhaseTwoReport {
     pub backup_copies_removed: Vec<PathBuf>,
     pub memory_deleted: Vec<PathBuf>,
     pub memory_kept: Option<PathBuf>,
+    /// What could not be removed, each with its reason.
+    pub problems: Vec<String>,
     /// The folder of the programs, for the assistant to delete itself.
     pub program_folder: PathBuf,
 }
 
 impl PhaseTwoReport {
+    /// Record one deletion under the memory: listed when it worked, a problem line when it did not.
+    fn record_deletion(&mut self, path: &Path, result: std::io::Result<()>) {
+        match result {
+            Ok(()) => self.memory_deleted.push(path.to_path_buf()),
+            Err(e) => self
+                .problems
+                .push(format!("{} could not be removed ({e})", path.display())),
+        }
+    }
+
+    /// Whether something THOR owns could not be removed.
+    pub fn has_problems(&self) -> bool {
+        !self.problems.is_empty()
+    }
+
     pub fn plain_lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         for path in &self.backup_copies_removed {
             lines.push(format!("+ removed THOR's saved copy of a Claude Code settings file ({})", path.display()));
         }
-        if !self.memory_deleted.is_empty() {
+        if !self.memory_deleted.is_empty() && self.problems.is_empty() {
             // These are files and folders, not notes: say so, never a count of notes.
             lines.push(format!(
                 "+ deleted your memory, as you asked: the memory file and the {} other file(s) and folder(s) THOR kept beside it",
                 self.memory_deleted.len().saturating_sub(1)
             ));
             lines.push("= kept, if you have them: THOR's safety copies (backup-repo) and your personal library (library.db)".to_string());
+        }
+        for problem in &self.problems {
+            lines.push(format!("! {problem}"));
         }
         if let Some(path) = &self.memory_kept {
             lines.push(format!("= your memory was kept at {}; delete that folder yourself any time", path.display()));
@@ -466,26 +510,17 @@ impl PhaseTwoReport {
     }
 }
 
-/// The files that make up the memory and its sidecars. THOR's own data
-/// folder (named `thor2`) is deleted entry by entry except `backup-repo`, the
-/// person's safety copies, and the personal library (`library.db` and its
-/// sidecars), which is the person's own everyday knowledge and not part of the
-/// work memory; any other folder only loses the files named after the memory
-/// file, THOR's tidy-step files and THOR's own state files and folders
-/// (`THOR_SIDECAR_FILES`), never another file of the person's.
 /// THOR's own files of the tidy step beside the memory: who owns the step, the
 /// snapshot of loose files taken at the install, and the undo logs of tidy runs.
 fn is_tidy_sidecar(name: &str) -> bool {
     name == "order-owner.json" || name == "loose-snapshot.json" || crate::tidy::is_undo_log_name(name)
 }
 
-/// The state files THOR writes beside the memory, by name. In THOR's own data
-/// folder (`thor2`) everything goes with the memory anyway; in a folder the
-/// person named themselves, exactly these go and nothing else, so an
-/// uninstall removes what THOR made and never another file of theirs.
+/// The state files THOR writes beside the memory, by name. An uninstall that
+/// deletes the memory removes exactly these, the files named after the memory
+/// file and the tidy step's files; the safety copies (`backup-repo`), the
+/// personal library and every other file of the person's stay.
 const THOR_SIDECAR_FILES: &[&str] = &[
-    ".copy-evals.json",
-    ".stranded-captures.jsonl",
     "absent-guard-blocked.json",
     "absent-guard-command-blocked.json",
     "absent-guard-stale.json",
@@ -543,9 +578,12 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "thor-change-done.json",
     "thor-change-listed.json",
     "thor-copy.json",
+    "teeth-asked.json",
+    "thor-backup.lock",
     "thor-maintainer-project.json",
     "thor-mode.json",
     "tool-server-builds.json",
+    "transcript-cursors.json",
     "tools-overview-cache.json",
     "turn-violations.json",
     "unpin-owner-go.json",
@@ -562,6 +600,12 @@ fn is_thor_sidecar(path: &Path, name: &str) -> bool {
     if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(own_name)) {
         return path.is_file();
     }
+    // The meaning index, with its companions, and the per-memory turn-violation rules.
+    if name.starts_with("thor2-vectors.db")
+        || (name.starts_with("turn-violation-rules.") && name.ends_with(".json"))
+    {
+        return path.is_file();
+    }
     match name {
         "codeindex" | "eval-routine-backups" | "shown-counts" => path.is_dir(),
         "githooks" => path.is_dir() && crate::githooks::is_thor_made_hooks_dir(&path.display().to_string()),
@@ -569,21 +613,29 @@ fn is_thor_sidecar(path: &Path, name: &str) -> bool {
     }
 }
 
+/// What THOR wrote beside the memory: files named after the memory file, the tidy
+/// step's files and THOR's own state. The folder's own name decides nothing: the
+/// memory can sit next to the person's own files and THOR's programs.
 fn memory_entries(db: &Path) -> Vec<PathBuf> {
-    let Some(dir) = db.parent() else { return Vec::new() };
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let own_folder = dir.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("thor2"));
-    let stem = db.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let Some(dir) = db.parent() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let stem = db
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            if own_folder {
-                name != "backup-repo" && !name.starts_with("library.db")
-            } else {
-                name.starts_with(&stem) || is_tidy_sidecar(&name) || is_thor_sidecar(p, &name)
-            }
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            name.starts_with(&stem) || is_tidy_sidecar(&name) || is_thor_sidecar(p, &name)
         })
         .collect()
 }
@@ -611,21 +663,36 @@ pub fn phase_two(
     for file in [&targets.settings, &targets.claude_json] {
         let ext = file.extension().and_then(|e| e.to_str()).map(|e| format!("{e}.bak")).unwrap_or_else(|| "bak".to_string());
         let backup = file.with_extension(ext);
-        if backup.exists() && std::fs::remove_file(&backup).is_ok() {
-            report.backup_copies_removed.push(backup);
+        if backup.exists() {
+            match std::fs::remove_file(&backup) {
+                Ok(()) => report.backup_copies_removed.push(backup),
+                Err(e) => report
+                    .problems
+                    .push(format!("{} could not be removed ({e})", backup.display())),
+            }
         }
     }
     if delete_memory {
         for path in memory_entries(&targets.db) {
-            let gone = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-            if gone.is_ok() {
-                report.memory_deleted.push(path);
-            }
+            let gone = if path.is_dir() {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            report.record_deletion(&path, gone);
         }
     } else if let Some(dir) = targets.db.parent() {
         // The memory stays, but who owns the tidy step is a note about a session
         // that is over: only that file goes.
-        let _ = std::fs::remove_file(dir.join("order-owner.json"));
+        let owner_file = dir.join("order-owner.json");
+        if owner_file.exists() {
+            if let Err(e) = std::fs::remove_file(&owner_file) {
+                report.problems.push(format!(
+                    "{} could not be removed ({e})",
+                    owner_file.display()
+                ));
+            }
+        }
         report.memory_kept = Some(dir.to_path_buf());
     }
     Ok(report)

@@ -1,7 +1,7 @@
 use super::*;
 
 /// THE LIST FOLLOWS THE CODE. Every state file the programs declare by name (a constant whose
-/// name ends in `FILE`, holding a `.json`, `.jsonl`, `.lock` or `.stamp` name) is one the
+/// name ends in `FILE`, `FILE_NAME` or `LOCK_NAME`, holding a `.json`, `.jsonl`, `.lock` or `.stamp` name) is one the
 /// uninstall removes. The list is kept by hand: a new state file fails this test until it is added.
 #[test]
 fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
@@ -23,11 +23,22 @@ fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
     let mut declared: Vec<(String, String)> = Vec::new();
     for file in &files {
         for line in std::fs::read_to_string(file).unwrap().lines() {
-            let Some((head, value)) = line.split_once(": &str = \"") else { continue };
-            let Some(name) = head.trim().rsplit(' ').next() else { continue };
-            let Some(value) = value.split('"').next() else { continue };
-            let state_file = [".json", ".jsonl", ".lock", ".stamp"].iter().any(|ext| value.ends_with(ext));
-            if head.contains("const ") && name.ends_with("FILE") && state_file {
+            let Some((head, value)) = line.split_once(": &str = \"") else {
+                continue;
+            };
+            let Some(name) = head.trim().rsplit(' ').next() else {
+                continue;
+            };
+            let Some(value) = value.split('"').next() else {
+                continue;
+            };
+            let state_file = [".json", ".jsonl", ".lock", ".stamp"]
+                .iter()
+                .any(|ext| value.ends_with(ext));
+            let file_constant = ["FILE", "FILE_NAME", "LOCK_NAME"]
+                .iter()
+                .any(|end| name.ends_with(end));
+            if head.contains("const ") && file_constant && state_file {
                 declared.push((name.to_string(), value.to_string()));
             }
         }
@@ -237,4 +248,51 @@ fn phase_two_refuses_while_thors_hooks_are_still_in_the_settings() {
     let none = FakeProcesses(RefCell::new(vec![]));
     let err = phase_two(&t, dir.path(), false, &none).unwrap_err().to_string();
     assert!(err.contains("still connected"), "{err}");
+}
+
+/// The folder is called `thor2`, but it can hold the person's own files and THOR's programs
+/// (the memory sits beside `bin` on a default install): only what THOR itself wrote goes.
+#[test]
+fn phase_two_deletes_nothing_in_a_folder_named_thor2_that_thor_did_not_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = data_dir_with_memory(dir.path());
+    let data = t.db.parent().unwrap();
+    std::fs::create_dir_all(data.join("bin")).unwrap();
+    std::fs::write(data.join("bin").join("serve.exe"), b"program").unwrap();
+    std::fs::write(data.join("notes-of-the-owner.txt"), b"mine").unwrap();
+    std::fs::write(data.join("transcript-cursors.json"), b"{}").unwrap();
+    let none = FakeProcesses(RefCell::new(vec![]));
+    phase_two(&t, dir.path(), true, &none).unwrap();
+    assert!(
+        data.join("bin").join("serve.exe").exists(),
+        "the programs are not the memory"
+    );
+    assert!(
+        data.join("notes-of-the-owner.txt").exists(),
+        "a file THOR did not write stays"
+    );
+    assert!(
+        !t.db.exists() && !data.join("transcript-cursors.json").exists(),
+        "what THOR wrote goes"
+    );
+}
+
+/// A removal that fails is said so and never reported as done.
+#[test]
+fn a_memory_file_that_could_not_be_deleted_is_reported_not_claimed() {
+    let mut report = PhaseTwoReport::default();
+    let path = PathBuf::from("thor.db-shm");
+    report.record_deletion(&path, Err(std::io::Error::other("in use")));
+    assert!(report.memory_deleted.is_empty(), "{report:?}");
+    let lines = report.plain_lines();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("! ") && l.contains("thor.db-shm") && l.contains("in use")),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("deleted your memory")),
+        "{lines:?}"
+    );
 }

@@ -142,7 +142,10 @@ pub fn run(req: &Request) -> Result<Vec<String>, String> {
             }
             // A reason that already ends in its own next step is not given a second one.
             if reason.contains("Next step:") {
-                return Err(format!("The copy could not be made, so nothing was set up. {}", reason[..1].to_uppercase() + &reason[1..]));
+                return Err(format!(
+                    "The copy could not be made, so nothing was set up. {}",
+                    capitalized(&reason)
+                ));
             }
             return Err(format!(
                 "The copy could not be made, so nothing was set up. Reason: {reason}. Check that the backup is reachable from this machine (see \"What you need first\" in the README section \"Use THOR on a second machine\"), then run the same command again; it is safe to repeat."
@@ -462,5 +465,14 @@ mod tests {
         s.req.whole = true;
         let said = run(&s.req).unwrap().join("\n");
         assert!(said.contains("backup carried no reply rulebook") && said.contains("run sync pull"), "{said}");
+    }
+}
+
+/// `text` with its first character in capital letters (whatever its width).
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }

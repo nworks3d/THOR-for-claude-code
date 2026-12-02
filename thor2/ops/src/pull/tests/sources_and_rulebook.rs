@@ -140,3 +140,35 @@ fn a_backup_without_a_rulebook_leaves_the_copys_own_alone() {
     assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"mine\"]");
     assert!(!side(&beside, ".bak").exists());
 }
+
+/// A backup folder git cannot open (here an empty `.git`) is an error that
+/// carries git's own reason, never a quiet "nothing to fetch".
+#[test]
+fn a_backup_folder_git_cannot_open_fails_with_gits_own_reason() {
+    let w = mixed_world();
+    let dir = w._dir.path().join("broken-clone");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::create_dir_all(dir.join("thor2")).unwrap();
+    let marker = Marker::default();
+    if !run_git(&w.repo, &["--version"]) {
+        return; // no git on this machine
+    }
+    let err = match open_source(
+        &w.copy,
+        &dir,
+        "thor2",
+        &PullOptions::default(),
+        &marker,
+        &Selection::default(),
+    ) {
+        Ok(_) => {
+            panic!("a folder git cannot open must not count as a source with nothing to fetch")
+        }
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(
+        err.contains("not a git repository"),
+        "git's own reason is kept: {err}"
+    );
+    assert!(err.contains("could not be brought up to date"), "{err}");
+}

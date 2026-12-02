@@ -54,7 +54,11 @@ pub(crate) fn uninstall_main(cli: &Cli) -> ExitCode {
                 for line in report.plain_lines() {
                     println!("{line}");
                 }
-                ExitCode::SUCCESS
+                if report.has_problems() {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
             Err(e) => {
                 eprintln!("{e}");
@@ -67,7 +71,11 @@ pub(crate) fn uninstall_main(cli: &Cli) -> ExitCode {
             for line in report.plain_lines() {
                 println!("{line}");
             }
-            ExitCode::SUCCESS
+            if report.has_problems() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             eprintln!("NOTHING WAS FULLY REMOVED: {e}");
