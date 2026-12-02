@@ -13,7 +13,7 @@ use super::*;
 // `serve/tests/response_guard_live_rulebook_unchanged.rs`).
 //
 // WHY A NEW TYPE (`OptInRule`) INSTEAD OF NEW FIELDS ON `Rule` ITSELF: this
-// module is not the only place a `Rule` gets built. `capture.rs`'s
+// module is not the only place a `Rule` gets built. `capture/rulebook.rs`'s
 // `to_respond_rule` constructs one with a plain struct literal naming
 // exactly today's six fields, to run its OWN, unrelated fallback rulebook
 // through this matcher (SPEC-ENFORCEMENT.md section 0: "the capture guard

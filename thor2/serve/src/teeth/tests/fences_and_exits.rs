@@ -14,6 +14,9 @@ fn prove_and_teeth_never_call_a_guard_arm_directly() {
     };
     let sources = [
         ("prove.rs", include_str!("../../prove.rs")),
+        ("prove/reality.rs", include_str!("../../prove/reality.rs")),
+        ("prove/proof.rs", include_str!("../../prove/proof.rs")),
+        ("prove/teeth_box.rs", include_str!("../../prove/teeth_box.rs")),
         ("teeth.rs", include_str!("../../teeth.rs")),
         ("teeth/at_write.rs", include_str!("../at_write.rs")),
         ("teeth/derivation.rs", include_str!("../derivation.rs")),

@@ -344,10 +344,10 @@ fn a_command_rule_that_does_not_match_the_command_is_not_recorded_as_stale() {
 // precision the CONTENT guard's other two arms get for free from
 // filesystem containment/full-path equality, but a command has neither,
 // so this comparison earns its own focused tests, mirroring how
-// `rank.rs`'s own `target_matches_is_the_only_definition_used_here` tests
+// `rank/tests/ranking.rs`'s own `target_matches_is_the_only_definition_used_here` tests
 // `target_matches` directly, alongside `select`'s own higher-level tests.
 // The reach is now per segment (`serve::shell`), so each "prefix" below is
-// a prefix of one simple command of the call; `serve/src/shell/tests.rs`
+// a prefix of one simple command of the call; `serve/src/shell/tests/compound.rs`
 // holds the compound shapes.
 
 /// The realistic case, at realistic length: a heredoc-wrapped commit
