@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 // A fixed reference instant. Unlike the retired UTC-calendar-day rule,

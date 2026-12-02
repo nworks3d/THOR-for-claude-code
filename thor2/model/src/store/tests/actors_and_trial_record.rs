@@ -186,8 +186,11 @@ const STORE_FOLDER: &str = "model/src/store/";
 const SYSTEM_ACTOR_MODULES: &[&str] = &[
     "ops/src/install.rs",
     "serve/src/teeth.rs",
-    "serve/src/eval_session.rs",
-    "serve/src/eval_filing.rs",
+    "serve/src/eval_session/start.rs",
+    "serve/src/eval_session/tests.rs",
+    "serve/src/eval_filing/fixture.rs",
+    "serve/src/eval_filing/records.rs",
+    "serve/src/eval_filing/validate.rs",
     "serve/src/attest.rs",
 ];
 

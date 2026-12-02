@@ -37,7 +37,7 @@ got wrong twice before it was checked against the source:
   `std::fs::read_to_string(root?.join(file_path))`.
 - `decay_check` (`health.rs:355`) walks the working copies under `--checkouts` with
   `std::fs::read_dir` and never opens the index.
-- Across `serve/src`, the name `codeindex` appears in `lookup.rs` and nowhere else,
+- Across `serve/src`, the name `codeindex` appears in `lookup/` and nowhere else,
   and `serve/tests/codeindex_is_lookup_only.rs` fails the build if that ever changes.
 
 Only `search_code`, `where_used` and `outline` degrade, and each already prints the

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// R14.7 and G14.6 (F10): a box too small to reach anything - the batch

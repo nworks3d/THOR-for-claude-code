@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 fn v(vectors: &mut HashMap<String, Vec<f32>>, id: &str, vec: Vec<f32>) {

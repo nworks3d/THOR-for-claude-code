@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 fn names() -> Vec<String> {

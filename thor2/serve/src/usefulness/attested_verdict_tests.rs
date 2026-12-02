@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use crate::attest::fixture::{attested_mark, attested_mark_unverified, SESSION};
 

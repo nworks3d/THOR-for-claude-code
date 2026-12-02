@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 // The identical fixed noon-UTC instant `eval_debt_predicate_tests` uses,

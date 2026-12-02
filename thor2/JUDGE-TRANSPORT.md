@@ -256,7 +256,7 @@ early `is_subagent` return in this same `Stop` arm silenced the Response
 Guard along with Lane C. See `serve/src/bin/serve.rs`'s own `is_subagent`
 doc comment in `hook_once`'s `Stop` arm for the per-gate shape, and
 `serve/tests/response_guard_subagent_gate.rs`, `serve/tests/
-setup_debt_stop_hook.rs` and `serve/tests/evaluation_debt_stop_hook.rs`
+setup_debt_stop_hook.rs` and `serve/tests/evaluation_debt_stop_hook/`
 for the tests.
 
 **The Response Guard (a separate surface, watching the assistant's reply,

@@ -11,7 +11,7 @@
 //!   session's transcript, and one that cannot be checked is a side door.
 //!
 //! The one-evaluation-per-project half is pinned in `serve::eval_session`'s
-//! own tests and, through the real hook, in `evaluation_debt_stop_hook.rs`.
+//! own tests and, through the real hook, in `evaluation_debt_stop_hook/`.
 
 use std::path::Path;
 

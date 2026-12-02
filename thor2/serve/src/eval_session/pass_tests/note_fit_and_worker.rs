@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// An item that fired only in another session at a tool call with no command

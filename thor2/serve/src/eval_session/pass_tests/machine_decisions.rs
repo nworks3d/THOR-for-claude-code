@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// EV's `machine_pass_writes_one_verdict_per_rule`, restated per K1: every

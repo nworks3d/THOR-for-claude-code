@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// G14.5 (K20): a note that kept its check pending because its project had

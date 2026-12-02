@@ -494,7 +494,7 @@ one.
 
 `mcp/tests/evaluation_end_to_end.rs`, `model/tests/cli_cannot_file_an_evaluation.rs`,
 `serve/tests/write_attestation_marker.rs`, `serve/tests/evaluation_handover_hook.rs`,
-`serve/tests/evaluation_debt_stop_hook.rs`, `serve/tests/owner_queue_banner.rs`,
+`serve/tests/evaluation_debt_stop_hook/`, `serve/tests/owner_queue_banner.rs`,
 `serve/src/eval_session/pass_tests.rs`, `serve/src/eval_filing/tests.rs`,
 `serve/src/usefulness/clock_tests.rs`,
 `serve/tests/the_teeth_instructions_agree.rs` (the routine and AGENTS.md say what

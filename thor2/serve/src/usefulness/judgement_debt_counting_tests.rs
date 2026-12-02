@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use model::item::{Binding, Item, Kind};
 

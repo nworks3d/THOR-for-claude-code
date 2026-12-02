@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// Why: a program that is not an

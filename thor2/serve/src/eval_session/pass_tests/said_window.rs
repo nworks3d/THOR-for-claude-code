@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// A transcripts folder for the "what the owner said" cases: one main session

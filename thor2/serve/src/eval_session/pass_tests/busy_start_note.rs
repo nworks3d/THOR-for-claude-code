@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// A start record as a busy store makes one: demotions on the batch, an A4

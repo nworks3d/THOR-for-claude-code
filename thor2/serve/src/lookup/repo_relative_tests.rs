@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::repo_relative;
 use std::path::Path;
 

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::days_ago_words;
 
 #[test]
