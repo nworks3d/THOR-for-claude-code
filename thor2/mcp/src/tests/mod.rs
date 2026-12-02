@@ -38,8 +38,74 @@ pub(super) async fn called<T>(call: impl std::future::Future<Output = T>) -> (T,
         .await
 }
 
+/// The memory file whose records witness the owner's go for a pin; its transcript lies beside it.
+struct GoHome {
+    db: std::path::PathBuf,
+}
+
+thread_local! {
+    /// The memory the next `base_remember` witnesses its go in: the last one this test made.
+    static GO_HOME: std::cell::RefCell<Option<GoHome>> = const { std::cell::RefCell::new(None) };
+    /// The folders of this test's memories, kept until the test thread ends.
+    static KEPT_DIRS: std::cell::RefCell<Vec<tempfile::TempDir>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Makes `db` the memory whose owner records the next `base_remember` writes its go into.
+pub(super) fn witness_owner_go_in(db: &std::path::Path) {
+    GO_HOME.with(|home| *home.borrow_mut() = Some(GoHome { db: db.to_path_buf() }));
+}
+
+/// A file-backed memory in its own throwaway folder, which is also where `base_remember`
+/// witnesses the owner's go: a pin is written only on a go the hook saw.
+pub(super) fn file_store() -> EventStore {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let store = EventStore::new(&db).unwrap();
+    witness_owner_go_in(&db);
+    KEPT_DIRS.with(|dirs| dirs.borrow_mut().push(dir));
+    store
+}
+
+/// The owner types `message` in `db`'s session and the hook witnesses `quote` (the `because` that
+/// quotes it) for `id`, the way a real go is recorded.
+pub(super) fn owner_says(db: &std::path::Path, id: &str, message: &str, quote: &str) {
+    use std::io::Write;
+    let transcript = db.with_file_name("session.jsonl");
+    let line = serde_json::json!({"type": "user", "message": {"role": "user", "content": message}});
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&transcript).unwrap();
+    writeln!(file, "{line}").unwrap();
+    let now = serve::time::now_unix();
+    serve::prompt_record::record(db, "", message, now);
+    serve::unpin_gate::witness(
+        db,
+        &serde_json::json!({ "tool_input": { "id": id, "because": quote }, "transcript_path": transcript.to_string_lossy() }),
+        now,
+    );
+}
+
+fn go_memory() -> std::path::PathBuf {
+    GO_HOME.with(|home| home.borrow().as_ref().map(|h| h.db.clone())).expect("this test made no memory to witness a go in")
+}
+
+/// The owner's go to pin `id` in the memory this test made last: a whole message that names the
+/// note, quoted in a reason longer than the place rule's 20 characters.
+pub(super) fn owner_go(id: &str) -> String {
+    let message = format!("Ja, zet {id} maar vast, dat geldt in elk gesprek.");
+    let quote = format!("the owner said yes: \"{message}\"");
+    owner_says(&go_memory(), id, &message, &quote);
+    quote
+}
+
+/// The same go with a reason under the place rule's 20 characters.
+pub(super) fn short_go(id: &str) -> String {
+    let message = format!("Ja, {id}");
+    let quote = format!("\"{message}\"");
+    owner_says(&go_memory(), id, &message, &quote);
+    quote
+}
+
 pub(super) fn server() -> ThorMcpServer {
-    ThorMcpServer::new(EventStore::in_memory().unwrap())
+    ThorMcpServer::new(file_store())
 }
 
 /// A server whose store already holds these collections, seeded through the
@@ -50,7 +116,7 @@ pub(super) fn server() -> ThorMcpServer {
 /// scope can no longer conjure one by writing into it - which is the whole
 /// point of that door and would otherwise be quietly untested.
 pub(super) fn server_knowing(scopes: &[&str]) -> ThorMcpServer {
-    let mut store = EventStore::in_memory().unwrap();
+    let mut store = file_store();
     for scope in scopes {
         let seed = model::item::Item {
             id: format!("seed-{scope}"),
@@ -150,9 +216,16 @@ pub(super) fn seed_raw(srv: &ThorMcpServer, item: &Item) {
 }
 
 pub(super) fn base_remember(id: &str) -> RememberArgs {
+    // These fixtures pin rules that also name a place: the owner's go for this very note,
+    // witnessed in the memory the test last made, is the reason the pin rule asks for.
+    let go = GO_HOME.with(|home| home.borrow().is_some()).then(|| owner_go(id));
+    remember_args(id, go)
+}
+
+/// The fixture rule with the given `because` and no owner go witnessed for it.
+fn remember_args(id: &str, because: Option<String>) -> RememberArgs {
     RememberArgs {
-        // These fixtures pin rules that also name a place; the owner's pin rule asks a reason for that.
-        because: Some("fixture: this note must hold in every conversation".to_string()),
+        because,
         new_collection_named_by_owner: None,
         legitimate_calls: vec![],
         may_change: vec![],
@@ -265,14 +338,13 @@ pub(super) fn revision(seq: i64, kind: &str, served_at: Option<&str>) -> model::
 
 /// A pin request for a project rule with no place binding.
 pub(super) fn plain_pin(id: &str, text: &str, because: Option<&str>) -> RememberArgs {
-    let mut args = base_remember(id);
+    let mut args = remember_args(id, because.map(str::to_string));
     args.text = text.to_string();
     args.severity = None;
     args.tags = vec![];
     args.always = true;
     args.project = Some("some-project".to_string());
     args.targets = vec![];
-    args.because = because.map(str::to_string);
     args
 }
 
@@ -311,7 +383,7 @@ pub(super) fn blank_report(id: &str) -> RememberArgs {
 // ----------------------------------------------------------------- mark
 
 pub(super) fn replica(inbox: &std::path::Path) -> ThorMcpServer {
-    ThorMcpServer::new(EventStore::in_memory().unwrap()).with_capture_inbox(inbox.to_path_buf())
+    ThorMcpServer::new(file_store()).with_capture_inbox(inbox.to_path_buf())
 }
 
 pub(super) const STALE_BECAUSE: &str = "proven out of date: the thing it describes was removed and nothing replaces it";
@@ -338,6 +410,7 @@ pub(super) fn unpin_fixture() -> (tempfile::TempDir, std::path::PathBuf, ThorMcp
         };
         model::store::declare(&mut store, "seed", "seed", "owner", &seed).unwrap();
     }
+    witness_owner_go_in(&db_path);
     let srv = ThorMcpServer::new(EventStore::new(&db_path).unwrap()).with_root(dir.path().to_path_buf());
     (dir, db_path, srv)
 }

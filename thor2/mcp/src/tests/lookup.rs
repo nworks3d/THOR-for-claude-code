@@ -326,7 +326,7 @@ async fn an_unknown_scope_names_itself_and_points_back_at_the_catalogue() {
 async fn two_consecutive_lookups_on_the_same_server_answer_identically() {
     let vectors_dir = tempfile::tempdir().unwrap();
     let vectors_path = vectors_dir.path().join("v.db");
-    let srv = ThorMcpServer::new(EventStore::in_memory().unwrap()).with_vectors(vectors_path);
+    let srv = ThorMcpServer::new(file_store()).with_vectors(vectors_path);
     srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("cache-regression-1"))).await;
 
     let first = srv

@@ -542,6 +542,7 @@ async fn a_remember_of_a_rule_that_can_refuse_says_how_many_real_calls_it_would_
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let srv = ThorMcpServer::new(EventStore::new(&db).unwrap());
+    witness_owner_go_in(&db);
     let rows = [
         real_bash_call("toolu_1", "acme-tool --wipe cache", 3, dir.path()),
         real_bash_call("toolu_2", "acme-tool --wipe all", 2, dir.path()),

@@ -60,9 +60,11 @@ async fn a_write_at_a_replica_is_queued_and_never_touches_its_own_log() {
 async fn a_captured_write_replays_into_the_authority_as_a_normal_item() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inbox.jsonl");
-    replica(&path).remember(Meta::new(), RawArgs::default(), Parameters(base_remember("captured-then-real"))).await;
-
+    let captured_on = replica(&path);
+    // The owner's go is witnessed where the authority will replay the call.
     let authority = server();
+    captured_on.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("captured-then-real"))).await;
+
     let op = &inbox::read_all(&path).unwrap()[0];
     match authority.apply_captured(op).await {
         CapturedOutcome::Applied(text) => assert!(text.contains("stored 'captured-then-real'"), "{text}"),
