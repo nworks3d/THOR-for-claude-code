@@ -1135,6 +1135,18 @@ hits), the reply ends with one line telling the caller to retry with one or two
 distinctive words and to look in the project's own files too, not to answer from
 a hit that only resembles the question.
 
+A plain search leaves the weekly evaluation reports out, because they are long,
+they match almost any words, and they crowd out the rule that answers. The reply
+says how many it left out, also when nothing else matched: `(N evaluation
+report(s) left out; pass kind: report or include_evaluations: true)` from the
+`lookup` tool, `(N evaluation report(s) left out; pass --kind report or
+--include-evaluations)` from `serve search`. They stay in the answer with
+`kind: report` (`--kind report`), with `include_evaluations: true`
+(`--include-evaluations`), when the query names `evaluation-report`, when it
+starts an `eval-...` id, and when it is a whole id. The other Reports rank after
+rules, orientations and chunks, an exact id hit stays first, and a scope with no
+query lists everything.
+
 ## Run the tests
 
 ```bash
@@ -1269,6 +1281,40 @@ deliberately narrow: only the target you are touching, never a backlog
 elsewhere; only on a new fact, never on a correction or a removal, because
 those are the maintenance; and only when a check actually ran and came out
 false, never when it could not run at all.
+
+## What each evaluation says about THOR itself
+
+The last question of the evaluation routine (step 7) is "What would you change
+about THOR, from what happened in this project?". Each answer is fixed now, a
+`THOR-CHANGE:` line, or one-off (not when the same point was in the previous
+report). The line has three parts separated by `|`: `THOR-CHANGE: <change> |
+<what happened, with evidence> | <what it fixes>`, or `THOR-CHANGE: none`. The
+filing gate always refuses a line that is not well formed, and refuses the
+report of an evaluation that has something to do when it holds no line at all.
+
+The people who maintain THOR read the lines of every project in one list:
+
+```bash
+serve --db "<store>" thor-changes                 # open points, all projects, most reports first
+serve --db "<store>" thor-changes --project P     # only the lines written in project P
+serve --db "<store>" thor-changes --all           # also the points marked done
+serve --db "<store>" thor-changes --done tc-1a2b3c4d --note "what was done"
+serve --db "<store>" thor-changes --undo-done tc-1a2b3c4d
+```
+
+Lines whose change text shares most of its words are one point, with a count of
+the reports and projects that asked for it, its id (`tc-...`), and the dates. A
+point marked done is hidden; a line written on a later day than the mark is
+counted in the footer, so a point that comes back is noticed. The state is three
+files beside the store: `thor-change-done.json`, `thor-change-listed.json` and
+`thor-maintainer-project.json`.
+
+A project that maintains THOR (its registered working copy holds
+`thor2/core/Cargo.toml` naming `thor-core`, or one named with `install
+--set-maintainer-project <name> --db "<store>"`; `off` removes the name) is told
+about the open points: one line at session start, an informational paragraph
+under the evaluation start note and the Stop ask, and a `THOR changes open:` line
+in `doctor --eval`. None of them holds a turn.
 
 ## One thing worth knowing before you write a rule
 

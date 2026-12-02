@@ -646,6 +646,18 @@ remembers per session how far it has looked, so a long conversation does not mak
   flag. In the default mode the wrong-sink check (a write to CLAUDE.md, BRAND.md, AGENTS.md or a
   decisions/ folder while a decision is owed) only warns; it blocks only when the judge mode ruled.
 
+### C2b. A Report that holds an owner agreement is pointed out
+- What: after a successful remember or revise of an ordinary Report (not an evaluation report), THOR reads
+  its sentences. A sentence counts as a possible owner agreement when the capture rulebook recognises it
+  (the file beside the store wins, else the built-in default list) or when it has at least 5 words and at
+  least 60% of its words occur in one of the owner's recent messages in this session (found without a
+  trigger word). Questions are skipped; rulebook hits come first, then echo hits, at most 3; on a revise
+  only the new sentences count. The reply gets one extra line, "[THOR] This Report holds N sentence(s)
+  that may be an owner agreement ...", with a remember template to fill in.
+- Why: a Report never fires, so a decision stored as one never comes back where it matters.
+- You notice: one extra line in the reply to a Report write. It only informs: nothing is refused or held.
+- Refuse or change: no setting; the phrase list is the capture rulebook of F3.
+
 ### C3. A note stored onto a place too full to ever show it
 - What: if THIS session wrote a note onto a place that cannot show it, the turn is held until the
   assistant folds, moves or retracts (B8), or marks the place crowded-on-purpose.
@@ -750,6 +762,26 @@ remembers per session how far it has looked, so a long conversation does not mak
   the newest start of the project whose pass finished, so over successive evaluations every rule gets its
   turn.
 
+### C6b. The last question of every evaluation: what would you change about THOR
+- What: step 7 of the routine asks "What would you change about THOR, from what happened in this
+  project?". Each answer is fixed now, a THOR-CHANGE line, or one-off (not allowed when the same point was
+  in the previous report). A line reads `THOR-CHANGE: <change> | <what happened, with evidence> | <what it
+  fixes>`, or `THOR-CHANGE: none`. A line that is not well formed is always refused when the report is
+  filed, and the report of an evaluation with something to do needs at least one line. THOR checks that
+  the line is there, not that it is true.
+- Maintainers: `serve --db <store> thor-changes [--project P] [--all]` lists the points of all projects
+  together, the same wish from several projects as one point, most reports first, with id, count,
+  projects and dates. `--done <id> --note "..."` marks a point acted on (a later line that matches it is
+  counted in the footer, so a point that comes back is noticed) and `--undo-done <id>` reopens it.
+  Beside the store: thor-change-done.json, thor-change-listed.json and thor-maintainer-project.json.
+  A project whose working copy holds thor2/core/Cargo.toml naming thor-core, or one named with
+  `install --set-maintainer-project <name>` (`off` removes it), gets a line at session start, an
+  informational paragraph under the evaluation start note and the Stop ask, and a doctor --eval line
+  "THOR changes open:".
+- Why: the people who maintain THOR can only fix what the sessions say, in one fixed form, across projects.
+- You notice: a few more lines in the weekly report. None of the maintainer lines ever holds a turn.
+- Refuse or change: install --set-maintainer-project off; the filing format itself is built in.
+
 ### C7. Open points and the owner's queue
 - What: for things only the owner can lift (a project without a working copy, a mid-change checkout, a
   full place), THOR writes and closes its own "open points". Ones still open after a valid review go to
@@ -850,7 +882,13 @@ remembers per session how far it has looked, so a long conversation does not mak
   after the command (or after one subcommand word), not anywhere in the call.
 
 ### D5. Searching is never refused
-- What: Grep or Glob that names a file or folder brings up the notes anchored there, only to inform.
+- What: Grep or Glob that names a file or folder brings up the notes anchored there, only to inform. A
+  plain memory lookup (the lookup tool, or `serve search`) leaves evaluation reports out and says "(N
+  evaluation report(s) left out; pass kind: report or include_evaluations: true)", also when nothing
+  else matched (on the command line `--kind report` or `--include-evaluations`). They stay with kind
+  report, the flag, a query naming evaluation-report, an eval-... query or a whole id. Other Reports
+  rank after rules, orientations and chunks; an exact id hit stays first; a project with no query lists
+  everything.
 - Why: a search is not a write.
 - You notice: notes appear, nothing blocks.
 - Refuse or change: built in.

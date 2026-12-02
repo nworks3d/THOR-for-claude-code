@@ -2,6 +2,15 @@
 
 What changed in each release, newest first. The release workflow copies the section for the tag being released to the top of the release notes and refuses to publish without one.
 
+## Unreleased
+
+What changed: Searching is less cluttered, a Report that hides an owner decision is pointed out, and every weekly check now says what it would change about THOR itself.
+
+- **A Report that holds your own decision is pointed out.** After the assistant stores or corrects an ordinary Report, THOR reads its sentences. A sentence that sounds like something you agreed (by the known phrases, or because most of its words are in a recent message of yours) is named in one extra line, with a ready template for storing it as a rule or an orientation. A Report never comes back where it matters, so a decision hidden in one would be lost. Questions are skipped, at most three sentences are named, and it only informs.
+- **Searching leaves evaluation reports out.** A plain lookup no longer fills its answer with the weekly check reports, and says how many it left out and how to get them (`kind: report` or `include_evaluations: true`; on the command line `--kind report` or `--include-evaluations`). They stay in a search for reports, a search that names them, and a whole id. Other reports now come after rules, orientations and chunks, and a search with only a project and no query still lists everything.
+- **The weekly check says what it would change about THOR.** Its report now holds `THOR-CHANGE:` lines, one per change to THOR itself with what happened and what it fixes, or `THOR-CHANGE: none`. A badly formed line is always refused, and a check that had something to do needs at least one line. The check routine asks this as a new last question, "What would you change about THOR, from what happened in this project?", and every answer is fixed now, a THOR-CHANGE line, or one-off.
+- **The people who maintain THOR get one list of those changes.** `serve --db <memory> thor-changes` lists the points from all projects together, the same wish from several projects as one point with a count; `--done <id> --note "..."` marks one acted on and `--undo-done <id>` takes it back. A project that holds THOR's own code (or one named with `install --set-maintainer-project <name>`, `off` to undo) is told about open points at the start of a conversation, in the weekly check, and in `doctor --eval` ("THOR changes open:"). It never holds a turn.
+
 ## 2.6.14 (2026-11-25)
 
 What changed: The weekly check is quieter and more reliable, and a pin can no longer crowd out the start of a conversation. Restart Claude Code once after the update, because the part that saves and looks up notes changed.

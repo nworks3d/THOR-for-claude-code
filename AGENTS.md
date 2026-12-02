@@ -675,7 +675,14 @@ announce themselves.
 - `lookup` - search everything, any project, before you store. It looks in a
   note's text, tags and id (a word of a readable id, or a whole machine-made
   id), and when nothing holds your exact words it also tries other forms of
-  your long words and says so. `get` - read one
+  your long words and says so. A plain lookup leaves the weekly evaluation
+  reports out and says how many it left out ("N evaluation report(s) left out;
+  pass kind: report or include_evaluations: true"; on the command line
+  `--kind report` or `--include-evaluations`): they stay in a search with
+  `kind: report`, with `include_evaluations: true`, with a query that names
+  `evaluation-report`, an `eval-...` id or a whole id. Other Reports come after
+  rules, orientations and chunks, and a project with no query lists everything.
+  `get` - read one
   note by its id. `history` - walk one note's whole life.
 - `status` - what is in the memory right now.
 - `retract` - remove a note that is simply wrong, with a reason. `mark` - record
@@ -765,6 +772,18 @@ The gate refuses a rule without one.
 
 **Keep it under 300 characters**, one constraint per line, no run-up. Longer
 reasoning belongs in a report, not in a rule.
+
+**A Report is never where a decision belongs.** After a successful `remember`
+or `revise` of an ordinary Report (not an evaluation report), THOR reads its
+sentences. A sentence that may be something the owner agreed to (the capture
+rulebook recognises it, or at least 60% of its words, five words or more, are
+in one of the owner's recent messages in this session; questions are skipped,
+at most three are named, and on a revise only the new sentences) is named in one
+extra line of the reply: "[THOR] This Report holds N sentence(s) that may be an
+owner agreement ...", with a `remember` template. For each one that is a lasting
+decision, `lookup` first, then store it as a rule or orientation bound to the
+file, command or tool it is about, with a falsifier, or judge that it is no
+decision. The line only informs; nothing is refused or held.
 
 **Correct, do not duplicate.** Search before you store. A second copy of a note
 takes a place a different note could have had.
@@ -1570,6 +1589,18 @@ half an hour or more never counts.
      transcript files could not be read. The next window starts after the last
      message printed, and only once a report that counts is filed, so nothing is
      dropped.
+   - **The question every evaluation answers (step 7 of the routine).** "What
+     would you change about THOR, from what happened in this project?" Each
+     answer is fixed now (a change in the memory, with how you know it holds),
+     a `THOR-CHANGE:` line, or one-off (not allowed when the same point was in
+     the previous report). A `THOR-CHANGE:` line has three parts separated by
+     `|`: `THOR-CHANGE: <change> | <what happened, with evidence> | <what it
+     fixes>`, one line per change, or `THOR-CHANGE: none`. THOR always refuses a
+     line that is not well formed, and refuses a report of an evaluation with
+     something to do that holds no `THOR-CHANGE:` line at all; it checks that the
+     line is there, not that it is true. The people who maintain THOR list the
+     lines of every project together (`serve --db "<their store>" thor-changes`),
+     so the same change asked for by three projects is one point with a count.
    - **Open points.** THOR writes and closes these itself, for things only the
      owner can do, such as a project whose working copy is not registered.
      Rules that belong to no project and check a file share ONE open point for
