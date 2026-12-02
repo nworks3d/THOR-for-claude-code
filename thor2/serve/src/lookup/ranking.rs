@@ -1,23 +1,11 @@
 use super::*;
 
-/// Minimum cosine similarity for a semantic-only hit (one `search` did not
-/// already find) to be included at all. Raised from 0.45:
-/// measured on the 2.0-native recall harness (`serve/examples/
-/// recall_native.rs`), calling the SAME shared ranking function live uses
-/// (`rank_literal_and_extras`), at a true uniform floor (every candidate
-/// individually filtered, not just the top one - see that harness's own
-/// note on why its exploratory "silence-gate grid" is NOT this number). At
-/// 0.50: mean no-answer padding drops from 2.54 to 0.82 results per
-/// no-answer query (~68%, not the ~29% an earlier, imprecisely-gated
-/// measurement reported), for a SMALL but non-zero recall cost - 1 fewer
-/// hit (out of 199) at both recall@3 (136->135) and recall@5 (151->150
-/// expanded), all of it in the "report" category (recall@5 47%->44%,
-/// 21/45->20/45); recall@1 is unaffected (52%). Kept anyway: a real recall
-/// cost of ~0.5 percentage point against a much larger padding cut is still
-/// a favorable trade for this floor - but "zero recall loss" (an earlier
-/// claim, measured through a differently-shaped gate) does NOT hold up
-/// under this direct measurement. See `LANE-A-RESULTS.md` for the full
-/// numbers.
+/// Minimum cosine similarity for a semantic-only hit (one `search` did not already find) to be
+/// included at all. A true uniform floor: every candidate is filtered individually, not just the
+/// top one. At 0.50 the padding of a query with no answer fell from 2.54 to 0.82 results (about
+/// 68 percent) against a recall cost of one hit in 199 at recall@3 and recall@5, all of it in the
+/// "report" category; recall@1 was unaffected. A small recall cost for a much larger cut in
+/// padding, so the floor stays.
 #[cfg(feature = "semantic")]
 pub(crate) const MIN_SIMILARITY: f32 = 0.50;
 
@@ -27,9 +15,8 @@ pub(crate) const MIN_SIMILARITY: f32 = 0.50;
 #[cfg(feature = "semantic")]
 pub(crate) const MAX_SEMANTIC_EXTRA: usize = 10;
 
-/// Lowercase alphanumeric tokens - the same simple split THOR 1.0's own
-/// `tokens()` used (`thor/src/recall.rs`), minus the FTS5-escaping this
-/// in-memory scorer never needs (it never builds a MATCH query).
+/// Lowercase alphanumeric tokens: a plain split, with none of the escaping a full-text MATCH query
+/// needs, because this in-memory scorer never builds one.
 #[cfg(feature = "semantic")]
 pub(crate) fn bm25_tokenize(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(|t| t.to_lowercase()).collect()
@@ -96,69 +83,31 @@ pub(crate) fn bm25_min_max_normalize(scores: &[f64]) -> Vec<f64> {
     scores.iter().map(|s| (s - min) / (max - min)).collect()
 }
 
-/// Standard BM25 defaults. `LAMBDA` is the fusion weight on cosine: `fused =
-/// bm_norm + LAMBDA * max(cos, 0)`, mirroring THOR 1.0's `recall_fused`
-/// (`bm_norm + lambda*max(cos,0)`, see `thor/src/recall.rs`).
+/// Standard BM25 term-frequency saturation.
 #[cfg(feature = "semantic")]
 pub(crate) const BM25_K1: f64 = 1.2;
 
+/// Standard BM25 document-length normalisation.
 #[cfg(feature = "semantic")]
 pub(crate) const BM25_B: f64 = 0.75;
 
-/// Swept 1.0/1.5/2.5 on a 57-query TUNE half of a 112-query identifier
-/// battery (see LANE-A-IDENTIFIER-BATTERY.md): 2.5 was never
-/// worse and sometimes strictly better than 1.0/1.5 on recall@3 in both
-/// halves. Verified ONCE on the 55-query HOLD-OUT half, untouched until
-/// then: recall@1 83.6% -> 92.7% (+9.1pp), recall@3 98.2% -> 100.0%,
-/// recall@5 98.2% -> 100.0%, all vs the prior pure-cosine reorder (Arm A).
-/// A pure-BM25 arm (lambda=0, isolating whether cosine reordering was
-/// ACTIVELY harmful) tied fusion on hold-out recall@1 and lost on recall@3
-/// - fusion (not lexical-only) is what ships, since it never underperforms
-///   lexical-only and keeps a semantic fallback for query shapes outside this
-///   battery.
+/// The fusion weight on cosine: `fused = bm_norm + BM25_LAMBDA * max(cos, 0)`. Chosen from 1.0, 1.5
+/// and 2.5 on the tune half of a battery of short identifier-style queries (symbol, path, command,
+/// config key, error string, flag), then checked once on the untouched hold-out half: recall@1
+/// 83.6 -> 92.7 percent and recall@3 98.2 -> 100 percent against a pure-cosine reorder. A
+/// BM25-only arm tied fusion at recall@1 and lost at recall@3, so fusion ships: it never
+/// underperforms lexical-only and keeps a semantic fallback for query shapes outside the battery.
+/// Natural-language questions cannot exercise this ranking at all, since a question is almost never
+/// a verbatim substring of a fact; the door is built for short identifier-style queries.
 #[cfg(feature = "semantic")]
 pub(crate) const BM25_LAMBDA: f64 = 2.5;
 
-/// THE shared ranking core (A1; BM25-fused literal ranking
-/// see LANE-A-IDENTIFIER-BATTERY.md): both
-/// `search_best_effort_cached` (live, below) and
-/// `serve/examples/recall_native.rs` (the 2.0-native eval harness) call this
-/// ONE function for literal-hit reordering plus the semantic-only extras, so
-/// the two can never silently diverge on what "best" means - the exact trap
-/// flagged when the harness carried its own hand-mirrored copy of this
-/// logic.
-///
-/// Reorders `literal_ids` (already `search`'s own hits - never dropped,
-/// never added to, order otherwise arbitrary) by a FUSED score:
-/// `bm_norm + BM25_LAMBDA * max(cos, 0)`, where `bm_norm` is an in-memory
-/// BM25 score (over `texts`, min-max normalized across `literal_ids`'
-/// own pool) and `cos` is cosine similarity to the query. This replaced a
-/// pure-cosine reorder (the recall@1 fix) after the BM25 leg was
-/// first tried and reverted against a natural-language battery that turned
-/// out to produce zero literal hits (A2/A3, see this file's own "surface 4:
-/// meaning" section comment), then re-tried and CONFIRMED on a battery of
-/// short identifier-style queries - the shape this door is actually built
-/// for.
-///
-/// A literal hit whose vector or text is missing is never dropped and never
-/// forced to a fixed last place any more: missing text means an empty BM25
-/// document (contributes 0 to `bm_norm`), missing cosine contributes 0 to
-/// the fused score - the hit still competes on whatever signal IS
-/// available, rather than always sinking below every scored hit regardless
-/// of how relevant it actually is.
-///
-/// Then picks the semantic-only extras (every `all_candidate_ids` id NOT
-/// already in `literal_ids`) by cosine alone, above `min_similarity`, best
-/// first, capped at `max_extra` - UNCHANGED by the BM25 leg: extras are a
-/// semantic-only door, cosine is the only signal that applies to them.
 /// The fused score (`bm_norm + BM25_LAMBDA * max(cos,0)`) and the raw cosine
 /// each literal hit drew on, in the SAME order as `literal_ids` - the exact
 /// per-candidate numbers `rank_literal_and_extras` sorts by, factored out so
 /// a caller that needs to EXPLAIN a literal hit's own score (see
 /// `explain_best_effort`) reads it from the one place it is computed rather
-/// than a second, possibly-drifting copy (this file's own "surface 4:
-/// meaning" note above tells the story of the divergence trap a
-/// hand-mirrored copy of this ranking caused once already).
+/// than a second, possibly-drifting copy.
 #[cfg(feature = "semantic")]
 pub(crate) fn literal_fused_scores(
     query: &str,
@@ -229,6 +178,28 @@ pub struct ExtraFloor {
     pub max_extra: usize,
 }
 
+/// THE shared ranking core: `search_best_effort_cached` calls this ONE function for literal-hit
+/// reordering plus the semantic-only extras, so there is no second copy of what "best" means to
+/// drift from it.
+///
+/// Reorders `literal_ids` (already `search`'s own hits - never dropped,
+/// never added to, order otherwise arbitrary) by a FUSED score:
+/// `bm_norm + BM25_LAMBDA * max(cos, 0)`, where `bm_norm` is an in-memory
+/// BM25 score (over `texts`, min-max normalized across `literal_ids`'
+/// own pool) and `cos` is cosine similarity to the query. Ordering the literal hits this way,
+/// rather than by database id, makes the first result the most relevant literal match.
+///
+/// A literal hit whose vector or text is missing is never dropped and never
+/// forced to a fixed last place: missing text means an empty BM25
+/// document (contributes 0 to `bm_norm`), missing cosine contributes 0 to
+/// the fused score - the hit still competes on whatever signal IS
+/// available, rather than always sinking below every scored hit regardless
+/// of how relevant it actually is.
+///
+/// Then picks the semantic-only extras (every `all_candidate_ids` id NOT
+/// already in `literal_ids`) by cosine alone, above `min_similarity`, best
+/// first, capped at `max_extra`: extras are a semantic-only door, so cosine is the only signal
+/// that applies to them.
 #[cfg(feature = "semantic")]
 pub fn rank_literal_and_extras(
     query: &str,

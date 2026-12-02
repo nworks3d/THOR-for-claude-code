@@ -601,8 +601,7 @@ mod tests {
 
     const NODE_HOOK: &str = "node C:/Users/someone/.claude/hooks/precommit-gate.js";
 
-    /// FIELD TEST 13, D8: three sleep failures recorded before THOR classified
-    /// them were listed as THOR's by three projects. A reader asks the
+    /// Sleep failures recorded before THOR classified them are not THOR's: a reader asks the
     /// transcript again, with the rule used at record time.
     #[test]
     fn a_failure_recorded_before_the_classification_is_found_host_wide_by_a_later_read() {

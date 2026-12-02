@@ -1,78 +1,32 @@
-//! Serving history, and the hypothesis it falsified.
+//! Decay: when an item stops reaching an injection surface.
 //!
-//! THE HYPOTHESIS - "decay by silence". An item served repeatedly and never
-//! once marked useful (`crate::mark::record_useful`) stops reaching an
-//! injection surface. Never deleted, never hidden from `lookup::search`; only
-//! the three injection paths stop showing it. A single mark cancels it
-//! permanently. The reasoning was that an item nobody ever engages with
-//! should not linger, and the threshold was documented from the start as NOT
-//! MEASURED, with "revisit once real serving numbers exist".
+//! THE RULE. An item called noise at least `NOISE_MARKS_BEFORE_STALE` times SINCE the last time
+//! anyone called it useful stops reaching an injection surface (session start, moment of action,
+//! prompt). Never deleted, never hidden from `lookup::search`, and a mark of usefulness clears
+//! every noise mark recorded before it. A serving count decides nothing.
 //!
-//! THE MEASUREMENT, on the first real day of use. Real numbers
-//! now exist, and they falsify it outright:
+//! WHY NOISE AND NOT SILENCE. A decay on "served often, never marked useful" cannot work: nothing
+//! in any surface asks for a mark and an agent with work to do does not stop to press a button, so
+//! "never marked useful" is a constant, not a signal about the item. The rule would degenerate into
+//! a timer that retires the MOST relevant items first, because firing often is what relevance looks
+//! like; in practice it silenced four rules about not testing a write path against the real store.
+//! A higher threshold only delays that, and a nudge asking agents to mark things relies on a
+//! behaviour nobody can count on. An explicit NEGATIVE signal - the reader saying "this did not
+//! belong here" - is a real observation, where the absence of a positive one is not. The counters
+//! stay, and `status`/`doctor` report "served N times, never marked" as something to look at, never
+//! as a filter.
 //!
-//! - Marks of usefulness recorded in a full day of real work: ZERO. Not few.
-//!   None. Nothing in any surface asks for one, and an agent with work to do
-//!   does not stop to press a button. So "never marked useful" is not a
-//!   signal about the item - it is a constant.
-//! - With that constant, the rule degenerates into an unconditional timer:
-//!   every item that fires often enough disappears, whatever it says.
-//! - It therefore retires the MOST relevant items first, because firing often
-//!   is what relevance looks like. Backwards by construction.
-//! - Observed after ONE day: four rules had already gone silent. All four
-//!   bound to the `prod_data` moment, three of severity `costly`, one
-//!   `irreversible`. Rules about not testing a write path against the real
-//!   store, and about not running a reseed inside the live container. The
-//!   mechanism's first act in production was to remove the owner's data-loss
-//!   protection, silently, on the day he started using it.
+//! TWO LIMITS. A noise mark judged the version served when it was given, so a revision that
+//! changes the rule's text, check or bindings clears the marks before it
+//! (`usefulness::noise_since_last_change`). And a rule whose check can refuse (`sweep::can_refuse`)
+//! is never retired from showing: the write guard refuses with it regardless, and a refusal must
+//! not come from a rule the user is never shown.
 //!
-//! WHAT CHANGED. Silence no longer removes anything from an injection
-//! surface. The counters stay, and `status`/`doctor` report "served N times,
-//! never marked" as something a person can look at - observability without a
-//! silent delete (CONTRACT R3 asks for delivery to be observable; it never
-//! asked for unobserved usefulness to mean removal).
-//!
-//! WHY NOT JUST RAISE THE THRESHOLD, OR ADD A NUDGE. Both are compensating
-//! mechanisms for a modelling error, which CONTRACT R9 says must be reported
-//! rather than quietly added. A higher threshold delays the same silent
-//! deletion; a nudge asking agents to mark things is exactly the kind of
-//! behaviour-dependent convention R7 forbids relying on, and the one
-//! comparable measurement anyone has (0 of 20 model compliance on a similar
-//! ask) says it would not work either.
-//!
-//! WHAT REPLACED IT, the same day. An explicit NEGATIVE signal - the reader
-//! saying "this did not belong here" - is a real observation, where the
-//! absence of a positive one is not. And the owner had already produced 182
-//! of them: 1.0 kept a `noise` ledger, which the migration left behind, and
-//! 455 fireable 2.0 items descend from a fact he had explicitly called noise,
-//! one of them nine times. So decay now reads THAT, and only that.
-//!
-//! WHAT DECAY IS NOW. An item called noise at least `NOISE_MARKS_BEFORE_STALE`
-//! times SINCE the last time anyone called it useful stops reaching an
-//! injection surface. Never deleted, never hidden from `lookup::search`, and
-//! a mark of usefulness still clears every noise mark recorded before it. A
-//! serving count decides nothing.
-//!
-//! TWO LIMITS ADDED LATER (found on a live rule). A noise mark
-//! judged the version served when it was given, so a revision that changes the
-//! rule's text, check or bindings clears the marks before it
-//! (`usefulness::noise_since_last_change`). And a rule whose check can refuse
-//! (`sweep::can_refuse`) is never retired from showing: the write guard
-//! refuses with it regardless, and a refusal must not come from a rule the
-//! user is never shown.
-//!
-//! WHY A MARK DOES NOT MAKE AN ITEM IMMORTAL.
-//! One mark of usefulness must not make an item immortal (`is_stale` returning
-//! false forever after it): no operation anywhere undoes a
-//! verdict. The judgement debt asks first about the items served most often -
-//! the ones already winning every place they can - so the only maintenance
-//! loop in the system was quietly freezing exactly the items that dominate,
-//! and the cheap one-call answer was the one that did it. Retiring still
-//! takes two noise marks, so one stray verdict still decides nothing; what a
-//! useful mark no longer does is outrank a reader who changes their mind
-//! later, about an item that has since drifted.
-//! `status`/`doctor` still report "served N times, never marked" as something
-//! to look at, never as a filter.
+//! A MARK DOES NOT MAKE AN ITEM IMMORTAL. One mark of usefulness must not keep an item for ever
+//! (`is_stale` returning false after it): no operation undoes a verdict, and the judgement debt
+//! asks first about the items served most often, which already win every place they can. Retiring
+//! still takes two noise marks, so one stray verdict decides nothing; what a useful mark does not do
+//! is outrank a reader who changes their mind later about an item that has since drifted.
 
 use crate::input::ServeInput;
 use crate::rank::RankedItem;
@@ -83,22 +37,16 @@ use thor_core::event_store::EventStore;
 
 /// Kept for `status`/`doctor`'s "served this many times and never marked
 /// useful" line, which is a number to LOOK AT. It decides nothing: see this
-/// module's own doc comment for the day that rule was falsified in
-/// production.
+/// module's own doc comment for why silence is no signal.
 pub const STALE_AFTER_SERVINGS: usize = 5;
 
 /// Called noise this many times SINCE the last mark of usefulness is where
 /// an item stops reaching an injection surface.
 ///
-/// TWO, and not a number picked here: it is what 1.0 already did. Its own
-/// rule was that a second noise judgement is where a fact starts costing a
-/// slot, and that rule ran for months over the same memory and the same
-/// reader. One stray judgement means "not here, this time" - a rule can fire
-/// once in the wrong place and still be right. A second means the reader has
-/// seen it fire wrongly twice, which is a pattern.
-///
-/// The owner's own ledger backs the shape: of his 182 noise judgements 135
-/// are a single mark and 47 are two or more. A threshold of one would retire
+/// TWO: a second noise judgement is where a fact starts costing a slot. One stray judgement
+/// means "not here, this time" - a rule can fire once in the wrong place and still be right. A
+/// second means the reader has seen it fire wrongly twice, which is a pattern. In the one ledger
+/// measured, 135 of 182 noise judgements were a single mark, so a threshold of one would retire
 /// nearly four times as much on a signal that has not repeated itself.
 pub const NOISE_MARKS_BEFORE_STALE: usize = 2;
 

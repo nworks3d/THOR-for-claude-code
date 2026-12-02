@@ -84,8 +84,7 @@ pub struct StoreStatus {
     /// `ServedNeverMarked::marking_ever_happened`.
     pub served_never_marked: ServedNeverMarked,
     /// Of the fireable items, how many carry no `falsifier` at all - a `Rule`
-    /// or `Orientation` written before the field existed (every item this
-    /// workspace's own migration carried over from 1.0), since `gate::declare`
+    /// or `Orientation` written before the field existed (every item an import carried over), since `gate::declare`
     /// refuses a NEW write missing one but an old item is never rewritten just
     /// to gain it (see `model::item::Item::falsifier`'s own doc comment). This
     /// is the worklist number: it is never invented per item, only counted.

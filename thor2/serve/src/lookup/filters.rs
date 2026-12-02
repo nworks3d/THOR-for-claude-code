@@ -92,12 +92,7 @@ pub const SEARCHABLE_KIND_NAMES: &[&str] = &["rule", "orientation", "report", "c
 /// therefore never match anything, and a caller would read that silence as a
 /// plain "no matches" rather than learn why.
 ///
-/// LIVES HERE, NOT AT EITHER DOOR. The agent's `lookup` tool and
-/// the CLI's own `search` both take this argument, and this crate is the only
-/// thing both of them already depend on. A copy at each door is exactly how
-/// the two drifted apart once before - the CLI ran letter-and-meaning while
-/// the tool ran letter only - so the parse, the accepted names and the two
-/// refusal texts are defined once, here.
+/// Lives here, with `parse_searchable_kinds`, which holds the reason.
 pub fn parse_searchable_kind(raw: &str) -> Result<Kind, String> {
     let kinds = parse_searchable_kinds(raw)?;
     match kinds.as_slice() {
@@ -111,8 +106,7 @@ pub fn parse_searchable_kind(raw: &str) -> Result<Kind, String> {
 
 /// The shorthand for every kind that can actually fire at a moment, so a
 /// caller steering an action does not need to know which of the two a
-/// particular fact happens to be - see `only_kinds` for the day that
-/// distinction cost a real consumer two broken checks.
+/// particular fact happens to be (see `only_kinds`).
 pub const FIREABLE_KIND_ALIAS: &str = "fires";
 
 /// Parses a caller's own `kind` argument into one or more kinds: a

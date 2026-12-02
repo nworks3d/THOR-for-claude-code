@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_redirect_to_the_bit_bucket_or_a_descriptor_still_only_reads() {
-        // The exact call of field test 8: `2>/dev/null` is no write.
+        // A real call: `2>/dev/null` is no write.
         let field = r#"cd /c/work/acme-app; ls docker-compose*; grep -n "container_name\|^  [a-z0-9-]*:$\|profiles" docker-compose.dev.yml; grep -rn "tailscale-dev\|mainsail-dev" --include=* -I . 2>/dev/null | grep -v "^./node_modules\|CHANGELOG" | head -30; sed -n 520,560p files/deploy.sh"#;
         for command in [
             field,
