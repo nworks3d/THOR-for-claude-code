@@ -129,6 +129,11 @@ enum Command {
         /// call `serve::lookup::parse_searchable_kind`.
         #[arg(long)]
         kind: Option<String>,
+        /// Keep THOR's own evaluation reports in the answer. They are left out
+        /// by default; they also stay in when `--kind` names report, when the
+        /// query names the `evaluation-report` tag, or when it is an `eval-` id.
+        #[arg(long = "include-evaluations")]
+        include_evaluations: bool,
         /// Print the normal answer, then a block naming per hit whether it
         /// was found by TEXT (`literal`) or only by MEANING (`meaning`, with
         /// its similarity score) - never changes the ranking or the normal
@@ -517,8 +522,8 @@ fn main() {
             cmd_session_start(&cli.db, resolved.as_deref())
         }
         Command::Prompt { text } => cmd_prompt(&cli.db, &text),
-        Command::Search { query, kind, explain, explain_id } => {
-            cmd_search(&cli.db, &query, kind.as_deref(), explain, explain_id.as_deref())
+        Command::Search { query, kind, include_evaluations, explain, explain_id } => {
+            cmd_search(&cli.db, &query, kind.as_deref(), include_evaluations, explain, explain_id.as_deref())
         }
         Command::LookupKey { key } => cmd_lookup_key(&cli.db, &key),
         Command::Catalog => {
@@ -8328,15 +8333,20 @@ fn build_search_reply(
     vectors_path: &Path,
     query: &str,
     kinds: &[Kind],
+    include_evaluations: bool,
     explain: bool,
     explain_id: Option<&str>,
 ) -> String {
     let leg = lookup::literal_leg(store, query);
     let (withheld, literal_found_any, stems_only) = (leg.withheld, leg.found_any(), leg.stem_only());
     let hits = lookup::search_best_effort(store, vectors_path, None, query);
-    let unfiltered_count = hits.len();
-    let hits = lookup::only_kinds(hits, kinds);
+    let lookup::Finished { hits, unfiltered_count, evaluations_left_out } =
+        lookup::finish(hits, &lookup::Ask { query, scope: None, kinds, include_evaluations });
     let mut out = render_search_reply(&hits, query, kinds, unfiltered_count, literal_found_any, stems_only, withheld);
+    if let Some(note) = lookup::left_out_note(evaluations_left_out, "--kind report or --include-evaluations") {
+        out.push_str(&note);
+        out.push('\n');
+    }
     if explain || explain_id.is_some() {
         let explanation = lookup::explain_best_effort(store, vectors_path, None, query, explain_id);
         out.push_str(&render_explain_block(&explanation, &hits, explain, explain_id));
@@ -8350,7 +8360,7 @@ fn build_search_reply(
 /// silently degrades to plain text match without the `semantic` feature, or
 /// with it but no usable model/sidecar - so this one call site is correct in
 /// every build without an `#[cfg]` of its own.
-fn cmd_search(db_path: &Path, query: &str, kind: Option<&str>, explain: bool, explain_id: Option<&str>) {
+fn cmd_search(db_path: &Path, query: &str, kind: Option<&str>, include_evaluations: bool, explain: bool, explain_id: Option<&str>) {
     // Parsed BEFORE the store is opened and before anything is ranked: an
     // unusable kind is a mistake in the question, and answering an unfiltered
     // search instead would look like a result. Exit 2, not 1: a refused
@@ -8367,7 +8377,7 @@ fn cmd_search(db_path: &Path, query: &str, kind: Option<&str>, explain: bool, ex
     };
     let store = open_store_or_die(db_path);
     let vectors_path = serve::semantic_paths::default_vectors_path(db_path);
-    print!("{}", build_search_reply(&store, &vectors_path, query, &kinds, explain, explain_id));
+    print!("{}", build_search_reply(&store, &vectors_path, query, &kinds, include_evaluations, explain, explain_id));
 }
 
 /// Surface 4's other door: an explicit request for exactly one Lookup's key.
@@ -9044,8 +9054,8 @@ mod search_explain_tests {
         let vectors_dir = tempfile::tempdir().unwrap();
         let vectors_path = vectors_dir.path().join("v.db");
 
-        let plain = build_search_reply(&db, &vectors_path, "bbq", &[], false, None);
-        let explained = build_search_reply(&db, &vectors_path, "bbq", &[], true, None);
+        let plain = build_search_reply(&db, &vectors_path, "bbq", &[], false, false, None);
+        let explained = build_search_reply(&db, &vectors_path, "bbq", &[], false, true, None);
         assert!(explained.starts_with(&plain), "explain must only ever append, never alter, the normal reply: {explained}");
         assert_ne!(explained, plain, "explain must actually add something when there are hits to explain");
     }
@@ -9061,8 +9071,31 @@ mod search_explain_tests {
         let vectors_dir = tempfile::tempdir().unwrap();
         let vectors_path = vectors_dir.path().join("v.db");
 
-        let reply = build_search_reply(&db, &vectors_path, "gizmo", &[Kind::Rule], false, None);
+        let reply = build_search_reply(&db, &vectors_path, "gizmo", &[Kind::Rule], false, false, None);
         assert!(reply.contains("no matches for 'gizmo' of kind Rule"), "{reply}");
         assert!(reply.contains("1 hit(s) of other kind(s)"), "must name how many other-kind hits there were: {reply}");
+    }
+
+    /// A search leaves THOR's evaluation reports out and says how many, and `--kind report` or
+    /// `--include-evaluations` brings them back: the same finishing step the agent's tool uses.
+    #[test]
+    fn the_cli_door_leaves_out_evaluation_reports_and_names_the_count() {
+        let mut db = EventStore::in_memory().unwrap();
+        store::declare(&mut db, "s", "l", "a", &report("shop-notes", "plain notes about the shop")).unwrap();
+        let mut weekly = report("eval-shop-2026-12-01", "weekly review of the shop notes");
+        weekly.tags = vec![model::store::EVALUATION_REPORT_TAG.to_string()];
+        // The write gate refuses a report that no THOR tool call filed, so the fixture appends the
+        // body the way a filed one is stored.
+        db.append_created_unless_live("s", "l", "a", &weekly.id, &store::canonical_body(&weekly).unwrap()).unwrap();
+        let vectors_dir = tempfile::tempdir().unwrap();
+        let vectors_path = vectors_dir.path().join("v.db");
+
+        let plain = build_search_reply(&db, &vectors_path, "shop", &[], false, false, None);
+        assert!(!plain.contains("eval-shop-2026-12-01"), "{plain}");
+        assert!(plain.contains("(1 evaluation report(s) left out; pass --kind report or --include-evaluations)"), "{plain}");
+        let flagged = build_search_reply(&db, &vectors_path, "shop", &[], true, false, None);
+        assert!(flagged.contains("eval-shop-2026-12-01") && !flagged.contains("left out"), "{flagged}");
+        let by_kind = build_search_reply(&db, &vectors_path, "shop", &[Kind::Report], false, false, None);
+        assert!(by_kind.contains("eval-shop-2026-12-01"), "{by_kind}");
     }
 }
