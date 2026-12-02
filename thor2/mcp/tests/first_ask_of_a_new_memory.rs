@@ -97,7 +97,7 @@ fn something_to_judge_ends_the_wait_and_the_ask_says_there_was_no_evaluation_yet
     project_opened(&s, 0);
     pinned_note(&s);
     worked(&s, 90);
-    let out = s.stop();
+    let out = s.stop_when_prepared();
     assert!(blocks(&out), "a pinned note to re-read is something to judge: {out}");
     assert!(out.contains("This project has not had an evaluation yet"), "{out}");
     assert!(!out.contains("no evaluation in the last"), "{out}");
@@ -109,7 +109,7 @@ fn a_project_a_week_old_is_asked_even_with_nothing_to_judge() {
     let s = Session::new(tmp.path());
     project_opened(&s, 8);
     worked(&s, 90);
-    let out = s.stop();
+    let out = s.stop_when_prepared();
     // Asked as before: the evaluation starts, finds nothing on its lists and THOR files it itself.
     assert!(out.contains("The evaluation of 'demo' had nothing on any list"), "a week without an evaluation is asked, as before: {out}");
 }
@@ -121,7 +121,7 @@ fn a_turn_held_again_for_the_same_open_evaluation_gets_the_short_ask() {
     project_opened(&s, 0);
     pinned_note(&s);
     worked(&s, 90);
-    let first = s.stop();
+    let first = s.stop_when_prepared();
     assert!(blocks(&first) && first.len() > 2500, "the first hold carries the whole ask ({} bytes)", first.len());
 
     worked(&s, 95);

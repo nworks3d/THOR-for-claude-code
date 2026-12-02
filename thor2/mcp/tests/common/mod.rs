@@ -582,6 +582,22 @@ impl Session {
         }))
     }
 
+    /// The session's Stop where the evaluation is asked for: a due evaluation is prepared by a
+    /// background program (`serve::eval_worker`), so the first Stop holds the turn with one line.
+    /// This waits for that program, then runs the Stop that shows the finished note.
+    pub fn stop_when_prepared(&self) -> String {
+        let first = self.stop();
+        if !first.contains("preparing it in a background program") {
+            return first;
+        }
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while serve::eval_worker::alive(&self.db, &self.id, "demo") {
+            assert!(std::time::Instant::now() < give_up, "the background program did not finish: {first}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        self.stop()
+    }
+
     /// Every recorded verification of a write on `id`.
     pub fn verdicts(&self, id: &str) -> std::collections::HashMap<i64, model::store::WriteVerdict> {
         model::store::recorded_write_verdicts(&events_of(&self.db, id))
