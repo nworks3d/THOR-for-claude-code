@@ -117,7 +117,7 @@ pub fn named_in_prompt(store: &EventStore, prompt: &str, session_project: Option
         }
         let Ok(folder) = model::checkout::registered_checkout(store, Some(&name)) else { continue };
         // The longest name wins: "kitchen renovation" over "kitchen".
-        if best.as_ref().is_none_or(|b| fold(&b.project).len() < key.len()) {
+        if best.as_ref().is_none_or(|b| fold(&b.project).chars().count() < key.chars().count()) {
             best = Some(OtherProject { project: name, folder });
         }
     }
@@ -242,26 +242,19 @@ pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
 /// The folderless project the prompt names (the same whole-word matching as
 /// `named_in_prompt`; never this session's own project; the longest name wins).
 pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<Folderless> {
-    let spans = PromptWords::of(prompt).spans;
+    let words = PromptWords::of(prompt);
     // Most prompts name no subject at all. Counting the notes of every subject reads every
     // note of the memory, so that is done only when the prompt holds the name of a known one
-    // (the kept names, `project::scopes_of`): every subject with notes is among them.
-    let names_a_subject = crate::project::scopes_of(store).iter().any(|(name, _)| {
-        let key = fold(name);
-        key.chars().count() >= 4 && spans.contains(&key)
-    });
-    if !names_a_subject {
+    // (the kept names, `project::scopes_of`): every subject with notes is among them. A name
+    // of one plain word counts only the way `PromptWords::names` says, so "ik wil reizen" is
+    // not about the subject Reizen.
+    if !crate::project::scopes_of(store).iter().any(|(name, _)| words.names(name)) {
         return None;
     }
     folderless_projects(store)
         .into_iter()
-        .filter(|f| {
-            let key = fold(&f.project);
-            key.chars().count() >= 4
-                && spans.contains(&key)
-                && !session_project.is_some_and(|own| model::checkout::same_project_name(own, &f.project))
-        })
-        .max_by_key(|f| fold(&f.project).len())
+        .filter(|f| words.names(&f.project) && !session_project.is_some_and(|own| model::checkout::same_project_name(own, &f.project)))
+        .max_by_key(|f| fold(&f.project).chars().count())
 }
 
 /// The one plain line for the assistant about a subject that has notes and no folder.
