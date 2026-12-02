@@ -261,7 +261,9 @@ pub enum StartRefused {
 pub fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     let end = Instant::now() + start_box();
     let began = try_begin_until(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref(), Some(end))?;
+    crate::trace::point("start: the start record is on the log");
     let decided = decide_by(store, began.start, end);
+    crate::trace::point("start: the decide pass answered");
     Ok(Started { start: with_fired(store, decided), fresh: began.fresh })
 }
 
@@ -354,6 +356,7 @@ pub fn try_begin_until(
         None => crate::said::freeze(db, transcripts, project, now),
     }
     .map_err(|_| StartRefused::SaidPending)?;
+    crate::trace::point("start: the owner's messages were frozen");
     for other in &others {
         let idle_minutes = crate::usefulness::session_idle_minutes(
             store,
@@ -370,6 +373,7 @@ pub fn try_begin_until(
         }
     }
     let mut frozen = model::store::frozen_now(store, session_id, project, started_by, now).ok_or(StartRefused::Store)?;
+    crate::trace::point("start: the lists were frozen");
     frozen.report_id = model::store::free_evaluation_report_id(store, project, &start_date(&frozen));
     frozen.said = said;
     let id = model::store::evaluation_start_id(project, frozen.started_seq);

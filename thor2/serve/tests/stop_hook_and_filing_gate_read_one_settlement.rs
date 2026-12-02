@@ -29,6 +29,7 @@ fn run_hook(db: &Path, payload: &str) -> String {
         .arg("--db")
         .arg(db)
         .arg("hook")
+        .env(serve::eval_worker::PREPARE_ENV, "inline")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -2520,3 +2520,121 @@ fn a_dead_workers_marker_goes_stale() {
     std::fs::write(thor_core::sidecar::beside(&fx.db, crate::eval_worker::MARKER_FILE), text).unwrap();
     assert!(!crate::eval_worker::alive(&fx.db, S5, "p"));
 }
+
+// ---------------------------------------------------------------- the start is the worker's
+
+fn spawn_count() -> usize {
+    SPAWNED.with(|n| n.get())
+}
+
+fn with_counting_spawner() {
+    crate::eval_worker::SPAWNER.with(|s| s.set(Some(count_the_spawn)));
+    SPAWNED.with(|n| n.set(0));
+}
+
+fn marker_file(db: &Path) -> PathBuf {
+    thor_core::sidecar::beside(db, crate::eval_worker::MARKER_FILE)
+}
+
+/// A due evaluation is not started by the Stop that finds it: that Stop hands the whole start to a
+/// worker and holds the turn with one line, the Stops meanwhile start nothing and start no second
+/// worker, and the first Stop after the worker finished finds the evaluation open and decided,
+/// with the ask's readings kept for it and the project's lease taken.
+#[test]
+fn a_due_evaluation_is_started_by_a_worker_and_the_next_stop_shows_its_note() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let mut fx = Fx::new();
+    fx.legacy(&rule("slow-rule", "Keep the changelog under 80 lines.", vec![Binding::Moment(intent::Action::Commit)], None, Some("delta")));
+    fx.quiet_others(S4, "delta");
+    with_counting_spawner();
+
+    // Stop 1: the worker is started and the turn is held; the Stop wrote no start record.
+    let Handover::Preparing(line) = prepare_for_ask(&fx.db, S4, "delta") else { panic!("the first Stop hands the start over") };
+    assert!(line.contains("preparing it in a background program"), "{line}");
+    assert_eq!(spawn_count(), 1);
+    assert!(open_evaluation(&fx.store, S4, "delta").is_none(), "the Stop started nothing itself");
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // Stop 2, while the worker runs: the same line, no second worker. Another session of the
+    // project is told it is being prepared for someone else.
+    assert!(matches!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Preparing(_)));
+    assert!(matches!(prepare_for_ask(&fx.db, S5, "delta"), Handover::Elsewhere(_)));
+    assert_eq!(spawn_count(), 1, "and no second worker");
+
+    // The worker starts the evaluation, decides it and takes its marker away.
+    assert!(crate::eval_worker::run(&fx.db, S4, "delta"));
+    assert!(!marker_file(&fx.db).exists());
+
+    // Stop 3: the evaluation is open and decided, the ask finds its readings kept, and the
+    // project's lease is the session's.
+    let shown = try_start(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap();
+    assert!(!shown.fresh && shown.start.frozen.decided());
+    assert_eq!(outcome_of(&shown.start, "slow-rule"), MachineOutcome::Note);
+    let now = crate::time::now_unix();
+    let kept = crate::ask_cache::readings(&fx.db, &fx.store, "delta", S4, now, Some(&shown.start.id), false, || panic!("worked out again"), || None);
+    assert!(kept.0.contains("verdict list"), "{kept:?}");
+    assert_eq!(crate::holder::leases(&fx.db)["delta"].session, S4);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A worker that is busy with another evaluation holds nothing here: this Stop starts its own,
+/// and a marker left by a worker that died goes stale and is replaced.
+#[test]
+fn a_busy_or_dead_worker_does_not_stand_in_the_way() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    let now = crate::time::now_unix();
+    let marker = |session: &str, project: &str, started: i64| format!("{{\"session\":\"{session}\",\"project\":\"{project}\",\"started_unix\":{started}}}");
+
+    // Another project's worker is running: no second worker, the Stop works inline.
+    std::fs::write(marker_file(&fx.db), marker(S5, "other", now)).unwrap();
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 0);
+
+    // A worker that died long ago: its marker is replaced and a new worker starts.
+    std::fs::write(marker_file(&fx.db), marker(S4, "delta", now - crate::eval_worker::MARKER_STALE_SECS - 1)).unwrap();
+    assert!(matches!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Preparing(_)));
+    assert_eq!(spawn_count(), 1);
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // No program can be started: no marker is left behind and the Stop works inline.
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+    std::fs::remove_file(marker_file(&fx.db)).unwrap();
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert!(!marker_file(&fx.db).exists());
+}
+
+/// A worker that ended with no evaluation to show says so in its marker: the Stops do the work
+/// themselves instead of holding the turn on a worker that is gone, and another evaluation's
+/// worker is not blocked by it.
+#[test]
+fn a_worker_that_failed_sends_the_stops_back_to_their_own_work() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    // A store the worker cannot open.
+    let db = fx.dir.path().join("missing.db");
+    assert!(matches!(prepare_for_ask(&db, S4, "delta"), Handover::Preparing(_)));
+    assert!(!crate::eval_worker::run(&db, S4, "delta"));
+    assert!(marker_file(&db).exists(), "the marker stays, marked failed");
+    assert!(!crate::eval_worker::alive(&db, S4, "delta"));
+    assert_eq!(prepare_for_ask(&db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 1, "no second worker for the evaluation it failed on");
+    assert!(matches!(prepare_for_ask(&db, S5, "other"), Handover::Preparing(_)), "another evaluation is not held back");
+    assert_eq!(spawn_count(), 2);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A store held read-only (a probe, a copy) never gets a worker.
+#[test]
+fn a_held_store_gets_no_worker() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    let _hold = crate::store_dir::hold_for(&fx.db, true);
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 0);
+    assert!(!marker_file(&fx.db).exists());
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}

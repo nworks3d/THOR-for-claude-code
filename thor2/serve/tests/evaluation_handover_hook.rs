@@ -56,6 +56,8 @@ fn run_hook(db: &Path, payload: serde_json::Value, sandbox: &Sandbox) -> String 
     cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", sandbox.home.path());
     cmd.env("USERPROFILE", sandbox.home.path());
+    // The Stop starts the evaluation itself: these tests read what that Stop says.
+    cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
     let mut child = cmd.spawn().expect("spawn serve");
     let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
     let out = child.wait_with_output().expect("wait serve");

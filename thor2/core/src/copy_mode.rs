@@ -273,8 +273,7 @@ pub fn spawn_pull(db: &Path) -> bool {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     // No console window, and the pull outlives the hook.
-    crate::process::detached_without_console_window(&mut command);
-    command.spawn().is_ok()
+    crate::process::spawn_detached_without_console_window(&mut command).is_ok()
 }
 
 #[cfg(test)]

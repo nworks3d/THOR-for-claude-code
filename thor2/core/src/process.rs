@@ -26,11 +26,103 @@ pub fn without_console_window(command: &mut Command) -> &mut Command {
 }
 
 /// Start `command` without a console window, and let it outlive the program that starts it.
-pub fn detached_without_console_window(command: &mut Command) -> &mut Command {
+///
+/// A hook is run by an assistant that waits for the end of its output pipes, not only for its
+/// exit. On Windows a started program inherits every inheritable handle of its parent, whatever
+/// it was given as its own input and output, so a program that outlives its hook would hold the
+/// hook's pipes open and the hook would seem to run as long as it does (63 seconds measured,
+/// for a hook that answered in 2). The hook's own standard handles are therefore closed to
+/// inheritance for the moment of the start, and given back as they were.
+pub fn spawn_detached_without_console_window(command: &mut Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
         command.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        let _guard = own_standard_handles_stay_ours();
+        command.spawn()
     }
-    command
+    #[cfg(not(windows))]
+    command.spawn()
+}
+
+#[cfg(windows)]
+extern "system" {
+    fn GetHandleInformation(handle: *mut std::ffi::c_void, flags: *mut u32) -> i32;
+    fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+}
+
+#[cfg(windows)]
+const HANDLE_FLAG_INHERIT: u32 = 1;
+
+/// The standard handles this program had inheritable, until the guard is dropped.
+#[cfg(windows)]
+struct InheritanceGuard(Vec<*mut std::ffi::c_void>);
+
+#[cfg(windows)]
+fn own_standard_handles_stay_ours() -> InheritanceGuard {
+    use std::os::windows::io::AsRawHandle as _;
+    let handles = [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()];
+    let mut changed = Vec::new();
+    for handle in handles.into_iter().filter(|h| !h.is_null() && *h as isize != -1) {
+        let mut flags = 0u32;
+        // SAFETY: `handle` is one of this process's own standard handles; both calls only read or
+        // set its inherit flag and touch no memory but `flags`.
+        let was_inheritable = unsafe { GetHandleInformation(handle, &mut flags) } != 0 && flags & HANDLE_FLAG_INHERIT != 0;
+        if was_inheritable && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+            changed.push(handle);
+        }
+    }
+    InheritanceGuard(changed)
+}
+
+#[cfg(windows)]
+impl Drop for InheritanceGuard {
+    fn drop(&mut self) {
+        for handle in &self.0 {
+            // SAFETY: the same handles, still open: they belong to this process's standard streams.
+            unsafe { SetHandleInformation(*handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    /// How long the program the probe leaves running lives, in pings (about a second each).
+    const LEFT_RUNNING_PINGS: &str = "9";
+
+    /// Does nothing in a normal run. Started by the test below as a stand-in for a hook: it
+    /// starts a program that outlives it, through `spawn_detached_without_console_window`,
+    /// and returns at once.
+    #[test]
+    fn hook_probe() {
+        if std::env::var_os("THOR_CORE_DETACH_PROBE").is_some() {
+            let mut command = Command::new("ping");
+            command.args(["-n", LEFT_RUNNING_PINGS, "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            // The program is left running on purpose: that is what the test is about.
+            #[allow(clippy::zombie_processes)]
+            spawn_detached_without_console_window(&mut command).unwrap();
+        }
+    }
+
+    /// THE HOOK'S PIPES: whoever runs a hook reads its output until the pipe closes. A detached
+    /// program that kept a copy of the pipe would make the hook seem to run as long as it does.
+    #[test]
+    fn a_detached_program_does_not_hold_its_starters_pipes_open() {
+        let exe = std::env::current_exe().unwrap();
+        let started = Instant::now();
+        let out = Command::new(exe)
+            .args(["--exact", "process::tests::hook_probe", "--nocapture"])
+            .env("THOR_CORE_DETACH_PROBE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(started.elapsed() < Duration::from_secs(5), "the output pipes stayed open for {:?}", started.elapsed());
+    }
 }

@@ -30,7 +30,7 @@ call it instead; if it almost fits, extend it. The test `ops/tests/structure_gat
 checks that every path and name below exists.
 
 - `core/src/file_write.rs`: `write_in_one_piece`, `write_in_one_piece_durably` - replace a whole file so a reader never sees half of it (temporary file, then a rename that is retried). Never `std::fs::write` over a file other programs read.
-- `core/src/process.rs`: `without_console_window`, `detached_without_console_window` - start every program through these so Windows shows no console window.
+- `core/src/process.rs`: `without_console_window`, `spawn_detached_without_console_window` - start every program through these so Windows shows no console window; a program that outlives its hook is started by the second, which also keeps the hook's pipes from leaking into it.
 - `core/src/sidecar.rs`: `beside`, `named_after` - the path of a file kept next to the memory file (a fixed name, or one named after the memory file).
 - `core/src/event_store.rs`: `kept_heads_fingerprint` - the key a list derived from the live items is kept under; `None` means work it out and keep nothing.
 - `core/src/json_config.rs`: `strip_bom` - read a JSON file that may start with a byte-order mark.

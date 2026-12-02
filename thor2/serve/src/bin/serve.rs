@@ -16,6 +16,7 @@ use clap::{Parser, Subcommand};
 use intent::Action;
 use model::item::{Kind, TargetKind};
 use serde_json::Value;
+use serve::ask_cache::verdict_list_words;
 use serve::decay::DecayContext;
 use serve::input::ServeInput;
 use serve::rank::RankedItem;
@@ -225,8 +226,9 @@ enum Command {
         #[arg(long)]
         undo_done: Option<String>,
     },
-    /// Finish the machine pass of an open evaluation whose Stop ran out of time. Started by the
-    /// Stop itself, detached and without a window (`serve::eval_worker`); never typed by a person.
+    /// Start the evaluation a Stop found due and finish its machine pass, or finish the pass of
+    /// one whose Stop ran out of time. Started by the Stop itself, detached and without a window
+    /// (`serve::eval_worker`); never typed by a person.
     #[command(hide = true)]
     DecideEvaluation {
         #[arg(long)]
@@ -4509,15 +4511,18 @@ fn eval_stop_ask(
         .map(|root| serve::attest::session_timeline_since(&root, session_id, since))
         .unwrap_or_default();
     let candidates = usefulness::projects_of_session(&debt, session_id, folder_project, &serve::attest::projects_in(&timeline));
+    serve::trace::point("ask: timeline and candidates");
     let mut elsewhere: Option<String> = None;
     for project in candidates {
         let state = usefulness::update_eval_debt_state(store, db_path, Some(&project), now);
+        serve::trace::point("ask: debt state updated");
         if !may_ask {
             continue;
         }
         let stop_here = folder_project == Some(project.as_str());
         match usefulness::stop_decision(store, &state, &project, session_id, &usefulness::StopFacts { timeline: &timeline, stop_here, first_stop_is_free: true, now_unix: now, cadence: usefulness::cadence_in(db_path) }) {
             usefulness::StopDecision::Ask(clock) => {
+                serve::trace::point("ask: decided due");
                 // A NEW ASK WAITS WHILE THE FIRST TURN ONLY READS (report of
                 // A session that typed one prompt and has
                 // done nothing but read files is still taking in what it was
@@ -4558,8 +4563,25 @@ fn eval_stop_ask(
                     elsewhere.get_or_insert_with(|| serve::holder::holder_line(&project, &session, idle_minutes, why));
                     continue;
                 }
+                // THE START IS NOT THIS STOP'S WORK. The ask's readings, the start record and the pass over
+                // the old rules cost seconds (over thirty on a cold log), and a Stop holds the reply
+                // while it works. A due evaluation that is not open yet is handed whole to a program of
+                // its own (`serve::eval_worker`); this Stop holds the turn with one line and the next
+                // one shows the finished note. A probe starts nothing, so it keeps the old path.
+                if !open && !no_record && !diagnose_run() {
+                    match serve::eval_worker::prepare_for_ask(db_path, session_id, &project) {
+                        serve::eval_worker::Handover::Preparing(line) => return EvalStop::Ask(line),
+                        serve::eval_worker::Handover::Elsewhere(line) => {
+                            elsewhere.get_or_insert(line);
+                            continue;
+                        }
+                        serve::eval_worker::Handover::Inline => {}
+                    }
+                }
                 let tip_before_ask = store.cache_fingerprint().ok();
+                serve::trace::point("ask: before the ask text");
                 let reason = evaluation_ask(store, db_path, &project, &clock, at.folder, session_id);
+                serve::trace::point("ask: the ask text was built");
                 usefulness::record_eval_debt_asked(db_path, Some(&project), now);
                 // The ask is where this evaluation starts: one start record
                 // in the log freezes the three lists its report is held to,
@@ -4624,7 +4646,9 @@ fn eval_stop_ask(
                 let reason = format!("{build_info}{}{reason}", routine_changed_lines(session_id));
                 return EvalStop::Ask(match started {
                     Some(started) => {
+                        serve::trace::point("ask: before the start note");
                         let ask = serve::eval_session::ask_with_note(&reason, &started.start);
+                        serve::trace::point("ask: the start note was rendered");
                         serve::thor_changes::with_start_note_part(ask, store, db_path, &project)
                     }
                     None => reason,
@@ -4637,36 +4661,6 @@ fn eval_stop_ask(
         }
     }
     elsewhere.map_or(EvalStop::Quiet, EvalStop::Elsewhere)
-}
-
-/// How many verdicts the evaluation about to start will hold the report to, and
-/// how many items are owed one that it will NOT list
-/// 19b: the ask always said "1 item owed a verdict", which no evaluation lists).
-/// The evaluation lists what fired in the asked session or in another session
-/// of the project (at most the cap). An item owed a verdict that fired in no
-/// session of the project, or that did not fit under the cap, is counted
-/// store-wide, asked of no report and needs nothing now. The list is computed as the start computes it.
-fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
-    let (_, owed_in_project) = usefulness::judgement_debt_counts(store, Some(project));
-    let started_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
-    let reachable = model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq).ids.len();
-    let listed = reachable.min(model::store::judgement_list_cap(reachable));
-    let unlisted = owed_in_project.saturating_sub(listed);
-    let on_list = match listed {
-        0 => "No item is on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)".to_string(),
-        n => format!("{n} item(s) will be on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)"),
-    };
-    match unlisted {
-        0 => format!("{on_list}."),
-        n => format!(
-            "{on_list}. {n} more item(s) of this project owe a verdict but are not on this list (they fired in no session of \
-             this project, or did not fit under this evaluation's cap of {}, a quarter of what could be listed, \
-             at least {} and at most {}); they hold no report and need nothing from you now.",
-            model::store::judgement_list_cap(reachable),
-            model::store::EVALUATION_JUDGEMENT_LIST_MIN,
-            model::store::EVALUATION_JUDGEMENT_LIST_MAX
-        ),
-    }
 }
 
 /// The reports of `project` on file that do not count, for the top of the
@@ -4731,6 +4725,7 @@ fn evaluation_ask(
         || verdict_list_words(store, project, session_id),
         || serve::eval_filing::project_rot(store, project),
     );
+    serve::trace::point("ask: readings done");
     // THE ASK FOLLOWS THE WORK (D11): named when the folder is elsewhere.
     let elsewhere = match folder_project {
         Some(folder) if folder == project => String::new(),

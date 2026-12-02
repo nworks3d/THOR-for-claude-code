@@ -43,6 +43,7 @@ impl Fx {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
+        cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
         let mut child = cmd.spawn().expect("spawn serve");
         let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
         let out = child.wait_with_output().expect("wait serve");

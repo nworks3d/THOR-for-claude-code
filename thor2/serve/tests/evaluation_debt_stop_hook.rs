@@ -124,6 +124,8 @@ impl Sandbox {
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
         cmd.env("USERPROFILE", self.home.path());
+        // The Stop starts the evaluation itself: these tests read what that Stop says.
+        cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
     }
 
     /// A real, empty directory with no marker and no `.git` anywhere above

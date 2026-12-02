@@ -130,6 +130,36 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
     write_kept(db, &kept);
 }
 
+/// How many verdicts the evaluation about to start will hold the report to, and
+/// how many items are owed one that it will NOT list
+/// 19b: the ask always said "1 item owed a verdict", which no evaluation lists).
+/// The evaluation lists what fired in the asked session or in another session
+/// of the project (at most the cap). An item owed a verdict that fired in no
+/// session of the project, or that did not fit under the cap, is counted
+/// store-wide, asked of no report and needs nothing now. The list is computed as the start computes it.
+pub fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
+    let (_, owed_in_project) = crate::usefulness::judgement_debt_counts(store, Some(project));
+    let started_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let reachable = model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq).ids.len();
+    let listed = reachable.min(model::store::judgement_list_cap(reachable));
+    let unlisted = owed_in_project.saturating_sub(listed);
+    let on_list = match listed {
+        0 => "No item is on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)".to_string(),
+        n => format!("{n} item(s) will be on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)"),
+    };
+    match unlisted {
+        0 => format!("{on_list}."),
+        n => format!(
+            "{on_list}. {n} more item(s) of this project owe a verdict but are not on this list (they fired in no session of \
+             this project, or did not fit under this evaluation's cap of {}, a quarter of what could be listed, \
+             at least {} and at most {}); they hold no report and need nothing from you now.",
+            model::store::judgement_list_cap(reachable),
+            model::store::EVALUATION_JUDGEMENT_LIST_MIN,
+            model::store::EVALUATION_JUDGEMENT_LIST_MAX
+        ),
+    }
+}
+
 /// The verdict-list words and (when `want_rot`) the reason for the daily rhythm, from the kept
 /// answer when it is still valid, else worked out by the two functions and kept. `open_start`
 /// is the record of the evaluation this session has open for the project, when it has one.
