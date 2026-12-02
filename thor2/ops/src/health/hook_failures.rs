@@ -88,13 +88,19 @@ pub(crate) fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i6
         .collect()
 }
 
+/// How long doctor waits for the Windows event log before it reports nothing.
+#[cfg(windows)]
+const EVENT_LOG_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// The times of Windows Code Integrity block events (event 3077) naming a
 /// THOR program since `since_unix`. The log is readable without admin rights;
 /// when it is not, or on any other system, nothing is reported.
 #[cfg(windows)]
 pub(crate) fn code_integrity_blocks(since_unix: i64) -> Vec<i64> {
     let script = "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} -MaxEvents 500 -ErrorAction Stop | ForEach-Object { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds().ToString() + '|' + ($_.Message -replace '\\s+', ' ') } } catch {}";
-    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
+    let mut command = std::process::Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let Ok(out) = crate::limited::output_within(&mut command, Some(EVENT_LOG_LIMIT)) else {
         return Vec::new();
     };
     parse_code_integrity_events(&String::from_utf8_lossy(&out.stdout), since_unix)

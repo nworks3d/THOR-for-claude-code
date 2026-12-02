@@ -17,6 +17,7 @@ pub mod git_run;
 pub mod githooks;
 pub mod health;
 pub mod install;
+pub mod limited;
 pub mod pull;
 pub mod questionnaire;
 pub mod ship_state;

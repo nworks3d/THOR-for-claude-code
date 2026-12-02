@@ -104,11 +104,15 @@ fn last_seq_of(path: &Path) -> Result<i64> {
     Ok(last_event_of(path)?.seq)
 }
 
+/// The first tail window read for the last event of a segment: a few events long, so one read
+/// usually holds the whole last line; the window doubles until it does.
+const FIRST_TAIL_WINDOW_BYTES: u64 = 64 * 1024;
+
 /// The last event of a segment, read from its tail.
 fn last_event_of(path: &Path) -> Result<ShippedEvent> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
-    let mut window: u64 = 64 * 1024;
+    let mut window = FIRST_TAIL_WINDOW_BYTES;
     loop {
         let start = len.saturating_sub(window);
         file.seek(SeekFrom::Start(start))?;

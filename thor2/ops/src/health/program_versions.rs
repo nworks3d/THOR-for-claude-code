@@ -64,13 +64,19 @@ pub(crate) fn stale_servers_line(replaced_unix: i64, started: &[RunningServer]) 
     Some(format!("tool server: {}.", parts.join("; ")))
 }
 
+/// How long doctor waits for one program it starts to look something up (a process list, a
+/// `--version`): a program that hangs must not hang the report.
+const PROGRAM_LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Every running process of `exe`, as (process id, start time in Unix
 /// seconds). Windows only: asks PowerShell, windowless; anywhere else, or when
 /// that fails, an empty list (the finding is then simply not made).
 #[cfg(windows)]
 pub(crate) fn running_tool_servers(exe: &Path) -> Vec<RunningServer> {
     let script = "Get-CimInstance Win32_Process -Filter \"Name='mcp.exe'\" -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) -ErrorAction SilentlyContinue; $n = if ($p) { $p.Name } else { '' }; $_.ProcessId.ToString() + '|' + ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() + '|' + $n + '|' + $_.ExecutablePath }";
-    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
+    let mut command = std::process::Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let Ok(out) = crate::limited::output_within(&mut command, Some(PROGRAM_LOOKUP_LIMIT)) else {
         return Vec::new();
     };
     let wanted = exe.to_string_lossy().replace('/', "\\").to_lowercase();
@@ -98,8 +104,7 @@ pub(crate) fn running_tool_servers(_exe: &Path) -> Vec<RunningServer> {
 pub(crate) fn version_output(program: &Path) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.arg("--version");
-    thor_core::process::without_console_window(&mut command);
-    let out = command.output().ok()?;
+    let out = crate::limited::output_within(&mut command, Some(PROGRAM_LOOKUP_LIMIT)).ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
