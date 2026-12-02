@@ -1,18 +1,18 @@
-//! ONE HOLDER PER PROJECT (step 26).
+//! ONE HOLDER PER PROJECT.
 //!
-//! The owner's decision, 2026-10-01: never two sessions in the same
+//! The owner's never two sessions in the same
 //! repository owe judgement at once. Field case that day, in one business project: two
 //! sessions in one checkout were both held for the same project's judgement
 //! debt and evaluation, and both did the same work - one of them voided the
 //! other's evaluation, the other judged items the first had just judged.
 //!
-//! Step 24 already ran one EVALUATION per project. This extends the same rule
+//! Already ran one EVALUATION per project. This extends the same rule
 //! to every Stop hold that is DEBT about the project rather than about the
 //! session's own writes: the judgement debt ("N item(s) have fired
 //! repeatedly"), the rule upkeep (teeth) question and the evaluation ask. Per
 //! project, the HOLDER is:
 //!
-//! 1. the session that runs the project's open evaluation (step 24's rule,
+//! 1. the session that runs the project's open evaluation (the one-evaluation-per-project rule,
 //!    read from the log), else
 //! 2. the session currently held for the project's debt - a lease in a small
 //!    sidecar beside the store, written when a Stop holds a session for the
@@ -68,7 +68,7 @@ pub enum Holder {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(HOLDERS_FILE)
+    thor_core::sidecar::beside(db, HOLDERS_FILE)
 }
 
 /// Every lease on file, by project. An unreadable sidecar reads as none:
@@ -104,6 +104,9 @@ pub fn holder_of(store: &EventStore, db: &Path, project: &str, session: &str, no
 /// `session` is held for `project`'s debt now: it holds the lease (taken
 /// over from a quiet holder when need be). Best effort, like every sidecar.
 pub fn claim(db: &Path, project: &str, session: &str, now_unix: i64) {
+    // Read and rewritten under the file's lock: two sessions doing this at
+    // the same moment each wrote the file from its own reading, and one entry was lost.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path(db)));
     let mut all = leases(db);
     let since = all.get(project).filter(|l| l.session == session).map_or(now_unix, |l| l.since_unix);
     all.insert(project.to_string(), Lease { session: session.to_string(), since_unix: since, held_unix: now_unix });
@@ -114,6 +117,7 @@ pub fn claim(db: &Path, project: &str, session: &str, now_unix: i64) {
 /// holds is released, so the next session asked holds. Writes only when it
 /// held one.
 pub fn release(db: &Path, session: &str) {
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path(db)));
     let mut all = leases(db);
     let before = all.len();
     all.retain(|_, lease| lease.session != session);

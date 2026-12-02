@@ -560,18 +560,18 @@ pub fn inner_trigger_is_specific(when: &str) -> bool {
     words >= 2 || marked
 }
 
-// GROUND 7 WAS HERE, AND THE DATA KILLED IT (2026-08-02).
+// GROUND 7 WAS HERE, AND THE DATA KILLED IT.
 //
 // The rule was "a Target must be named in the item's own sentence, otherwise
 // the binding is noise". It was reasoned, not measured. Run over 2962 real
 // extracted items it refused 566 of them (19%), and every sampled refusal was
 // a correctly bound, useful item:
 //
-//   target lib/analyze.js  <- "Capt machine-volumes op de safe envelope."
+//   target lib/analyze.js <- "Capt machine-volumes op de safe envelope."
 //   target consumer-orders.test.js
-//                          <- "Zet alle imports voor de eerste test()-aanroep."
+//                          <- "Zet alle imports voor de eerste test-aanroep."
 //   target docs/BUILD-NOTES.md
-//                          <- "De veiligheidswaarschuwingen hier ... nooit afzwakken."
+//                          <- "De veiligheidswaarschuwingen hier... nooit afzwakken."
 //
 // A sentence delivered AT a file does not repeat that file's name - supplying
 // that context is what delivery is for, and "hier" is a correct way to write it.
@@ -595,10 +595,10 @@ pub fn inner_trigger_is_specific(when: &str) -> bool {
 /// Words that introduce a line-number reference: English "line" and the
 /// Dutch "regel". Matched case-insensitively and only when the next token
 /// is a plain integer (see `plain_integer`), so "line up", a "regel" meaning
-/// "a rule", and "regel 2026-10-04" (a date) never match.
+/// "a rule", and "regel " (a date) never match.
 const LINE_NUMBER_WORDS: &[&str] = &["line", "regel"];
 
-/// A conservative set of source/text file extensions, used to recognise a
+/// A conservative set of source/text file extensions that recognise a
 /// "file.ext:93" line-number suffix (e.g. "guard.rs:610"). Deliberately
 /// narrow and letters-only: a wider match would also catch a host:port like
 /// "quote.example.com:8080" or an IP:port like "127.0.0.1:8080" - a missed
@@ -682,6 +682,14 @@ const SOURCE_CODE_EXTENSIONS: &[&str] = &[
 /// and a false refusal is not.
 const PATH_REQUIRED_EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx"];
 
+/// File names an ecosystem gives to EVERY project of its kind and that are run or read as a
+/// tool: `python manage.py migrate`, `pip install` reading `setup.py`, cargo running
+/// `build.rs`. Written with no folder, such a name is a convention, not one repository's
+/// source, so a note for every project may name it ("run `manage.py migrate` before the
+/// tests" must not be refused as naming a file "which exists in only one").
+const CONVENTIONAL_FILE_NAMES: &[&str] =
+    &["setup.py", "manage.py", "conftest.py", "__init__.py", "__main__.py", "noxfile.py", "build.rs"];
+
 /// The source file `token` names, if it names one. `None` for anything with
 /// no extension, an extension this does not treat as program source, a bare
 /// role name every project has one of (`main.rs`, `mod.rs` - see
@@ -716,6 +724,9 @@ fn source_file_in_token(token: &str) -> Option<&str> {
     if !known || is_bare_role_name(&normalized) {
         return None;
     }
+    if !has_directory && CONVENTIONAL_FILE_NAMES.contains(&normalized.to_lowercase().as_str()) {
+        return None;
+    }
     Some(token)
 }
 
@@ -731,7 +742,7 @@ fn find_source_file_reference(text: &str) -> Option<String> {
 
 /// The digits of `raw` when the token is a plain integer, allowing only
 /// sentence punctuation around it ("93", "(93)", "93,", "93:"). `None` for a
-/// date ("2026-08-23"), a version ("1.0.124"), a time ("09:30"), a range or
+/// date (""), a version ("1.0.124"), a time ("09:30"), a range or
 /// anything with a letter or a '%' in it ("50%"). Reads the RAW token because
 /// `strip_edge_punctuation` would drop the '%' off "50%" and leave "50".
 fn plain_integer(raw: &str) -> Option<&str> {
@@ -775,7 +786,7 @@ fn find_line_number_reference(text: &str) -> Option<String> {
 /// Every SHAPE problem an item has, not just the first.
 ///
 /// WHY THIS COLLECTS INSTEAD OF RETURNING EARLY. Measured on a throwaway
-/// install, 2026-08-09: a newcomer's very first fact took four attempts,
+/// install a newcomer's very first fact took four attempts,
 /// because each refusal named one missing thing at a time - no binding, then
 /// still no binding, then no falsifier. Every message was clear and the
 /// sequence was still discouraging, and this is the first thing anyone
@@ -830,13 +841,13 @@ pub fn candidate_literal(text: &str) -> Option<String> {
 // ------------------------------------------------ what a reason must say
 //
 // A reason that fits every rule in the store is not a reason about this one.
-// Measured 2026-09-26 on a copy of a real store: "this is a judgement rule
+// on a copy of a real store: "this is a judgement rule
 // and not a fixed text" was accepted on a rule about deleting one named file.
 // So a reason is held to saying something checkable about THIS rule: it
 // quotes a call, or it names one of the rule's own triggers. That is still
 // no proof the reason is TRUE, but a reader can check it against the rule.
 //
-// Since step 8 of the two tracks a teeth reason (`no-literal:<why>`) settles
+// A teeth reason (`no-literal:<why>`) settles
 // nothing - THOR's trial decides whether a rule has a tooth - so the one
 // reason held to this is the one `store::retract` asks of a heavy rule.
 
@@ -856,8 +867,8 @@ fn mentions(haystack: &str, needle: &str) -> bool {
     while let Some(pos) = haystack[from..].find(needle) {
         let start = from + pos;
         let end = start + needle.len();
-        let before_ok = haystack[..start].chars().next_back().map_or(true, |c| !is_word(c));
-        let after_ok = haystack[end..].chars().next().map_or(true, |c| !is_word(c));
+        let before_ok = haystack[..start].chars().next_back().is_none_or(|c| !is_word(c));
+        let after_ok = haystack[end..].chars().next().is_none_or(|c| !is_word(c));
         if before_ok && after_ok {
             return true;
         }
@@ -1029,7 +1040,8 @@ pub fn is_unbound(item: &Item) -> bool {
     item.kind.can_fire() && item.bindings.is_empty()
 }
 
-/// Ground 27: a real secret token in the text or the falsifier of a note.
+/// Ground 27: a real secret token anywhere a note keeps text: its text, its falsifier, its
+/// key, a tag, the value of an anchor, or its check, so a token in a command anchor or a tag never goes into the log.
 ///
 /// The log is append-only, a retract keeps history and the backup is that log
 /// pushed to a remote, so a token that gets in can only be rotated, never
@@ -1043,17 +1055,34 @@ pub fn is_unbound(item: &Item) -> bool {
 /// refusing it would make a note that carries a token impossible to maintain
 /// (a re-stamp, a tag edit). A changed field is scanned whole.
 ///
-/// The refusal names the field and the shape and shows the first six and last
-/// two characters of the token, never the value.
+/// The refusal names the field and the shape, the four characters every token of that shape
+/// starts with and its length, never a character of the value.
 fn secret_ground(existing: Option<&Item>, item: &Item) -> Result<(), Refusal> {
-    let fields = [
-        ("text", Some(item.text.as_str()), existing.map(|e| e.text.as_str())),
-        ("falsifier", item.falsifier.as_deref(), existing.and_then(|e| e.falsifier.as_deref())),
-    ];
+    let check_text = |i: &Item| i.check.as_ref().and_then(|c| serde_json::to_string(c).ok());
+    // Every place a note keeps text: the field's name, its value now, and whether the item
+    // before this write already held that same value there.
+    let mut fields: Vec<(&str, String, bool)> = Vec::new();
+    fields.push(("text", item.text.clone(), existing.is_some_and(|e| e.text == item.text)));
+    if let Some(f) = &item.falsifier {
+        fields.push(("falsifier", f.clone(), existing.is_some_and(|e| e.falsifier.as_ref() == Some(f))));
+    }
+    if let Some(k) = &item.key {
+        fields.push(("key", k.clone(), existing.is_some_and(|e| e.key.as_ref() == Some(k))));
+    }
+    for tag in &item.tags {
+        fields.push(("tags", tag.clone(), existing.is_some_and(|e| e.tags.contains(tag))));
+    }
+    for binding in &item.bindings {
+        if let Binding::Target { value, .. } = binding {
+            fields.push(("anchor", value.clone(), existing.is_some_and(|e| e.bindings.contains(binding))));
+        }
+    }
+    if let Some(check) = check_text(item) {
+        fields.push(("check", check, existing.is_some_and(|e| e.check == item.check)));
+    }
     let mut hits: Vec<String> = Vec::new();
-    for (field, now, before) in fields {
-        let Some(now) = now else { continue };
-        if before == Some(now) {
+    for (field, now, unchanged) in &fields {
+        if *unchanged {
             continue;
         }
         for found in crate::secrets::find(now) {
@@ -1097,7 +1126,7 @@ fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bindings: Opti
     // Ground 26: a project binding reaches only a prompt in which the owner
     // types the project's name. It never reaches a tool call, so a weighted
     // item bound to nothing else looks protective and never guards the call it
-    // is about (measured 2026-10-07: 13 live items, 6 never served). Only a
+    // is about (13 live items, 6 never served). Only a
     // binding NEW in this write is judged, so what is already stored is never
     // demoted.
     if is_weighted_project_only(item)
@@ -1122,7 +1151,7 @@ fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bindings: Opti
     // A symbol binding reaches an item exactly when that word shows up in a
     // prompt as a whole token (see `serve::prompt`), which almost never
     // happens for a function name or a config key. MEASURED on the owner's own
-    // store, 2026-08-15: of 2369 fireable items 1794 had never once fired, and
+    // store of 2369 fireable items 1794 had never once fired, and
     // 1067 of those - sixty percent of the whole silence - were anchored to a
     // symbol and nothing else. They were not wrong and not stale; they were
     // unreachable, and `decay` cannot see it because the anchor still resolves.
@@ -1149,8 +1178,8 @@ fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bindings: Opti
             "add a falsifier: one sentence naming the observation that would make this fact false, or write it as a Report instead if it never goes stale",
         ));
     }
-    // GROUND 11 (the teeth question) IS GONE (2026-09-28, step 8 of the two
-    // tracks): a heavy or concrete rule used to be refused until it carried
+    // GROUND 11 (the teeth question) IS GONE (the two
+    // tracks): a heavy or concrete rule is not refused for lacking
     // a check or a `no-literal:<why>` tag. Every Rule/Orientation write now
     // goes through THOR's own trial instead (`serve::teeth`, run by the MCP
     // write tools): a tooth that bites puts it on the rule track, and a rule
@@ -1170,7 +1199,7 @@ fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bindings: Opti
         ));
     }
     // THE FRICTION THIS REWORDING CLOSES, measured across three independent
-    // sessions on 2026-09-08: this refusal cost about seventeen rewrites in
+    // sessions this refusal cost about seventeen rewrites in
     // one day (eleven in one session, two in another, four in a third - two
     // of those four over by exactly one and two characters). Every one was a
     // full round trip: compose, get refused, count the text by hand, reword,
@@ -1222,7 +1251,7 @@ fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bindings: Opti
     }
     // GROUND 25: a NEW Moment binding to an action nothing in `serve` ever
     // produces would never fire - see `DEAD_MOMENTS`'s own doc comment for
-    // which ones and why (measured: `intent::from_draft`, the one producer
+    // which ones and why
     // of `Answer`/`ClaimDone`, has no caller anywhere in `serve` outside its
     // own tests). Refused only when the binding is genuinely new: an item
     // that already carried it before this call (a revise correcting
@@ -1291,8 +1320,17 @@ pub fn declare(item: &Item) -> Result<(), Refusal> {
 /// leave a dead rule live.
 pub fn declare_carried(item: &Item) -> Result<(), Refusal> {
     teeth_answer_contradictions(None, item)?;
-    declare_inner(item, false, false, None)?;
-    a4_ground(None, item, None)
+    // Both are said in ONE refusal, as a revise does: a note that
+    // was too long AND had a check whose literal its text did not name was refused for the
+    // first, rewritten, and then refused for the second.
+    match (declare_inner(item, false, false, None), a4_ground(None, item, None)) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(only), Ok(())) | (Ok(()), Err(only)) => Err(only),
+        (Err(first), Err(second)) => Err(Refusal::new(
+            format!("this item has more than one problem: (1) {}; (2) {}", first.problem, second.problem),
+            format!("fix both in one call: (1) {}; (2) {}", first.fix, second.fix),
+        )),
+    }
 }
 
 /// Whether `check` is one that can REFUSE a write or a call on its own:
@@ -1318,7 +1356,7 @@ pub fn is_teeth_reason_tag(tag: &str) -> bool {
         || matches!(command_teeth_answer(tag), Some(crate::store::TeethAnswer::Reasoned(r)) if !r.is_empty())
 }
 
-/// Two shapes a write may not INTRODUCE (2026-09-27), both measured in a
+/// Two shapes a write may not INTRODUCE, both measured in a
 /// fresh evaluation that could not file its report. `existing` is the item
 /// before a revise (`None` for a new item); a shape it already carried is
 /// left alone, so correcting an older item never costs a round trip over a
@@ -1335,7 +1373,7 @@ pub fn is_teeth_reason_tag(tag: &str) -> bool {
 /// Report (`crate::store::OPEN_POINT_TAG`); a tag `open:<id>:...` on the rule
 /// looks like one and counts for nothing. Measured: a session did exactly
 /// that on four rules and was refused again for all four, with no word on
-/// why. Refused here, saying what does count: since step 14 THOR writes and
+/// why. Refused here, saying what does count: THOR writes and
 /// closes open points itself, so the way on is to settle the rule.
 fn teeth_answer_contradictions(existing: Option<&Item>, updated: &Item) -> Result<(), Refusal> {
     let is_new = |tag: &str| existing.is_none_or(|e| !e.tags.iter().any(|t| t == tag));
@@ -1358,7 +1396,7 @@ fn teeth_answer_contradictions(existing: Option<&Item>, updated: &Item) -> Resul
     // saying nothing can catch its mistake, while a-2eeb was refused for the
     // same pair with a requires check.
     let guards = |check: Option<&Check>| is_refusing_check(check) || matches!(check, Some(Check::Contains { .. }));
-    // THE OWNER'S GO is a property of a requires check (step 26): the tag
+    // THE OWNER'S GO is a property of a requires check: the tag
     // on anything else would say something no guard does.
     if updated.tags.iter().any(|t| t == crate::store::OWNER_APPROVAL_TAG)
         && !(updated.kind.can_fire() && matches!(updated.check, Some(Check::Requires { .. })))
@@ -1376,7 +1414,7 @@ fn teeth_answer_contradictions(existing: Option<&Item>, updated: &Item) -> Resul
             // A pair the item already carried is left alone only by a write
             // that leaves its TEXT as it was (a pin, a binding, THOR's own
             // verdict): a reword is held to the pair like any other write
-            // (step 26 - the gate used to run only when a revise touched the
+            // (the gate must not run only when a revise touched the
             // check or the tags).
             let carried = existing.is_some_and(|e| {
                 guards(e.check.as_ref()) && teeth_reason_tag(e).is_some() && e.text == updated.text
@@ -1471,7 +1509,7 @@ fn declare_inner(
                 "give it the project that file belongs to; if the fact really is true everywhere, say what it means without naming one repository's source",
             ));
         }
-        // The ANCHOR, not only the text. Found on 2026-08-07, the same day
+        // The ANCHOR, not only the text. the same day
         // this ground shipped: a global rule about `revise` carried no
         // filename in its words but was anchored at `model/src/store.rs`, and
         // sailed straight through. An anchor is worse than a mention, because
@@ -1493,7 +1531,7 @@ fn declare_inner(
     }
     // GROUND 21: archive material with no scope falls on a pile nobody opens.
     //
-    // MEASURED on the owner's store 2026-08-17, which is why this ground
+    // which is why this ground
     // exists: 603 of 2134 reports carried no scope at all. They are not lost -
     // a search still finds them - but they belong to no collection, so opening
     // a scope will never show them and a person browsing what they know will
@@ -1522,7 +1560,7 @@ fn declare_inner(
     // A second exemption, narrower still: `crate::store::OWNER_SETUP_ANSWERS_ID`
     // may be declared with no project at all, and no other id gets this.
     //
-    // THE DEFECT THIS CLOSES, measured 2026-09-07 in a sandbox on the real
+    // Why: in a sandbox on the real
     // binaries: a freshly installed store carries the seeded first-session
     // note (`crate::store::SETUP_NOTE_ID`) and nothing else. `serve::
     // setup_debt` holds every Stop until this exact id exists as a live
@@ -1646,7 +1684,7 @@ fn declare_inner(
     // opposite way - see `serve/Cargo.toml`), so `same_trigger_words` below
     // is its own small comparison, not a call into `command_anchor_names`.
     //
-    // THE INNER TRIGGER (2026-09-26). Equal to a binding was the only shape
+    // THE INNER TRIGGER. Equal to a binding was the only shape
     // allowed, and it made one real catch impossible: "a dev compose run
     // over ssh must name the dev compose file". The call that runs is `ssh`;
     // the only thing marking it as the dev stack is a literal deep inside it
@@ -1700,7 +1738,7 @@ fn declare_inner(
                 "bind it to the command or tool it is about - a Target of kind Command naming the exact command or subcommand, or the tool's own bare name",
             ));
         }
-        // THE STAR (2026-09-28): an inner trigger ending in ONE `*` is a
+        // THE STAR: an inner trigger ending in ONE `*` is a
         // prefix at the guard (`serve::shell::trigger_in`) - "/thor*" finds
         // "/thor-probe-eval", which the token boundaries otherwise keep
         // apart from "/thor". Only there, only once: a star anywhere else is
@@ -1767,7 +1805,7 @@ fn dropped_field(name: &'static str) -> Refusal {
     )
 }
 
-// ------------------------------------ the two sections of an evaluation report (step 15)
+// ------------------------------------ the two sections of an evaluation report
 //
 // A filed evaluation report is stored in two parts. THE MACHINE SECTION comes
 // first: THOR writes it at the filing, from its event log alone
@@ -1834,7 +1872,7 @@ pub fn machine_renderer_of(text: &str) -> Option<u32> {
 /// The machine block of a stored evaluation report: everything from its first
 /// byte up to and including the `AGENT_SECTION_BEGIN` line and its newline.
 /// `None` for a text that does not open with the machine section (a report
-/// filed before step 15 has none).
+/// filed has none).
 pub fn machine_block(text: &str) -> Option<&str> {
     if !text.starts_with(MACHINE_SECTION_PREFIX) {
         return None;
@@ -1873,7 +1911,7 @@ pub fn is_evaluation_report(item: &Item) -> bool {
 /// filed for before: the tag is newly added, OR a report that already
 /// carried it is moved to a different project.
 ///
-/// THE HOLE THE SECOND HALF CLOSES (2026-09-26). The filing gate ran only
+/// THE HOLE THE SECOND HALF CLOSES. The filing gate ran only
 /// when the tag was newly added, so an evaluation report already filed for
 /// ANOTHER project, revised onto this one, counted as this project's report
 /// without a single condition ever being checked here - measured on a copy
@@ -1899,7 +1937,7 @@ fn same_project_or_respelled(a: Option<&str>, b: Option<&str>) -> bool {
 pub const MACHINE_SECTION_REFUSAL: &str = "the machine section of an evaluation report cannot be edited; revise only the TLDR \
                                            and remarks below it";
 
-/// THE MACHINE-SECTION GROUND (step 15): a revise of an evaluation report
+/// THE MACHINE-SECTION GROUND: a revise of an evaluation report
 /// that carries a machine block keeps that block byte for byte, and what it
 /// writes below it carries no section header. A revise that FILES the report
 /// (`newly_filed_as_evaluation`) is the store's own filing path, which writes
@@ -1987,19 +2025,19 @@ pub fn revise(existing: &Item, updated: &Item) -> Result<(), Refusal> {
     if existing.check.is_some() && updated.check.is_none() {
         return Err(dropped_field("check"));
     }
-    // GROUND 30 (2026-09-25): an open point (`crate::store::OPEN_POINT_TAG`)
+    // GROUND 30: an open point (`crate::store::OPEN_POINT_TAG`)
     // may be carried forward exactly once - see `crate::store::
     // OPEN_POINT_CARRIED_PREFIX`'s own doc comment for why. Checked against
     // `updated.tags` alone, whichever item carried the open-point tag: a
     // revise that adds the tag AND an over-limit count in the same call is
     // refused exactly like one that only bumped the count on an item that
     // already had it.
-    // GROUND 30 (CONTINUED, 2026-09-26): an open point stays one until it is
+    // GROUND 30: an open point stays one until it is
     // CLOSED, and closing is a retraction with a reason. Dropping the tag
     // made the point vanish from every list that asks about it, with no
     // reason recorded - measured on a copy of a real store, one revise did
     // it. Lowering the carried count re-opened the one carry the point has.
-    // LEGACY POINTS ONLY (step 14): ground 30 judges the open points an
+    // LEGACY POINTS ONLY: ground 30 judges the open points an
     // agent filed before THOR wrote them itself. THOR's own are written and
     // closed by `eval-machine`, past this gate, and carry no `carried:` tag.
     if existing.tags.iter().any(|t| t == crate::store::OPEN_POINT_TAG) {
@@ -2082,7 +2120,7 @@ impl ClearedFields {
     /// field left `false` keeps its real value, so a field that vanishes
     /// WITHOUT this signal is still refused exactly as before - see this
     /// module's own `cleared_fields` tests below, and `ClearedFields::
-    /// default()` (all `false`) is a no-op that returns `existing` itself
+    /// default` (all `false`) is a no-op that returns `existing` itself
     /// unchanged.
     pub fn baseline(self, existing: &Item) -> Item {
         let mut baseline = existing.clone();
@@ -2123,11 +2161,11 @@ pub struct Weakening {
 /// A CHECK, i.e. `before.check.is_some()`, or one marked irreversible or
 /// costly. A LIGHT item with no check has nothing this function protects: it
 /// returns empty for one regardless of what else changes. A HEAVY one with no
-/// check is protected on two of the five shapes since 2026-09-26 - lowering
+/// check is protected on two of the five shapes - lowering
 /// or clearing its severity, and removing a binding (see the branch below for
 /// why); narrowing its scope stays free.
 ///
-/// Five shapes, decided by task report 2026-09-08 and not re-opened here:
+/// Five shapes, decided by task report and not re-opened here:
 /// clearing the check; changing its kind, path or literal(s); lowering or
 /// clearing severity (`item::severity_rank`'s own order: irreversible >
 /// costly > house_style > none, so a rank that GROWS is a severity that
@@ -2149,7 +2187,7 @@ pub fn weakenings(before: &Item, updated: &Item) -> Vec<Weakening> {
     let mut found = Vec::new();
     if before.check.is_none() {
         // A HEAVY RULE IS NOT FREE TO WEAKEN JUST BECAUSE IT HAS NO CHECK
-        // (2026-09-26). The grandfather above let a rule marked irreversible
+        // The grandfather above let a rule marked irreversible
         // or costly be lowered to house style, have its severity cleared, or
         // be moved off the one anchor it fires on, with no word of why -
         // measured on a copy of a real store, all three went straight
@@ -2201,7 +2239,7 @@ pub fn weakenings(before: &Item, updated: &Item) -> Vec<Weakening> {
                 .to_string(),
         });
     }
-    // Taking the owner's go off a requires check (step 26) lets an agent
+    // Taking the owner's go off a requires check lets an agent
     // answer it by typing the marker in its own call again.
     if crate::store::is_owner_approval(before) && !crate::store::is_owner_approval(updated) {
         found.push(Weakening {
@@ -2240,13 +2278,13 @@ fn binding_removed(before: &[Binding], updated: &[Binding]) -> bool {
 
 /// GROUND 28: a revise that WEAKENS a Rule/Orientation requires `because` -
 /// one sentence saying why - because a `revise` this powerful was the one
-/// write left with no reason at all. Since step 8 of the two tracks the
+/// write left with no reason at all. the
 /// shapes are `weakenings_widened`'s, for EVERY Rule/Orientation, light and
 /// checkless included (A6): choosing no severity and no check is no way out,
 /// and a rule moved to a kind that never fires (a Report) is taken off the
 /// rule track exactly like a retract (D16).
 ///
-/// THE HOLE THIS CLOSES (task report, 2026-09-08). `retract` has always
+/// Why: `retract` has always
 /// demanded a reason (`store::retract`); `revise` never did, and ground 9
 /// above (the unconditional field-preservation check) is exactly the wrong
 /// tool to demand one with, because `ClearedFields` has to be able to blank a
@@ -2284,8 +2322,8 @@ pub fn revise_weakening(before: &Item, updated: &Item, because: Option<&str>) ->
     Ok(found)
 }
 
-/// Every write-time refusal of one revise, in ONE answer (step 27). Field case
-/// 2026-10-01: a revise was refused for its length, then for a weakening, then
+/// Every write-time refusal of one revise, in ONE answer. Field case
+/// A revise was refused for its length, then for a weakening, then
 /// (had it got that far) for A4 - one problem per round trip, each hiding the
 /// next. This runs the grounds `revise` checks (the length and the rest), the
 /// weakening ground and A4 together and joins whatever they found.
@@ -2417,7 +2455,7 @@ pub fn opposing_literals(a: &Check, b: &Check) -> Vec<String> {
 /// real file to be compared against, so there is nothing safe to conclude by
 /// relating it to one specific project's copy.
 ///
-/// MEASURED before this ground existed, 2026-09-09, on the owner's real
+/// MEASURED before this ground existed on the owner's real
 /// store (`serve/examples/check_contradictions.rs`, phase 1 of this work):
 /// of 357 live Rule/Orientation items carrying a check, 323 name a file (the
 /// other 34 are `Forbidden`/`Requires`, which name no file and can never
@@ -2609,7 +2647,7 @@ pub fn build_check_exempt(
         if when.is_empty() || required.is_empty() {
             return Err("check_kind 'requires' was given an empty literal".to_string());
         }
-        if required.iter().any(|r| *r == when) {
+        if required.contains(&when) {
             return Err(
                 "check_kind 'requires' was given the trigger as one of its own answers, which can \
                  never refuse anything - a call that trips the trigger would satisfy it by doing so"
@@ -2836,7 +2874,7 @@ fn significant_words(text: &str) -> HashSet<String> {
 /// it cannot do the one thing a falsifier exists to do: name what would
 /// prove the fact wrong.
 ///
-/// THE DEFECT THIS NARROWS, never fully closes (see this section's own
+/// This narrows, and never fully closes, (see this section's own
 /// banner comment above): a falsifier left stale after the text it guards
 /// was corrected, measured twice on a real store - text corrected to read
 /// "without a space" while the falsifier still read "wrong as soon as a
@@ -2925,7 +2963,7 @@ fn filename_stem_shapes(path: &str) -> (String, Vec<String>) {
 /// tends to appear somewhere in that file - a title, a heading, a module doc
 /// comment - regardless of whatever the check is actually meant to guard.
 ///
-/// THE DEFECT THIS FLAGS: measured on a real 127-check corpus, 11 checks
+/// Flags what a real 127-check corpus showed: 11 checks
 /// searched a file for a literal that was a word straight out of that same
 /// file's own name - "RELEASE" checked for inside RELEASE-CHECKLIST.md.
 ///
@@ -2939,7 +2977,7 @@ fn filename_overlap_warning(path: &str, literal: &str) -> Option<Warning> {
         return None;
     }
     let (stem_whole, stem_tokens) = filename_stem_shapes(path);
-    let matches = literal_norm == stem_whole || stem_tokens.iter().any(|token| *token == literal_norm);
+    let matches = literal_norm == stem_whole || stem_tokens.contains(&literal_norm);
     if matches {
         return Some(Warning::new(
             format!("the check literal '{literal}' is also a word in its own check path's filename ('{path}')"),
@@ -3046,7 +3084,7 @@ pub fn warnings(item: &Item) -> Vec<Warning> {
 /// working_contract`) is refused until the owner's own answers are on
 /// record.
 ///
-/// THE DEFECT THIS CLOSES. The note itself already asks, in its own text,
+/// Why: The note itself already asks, in its own text,
 /// for a first session to walk the owner through AGENTS.md's setup
 /// questions before other work, then retract it - and until now that WAS
 /// the entire enforcement: prose in a Rule's own body, read or skipped
@@ -3100,7 +3138,7 @@ pub fn retract(entity_id: &str, answers_recorded: bool) -> Result<(), Refusal> {
     ))
 }
 
-// ------------------------------------------ the two tracks at the write (step 6)
+// ------------------------------------------ the two tracks at the write
 //
 // FUNCTIONS ONLY, on purpose. Nothing in the write path calls anything in
 // this section yet: `declare`, `revise` and `revise_weakening` above are
@@ -3347,7 +3385,7 @@ pub fn unnamed_literals(item: &Item) -> Vec<String> {
             if !requires_trigger_names_a_binding(when, &item.bindings) && !literal_is_named(text, stem) {
                 out.push(when.clone());
             }
-            // THE OWNER'S GO (step 26): the answer of a rule marked
+            // THE OWNER'S GO: the answer of a rule marked
             // owner-approval stands in the owner's own message, never in the
             // call - so its marker is exempt from being named in the text,
             // which says it needs the owner's explicit go instead. Naming it
@@ -3450,7 +3488,7 @@ pub fn check_names_its_literals(item: &Item, file: Option<&str>) -> Result<(), R
     Err(Refusal::new(problems.join("; "), fix))
 }
 
-/// THE A4 GROUND (switched on with the trial, step 8): a Rule or
+/// THE A4 GROUND: a Rule or
 /// Orientation whose check names a literal its own text does not name is
 /// refused - but only by a write that attaches or changes that check, or
 /// whose text change makes a literal that WAS named unnamed (K23). A write
@@ -3492,7 +3530,7 @@ pub fn a4_ground(before: Option<&Item>, updated: &Item, file: Option<&str>) -> R
 }
 
 /// The codes of the write-time refusals the two tracks added to the gate
-/// and the store (step 8), for the refusal table (G1): each names a fix the
+/// and the store, for the refusal table (G1): each names a fix the
 /// writer can run itself. `mcp/tests/every_refusal_names_a_way_on.rs` holds
 /// one row per code, and a code added here without a row fails it.
 pub const TWO_TRACK_GROUND_CODES: &[&str] = &[
@@ -3502,41 +3540,41 @@ pub const TWO_TRACK_GROUND_CODES: &[&str] = &[
     "teeth_tag",
     "weakening_widened",
     "replica_evaluation_filing",
-    // Step 13: an id or tag THOR keeps for its evaluation start records.
+    // An id or tag THOR keeps for its evaluation start records.
     "evaluation_start_reserved",
-    // Step 14: a tag only THOR writes on an open point (`open-point`,
+    // A tag only THOR writes on an open point (`open-point`,
     // `about:`, `blocker:`) - the way on is to drop it and settle the rule.
     "open_point_reserved",
-    // Step 14: a write on one of THOR's own open points. The point IS the
+    // A write on one of THOR's own open points. The point IS the
     // owner's item: it says what clears it, holds nothing of the agent's, and
     // closes itself - the way on for the agent is to leave it.
     "machine_point_reserved",
-    // Step 14: a filing while THOR's machine pass has not finished - the way
+    // A filing while THOR's machine pass has not finished - the way
     // on is to end the turn once; the next Stop finishes the pass.
     "evaluation_still_deciding",
-    // Step 15: an evaluation report that does not come through a THOR tool
+    // An evaluation report that does not come through a THOR tool
     // call Claude Code made (a script, a second client, the model CLI) - the
     // way on is the THOR tool itself.
     "evaluation_not_attested",
-    // Step 15: a report for a project this session has no evaluation open
+    // A report for a project this session has no evaluation open
     // for - there is nothing to file; the way on is to file none.
     "evaluation_not_open",
-    // Step 15 (D10): an item on the evaluation's frozen lists was changed
+    // An item on the evaluation's frozen lists was changed
     // outside an attested call of the evaluation - the evaluation is void and
     // the next Stop starts a fresh one.
     "evaluation_changed_behind",
-    // Step 15: a verdict or a write of the filing turn is not verified yet -
+    // A verdict or a write of the filing turn is not verified yet -
     // the way on is to end the turn once and file again.
     "evaluation_turn_not_ended",
-    // Step 15: a revise that edits a filed report's machine section, or an
+    // A revise that edits a filed report's machine section, or an
     // agent text that carries a section header - the way on is to change only
     // the TLDR and remarks.
     "evaluation_machine_section",
-    // Step 15 (D10): a write to an item on an open evaluation's frozen lists
+    // A write to an item on an open evaluation's frozen lists
     // from a side door, refused on the spot - the way on is the THOR tool
     // itself, inside Claude Code.
     "frozen_item_side_door",
-    // Step 19 (G1, the final gate): the two filing refusals older than the
+    // (G1, the final gate): the two filing refusals older than the
     // table - an item on the frozen judgement list still owes a verdict (the
     // way on is `mark`, or the not-judgeable tag), and a rule on the frozen
     // batch or A4 list has no current verdict (the way on is THOR's trial:
@@ -3611,7 +3649,7 @@ fn quoted_spans(text: &str) -> Vec<&str> {
             from = open + 1;
             let before = text[..open].chars().next_back();
             let after = text[open + 1..].chars().next();
-            if before.is_some_and(char::is_alphanumeric) || after.map_or(true, char::is_whitespace) {
+            if before.is_some_and(char::is_alphanumeric) || after.is_none_or(char::is_whitespace) {
                 continue;
             }
             let mut search = open + 1;
@@ -3690,7 +3728,7 @@ pub fn aside_tokens(text: &str) -> Vec<bool> {
     let raw: Vec<&str> = text.split_whitespace().collect();
     let word = |t: &str| t.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase();
     let mut aside = vec![false; raw.len()];
-    // Sentences: a run of tokens ending at one that ends in . ! ? (an example
+    // Sentences: a run of tokens ending at one that ends in. ! ? (an example
     // marker such as "e.g." or "bv." does not end one).
     let mut start = 0;
     while start < raw.len() {
@@ -3851,7 +3889,7 @@ fn anchor_removed(before: &[Binding], updated: &[Binding]) -> bool {
 ///   exactly like a retract (D16).
 ///
 /// A shape `weakenings` already names is listed once, in its words. The
-/// ground since step 8: `revise_weakening` reads this.
+/// ground of the two tracks: `revise_weakening` reads this.
 pub fn weakenings_widened(before: &Item, updated: &Item) -> Vec<Weakening> {
     let mut found = weakenings(before, updated);
     if !before.kind.can_fire() {
@@ -3881,7 +3919,7 @@ pub fn weakenings_widened(before: &Item, updated: &Item) -> Vec<Weakening> {
     // A rule that never had a tooth (the trial's own `teeth:note` label, which
     // only THOR writes, and no check) loses nothing when a fragment leaves its
     // text: there was nothing built from it to take away. Field case
-    // 2026-10-01: a path only shortened, on a note, was refused for a missing
+    // A path only shortened, on a note, was refused for a missing
     // `because`.
     let had_no_tooth = before.check.is_none() && before.tags.iter().any(|t| t == crate::store::TEETH_NOTE_TAG);
     if !gone.is_empty() && !had_no_tooth {
@@ -3955,8 +3993,8 @@ mod tests {
     use super::*;
     use crate::item::{Kind, Severity};
 
-    /// GROUND 20. THE DEFECT THIS PREVENTS, measured on the owner's store
-    /// 2026-08-15: 1067 items - sixty percent of everything that had never
+    /// GROUND 20. Why: measured on the owner's store
+    /// 1067 items - sixty percent of everything that had never
     /// fired - were anchored to a symbol and nothing else. A symbol only
     /// reaches you when that word appears in a prompt, so they were silent by
     /// construction, and `decay` never noticed because the anchor still
@@ -4049,7 +4087,7 @@ mod tests {
     // --------------------------------------------------------- ground 1
 
     /// THE EXPERIENCE THIS FIXES. Measured on a throwaway install,
-    /// 2026-08-09: a newcomer's first fact took four attempts, because the
+    /// A newcomer's first fact took four attempts, because the
     /// gate named one missing thing per attempt. No binding, fix that, still
     /// no binding, fix that, no falsifier. Every message was clear and the
     /// sequence still taught someone that this tool is hostile.
@@ -4091,7 +4129,7 @@ mod tests {
         assert!(declare(&item).is_err());
     }
 
-    /// THE HOLE THIS CLOSES (2026-10-07): the gate refused only a Rule with no
+    /// Why: the gate refused only a Rule with no
     /// binding, while the tool text and the unpin refusal both promise that a
     /// Rule OR an Orientation is refused. Five live orientations were stored
     /// unbound and had never once been served.
@@ -4138,6 +4176,26 @@ mod tests {
         item
     }
 
+    /// A token is refused wherever a note keeps text, not only in its text and falsifier: a
+    /// command anchor, a tag, the key of a lookup and the literal of a check.
+    #[test]
+    fn a_token_in_an_anchor_a_tag_a_key_or_a_check_is_refused_too() {
+        let token = fake_token();
+        let mut in_anchor = bound(Kind::Rule);
+        in_anchor.bindings = vec![Binding::Target { kind: TargetKind::Command, value: format!("curl -H {token}") }];
+        let mut in_tag = bound(Kind::Rule);
+        in_tag.tags = vec![format!("key:{token}")];
+        let mut in_key = bound(Kind::Lookup);
+        in_key.key = Some(format!("deploy {token}"));
+        let mut in_check = bound(Kind::Rule);
+        in_check.check = Some(Check::Forbidden { literals: vec![token.clone()] });
+        for (item, field) in [(in_anchor, "anchor"), (in_tag, "tags"), (in_key, "key"), (in_check, "check")] {
+            let whole = format!("{}", declare(&item).expect_err("a token in a note is refused"));
+            assert!(whole.contains(&format!("the {field} holds a GitHub token")), "names the field: {whole}");
+            assert!(!whole.contains(&token), "never echoes the value: {whole}");
+        }
+    }
+
     /// The log is append-only and the backup is that log pushed to a remote,
     /// so a token written into a note can never be taken out again. It is
     /// refused at the door, for every kind, and the refusal never says it back.
@@ -4156,7 +4214,8 @@ mod tests {
                 let whole = format!("{refusal}");
                 assert!(whole.contains(field), "names the field: {whole}");
                 assert!(whole.contains("GitHub token"), "names the shape: {whole}");
-                assert!(whole.contains("ghp_Qz"), "shows the first six characters: {whole}");
+                assert!(whole.contains("ghp_..., "), "shows the shape's own prefix and the length: {whole}");
+                assert!(!whole.contains("ghp_Q"), "shows no character of the value: {whole}");
                 assert!(!whole.contains(&token), "never echoes the value: {whole}");
                 assert!(!whole.contains(&token[..token.len() - 4]), "never echoes most of it: {whole}");
                 assert!(whole.contains("WHERE the secret lives") && whole.contains("rotate"), "{whole}");
@@ -4396,7 +4455,7 @@ mod tests {
     }
 
     // THE FRICTION THESE NAME, measured across three independent sessions on
-    // 2026-09-08: about seventeen rewrites in one day against the refusal
+    // About seventeen rewrites in one day against the refusal
     // below (eleven in one session, two in another, four here - two of those
     // four over by exactly one and two characters), every one a full round
     // trip of compose, get refused, count by hand, reword, resend.
@@ -4412,7 +4471,7 @@ mod tests {
         assert!(err.problem.contains("one character over"), "{}", err.problem);
     }
 
-    /// The number used to read as an arbitrary rule, which is why it got
+    /// The number must not read as an arbitrary rule, or it gets
     /// fought instead of designed around: it is one note's exact share of a
     /// four-note, 1200-character served block (`serve::render::
     /// MAX_BLOCK_CHARS`), and the refusal now says so.
@@ -4512,7 +4571,7 @@ mod tests {
         // The defect this prevents: the write gate special-casing which
         // actions a Rule may bind to, so a rule ABOUT how the memory itself
         // gets written could never reach a gate even though every other
-        // action can. Goes through the full declare() gate, not just
+        // action can. Goes through the full declare gate, not just
         // parse_moment, so a ground added later that inspects the binding's
         // action would be caught here too.
         let mut item = base(Kind::Rule);
@@ -4626,7 +4685,7 @@ mod tests {
 
     #[test]
     fn a_target_the_sentence_never_names_is_accepted() {
-        // Ground 7 used to refuse this. Measured over 2962 real items it cost
+        // Ground 7 does not refuse this. Measured over 2962 real items it cost
         // 19% of them and every sampled case was correct, so the rule is gone.
         // This test pins its removal: a sentence delivered at a file need not
         // repeat that file's name.
@@ -4889,7 +4948,7 @@ mod tests {
     #[test]
     fn a_word_that_means_rule_before_a_date_or_version_is_not_a_line_number() {
         // "regel" is also the Dutch word for "rule", so "Harde regel
-        // 2026-08-23" names a date, not a line. Only a plain integer after the
+        // " names a date, not a line. Only a plain integer after the
         // word is a line number: nothing with '-', '.', '%' or ':' inside.
         for text in [
             "Harde regel 2026-08-23 van de eigenaar.",
@@ -5013,7 +5072,7 @@ mod tests {
 
     // -------------------------------------------------------- ground 16
     //
-    // THE DEFECT THIS CLOSES: a census of the real store found 29 anchors
+    // Why: a census of the real store found 29 anchors
     // that can never fire because their Target value has one of three
     // shapes - a web route stored as a Path, a value that is not a path at
     // all, or an unexpanded environment-variable template - and nothing
@@ -5074,7 +5133,7 @@ mod tests {
 
     #[test]
     fn a_bare_word_dir_target_is_accepted() {
-        // THE DEFECT THIS PREVENTS: a directory has no "file extension" to
+        // Why: a directory has no "file extension" to
         // begin with, so refusing a bare, unqualified directory name would
         // refuse the ORDINARY way this store already anchors a real rule
         // (see serve's own "frozen"/"node_modules"/".git" fixtures) - a
@@ -5213,7 +5272,7 @@ mod tests {
         // must NOT refuse it the way it refuses an empty-after-trim path.
         let check = Check::Contains { path: "README.md".to_string(), literal: "  ".to_string() };
         assert!(check_check(&check).is_ok(), "the shape ground accepts it");
-        // Since step 8 a rule's tooth must be named in its own text (A4), and
+        // A rule's tooth must be named in its own text (A4), and
         // no text can name whitespace: the one fix is to drop the check.
         let mut item = base(Kind::Orientation);
         item.check = Some(check);
@@ -5333,7 +5392,7 @@ mod tests {
     // -------------------------------------------------------- ground 15
     //
     // AbsentAll's own validation: the path rule is shared unconditionally
-    // with the other three forms (proven again here, not just assumed, since
+    // with the other three forms
     // `check_check` now extracts `path` through a second match arm added
     // for this variant), and the literal LIST gets its own two refusals no
     // single-literal form needed - an empty list, and an empty entry inside
@@ -5343,7 +5402,7 @@ mod tests {
     // tests below matter more than the refusal: they pin the exact line, and
     // a naive length rule would break both.
 
-    /// THE DEFECT THIS PREVENTS: a check whose literal is in nearly every
+    /// Why: a check whose literal is in nearly every
     /// file. It would always hold, never report, and look exactly like
     /// protection - worse than no check, because with no check you at least
     /// know you have nothing.
@@ -5355,7 +5414,7 @@ mod tests {
         assert!(err.problem.contains("fn"), "names the literal: {}", err.problem);
     }
 
-    /// THE DEFECT THIS PREVENTS: refusing the single most valuable literal
+    /// Why: refusing the single most valuable literal
     /// this system has. A typography rule IS a set of one-character
     /// literals, so any rule phrased as "too short to be distinctive" would
     /// refuse the clearest real use there is.
@@ -5366,10 +5425,10 @@ mod tests {
         assert!(declare(&naming(&item)).is_ok());
     }
 
-    /// THE DEFECT THIS PREVENTS: the SHAPE ground refusing a deliberate
+    /// Why: the SHAPE ground refusing a deliberate
     /// whitespace check. A trailing space or an exact indent is a real thing
     /// to search for, as `check_single_literal`'s own doc comment already
-    /// says. Since step 8, A4 refuses it on a rule (nothing names whitespace),
+    /// says. A4 refuses it on a rule (nothing names whitespace),
     /// which is a different ground with its own fix.
     #[test]
     fn a_whitespace_literal_is_still_accepted_by_the_shape_ground() {
@@ -5379,7 +5438,7 @@ mod tests {
         item.check = Some(check);
         assert!(declare(&naming(&item)).unwrap_err().problem.contains("not named anywhere"));
     }
-    /// THE DEFECT THIS PREVENTS: one useless member letting a whole set
+    /// Why: one useless member letting a whole set
     /// hold forever. The rule applies per entry, not just to a single
     /// literal.
     #[test]
@@ -5558,7 +5617,7 @@ mod tests {
 
     // -------------------------------------------------------- ground 19
     //
-    // THE DEFECT THIS CLOSES, measured on the owner's store (2026-08-07). A
+    // Why: measured on the owner's store. A
     // fact carrying no project is served in every project, and 421 of them
     // were. Among those: "In THOR 1.0 emit guard.rs enkel additionalContext",
     // "ensure_working_contract (thor/src/cli.rs) zaait...", "scope.rs
@@ -5604,6 +5663,24 @@ mod tests {
         assert!(declare(&item).is_ok());
     }
 
+    /// A file name every project of an ecosystem has, written with no folder, is a convention
+    /// and not one repository's source: a global note may name it. With a folder in front it
+    /// is one repository's file again.
+    #[test]
+    fn a_global_note_may_name_a_file_every_project_of_its_kind_has() {
+        for text in [
+            "Run python manage.py migrate before the tests in a Django project.",
+            "A package is installed in editable mode when setup.py is present.",
+            "Shared pytest fixtures go in conftest.py, never in a test file.",
+        ] {
+            let item = global(Kind::Orientation, text);
+            assert!(declare(&item).is_ok(), "{text}: {:?}", declare(&item).err());
+        }
+        let scoped = global(Kind::Orientation, "The migration command lives in shop/manage.py since the move.");
+        let err = declare(&scoped).expect_err("with its folder it is one repository's file");
+        assert!(err.problem.contains("shop/manage.py"), "{err:?}");
+    }
+
     /// The half this ground was missing on the day it shipped. An anchor
     /// decides WHERE an item fires, so a global item anchored at a source
     /// file fires in every repository that happens to have a file by that
@@ -5647,8 +5724,8 @@ mod tests {
         }
     }
 
-    /// CHANGED DELIBERATELY on 2026-08-17, and the old promise is written out
-    /// so the change is not silent: a global Report used to be ACCEPTED here,
+    /// CHANGED DELIBERATELY and the old promise is written out
+    /// so the change is not silent: a global Report is ACCEPTED here,
     /// because archive material is found by searching and never served
     /// unprompted, so it was not ground 19's problem.
     ///
@@ -5674,7 +5751,7 @@ mod tests {
 
     // -------------------------------------------------------- ground 21
     //
-    // THE DEFECT THIS CLOSES, measured on the owner's store 2026-08-17: 603 of
+    // Why: 603 of
     // 2134 reports carried no scope. The field is optional at the tool surface
     // and nothing fills it in, so "no scope" was the default outcome of a write
     // rather than a deliberate choice. Those items are still findable by
@@ -5812,7 +5889,7 @@ mod tests {
     fn a_global_rule_naming_a_javascript_library_is_accepted() {
         // Measured false-positive class 4, and the reason js/ts need a
         // directory before they count: a bare ".js" token is a library name
-        // far more often than a file. Four of the five bare .js tokens among
+        // far more often than a file. Four of the five bare.js tokens among
         // the owner's global items were this exact library.
         let item = global(Kind::Rule, "Chart.js wikkelt canvas-events in een rAF-throttled proxy, dus een synthetische klik bereikt de handler nooit.");
         assert!(declare(&item).is_ok());
@@ -5870,7 +5947,7 @@ mod tests {
     // `revise` regardless of how the item was built - `build_check`'s own
     // "conditional pair" tests already prove these for the MCP/CLI
     // translation layer; these prove the SAME three things hold for an
-    // `Item` built directly, the gap `check_check` used to leave wide open
+    // `Item` built directly, the gap `check_check` must not leave open
     // (`Check::Requires { .. } => Ok(())`).
 
     #[test]
@@ -5918,7 +5995,7 @@ mod tests {
 
     #[test]
     fn a_short_plain_required_answer_is_not_refused_for_being_short() {
-        // THE DEFECT THIS AVOIDS: ground 18's "too short and too ordinary"
+        // Why: ground 18's "too short and too ordinary"
         // bar exists for a literal whose PRESENCE blocks a write - it is the
         // wrong bar for one whose presence is what the caller must say to
         // pass, and this ground deliberately does not apply it (see
@@ -5943,9 +6020,9 @@ mod tests {
 
     // -------------------------------------------------------- ground 23
     //
-    // THE FALSE BLOCK THIS PREVENTS, and it happened the hour this form was
+    // Why: and it happened the hour this form was
     // built: a rule triggered by "agent(" and bound Always refused the very
-    // message ASKING someone to write such a call, because Always used to be
+    // message ASKING someone to write such a call, because Always must not be
     // narrowed by matching the trigger against the call's own words - a
     // match now removed entirely (see `serve::absent_guard::
     // find_requires_violation`'s own doc comment, and its
@@ -6029,7 +6106,7 @@ mod tests {
     // `when` again) is never pointed at a binding this item does not carry.
 
     /// A trigger that names none of the bindings is read as a literal INSIDE
-    /// the bound command (2026-09-26), so it has to be specific enough to
+    /// the bound command, so it has to be specific enough to
     /// mean something there: one plain word ("push", "dev") would pick out
     /// half of all calls, or none of the ones meant.
     #[test]
@@ -6045,7 +6122,7 @@ mod tests {
         }
     }
 
-    /// THE CATCH THIS MAKES POSSIBLE (2026-09-26): "a dev compose run over ssh
+    /// THE CATCH THIS MAKES POSSIBLE: "a dev compose run over ssh
     /// must name the dev compose file". The rule stays bound to `ssh` - the
     /// command that actually runs - and demands its answer only when the
     /// literal that marks the dev stack appears inside it.
@@ -6112,7 +6189,7 @@ mod tests {
         assert!(declare(&naming(&item)).is_ok(), "naming only one of several bindings is not a dead binding any more");
     }
 
-    /// THE STAR (2026-09-28): an inner trigger ending in one `*` is a prefix
+    /// THE STAR: an inner trigger ending in one `*` is a prefix
     /// at the guard ("/thor*" finds "/thor-probe-eval"). It is accepted when
     /// the stem is specific, and refused in every other shape, each with the
     /// fix spelled out.
@@ -6239,7 +6316,7 @@ mod tests {
 
     // ------------------------------------------------------ cleared_fields
     //
-    // THE DEFECT THIS CLOSES (task report, 2026-08-06): ground 9 above is
+    // Why: ground 9 above is
     // unconditional by design - and see the six tests just above for each of
     // check/tags/falsifier being refused with no exception - but the MCP/CLI
     // layer documents an "omit keeps, empty string clears" convention for
@@ -6466,7 +6543,7 @@ mod tests {
     }
 
     /// THE PROPERTY THE TESTS ABOVE ALREADY PROVE INDIVIDUALLY, PINNED HERE
-    /// DIRECTLY IN ONE PLACE (task report on adding the set form): the three
+    /// DIRECTLY IN ONE PLACE: the three
     /// original forms (none, path_exists, contains, absent) must accept and
     /// refuse exactly what they always did, now that the signature carries a
     /// fourth, `absent_all`-only parameter alongside them.
@@ -6586,7 +6663,7 @@ mod tests {
 
     #[test]
     fn build_check_refuses_giving_both_check_literal_and_check_literals_together() {
-        // THE DEFECT THIS PREVENTS: a caller naming both a single literal AND
+        // Why: a caller naming both a single literal AND
         // a set at once has a self-contradictory request - silently picking
         // one and ignoring the other would be exactly the kind of guessing
         // this gate refuses everywhere else.
@@ -6638,7 +6715,7 @@ mod tests {
         assert_eq!(check, Some(Check::Forbidden { literals: vec!["TODO".to_string()] }));
     }
 
-    /// THE CASE THIS FORM WAS BUILT FOR, measured 2026-08-31: a swarm was
+    /// THE CASE THIS FORM WAS BUILT FOR, a swarm was
     /// spawned without the field naming a cheap model, twenty-four times over,
     /// and no check could see it - forgetting leaves no fragment to catch.
     #[test]
@@ -6798,7 +6875,7 @@ mod tests {
 
     // --------------------------------------------- falsifier restates the text
 
-    /// THE DEFECT THIS NARROWS: the degenerate case of a falsifier left
+    /// Why: the degenerate case of a falsifier left
     /// stale after the text it guards changed - here, never rewritten at
     /// all. A falsifier that is word-for-word the text can never be false
     /// while the text is true, so it can never do a falsifier's one job.
@@ -6856,7 +6933,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: firing on a single coincidentally shared
+    /// Why: firing on a single coincidentally shared
     /// word. "changes" appears in both, and would be a 100% overlap if the
     /// evidence threshold did not first require at least three significant
     /// words in the falsifier itself.
@@ -6917,7 +6994,7 @@ mod tests {
         assert!(check_warnings(&check).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: warning on the single most valuable literal
+    /// Why: warning on the single most valuable literal
     /// this system has. Mirrors `a_single_punctuation_character_is_accepted`
     /// (ground 18) - a typography rule is a set of one-character literals,
     /// and this warning must never treat the shortest of them as a smell.
@@ -6988,7 +7065,7 @@ mod tests {
         assert!(warnings[0].problem.contains("filename"), "{:?}", warnings[0]);
     }
 
-    /// THE DEFECT THIS PREVENTS: reading a DIRECTORY segment as if it were
+    /// Why: reading a DIRECTORY segment as if it were
     /// the filename. Only the file's own base name counts - "settings.md"
     /// here, never the "configuration" directory it sits in.
     #[test]
@@ -7042,7 +7119,7 @@ mod tests {
         assert!(warnings[0].problem.contains("characters"), "{:?}", warnings[0]);
     }
 
-    /// THE DEFECT THIS PREVENTS: one weak literal in a set hiding behind
+    /// Why: one weak literal in a set hiding behind
     /// stronger ones. Every offending entry must be named, not just the
     /// first - mirrors `one_useless_entry_refuses_the_whole_set` (ground 18)
     /// for the refusal side.
@@ -7101,8 +7178,8 @@ mod tests {
 
     // -------------------------------------------------------- ground 27
 
-    /// GROUND 27. THE DEFECT THIS CLOSES: retracting the seeded first-session
-    /// note used to cost nothing but typing a reason - see `retract`'s own
+    /// GROUND 27. Why: retracting the seeded first-session
+    /// note must not cost nothing but typing a reason - see `retract`'s own
     /// doc comment for the shape of failure this closes.
     #[test]
     fn retracting_the_setup_note_with_no_recorded_answers_is_refused() {
@@ -7138,7 +7215,7 @@ mod tests {
 
     // -------------------------------------------------------- ground 28
     //
-    // THE HOLE THESE TESTS CLOSE (task report, 2026-09-08): `weakenings` and
+    // Why: `weakenings` and
     // `revise_weakening` above, GROUND 28. Each shape below has an
     // `_is_refused_with_no_because` test and an `_accepts...with_a_because`
     // twin, proving both halves of the same property: refused silent,
@@ -7162,7 +7239,7 @@ mod tests {
     }
 
     /// A LIGHT item with no check has nothing the NARROW shapes protect
-    /// (`weakenings`) - but since step 8 of the two tracks the ground reads
+    /// (`weakenings`) - but the ground reads
     /// `weakenings_widened` for every Rule/Orientation (A6): choosing no
     /// severity and no check is no way out. Lowering its severity now owes
     /// a because like any other weakening; narrowing its scope stays free.
@@ -7183,7 +7260,7 @@ mod tests {
         narrowed.project = Some("one-project".to_string());
         assert!(revise_weakening(&before, &narrowed, None).is_ok(), "narrowing a checkless rule's scope stays free");
     }
-    /// E (2026-09-26): a rule marked irreversible or costly is not free to
+    /// E: a rule marked irreversible or costly is not free to
     /// weaken just because it carries no check. Measured on a copy of a real
     /// store: lowering one to house style, clearing another's severity and
     /// moving a third onto an anchor that never fires all went straight
@@ -7209,7 +7286,7 @@ mod tests {
         assert!(weakenings(&before, &narrowed).is_empty(), "narrowing the scope of a checkless rule stays free");
     }
 
-    /// Step 8 of the two tracks: a teeth reason is no longer asked for, nor
+    /// A teeth reason is no longer asked for, nor
     /// judged - THOR's trial decides whether a rule can have a tooth. A
     /// heavy checkless rule with no reason at all passes the gate, and a
     /// thin reason is refused on no ground either (it is just a tag).
@@ -7468,7 +7545,7 @@ mod tests {
 
     #[test]
     fn opposing_literals_comparison_is_case_sensitive_and_exact() {
-        // THE DEFECT THIS PREVENTS: a case-folded or substring comparison
+        // Why: a case-folded or substring comparison
         // would refuse two checks anchored to literals that merely look
         // alike, never the same literal at all.
         let a = contains("LICENSE", "GPLv3");
@@ -7559,7 +7636,7 @@ mod tests {
     }
 }
 
-/// The two tracks at the write (step 6): the functions are tried here
+/// The two tracks at the write: the functions are tried here
 /// directly, each tooth red AND green. None of them is a ground yet, so
 /// nothing here goes through `declare` or `revise`.
 #[cfg(test)]
@@ -7992,9 +8069,9 @@ mod two_tracks_tests {
         assert!(weakenings_widened(&report, &rewritten).is_empty(), "a report was never on the rule track");
     }
 
-    // ------------------------------------------ the grounds switched on in step 8
+    // ------------------------------------------ the grounds of the two tracks
 
-    /// K14 (step 14): an `answer-guard:<entry>` tag names where a rule about
+    /// K14: an `answer-guard:<entry>` tag names where a rule about
     /// what gets SAID is enforced; it answers no teeth question and settles
     /// nothing - whether the entry it names exists or not. The gate stores
     /// it like any other tag, and no reader of a teeth answer sees one in it.
@@ -8059,6 +8136,19 @@ mod two_tracks_tests {
         logging.bindings = vec![Binding::Target { kind: TargetKind::Path, value: "src/main.rs".to_string() }];
         logging.check = Some(Check::Contains { path: "src/main.rs".to_string(), literal: "fn main".to_string() });
         assert!(declare(&logging).unwrap_err().problem.contains("'fn main' is not named"));
+    }
+
+    /// A new rule that is too long AND whose check names a literal its text does not hold is
+    /// told both at once, not one per call.
+    #[test]
+    fn a_declare_with_two_problems_is_told_both_in_one_refusal() {
+        let mut item = force_push(&format!("Never rewrite shared history on main. {}", "It breaks every clone. ".repeat(14)));
+        assert!(item.text.chars().count() > 300);
+        item.check = Some(Check::Forbidden { literals: vec!["zqxj-never-typed".to_string()] });
+        let err = declare(&item).unwrap_err();
+        assert!(err.problem.contains("more than one problem"), "{}", err.problem);
+        assert!(err.problem.contains("300") && err.problem.contains("'zqxj-never-typed' is not named"), "{}", err.problem);
+        assert!(err.fix.contains("put it in the text, or drop the check"), "{}", err.fix);
     }
 
     /// A4 on revise (K23): a write that CHANGES the check to an unnamed
@@ -8153,11 +8243,11 @@ mod two_tracks_tests {
         assert_eq!(codes.len(), TWO_TRACK_GROUND_CODES.len());
     }
 
-    // ------------------------------------------------ step 27: D7 (revise gate)
+    // D7 (revise gate)
 
     const SHORT_PATH_TEXT: &str = "The dashboard render is guarded by server/test/dashboard-render.test.js only.";
 
-    /// FIELD CASE 2026-10-01: a path only shortened (its directory prefix
+    /// a path only shortened (its directory prefix
     /// dropped), on a note that never had a tooth, was refused for a missing
     /// `because`.
     #[test]
@@ -8230,7 +8320,7 @@ mod two_tracks_tests {
     }
 }
 
-/// The two sections of a filed evaluation report (step 15): a revise keeps
+/// The two sections of a filed evaluation report: a revise keeps
 /// the machine block byte for byte and may change only what follows it.
 #[cfg(test)]
 mod machine_section_tests {
@@ -8316,7 +8406,7 @@ mod machine_section_tests {
         let mut untagged = typo.clone();
         untagged.tags = vec!["notes".to_string()];
         assert!(revise(&existing, &untagged).is_err(), "the block is kept whatever the tags say");
-        // A report filed before step 15 cannot be given a machine header by hand.
+        // A report filed cannot be given a machine header by hand.
         let mut legacy = existing.clone();
         legacy.text = "TLDR: an old report.".to_string();
         let mut forged = legacy.clone();

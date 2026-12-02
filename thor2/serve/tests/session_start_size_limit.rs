@@ -1,4 +1,4 @@
-//! Field 2026-10-01 (step 29): the session-start block was 15.6 KB for 53
+//! Field: the session-start block was 15.6 KB for 53
 //! standing rules. Claude Code keeps a hook output over 10,000 characters in a
 //! file and shows the agent only its first 2 KB, while THOR counted all 53
 //! rules as shown. The real `serve hook`, run on such a store, must now put at

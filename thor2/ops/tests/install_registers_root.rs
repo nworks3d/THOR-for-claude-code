@@ -3,7 +3,7 @@
 //! against the REAL compiled `install` binary.
 //!
 //! THE LEAK THIS CLOSES. A rule's file check is only worth trusting when it
-//! is tried against the project's real checkout, and "real" used to be
+//! is tried against the project's real checkout, and "real" must not be
 //! whatever folder the session ran in: a clone with one planted line could
 //! prove anything, and the per-project install run from that clone simply
 //! re-pointed the project at it. Now the installer records the checkout once
@@ -16,6 +16,9 @@
 //! fixture repository gets `core.hooksPath` pointed at an empty folder right
 //! after `git init` (and every clone is made with it), so the machine's own
 //! shared git hooks never act on a throwaway repository.
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -36,7 +39,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");

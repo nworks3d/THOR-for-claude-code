@@ -1,4 +1,4 @@
-//! Lane A identifier battery (2026-08-05): measures whether a BM25-fused
+//! Lane A identifier battery: measures whether a BM25-fused
 //! literal-hit ranking beats the current live cosine-only reorder, on SHORT
 //! identifier-style queries (function/config names, file paths, commands,
 //! flags, error/quoted strings) - the query shape `lookup`'s own
@@ -57,7 +57,7 @@
 
 use serde::Deserialize;
 use serve::embed::Embedder;
-use serve::lookup::{rank_literal_and_extras, search_with_expired};
+use serve::lookup::{rank_literal_and_extras, search_with_expired, Embeddings, ExtraFloor};
 use serve::semantic_paths::{default_model_dir, default_vectors_path};
 use serve::vectors::VectorStore;
 use std::collections::{HashMap, HashSet};
@@ -140,7 +140,8 @@ fn bm25_raw_scores(pool_docs: &[Vec<String>], query_tokens: &[String]) -> Vec<f6
 fn min_max_normalize(scores: &[f64]) -> Vec<f64> {
     let max = scores.iter().cloned().fold(f64::MIN, f64::max);
     let min = scores.iter().cloned().fold(f64::MAX, f64::min);
-    if !(max > min) {
+    // Written with partial_cmp so a NaN still counts as "no spread", exactly as the negated comparison did.
+    if max.partial_cmp(&min) != Some(std::cmp::Ordering::Greater) {
         return vec![0.0; scores.len()];
     }
     scores.iter().map(|s| (s - min) / (max - min)).collect()
@@ -309,7 +310,7 @@ fn main() -> anyhow::Result<()> {
         // own doc comment on why extras are out of scope here).
         let empty_texts: HashMap<String, String> = HashMap::new();
         let (lit_a, _) =
-            rank_literal_and_extras("", &qvec, &literal_ids, &[], &vectors, &empty_texts, f32::INFINITY, 0);
+            rank_literal_and_extras("", &qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &empty_texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });
         arm_a.record(&lit_a, &q.gold);
         let e = per_cat_a.entry(q.category.clone()).or_insert((0, 0));
         e.1 += 1;
@@ -336,7 +337,7 @@ fn main() -> anyhow::Result<()> {
         // evidence that lookup.rs's shipped copy is not a divergent one.
         let real_texts: HashMap<String, String> =
             idx.iter().map(|&i| (ids[i].clone(), hits[i].item.text.clone())).collect();
-        let (lit_d, _) = rank_literal_and_extras(&q.query, &qvec, &literal_ids, &[], &vectors, &real_texts, f32::INFINITY, 0);
+        let (lit_d, _) = rank_literal_and_extras(&q.query, &qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &real_texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });
         arm_d.record(&lit_d, &q.gold);
         let lit_b25 = rank_bm25_fused(&literal_ids, &pool_docs, &query_tokens, &qvec, &vectors, 2.5);
         if lit_d != lit_b25 {

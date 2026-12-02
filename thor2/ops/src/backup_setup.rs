@@ -3,7 +3,7 @@
 //!
 //! WHY IT IS NOT A DEFAULT. The memory is one file, so a copy of it matters.
 //! But a copy that goes somewhere the user never heard of is a surprise, and
-//! the first-session list used to claim "a daily copy on this machine" when a
+//! the first-session list must not claim "a daily copy on this machine" when a
 //! fresh install wired nothing at all. Now the list says the truth (nothing is
 //! backed up until the user answers) and this module does what the answer
 //! says:
@@ -52,7 +52,7 @@ pub fn parse_choice(word: &str) -> Option<Choice> {
 
 /// The git folder the backup writes into: beside the memory.
 pub fn default_repo(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("backup-repo")
+    thor_core::sidecar::beside(db, "backup-repo")
 }
 
 /// The hook that runs the backup at every session start (the program itself
@@ -128,17 +128,13 @@ pub fn remove_backup_hook(settings: &Path, db: &Path) -> anyhow::Result<usize> {
         groups.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
     }
     crate::install::backup_once(settings, &original)?;
-    std::fs::write(settings, thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "\n", had_bom))?;
+    crate::install::write_in_one_piece(settings, thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "\n", had_bom))?;
     Ok(removed)
 }
 
 fn git_command(dir: Option<&Path>) -> Command {
     let mut command = Command::new("git");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     if let Some(dir) = dir {
         command.arg("-C").arg(dir);
     }
@@ -171,7 +167,7 @@ pub fn looks_like_an_address(place: &str) -> bool {
 
 /// Make the place usable and return the address to give git. An address is used
 /// as it is. A folder that does not exist, or is empty, becomes an empty bare
-/// repository (`git init --bare`, AGENTS.md step 7); one that already is a
+/// repository (`git init --bare`, see AGENTS.md); one that already is a
 /// repository is used as it is; anything else is refused rather than written
 /// into.
 fn prepare_place(place: &str) -> anyhow::Result<String> {
@@ -260,11 +256,7 @@ pub fn prepare_repo(repo: &Path, place: Option<&str>) -> anyhow::Result<Prepared
 /// it prints, or the reason it failed.
 pub fn prove(backup_exe: &Path, db: &Path, repo: &Path) -> Result<String, String> {
     let mut command = Command::new(backup_exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    thor_core::process::without_console_window(&mut command);
     let out = command.arg("--db").arg(db).arg("--repo").arg(repo).arg("--force").output().map_err(|e| format!("could not start {}: {e}", backup_exe.display()))?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" | ");
     if out.status.success() {

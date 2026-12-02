@@ -1,20 +1,20 @@
-//! Where an evaluation starts (`serve::eval_session`, step 13), end to end
+//! Where an evaluation starts, end to end
 //! through the real compiled `serve hook` binary: the start is ONE record in
 //! the log with the lists its report is held to frozen inside it, the note
 //! names exactly those lists, a later signal never moves the start, and the
 //! old handover file beside the store means nothing any more.
 //!
-//! Since step 14 the record is written in two events: the start (judgement
+//! The record is written in two events: the start (judgement
 //! list and open points), then - after THOR's own pass over the project's
 //! old rules - the batch record on the same id. A hook cut off in between
 //! leaves a start with no batch, and the session's next Stop finishes it.
 //!
-//! MEASURED 2026-09-26: a fresh evaluation filed its report eight times and
+//! a fresh evaluation filed its report eight times and
 //! was refused eight times, on a judgement list that grew between attempts
 //! (the evaluation's own writes fired the remember-bound rules, and parallel
 //! sessions fired items it never saw). It ended up marking sixty items
 //! useful. The list was then fixed at the start - in a sidecar any local
-//! process could edit. Since step 13 it is fixed in the log itself.
+//! process could edit. it is fixed in the log itself.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,8 @@ fn run_hook(db: &Path, payload: serde_json::Value, sandbox: &Sandbox) -> String 
     cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", sandbox.home.path());
     cmd.env("USERPROFILE", sandbox.home.path());
+    // The Stop starts the evaluation itself: these tests read what that Stop says.
+    cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
     let mut child = cmd.spawn().expect("spawn serve");
     let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
     let out = child.wait_with_output().expect("wait serve");
@@ -138,7 +140,7 @@ fn make_the_evaluation_due(db: &Path, project: &str, session: &str) {
             stops: 1,
         },
     );
-    // The project's own clock (step 17) carries the same work.
+    // The project's own clock carries the same work.
     entry.work = serve::usefulness::SessionWorkState {
         anchor_unix: Some(now - 90 * 60),
         accrued_secs: 90 * 60,

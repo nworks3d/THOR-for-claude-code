@@ -1,15 +1,17 @@
-//! The helet wanted: Vec<String> = thor_core::app_data::spellings(db).iter().map(|s| folded(&s.display().to_string())).collect();any(|a| wanted.contains(&folded(a))))lth check: one plain-language line per component, no jargon, no
+//! The health check: one plain-language line per component, no jargon, no
 //! silent gaps. Every reader here degrades to an honest "not configured" or
 //! "unreachable" line instead of an error that stops the other lines from
 //! printing - a health check that dies on the first broken thing is worse
 //! than no health check.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use thor_core::auditor::{verify_chain_integrity, DifferentialAuditor};
 use thor_core::event_store::{Event, EventStore};
 
 /// The first line of every report `doctor` prints - which build produced it.
-/// THE GAP THIS CLOSES: verified 2026-09-08 by grepping every binary in the
+/// Why: by grepping every binary in the
 /// workspace for `CARGO_PKG_VERSION` and finding it nowhere - a pasted report
 /// carried no build number at all, so a new user's bug report could not say
 /// which THOR was running, and the only way to check was a build log or git
@@ -23,7 +25,7 @@ pub fn version_line() -> String {
 
 // ------------------------------------------------------ the short version
 //
-// THE DEFECT THIS CLOSES. The report below is written for the people who
+// Why: The report below is written for the people who
 // build THOR and for the assistant that reads it to them: forty lines of
 // "teeth", "falsifier" and "crowding". Someone who set THOR up for a topic
 // folder and typed "is it working?" got that wall and could not tell a
@@ -82,6 +84,16 @@ fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
         .is_some_and(|args| args.iter().filter_map(|a| a.as_str()).any(|a| wanted.contains(&folded(a))))
 }
 
+/// What the short summary also states and doctor reads ONCE, because reading it is slow
+/// (the transcripts of a week) or because the person may have named it (`--model-dir`).
+#[derive(Default)]
+pub struct SummaryInputs {
+    /// Hooks Claude Code could not start in the last days (`HookFailures::scan`).
+    pub hook_failures: HookFailures,
+    /// The folder of the model for search by meaning, when the person named another one.
+    pub model_dir: Option<PathBuf>,
+}
+
 /// The short version of the report, in plain words: is the memory there, is
 /// it connected to Claude Code, can the assistant save notes, and is the
 /// folder this was run from a topic or project with its own memory. Nothing
@@ -89,18 +101,35 @@ fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
 ///
 /// `settings` and `mcp_json` are the files Claude Code reads (the installer's
 /// defaults); `cwd` is the folder doctor was run from.
-pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>) -> Vec<String> {
+///
+/// `inputs` is what doctor has read once (see `SummaryInputs`); every PROBLEM names the one next step.
+pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>, inputs: &SummaryInputs) -> Vec<String> {
+    let _one_reading = share_one_reading_of_the_log();
     let ask = "ask your assistant to run THOR's install again, then restart Claude Code";
     let mut lines = vec!["THOR check - the short version".to_string()];
 
     let read = open_and_read(db);
     match &read {
-        Err(why) => lines.push(format!("  PROBLEM: your memory file cannot be used ({why}). Do not delete anything; {ask}.")),
+        Err(StoreTrouble::Unreachable(why)) => lines.push(format!(
+            "  PROBLEM: your memory file could not be reached just now ({why}). Nothing is damaged. Next step: make sure that drive or network place is switched on and connected, then run this check again."
+        )),
+        Err(StoreTrouble::InUse(why)) => lines.push(format!(
+            "  PROBLEM: your memory file could not be opened just now: another program seems to be holding it ({why}). Nothing is damaged. Next step: wait a minute, or close the program that has it open, then run this check again."
+        )),
+        Err(StoreTrouble::Other(why)) => lines.push(format!("  PROBLEM: your memory file cannot be used ({why}). Do not delete anything; {ask}.")),
         Ok(events) if !chain_intact(events) => lines.push(
             "  PROBLEM: your memory file looks damaged. Do not delete it: it is kept in full and can be repaired. Show your assistant the detailed report below."
                 .to_string(),
         ),
         Ok(_) => lines.push("  OK: your memory file is there and in good shape.".to_string()),
+    }
+    // Readable but not writable (read-only, a folder that refuses new files, a full disk): nothing
+    // told from now on can be kept, and nothing else here says so.
+    if serve::store_dir::cannot_be_written(db) {
+        lines.push(
+            "  PROBLEM: THOR cannot write to your memory right now (its file is marked read-only, or its folder is full or does not allow new files), so nothing new can be remembered. Next step: ask your assistant to look at the free space and the permissions of the folder the memory is in, then run this check again."
+                .to_string(),
+        );
     }
     if let Ok(events) = &read {
         let split = split_item_ids(events);
@@ -129,6 +158,11 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
             lines.push(format!("  NOTE: {} more pinned note(s) were taken down in the last 30 days", recent.len() - 5));
         }
     }
+
+    // EVERY call a rule let through because the owner himself asked for the step
+    // (`serve::owner_asked`): THOR proved the quoted words were his, never that they asked for
+    // that very call, so he sees each one. The last 30 days, newest first, five shown.
+    lines.extend(owner_asked_lines(db, serve::time::now_unix()));
 
     // What the person said no to is their choice, never a problem.
     for choice in [crate::choices::Choice::GitHooks, crate::choices::Choice::ReplyRules] {
@@ -166,8 +200,44 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
         )),
     }
 
+    // A file THOR keeps beside the memory that could not be read lately: it was set aside and
+    // started again from nothing, which `serve` does without a word.
+    let aside = state_files_set_aside(db, serve::time::now_unix());
+    if !aside.is_empty() {
+        let shown: Vec<&str> = aside.iter().take(3).map(String::as_str).collect();
+        let more = if aside.len() > 3 { format!(" and {} more", aside.len() - 3) } else { String::new() };
+        lines.push(format!(
+            "  PROBLEM: {} file(s) THOR keeps beside your memory were damaged and set aside in the last {SET_ASIDE_DAYS} days: {}{more}. THOR started each one again from nothing and kept the damaged one next to it. Next step: ask your assistant to look at the kept file and say whether anything was lost.",
+            aside.len(),
+            shown.join(", ")
+        ));
+    }
+    // THOR's own hook that Claude Code could not start: the memory was silent at those moments.
+    if let Some(words) = inputs.hook_failures.problem_words() {
+        lines.push(format!("  PROBLEM: {words}"));
+    }
+    // The search index against the log, in full: the open of the memory only looks at the newest
+    // rows, so a hole in the middle of the index shows up here. THOR heals it by itself at the
+    // next start of a conversation (once a day); until then doctor says so, with the one fix.
+    if let Ok(store) = EventStore::open_existing(db) {
+        if let Err(why) = thor_core::event_store::verify_fts_projection(store.conn()) {
+            lines.push(format!(
+                "  PROBLEM: the search index of the memory does not match the memory itself ({why}), so searching can miss notes. THOR repairs it by itself at the next start of a conversation. Next step if it stays: ask your assistant to run verify with --rebuild-fts."
+            ));
+        }
+    }
+    lines.push(meaning_search_line(db, inputs.model_dir.as_deref()));
+
     // Silent unless a ship target is known and that machine does not answer.
     if let Some(words) = serve::replica_reach::down_line(db) {
+        lines.push(format!("  PROBLEM: {words}"));
+    } else if let Some(words) = serve::ship_seen::problem_words(db, serve::time::now_unix()) {
+        // Silent unless the last ship failed for another reason than "the other machine does not
+        // answer" (that one is named above) and something still tries.
+        lines.push(format!("  PROBLEM: {words}"));
+    }
+    // Silent unless a safety copy was set up and its last attempt failed.
+    if let Some(words) = serve::backup_seen::problem_words(db, serve::time::now_unix()) {
         lines.push(format!("  PROBLEM: {words}"));
     }
 
@@ -233,12 +303,153 @@ pub fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: O
     }
 
     // Silent unless the installed evaluation routine is not the one these programs ship.
-    if let Some(routine) = crate::install::default_eval_command_path() {
+    if let Some(routine) = serve::claude_dirs::eval_command_file() {
         lines.extend(eval_routine_note(db, &routine));
     }
 
     lines.push("Everything below is the detailed report, written for your assistant. You do not need to read it.".to_string());
     lines
+}
+
+/// `plain_summary_with` with nothing read beforehand: no hook failures, the default model folder.
+#[cfg(test)]
+fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_json: Option<&Path>) -> Vec<String> {
+    plain_summary_with(db, cwd, settings, mcp_json, &SummaryInputs::default())
+}
+
+/// How long a state file that was set aside stays a PROBLEM of the short summary.
+pub const SET_ASIDE_DAYS: i64 = 7;
+
+/// The state files THOR keeps beside the memory that could not be read and were set aside
+/// as `<name>.corrupt` (`serve::store_dir::read_json_for_update`), by the name they were set
+/// aside under, when the damaged file was written in the last `SET_ASIDE_DAYS` days. A file
+/// that is set aside keeps the time it was last written, which for a damaged state file is
+/// the time of the damage. `serve` starts such a file again from nothing without a word, so
+/// nobody else tells the person that part of what THOR keeps was lost.
+fn state_files_set_aside(db: &Path, now_unix: i64) -> Vec<String> {
+    let dir = match db.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".corrupt") {
+            continue;
+        }
+        let written = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|since_epoch| since_epoch.as_secs() as i64);
+        if written.is_some_and(|at| now_unix - at <= SET_ASIDE_DAYS * 86_400) {
+            names.push(name);
+        }
+    }
+    names.sort();
+    names
+}
+
+/// The one line of the short summary about search by meaning: whether it is on, and
+/// when it is not, why - and that THOR works without it. The installer never fetches the
+/// model, and the notes are prepared for it only by THOR's hourly job, so on most machines
+/// it is off, and this line says so.
+pub fn meaning_search_words(mode: serve::semantic_paths::SearchMode, model_dir: Option<&Path>, vectors_built: bool) -> String {
+    use serve::semantic_paths::SearchMode;
+    match mode {
+        SearchMode::CompiledOut => {
+            "  NOTE: search by meaning is off: this build of THOR was made without it, so notes are found by their words only. THOR works fully without it.".to_string()
+        }
+        SearchMode::ModelMissing => {
+            let place = model_dir.map_or_else(|| "no folder it could look in".to_string(), |dir| dir.display().to_string());
+            format!(
+                "  NOTE: search by meaning is off: the model file it needs is not on this computer (THOR looked in {place}), so notes are found by their words only. THOR works fully without it."
+            )
+        }
+        SearchMode::ModelPresent if vectors_built => {
+            "  OK: search by meaning is on: notes are found by what they mean, not only by their words.".to_string()
+        }
+        SearchMode::ModelPresent => {
+            "  NOTE: search by meaning is not on yet: the model is on this computer, but no notes have been prepared for it. THOR prepares them by itself every hour, but only on a computer that sends its memory to another one. To prepare them now, ask your assistant to run THOR's vectors-refresh. Until then notes are found by their words only. THOR works fully without it."
+                .to_string()
+        }
+    }
+}
+
+/// `meaning_search_words` for this machine: the mode (`serve::semantic_paths`) and whether
+/// the vector file beside the memory holds anything.
+fn meaning_search_line(db: &Path, model_dir: Option<&Path>) -> String {
+    let mode = serve::semantic_paths::search_mode(model_dir);
+    let resolved = model_dir.map(Path::to_path_buf).or_else(serve::semantic_paths::default_model_dir);
+    let vectors_built = std::fs::metadata(serve::semantic_paths::default_vectors_path(db)).is_ok_and(|meta| meta.len() > 0);
+    meaning_search_words(mode, resolved.as_deref(), vectors_built)
+}
+
+/// What the session transcripts and the Windows Code Integrity log say about hooks Claude
+/// Code could not start in the last `HOOK_FAILURE_DAYS` days. Read ONCE per doctor run (the
+/// transcripts of a week are slow to read) and used twice: the short summary says PROBLEM
+/// with the next step, and the long report keeps its detailed line.
+#[derive(Default)]
+pub struct HookFailures {
+    faults: Vec<serve::hook_faults::Scanned>,
+    blocks: Vec<i64>,
+}
+
+impl HookFailures {
+    /// Read the transcripts under `serve::claude_dirs::projects_dir()` and the Code Integrity log.
+    pub fn scan(now_unix: i64) -> HookFailures {
+        let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
+        HookFailures::scan_in(serve::claude_dirs::projects_dir().as_deref(), blocks, now_unix)
+    }
+
+    /// `scan` for transcripts under `root` and the block times already read.
+    pub fn scan_in(root: Option<&Path>, blocks: Vec<i64>, now_unix: i64) -> HookFailures {
+        let since = now_unix - HOOK_FAILURE_DAYS * 86_400;
+        let faults = root
+            .map(|root| serve::hook_faults::faults_since(root, since))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| serve::eval_filing::unix_of_timestamp(&f.fault.at).is_some_and(|at| at >= since))
+            .collect();
+        HookFailures { faults, blocks }
+    }
+
+    /// The detailed line of the long report; `None` when there is nothing to say.
+    pub fn line(&self) -> Option<String> {
+        hook_failures_words(&self.faults, &self.blocks)
+    }
+
+    /// The sentence of the short summary: a hook that could not start, or a THOR program that
+    /// Windows blocked, is a PROBLEM, because the memory was silent at those moments. A
+    /// failure the machine caused (it was suspending or shutting down) is not: it is said apart
+    /// in the long line and needs nothing done.
+    pub fn problem_words(&self) -> Option<String> {
+        let own: Vec<&serve::hook_faults::Scanned> = self.faults.iter().filter(|f| !f.fault.host_wide).collect();
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(last) = own.iter().max_by(|a, b| a.fault.at.cmp(&b.fault.at)) {
+            parts.push(format!(
+                "Claude Code could not start the part of THOR that speaks up by itself {} time(s) in the last {HOOK_FAILURE_DAYS} days (the last at {})",
+                own.len(),
+                last.fault.at
+            ));
+        }
+        if let Some(last) = self.blocks.iter().max() {
+            parts.push(format!(
+                "Windows blocked a THOR program {} time(s) in the last {HOOK_FAILURE_DAYS} days (the last at {})",
+                self.blocks.len(),
+                serve::time::iso8601_from_unix(*last)
+            ));
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{}, so the memory stayed silent at those moments. Next step: ask your assistant to read the line a little below that names the program and the reason, and to take you through it.",
+            parts.join("; ")
+        ))
+    }
 }
 
 /// The most project names the short summary spells out.
@@ -292,21 +503,200 @@ pub fn work_folders_report(db: &Path) -> serve::work_folders::DoctorLines {
     )
 }
 
-/// Open `db` and read every event, or explain in one line (no "memory
-/// store: " prefix - the caller adds whatever prefix fits it) why that
-/// could not be done. The one place that decides what "the store is not
-/// available" means: shared by `store_line` (which turns a failure here
-/// into the first health line) and `gate_verdict` (which fails OPEN on
-/// exactly the same two cases - missing, or present but unreadable).
-fn open_and_read(db: &Path) -> Result<Vec<Event>, String> {
-    if !db.exists() {
-        return Err(format!("not found at {}", db.display()));
+/// How long a memory file that another program holds is tried again before it is
+/// called a problem: a backup, a scanner or another THOR program has it for a
+/// moment, and a check that cried PROBLEM at that moment taught people to ignore it.
+pub const STORE_LOCK_PATIENCE: Duration = Duration::from_secs(2);
+const STORE_LOCK_STEP: Duration = Duration::from_millis(100);
+
+/// Why the memory file could not be read, in words that tell the three apart: a drive or
+/// network place that does not answer and a file another program holds are no damage, and
+/// the advice for them is not the advice for a file that is damaged or gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreTrouble {
+    /// The drive or network place the file is on does not answer.
+    Unreachable(String),
+    /// Another program seems to be holding the file, and it stayed so for `STORE_LOCK_PATIENCE`.
+    InUse(String),
+    /// Anything else: not there, not a memory file, damaged.
+    Other(String),
+}
+
+impl std::fmt::Display for StoreTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreTrouble::Unreachable(why) => write!(f, "could not be reached just now: {why}"),
+            StoreTrouble::InUse(why) => write!(f, "could not be opened just now, another program seems to be holding it: {why}"),
+            StoreTrouble::Other(why) => f.write_str(why),
+        }
     }
-    let store = EventStore::open_existing(db)
-        .map_err(|e| format!("found at {}, but could not be opened ({e})", db.display()))?;
-    store
-        .get_all_events()
-        .map_err(|e| format!("found at {} but could not be read ({e})", db.display()))
+}
+
+/// Whether an error says that the file is held by another program for the moment (SQLite's
+/// "database is locked", Windows' sharing violation, and the "unable to open database file"
+/// SQLite answers with when a sharing violation stops it). Such an error is tried again.
+fn looks_like_a_held_file(error_text: &str) -> bool {
+    let text = error_text.to_lowercase();
+    ["locked", "busy", "unable to open database file", "being used by another process", "os error 32", "os error 33"].iter().any(|sign| text.contains(sign))
+}
+
+/// The place `db` lives on: the drive (`Z:\`) or the network share (`\\nas\share\`) it is
+/// under. `None` for a path that names none (a relative path, or a plain Unix path).
+fn place_of(db: &Path) -> Option<PathBuf> {
+    let root = db.ancestors().last()?;
+    let names_a_place = root.components().any(|part| matches!(part, std::path::Component::Prefix(_)));
+    names_a_place.then(|| root.to_path_buf())
+}
+
+/// Whether the drive or network place `db` is on does not answer at all: an unplugged drive,
+/// a share that is switched off, a computer that is asleep.
+fn place_is_missing(db: &Path) -> bool {
+    place_of(db).is_some_and(|place| !place.exists())
+}
+
+/// A failed read: what to say, and whether it failed the way a file held for a moment fails.
+struct ReadFailure {
+    why: String,
+    held: bool,
+}
+
+/// Try `attempt` again, up to `patience` in total, while it fails the way a file held for a
+/// moment fails. Any other failure, and the last of the held ones, is the answer.
+fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnMut() -> Result<T, ReadFailure>) -> Result<T, StoreTrouble> {
+    let started = Instant::now();
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(failure) if failure.held => {
+                if started.elapsed() >= patience {
+                    return Err(StoreTrouble::InUse(failure.why));
+                }
+                std::thread::sleep(step);
+            }
+            Err(failure) => return Err(StoreTrouble::Other(failure.why)),
+        }
+    }
+}
+
+// ------------------------------------------------ one reading of the log per report
+//
+// A full doctor would otherwise read the whole event log seven times - the short version, the
+// chain line, the split items, the gate, the teeth, the refusal outcomes and the falsifier count
+// each open the memory and ask for every event - and on a long log each reading takes seconds. The log is only ever
+// appended to, so one reading is as good as seven as long as nothing was appended in between.
+
+thread_local! {
+    /// The reading the lines of one report share (`share_one_reading_of_the_log`). Per thread, so
+    /// two reports running side by side - the tests do - never see each other's.
+    static LOG_READING: std::cell::RefCell<LogReading> = std::cell::RefCell::new(LogReading::default());
+    /// How often this thread really read the whole log: what the tests count.
+    #[cfg(test)]
+    static WHOLE_LOG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Default)]
+struct LogReading {
+    /// Reports being put together on this thread. At 0 nothing is shared: every line reads the log itself.
+    open: usize,
+    /// The newest reading: the memory file it came from, the log's newest sequence number when it
+    /// was read, and every event.
+    latest: Option<(PathBuf, i64, Arc<Vec<Event>>)>,
+}
+
+/// Held while one report, or one whole doctor run, is put together: every line that needs the
+/// whole event log shares ONE reading of it. Dropped, the reading is forgotten. Holding it
+/// changes nothing a line prints. It belongs to the thread that took it (the reading lives in a
+/// thread-local), so it cannot be sent to another one.
+#[must_use = "the log is read once only while this is held"]
+pub struct OneReadingOfTheLog {
+    /// What makes it belong to one thread.
+    _thread: std::marker::PhantomData<*const ()>,
+    /// The lines of a report ask the same refusals whether a session judged its own: one answer each.
+    _proofs: serve::attest::SelfProofsKept,
+}
+
+/// Start sharing one reading of the event log on this thread, until the returned guard is dropped.
+/// `report`, `eval_report` and `plain_summary_with` hold one for themselves; doctor holds one
+/// around all three, so the short version and the report share a reading as well.
+pub fn share_one_reading_of_the_log() -> OneReadingOfTheLog {
+    LOG_READING.with(|r| r.borrow_mut().open += 1);
+    OneReadingOfTheLog { _thread: std::marker::PhantomData, _proofs: serve::attest::keep_self_proofs() }
+}
+
+impl Drop for OneReadingOfTheLog {
+    fn drop(&mut self) {
+        LOG_READING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.open -= 1;
+            if r.open == 0 {
+                r.latest = None;
+            }
+        });
+    }
+}
+
+/// Every event of the log of `store`, which is the memory at `db`.
+///
+/// Outside a report this is `get_all_events`. Inside one, the first ask reads
+/// the log and the later ones get that same reading while the log's newest sequence number has
+/// not moved. An event is only ever appended (`EventStore::cache_fingerprint` is built on that),
+/// so a log that grew meanwhile is read again: no line is ever handed a log older than the one on
+/// disk. The number is taken BEFORE the reading, so an append between the two only costs a second
+/// reading, never a stale one.
+fn all_events(store: &EventStore, db: &Path) -> Result<Arc<Vec<Event>>, String> {
+    if LOG_READING.with(|r| r.borrow().open == 0) {
+        return read_the_whole_log(store).map(Arc::new);
+    }
+    let newest = store.cache_fingerprint().map_err(|e| e.to_string())?;
+    let shared = LOG_READING.with(|r| match &r.borrow().latest {
+        Some((path, seq, events)) if path == db && *seq == newest => Some(events.clone()),
+        _ => None,
+    });
+    if let Some(events) = shared {
+        return Ok(events);
+    }
+    let events = Arc::new(read_the_whole_log(store)?);
+    LOG_READING.with(|r| r.borrow_mut().latest = Some((db.to_path_buf(), newest, events.clone())));
+    Ok(events)
+}
+
+fn read_the_whole_log(store: &EventStore) -> Result<Vec<Event>, String> {
+    #[cfg(test)]
+    WHOLE_LOG_READS.with(|n| n.set(n.get() + 1));
+    store.get_all_events().map_err(|e| e.to_string())
+}
+
+/// Open `db` and read every event, or say why that could not be done (no "memory
+/// store: " prefix - the caller adds whatever prefix fits it). The one place that decides
+/// what "the store is not available" means: shared by `store_line` (which turns a failure
+/// here into the first health line), `plain_summary` and `gate_verdict` (which fails OPEN on
+/// exactly the same cases - missing, or present but unreadable).
+///
+/// A file another program holds is tried again for `STORE_LOCK_PATIENCE` first, and a
+/// file on a drive or network place that does not answer is not "not found" but "could
+/// not be reached just now": nothing is damaged in either case.
+fn open_and_read(db: &Path) -> Result<Arc<Vec<Event>>, StoreTrouble> {
+    open_and_read_with(db, STORE_LOCK_PATIENCE, STORE_LOCK_STEP)
+}
+
+fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<Arc<Vec<Event>>, StoreTrouble> {
+    if !db.exists() {
+        return Err(if place_is_missing(db) {
+            StoreTrouble::Unreachable(format!("{} is on a drive or network place that does not answer", db.display()))
+        } else {
+            StoreTrouble::Other(format!("not found at {}", db.display()))
+        });
+    }
+    retry_while_held(patience, step, || {
+        let store = EventStore::open_existing(db).map_err(|e| ReadFailure {
+            why: format!("found at {}, but could not be opened ({e})", db.display()),
+            held: looks_like_a_held_file(&format!("{e:#}")),
+        })?;
+        all_events(&store, db).map_err(|e| ReadFailure {
+            why: format!("found at {} but could not be read ({e})", db.display()),
+            held: looks_like_a_held_file(&e),
+        })
+    })
 }
 
 /// Whether the event log's hash chain, and the independent differential
@@ -448,8 +838,8 @@ pub fn replica_line(db: &Path, replica: Option<(&str, &str)>) -> String {
 /// reboot or a NAS that blinked off for a firmware update, and neither is
 /// the failure this line exists to catch. Three hours is the first point the
 /// SAME hourly task has had three consecutive chances to run and used none
-/// of them - a real gap, not noise from a single missed run. THE DEFECT THIS
-/// LINE CLOSES ran four WEEKS past any such ceiling before a person noticed
+/// of them - a real gap, not noise from a single missed run. Without a ceiling a
+/// task can run four WEEKS past it before a person notices
 /// the date by hand (see `ops::ship_state`'s own doc comment) - three hours
 /// only has to be small next to that.
 pub const SHIP_STALE_CEILING_HOURS: u64 = 3;
@@ -474,7 +864,7 @@ type RunningServer = (u32, i64, String);
 
 /// Whether a tool server was started by Claude Code itself. Another program can
 /// embed THOR's tool server too (a local model's own harness, measured
-/// 2026-11-20: a `node.exe` parent); restarting Claude never changes those, so
+/// A `node.exe` parent); restarting Claude never changes those, so
 /// they are no Claude session that "needs a restart".
 fn started_by_claude(parent: &str) -> bool {
     let name = parent.trim().to_lowercase();
@@ -523,14 +913,8 @@ fn stale_servers_line(replaced_unix: i64, started: &[RunningServer]) -> Option<S
 /// that fails, an empty list (the finding is then simply not made).
 #[cfg(windows)]
 fn running_tool_servers(exe: &Path) -> Vec<RunningServer> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = "Get-CimInstance Win32_Process -Filter \"Name='mcp.exe'\" -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) -ErrorAction SilentlyContinue; $n = if ($p) { $p.Name } else { '' }; $_.ProcessId.ToString() + '|' + ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() + '|' + $n + '|' + $_.ExecutablePath }";
-    let Ok(out) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
+    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
         return Vec::new();
     };
     let wanted = exe.to_string_lossy().replace('/', "\\").to_lowercase();
@@ -558,11 +942,7 @@ fn running_tool_servers(_exe: &Path) -> Vec<RunningServer> {
 fn version_output(program: &Path) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.arg("--version");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let out = command.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -570,7 +950,7 @@ fn version_output(program: &Path) -> Option<String> {
 /// THE SKEW A SINGLE VERSION NUMBER HIDES. Every program prints the release
 /// version, so a tool server older than the hook's checker looked identical to
 /// the current one, and a filing it wrote was refused with a reason that blamed
-/// the agent (2026-10-06). The build id (`serve::BUILD_ID`) tells two builds
+/// the agent. The build id (`serve::BUILD_ID`) tells two builds
 /// apart: this runs the programs installed beside doctor and names the case
 /// where they were not built from one source. `None` when they agree, or when
 /// there is nothing to compare.
@@ -601,9 +981,9 @@ pub fn version_skew_words<S: AsRef<str>>(programs: &[(S, Option<String>)]) -> Op
         return None;
     }
     // WHAT DECIDES WHETHER A FILING COUNTS is the machine-section renderer each
-    // program prints, not the build id (field test 15, C2): programs of two
+    // program prints, not the build id: programs of two
     // builds that render alike (a deliberate serve-only install) leave every
-    // filing counting, and the line used to tell the owner to restart anyway.
+    // filing counting, so the line must not tell the owner to restart.
     let renderer_of = |name: &str| programs.iter().find(|(n, _)| n.as_ref() == name).and_then(|(_, out)| out.as_deref()).and_then(serve::renderer_in);
     let mut renderers: Vec<Option<u32>> = Vec::new();
     let mut parts: Vec<String> = with_id
@@ -639,6 +1019,7 @@ pub fn version_skew_words<S: AsRef<str>>(programs: &[(S, Option<String>)]) -> Op
 const HOOK_FAILURE_DAYS: i64 = 7;
 
 /// Whether a Windows Code Integrity message names one of THOR's programs.
+#[cfg(any(windows, test))]
 fn names_a_thor_program(message: &str) -> bool {
     let message = message.to_ascii_lowercase().replace('/', "\\");
     ["\\thor2\\", "\\serve.exe", "\\mcp.exe", "\\doctor.exe"].iter().any(|name| message.contains(name))
@@ -646,6 +1027,7 @@ fn names_a_thor_program(message: &str) -> bool {
 
 /// The `unix|message` lines the Code Integrity reader prints, as the times of
 /// those inside the span that name a THOR program.
+#[cfg(any(windows, test))]
 fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i64> {
     text.lines()
         .filter_map(|line| {
@@ -661,13 +1043,8 @@ fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i64> {
 /// when it is not, or on any other system, nothing is reported.
 #[cfg(windows)]
 fn code_integrity_blocks(since_unix: i64) -> Vec<i64> {
-    use std::os::windows::process::CommandExt;
     let script = "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} -MaxEvents 500 -ErrorAction Stop | ForEach-Object { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds().ToString() + '|' + ($_.Message -replace '\\s+', ' ') } } catch {}";
-    let Ok(out) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(0x0800_0000)
-        .output()
-    else {
+    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
         return Vec::new();
     };
     parse_code_integrity_events(&String::from_utf8_lossy(&out.stdout), since_unix)
@@ -694,30 +1071,6 @@ pub fn stop_budget_line(db: &Path) -> Option<String> {
         serve::time::iso8601_from_unix(skips.last_at),
         skips.last_step
     ))
-}
-
-/// THE FAILURE NOBODY COULD REPORT. A hook Claude Code cannot start (Windows
-/// Smart App Control or an antivirus blocking `serve.exe`, a permission, the
-/// wrong shell) leaves a record in the session's transcript and nothing in
-/// THOR, so the memory was silent with no error anywhere. This reads those
-/// records (`serve::hook_faults`) and the Windows Code Integrity log, and says
-/// so in one line. `None` at zero.
-pub fn hook_failures_line(now_unix: i64) -> Option<String> {
-    let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
-    hook_failures_line_in(serve::attest::transcripts_root().as_deref(), &blocks, now_unix)
-}
-
-/// `hook_failures_line` for transcripts under `root` and the block times
-/// already read.
-pub fn hook_failures_line_in(root: Option<&Path>, blocks: &[i64], now_unix: i64) -> Option<String> {
-    let since = now_unix - HOOK_FAILURE_DAYS * 86_400;
-    let faults: Vec<serve::hook_faults::Scanned> = root
-        .map(|root| serve::hook_faults::faults_since(root, since))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|f| serve::eval_filing::unix_of_timestamp(&f.fault.at).is_some_and(|at| at >= since))
-        .collect();
-    hook_failures_words(&faults, blocks)
 }
 
 /// The words of the finding, from the failures found and the Code Integrity
@@ -792,19 +1145,29 @@ fn backup_target_text(state: &crate::backup_state::BackupState) -> String {
     }
 }
 
+/// A copy with no remote named stays on this computer (`install --set-backup local`):
+/// it protects against a damaged memory file and not against a dead disk, and the line
+/// says so, so it never reads as if every copy were off-site.
 fn backup_line_at(db: &Path, now: u64) -> Option<String> {
     let state = crate::backup_state::read(db)?;
     let target = backup_target_text(&state);
+    let stays_here = state.remote.is_empty();
     if !state.is_failing() {
         if state.last_ok_unix == 0 {
             return None;
         }
         let hours = now.saturating_sub(state.last_ok_unix) / 3600;
+        if stays_here {
+            return Some(format!(
+                "backup: last copy went to {target} on this computer only, {hours}h ago - a copy that stays here does not survive a dead disk"
+            ));
+        }
         return Some(format!("backup: last copy went to {target}, {hours}h ago"));
     }
     let hours = now.saturating_sub(state.failing_since_unix) / 3600;
+    let copy = if stays_here { "copy" } else { "off-site copy" };
     Some(format!(
-        "backup to {target} failing since {} ({hours}h ago): {} - the off-site copy is not being updated; run backup.exe by hand and read what it prints",
+        "backup to {target} failing since {} ({hours}h ago): {} - the {copy} is not being updated; run backup.exe by hand and read what it prints",
         serve::time::iso8601_from_unix(state.failing_since_unix as i64),
         state.last_error
     ))
@@ -910,7 +1273,7 @@ pub fn ship_line(db: &Path) -> Option<String> {
 
 /// The third shape of a silent ship: a scheduled task calls the ship but this
 /// store has never recorded an attempt. Either the task never ran, or its
-/// script died before it could record (the 2026-10-11 quarantine did exactly
+/// script died before it could record (the quarantine did exactly
 /// that). `None` when a sidecar exists or no task names the ship.
 pub fn ship_never_recorded_line(db: &Path, task_called: &[std::path::PathBuf]) -> Option<String> {
     if crate::ship_state::read(db).is_some() {
@@ -965,7 +1328,7 @@ pub fn program_lines(db: &Path, settings: Option<&Path>, mcp_json: Option<&Path>
 /// How many writes queued on a replica did NOT land at the drain - refused by
 /// the gate or the trial there, or not replayable - and where their copies
 /// are. The replica session that wrote them was told "queued" and can never
-/// hear the refusal (step 8, F13: the trial needs the working copy, which only
+/// hear the refusal (the trial needs the working copy, which only
 /// this machine has), so this line is the only place anyone learns of it.
 /// Silent while nothing was ever stranded.
 pub fn drain_refusals_line(db: &Path) -> Option<String> {
@@ -1000,6 +1363,23 @@ pub fn stale_left_alone_line(db: &Path) -> Option<String> {
 
 /// Component 5: how many fireable items (Rule/Orientation) still have no
 /// falsifier - the worklist number, in plain language.
+/// The lines of the short summary about calls a rule let through on the owner's own words in
+/// the last 30 days: the five newest, then how many more. None when there are none.
+fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
+    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let mut recent: Vec<_> = serve::owner_asked::passes(&store, 0, i64::MAX)
+        .into_iter()
+        // Each record carries its own time.
+        .filter(|pass| serve::time::unix_from_iso8601(&pass.at).is_some_and(|at| now - at < 30 * 86_400))
+        .collect();
+    recent.reverse();
+    let mut lines: Vec<String> = recent.iter().take(5).map(|pass| format!("  NOTE: {}", serve::owner_asked::line(pass))).collect();
+    if recent.len() > 5 {
+        lines.push(format!("  NOTE: {} more call(s) were let through on your own words in the last 30 days", recent.len() - 5));
+    }
+    lines
+}
+
 pub fn falsifier_line(db: &Path) -> String {
     let store = match EventStore::open_existing(db) {
         Ok(s) => s,
@@ -1028,7 +1408,7 @@ pub fn falsifier_line(db: &Path) -> String {
 /// was built, tested, and proven blind. What nobody could see was how much
 /// of the store it actually applied to, because nothing counted it: this
 /// health check reported falsifier coverage at 100% and read as healthy
-/// while proof coverage sat at 2 items out of 2999 (measured 2026-08-06).
+/// while proof coverage sat at 2 items out of 2999.
 /// A capability nothing is wired into looks exactly like one that works.
 pub fn proof_line(db: &Path, full: bool) -> String {
     let store = match EventStore::open_existing(db) {
@@ -1045,7 +1425,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     }
     let with_check = fireable.iter().filter(|i| i.item.check.is_some()).count();
 
-    // WHY THIS LINE BREAKS THE NUMBER DOWN, since 2026-08-08. "Carries a
+    // WHY THIS LINE BREAKS THE NUMBER DOWN,. "Carries a
     // check" was reported as if it meant "can block", and two independent
     // reviews caught that it does not. What a check can actually do depends
     // entirely on its FORM, and the forms differ more than the single
@@ -1117,7 +1497,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
             None => {}
         }
     }
-    // The other population, and until 2026-08-14 nothing counted it: the rules
+    // The other population, and nothing counted it: the rules
     // that were ASKED whether they could refuse and answered no. That answer is
     // the one exit from the gate nothing can verify, so the only honest thing
     // to do with it is show how much of the store rests on it - and how much of
@@ -1201,7 +1581,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
 
 // ------------------------------------------------------ the checkouts root
 //
-// THE DEFECT THIS CLOSES, reported at the end of two separate sessions:
+// Why: reported at the end of two separate sessions:
 // "decay and crowding not measured (requires --checkouts)". `decay_line` and
 // `crowding_line` below already say so when `checkouts` is `None` - but that
 // left a new reader to somehow already know the flag exists, and what a
@@ -1219,7 +1599,7 @@ pub fn proof_line(db: &Path, full: bool) -> String {
 /// the filesystem root.
 ///
 /// A LINKED WORKTREE counts as its MAIN checkout (`serve::project::
-/// checkout_for`). Measured 2026-09-26: a session standing in a detached
+/// checkout_for`). a session standing in a detached
 /// worktree kept in a scratch folder got that scratch folder as its inferred
 /// checkouts root, so doctor judged every check against a worktree six
 /// commits behind main, called a true fact false, and the session revised
@@ -1252,8 +1632,8 @@ fn nearest_repo_root(start_dir: &Path) -> Option<std::path::PathBuf> {
 /// and is still valid (`serve::project::registered_checkout`: the runtime's own
 /// reading). Found by the scan above it, a repository nested one level deeper
 /// (`<root>/<group>/<repo>`) was never seen, so every anchor of its project
-/// read as dead while `serve why` resolved the same file correctly (measured
-/// 2026-10-07, field test 12). A registered folder outside `root` is left to
+/// read as dead while `serve why` resolved the same file correctly
+/// Field test 12). A registered folder outside `root` is left to
 /// the scan: `--checkouts` still bounds what doctor measures.
 fn checkout_roots(store: &EventStore, root: &Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
     let mut roots = scanned_roots(root);
@@ -1372,7 +1752,7 @@ pub fn checkouts_root_line(root: &CheckoutsRoot) -> String {
 /// WHY THIS LINE EXISTS. A memory decays between writes, not during them.
 /// The write gate can refuse a bad declaration and the neighbourhood toll
 /// can refuse a write next to rot, but neither ever fires while a file is
-/// simply moved or deleted by ordinary work. On 2026-08-06 that had left
+/// simply moved or deleted by ordinary work. On that had left
 /// 128 anchors in four projects pointing at nothing: those facts fired
 /// NOWHERE, and no surface said so. Repairing them took a full sweep. The
 /// point of counting it here is that the next hundred announce themselves
@@ -1383,7 +1763,7 @@ pub fn checkouts_root_line(root: &CheckoutsRoot) -> String {
 /// guess where that is.
 /// One rotted item, NAMED.
 ///
-/// THE DEFECT THIS CLOSES, reported by an agent on 2026-08-14 after it went
+/// Why: reported by an agent after it went
 /// looking. This check knew exactly which item was broken - it holds the id
 /// in its own loop - and returned a number. The line then said "run doctor to
 /// see them", and doctor said "8". Nothing anywhere could turn that 8 into a
@@ -1489,7 +1869,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
     // with the marker, and a repository nested inside it that is the
     // registered working copy), and a session stands in either. An anchor or
     // a proof that holds in the folder the scan found is not decay, even when
-    // the registered working copy is the other one (measured 2026-10-07: two
+    // the registered working copy is the other one (two
     // anchors written relative to the outer folder fire from it, and read as
     // dead against the nested repository alone).
     let scanned = scanned_roots(root);
@@ -1507,7 +1887,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
         // An anchor on something DELIBERATELY absent is not decay. A rule
         // guarding a gitignored secrets file is anchored there exactly so it
         // fires the moment that file appears; counting it as rot is what got
-        // six of them swept into the archive on 2026-08-07.
+        // six of them swept into the archive.
         if li.item.tags.iter().any(|t| t == model::store::DELIBERATE_ANCHOR_TAG) {
             continue;
         }
@@ -1516,7 +1896,7 @@ fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>
             // Path AND Dir. A fact anchored to a directory that no longer
             // exists fires exactly as nowhere as one anchored to a deleted
             // file, and this loop counted only the first kind: reported by a
-            // session on 2026-08-14 that had a dead Dir anchor in front of it
+            // session that had a dead Dir anchor in front of it
             // while this line said zero. `proof_line`'s location arm above
             // already treats the two kinds as one thing; this is the same
             // pair, and leaving Dir out here made "no decay" mean "no decay
@@ -1574,7 +1954,7 @@ pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
         // Both live arms say WHOSE rot this is. The session-start notice
         // counts the repository you are standing in and this counts every
         // project under --checkouts, so the two numbers legitimately differ -
-        // and until 2026-08-14 neither line said which it was, which read as
+        // and neither line said which it was, which read as
         // the tool contradicting itself.
         DecayCheck::Counted { dead, failing, judged } if dead.is_empty() && failing.is_empty() => {
             format!("decay: none - across every project under --checkouts, every anchor of {judged} project-scoped item(s) resolves and every proof holds")
@@ -1611,7 +1991,7 @@ pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
 /// until a line here said so out loud, and it is 246 a day later.
 pub fn unjudged_line(db: &Path) -> String {
     // The same number the judgement debt starts at (it was 40 until
-    // 2026-11-01): a count of servings here, of sessions there, but one
+    // A count of servings here, of sessions there, but one
     // threshold for "served enough that someone should have judged it".
     const HEAVY: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
     let Ok(store) = EventStore::open_existing(db) else {
@@ -1645,13 +2025,13 @@ pub fn unjudged_line(db: &Path) -> String {
     // applies. These counts are folded from event kinds, which keep every
     // serving an item ever had - including the ones it had before somebody
     // retracted it. Counting those made doctor name four items owed a
-    // judgement that were all retracted (2026-08-19), and marking one of them
+    // judgement that were all retracted, and marking one of them
     // moved the number: a debt payable with the dead is not a debt.
     let alive: std::collections::HashSet<String> =
         serve::live::live_items(&store).into_iter().map(|li| li.id).collect();
     let owed = |id: &String| alive.contains(id) && !judged.contains(id) && !pinned.contains(id);
-    let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(*id)).count();
-    let total_unjudged = served.keys().filter(|id| owed(*id)).count();
+    let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(id)).count();
+    let total_unjudged = served.keys().filter(|id| owed(id)).count();
     if total_unjudged == 0 {
         return "unjudged: every item that has ever fired has been judged at least once".to_string();
     }
@@ -1720,8 +2100,8 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// (`serve::usefulness::judgement_debt_counts`), so this line can never
 /// silently disagree with the mechanism it reports on - including about
 /// pinned items, which both this line and `unjudged_line` above now exclude
-/// (see `usefulness::owed_items`'s own doc comment for the brief 2026-09-08
-/// to 2026-09-12 window where the two disagreed about that, and why).
+/// (see `usefulness::owed_items`'s own doc comment for the brief
+/// window where the two disagreed about that, and why).
 ///
 /// A SEPARATE LINE, ADDED RATHER THAN REPLACING `unjudged_line`: the two
 /// still differ in scope (store-wide plus this checkout's own share, versus
@@ -1729,7 +2109,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// the number `doctor` had no way to report before today.
 ///
 /// WHY THIS EXISTS AT ALL, recorded as `oordeelschuld-komt-binnen-de-sessie-
-/// terug` (2026-09-08). The Stop hook itself now floors each item to at most
+/// terug`. The Stop hook itself now floors each item to at most
 /// one ask per session and only ever asks about what the CURRENT session and
 /// its own project actually saw fire - correctly quieter, but that also
 /// means no single session is ever shown the size of the whole backlog
@@ -1738,7 +2118,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// checkout specifically - without re-introducing the nagging the session
 /// floor exists to stop.
 ///
-/// NAMED, not just counted, since 2026-09-12 - `doctor` counted this backlog
+/// NAMED, not just counted, - `doctor` counted this backlog
 /// from the day above, but never listed it, so the owner's end-of-session
 /// evaluation had a number and nothing to walk: neither `audit` nor the MCP
 /// tools can turn "35 owed" into which 35, the same gap `Rot` above was built
@@ -1755,8 +2135,8 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// is not a finding, and a permanent "0 owed" line on every quiet run would
 /// be exactly the noise that trains a reader to stop reading this report.
 ///
-/// CARRIES THE EVALUATION DEBT'S OWN SIGNALS TOO, since 2026-09-12 (the
-/// trigger rewritten four times, three of them on 2026-09-16 - see
+/// CARRIES THE EVALUATION DEBT'S OWN SIGNALS TOO, (the
+/// trigger rewritten four times, three of them - see
 /// `serve::usefulness`'s own "evaluation debt" section for why), appended to
 /// this same first line rather than a separate one: the NEWEST live
 /// evaluation-report Report this store holds for this project - read fresh
@@ -1766,7 +2146,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// answer this) - and the day it was first seen; whether the last one still
 /// COVERS this project (a rolling `serve::usefulness::
 /// EVAL_REPORT_COVERS_HOURS`-hour window, `serve::usefulness::
-/// eval_report_covers` - replaced the UTC calendar day 2026-09-17, seventh
+/// eval_report_covers` - replaced the UTC calendar day seventh
 /// rewrite, `serve::usefulness`'s own "evaluation debt" section, for the
 /// measured case a calendar day got wrong); and, only when it does NOT, how
 /// many times this project has been asked since its last report, since
@@ -1777,7 +2157,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// certainty how long any PARTICULAR session has worked here right now
 /// (`serve::usefulness::EVAL_FIRST_WORK_MINUTES`/`EVAL_REPEAT_WORK_
 /// MINUTES`) - only a real Stop, inside a real session, can ever know that
-/// for certain. Since 2026-09-17 (fifth rewrite, `serve::usefulness`'s own
+/// for certain. (fifth rewrite, `serve::usefulness`'s own
 /// "evaluation debt" section) this line also names the MOST RECENTLY ACTIVE
 /// session's own accrued total from the sidecar (`serve::usefulness::
 /// most_recently_active_session`) and when it is next due - the closest a
@@ -1808,7 +2188,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// comment), but reading it anyway would invite exactly the drift this
 /// whole line exists to avoid.
 ///
-/// COUNTS ONLY WHAT AN ASSISTANT WAS SERVED, since 2026-09-19 - for free,
+/// COUNTS ONLY WHAT AN ASSISTANT WAS SERVED, - for free,
 /// from `judgement_debt_counts` itself (built on `serve::usefulness::
 /// served_since_last_verdict`, which now filters by `serve::usefulness::
 /// ASSISTANT_DELIVERY_ACTOR`; see that constant's own doc comment for why).
@@ -1826,7 +2206,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
     let store = EventStore::open_existing(db).ok()?;
     let (total, in_project) = serve::usefulness::judgement_debt_counts(&store, checkout_project);
     let other_actors = serve::usefulness::served_to_other_actors(&store);
-    // D9 (step 12): a verdict counts toward the debt only once a Stop has
+    // D9: a verdict counts toward the debt only once a Stop has
     // verified it was made through an attested THOR call. The rest are
     // written and kept, and named here, so a verdict that cleared nothing is
     // never silent.
@@ -1879,7 +2259,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         Some(_) => {
             let state = serve::usefulness::project_eval_state(db, checkout_project);
             let now = serve::time::now_unix();
-            // THE VALIDATOR'S ANSWER, read from the log (step 16): only a
+            // THE VALIDATOR'S ANSWER, read from the log: only a
             // report whose filing THOR checked and found valid is this
             // project's evaluation; one merely on file is named below with
             // the reason it does not count.
@@ -1942,7 +2322,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                 }
             }
             // THE MOST RECENTLY ACTIVE SESSION'S OWN ACCRUAL, since the fifth
-            // rewrite (2026-09-17, `serve::usefulness`'s own "evaluation
+            // rewrite (`serve::usefulness`'s own "evaluation
             // debt" section): `doctor` has no session of its own to measure
             // "how long has THIS session worked here" the way a real Stop
             // can, but the sidecar now carries every session's own accrued
@@ -1956,14 +2336,14 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
             if let Some((session_id, work)) = serve::usefulness::most_recently_active_session(&state) {
                 let accrued_minutes = work.accrued_secs / 60;
                 let threshold = serve::usefulness::EVAL_FIRST_WORK_MINUTES;
-                // Since step 17 the PROJECT's clock decides (every session
+                // The PROJECT's clock decides (every session
                 // together); it is never below any one session's own.
                 let project_minutes = (state.work.accrued_secs / 60).max(accrued_minutes);
                 let due_clause = match (threshold - project_minutes).max(0) {
                     0 => "already due".to_string(),
                     remaining => format!("due after {remaining} more minute(s) of accrued work"),
                 };
-                // THE REPEAT'S OWN RISK (sixth rewrite, 2026-09-17 - see
+                // THE REPEAT'S OWN RISK (sixth rewrite - see
                 // `serve::usefulness`'s own "the repeat's own risk" doc
                 // comment): named here too, alongside the accrued minutes, so
                 // a cold read of `doctor` sees exactly what a live Stop would
@@ -1999,7 +2379,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         // trigger`'s own doc comment for the three cases that answer `None`.
         // Without this an evaluation could see WHERE an item was BOUND but
         // not where among that binding's own reach it had actually been
-        // firing - measured 2026-09-17 (acme-shop eval 1 and 2): five
+        // firing - (acme-shop eval 1 and 2): five
         // owed items were skipped outright for exactly that gap.
         let last_fired = match &item.last_trigger {
             Some(trigger) => {
@@ -2063,7 +2443,7 @@ fn report_problem_lines(store: &EventStore, project: &str) -> Vec<String> {
         .collect()
 }
 
-/// THE EVALUATIONS OF THIS CHECKOUT'S PROJECT (step 16, B7): the newest one
+/// THE EVALUATIONS OF THIS CHECKOUT'S PROJECT: the newest one
 /// that counts, then the last five valid ones, each with how its verdicts
 /// split - "eval-<id>: <u> useful, <n> noise, <s> skipped (<p>% useful)" -
 /// and a flag on one whose five or more verdicts all went one way (a blind
@@ -2079,7 +2459,7 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
         .map(|(_, v)| v)
         .filter(|v| v.valid && v.project.as_deref() == Some(project))
         .collect();
-    valid.sort_by(|a, b| b.report_seq.cmp(&a.report_seq));
+    valid.sort_by_key(|v| std::cmp::Reverse(v.report_seq));
     let problems = report_problem_lines(&store, project);
     let drift = serve::eval_filing::drift_recorded(&store);
     if valid.is_empty() && problems.is_empty() && !drift {
@@ -2112,7 +2492,7 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
     Some(out.join("\n"))
 }
 
-/// THE CADENCE (step 17): which rule decides when a project owes its
+/// THE CADENCE: which rule decides when a project owes its
 /// evaluation - a code constant, named on every doctor run so a flip can
 /// never go unseen.
 pub fn cadence_line(db: &Path) -> String {
@@ -2146,22 +2526,24 @@ pub fn cadence_line_for(db: &Path, project: Option<&str>) -> String {
 }
 
 /// How many minutes the work-clock sidecar and the transcripts may disagree
-/// before doctor names it (step 17).
+/// before doctor names it.
 pub const WORK_CLOCK_TOLERANCE_MINUTES: i64 = 15;
 
 /// At most this many sessions' transcripts are read for the cross-check.
 const WORK_CLOCK_SESSIONS_READ: usize = 40;
 
-/// THE WORK CLOCK CROSS-CHECK (step 17, N3): the project's clock in the
+/// THE WORK CLOCK CROSS-CHECK: the project's clock in the
 /// sidecar against what the transcripts of the project's sessions say, since
 /// its newest valid evaluation (or the last `EVAL_FLOOR_DAYS` days, whichever
 /// is later) - the sessions the sidecar holds for the project and the Claude
-/// Code sessions the log shows working in it, each transcript read to its
-/// tail, parallel minutes counted once. Silent unless the two differ by more
+/// Code sessions the log shows working in it, each transcript read from the
+/// first line after that moment to its end, however long the file is (a
+/// helper's file finished before that window is not opened, see
+/// `serve::attest::session_timeline_after`), parallel minutes counted once. Silent unless the two differ by more
 /// than `WORK_CLOCK_TOLERANCE_MINUTES`: a sidecar any local process can write
 /// is named when it has drifted from what really happened.
 pub fn work_clock_line(db: &Path, project: Option<&str>) -> Option<String> {
-    work_clock_line_in(db, project, serve::attest::transcripts_root().as_deref())
+    work_clock_line_in(db, project, serve::claude_dirs::projects_dir().as_deref())
 }
 
 /// `work_clock_line` against the transcripts under `root`.
@@ -2190,7 +2572,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     let lines: Vec<serve::attest::TimedLine> = sessions
         .iter()
         .take(WORK_CLOCK_SESSIONS_READ)
-        .flat_map(|id| serve::attest::session_timeline(root, id))
+        .flat_map(|id| serve::attest::session_timeline_after(root, id, since))
         .collect();
     if lines.is_empty() {
         return None;
@@ -2207,7 +2589,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     })
 }
 
-/// THE OWNER QUEUE (step 16, B5, B6): per project, how many of THOR's own open
+/// THE OWNER QUEUE: per project, how many of THOR's own open
 /// points wait on the owner - a subject a valid evaluation already filed past
 /// while it held - against `model::store::OPEN_POINTS_OWNER_BUDGET`. Over the
 /// budget the line opens with the same banner the owner's session start
@@ -2238,7 +2620,7 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
             out.push(format!("  {} - carried by {}", point.id, model::store::carriers_in_words(carriers)));
         }
     }
-    // THOR's one store-wide point (the rules with no project, step 21):
+    // THOR's one store-wide point:
     // counted once here, against no project's budget.
     for (point, carriers) in model::store::store_wide_owner_queue(&store) {
         out.push(format!(
@@ -2254,7 +2636,7 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
 /// The old rules the next evaluation of this checkout's project starts with
 /// (`model::store::evaluation_teeth_batch`, which reads
 /// `model::store::settlement`): a PREVIEW of what THOR's machine pass will
-/// try at that start (step 14) - it decides what it can itself, and only
+/// try at that start - it decides what it can itself, and only
 /// what needs the agent lands in the evaluation's frozen batch. The ones
 /// behind the first eight are named too, so nothing is hidden. Silent
 /// outside a project (no report can be filed there) and when no rule is owed.
@@ -2291,7 +2673,7 @@ pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bo
 }
 
 /// Every open point on the store, THOR's own apart from the legacy ones
-/// (step 14). THOR writes and closes its own - one per subject a machine
+/// THOR writes and closes its own - one per subject a machine
 /// blocker holds, each saying in its text what clears it. A LEGACY point is
 /// one an agent filed before THOR wrote them itself: it settles nothing and
 /// holds no filing, so each is listed here for the owner to decide about.
@@ -2446,7 +2828,7 @@ fn split_scope_words(scopes: &[(String, i64)]) -> Vec<String> {
 /// `checkouts` resolves to - items that can never reach a pushed surface
 /// because nothing answers to their name.
 ///
-/// WHY THIS LINE EXISTS. Three separate defects on 2026-08-03 had exactly
+/// WHY THIS LINE EXISTS. Three separate defects had exactly
 /// one shape: an item named a project that resolution could not produce.
 /// The global tier stored as a project called "global"; 1.0's marker file
 /// name that 2.0 never read; a linked worktree resolving to its own slug.
@@ -2646,12 +3028,12 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check::Outcome`'s own doc comment), and this says nothing about whether
 /// the two checks could ever coexist in principle. That structural question
 /// - can they NEVER both hold, regardless of the file's content - is GROUND
-/// 29's own job (`model::gate::opposing_literals`), refused at write time;
-/// this line answers a narrower, purely empirical one about right now, and
-/// on purpose does NOT feed the write gate either way: a false alarm here is
-/// exactly as expensive as one at write time, and this signal is measured
-/// against the file as it happens to stand today, never proven the way
-/// GROUND 29's structural test is.
+///   29's own job (`model::gate::opposing_literals`), refused at write time;
+///   this line answers a narrower, purely empirical one about right now, and
+///   on purpose does NOT feed the write gate either way: a false alarm here is
+///   exactly as expensive as one at write time, and this signal is measured
+///   against the file as it happens to stand today, never proven the way
+///   GROUND 29's structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -2668,7 +3050,7 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// orphan-projects above already say, once, whether `--checkouts` was
 /// resolved at all, so a fourth line repeating that would only be noise.
 ///
-/// MEASURED on the owner's real store, 2026-09-09, before this line existed:
+/// before this line existed:
 /// 0 same-file pairs disagree right now - see `serve/examples/
 /// check_contradictions.rs`'s own phase-1 report for the full count this was
 /// built from (357 checked items, 323 naming a file, 265 same-file pairs).
@@ -2739,11 +3121,11 @@ fn wal_raw_size(db: &Path) -> Option<u64> {
 /// all the time by design.
 ///
 /// WHY THIS TAKES `wal_size` AS A PARAMETER INSTEAD OF READING THE FILE
-/// ITSELF. THE DEFECT THIS CLOSES, measured directly by a black-box
+/// ITSELF. Why: measured directly by a black-box
 /// verification: a 500 MB `-wal` beside a copy of the store produced no wal
 /// line at all, and the file was gone afterwards. The cause was ordering -
-/// `report` used to call this function AFTER `store_line` had already opened
-/// and closed the report's own connection to `db`, and when that connection
+/// `report` must call this function BEFORE `store_line` opens
+/// and closes the report's own connection to `db`: when that connection
 /// is the only one on the store (exactly the single-session case a new user
 /// is in, on their very first `doctor` run), SQLite is free to checkpoint
 /// and shrink the WAL back down to the `journal_size_limit` cap the moment
@@ -2821,7 +3203,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
     store.cache_session_reads();
-    let Ok(events) = store.get_all_events() else {
+    let Ok(events) = all_events(&store, db) else {
         return "teeth: log unreadable, not checked".to_string();
     };
     let live = serve::live::live_items(&store);
@@ -2836,7 +3218,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let (mut heavy, mut heavy_with_teeth) = (0usize, 0usize);
     let mut toothless: Vec<(u8, usize, Rot)> = Vec::new();
 
-    // THE ONE READER (step 9): every live rule and orientation, whatever its
+    // THE ONE READER: every live rule and orientation, whatever its
     // weight, through `model::store::settlement` - the answer the filing gate
     // and the Stop hook read too.
     let (mut proven_n, mut wired_n, mut notes_n) = (0usize, 0usize, 0usize);
@@ -3118,7 +3500,7 @@ struct RefusalsApart {
     teeth_write: usize,
     /// Under any other actor: a hand-fed payload with `--actor`.
     other_actor: usize,
-    /// A real refusal met by a session during its own evaluation (step 20,
+    /// A real refusal met by a session during its own evaluation (
     /// NEW-2, `serve::attest::self_proof`): never proof.
     own_evaluation: usize,
     /// A real refusal met by the session that wrote the rule's check: never
@@ -3238,7 +3620,7 @@ fn refusals_apart(store: &EventStore, active: &std::collections::HashSet<&str>, 
                     out.no_tool_call_id += 1;
                 } else {
                     // A self-proof is shown apart, whether its verdict was
-                    // recorded as one (step 20) or recorded field before.
+                    // recorded as one or recorded field before.
                     let self_why = |why: &str| {
                         if why.starts_with(serve::attest::OWN_EVALUATION_WHY) {
                             Some(true)
@@ -3274,7 +3656,7 @@ const TAKEN_OFF_DAYS: i64 = 30;
 /// Every Rule or Orientation taken off the rule track in the last
 /// `TAKEN_OFF_DAYS` days - retracted, archived, or revised to a kind that
 /// never fires (D16) - and every rule whose check was cleared, moved to another
-/// file or changed by a write that is not THOR's own (step 22: a clear_check
+/// file or changed by a write that is not THOR's own (a clear_check
 /// with a because is a weakening the owner must be able to see) - newest
 /// first, each with its reason and the door (the actor that wrote it), under
 /// the label it is listed by. An event carries no time of its own, so each one
@@ -3328,7 +3710,7 @@ fn taken_off_the_rule_track(events: &[Event]) -> Vec<(&'static str, String)> {
                                 model::store::check_in_words(new)
                             ),
                             // The literals are named: kind and file alone read as
-                            // no change when only the literal moved (field test 13, D6).
+                            // no change when only the literal moved.
                             Some(new) => format!(
                                 "check changed from {} to {}",
                                 model::store::check_named(&old),
@@ -3400,7 +3782,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
         if model::store::current_verdict(store, id) != model::store::CurrentVerdict::Note {
             continue;
         }
-        // "forbidden '--force' on 'git push' refuses ..." -> the tooth, and
+        // "forbidden '--force' on 'git push' refuses..." -> the tooth, and
         // its literal (the first quoted span).
         let named = tooth.split(" refuses ").next().unwrap_or(&tooth).to_string();
         let Some(literal) = named.split('\'').nth(1) else { continue };
@@ -3417,7 +3799,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
 /// WHY THIS LINE EXISTS. A pinned item is excluded from decay (pinning is a
 /// PLACEMENT decision - "this fires at every session start" - and decay
 /// checks anchors/proofs, which most pins never carry at all). Until
-/// 2026-09-07 it was ALSO excluded from the judgement debt outright, on the
+/// It was ALSO excluded from the judgement debt outright, on the
 /// reasoning that pinning is itself a verdict, so "did it belong where it
 /// fired" has no honest answer - measured never to let go again: 44 of 48
 /// pinned items had never been examined by anything, a permanent blind spot,
@@ -3430,7 +3812,7 @@ fn reworded_after_a_refusal(store: &EventStore, events: &[Event]) -> Vec<String>
 /// never crowded out of a share of servings), because a pin's first verdict
 /// takes as many sessions to arrive as any other item's does - the exclusion
 /// this line was built to expose is narrower now, not gone: measured
-/// 2026-08-08, 31 pinned items were 48.9% of every serving this store had
+/// 31 pinned items were 48.9% of every serving this store had
 /// ever made, and 23 of them had never been examined by anything.
 ///
 /// No mechanism beyond that one verdict is proposed here. The number is
@@ -3521,7 +3903,7 @@ pub fn pinned_block_lines(db: &Path) -> Vec<String> {
         .collect()
 }
 
-/// THE PINS KEPT AS EXCEPTIONS (owner's decision, 2026-11-24): every pin bound to a place that was
+/// THE PINS KEPT AS EXCEPTIONS: every pin bound to a place that was
 /// kept with a reason ("must hold in every conversation"), and every overflow pin (written on the
 /// owner's own go). The reasons are in each note's history. Silent when there are none.
 pub fn pin_exception_lines(db: &Path) -> Vec<String> {
@@ -3582,7 +3964,7 @@ const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_ACTOR, model:
 ///
 /// THE POINT OF THIS LINE. Everything else in this report counts what the
 /// store CONTAINS. This is the only line that counts what it DID. Until
-/// 2026-08-08 no such number existed anywhere, which is how a gate that
+/// No such number existed anywhere, which is how a gate that
 /// stood down after one refusal per file per session survived unnoticed from
 /// the first day of 2.0: an allow left no trace, so the failure mode was
 /// literally unobservable. Two counts, deliberately side by side - a refusal
@@ -3595,7 +3977,7 @@ pub fn gate_line(db: &Path) -> String {
     let Ok(store) = EventStore::open_existing(db) else {
         return "gate: store unreadable, not checked".to_string();
     };
-    let Ok(events) = store.get_all_events() else {
+    let Ok(events) = all_events(&store, db) else {
         return "gate: log unreadable, not checked".to_string();
     };
     let mut refused = 0usize;
@@ -3606,7 +3988,7 @@ pub fn gate_line(db: &Path) -> String {
     // Rules broken during a turn by a script and left broken after THOR asked
     // twice to undo it (`serve::turn_violation`): the owner's call.
     let mut left_standing: std::collections::BTreeMap<String, usize> = Default::default();
-    for event in &events {
+    for event in events.iter() {
         match event.kind {
             thor_core::event_store::EventKind::GateRefused => {
                 refused += 1;
@@ -3626,11 +4008,11 @@ pub fn gate_line(db: &Path) -> String {
     if refused == 0 && stood_aside == 0 {
         return "gate: has never refused a write, and has never stood aside from one".to_string();
     }
-    // WHICH rules, not just how many, since 2026-08-14. This is the one line
+    // WHICH rules, not just how many,. This is the one line
     // that claims 2.0 works, and it was unreadable in the exact case that
     // matters: a probe fired against the real store writes a refusal that
     // counts the same as a real one (13 of the first 13 were probes, recorded
-    // 2026-08-08). A total cannot be un-mixed afterwards. The ids can - a
+    // A total cannot be un-mixed afterwards. The ids can - a
     // throwaway probe id is obvious on sight, and a rule that has really
     // stopped something deserves to be named anyway.
     let mut named: Vec<(String, usize)> = rules.into_iter().collect();
@@ -3651,7 +4033,7 @@ pub fn gate_line(db: &Path) -> String {
     // one written by a CLI is somebody testing the gate against the real
     // store, which is the thing that quietly inflates this whole line (see
     // the store's own note on probing against a throwaway instead). Measured
-    // 2026-08-14: all of them were "hook", so a per-actor list would have been
+    // All of them were "hook", so a per-actor list would have been
     // one line saying nothing - it earns its place the moment a second actor
     // appears, and not before.
     if actors.len() > 1 {
@@ -3675,7 +4057,7 @@ pub fn gate_line(db: &Path) -> String {
 const REFUSAL_OUTCOMES_DAYS: i64 = 30;
 
 /// FALSE BLOCKS AS A NUMBER, from the log alone (`model::refusal_outcome`):
-/// every real refusal (field evidence, as `teeth_line` counts it, judged
+/// every real refusal
 /// against the check in force when it happened, so a rule weakened since
 /// still counts) in the last `REFUSAL_OUTCOMES_DAYS` days, and how many were
 /// followed within `OUTCOME_WINDOW_DAYS` by a weakening or retract of the
@@ -3694,7 +4076,7 @@ fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String> {
     let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
     store.cache_session_reads();
-    let Ok(events) = store.get_all_events() else { return Vec::new() };
+    let Ok(events) = all_events(&store, db) else { return Vec::new() };
     let refused: std::collections::BTreeSet<&str> = events
         .iter()
         .filter(|e| e.kind == EventKind::GateRefused && e.actor == model::store::ASSISTANT_DELIVERY_ACTOR)
@@ -3705,7 +4087,7 @@ fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String> {
     }
     let mut at: std::collections::HashMap<i64, i64> = Default::default();
     let mut last: Option<i64> = None;
-    for e in &events {
+    for e in events.iter() {
         if matches!(e.kind, EventKind::ItemServed | EventKind::GateRefused | EventKind::GateStoodAside) {
             let body = serde_json::from_str::<serde_json::Value>(&e.body).unwrap_or(serde_json::Value::Null);
             let when = body.get("served_at").or_else(|| body.get("at")).and_then(|v| v.as_str());
@@ -3917,7 +4299,7 @@ fn project_crowding_text(
     // resolves to one of the checkouts above - probed the same way a Path
     // anchor is, just below, but with nothing on disk to check for existence
     // against: a command is text a Rule/Orientation names, never a file this
-    // function could look up. Added 2026-09-17 (measured, Investments eval
+    // function could look up.
     // 2): `serve why --command "node tools/push.mjs"` showed 7 items
     // applying and 4 shown, while this line, probing files only, reported
     // nothing for that project - the crowd was real and this line could not
@@ -4051,7 +4433,7 @@ fn project_crowding_text(
 /// WHY A SECOND PASS. `project_crowding_text` probes an item only in the
 /// project that owns it, so a global item was never probed at its own anchor
 /// at all, and counted only when a project's probe happened to reach it
-/// (measured 2026-10-07, field test 12: six global command-anchored items
+///
 /// hidden in at least one registered project, one of them in all six, while
 /// the line said "1 of 1112"). A global item hidden in one project is not
 /// healthy because it wins in another: the project of the incident is the
@@ -4251,7 +4633,7 @@ pub fn secrets_in_notes_line(db: &Path) -> Option<String> {
     Some(out)
 }
 
-/// Doctor's `command anchors never fired` line (step 40): the live rules and
+/// Doctor's `command anchors never fired` line: the live rules and
 /// orientations whose command anchors have ALL never fired, on a real call or on
 /// the owner's own prompt, and that no call can reach (`serve::dead_anchor`: a
 /// short tool name, a fragment without its program, a stored sentence, a
@@ -4267,7 +4649,8 @@ pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
     let Ok(store) = EventStore::open_existing(db) else {
         return "command anchors never fired: store unreadable, not checked".to_string();
     };
-    let corpus = serve::legit::Corpus::load(&store);
+    // An unreadable log gives an empty corpus, as `Corpus::load` does.
+    let corpus = all_events(&store, db).map(|events| serve::legit::Corpus::load_from(&events, &store)).unwrap_or_default();
     let judge = serve::dead_anchor::Judge::new(&corpus, &mcp::served_tool_tails(), &serve::dead_anchor::own_dirs(Some(db)));
     let mut verdicts: std::collections::HashMap<String, Option<serve::dead_anchor::Reason>> = Default::default();
     let mut with_anchors = 0usize;
@@ -4327,7 +4710,7 @@ pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
     lines.join("\n")
 }
 
-/// Doctor's volume lines (step 28): for the last 24 hours and 7 days, how many
+/// Doctor's volume lines: for the last 24 hours and 7 days, how many
 /// facts were shown in full and how many repeats were left out, the five most
 /// shown facts, and how many Stops held a turn per session on average - so the
 /// owner sees whether sessions get nagged. Read from the sidecar the hooks
@@ -4336,6 +4719,8 @@ pub fn volume_lines(db: &Path) -> Vec<String> {
     serve::volume::lines(db, serve::time::now_unix())
 }
 
+// Each argument is a different input of one operation, passed as they are by about 130 call sites; grouping them would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub fn report(
     db: &Path,
     index_db: Option<&Path>,
@@ -4354,6 +4739,8 @@ pub fn report(
     // measurement taken any later would read it.
     let wal_size = wal_raw_size(db);
 
+    // One reading of the event log for every line below that needs all of it.
+    let _one_reading = share_one_reading_of_the_log();
     let mut lines = vec![store_line(db)];
     // Silent unless this store is a read-only copy of another machine's memory.
     lines.extend(crate::copy_health::lines(db, serve::time::now_unix()));
@@ -4429,10 +4816,19 @@ pub fn report(
     // Silent unless a THOR bug candidate is waiting (`serve::thor_bugs`); the
     // full report also says the mode once a candidate or a mode exists.
     lines.extend(serve::thor_bugs::doctor_line(db));
+    lines.extend(thor_changes_line(db, checkout_project));
     lines
 }
 
-/// THE TEST SIGNAL (part G): whether step 1 of the evaluation has to run the
+/// The THOR-CHANGE points other projects asked for, for a project that
+/// maintains THOR (`serve::thor_changes`); silent for every other project and
+/// when none is open.
+pub fn thor_changes_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {
+    let store = EventStore::open_existing(db).ok()?;
+    serve::thor_changes::doctor_line(&store, db, checkout_project?)
+}
+
+/// THE TEST SIGNAL (part G): whether the evaluation has to run the
 /// project's tests again, from the real-call corpus (`serve::test_signal`).
 /// `None` outside a project: there is no project whose tests it could name.
 pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {
@@ -4443,7 +4839,7 @@ pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<Str
 
 /// The last line of `doctor --eval`: what it printed and what it left out, so a
 /// reader who needs another line knows it is one command away and not missing.
-pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - the store and chain line, command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
+pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (the store and chain line, as in the full report; tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting; THOR changes open, in the project that maintains THOR), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
 
 /// The lines of `report` that the evaluation routine (`eval-command.example.md`)
 /// asks a reader to quote - `provable rules`, `gate`, `teeth`, `pinned`, `decay`,
@@ -4463,6 +4859,7 @@ pub fn eval_report(
     full: bool,
     checkout_project: Option<&str>,
 ) -> Vec<String> {
+    let _one_reading = share_one_reading_of_the_log();
     let mut lines = Vec::new();
     lines.extend(ship_line(db));
     lines.extend([
@@ -4479,6 +4876,7 @@ pub fn eval_report(
     lines.extend(test_signal_line(db, checkout_project));
     lines.extend(contradiction_line(db, checkouts));
     lines.extend(serve::thor_bugs::open_line(db));
+    lines.extend(thor_changes_line(db, checkout_project));
     lines.extend(stale_left_alone_line(db));
     lines
 }
@@ -4536,7 +4934,7 @@ pub fn compact_eval_lines(lines: &[String], per_kind: usize) -> Vec<String> {
 /// never mentions becomes a THOR bug candidate (`serve::thor_bugs`). Silent
 /// when the routine is not installed. Writes only the candidates sidecar.
 pub fn note_routine_gaps(db: &Path, printed: &[String]) {
-    let Some(path) = crate::install::default_eval_command_path() else { return };
+    let Some(path) = serve::claude_dirs::eval_command_file() else { return };
     let Ok(routine) = std::fs::read_to_string(path) else { return };
     note_routine_gaps_against(db, &routine, printed);
 }
@@ -4917,7 +5315,7 @@ mod tests {
     /// marker (which the scan finds) and the repository nested in it (the
     /// registered working copy). Anchors written relative to either one fire
     /// from the folder a session stands in, so neither is decay. Measured on
-    /// the owner's store (2026-10-07): preferring the registered copy alone
+    /// the owner's store: preferring the registered copy alone
     /// turned two live anchors into false dead ones.
     #[test]
     fn an_anchor_alive_in_either_folder_of_one_project_is_not_decay() {
@@ -4984,7 +5382,7 @@ mod tests {
         report.project = Some("proj".to_string());
         report.tags = vec![store::EVALUATION_REPORT_TAG.to_string()];
         // Filed through THOR's remember tool, the way Claude Code files one
-        // (step 15), by the shared attested fixture.
+        // By the shared attested fixture.
         serve::attest::fixture::attested_filing(&mut s, &dir.path().join("transcripts"), "doctor-fixture", &report, "toolu_batch_0")
             .unwrap();
         let owed = store::EVALUATION_TEETH_BATCH + 3;
@@ -5006,7 +5404,7 @@ mod tests {
     }
 
     /// Pulls the plain integer immediately before `marker` out of a report
-    /// line - e.g. `number_before("teeth: 3 of 9 ... the other 6 can only
+    /// line - e.g. `number_before("teeth: 3 of 9... the other 6 can only
     /// inform", " can only inform")` returns `6`. Used only by the two
     /// summary-versus-named-list invariant tests below: reading the actual
     /// claimed number out of the real sentence, rather than re-deriving it
@@ -5028,7 +5426,7 @@ mod tests {
 
     // ---------------------------------------------------- checkouts root
     //
-    // THE DEFECT THESE PREVENT, reported at the end of two separate
+    // Why: reported at the end of two separate
     // sessions: "decay and crowding not measured (requires --checkouts)" -
     // doctor left its two most important lines unmeasured and gave a new
     // reader no way to learn the flag even existed. `resolve_checkouts_root`
@@ -5121,7 +5519,7 @@ mod tests {
         assert!(line.contains(&dir.path().display().to_string()), "{line}");
     }
 
-    /// THE DEFECT THIS CLOSES, reported from a real session 2026-08-19:
+    /// Why:
     /// doctor named four items owed a judgement and all four were retracted,
     /// so the debt could be settled with the dead and the number meant
     /// nothing. The Stop-time ask already dropped them; this line did not.
@@ -5156,7 +5554,7 @@ mod tests {
     // `bin/serve.rs`'s own Stop-time `judgement_debt` now shares - see
     // `judgement_debt_line`'s own doc comment for why `doctor` needs this at
     // all now that the Stop hook floors each item to at most one ask per
-    // session (`oordeelschuld-komt-binnen-de-sessie-terug`, 2026-09-08).
+    // session (`oordeelschuld-komt-binnen-de-sessie-terug`).
 
     /// Silent at zero, the same convention `ship_line` already uses above: a
     /// clean backlog is not a finding - `--full` must not change that.
@@ -5196,7 +5594,7 @@ mod tests {
     /// Once something is owed, the line names both the store-wide count and
     /// this checkout's own share of it - built on the exact same fold the
     /// Stop hook acts on, so it can never disagree with what it reports on -
-    /// and, since 2026-09-12, NAMES the item itself: id, how many times it
+    /// and, NAMES the item itself: id, how many times it
     /// fired, its kind, and WHERE it fires, so an evaluation has a place to
     /// judge "did it belong there" against rather than only a number.
     #[test]
@@ -5256,7 +5654,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17): acme-shop eval 1
+    /// Why: acme-shop eval 1
     /// skipped two owed items because it could not see where they fired;
     /// eval 2 skipped three more from the same gap in another session of the
     /// same project. The named list now prints the newest serving's own
@@ -5324,7 +5722,7 @@ mod tests {
             let mut store = EventStore::new(&db).unwrap();
             // NOT `rule()`'s own default binding (`Always`, i.e. pinned): a
             // pinned item is excluded from the judgement debt entirely since
-            // 2026-09-12, so this fixture needs a real trigger to still be
+            // So this fixture needs a real trigger to still be
             // "owed" - a global Moment, since this test is specifically about
             // a checkout that resolves to no project at all.
             let mut item = rule("owed-global-2");
@@ -5364,7 +5762,7 @@ mod tests {
                 item.text = format!("fixture debt case {n:02}");
                 // NOT `rule()`'s own default binding (`Always`, i.e.
                 // pinned): a pinned item is excluded from the judgement
-                // debt entirely since 2026-09-12, and `Always` also exists
+                // debt entirely and `Always` also exists
                 // in this fixture to dodge the crowding limit this loop
                 // would otherwise hit (`model::item::MAX_ITEMS`) - a unique
                 // Command anchor per item does both jobs at once, with no
@@ -5374,7 +5772,7 @@ mod tests {
                     vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-debt-command-{n:02}") }];
                 store::declare(&mut store, "s", "l", "a", &item).unwrap();
                 for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
                 }
             }
         }
@@ -5406,7 +5804,7 @@ mod tests {
                 item.text = format!("fixture debt case {n:02}");
                 // NOT `rule()`'s own default binding (`Always`, i.e.
                 // pinned): a pinned item is excluded from the judgement
-                // debt entirely since 2026-09-12, and `Always` also exists
+                // debt entirely and `Always` also exists
                 // in this fixture to dodge the crowding limit this loop
                 // would otherwise hit (`model::item::MAX_ITEMS`) - a unique
                 // Command anchor per item does both jobs at once, with no
@@ -5416,7 +5814,7 @@ mod tests {
                     vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-debt-command-{n:02}") }];
                 store::declare(&mut store, "s", "l", "a", &item).unwrap();
                 for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                    serve::deliver::record_delivery(&mut store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
                 }
             }
         }
@@ -5428,7 +5826,7 @@ mod tests {
 
     /// Declares `n` never-judged, trigger-bound items owed to `project` -
     /// shared by every evaluation-debt tail test below. NOT `rule()`'s own
-    /// default `Always` binding - pinned since 2026-09-12 means excluded
+    /// default `Always` binding - pinned means excluded
     /// from the judgement debt entirely, which is exactly the count these
     /// fixtures need to actually reach.
     fn declare_owed_for_eval_debt(store: &mut EventStore, n: usize, project: &str) {
@@ -5441,7 +5839,7 @@ mod tests {
                 vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-eval-command-{project}-{i:02}") }];
             store::declare(store, "s", "l", "a", &item).unwrap();
             for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                serve::deliver::record_delivery(store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                serve::deliver::record_delivery(store, &serve::deliver::nth_session("s", i), "l", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id));
             }
         }
     }
@@ -5465,9 +5863,9 @@ mod tests {
         }
     }
 
-    /// `item` filed the way Claude Code files one (step 15: through THOR's
+    /// `item` filed the way Claude Code files one (through THOR's
     /// remember tool, for a quiet evaluation of its own session) and
-    /// validated the way the next Stop validates it (step 16), by the shared
+    /// validated the way the next Stop validates it, by the shared
     /// fixture - made at unix time `at` as far as the transcript tells, the
     /// time its coverage is measured from. The tests calling this pair it
     /// with `declare_owed_for_eval_debt` on the SAME project, on purpose, to
@@ -5496,15 +5894,15 @@ mod tests {
     /// An instant `serve::usefulness::eval_report_covers` will always agree
     /// still covers, relative to the real "now" - regardless of what
     /// wall-clock hour the test suite happens to run at. Replaces the
-    /// retired `start_of_today_utc` (seventh rewrite, 2026-09-17: the UTC
+    /// retired `start_of_today_utc` (seventh rewrite the UTC
     /// calendar day it measured against is gone). Mirrors `bin/serve.rs`'s
     /// own test-only `recently_covered` helper.
     fn recently_covered() -> i64 {
         serve::time::now_unix() - 3600
     }
 
-    /// THE EVALUATION DEBT'S OWN TAIL, since 2026-09-12 (trigger rewritten
-    /// several times, most recently (2026-09-17, seventh rewrite) from a UTC
+    /// THE EVALUATION DEBT'S OWN TAIL, (trigger rewritten
+    /// several times, most recently from a UTC
     /// calendar day to a rolling `serve::usefulness::EVAL_REPORT_COVERS_
     /// HOURS`-hour window, with no `tracking_since` grace period at all -
     /// see `serve::usefulness`'s own "evaluation debt" section for why: with
@@ -5567,11 +5965,11 @@ mod tests {
     /// project` above), but the evaluation tail names nothing at all - not
     /// a report clause, not a coverage status, not an ask count
     /// - and says plainly that the evaluation is only ever asked inside a
-    /// project. Proven even with a sidecar entry already carrying an ask
-    /// count and a first-asked clock - the exact shape a sidecar written
-    /// before this fix could still carry (see `usefulness::update_eval_
+    ///   project. Proven even with a sidecar entry already carrying an ask
+    ///   count and a first-asked clock - the exact shape a sidecar written
+    ///   before this fix could still carry (see `usefulness::update_eval_
     /// debt_state`'s own doc comment) - to show that legacy entry is read
-    /// for nothing here, not merely unmentioned by coincidence.
+    ///   for nothing here, not merely unmentioned by coincidence.
     #[test]
     fn judgement_debt_line_names_no_clock_at_all_for_a_checkout_with_no_project() {
         let dir = tempfile::tempdir().unwrap();
@@ -5639,7 +6037,7 @@ mod tests {
 
     /// UNLIKE THE OLD CEILING GATE: the evaluation tail no longer depends on
     /// how many items are owed at all - even a single owed item (nowhere
-    /// near what used to be the ceiling of ten) still shows the "no
+    /// near any ceiling) still shows the "no
     /// evaluation in the window" note.
     #[test]
     fn the_evaluation_tail_speaks_regardless_of_how_few_items_are_owed() {
@@ -5648,7 +6046,7 @@ mod tests {
         {
             let mut store = EventStore::new(&db).unwrap();
             // Exactly one owed item: real judgement debt (the line must
-            // still speak), but nowhere near what used to be the ceiling.
+            // still speak), but nowhere near any ceiling.
             declare_owed_for_eval_debt(&mut store, 1, "thor");
         }
         let line = judgement_debt_line(&db, Some("thor"), false).expect("one item is still owed, the line must speak");
@@ -5661,14 +6059,14 @@ mod tests {
 
     // -------------------------------------- the most recently active session
     //
-    // Added 2026-09-17 (fifth rewrite, `serve::usefulness`'s own "evaluation
+    // (fifth rewrite, `serve::usefulness`'s own "evaluation
     // debt" section): the sidecar now carries every session's own accrued
     // work (`ProjectEvalState::sessions`), so `doctor` names the most
     // recently active one and how much more accrued work it needs before
     // the next evaluation is due - the closest a cold read gets to the
     // per-session detail only a real Stop can know for certain.
 
-    /// Step 17 and part G: doctor names the cadence on every run, with the plan
+    /// And part G: doctor names the cadence on every run, with the plan
     /// it follows - a small plan when nothing is on record, Max when the sidecar
     /// says so.
     #[test]
@@ -5692,7 +6090,7 @@ mod tests {
         assert!(lines.iter().any(|l| l == &for_project), "{lines:?}");
     }
 
-    /// Step 17 (N3): a work-clock sidecar that disagrees with the project's
+    /// A work-clock sidecar that disagrees with the project's
     /// transcripts by more than 15 minutes is named with both numbers; one
     /// that agrees is not.
     #[test]
@@ -5721,6 +6119,84 @@ mod tests {
         seed_eval_debt_state(&db, "thor", state(40));
         assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "within 15 minutes: silent");
         assert_eq!(work_clock_line_in(&db, None, Some(&root)), None, "no project: silent");
+    }
+
+    /// The cross-check counts work since the last evaluation (or the last week), so a helper's
+    /// file that was last written long before that is not opened. A long conversation has hundreds
+    /// of finished helpers, and reading the tail of each takes most of doctor's time on a large
+    /// memory. The file here would add an hour if it were read.
+    #[test]
+    fn work_clock_line_does_not_open_a_helper_file_finished_before_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        drop(EventStore::new(&db).unwrap());
+        let root = dir.path().join("projects");
+        let checkout = dir.path().join("checkouts").join("thor");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".thor-project"), "thor\n").unwrap();
+        let session = "5e1f0c3a-0000-4000-8000-00000000d0c8";
+        let now = serve::time::now_unix();
+        let main = serve::attest::fixture::work_in(&root, session, &checkout, now - 50 * 60, 45);
+        let helpers = main.parent().unwrap().join(session).join("subagents");
+        std::fs::create_dir_all(&helpers).unwrap();
+        let old = helpers.join("agent-old.jsonl");
+        let lines: Vec<String> = (0..=60)
+            .map(|minute| {
+                let at = serve::time::iso8601_from_unix(now - 3 * 3600 + minute * 60);
+                serde_json::json!({"type": "assistant", "timestamp": at, "cwd": checkout.to_string_lossy(), "isSidechain": true}).to_string()
+            })
+            .collect();
+        std::fs::write(&old, lines.join("\n") + "\n").unwrap();
+        let finished = std::time::UNIX_EPOCH + std::time::Duration::from_secs((now - 30 * 86_400) as u64);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(finished).unwrap();
+        let work = serve::usefulness::SessionWorkState { anchor_unix: Some(now - 3600), accrued_secs: 40 * 60, last_event_unix: Some(now), ..Default::default() };
+        let state = serve::usefulness::ProjectEvalState {
+            sessions: std::collections::BTreeMap::from([(session.to_string(), work.clone())]),
+            work,
+            ..Default::default()
+        };
+        seed_eval_debt_state(&db, "thor", state);
+        assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "40 min against the 45 of the main file: silent");
+    }
+
+    /// A long session's transcript is far bigger than the tail the Stop reads. The cross-check
+    /// must read from the evaluation to the end, or it counts too few minutes and warns that a
+    /// right sidecar is wrong (seen: sidecar 484 min against about 200).
+    #[test]
+    fn work_clock_line_does_not_warn_when_the_transcript_is_longer_than_the_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        drop(EventStore::new(&db).unwrap());
+        let root = dir.path().join("projects");
+        let checkout = dir.path().join("checkouts").join("thor");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".thor-project"), "thor\n").unwrap();
+        let session = "5e1f0c3a-0000-4000-8000-00000000d0c9";
+        let now = serve::time::now_unix();
+        let main = serve::attest::fixture::work_in(&root, session, &checkout, now - 200 * 60, 150);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&main).unwrap();
+            let pad = format!(
+                "{{\"type\":\"progress\",\"timestamp\":\"{}\",\"pad\":\"{}\"}}\n",
+                serve::time::iso8601_from_unix(now - 50 * 60),
+                "x".repeat(1000)
+            );
+            for _ in 0..(serve::attest::TRANSCRIPT_TAIL_BYTES / 1000 + 10) {
+                f.write_all(pad.as_bytes()).unwrap();
+            }
+        }
+        serve::attest::fixture::work_in(&root, session, &checkout, now - 49 * 60, 40);
+        assert!(std::fs::metadata(&main).unwrap().len() > serve::attest::TRANSCRIPT_TAIL_BYTES);
+        // The transcript holds 150 + 1 + 40 minutes of work; only the last 41 sit in the tail.
+        let work = serve::usefulness::SessionWorkState { anchor_unix: Some(now - 3 * 3600), accrued_secs: 190 * 60, last_event_unix: Some(now), ..Default::default() };
+        let state = serve::usefulness::ProjectEvalState {
+            sessions: std::collections::BTreeMap::from([(session.to_string(), work.clone())]),
+            work,
+            ..Default::default()
+        };
+        seed_eval_debt_state(&db, "thor", state);
+        assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "190 min against 191: silent");
     }
 
     /// Case named in the build brief (doctor tail): the most recently active
@@ -5900,7 +6376,7 @@ mod tests {
         );
     }
 
-    /// Step 16: every report on file that does NOT count is named with the
+    /// Every report on file that does NOT count is named with the
     /// validator's reason - here one written past the tool server's gate,
     /// the way an older binary leaves one.
     #[test]
@@ -5929,7 +6405,7 @@ mod tests {
     /// `--full` - the doctor-facing half of the exclusion
     /// `usefulness::owed_items` now applies before either the count or the
     /// named list ever sees a pinned item, closing the defect measured
-    /// 2026-09-12: the named list once carried more than thirty Always-bound
+    /// The named list once carried more than thirty Always-bound
     /// items, two of them pinned by the owner on purpose.
     #[test]
     fn judgement_debt_line_and_its_named_list_exclude_a_pinned_item() {
@@ -5967,7 +6443,7 @@ mod tests {
     /// `judgement_debt_line`, run against the SAME store, must name and
     /// count the identical outstanding item - never the pinned one sitting
     /// right next to it - closing the disagreement `judgement_debt_line`'s
-    /// own doc comment records for the 2026-09-08 to 2026-09-12 window where
+    /// own doc comment records for the window where
     /// the two lines quietly meant different things by "owed".
     #[test]
     fn the_unjudged_line_and_judgement_debt_line_agree_on_the_same_store() {
@@ -6000,7 +6476,7 @@ mod tests {
         assert!(!debt.contains("pinned-heavy"), "both lines must agree: neither ever names the pinned item: {debt}");
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-09-19): a program that is not an
+    /// Why: a program that is not an
     /// assistant can drive this same boundary and rack up firings past the
     /// judgement-debt threshold on its own - `judgement_debt_counts` (and so
     /// this line's own "N item(s) owed" count) must never name that item as
@@ -6185,7 +6661,7 @@ mod tests {
 
     // --------------------------------------------------------------- ship
     //
-    // THE DEFECT THESE PREVENT A REPEAT OF: a hung, silently-refused ship
+    // Why: A REPEAT OF: a hung, silently-refused ship
     // left no trace anywhere for four weeks (see `ops::ship_state`'s own doc
     // comment). These prove the three shapes this line must take: silent
     // when shipping was never this machine's job, brief when a ship just
@@ -6318,6 +6794,54 @@ mod tests {
         assert!(line.contains("last succeeded 5h ago"), "{line}");
     }
 
+    /// A hole in the middle of the search index (its newest row in place) is not seen when the
+    /// memory is opened; the short summary of doctor finds it and names the one fix.
+    #[test]
+    fn a_hole_in_the_middle_of_the_search_index_is_a_problem_line_in_the_short_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        {
+            let mut store = EventStore::new(&db).unwrap();
+            for i in 0..30 {
+                store
+                    .append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, &format!("e{i}"), None, &format!("gamma delta fact {i}"))
+                    .unwrap();
+            }
+            let said = |db: &Path| plain_summary(db, dir.path(), None, None).join("\n");
+            assert!(!said(&db).contains("search index of the memory"), "a sound index is not mentioned");
+            store.conn().execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn().execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 9", []).unwrap();
+            let text = said(&db);
+            let line = text.lines().find(|l| l.contains("search index of the memory")).expect("a middle hole is a problem line");
+            assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step") && line.contains("--rebuild-fts"), "{line}");
+        }
+    }
+
+    /// A ship that failed for any reason other than "the other machine does not answer" is in the
+    /// short summary a person reads, with the one next step; it is silent once the ship works again
+    /// and once nothing has tried for two days.
+    #[test]
+    fn a_failed_ship_is_a_problem_line_in_the_short_summary_and_goes_quiet_when_it_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        EventStore::new(&db).unwrap();
+        let now = serve::time::now_unix() as u64;
+        let said = |db: &Path| plain_summary(db, dir.path(), None, None).join("\n");
+        assert!(!said(&db).contains("send the memory to the other machine"), "never shipped: silent");
+
+        crate::ship_state::record_success_at(&db, 5, now - 5 * 3600).unwrap();
+        crate::ship_state::record_failure_at(&db, "receiver rejected the shared secret (401)", now - 60).unwrap();
+        let text = said(&db);
+        let line = text.lines().find(|l| l.contains("send the memory to the other machine")).expect("a failed ship is a problem line");
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("shared secret (401)") && line.contains("Next step"), "{line}");
+
+        crate::ship_state::record_success_at(&db, 6, now).unwrap();
+        assert!(!said(&db).contains("send the memory to the other machine"), "the ship works again: silent");
+
+        crate::ship_state::record_failure_at(&db, "connection refused", now - 3 * 86_400).unwrap();
+        assert!(!said(&db).contains("send the memory to the other machine"), "nothing tried for three days: silent");
+    }
+
     /// The edge of the alarm case: a machine whose FIRST EVER attempt
     /// failed has no last success to name - it must say so plainly instead
     /// of printing a nonsense age computed from an unset timestamp.
@@ -6351,7 +6875,7 @@ mod tests {
 
     #[test]
     fn an_old_tool_server_under_another_program_is_no_claude_session() {
-        // Measured 2026-11-20: a local model's harness (node.exe) kept a THOR tool
+        // a local model's harness (node.exe) kept a THOR tool
         // server from days before, and the old line told every Claude session to
         // restart for it.
         let line = stale_servers_line(1_790_000_000, &[(333, 1_789_000_000, "node.exe".to_string()), (444, 1_790_000_500, "claude.exe".to_string())])
@@ -6390,6 +6914,36 @@ mod tests {
         assert!(line.starts_with("backup: last copy went to acme-backup (remote nas: //nas/share/acme-backup), 3h ago"), "{line}");
         let lines = report(&db, None, None, None, None, None, false, None);
         assert!(lines.iter().any(|l| l.contains("remote nas: //nas/share/acme-backup")), "{lines:#?}");
+    }
+
+    /// A copy that stays on this computer is worded differently from one that goes
+    /// to another place, and says in one clause that it does not survive a dead disk.
+    #[test]
+    fn backup_line_says_a_copy_that_stays_on_this_computer_does_not_survive_a_dead_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        EventStore::new(&db).unwrap();
+        let at = 1_790_000_000;
+        let repo = std::path::Path::new("C:/x/backup-repo");
+
+        // A local copy: no remote on record.
+        crate::backup_state::record_success_for(&db, repo, "", "", at, true);
+        let local = backup_line_at(&db, at + 3 * 3600).expect("a local backup must be visible");
+        assert_eq!(local, "backup: last copy went to backup-repo on this computer only, 3h ago - a copy that stays here does not survive a dead disk");
+        assert_eq!(local.lines().count(), 1, "{local}");
+
+        // A copy that goes to another place says nothing of the kind.
+        crate::backup_state::record_success_for(&db, repo, "nas", "//nas/share/backup-repo", at, true);
+        let remote = backup_line_at(&db, at + 3 * 3600).unwrap();
+        assert!(!remote.contains("this computer") && !remote.contains("dead disk"), "{remote}");
+
+        // A local copy that fails does not call itself off-site; a remote one does.
+        crate::backup_state::record_failure_for(&db, repo, "", "", "git commit failed", at + 3600).unwrap();
+        let failing_local = backup_line_at(&db, at + 4 * 3600).unwrap();
+        assert!(failing_local.contains("the copy is not being updated") && !failing_local.contains("off-site"), "{failing_local}");
+        crate::backup_state::record_failure_for(&db, repo, "nas", "//nas/share/backup-repo", "share is gone", at + 3600).unwrap();
+        let failing_remote = backup_line_at(&db, at + 4 * 3600).unwrap();
+        assert!(failing_remote.contains("the off-site copy is not being updated"), "{failing_remote}");
     }
 
     #[test]
@@ -6443,7 +6997,7 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("ship:")), "{lines:#?}");
     }
 
-    /// THE DEFECT THIS PREVENTS: counting a check by its FORM instead of by
+    /// Why: counting a check by its FORM instead of by
     /// what it can do. A `Forbidden` check reads as the strongest thing in the
     /// store, and it is - but only on an item bound Always, because
     /// `absent_guard::find_forbidden_violation` is fed the Always pool and
@@ -6559,9 +7113,9 @@ mod tests {
         assert!(line.contains("1 block nothing at all"), "severity below Irreversible does not block: {line}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a health check that reads as fully healthy
+    /// Why: a health check that reads as fully healthy
     /// while almost nothing in the store can actually block anything. Every
-    /// other line here was green on 2026-08-06 with proof coverage at 2 of
+    /// other line here was green with proof coverage at 2 of
     /// 2999, and no line said so.
     #[test]
     fn the_proof_line_reports_coverage_and_never_stays_silent_at_zero() {
@@ -6616,7 +7170,7 @@ mod tests {
         assert!(line.contains("1 of those anchored to a command"), "names the new population: {line}");
     }
 
-    /// THE GAP THIS CLOSES: `without_reason` was a bare count nobody could
+    /// Why: `without_reason` was a bare count nobody could
     /// act on, because nothing said which rules made it up. Sorted OLDEST
     /// first (`first_seq` - the earliest event this
     /// store holds for the id), because a bare answer is never re-asked by
@@ -6758,7 +7312,7 @@ mod tests {
         assert!(line.contains("the other 1 can only inform"), "{line}");
     }
 
-    /// Step 20 (NEW-2): a refusal the evaluating session provoked during its
+    /// A refusal the evaluating session provoked during its
     /// own evaluation is recorded and shown apart - "refused during the
     /// session's own evaluation - not proof" - and holds no field refusal.
     #[test]
@@ -6796,7 +7350,7 @@ mod tests {
         assert!(line.contains("the evaluating session made those calls itself"), "{line}");
     }
 
-    /// Step 9 (A7, K6, EV B7): the field column counts only what passes
+    /// (A7, K6, EV B7): the field column counts only what passes
     /// `serve::attest::is_field_refusal` - a refusal of the hook in a Claude
     /// Code session whose transcript holds the call and its block - and
     /// every other refusal is counted apart, sorted by why. A label, a
@@ -6834,12 +7388,12 @@ mod tests {
             // A hand-fed refusal from a session that is not a Claude Code
             // session, and one of the retired probe: never counted.
             serve::deliver::record_delivery(&mut s, "probe-1", "probe-1", "hook", "2026-09-29T00:00:00Z", &["labelled-only-fixture".to_string()]);
-            serve::deliver::record_gate_outcome(&mut s, "probe-1", "probe-1", "hook", "2026-09-29T00:00:01Z", true, "labelled-only-fixture", "git push --force origin main");
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "probe-1", lineage_id: "probe-1", actor: "hook", at: "2026-09-29T00:00:01Z", refused: true, entity_id: "labelled-only-fixture", target: "git push --force origin main", tool_use_id: None });
             s.append_event("cli", "cli", store::TEETH_PROBE_ACTOR, EventKind::GateRefused, "labelled-only-fixture", None, "{\"forbidden_holds\":true,\"clean_holds\":true}")
                 .unwrap();
             // An old refusal from a Claude Code session, recorded before THOR
             // kept a tool call id: it can never be checked, so it never counts.
-            serve::deliver::record_gate_outcome(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-20T00:00:00Z", true, "labelled-only-fixture", "git push --force origin main");
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "0de7dc52-1b97-4b66-948f-61e4438043b2", lineage_id: "l", actor: "hook", at: "2026-09-20T00:00:00Z", refused: true, entity_id: "labelled-only-fixture", target: "git push --force origin main", tool_use_id: None });
         }
         let line = teeth_line(&db, true);
         assert!(line.contains("1 rule(s) of any weight hold a field refusal"), "{line}");
@@ -6863,7 +7417,7 @@ mod tests {
             bitten.check = Some(model::item::Check::Forbidden { literals: vec!["--force".to_string()] });
             legacy_declare(&mut s, &bitten);
             serve::deliver::record_delivery(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-29T00:00:00Z", &["bitten-fixture".to_string()]);
-            serve::deliver::record_gate_outcome_for_call(&mut s, "0de7dc52-1b97-4b66-948f-61e4438043b2", "l", "hook", "2026-09-29T00:00:01Z", true, "bitten-fixture", "git push --force origin main", Some("toolu_x"));
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: "0de7dc52-1b97-4b66-948f-61e4438043b2", lineage_id: "l", actor: "hook", at: "2026-09-29T00:00:01Z", refused: true, entity_id: "bitten-fixture", target: "git push --force origin main", tool_use_id: Some("toolu_x") });
         }
         let line = teeth_line(&db2, true);
         assert!(line.contains("0 rule(s) of any weight hold a field refusal"), "{line}");
@@ -6871,7 +7425,7 @@ mod tests {
         assert!(line.contains("1 refusal(s) not verified yet"), "{line}");
     }
 
-    /// FALSE BLOCKS AS A NUMBER: each real refusal (field evidence, verified in
+    /// FALSE BLOCKS AS A NUMBER: each real refusal
     /// a transcript) is linked to what happened to its rule within 7 days. A
     /// rule weakened or retracted after refusing is a probable false block; one
     /// left alone, one weakened only after the window, a refusal nobody
@@ -6914,9 +7468,7 @@ mod tests {
                 );
             }
             // A refusal no transcript backs: never counted.
-            serve::deliver::record_gate_outcome_for_call(
-                &mut s, serve::attest::fixture::SESSION, "l", "hook", "2026-09-28T00:00:02Z", true, "rule-same", "git push --force origin main", Some("toolu_5"),
-            );
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: serve::attest::fixture::SESSION, lineage_id: "l", actor: "hook", at: "2026-09-28T00:00:02Z", refused: true, entity_id: "rule-same", target: "git push --force origin main", tool_use_id: Some("toolu_5") });
             weaken(&mut s, "rule-weak");
             store::retract(&mut s, "s", "l", "mcp", "rule-gone", "the --force check blocked a legitimate push", None).unwrap();
             // Three weeks of other work go by before this one is weakened.
@@ -6994,7 +7546,7 @@ mod tests {
         assert_eq!(full.len(), 1 + 10, "--full names every one: {full:?}");
     }
 
-    /// Step 14 (Z8, K14): doctor names every `answer-guard:` tag whose entry
+    /// Doctor names every `answer-guard:` tag whose entry
     /// is not in the response rulebook beside the store; one whose entry is
     /// there is not named. No rulebook at all: every entry is missing.
     #[test]
@@ -7033,7 +7585,7 @@ mod tests {
         assert_eq!(answer_guard_line(&db), None, "every named entry exists: silent");
     }
 
-    /// Step 14 (B4): the open points line - THOR's own counted and named
+    /// The open points line - THOR's own counted and named
     /// apart from the legacy ones an agent filed, which are listed for the
     /// owner. Silent on a store with none.
     #[test]
@@ -7073,7 +7625,7 @@ mod tests {
         assert!(line.contains("  legacy: open-old-fixture [gamma] held-fixture still needs a real call, later."), "{line}");
     }
 
-    /// Step 9: the ROT line - every live rule and orientation without a
+    /// The ROT line - every live rule and orientation without a
     /// current verdict, whatever its weight (D8), its heavy subset beside the
     /// plan's starting line, and the A4-only share with its drain estimate -
     /// and the verdict line, read through `model::store::settlement`. A
@@ -7153,7 +7705,7 @@ mod tests {
         );
     }
 
-    /// The "wired, literal never seen" count (measured 2026-10-03: 70 listed,
+    /// The "wired, literal never seen" count (70 listed,
     /// 29 of them requires rules whose trial can never count a literal, and 35
     /// that a real session had been refused by - the call corpus drops refused
     /// calls). It now names only a forbidden rule whose literal no call carried
@@ -7189,7 +7741,7 @@ mod tests {
             }
             // A real session's hook refused a call under `ban-bitten`.
             serve::deliver::record_delivery(&mut s, session, "l", "hook", "2026-10-02T00:00:00Z", &["ban-bitten".to_string()]);
-            serve::deliver::record_gate_outcome_for_call(&mut s, session, "l", "hook", "2026-10-02T00:00:01Z", true, "ban-bitten", "ship-zz --zz-bitten", Some("toolu_x"));
+            serve::deliver::record_gate_outcome(&mut s, &serve::deliver::GateOutcome { session_id: session, lineage_id: "l", actor: "hook", at: "2026-10-02T00:00:01Z", refused: true, entity_id: "ban-bitten", target: "ship-zz --zz-bitten", tool_use_id: Some("toolu_x") });
         }
         let line = teeth_line(&db, true);
         assert!(line.contains("3 wired on the rule track"), "{line}");
@@ -7199,7 +7751,7 @@ mod tests {
         assert!(!named.contains("ban-bitten") && !named.contains("requires-quiet"), "{line}");
     }
 
-    /// Step 9: rules settled only by a machine blocker are listed per project
+    /// Rules settled only by a machine blocker are listed per project
     /// and blocker, and never counted as rot.
     #[test]
     fn teeth_line_lists_blocked_rules_per_project_and_blocker() {
@@ -7264,7 +7816,7 @@ mod tests {
         );
     }
 
-    /// Step 22 (C3b B4): a check an agent cleared or moved with a because is a
+    /// A check an agent cleared or moved with a because is a
     /// weakening the owner sees in doctor, beside the rules taken off the rule
     /// track - not only in the item's history. THOR's own writes are not.
     #[test]
@@ -7311,7 +7863,7 @@ mod tests {
         );
     }
 
-    /// Step 9 (R7): refused because a tooth THOR built from the text bites,
+    /// Refused because a tooth THOR built from the text bites,
     /// then stored as a note whose text no longer names it - the reword line;
     /// and a rule taken off the rule track, with its reason and door.
     #[test]
@@ -7499,7 +8051,7 @@ mod tests {
     }
 
     /// THE BLIND SPOT THIS REPORTS. A pinned item is skipped by decay outright
-    /// and, until 2026-09-07, was skipped by the judgement debt outright too -
+    /// and, was skipped by the judgement debt outright too -
     /// both on the reasoning that pinning is itself a verdict. It is also
     /// served in full at every session start. Measured on the real store,
     /// that made 31 items 48.9% of every serving ever made, with 23 of them
@@ -7629,7 +8181,7 @@ mod tests {
         // Apart, and never summed: a refusal is visible to whoever it
         // refused, a stand-aside is visible to nobody, and it was exactly the
         // invisible half that hid a broken gate for the whole of 2.0 until
-        // 2026-08-08.
+        //
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("t.db");
         {
@@ -7653,7 +8205,7 @@ mod tests {
     /// stand-aside: the attester's verification of every write at each Stop,
     /// the evaluation validator's record and the A4 cutoff. Counted as
     /// stand-asides they would swell the one count that says the gate held
-    /// off (step 19, measured on a store copy: the cutoff alone turned 0 into 1).
+    /// off.
     #[test]
     fn the_gate_line_never_counts_thors_own_records_as_stand_asides() {
         let dir = tempfile::tempdir().unwrap();
@@ -7696,6 +8248,28 @@ mod tests {
         );
     }
 
+    /// A call a rule let through on the owner's own words is listed for him in the short summary.
+    #[test]
+    fn a_call_let_through_on_the_owners_words_is_listed_for_him() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        let now = serve::time::now_unix();
+        {
+            let mut s = EventStore::new(&db).unwrap();
+            assert!(owner_asked_lines(&db, now).is_empty(), "nothing to list yet");
+            for n in 0..7 {
+                let call = format!("acme-open report-{n}.html");
+                serve::owner_asked::record(&mut s, "0b0b0b0b-1111-4222-8333-555555555555", "keep-windows-hidden", &call, "open the report", None);
+            }
+        }
+        let lines = owner_asked_lines(&db, now);
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert!(lines[0].starts_with("  NOTE: 'keep-windows-hidden' let this through") && lines[0].contains("report-6.html"), "newest first: {}", lines[0]);
+        assert!(lines[0].contains("on the owner's words \"open the report\""), "{}", lines[0]);
+        assert_eq!(lines[5], "  NOTE: 2 more call(s) were let through on your own words in the last 30 days");
+        assert!(owner_asked_lines(&db, now + 31 * 86_400).is_empty(), "older than 30 days is not listed");
+    }
+
     #[test]
     fn falsifier_line_counts_missing_ones() {
         let dir = tempfile::tempdir().unwrap();
@@ -7725,8 +8299,8 @@ mod tests {
         // comment - it never contributes a line unless the WAL has actually
         // outgrown both the 64 MB floor and the store itself), but
         // `dead_moment_bindings_line` always says something, "none" included,
-        // and so does `working_copy_lines`, the volume line (step 28, "nothing
-        // recorded yet") and (step 17) the cadence line.
+        // and so does `working_copy_lines`, the volume line ("nothing
+        // recorded yet") and the cadence line.
         assert_eq!(lines.len(), 18);
         assert!(lines[0].starts_with("memory store:"));
         assert!(lines[1].starts_with("dead moments:"));
@@ -7753,7 +8327,7 @@ mod tests {
         assert!(lines[17].starts_with("evaluation cadence:"));
     }
 
-    /// STEP 28: doctor shows the volume - what was shown in full, what was left
+    /// Doctor shows the volume - what was shown in full, what was left
     /// out, the most shown facts and the Stop holds per session - for the last
     /// 24 hours and 7 days, from the record the hooks keep.
     #[test]
@@ -7893,7 +8467,7 @@ mod tests {
         assert!(full[1].contains("'alpha'") && full[1].contains(&expected.hidden_ids[0]), "{}", full[1]);
     }
 
-    /// THE DEFECT THIS PREVENTS: a health line that goes quiet exactly when it
+    /// Why: a health line that goes quiet exactly when it
     /// has nothing to read. Without a checkout there is no way to know which
     /// pool an item competes in, and guessing would be worse than saying so -
     /// the same stance `decay_line` takes one line above.
@@ -7920,7 +8494,7 @@ mod tests {
         assert!(!line.contains("--checkouts"), "a checkout WAS given: {line}");
     }
 
-    /// THE DEFECT THIS PREVENTS (measured 2026-09-17, Investments eval 2):
+    /// Why: (Investments eval 2):
     /// `serve why --command "node tools/push.mjs"` showed 7 items applying
     /// and 4 shown, while this line - probing `TargetKind::Path` bindings
     /// only - reported nothing for that project at all. More than
@@ -7982,7 +8556,7 @@ mod tests {
         (db, checkouts)
     }
 
-    /// THE DEFECT THIS PREVENTS (field test 12, R1): a GLOBAL item was never
+    /// Why: a GLOBAL item was never
     /// probed at its own anchor, and counted only when a project's probe
     /// reached it - so a global rule outranked in the one project of an
     /// incident, but shown in another, was invisible to this line.
@@ -8039,7 +8613,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS LINE EXISTS FOR. Three times on 2026-08-03 an item
+    /// Why this line exists: an item can
     /// named a project that resolution could never produce, and every time it
     /// was invisible: a scoped-out rule looks exactly like a rule that never
     /// matched. This asserts the report NAMES such a key and says how many
@@ -8083,7 +8657,7 @@ mod tests {
 
     // --------------------------------------------------------- gate_verdict
 
-    /// THE DEFECT THIS PREVENTS: a cloud session with no thor.db at all
+    /// Why: a cloud session with no thor.db at all
     /// getting blocked by --gate for the absence of something it was never
     /// going to have. FAIL OPEN on a missing store is not a nicety here - it
     /// is the one behaviour --gate must never regress on.
@@ -8095,7 +8669,7 @@ mod tests {
         assert!(!missing.exists(), "judging the gate must never create a store");
     }
 
-    /// THE DEFECT THIS PREVENTS: a store that is present but corrupt or
+    /// Why: a store that is present but corrupt or
     /// mid-sync (a half-written replica, a file that is not a database at
     /// all) turning --gate into a build failure that says nothing about
     /// whether the change actually being gated is wrong.
@@ -8107,7 +8681,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, None, None), GateVerdict::NotAvailable);
     }
 
-    /// THE DEFECT THIS PREVENTS: --gate failing every single commit just
+    /// Why: --gate failing every single commit just
     /// because decay could never be checked (no --checkouts given) or
     /// because most rules are prose-only - neither is a defect in what
     /// changed, both are whole-store debt, and failing on either is exactly
@@ -8123,7 +8697,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, None, None), GateVerdict::Clean);
     }
 
-    /// THE DEFECT THIS PREVENTS: an item whose anchor points at nothing - it
+    /// Why: an item whose anchor points at nothing - it
     /// fires nowhere - reading as a clean gate, the exact rot that sat
     /// undetected across 128 anchors in four projects until `decay_line` was
     /// built (see `decay_check`'s own doc comment).
@@ -8158,7 +8732,7 @@ mod tests {
         std::fs::write(worktree.join(file), worktree_text).unwrap();
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-09-26): doctor, run from a detached
+    /// Why: doctor, run from a detached
     /// worktree kept in a scratch folder, took that scratch folder as its
     /// checkouts root and judged every check against a worktree that was
     /// behind main - it called a true fact false, and the session revised
@@ -8215,7 +8789,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, Some(&checkouts), None), GateVerdict::Clean);
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule whose own machine-runnable claim is
+    /// Why: a rule whose own machine-runnable claim is
     /// presently false reading as a clean gate because nothing besides the
     /// anchor was ever checked.
     #[test]
@@ -8235,7 +8809,7 @@ mod tests {
         assert_eq!(gate_verdict(&db, Some(&checkouts), None), GateVerdict::Failing);
     }
 
-    /// THE DEFECT THIS PREVENTS: two checkouts sharing one --checkouts
+    /// Why: two checkouts sharing one --checkouts
     /// directory means one repository's rot could fail a DIFFERENT
     /// repository's gate - the exact reason --project exists.
     #[test]
@@ -8274,7 +8848,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: a tampered event log reading as a clean
+    /// Why: a tampered event log reading as a clean
     /// gate because --gate only ever looked at decay. A broken chain is
     /// worse than any single item's rot, so it fails regardless of
     /// --project, exactly as `gate_verdict`'s own doc comment says it must.
@@ -8303,7 +8877,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: an incomplete --checkouts directory (one
+    /// Why: an incomplete --checkouts directory (one
     /// sibling checkout missing, a project renamed or archived on purpose)
     /// failing a commit for a reason that has nothing to do with the commit
     /// itself - exactly the false positive `gate_verdict`'s own doc comment
@@ -8326,7 +8900,7 @@ mod tests {
 
     // ------------------------------------------------------------- wal_line
     //
-    // THE DEFECT THIS CLOSES, measured directly: thor.db sat at 75 MB while
+    // Why: measured directly: thor.db sat at 75 MB while
     // thor.db-wal sat at 3.4 GB, after weeks of a repair storm nobody could
     // see - store_line reads the store, never the WAL sidecar beside it.
     // `File::set_len` builds the oversized fixture without actually writing
@@ -8380,8 +8954,8 @@ mod tests {
         assert_eq!(wal_line(&db), None, "no -wal file at all is not a finding");
     }
 
-    /// THE DEFECT THIS CLOSES, found by a black-box verification: `report`
-    /// used to measure the `-wal` file only after `store_line` had already
+    /// Why: found by a black-box verification: `report`
+    /// must measure the `-wal` file before `store_line` had already
     /// opened and closed the report's own connection to the store, and on a
     /// single-session store - exactly what a new user has on their very
     /// first `doctor` run - that connection closing is enough for SQLite to
@@ -8563,7 +9137,7 @@ mod tests {
         assert!(!line.contains(&token), "{line}");
     }
 
-    // ------------------------------------------------ command_anchors_never_fired_line (step 40)
+    // ------------------------------------------------ command_anchors_never_fired_line
 
     /// A rule bound only to the given command anchors (and `Always` too when
     /// `also_always`), written straight to the log.
@@ -8663,7 +9237,7 @@ mod tests {
         assert_eq!(all.matches("command anchor never fired: dead-").count(), 22, "{all}");
     }
 
-    // ------------------------------------------ the evaluations (step 16)
+    // ------------------------------------------ the evaluations
 
     /// One VALID evaluation of project `p` by `DOCTOR_EVALUATOR`: `useful`
     /// items judged useful, `noise` judged noise and `skipped` skipped with a
@@ -8681,7 +9255,7 @@ mod tests {
             item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-judged-{id}") }];
             store::declare(store, "s", "l", "a", &item).unwrap();
             for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-                serve::deliver::record_delivery(store, &serve::deliver::nth_session(session, i), session, serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+                serve::deliver::record_delivery(store, &serve::deliver::nth_session(session, i), session, serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(id));
             }
         }
         let start = serve::attest::fixture::quiet_start(store, session, p);
@@ -8747,7 +9321,7 @@ mod tests {
     /// validator's record are written raw here - what doctor reads, not how
     /// the machine pass makes them (`serve/tests/owner_queue_banner.rs` and
     /// `serve::eval_filing`'s units prove that).
-    /// Step 21: THOR's one store-wide point (the rules with no project) is
+    /// THOR's one store-wide point (the rules with no project) is
     /// carried by every project's valid evaluations together and counted ONCE
     /// in the owner queue - never against a project's budget: eight points of
     /// fxp's own plus that one open no banner.
@@ -9055,11 +9629,11 @@ mod launch_and_skew_tests {
         });
         std::fs::write(project.join("3f2ac470-767e-4df0-9ef3-2b89ed671524.jsonl"), record.to_string() + "\n").unwrap();
         let now = serve::time::now_unix();
-        let line = hook_failures_line_in(Some(dir.path()), &[], now).expect("the failure is found");
+        let line = HookFailures::scan_in(Some(dir.path()), Vec::new(), now).line().expect("the failure is found");
         assert!(line.contains("1 in the last 7 days"), "{line}");
         let far_future = now + 30 * 86_400;
-        assert_eq!(hook_failures_line_in(Some(dir.path()), &[], far_future), None, "a month later the file is older than the span");
-        assert_eq!(hook_failures_line_in(None, &[], now), None, "no transcripts folder, nothing to read");
+        assert_eq!(HookFailures::scan_in(Some(dir.path()), Vec::new(), far_future).line(), None, "a month later the file is older than the span");
+        assert_eq!(HookFailures::scan_in(None, Vec::new(), now).line(), None, "no transcripts folder, nothing to read");
     }
 }
 
@@ -9247,5 +9821,398 @@ mod plain_summary_tests {
 
         let gone = plain_summary(&dir.path().join("nowhere.db"), dir.path(), None, None).join("\n");
         assert!(gone.contains("PROBLEM: your memory file cannot be used"), "{gone}");
+    }
+}
+
+/// What the short summary says PROBLEM about (a memory that cannot be
+/// written, a state file set aside, a hook that could not start), how it reads a memory file
+/// that is held for a moment or that sits on a place that does not answer, and the one line
+/// about search by meaning.
+#[cfg(test)]
+mod summary_problem_tests {
+    use super::*;
+    use serve::hook_faults::Scanned;
+    use std::cell::Cell;
+
+    fn store(dir: &Path) -> PathBuf {
+        let db = dir.join("thor.db");
+        crate::install::ensure_store(&db).unwrap();
+        db
+    }
+
+    fn problems(lines: &[String]) -> Vec<&String> {
+        lines.iter().filter(|l| l.starts_with("  PROBLEM")).collect()
+    }
+
+    // ---------------------------------------------------------- cannot be written
+
+    #[test]
+    fn a_memory_that_cannot_be_written_is_a_problem_with_one_next_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let quiet = plain_summary(&db, dir.path(), None, None);
+        assert!(quiet.iter().all(|l| !l.contains("cannot write to your memory")), "{quiet:?}");
+
+        let original = std::fs::metadata(&db).unwrap().permissions();
+        let mut read_only = original.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&db, read_only).unwrap();
+        let lines = plain_summary(&db, dir.path(), None, None);
+        std::fs::set_permissions(&db, original).unwrap();
+
+        let line = lines.iter().find(|l| l.contains("cannot write to your memory")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step:"), "{line}");
+        assert!(line.contains("nothing new can be remembered"), "{line}");
+    }
+
+    // ----------------------------------------------------------------- set aside
+
+    fn write_aside(dir: &Path, name: &str, age_days: u64) {
+        let path = dir.join(name);
+        std::fs::write(&path, "[\"half").unwrap();
+        let at = std::time::SystemTime::now() - Duration::from_secs(age_days * 86_400);
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn a_state_file_set_aside_in_the_last_week_is_a_problem_that_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        assert!(problems(&plain_summary(&db, dir.path(), None, None)).iter().all(|l| !l.contains(".corrupt")));
+
+        write_aside(dir.path(), "eval-debt-state.json.corrupt", 1);
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let line = lines.iter().find(|l| l.contains("eval-debt-state.json.corrupt")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Next step:") && line.contains("set aside"), "{line}");
+        assert!(line.contains("1 file(s)"), "{line}");
+
+        // Several are named up to three, then counted.
+        for name in ["a.json.corrupt", "b.json.corrupt", "c.json.corrupt"] {
+            write_aside(dir.path(), name, 2);
+        }
+        let many = plain_summary(&db, dir.path(), None, None).join("\n");
+        assert!(many.contains("4 file(s)") && many.contains("and 1 more"), "{many}");
+    }
+
+    #[test]
+    fn a_state_file_set_aside_long_ago_or_a_file_that_only_looks_like_one_is_no_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        write_aside(dir.path(), "old.json.corrupt", 10);
+        write_aside(dir.path(), "notes.corrupt.txt", 0);
+        let lines = plain_summary(&db, dir.path(), None, None);
+        assert!(lines.iter().all(|l| !l.contains("set aside")), "{lines:?}");
+    }
+
+    // ------------------------------------------------------------ hook did not start
+
+    fn fault(at: &str, host_wide: bool) -> Scanned {
+        Scanned {
+            session: "3f2ac470-767e-4df0-9ef3-2b89ed671524".to_string(),
+            fault: model::store::HookFault {
+                tool_use_id: format!("toolu-{at}"),
+                hook_event: "SessionStart".to_string(),
+                exit_code: 126,
+                at: at.to_string(),
+                host_wide,
+                quick_silent: false,
+            },
+            cause: "the program was blocked",
+        }
+    }
+
+    #[test]
+    fn a_hook_that_could_not_start_is_a_problem_in_the_short_summary_with_one_next_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let with = |hook_failures: HookFailures| plain_summary_with(&db, dir.path(), None, None, &SummaryInputs { hook_failures, model_dir: None });
+
+        assert!(problems(&with(HookFailures::default())).iter().all(|l| !l.contains("could not start")));
+
+        let failed = HookFailures { faults: vec![fault("2026-10-05T08:00:00.000Z", false), fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+        let lines = with(failed);
+        let line = lines.iter().find(|l| l.contains("could not start")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: Claude Code could not start the part of THOR that speaks up by itself 2 time(s)"), "{line}");
+        assert!(line.contains("2026-10-06T22:29:00.231Z") && line.contains("Next step:") && line.contains("the memory stayed silent"), "{line}");
+
+        // A program Windows blocked is a problem too; a failure the machine caused is not.
+        let blocked = HookFailures { faults: vec![], blocks: vec![1_791_000_000, 1_791_100_000] };
+        assert!(with(blocked).iter().any(|l| l.starts_with("  PROBLEM: Windows blocked a THOR program 2 time(s)") && l.contains("Next step:")));
+        let asleep = HookFailures { faults: vec![fault("2026-10-06T04:18:12.100Z", true)], blocks: vec![] };
+        assert!(problems(&with(asleep)).iter().all(|l| !l.contains("could not start")), "the machine was going to sleep: nothing to do");
+    }
+
+    #[test]
+    fn the_long_line_about_hooks_names_the_failure_and_the_next_step() {
+        let failed = HookFailures { faults: vec![fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+        assert_eq!(
+            failed.line().as_deref(),
+            Some(
+                "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that the person has to restart Claude Code once."
+            )
+        );
+        assert_eq!(HookFailures::default().line(), None);
+        assert_eq!(HookFailures::default().problem_words(), None);
+    }
+
+    // -------------------------------------------------------- search by meaning
+
+    #[test]
+    fn the_short_summary_says_whether_search_by_meaning_is_on_and_why_not() {
+        use serve::semantic_paths::SearchMode;
+        let dir = Path::new("/somewhere/thor/model");
+        let off = meaning_search_words(SearchMode::CompiledOut, None, false);
+        assert!(off.starts_with("  NOTE: search by meaning is off") && off.contains("made without it") && off.contains("works fully without it"), "{off}");
+        let no_model = meaning_search_words(SearchMode::ModelMissing, Some(dir), false);
+        assert!(no_model.starts_with("  NOTE: search by meaning is off") && no_model.contains("model file it needs is not on this computer"), "{no_model}");
+        assert!(no_model.contains("THOR looked in") && no_model.contains("works fully without it"), "{no_model}");
+        assert!(meaning_search_words(SearchMode::ModelMissing, None, false).contains("no folder it could look in"));
+        let no_vectors = meaning_search_words(SearchMode::ModelPresent, Some(dir), false);
+        assert!(no_vectors.starts_with("  NOTE: search by meaning is not on yet") && no_vectors.contains("no notes have been prepared"), "{no_vectors}");
+        assert!(no_vectors.contains("works fully without it"), "{no_vectors}");
+        // It must not promise what only a computer with the hourly copy job gets: the other kind
+        // is told the one command that prepares the notes now.
+        assert!(no_vectors.contains("only on a computer that sends its memory to another one"), "{no_vectors}");
+        assert!(no_vectors.contains("run THOR's vectors-refresh"), "{no_vectors}");
+        let on = meaning_search_words(SearchMode::ModelPresent, Some(dir), true);
+        assert!(on.starts_with("  OK: search by meaning is on"), "{on}");
+        for line in [&off, &no_model, &no_vectors, &on] {
+            assert!(!line.contains('\n') && !line.contains("PROBLEM"), "one plain line, never a problem: {line}");
+        }
+    }
+
+    #[test]
+    fn the_short_summary_of_a_real_memory_has_exactly_one_line_about_search_by_meaning() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let meaning: Vec<&String> = lines.iter().filter(|l| l.contains("search by meaning")).collect();
+        assert_eq!(meaning.len(), 1, "{lines:?}");
+        // The vector file beside the memory is what tells "on" from "not on yet".
+        std::fs::write(serve::semantic_paths::default_vectors_path(&db), b"vectors").unwrap();
+        let again = plain_summary(&db, dir.path(), None, None);
+        assert_eq!(again.iter().filter(|l| l.contains("search by meaning")).count(), 1, "{again:?}");
+    }
+
+    // ---------------------------------------------------- held, or on a place that is off
+
+    #[test]
+    fn a_file_held_for_a_moment_is_tried_again_and_only_a_file_still_held_is_a_problem() {
+        let calls = Cell::new(0);
+        let held = |why: &str| ReadFailure { why: why.to_string(), held: true };
+        let eventually = retry_while_held(Duration::from_secs(2), Duration::from_millis(10), || {
+            calls.set(calls.get() + 1);
+            if calls.get() < 4 {
+                Err(held("database is locked"))
+            } else {
+                Ok(7)
+            }
+        });
+        assert_eq!(eventually, Ok(7));
+        assert_eq!(calls.get(), 4, "tried again until it let go");
+
+        let started = Instant::now();
+        let still = retry_while_held::<()>(Duration::from_millis(300), Duration::from_millis(20), || Err(held("database is locked")));
+        assert_eq!(still, Err(StoreTrouble::InUse("database is locked".to_string())));
+        assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(2), "gave up after its patience: {:?}", started.elapsed());
+
+        calls.set(0);
+        let damaged = retry_while_held::<()>(Duration::from_secs(2), Duration::from_millis(10), || {
+            calls.set(calls.get() + 1);
+            Err(ReadFailure { why: "file is not a database".to_string(), held: false })
+        });
+        assert_eq!(damaged, Err(StoreTrouble::Other("file is not a database".to_string())));
+        assert_eq!(calls.get(), 1, "a damaged file is not tried again");
+    }
+
+    #[test]
+    fn what_looks_like_a_held_file_and_what_does_not() {
+        for held in [
+            "database is locked",
+            "unable to open database file",
+            "The process cannot access the file because it is being used by another process. (os error 32)",
+            "the file is busy",
+            "os error 33",
+        ] {
+            assert!(looks_like_a_held_file(held), "{held}");
+        }
+        for not_held in ["file is not a database", "database disk image is malformed", "no such table: event"] {
+            assert!(!looks_like_a_held_file(not_held), "{not_held}");
+        }
+    }
+
+    #[test]
+    fn a_missing_memory_is_not_found_and_is_not_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let gone = open_and_read(&dir.path().join("nowhere.db"));
+        assert!(matches!(&gone, Err(StoreTrouble::Other(why)) if why.starts_with("not found at")), "{gone:?}");
+        assert!(started.elapsed() < Duration::from_secs(1), "a missing file is no reason to wait");
+    }
+
+    #[test]
+    fn the_place_a_path_is_on_is_its_drive_or_share_and_a_plain_path_names_none() {
+        assert_eq!(place_of(Path::new("relative/thor.db")), None);
+        #[cfg(windows)]
+        {
+            assert_eq!(place_of(Path::new("Z:\\thor2\\thor.db")), Some(PathBuf::from("Z:\\")));
+            assert_eq!(place_of(Path::new("\\\\nas\\share\\thor2\\thor.db")), Some(PathBuf::from("\\\\nas\\share\\")));
+        }
+    }
+
+    /// A memory file that another program holds for a moment (here: opened without sharing for
+    /// 700 ms) is read once it lets go, and the check does not cry PROBLEM at that moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_memory_file_another_program_holds_for_a_moment_is_read_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let holder = std::fs::OpenOptions::new().read(true).share_mode(0).open(&db).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(holder);
+        });
+        let started = Instant::now();
+        let read = open_and_read_with(&db, Duration::from_secs(5), Duration::from_millis(50));
+        release.join().unwrap();
+        assert!(read.is_ok(), "a file held for 700 ms is still a memory: {read:?}");
+        assert!(started.elapsed() >= Duration::from_millis(500), "it had to wait for the other program: {:?}", started.elapsed());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_longer_than_the_patience_is_worded_as_in_use_and_not_as_damage() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let _holder = std::fs::OpenOptions::new().read(true).share_mode(0).open(&db).unwrap();
+        let started = Instant::now();
+        let lines = plain_summary(&db, dir.path(), None, None);
+        let line = lines.iter().find(|l| l.contains("another program seems to be holding it")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(line.starts_with("  PROBLEM: ") && line.contains("Nothing is damaged") && line.contains("Next step:"), "{line}");
+        assert!(!line.contains("run THOR's install again"), "no advice for a damaged file: {line}");
+        assert!(started.elapsed() >= STORE_LOCK_PATIENCE, "it waited its patience first: {:?}", started.elapsed());
+    }
+
+    /// A memory on a drive that is not there (an unplugged drive, a share that is switched off)
+    /// is "could not be reached just now", never "not found" and never damage.
+    #[cfg(windows)]
+    #[test]
+    fn a_memory_on_a_drive_that_does_not_answer_is_not_damaged() {
+        let missing_drive = ('D'..='Z').rev().find(|letter| !Path::new(&format!("{letter}:\\")).exists()).expect("some drive letter is free");
+        let db = PathBuf::from(format!("{missing_drive}:\\thor2\\thor.db"));
+
+        let line = store_line(&db);
+        assert!(line.starts_with("memory store: could not be reached just now"), "{line}");
+        assert!(!line.contains("not found") && !line.contains("damaged"), "{line}");
+
+        let lines = plain_summary(&db, Path::new("."), None, None);
+        let problem = lines.iter().find(|l| l.contains("could not be reached just now")).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(problem.starts_with("  PROBLEM: ") && problem.contains("Nothing is damaged") && problem.contains("Next step:"), "{problem}");
+        assert!(!problem.contains("install again"), "no advice for a damaged file: {problem}");
+    }
+}
+
+/// The lines of one report share one reading of the event log, and none of them is told a
+/// log older than the one on disk.
+#[cfg(test)]
+mod one_reading_tests {
+    use super::*;
+    use thor_core::event_store::EventKind;
+
+    fn reads_so_far() -> usize {
+        WHOLE_LOG_READS.with(|n| n.get())
+    }
+
+    /// A memory with a little history in it, so the lines have something to read.
+    fn a_memory_with_history(dir: &Path) -> PathBuf {
+        let db = dir.join("thor.db");
+        crate::install::ensure_store(&db).unwrap();
+        let mut store = EventStore::open_existing(&db).unwrap();
+        for n in 0..3 {
+            store.append_event("s", "l", "hook", EventKind::ItemServed, "some-note", None, &format!("{{\"n\":{n}}}")).unwrap();
+        }
+        db
+    }
+
+    fn the_report(db: &Path, dir: &Path) -> Vec<String> {
+        report(db, None, None, None, None, Some(dir), false, None)
+    }
+
+    #[test]
+    fn a_report_reads_the_whole_log_once_and_each_line_is_what_it_prints_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+
+        // Outside a report nothing is shared: each line reads the log for itself.
+        let started = reads_so_far();
+        let alone = [store_line(&db), gate_line(&db), teeth_line(&db, false)];
+        assert_eq!(reads_so_far() - started, 3, "three lines on their own read the log three times");
+
+        let started = reads_so_far();
+        let lines = the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "the chain line, the split items, the gate, the teeth and the refusal outcomes share one reading");
+        for line in alone {
+            assert!(lines.contains(&line), "the report prints the very line it prints alone: {line}");
+        }
+    }
+
+    #[test]
+    fn the_short_version_and_the_report_share_one_reading_while_doctor_holds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+
+        let doctor_run = share_one_reading_of_the_log();
+        let started = reads_so_far();
+        let summary = plain_summary(&db, dir.path(), None, None);
+        let lines = the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "the short version and the whole report together");
+        assert!(summary.iter().any(|l| l.starts_with("  OK: your memory file is there")), "{summary:?}");
+        assert!(lines[0].starts_with("memory store: ") && lines[0].contains("chain intact"), "{lines:?}");
+
+        // Whoever holds it last lets go: the reading is forgotten, a later report reads afresh.
+        drop(doctor_run);
+        let started = reads_so_far();
+        the_report(&db, dir.path());
+        assert_eq!(reads_so_far() - started, 1, "a new report reads the log again, once");
+    }
+
+    #[test]
+    fn a_log_that_grew_while_a_report_is_open_is_read_again_and_never_handed_out_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+        let _report_open = share_one_reading_of_the_log();
+        let mut store = EventStore::open_existing(&db).unwrap();
+
+        let started = reads_so_far();
+        let first = all_events(&store, &db).unwrap();
+        let second = all_events(&store, &db).unwrap();
+        assert_eq!(reads_so_far() - started, 1, "a log that did not move is read once");
+        assert!(Arc::ptr_eq(&first, &second));
+
+        store.append_event("s", "l", "hook", EventKind::ItemServed, "some-note", None, "{}").unwrap();
+        let grown = all_events(&store, &db).unwrap();
+        assert_eq!(grown.len(), first.len() + 1, "the event appended meanwhile is in what the next line reads");
+        assert_eq!(reads_so_far() - started, 2);
+
+        // Another memory file is never answered with this one's reading.
+        let other_dir = tempfile::tempdir().unwrap();
+        let other_db = other_dir.path().join("thor.db");
+        crate::install::ensure_store(&other_db).unwrap();
+        let other = all_events(&EventStore::open_existing(&other_db).unwrap(), &other_db).unwrap();
+        assert!(other.len() < grown.len(), "{} events in the other memory, {} here", other.len(), grown.len());
+    }
+
+    #[test]
+    fn outside_a_report_a_change_is_seen_by_the_next_line_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = a_memory_with_history(dir.path());
+        assert!(store_line(&db).contains("chain intact"));
+        {
+            let store = EventStore::open_existing(&db).unwrap();
+            store.conn().execute("UPDATE event SET body = 'tampered' WHERE seq = 1", []).unwrap();
+        }
+        assert!(store_line(&db).contains("CHAIN BROKEN"), "nothing is kept between two lines that are not in one report");
     }
 }

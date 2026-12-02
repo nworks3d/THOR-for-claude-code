@@ -144,7 +144,7 @@ fn pre_tool_decides_exactly_what_the_hook_printed() {
                     // same way the golden file was.
                     let printed = serde_json::json!({ "decision": "block", "reason": verdict.reason }).to_string();
                     // The hook also prints a plain `systemMessage` for the person
-                    // (added 2026-11-18 to every refusal, by hand, in each golden
+                    // (to every refusal, by hand, in each golden
                     // file); the decision itself is `decision` and `reason`.
                     let golden_decision = serde_json::from_str::<serde_json::Value>(golden_stdout)
                         .map(|mut v| {

@@ -201,7 +201,17 @@ pub fn run(req: &Request) -> Result<Vec<String>, String> {
             ))
         }
     }
+    // A copy that holds only part of the memory does not get the main machine's
+    // reply rules: they can name its owner and other projects. It keeps the
+    // small default file, which the line below says.
+    let selective = selection.is_active();
     match seed_response_rulebook(&req.db) {
+        Ok(report) if selective && report.outcome == crate::install::RulebookOutcome::Written => lines.push(
+            "+ the small default file that keeps your assistant's replies tidy was put in place. The main machine's own reply rules are not copied into a copy that holds only part of the memory, because they can name its owner and other projects".to_string(),
+        ),
+        Ok(_) if selective => lines.push(
+            "+ the file that keeps your assistant's replies tidy is in place (the main machine's own reply rules are not copied into a copy that holds only part of the memory)".to_string(),
+        ),
         Ok(report) if report.outcome == crate::install::RulebookOutcome::Written => lines.push(
             "+ the backup carried no reply rulebook, so the default small file that keeps your assistant's replies tidy was put in place. The main machine's own rulebook arrives with its next backup: run sync pull then".to_string(),
         ),
@@ -414,9 +424,13 @@ mod tests {
         assert!(!said.contains("4 of 4 connections"), "{said}");
     }
 
+    /// A copy of the WHOLE memory gets the main machine's reply rulebook.
     #[test]
-    fn the_owners_reply_rulebook_from_the_backup_is_in_place_after_the_setup() {
-        let s = setup();
+    fn the_owners_reply_rulebook_from_the_backup_is_in_place_after_a_whole_memory_setup() {
+        let mut s = setup();
+        s.req.scopes.clear();
+        s.req.include_global = false;
+        s.req.whole = true;
         std::fs::write(s.dir.path().join("backup").join("thor2").join(crate::pull::RULEBOOK_FILE), "[\"owner\"]").unwrap();
         let said = run(&s.req).unwrap().join("\n");
         let beside = serve::respond::default_rulebook_path(&s.req.db);
@@ -424,9 +438,28 @@ mod tests {
         assert!(!said.contains("carried no reply rulebook"), "{said}");
     }
 
+    /// A copy that holds only part of the memory (the setup's own
+    /// fixture holds one project and the general rules) does NOT get the owner's
+    /// reply rulebook, which can name him and the projects it leaves out; it
+    /// gets the small default file, and the setup says why.
     #[test]
-    fn a_backup_with_no_rulebook_says_so_and_the_default_is_used() {
+    fn a_selective_setup_leaves_the_owners_reply_rulebook_out_and_says_why() {
         let s = setup();
+        std::fs::write(s.dir.path().join("backup").join("thor2").join(crate::pull::RULEBOOK_FILE), "[\"names the owner\"]").unwrap();
+        let said = run(&s.req).unwrap().join("\n");
+        let beside = serve::respond::default_rulebook_path(&s.req.db);
+        let have = std::fs::read_to_string(beside).unwrap();
+        assert!(!have.contains("names the owner"), "the owner's rulebook must not reach a selective copy: {have}");
+        assert!(said.contains("not copied into a copy that holds only part of the memory"), "{said}");
+        assert!(!said.contains("run sync pull then"), "a later pull will not bring it either: {said}");
+    }
+
+    #[test]
+    fn a_whole_memory_setup_with_a_backup_with_no_rulebook_says_so_and_the_default_is_used() {
+        let mut s = setup();
+        s.req.scopes.clear();
+        s.req.include_global = false;
+        s.req.whole = true;
         let said = run(&s.req).unwrap().join("\n");
         assert!(said.contains("backup carried no reply rulebook") && said.contains("run sync pull"), "{said}");
     }

@@ -92,7 +92,7 @@ fn run_ship(db: &Path, to: &str, token: &str) -> std::process::Output {
 /// what happened - never hang and never exit 0. This is `sync.rs`'s `main`
 /// exercised for real, not just `push_once` in isolation.
 ///
-/// It also doubles as the CLI-level proof for step 1's alarm case: the real
+/// It also doubles as the CLI-level proof for the alarm case: the real
 /// `sync ship` binary must record the failure it just printed, with a
 /// one-line reason, so `ops::health::ship_line` has something to alarm on
 /// afterwards - never silence, and never mistaken for a success.

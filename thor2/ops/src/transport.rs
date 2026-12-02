@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use thor_core::event_store::{Event, EventStore, IngestOutcome, ShippedEvent};
+use thor_core::event_store::{EventStore, IngestOutcome, ShippedEvent};
 use thor_core::inbox::{self, InboxOp};
 
 /// Default upper bound on events per shipment; a lone oversized event still
@@ -85,6 +85,13 @@ pub struct InboxPullResponse {
     pub capture_enabled: bool,
     #[serde(default)]
     pub ops: Vec<InboxOp>,
+    /// How many lines of the queue were damaged and so could not be replayed
+    /// They are kept on the receiver; the drain says so.
+    #[serde(default)]
+    pub unreadable: usize,
+    /// Where the receiver keeps those lines (a path on the receiver's machine).
+    #[serde(default)]
+    pub set_aside_in: String,
 }
 
 /// Constant-time byte compare so a wrong token cannot be narrowed down by
@@ -194,18 +201,27 @@ async fn append_handler(
 async fn inbox_pull_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
-) -> Result<Json<InboxPullResponse>, StatusCode> {
+) -> Result<Json<InboxPullResponse>, (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let Some(path) = st.inbox.clone() else {
-        return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new() }));
+        return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new(), unreadable: 0, set_aside_in: String::new() }));
     };
-    let ops = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
+    // A failure carries its reason in the answer: a bare 500 would tell nobody what to look at.
+    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not read its capture inbox: {e}"));
+    let kept_in = inbox::unreadable_path(&path);
+    let batch = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(InboxPullResponse { capture_enabled: true, ops }))
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))?;
+    let unreadable = batch.unreadable.len();
+    Ok(Json(InboxPullResponse {
+        capture_enabled: true,
+        ops: batch.ops,
+        unreadable,
+        set_aside_in: if unreadable > 0 { kept_in.display().to_string() } else { String::new() },
+    }))
 }
 
 /// POST /inbox/ack - the authority applied the pulled batch, so the draining
@@ -215,17 +231,18 @@ async fn inbox_pull_handler(
 async fn inbox_ack_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<StatusCode, (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let Some(path) = st.inbox.clone() else {
         return Ok(StatusCode::NO_CONTENT);
     };
+    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not clear its capture inbox: {e}"));
     tokio::task::spawn_blocking(move || inbox::drop_draining(&path))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -281,7 +298,7 @@ pub fn run_receiver(db: &Path, bind: &str, token: String, inbox: Option<PathBuf>
 /// to `DEFAULT_BATCH` events, which legitimately takes longer than a
 /// handshake.
 ///
-/// THE DEFECT THIS CLOSES. On 2026-08-17 the receiver on the owner's NAS
+/// Why: On the receiver on the owner's NAS
 /// began refusing the hourly `sync ship`, and the scheduled task sat in a
 /// ghost "Running" state for four weeks: the run never returned, so it never
 /// reached the error handling `sync.rs`'s `main` already has (print one line
@@ -337,7 +354,13 @@ pub fn pull_inbox(base: &str, token: &str) -> anyhow::Result<InboxPullResponse> 
              capture existed, so nothing written there can ever reach this store. Update it."
         );
     }
-    Ok(resp.error_for_status()?.json::<InboxPullResponse>()?)
+    let status = resp.status();
+    if !status.is_success() {
+        // The receiver says why in the body; a bare "500" told nobody what to look at.
+        let said = resp.text().unwrap_or_default();
+        bail!("the receiver at {base} answered {status}{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+    }
+    Ok(resp.json::<InboxPullResponse>()?)
 }
 
 /// Tell the receiver at `base` that the pulled batch was applied, so it may
@@ -352,15 +375,38 @@ pub fn ack_inbox(base: &str, token: &str) -> anyhow::Result<()> {
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         bail!("receiver rejected the shared secret (401) on the ack - the batch stays queued");
     }
-    resp.error_for_status()?;
+    let status = resp.status();
+    if !status.is_success() {
+        let said = resp.text().unwrap_or_default();
+        bail!("the receiver at {base} answered {status} to the ack, so the batch stays queued{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+    }
     Ok(())
 }
 
+/// The most bytes of events one shipment carries. The receiver takes a request
+/// body of about 2 MiB (axum's default, which it never changes), and the JSON
+/// around the events adds to what they weigh, so a shipment stays at half of it.
+/// A count alone is not enough: 256 events of a few KB fit, but 256 events
+/// of a long evaluation report do not, and the receiver would answer 413 to
+/// the same batch every hour for ever.
+pub const MAX_BATCH_BYTES: usize = 1_000_000;
+
 /// How many events from the front of `events` fit in one shipment - at most
-/// `count_cap`, but always at least 1 so a lone oversized event still ships
-/// instead of stalling replication forever.
-fn plan_batch(events: &[Event], count_cap: usize) -> usize {
-    events.len().min(count_cap.max(1)).max(if events.is_empty() { 0 } else { 1 })
+/// `count_cap` and at most `MAX_BATCH_BYTES` of JSON, but always at least 1 so a
+/// lone oversized event still ships instead of stalling replication forever.
+fn plan_batch(events: &[ShippedEvent], count_cap: usize) -> usize {
+    let mut bytes = 0usize;
+    let mut taken = 0usize;
+    for event in events.iter().take(count_cap.max(1)) {
+        // The event as it travels, and the comma after it.
+        let size = serde_json::to_vec(event).map(|json| json.len() + 1).unwrap_or(0);
+        if taken > 0 && bytes + size > MAX_BATCH_BYTES {
+            break;
+        }
+        bytes += size;
+        taken += 1;
+    }
+    taken
 }
 
 /// Summary of a completed push.
@@ -420,8 +466,11 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
             break;
         }
         let our_tip = store.get_next_seq()? - 1;
-        let take = plan_batch(&pending, batch);
-        let chunk: Vec<ShippedEvent> = pending[..take].iter().map(|e| e.to_shipped()).collect();
+        let candidates: Vec<ShippedEvent> = pending.iter().take(batch).map(|e| e.to_shipped()).collect();
+        let take = plan_batch(&candidates, batch);
+        let chunk: Vec<ShippedEvent> = candidates[..take].to_vec();
+        let first_seq = chunk.first().map(|e| e.seq).unwrap_or(0);
+        let (chunk_len, chunk_bytes) = (chunk.len(), serde_json::to_vec(&chunk).map(|json| json.len()).unwrap_or(0));
 
         let resp = client
             .post(format!("{base}/sync/append"))
@@ -453,6 +502,12 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
             cursor = body.contiguous_seq;
         } else if status == reqwest::StatusCode::UNAUTHORIZED {
             bail!("receiver rejected the shared secret (401) mid-push - it must match on both sides");
+        } else if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
+            bail!(
+                "the receiver refused a shipment as too large (413): {} event(s) from seq {first_seq}, about {} bytes, while the receiver takes about 2 MB in one request. Nothing was lost. When it is one single event of that size, nothing after it can be shipped until it is smaller",
+                chunk_len,
+                chunk_bytes
+            );
         } else {
             let text = resp.text().unwrap_or_default();
             bail!("receiver returned {status}: {text}");
@@ -682,6 +737,57 @@ mod tests {
         server.abort();
     }
 
+    /// Events that together weigh more than the receiver's request limit (about
+    /// 2 MiB) do not go in one shipment: a batch is cut by weight as well as by
+    /// count, so the receiver never answers 413 to the same batch, and the replica
+    /// ends identical.
+    #[tokio::test]
+    async fn a_backlog_heavier_than_the_receivers_request_limit_ships_in_several_batches() {
+        let replica = Arc::new(Mutex::new(EventStore::in_memory().unwrap()));
+        let (base, server) = start_test_receiver(replica.clone(), "secret").await;
+
+        let (summary, authority_hashes) = tokio::task::spawn_blocking(move || {
+            let mut authority = EventStore::in_memory().unwrap();
+            // Five events of about 600 KB each: three megabytes, far under 256 events.
+            let body = "a long evaluation report ".repeat(24_000);
+            for i in 0..5 {
+                authority.append_event("s", "l", "act", EventKind::FactCreated, &format!("big{i}"), None, &body).unwrap();
+            }
+            let hashes: Vec<String> = authority.get_all_events().unwrap().iter().map(|e| e.this_hash.clone()).collect();
+            (push_once(&authority, &base, "secret", DEFAULT_BATCH).unwrap(), hashes)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(summary.applied, 5);
+        assert!(summary.batches >= 3, "three megabytes cannot go in one or two shipments of at most {MAX_BATCH_BYTES} bytes: {} batches", summary.batches);
+        let replica_hashes: Vec<String> = replica.lock().unwrap().get_all_events().unwrap().iter().map(|e| e.this_hash.clone()).collect();
+        assert_eq!(replica_hashes, authority_hashes);
+        server.abort();
+    }
+
+    #[test]
+    fn a_batch_is_cut_by_weight_but_a_lone_heavy_event_still_ships() {
+        let heavy = |seq: i64, bytes: usize| ShippedEvent {
+            seq,
+            session_id: "s".into(),
+            lineage_id: "l".into(),
+            actor: "a".into(),
+            kind: "fact_created".into(),
+            entity_id: format!("e{seq}"),
+            parent_rev: None,
+            body: "x".repeat(bytes),
+            this_hash: "h".into(),
+        };
+        let events = vec![heavy(1, 400_000), heavy(2, 400_000), heavy(3, 400_000), heavy(4, 10)];
+        assert_eq!(plan_batch(&events, 256), 2, "two of 400 KB fit, a third would pass the limit");
+        assert_eq!(plan_batch(&events[3..], 256), 1);
+        assert_eq!(plan_batch(&events, 1), 1, "the count cap still holds");
+        let lone = vec![heavy(1, MAX_BATCH_BYTES * 3)];
+        assert_eq!(plan_batch(&lone, 256), 1, "a lone event heavier than the limit still ships alone");
+        assert_eq!(plan_batch(&[], 256), 0);
+    }
+
     /// A re-ship applies nothing new - the exact defect a non-idempotent
     /// shipper would show up as (a duplicated event, or a divergent replica).
     #[tokio::test]
@@ -811,7 +917,7 @@ mod tests {
         (format!("http://{addr}"), handle)
     }
 
-    /// THE DEFECT THIS PREVENTS: an hourly drain against a receiver that was
+    /// Why: an hourly drain against a receiver that was
     /// never switched into capture mode reporting "0 captured" forever, which
     /// is indistinguishable from a quiet week. The answer has to say which of
     /// the two it is.
@@ -863,7 +969,34 @@ mod tests {
         server.abort();
     }
 
-    /// THE DEFECT THIS PREVENTS: an unauthenticated request rotating the
+    /// A damaged line comes back as a count and a place, not as a failure,
+    /// and a queue the receiver cannot read at all says why instead of a bare 500.
+    #[tokio::test]
+    async fn a_damaged_line_is_counted_and_an_unreadable_queue_says_why() {
+        use std::io::Write as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inbox.jsonl");
+        inbox::append(&path, &InboxOp::new("remember", serde_json::json!({ "id": "kept" }))).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"not json at all\n").unwrap();
+        let (base, server) = start_capture_receiver(path.clone(), "secret").await;
+
+        let b = base.clone();
+        let pulled = tokio::task::spawn_blocking(move || pull_inbox(&b, "secret").unwrap()).await.unwrap();
+        assert_eq!(pulled.ops.len(), 1, "the readable call still arrives");
+        assert_eq!(pulled.unreadable, 1);
+        assert!(pulled.set_aside_in.ends_with("inbox.jsonl.unreadable"), "{}", pulled.set_aside_in);
+        server.abort();
+
+        // A queue that is a folder cannot be read at all: the answer carries the reason.
+        let blocked = dir.path().join("blocked.jsonl");
+        std::fs::create_dir(&blocked).unwrap();
+        let (base, server) = start_capture_receiver(blocked, "secret").await;
+        let err = tokio::task::spawn_blocking(move || pull_inbox(&base, "secret")).await.unwrap().unwrap_err().to_string();
+        assert!(err.contains("could not read its capture inbox"), "{err}");
+        server.abort();
+    }
+
+    /// Why: an unauthenticated request rotating the
     /// inbox. The rotation is a side effect on the READ, so a 401 that still
     /// ran it would let anyone move captures into a draining slot that only
     /// the real authority can drain - a silent denial of service on the

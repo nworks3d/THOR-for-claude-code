@@ -1,10 +1,13 @@
 //! A second machine can copy from the backup folder that `install --set-backup
-//! local` makes (a git folder with no remote). It used to fail with raw git
+//! local` makes (a git folder with no remote). It must not fail with raw git
 //! text ("git branch --set-upstream-to=..."); now the folder is read as it is,
 //! and a backup that cannot be reached is a plain sentence with the next step.
 //!
 //! Every run has HOME, USERPROFILE, LOCALAPPDATA, APPDATA and the global git
 //! config pointed at a throwaway folder.
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -32,7 +35,7 @@ impl Machine {
             .arg("--db")
             .arg(self.db())
             .env("HOME", &self.home)
-            .env("USERPROFILE", &self.home)
+            .in_home(&self.home)
             .env("LOCALAPPDATA", self.home.join("lad"))
             .env("APPDATA", self.home.join("ad"))
             .env("GIT_CONFIG_GLOBAL", self.home.join(".gitconfig"))

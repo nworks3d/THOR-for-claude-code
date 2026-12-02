@@ -244,7 +244,7 @@ fn walk(dir: &Path, rel: &Path, files: &mut Vec<Vec<String>>, dirs: &mut Vec<Vec
             files.push(components(&child_rel.to_string_lossy()));
         }
         // Neither: a symlink/junction/reparse point (or something else
-        // file_type() cannot classify) - see this file's own doc comment
+        // file_type cannot classify) - see this file's own doc comment
         // ("WHERE THIS CAN BE WRONG"). Silently not indexed.
     }
 }
@@ -371,7 +371,7 @@ fn classify(value: &str) -> AnchorClass {
     match anchor_shape::unmatchable(v) {
         Some(UnmatchableAnchor::EnvTemplate) => return AnchorClass::EnvTemplate,
         // A single leading slash with no further separator: already known
-        // not to have one, or the is_posix_absolute() check above would have
+        // not to have one, or the is_posix_absolute check above would have
         // matched first.
         Some(UnmatchableAnchor::Route) => return AnchorClass::RouteLike,
         // Some(BareWord) and None both fall through to is_not_a_path below,
@@ -423,7 +423,7 @@ fn is_not_a_path(v: &str) -> bool {
 /// its first character (a dotfile like `.gitignore` is not "an extension")
 /// nor its last (a trailing `.` with nothing after it is not one either).
 fn has_extension(v: &str) -> bool {
-    let last_segment = v.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(v);
+    let last_segment = v.rsplit(['/', '\\']).next().unwrap_or(v);
     match last_segment.rfind('.') {
         Some(0) | None => false,
         Some(pos) => pos + 1 < last_segment.len(),
@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_single_segment_posix_absolute_path_outside_the_known_roots_is_still_route_like() {
-        // The boundary moved on 2026-08-19: the handful of directories that
+        // The boundary the handful of directories that
         // exist on every unix-shaped machine are places now, because a rule
         // about the temp directory could not be anchored at the temp
         // directory (see `model::anchor_shape::is_a_root_directory`).
@@ -636,7 +636,7 @@ mod tests {
     #[test]
     fn a_multi_segment_posix_absolute_path_is_unaffected_by_the_delegation() {
         // Decided by the LOCAL is_posix_absolute check, which still runs
-        // BEFORE the shared EnvTemplate/Route decision - proves classify()'s
+        // BEFORE the shared EnvTemplate/Route decision - proves classify's
         // own fixed order survived the refactor unchanged.
         assert_eq!(classify("/etc/crontab"), AnchorClass::PosixAbsolute);
     }

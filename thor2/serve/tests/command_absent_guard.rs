@@ -146,14 +146,14 @@ fn a_non_matching_command_carrying_the_same_literal_is_never_blocked() {
     assert_not_blocked(&out);
 }
 
-/// THE DEFECT THIS PREVENTS. This test used to assert the OPPOSITE: that a
+/// Why: this test asserts that a
 /// SECOND, DIFFERENT commit message carrying a FRESH violation of the same
 /// rule went through, because the marker was keyed on the matched anchor
 /// ("git commit") alone. One refusal disarmed that rule for the rest of the
 /// session no matter what the next command carried - and this is the arm that
 /// covers shell work, where the irreversible rules are.
 ///
-/// The file arm lost the same defect earlier on 2026-08-08; this arm kept it
+/// The file arm lost the same defect earlier this arm kept it
 /// until two independent reviews put it first, the same evening.
 #[test]
 fn a_second_different_command_tripping_the_same_rule_is_refused_again() {
@@ -353,7 +353,7 @@ fn a_second_command_in_the_same_session_increments_the_stale_count() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

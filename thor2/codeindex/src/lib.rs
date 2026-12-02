@@ -41,7 +41,7 @@ pub mod store;
 pub mod symbols;
 
 pub use store::{
-    build_full, human_status, provenance, refresh, search, BuildStats, CodeIndexError, Provenance,
-    RefreshStats, SearchAnswer, SearchHit, Store,
+    build_full, human_status, provenance, refresh, search, BuildStats, CodeIndexError, OtherCheckout,
+    Provenance, RefreshStats, SearchAnswer, SearchHit, Store,
 };
-pub use symbols::{is_indexed, outline, where_used, Site, Usage};
+pub use symbols::{is_indexed, outline, where_used, Site, Usage, WHAT_COUNTS_AS_A_USE};

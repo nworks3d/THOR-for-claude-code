@@ -1,6 +1,6 @@
 //! Hook launch failures, read from Claude Code's own records.
 //!
-//! THE GAP THIS CLOSES. When Claude Code cannot start a THOR hook (Windows
+//! Why: When Claude Code cannot start a THOR hook (Windows
 //! Smart App Control or an antivirus blocking `serve.exe`, a permission, the
 //! wrong shell), it writes an attachment of type `hook_non_blocking_error`
 //! into the session's transcript and carries on without THOR. Nothing THOR
@@ -84,7 +84,7 @@ pub fn cause_in_words(exit_code: i64, stderr: &str) -> &'static str {
 
 /// How close in time, in milliseconds, a hook of another program must have
 /// failed with the same exit code for a THOR failure to count as host-wide.
-/// Measured 2026-10-06: the PC was suspending, a THOR hook and a node hook
+/// the PC was suspending, a THOR hook and a node hook
 /// failed in the same second with exit 66 and no output.
 pub const HOST_WIDE_WINDOW_MS: i64 = 2_000;
 
@@ -126,14 +126,11 @@ pub fn machine_was_stopping_near(unix: i64) -> bool {
 
 #[cfg(windows)]
 fn power_event_in_log(from: &str, to: &str) -> bool {
-    use std::os::windows::process::CommandExt;
     let query = format!(
         "*[System[(EventID=1074 or EventID=6006 or EventID=42 or (EventID=1 and Provider[@Name='Microsoft-Windows-Power-Troubleshooter'])) \
          and TimeCreated[@SystemTime>='{from}' and @SystemTime<='{to}']]]"
     );
-    std::process::Command::new("wevtutil")
-        .args(["qe", "System", &format!("/q:{query}"), "/c:1", "/f:xml"])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+    thor_core::process::without_console_window(std::process::Command::new("wevtutil").args(["qe", "System", &format!("/q:{query}"), "/c:1", "/f:xml"]))
         .output()
         .map(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("<Event"))
         .unwrap_or(false)
@@ -147,18 +144,75 @@ fn power_event_in_log(_from: &str, _to: &str) -> bool {
 /// `faults_in_file` with the machine's own log passed in (`true` = the
 /// machine logged a shutdown, restart or sleep near that unix second).
 pub fn faults_in_file_with(path: &Path, machine_stopping_near: &dyn Fn(i64) -> bool) -> Vec<Scanned> {
-    let Ok(file) = std::fs::File::open(path) else { return Vec::new() };
+    faults_in_file_from(path, 0, &mut ScanCarry::default(), i64::MAX, machine_stopping_near).0
+}
+
+/// How long after a failure a failure of another program may still be written for it to count
+/// as the same moment (the file is written in time order, give or take a moment).
+const SETTLE_MARGIN_MS: i64 = 5_000;
+/// The failures of other programs that are kept in a carry: those within this long of the newest
+/// failure seen, which is more than any later failure can still be near.
+const CARRY_KEEP_MS: i64 = 10_000;
+
+/// What a scan that starts in the middle of a file needs to know about the part already read to
+/// decide as a scan from byte 0 would: the failures of other programs near its end.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScanCarry {
+    /// (exit code, time in milliseconds) of a hook of another program.
+    #[serde(default)]
+    pub others: Vec<(i64, i64)>,
+    /// The newest time (milliseconds) of any failure seen so far.
+    #[serde(default)]
+    pub newest_ms: i64,
+    /// The wall-clock time (milliseconds) from which a failure of THOR's that the last scan held back
+    /// is settled and can be recorded; 0 when none is held. A pending one is found by the sweep of any
+    /// later hook call (`attest::record_held_hook_faults`), not only by the next Stop of its session.
+    #[serde(default)]
+    pub held_until_ms: i64,
+    /// The session the scanned file belongs to, so that sweep can record for it.
+    #[serde(default)]
+    pub session: String,
+}
+
+/// `faults_in_file_with` that starts at byte `start` (the start of a line) with the `carry` the
+/// scan before it left, and also answers where the next scan of the same file may start: the end
+/// of the last COMPLETE line, held back to the front of a failure of THOR's that is too recent to
+/// be settled (`now_ms` less its time is within the host-wide window plus a margin: a failure of
+/// another program for the same moment may still be written). An unsettled failure is not handed
+/// back; the next scan finds it again. `carry` is updated for that next scan, so the host-wide
+/// decision is the one a scan from byte 0 makes, wherever scans started.
+pub fn faults_in_file_from(
+    path: &Path,
+    start: u64,
+    carry: &mut ScanCarry,
+    now_ms: i64,
+    machine_stopping_near: &dyn Fn(i64) -> bool,
+) -> (Vec<Scanned>, u64) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return (Vec::new(), start) };
+    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return (Vec::new(), start);
+    }
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let finder = memchr::memmem::Finder::new(MARK);
-    let mut found = Vec::new();
-    // (exit code, time in milliseconds) of every hook of another program.
-    let mut others: Vec<(i64, i64)> = Vec::new();
+    // Every failure of THOR's found here, with where its line starts.
+    let mut found: Vec<(u64, Scanned)> = Vec::new();
+    let mut others: Vec<(i64, i64)> = carry.others.clone();
+    let mut newest = carry.newest_ms;
     let mut raw = Vec::new();
+    let (mut at_line, mut end) = (start, start);
     loop {
         raw.clear();
         match reader.read_until(b'\n', &mut raw) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        let line_start = at_line;
+        at_line += raw.len() as u64;
+        // A last line without its newline may still be growing: it is handled
+        // now (a record is written once) but the next scan starts at its front.
+        if raw.last() == Some(&b'\n') {
+            end = at_line;
         }
         // The search runs on the raw bytes: turning an invalid byte into a
         // replacement character cannot make or break a match of ASCII text.
@@ -167,18 +221,41 @@ pub fn faults_in_file_with(path: &Path, machine_stopping_near: &dyn Fn(i64) -> b
         }
         let line = String::from_utf8_lossy(&raw);
         match failure_of(&line) {
-            Some(Failure::Thor(scanned)) => found.push(scanned),
-            Some(Failure::Other { exit_code, at }) => others.push((exit_code, at)),
+            Some(Failure::Thor(scanned)) => {
+                newest = newest.max(millis_of_timestamp(&scanned.fault.at).unwrap_or(0));
+                found.push((line_start, scanned));
+            }
+            Some(Failure::Other { exit_code, at }) => {
+                newest = newest.max(at);
+                if !others.contains(&(exit_code, at)) {
+                    others.push((exit_code, at));
+                }
+            }
             None => {}
         }
     }
-    for scanned in &mut found {
-        let Some(at) = millis_of_timestamp(&scanned.fault.at) else { continue };
-        scanned.fault.host_wide =
-            others.iter().any(|(exit, other)| *exit == scanned.fault.exit_code && (other - at).abs() <= HOST_WIDE_WINDOW_MS)
-                || machine_stopping_near(at.div_euclid(1000));
+    let mut settled = Vec::new();
+    let mut held_until = 0;
+    for (line_start, mut scanned) in found {
+        let at = millis_of_timestamp(&scanned.fault.at);
+        if at.is_some_and(|at| now_ms.saturating_sub(at) <= HOST_WIDE_WINDOW_MS + SETTLE_MARGIN_MS) {
+            end = end.min(line_start);
+            held_until = held_until.max(at.unwrap_or(0) + HOST_WIDE_WINDOW_MS + SETTLE_MARGIN_MS + 1);
+            continue;
+        }
+        if let Some(at) = at {
+            scanned.fault.host_wide =
+                others.iter().any(|(exit, other)| *exit == scanned.fault.exit_code && (other - at).abs() <= HOST_WIDE_WINDOW_MS)
+                    || machine_stopping_near(at.div_euclid(1000));
+        }
+        settled.push(scanned);
     }
-    found
+    others.retain(|(_, at)| *at >= newest - CARRY_KEEP_MS);
+    others.sort_unstable();
+    carry.others = others;
+    carry.newest_ms = newest;
+    carry.held_until_ms = held_until;
+    (settled, end)
 }
 
 /// A transcript timestamp (`2026-10-06T04:18:12.231Z`) in milliseconds.
@@ -276,7 +353,7 @@ mod tests {
 
     const SESSION: &str = "3f2ac470-767e-4df0-9ef3-2b89ed671524";
 
-    /// The shape Claude Code wrote on 2026-10-06 when a security product
+    /// The shape Claude Code wrote when a security product
     /// blocked serve.exe (names and paths made up).
     fn failure_line(command: &str, exit: i64, stderr: &str, id: &str) -> String {
         failure_line_at(command, exit, stderr, id, "2026-10-06T22:29:00.231Z")
@@ -395,6 +472,141 @@ mod tests {
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "the next Stop records it");
     }
 
+    /// Rewrite `from` as `to` in the transcript, in place: the file keeps its length, so a scan
+    /// that starts behind the change never sees it, and one that starts at the front finds a
+    /// different failure.
+    fn change_in_place(file: &std::path::Path, from: &str, to: &str) {
+        assert_eq!(from.len(), to.len());
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(file, text.replace(from, to)).unwrap();
+    }
+
+    /// THE STOP READS ONLY WHAT IS NEW. One main transcript was over 200 MB and every Stop read
+    /// all of it again. A second Stop reads nothing, a grown file only its new lines, and a file
+    /// that shrank (rewritten) is read from the start again.
+    #[test]
+    fn a_stop_reads_a_transcript_from_where_the_last_one_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{SESSION}.jsonl"));
+        let first = [failure_line(OURS, 126, "", "toolu-1"), failure_line(OURS, 126, "", "toolu-2")].join("\n") + "\n";
+        std::fs::write(&file, &first).unwrap();
+        let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2, "the first Stop reads the whole file");
+        assert!(dir.path().join(crate::transcript_cursor::FILE_NAME).exists(), "the cursor is kept beside the store");
+
+        // A line changed behind the cursor is never looked at: a Stop that read the old bytes again would find a new failure.
+        change_in_place(&file, "toolu-1", "toolu-5");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "a second Stop reads no old bytes");
+
+        let more = [failure_line(OURS, 126, "", "toolu-3")].join("
+") + "
+";
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            f.write_all(more.as_bytes()).unwrap();
+        }
+        change_in_place(&file, "toolu-2", "toolu-6");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new bytes are read");
+
+        // The file is replaced by a shorter one: read from byte 0 again.
+        let shorter = failure_line(OURS, 126, "", "toolu-9") + "
+";
+        assert!(shorter.len() < first.len() + more.len());
+        std::fs::write(&file, &shorter).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "a shrunk file is read from the start");
+    }
+
+    /// THE HOST-WIDE DECISION DOES NOT DEPEND ON WHERE A SCAN STARTS. A failure of another
+    /// program just before the old cursor, or one written just after a failure of THOR's that the
+    /// last scan already handed back, gave a different answer than one scan from byte 0.
+    #[test]
+    fn scans_that_start_midway_decide_host_wide_as_one_scan_from_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(format!("{SESSION}.jsonl"));
+        let at = |minute: u32, second: u32| format!("2026-10-06T22:{minute:02}:{second:02}.000Z");
+        let ms = |text: &str| millis_of_timestamp(text).unwrap();
+        let append = |lines: &[String]| {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).unwrap();
+            for line in lines {
+                writeln!(f, "{line}").unwrap();
+            }
+        };
+        let other = |minute: u32, second: u32| failure_line_at(NODE_HOOK, 66, "", &format!("o{minute}"), &at(minute, second));
+        let ours = |id: &str, minute: u32, second: u32| failure_line_at(OURS, 66, "", id, &at(minute, second));
+        let everything_settled = i64::MAX;
+        let (mut carry, mut start, mut got) = (ScanCarry::default(), 0, Vec::new());
+        let mut scan = |now_ms: i64, got: &mut Vec<(String, bool)>| {
+            let (found, end) = faults_in_file_from(&file, start, &mut carry, now_ms, &|_| false);
+            got.extend(found.into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)));
+            start = end;
+        };
+        // 1. An other-program failure, then the cursor.
+        append(&[other(29, 10)]);
+        scan(everything_settled, &mut got);
+        // 2. Its partner of THOR's lands after the cursor; and a failure of THOR's that an other
+        //    program's failure is about to follow (the scan is a moment after it was written).
+        append(&[ours("after", 29, 11), ours("before", 30, 10)]);
+        scan(ms(&at(30, 10)) + 1_000, &mut got);
+        assert_eq!(got, vec![("after".to_string(), true)], "the recent failure waits to be settled");
+        // 3. The other program's failure arrives; a lone failure of THOR's far from any.
+        append(&[other(30, 11), ours("lone", 31, 30)]);
+        scan(everything_settled, &mut got);
+        got.sort();
+        let mut whole = faults_in_file_with(&file, &|_| false).into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)).collect::<Vec<_>>();
+        whole.sort();
+        assert_eq!(got, whole, "the same as one scan from byte 0");
+        assert_eq!(whole, vec![("after".into(), true), ("before".into(), true), ("lone".into(), false)]);
+    }
+
+    /// A failure that is the very last line of a session, held back for being too young to settle,
+    /// is recorded although that session never stops again: the next hook call of any session
+    /// finds it (`attest::record_held_hook_faults`).
+    #[test]
+    fn a_failure_held_back_at_the_end_of_a_session_is_recorded_by_a_later_call_of_another_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let now = crate::time::now_unix();
+        let line = failure_line_at(OURS, 126, "", "toolu-last", &crate::time::iso8601_from_unix(now - 1));
+        std::fs::write(project.join(format!("{SESSION}.jsonl")), line + "\n").unwrap();
+        let db = dir.path().join("thor.db");
+        let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+
+        // The session's last Stop: the failure is too young to settle and is held back.
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0);
+        let reader = thor_core::event_store::EventStore::new(&db).unwrap();
+        let events = || model::store::hook_faults_in(&reader.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap()).len();
+        assert_eq!(events(), 0);
+        // The session never stops again. A call of another session a moment later finds it still young...
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut store, now * 1000 + 2_000), 0);
+        // ... and one after it has settled records it, from a store the session itself never opened.
+        let mut other = thor_core::event_store::EventStore::new(&db).unwrap();
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 60_000), 1);
+        assert_eq!(events(), 1, "recorded for the session that never stopped again");
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 120_000), 0, "once only");
+    }
+
+    /// A line that was only half written at the last Stop is read whole at the next one.
+    #[test]
+    fn a_line_cut_at_the_old_end_is_read_whole_next_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{SESSION}.jsonl"));
+        let whole = failure_line(OURS, 126, "", "toolu-1");
+        let (front, back) = whole.split_at(whole.len() / 2);
+        std::fs::write(&file, front).unwrap();
+        let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "half a line is no record");
+        std::fs::write(&file, format!("{front}{back}\n")).unwrap();
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
+    }
+
     #[test]
     fn faults_since_reads_only_recently_written_files_under_every_project_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -447,7 +659,7 @@ mod tests {
         faults_in_file_with(&file, &|_| false).into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)).collect()
     }
 
-    /// 2026-10-21 18:43:28 local: Windows logged a shutdown (event 1074) in the
+    /// 18:43:28 local: Windows logged a shutdown (event 1074) in the
     /// very second a lone THOR hook failed with exit 66. No other hook failed.
     #[test]
     fn a_lone_failure_beside_a_logged_shutdown_is_host_wide() {
@@ -488,7 +700,7 @@ mod tests {
         );
     }
 
-    /// 2026-10-06 04:18Z: the PC was suspending, three THOR hooks and a node
+    /// 04:18Z: the PC was suspending, three THOR hooks and a node
     /// hook failed in the same second with exit 66 and no output. That is the
     /// machine, not THOR.
     #[test]

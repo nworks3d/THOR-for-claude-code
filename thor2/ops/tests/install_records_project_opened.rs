@@ -1,12 +1,12 @@
 //! Proof that a successful `install` run opens the project it just read in
 //! the MEMORY itself, not only in the code-index sidecar.
 //!
-//! THE DEFECT THIS GUARDS AGAINST. `install` (no `--project`) reads a
+//! Why: `install` (no `--project`) reads a
 //! repository's code under its resolved project name (`build_project_index`
 //! in `../src/bin/install.rs`), but until `ops::install::record_project_opened`
 //! existed, nothing ever told the MAIN store that name was open. The write
 //! gate's own collection check (`mcp::refuse_a_new_collection`, in
-//! `mcp/src/lib.rs`) passes a project only when a `.thor-project` marker
+//! `mcp/src/collections.rs`) passes a project only when a `.thor-project` marker
 //! names it (which plain `install` never writes) or the scope catalogue
 //! (`serve::lookup::catalog`) already lists it - and the code index is a
 //! sidecar that catalogue never reads. So the very first well-formed note
@@ -16,6 +16,9 @@
 //! Mirrors `install_project_index.rs`'s own sandbox - read its header for why
 //! HOME/USERPROFILE/LOCALAPPDATA/GIT_CONFIG_GLOBAL/GIT_CONFIG_NOSYSTEM are all
 //! pinned to a throwaway directory, and why `--no-mcp` is passed throughout.
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -42,7 +45,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");
@@ -175,6 +178,56 @@ fn a_repository_with_no_commit_gets_no_record() {
     );
 }
 
+/// A first read that failed must be tried again by the next install: it leaves no
+/// empty index file behind that would make the next run say "already read" and
+/// leave searching the code empty for ever.
+#[test]
+fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
+    let base = tempfile::tempdir().unwrap();
+    let repo = base.path().join("late-start");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]); // no commit yet: nothing to read
+    let sandbox = Sandbox::new();
+    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("late-start.db");
+
+    let first = run_install(&repo, &sandbox, &[]);
+    assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
+    assert!(stdout_of(&first).contains("the code here could not be read"), "{}", stdout_of(&first));
+    assert!(stdout_of(&first).contains("Next step"), "the person is told what to do: {}", stdout_of(&first));
+    assert!(!index_db.exists(), "a failed read must not leave an empty index behind: {}", index_db.display());
+
+    // The first commit is made; the next install reads the code, not "already read".
+    git_repo_with_a_file(&repo);
+    let second = run_install(&repo, &sandbox, &[]);
+    assert!(second.status.success(), "stderr: {}", String::from_utf8_lossy(&second.stderr));
+    let said = stdout_of(&second);
+    assert!(said.contains("read this project's code") && !said.contains("was already read"), "{said}");
+    assert!(index_db.exists());
+}
+
+/// For a memory an older install already damaged: an index file with no
+/// commit on record is not a finished read, and the next install reads again.
+#[test]
+fn an_empty_index_an_older_install_left_behind_is_read_again() {
+    let base = tempfile::tempdir().unwrap();
+    let repo = base.path().join("demo-shop");
+    std::fs::create_dir(&repo).unwrap();
+    git_repo_with_a_file(&repo);
+    let sandbox = Sandbox::new();
+    let index_dir = sandbox.local_app_data().join("thor2").join("codeindex");
+    std::fs::create_dir_all(&index_dir).unwrap();
+    // What the old failed read left: a real index file that never got its commit.
+    drop(codeindex::Store::open(&index_dir.join("demo-shop.db")).unwrap());
+
+    let out = run_install(&repo, &sandbox, &[]);
+
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let said = stdout_of(&out);
+    assert!(said.contains("read this project's code") && !said.contains("was already read"), "{said}");
+    let store = codeindex::Store::open(&index_dir.join("demo-shop.db")).unwrap();
+    assert!(store.indexed_commit().unwrap().is_some(), "the commit is on record now");
+}
+
 /// THE IDEMPOTENCY PROOF AT THE CLI LEVEL (the unit-level proof lives beside
 /// `record_project_opened` itself in `../src/install.rs`): running the real
 /// binary twice over the same repository must not duplicate the record.
@@ -214,7 +267,7 @@ fn a_second_install_run_does_not_duplicate_the_record() {
 /// its record some other way) but the main store holds no record naming the
 /// project open. This is what an owner sees after upgrading THOR and
 /// re-running `install` over a repository it had already indexed: the
-/// already-read branch (`Ok(Some(None))` in `../src/bin/install.rs`) used to
+/// already-read branch (`Ok(Some(None))` in `../src/bin/install.rs`) must not just
 /// print its one line and stop, so the gap never closed on its own. Proven
 /// here by running install once to build the sidecar for real, then removing
 /// only the main store - the sidecar lives at an entirely different path

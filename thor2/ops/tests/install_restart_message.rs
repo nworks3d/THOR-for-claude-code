@@ -7,6 +7,9 @@
 //! at a throwaway sandbox, and every install passes `--no-mcp` plus an
 //! explicit `--settings`, so no real file of the machine is ever opened.
 
+mod common;
+use common::InHome;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -15,7 +18,7 @@ fn said(sandbox: &tempfile::TempDir, folder: &Path) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
     cmd.current_dir(folder).arg("--no-mcp").arg("--settings").arg(settings);
     cmd.env("HOME", sandbox.path());
-    cmd.env("USERPROFILE", sandbox.path());
+    cmd.in_home(sandbox.path());
     cmd.env("LOCALAPPDATA", sandbox.path().join("localappdata"));
     cmd.env("GIT_CONFIG_GLOBAL", sandbox.path().join(".gitconfig"));
     cmd.env("GIT_CONFIG_NOSYSTEM", "1");

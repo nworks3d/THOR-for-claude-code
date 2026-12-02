@@ -137,6 +137,80 @@ fn counted(f: &Fixture) -> Option<String> {
     serve::eval_filing::newest_valid_evaluation(&store, Some("demo")).map(|v| v.report)
 }
 
+/// A plain write the connector queued: a global note bound to a host, the shape
+/// the setup guide itself gives as an example.
+fn plain_op(capture: &str, id: &str, text: &str) -> InboxOp {
+    let mut op = InboxOp::new(
+        "remember",
+        json!({
+            "id": id,
+            "kind": "orientation",
+            "text": text,
+            "targets": [{"kind": "host", "value": "staging.example.internal"}],
+            "falsifier": "A request to staging succeeds with the VPN off."
+        }),
+    );
+    op.capture_id = capture.to_string();
+    op
+}
+
+/// One damaged line in the queue does not fail the drain with a bare 500 or park
+/// every write behind it: it is set aside, said, and kept; the writes around it land.
+#[test]
+fn a_damaged_line_in_the_queue_is_set_aside_and_said_and_the_rest_still_lands() {
+    use std::io::Write as _;
+    let f = fixture();
+    inbox::append(&f.inbox, &plain_op("cap-1", "note-before", "The staging server only answers over the VPN; without it every request just times out.")).unwrap();
+    std::fs::OpenOptions::new().append(true).open(&f.inbox).unwrap().write_all(b"this is not json\n").unwrap();
+    inbox::append(&f.inbox, &plain_op("cap-2", "note-after", "Invoices for the shop are exported on the first Monday of every month by the bookkeeper.")).unwrap();
+
+    let (ok, out) = drain(&f);
+
+    assert!(!ok, "a write that did not land is not a clean drain: {out}");
+    assert!(out.contains("OK   remember note-before") && out.contains("OK   remember note-after"), "{out}");
+    assert!(out.contains("could not be read") && out.contains(".unreadable"), "{out}");
+    let store = EventStore::open_existing(&f.main).unwrap();
+    assert!(model::store::show(&store, "note-before").is_ok() && model::store::show(&store, "note-after").is_ok());
+    // The text is kept on the receiver, once, and the next drain is clean.
+    let kept = std::fs::read_to_string(inbox::unreadable_path(&f.inbox)).unwrap();
+    assert_eq!(kept.trim(), "this is not json");
+    let (ok, out) = drain(&f);
+    assert!(ok, "the next drain finds nothing wrong: {out}");
+}
+
+/// A queue that holds nothing but a damaged line is still reported and cleared.
+#[test]
+fn a_queue_of_only_a_damaged_line_is_reported_once_and_cleared() {
+    use std::io::Write as _;
+    let f = fixture();
+    std::fs::OpenOptions::new().create(true).append(true).open(&f.inbox).unwrap().write_all(b"{\"broken\n").unwrap();
+
+    let (ok, out) = drain(&f);
+    assert!(!ok && out.contains("could not be read"), "{out}");
+    let (ok, out) = drain(&f);
+    assert!(ok, "reported once, then clean: {out}");
+}
+
+/// A batch served again because its ack never arrived must not be applied
+/// twice. The second serving here is the same call, with the same capture id.
+#[test]
+fn a_batch_served_again_after_a_failed_ack_is_not_applied_twice() {
+    let f = fixture();
+    let op = plain_op("cap-9", "note-once", "The staging server only answers over the VPN; without it every request just times out.");
+    inbox::append(&f.inbox, &op).unwrap();
+    let (ok, out) = drain(&f);
+    assert!(ok, "{out}");
+
+    // The ack that did not arrive: the receiver serves the same call again.
+    inbox::append(&f.inbox, &op).unwrap();
+    let (ok, out) = drain(&f);
+
+    assert!(ok, "a replay is not a lost write: {out}");
+    assert!(out.contains("SKIP remember note-once") && out.contains("already applied"), "{out}");
+    let store = EventStore::open_existing(&f.main).unwrap();
+    assert_eq!(store.get_events_by_entity("note-once").unwrap().len(), 1, "applied once");
+}
+
 /// A queued report with a matching attestation counts as the project's
 /// evaluation, and its machine section says what a copy covers and what it
 /// does not.

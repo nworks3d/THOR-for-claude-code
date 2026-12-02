@@ -14,7 +14,7 @@
 //!   prompt naming no action and no declared target renders to zero bytes,
 //!   never a "closest N" fallback.
 //! - `a_heavy_note_ranks_exactly_as_the_same_rule_did` - a rule THOR's trial
-//!   puts on the note track (step 8) keeps its severity and ranks exactly
+//!   puts on the note track keeps its severity and ranks exactly
 //!   where the same rule ranked before its trial.
 
 use intent::Action;
@@ -218,7 +218,7 @@ fn a_prompt_that_resolves_to_nothing_gets_an_empty_block() {
     assert_eq!(block.map(|s| s.len()).unwrap_or(0), 0, "zero bytes, not almost zero");
 }
 
-/// Step 8: a heavy rule whose trial finds no working tooth becomes a note -
+/// A heavy rule whose trial finds no working tooth becomes a note -
 /// stored without a check, labelled `teeth:note`, its severity kept. A note
 /// still arrives at its moment, ranked by its severity: it must rank exactly
 /// where the same rule ranked before its trial, among heavier and lighter

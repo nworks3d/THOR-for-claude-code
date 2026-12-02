@@ -31,7 +31,14 @@ Words used once, in plain language:
   match ("Nothing was installed").
 - You notice: a few lines of plain output. On Windows the program files are un-blocked so Windows does
   not warn on each start; if Microsoft's C++ runtime is missing, the script stops and prints the one
-  winget command to fix it.
+  winget command to fix it. On Windows the same command is also how THOR is updated, while Claude Code
+  is open: the download is unpacked into a new folder inside the install folder, and each file is then
+  replaced by renaming the old one aside (name plus .old-date-time), moving the new one in and deleting
+  the old ones afterwards. A running program cannot be overwritten or deleted but can be renamed, so
+  its old file stays and the old program keeps running until it is started again (for the note-saving
+  program that is when Claude Code is restarted); the script says so in plain words, and the next run
+  deletes the leftovers. If anything fails halfway every file is put back and the script says so. The
+  person is never asked to paste anything.
 - Refuse or change: set THOR_HOME to unpack elsewhere; set THOR_NO_SETUP=1 to unpack only and run the
   setup yourself later. Reading the script first is encouraged (README.md:391-394).
 
@@ -62,7 +69,12 @@ Words used once, in plain language:
   when the hooks had --db in the wrong place and every hook would have exited with an error silently.
 - You notice: "connected THOR to Claude Code". settings.json is first copied to settings.json.bak (only once: an existing .bak is never replaced, so it keeps your file as it was before THOR), nothing
   that is not THOR's is ever removed, a second run changes nothing, and a hook that points at a program
-  that no longer exists is repointed (reported) instead of duplicated.
+  that no longer exists is repointed (reported) instead of duplicated. Claude Code's folder is found the
+  way Claude Code finds it: the folder CLAUDE_CONFIG_DIR names when that is set, else ~/.claude (its state
+  file is .claude.json inside that folder, else ~/.claude.json); the installer, the uninstall, doctor and
+  the plan check all read that one rule. The settings file, the state file, the .bak copy and THOR's own
+  files are each written to a temporary file in the same folder and renamed over the old one, so Claude
+  Code (or a crash) never meets half a file.
 - Refuse or change: --settings writes to another file. `install --set-connections off --db <memory>`
   removes only THOR's own four entries (the daily safety copy's entry stays), remembers the no in
   install-choices.json beside the memory, and a later plain install says so in one line and wires nothing;
@@ -92,11 +104,21 @@ Words used once, in plain language:
   .mcp.json. Takes effect only after a restart.
 
 ### A7. It points git at a shared set of hooks for every repository
-- What: it writes small dispatcher scripts for nine git events into a folder beside the memory and sets
-  git's global core.hooksPath to it. After a commit, a merge or pull, a rebase and a branch switch the matching hooks refresh the project's
-  code reading. Every dispatcher then runs that repository's own hook, so nothing already there stops.
+- What: it writes small dispatcher scripts into a folder beside the memory, one for each of the 26 kinds
+  of hook that git looks up by name (githooks(5), git 2.55), and sets git's global core.hooksPath to it.
+  After a commit, a merge or pull, a rebase and a branch switch the matching hooks refresh the project's
+  code reading. Every dispatcher then runs that repository's own hook of the same name with the same
+  arguments, so what a repository already has keeps working. Two kinds get no dispatcher on purpose:
+  push-to-checkout (git runs a hook of that name INSTEAD of its own working-tree update after a push, so a
+  file that only passes control on would break that for everyone; a repository's own hook of that name
+  does not run under the shared folder) and fsmonitor-watchman (git runs the program named in
+  core.fsmonitor itself, never through the hooks folder, so nothing goes quiet). A kind that a newer git
+  adds is not covered until it is added to the list. A repository that sets its own core.hooksPath is not
+  covered at all: that setting wins over the machine-wide one, so THOR's hooks (the code refresh and the
+  media gate of A7b) do not run there, and THOR does not change that repository's setting.
+  `git config --show-origin core.hooksPath` run in the repository shows which one is in force.
 - Why: an index three days behind made 83 percent of "who uses this" answers point at a wrong line,
-  against 0 percent when fresh (githooks.rs:3-14). A naive hooksPath would silently switch off a
+  against 0 percent when fresh (see the top of githooks.rs). A naive hooksPath would silently switch off a
   repository's own pre-commit gate, so every dispatcher hands control back.
 - You notice: two lines ("told git to use them", "your own git hooks keep working"). If git is not
   installed this step is skipped with a friendly line.
@@ -131,7 +153,8 @@ Words used once, in plain language:
   still a video), and a name with a double quote, backslash, tab or newline is shown by git in quotes with
   escapes and printed that way. It fails open: a missing helper program (sed, awk, git cat-file with
   formats) finds nothing and the commit goes on. It needs the shared hooks of A7, so it is not active
-  where another tool already owns core.hooksPath, and an existing install gets it by running the
+  where another tool already owns core.hooksPath, nor in a repository that sets its own core.hooksPath,
+  and an existing install gets it by running the
   installer once more (it rewrites a dispatcher whose text changed). The folder THOR keeps its backup in
   (A16) is left out on purpose: the backup program sets `thor.mediagate.enabled` to `false` in that folder's
   own git config each time it makes a copy, because a copy of the memory can be above the limit, and no
@@ -205,10 +228,10 @@ Words used once, in plain language:
   that clearly reads as another of those languages (plain prose of 200+ characters and 30+ words, code, quotes, paths
   and helper reports left out, decided by counting function words) is sent back once to be rewritten. The owner's last
   prompt is not consulted, so it also works right after an English machine message.
-- You notice: see C4. Some trigger words are Dutch ("gepusht", "kun je checken"). On the first
-  prompt you type in a session your assistant also gets one short line with the length limit of the
-  length rule (once per session, read from the rulebook itself, nothing when the rule is not in your
-  file), so the first answer is already short instead of being written twice.
+- You notice: see C4. Some trigger words are Dutch ("gepusht", "kun je checken"). On every
+  prompt you type your assistant also gets one short line with the length limit of the
+  length rule (read from the rulebook itself, nothing when the rule is not in your
+  file), so an answer is short the first time instead of being written twice.
 - Refuse or change: `install --set-reply-rules off --db <memory>` sets the whole file aside (your own
   edits are kept and come back with `on`) and remembers the no, so a later plain install does not write it
   again; to change one rule, edit its reminder line or delete its entry. Never overwritten once present. One more field is available but no rule uses it in the file:
@@ -292,7 +315,8 @@ Words used once, in plain language:
 
 ### A16. Backup is a first-session choice (item 10); the install arranges none
 - What: THOR has a backup program (backup.exe) that exports the memory to a git repository, with a
-  remote called "nas" preferred, and doctor reports where the last copy went. A fresh install makes no
+  remote called "nas" preferred, and doctor reports where the last copy went (for a local copy it says
+  "on this computer only" and that a copy that stays here does not survive a dead disk). A fresh install makes no
   backup and wires no hook for it: nothing is backed up until you choose, at the first session (item 10)
   or later. The choices are install --set-backup local|<place>|off. "local" is a git folder beside the
   memory (backup-repo) with no remote, so nothing leaves the machine; a place (a NAS folder, another
@@ -321,7 +345,7 @@ Words used once, in plain language:
   environment variables THOR_COPY_FROM, THOR_COPY_SCOPES, THOR_COPY_GLOBAL, THOR_COPY_WHOLE that the one-line download
   passes on). Instead of making a memory of its own, the install builds a read-only copy from your
   backup, writes a small marker file (thor-copy.json) beside it that makes every hook read-only, connects
-  the four hooks and the reply-tidying file, and registers nothing that could write: no note-saving tool,
+  the four hooks and the reply-tidying file (the main machine's own file only for a copy of the whole memory; a selective copy keeps the small default one, because the main machine's can name its owner and other projects), and registers nothing that could write: no note-saving tool,
   no machine-wide git hooks, no /thor-eval. You can name the projects the copy holds (--scope, repeatable)
   and whether it holds the general rules (--include-global); with neither you get the project of the folder
   you ran it in, and --whole-memory (or THOR_COPY_WHOLE=1 in the one-line download) copies everything and
@@ -361,7 +385,7 @@ Words used once, in plain language:
 - What: a write that would open a new collection is refused unless the owner named it; the assistant
   must repeat the owner's exact word (new_collection_named_by_owner). Library shelves work the same.
 - Why: twice in two days (store of the owner) a personal register was filed under a name nobody chose,
-  and a reminder in a tool description did not change that; a gate did (mcp/src/lib.rs:538-550).
+  and a reminder in a tool description did not change that; a gate did (mcp/src/collections.rs, refuse_a_new_collection).
 - You notice: the assistant asks "what should the new one be called?" instead of filing it.
 - Refuse or change: you can name it; you cannot make the assistant skip the question.
 
@@ -446,10 +470,25 @@ Words used once, in plain language:
 - You notice: a refusal with the real calls listed.
 - Refuse or change: narrow it, or accept_refusing with a reason.
 
+### B11b. A rule yields when you asked for the step yourself
+- What: a refusal by one of your rules says how it yields. Your assistant gives your whole message, quoted
+  behind the words `owner asked:`, either inside the repeated step (a command, a helper's brief) or, for a
+  step with no room for it such as a file edit, in a line of its own right before repeating the step
+  unchanged. THOR checks that the quote is one of the last two messages you typed and lets the step through,
+  once.
+- Why: on 2026-11-30 a rule "never start a visible window" stopped a login page its owner had just asked
+  to see. A rule is there to stop the assistant from drifting, not to stop you.
+- You notice: nothing extra is asked of you. Every step let through this way is listed in the next
+  weekly check and by `doctor`, with the rule, the step and your words, so you can see when your words
+  were used for something you did not ask.
+- Refuse or change: a rule tagged `owner-approval` (one that asks for your go-word) never yields this way,
+  and neither does the protection of THOR's own files.
+
 ### B12. No secret tokens in a note
-- What: the text and falsifier of every note are scanned for token shapes (Stripe-style keys, GitHub
+- What: every note (its text, falsifier, key, tags, anchors and check) and every other argument of a
+  writing call (a reason, a disputed call, a place) is scanned for token shapes (Stripe-style keys, GitHub
   tokens, Slack, AWS keys, tskey-, sk-ant-, AIza, JWTs, PEM private-key headers) with minimum lengths.
-  A hit is refused, showing the first six and last two characters only.
+  A hit is refused, showing only the four characters every token of that shape starts with and its length.
 - Why: the log is append-only and the backup copies every write, so a stored secret can never be removed,
   only rotated. Write where the secret lives instead.
 - You notice: a refusal that says to rotate it if it was real. Doctor warns if an old note already holds one.
@@ -607,6 +646,18 @@ remembers per session how far it has looked, so a long conversation does not mak
   flag. In the default mode the wrong-sink check (a write to CLAUDE.md, BRAND.md, AGENTS.md or a
   decisions/ folder while a decision is owed) only warns; it blocks only when the judge mode ruled.
 
+### C2b. A Report that holds an owner agreement is pointed out
+- What: after a successful remember or revise of an ordinary Report (not an evaluation report), THOR reads
+  its sentences. A sentence counts as a possible owner agreement when the capture rulebook recognises it
+  (the file beside the store wins, else the built-in default list) or when it has at least 5 words and at
+  least 60% of its words occur in one of the owner's recent messages in this session (found without a
+  trigger word). Questions are skipped; rulebook hits come first, then echo hits, at most 3; on a revise
+  only the new sentences count. The reply gets one extra line, "[THOR] This Report holds N sentence(s)
+  that may be an owner agreement ...", with a remember template to fill in.
+- Why: a Report never fires, so a decision stored as one never comes back where it matters.
+- You notice: one extra line in the reply to a Report write. It only informs: nothing is refused or held.
+- Refuse or change: no setting; the phrase list is the capture rulebook of F3.
+
 ### C3. A note stored onto a place too full to ever show it
 - What: if THIS session wrote a note onto a place that cannot show it, the turn is held until the
   assistant folds, moves or retracts (B8), or marks the place crowded-on-purpose.
@@ -634,8 +685,8 @@ remembers per session how far it has looked, so a long conversation does not mak
   anything below Max, or a plan THOR could not read) a valid report covers the next 7 days, whatever is
   found. On Max it is the same week, but it goes daily (a report covers the next 24 hours) while the
   project shows rot (a defect, a false-block sweep hit, an owed batch or dispute item, a report that
-  did not count, a rule owed a verdict that was shown in a session of the project since the last
-  evaluation started - a debt that fired nowhere since then is on no list and is not rot - a THOR bug
+  did not count, something the last evaluation listed and left open - the backlog of verdicts that no
+  evaluation listed yet is not rot, since one evaluation lists at most 15 of them - a THOR bug
   candidate), and back to weekly once a counting evaluation finds none. There
   is no re-ask after a few hours of work. Any project worked in during the last 7 days with no valid
   review in 7 days is due regardless.
@@ -711,6 +762,26 @@ remembers per session how far it has looked, so a long conversation does not mak
   the newest start of the project whose pass finished, so over successive evaluations every rule gets its
   turn.
 
+### C6b. The last question of every evaluation: what would you change about THOR
+- What: step 7 of the routine asks "What would you change about THOR, from what happened in this
+  project?". Each answer is fixed now, a THOR-CHANGE line, or one-off (not allowed when the same point was
+  in the previous report). A line reads `THOR-CHANGE: <change> | <what happened, with evidence> | <what it
+  fixes>`, or `THOR-CHANGE: none`. A line that is not well formed is always refused when the report is
+  filed, and the report of an evaluation with something to do needs at least one line. THOR checks that
+  the line is there, not that it is true.
+- Maintainers: `serve --db <store> thor-changes [--project P] [--all]` lists the points of all projects
+  together, the same wish from several projects as one point, most reports first, with id, count,
+  projects and dates. `--done <id> --note "..."` marks a point acted on (a later line that matches it is
+  counted in the footer, so a point that comes back is noticed) and `--undo-done <id>` reopens it.
+  Beside the store: thor-change-done.json, thor-change-listed.json and thor-maintainer-project.json.
+  A project whose working copy holds thor2/core/Cargo.toml naming thor-core, or one named with
+  `install --set-maintainer-project <name>` (`off` removes it), gets a line at session start, an
+  informational paragraph under the evaluation start note and the Stop ask, and a doctor --eval line
+  "THOR changes open:".
+- Why: the people who maintain THOR can only fix what the sessions say, in one fixed form, across projects.
+- You notice: a few more lines in the weekly report. None of the maintainer lines ever holds a turn.
+- Refuse or change: install --set-maintainer-project off; the filing format itself is built in.
+
 ### C7. Open points and the owner's queue
 - What: for things only the owner can lift (a project without a working copy, a mid-change checkout, a
   full place), THOR writes and closes its own "open points". Ones still open after a valid review go to
@@ -758,8 +829,8 @@ remembers per session how far it has looked, so a long conversation does not mak
 ### D1. A forbidden fragment in a command
 - What: a rule with a "forbidden" check refuses a command containing its fragment as whole words
   (--force does not match inside --force-with-lease), in any part of the call: after cd, on a later
-  line, inside ssh "...", bash -c, $(...), behind a pipe, past a wrapper (timeout, env with -i and
-  NAME=value, nice, ionice, stdbuf, time, sudo, doas, nohup, exec, setsid, xargs with its options,
+  line, inside ssh "...", bash -c, su -c, script -c, docker exec, $(...), behind a pipe, past a wrapper (timeout, env with -i and
+  NAME=value, nice, ionice, stdbuf, time, sudo, doas, nohup, exec, setsid, wsl, parallel, xargs with its options,
   `find -exec` and `-execdir`: the wrapped command is read as a command of its own, so a requires or
   owner-approval rule binds to it too). Text that only mentions
   the command (echo, grep, a heredoc, a comment) is not a call.
@@ -811,7 +882,13 @@ remembers per session how far it has looked, so a long conversation does not mak
   after the command (or after one subcommand word), not anywhere in the call.
 
 ### D5. Searching is never refused
-- What: Grep or Glob that names a file or folder brings up the notes anchored there, only to inform.
+- What: Grep or Glob that names a file or folder brings up the notes anchored there, only to inform. A
+  plain memory lookup (the lookup tool, or `serve search`) leaves evaluation reports out and says "(N
+  evaluation report(s) left out; pass kind: report or include_evaluations: true)", also when nothing
+  else matched (on the command line `--kind report` or `--include-evaluations`). They stay with kind
+  report, the flag, a query naming evaluation-report, an eval-... query or a whole id. Other Reports
+  rank after rules, orientations and chunks; an exact id hit stays first; a project with no query lists
+  everything.
 - Why: a search is not a write.
 - You notice: notes appear, nothing blocks.
 - Refuse or change: built in.
@@ -1035,7 +1112,14 @@ remembers per session how far it has looked, so a long conversation does not mak
 - What: "doctor --db <memory>" prints a plain summary (OK or PROBLEM, each with one next step), then a long
   report: memory healthy, falsifiers, dead anchors, secrets in notes, how many rules can truly refuse
   (2 of 2999 when first measured on 2026-08-06), working copies, evaluation status, backup, the volume
-  of what was shown. A missing language model is not a problem.
+  of what was shown. The summary also says PROBLEM when the memory cannot be written to, when THOR set
+  one of its own state files aside as damaged in the last 7 days (it names the file), and when Claude
+  Code could not start one of THOR's hooks. A memory file another program holds for a moment is tried
+  again for up to two seconds first, and one on a drive or network place that is switched off is worded
+  "could not be reached just now", never as damage. One line says whether search by meaning is on and,
+  when it is not, why. A missing language model is not a problem: THOR works fully without it. The fast
+  form (`doctor --eval`) also runs the chain check of the event log, and one doctor run reads that log
+  once, not once per line.
 - Why: a safety net nothing is attached to looks exactly like a safety net that works.
 - You notice: nothing until you run it, or the assistant does.
 - Refuse or change: it changes nothing.

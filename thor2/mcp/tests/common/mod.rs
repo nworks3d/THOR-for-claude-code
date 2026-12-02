@@ -417,14 +417,14 @@ pub fn queued(inbox: &Path) -> Vec<thor_core::inbox::InboxOp> {
     thor_core::inbox::read_all(inbox).unwrap()
 }
 
-// ------------------------------------------------ one Claude Code session (step 15)
+// ------------------------------------------------ one Claude Code session
 //
 // THE SHARED ATTESTED FIXTURE for the tool server's own tests: a simulated
 // Claude Code session that calls THOR's tools the way Claude Code does, over
 // the real compiled binaries - the `mcp` server, and the `serve` hook beside
 // it that Claude Code runs before each call and at each Stop. Every line of
 // the session's transcript is written in the order Claude Code writes it
-// (step 1 of the build, answers 5 and 6): the tool_use line first, then the
+// The tool_use line first, then the
 // call (carrying `_meta`), then the hook's attachments, then the result.
 
 /// The `serve` binary built beside `mcp`. A plain message when it is not
@@ -582,6 +582,22 @@ impl Session {
         }))
     }
 
+    /// The session's Stop where the evaluation is asked for: a due evaluation is prepared by a
+    /// background program (`serve::eval_worker`), so the first Stop holds the turn with one line.
+    /// This waits for that program, then runs the Stop that shows the finished note.
+    pub fn stop_when_prepared(&self) -> String {
+        let first = self.stop();
+        if !first.contains("preparing it in a background program") {
+            return first;
+        }
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while serve::eval_worker::alive(&self.db, &self.id, "demo") {
+            assert!(std::time::Instant::now() < give_up, "the background program did not finish: {first}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        self.stop()
+    }
+
     /// Every recorded verification of a write on `id`.
     pub fn verdicts(&self, id: &str) -> std::collections::HashMap<i64, model::store::WriteVerdict> {
         model::store::recorded_write_verdicts(&events_of(&self.db, id))
@@ -595,7 +611,7 @@ impl Session {
 
 /// The last event of `id` of `kind`.
 pub fn last_of(db: &Path, id: &str, kind: EventKind) -> thor_core::event_store::Event {
-    events_of(db, id).into_iter().filter(|e| e.kind == kind).last().unwrap_or_else(|| panic!("no {kind:?} on {id}"))
+    events_of(db, id).into_iter().rfind(|e| e.kind == kind).unwrap_or_else(|| panic!("no {kind:?} on {id}"))
 }
 
 /// The seq a reply names as "event seq N".

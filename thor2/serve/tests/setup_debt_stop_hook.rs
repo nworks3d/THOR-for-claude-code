@@ -84,7 +84,7 @@ fn declare_setup_note(store: &mut thor_core::event_store::EventStore) {
 
 // ------------------------------------------------------------- the block
 
-/// THE DEFECT THIS PREVENTS: setup being only prose in the note's own body,
+/// Why: setup being only prose in the note's own body,
 /// exactly as easy to skip as any other sentence a busy session is handed.
 #[test]
 fn a_live_setup_note_holds_the_turn_and_names_both_conditions() {

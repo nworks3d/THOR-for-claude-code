@@ -1,7 +1,7 @@
-//! A try never hangs live - and since step 8 of the two tracks there is no
+//! A try never hangs live - and there is no
 //! separate "try" any more: every write IS the trial.
 //!
-//! MEASURED (2026-09-27, a fresh evaluation on the real store): to be allowed
+//! MEASURED (a fresh evaluation on the real store): to be allowed
 //! a reason, a session hung a check it already knew was too broad, and for
 //! about a minute that check refused every store write that mentioned the
 //! file it named. `revise` then grew a `trial_check` field that tried a check

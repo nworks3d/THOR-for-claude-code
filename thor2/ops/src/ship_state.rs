@@ -5,8 +5,8 @@
 //! fixed file name in the store's own directory, never derived from the
 //! store's own file name, never inside a project.
 //!
-//! THE DEFECT THIS FILE EXISTS TO CLOSE. Before it, nothing on disk said
-//! when a ship had last actually succeeded. On 2026-08-17 the receiver on
+//! Why: Before it, nothing on disk said
+//! when a ship had last actually succeeded. On the receiver on
 //! the owner's NAS began refusing the hourly ship, the client hung instead
 //! of failing (see `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), and the
 //! scheduled task sat in a ghost "Running" state for four weeks with
@@ -57,7 +57,7 @@ pub struct ShipState {
     /// One line saying why the MOST RECENT attempt failed, or `None` when
     /// it succeeded. A success always clears this (see `record_success_at`)
     /// - so this being `Some` means precisely "the last attempt failed",
-    /// never a stale error a later success already overwrote.
+    ///   never a stale error a later success already overwrote.
     #[serde(default)]
     pub last_attempt_error: Option<String>,
 }
@@ -68,7 +68,7 @@ pub struct ShipState {
 /// state lives in git history instead of a sidecar; here there is no git
 /// history to read, so this is the smallest file that fits).
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("sync-ship-state.json")
+    thor_core::sidecar::beside(db, "sync-ship-state.json")
 }
 
 /// Read the last recorded successful ship, or `None` when this machine has
@@ -143,7 +143,7 @@ fn write(db: &Path, state: &ShipState) -> std::io::Result<()> {
     // degrades to an empty object (parsed back as defaults by `read`)
     // rather than panicking a scheduled task on its way out the door.
     let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path_for(db), json)
+    serve::store_dir::write_always(&path_for(db), json)
 }
 
 #[cfg(test)]
@@ -195,7 +195,7 @@ mod tests {
         );
     }
 
-    /// THE BACKWARD-COMPATIBILITY GUARANTEE step 1 requires: a sidecar
+    /// Backward compatibility: a sidecar
     /// written by the code before this file grew the new fields must still
     /// parse, with every new field defaulting rather than failing to parse
     /// at all.

@@ -24,12 +24,12 @@
 //!   a check (K8(a));
 //! - a reason a DERIVED tooth does not force, when the check would refuse it
 //!   - but only a call from another session than the one writing the rule,
-//!   made before the rule's first refused write (K8(c), D6): a call planted
-//!   by the writing session, or after THOR refused it once, stops nothing;
+//!     made before the rule's first refused write (K8(c), D6): a call planted
+//!     by the writing session, or after THOR refused it once, stops nothing;
 //! - counted for the majority question (K8(d)), when it is whole.
 //!
 //! CUT CALLS (F20). A trigger is stored cut at `deliver::TRIGGER_LIMIT`
-//! characters (120 before step 30, `LEGACY_TRIGGER_LIMIT`), or as an excerpt
+//! characters (120 `LEGACY_TRIGGER_LIMIT`), or as an excerpt
 //! with "..." marks where it is cut. A call of exactly either limit, or with
 //! marks, is marked cut and its partial end token(s) dropped. A cut call is never evidence that a literal
 //! is ABSENT: it never counts as a call a check lets through, never toward
@@ -37,7 +37,7 @@
 //! hit only when its visible part carries the literal.
 
 use std::collections::HashMap;
-use thor_core::event_store::{EventKind, EventStore};
+use thor_core::event_store::{Event, EventKind, EventStore};
 
 use crate::attest::is_uuid_shaped;
 use crate::deliver::{LEGACY_TRIGGER_LIMIT, TRIGGER_LIMIT};
@@ -232,7 +232,24 @@ impl Corpus {
         let Ok(events) = store.events_of_kinds(&[EventKind::ItemServed, EventKind::GateRefused], self.last_seq) else {
             return;
         };
-        for e in &events {
+        self.take_in(&events, store);
+    }
+
+    /// The corpus of a log a caller already holds whole (`events`, in log
+    /// order): the same corpus `load` builds, without asking the store for
+    /// the log a second time. `store` is only asked where each session worked.
+    pub fn load_from(events: &[Event], store: &EventStore) -> Corpus {
+        let mut corpus = Corpus::default();
+        let served_or_refused: Vec<&Event> =
+            events.iter().filter(|e| matches!(e.kind, EventKind::ItemServed | EventKind::GateRefused)).collect();
+        corpus.take_in(served_or_refused, store);
+        corpus
+    }
+
+    /// Take in `events` - served and refused events only, in log order, all
+    /// newer than `last_seq` - and rebuild the list.
+    fn take_in<'e>(&mut self, events: impl IntoIterator<Item = &'e Event>, store: &EventStore) {
+        for e in events {
             self.last_seq = self.last_seq.max(e.seq);
             if !is_uuid_shaped(&e.session_id) {
                 continue;
@@ -271,7 +288,7 @@ impl Corpus {
     /// Where each session of the log worked, from the sidecar beside the store.
     /// The log keeps no folder for a call, so this is the one answer to "whose
     /// project was it made in" - the project the session LAST worked in
-    /// (step 29). Best effort: no sidecar, no answer.
+    /// Best effort: no sidecar, no answer.
     fn learn_session_projects(&mut self, store: &EventStore) {
         let Some(db) = store.path() else { return };
         let state = crate::usefulness::read_eval_debt_state(&db);
@@ -292,7 +309,7 @@ impl Corpus {
     /// Whether every session that made `call` is known to have last worked in a
     /// project other than `project`: a rule of `project` is then not what the
     /// hook would have applied to it, and the trial must not count it as one
-    /// that rule refuses (field 2026-10-02: 57 pushes made in two other
+    /// that rule refuses
     /// repositories counted against a project's push ban). A session this
     /// corpus knows nothing about keeps its calls counted.
     pub fn made_elsewhere(&self, call: &RealCall, project: &str) -> bool {
@@ -383,7 +400,7 @@ mod tests {
         store.get_events_by_entity("r").unwrap().last().unwrap().seq
     }
 
-    /// A served event the way a build before step 30 wrote it: the trigger
+    /// A served event the way a build wrote it: the trigger
     /// cut hard at 120 characters.
     fn served_by_an_older_build(store: &mut EventStore, session: &str, trigger: &str) {
         let body = serde_json::json!({"served_at": "2026-09-28T00:00:00Z", "trigger": trigger}).to_string();
@@ -391,7 +408,7 @@ mod tests {
     }
 
     fn refused(store: &mut EventStore, session: &str, target: &str) {
-        crate::deliver::record_gate_outcome(store, session, session, "hook", "2026-09-28T00:00:01Z", true, "r", target);
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: "hook", at: "2026-09-28T00:00:01Z", refused: true, entity_id: "r", target, tool_use_id: None });
     }
 
     fn texts(corpus: &Corpus) -> Vec<&str> {
@@ -442,6 +459,33 @@ mod tests {
         corpus.refresh(&store);
         assert_eq!(texts(&corpus), vec!["git push --force origin main"]);
         assert_eq!(corpus.calls()[0].sessions.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), vec![S2]);
+    }
+
+    /// The corpus built from a log the caller already holds whole is the corpus
+    /// the store would give: same calls, refusals, prompt words and last seq.
+    #[test]
+    fn a_corpus_from_a_log_already_read_is_the_corpus_the_store_gives() {
+        let mut store = EventStore::in_memory().unwrap();
+        served(&mut store, S1, "git push origin main");
+        served(&mut store, S2, "git push origin main");
+        served(&mut store, S1, "git push --force origin main");
+        refused(&mut store, S1, "git push --force origin main");
+        served(&mut store, S2, "(prompt) backup, quoter");
+        served(&mut store, S2, "session start");
+        served(&mut store, "probe-1", "git push origin probe");
+        refused(&mut store, "probe-1", "git push origin probe");
+        served(&mut store, S1, "cd sub && ssh nas 'git status'");
+        store.append_event(S1, S1, "hook", EventKind::GateStoodAside, "r", None, "{}").unwrap();
+
+        let asked = Corpus::load(&store);
+        let held = Corpus::load_from(&store.get_all_events().unwrap(), &store);
+
+        assert!(!asked.calls().is_empty() && !asked.refused().is_empty() && asked.prompted("backup"));
+        assert_eq!(format!("{:?}", held.calls()), format!("{:?}", asked.calls()));
+        assert_eq!(held.refused(), asked.refused());
+        assert_eq!(held.prompted, asked.prompted);
+        assert_eq!(held.session_projects, asked.session_projects);
+        assert_eq!(held.last_seq(), asked.last_seq());
     }
 
     /// G7a.2: boundaries - `--force` is not a hit in `--force-with-lease`,
@@ -500,7 +544,7 @@ mod tests {
         assert!(!whole.cut && whole.text == "git push origin main");
     }
 
-    /// Field test 5 (D2): the log used to keep 120 characters of a call, so
+    /// Field test 5 (D2): the log must not keep 120 characters of a call, or
     /// most real `ssh ... docker exec ... sh -c "..."` calls were cut and the
     /// trial could not see the literal. A call of a few hundred characters is
     /// now recorded and read whole.
@@ -608,7 +652,7 @@ mod tests {
         assert!(!code.contains("split_whitespace().any("), "no matcher of its own");
     }
 
-    /// Step 29: the log keeps no folder for a call, so a session's project comes
+    /// The log keeps no folder for a call, so a session's project comes
     /// from the sidecar beside the store. A call made only by sessions that last
     /// worked in ANOTHER project is not one this project's rule would have met.
     #[test]

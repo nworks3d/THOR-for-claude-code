@@ -5,10 +5,10 @@
   "description": "Local memory for coding agents; a rule with a proof can refuse. Full install with hooks: the repo.",
   "version": "2.6.14",
   "repository": {
-    "url": "https://github.com/nworks3d/THOR-for-claude-code",
+    "url": "https://github.com/nworks3d/THOR-memory-bible-for-AI",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/nworks3d/THOR-for-claude-code",
+  "websiteUrl": "https://github.com/nworks3d/THOR-memory-bible-for-AI",
   "packages": [
     {
       "registryType": "oci",

@@ -85,7 +85,7 @@ pub use model::normalize::target_matches;
 /// feed `absent_guard::scoped_target_matches`'s own root-aware Path/Dir
 /// comparison - see that function's own doc comment for why a bare
 /// `target_matches` let a project-scoped, repo-relative anchor reach a file
-/// far outside the project (measured 2026-09-08).
+/// far outside the project.
 fn binding_matches(binding: &Binding, input: &ServeInput, item_project: Option<&str>, commands: &[Vec<Segment>]) -> bool {
     binding_matches_directly(binding, input, item_project, commands) || route_of(binding, input).is_some()
 }
@@ -123,7 +123,7 @@ fn binding_matches_directly(binding: &Binding, input: &ServeInput, item_project:
         // segment suffix - so a real, argument-bearing command essentially
         // never matched, and every fact anchored to a command was silent at
         // the exact moment it was written for. Reproduced against the real
-        // store on 2026-08-14 on the rule guarding repo visibility.
+        // store on the rule guarding repo visibility.
         //
         // The guard arm had already solved this and said so in its own doc
         // comment; the serving path simply never used it. This is that one
@@ -242,8 +242,8 @@ pub fn resolve_place(item: &Item, named: &str) -> Result<String, String> {
     ))
 }
 
-/// THE READ-ONLY RULE (step 32). A call that only looks (`cat`, `grep`, `ls`,
-/// `git diff` ... - `read_only::is_read_only_call`) cannot break what a fact
+/// THE READ-ONLY RULE. A call that only looks (`cat`, `grep`, `ls`,
+/// `git diff`... - `read_only::is_read_only_call`) cannot break what a fact
 /// about CHANGING a file is about, so a fact reached on such a call only
 /// through a file or directory anchor is served when its text names the reader
 /// that is running (`grep`, `git diff`: a fact about reading with that tool,
@@ -356,14 +356,20 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
             //    else is true of it. This band is what makes the rest of this
             //    ordering safe to change at all.
             .then_with(|| irreversible(&a.item).cmp(&irreversible(&b.item)))
-            // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. Measured on
-            //    the owner's store, 2026-08-09: opening the busiest file in it
-            //    showed four general warnings about deploying and none of the
-            //    twelve facts about that very file, because severity decided
-            //    everything and closeness was never consulted across bands. A
+            // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. If severity decided
+            //    everything and closeness were never consulted across bands, opening the
+            //    busiest file would show general warnings about deploying and none of the
+            //    facts about that very file. A
             //    general rule still reaches you at the moment it is about; the
-            //    specific one has only this one chance.
-            .then_with(|| anchored_at_a_place(&b.item).cmp(&anchored_at_a_place(&a.item)))
+            //    specific one has only this one chance. This holds for files,
+            //    folders AND commands: a note bound to the very command being
+            //    run (`git tag`) is read before the notes that only reach the
+            //    call through the broad moment it maps to (commit); otherwise the
+            //    notes bound to the command itself are never shown.
+            .then_with(|| {
+                let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
+                at_a_place(b).cmp(&at_a_place(a))
+            })
             // 2b. AND AMONG PLACES, THE EXACT ONE FIRST. Since a directory
             //     anchor reaches the files inside it (see
             //     `normalize::target_matches`), one rule about a whole tree
@@ -433,6 +439,17 @@ fn at_this_exact_place(item: &Item, input: &ServeInput) -> bool {
             model::normalize::normalize_target(value) == model::normalize::normalize_target(v)
         }),
         _ => false,
+    })
+}
+
+/// Is one of this item's Command bindings reached by the call itself? The very
+/// matcher that put it into the pool (`binding_matches_directly`), so a
+/// command that does not match the call, or one reached only through a
+/// script's content, gets nothing.
+fn bound_to_this_command(item: &Item, input: &ServeInput, commands: &[Vec<Segment>]) -> bool {
+    item.bindings.iter().any(|b| {
+        matches!(b, Binding::Target { kind: TargetKind::Command, .. })
+            && binding_matches_directly(b, input, item.project.as_deref(), commands)
     })
 }
 
@@ -540,7 +557,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the live store (2026-08-03).
+    /// Why: measured on the live store.
     /// Session start scoped by project; this surface did not. The store holds
     /// 136 moment-bound rules owned by one business project against 66 for
     /// another and 74 global, so every action in every project drew from the
@@ -582,7 +599,7 @@ mod tests {
 
     // -------------------------------------------------- root-aware reach
     //
-    // THE DEFECT THIS PREVENTS, measured in a real session (2026-09-08): a
+    // Why: measured in a real session: a
     // Rule scoped to a project, anchored at a repo-relative "README.md",
     // reached a foreign clone's own README.md sitting entirely outside the
     // project - `binding_matches` compared by bare suffix
@@ -687,8 +704,8 @@ mod tests {
 
     #[test]
     fn an_item_bound_only_to_always_is_never_selected_by_moment_or_prompt_select() {
-        // The defect this test names: `Always` used to fire on ANY input
-        // here (the old behaviour `serve::session_start` now replaces),
+        // The defect this test names: `Always` must not fire on ANY input
+        // here (session start serves such items),
         // which meant the "moment of action" and "session start" surfaces
         // silently served the same items - exactly the overlap CONTRACT.md's
         // five-surfaces rule forbids. `Always` is exclusively surface 1's now
@@ -797,7 +814,7 @@ mod tests {
         assert_eq!(select(&[c], &input).len(), 1);
     }
 
-    /// THE DEFECT, reproduced against the real store on 2026-08-14 before it
+    /// THE DEFECT, reproduced against the real store before it
     /// was fixed here: a Command binding was compared the way a path is, so a
     /// rule anchored to "gh repo edit" applied to a bare `gh repo edit` and
     /// was SILENT for `gh repo edit <repo> --visibility public` - the only
@@ -841,7 +858,7 @@ mod tests {
         }
     }
 
-    /// THE DOOR (2026-09-28): serving reads the same segments the guards do,
+    /// THE DOOR: serving reads the same segments the guards do,
     /// so a rule anchored to a command is served when that command is ANY
     /// segment of the call - after a `cd`, behind a pipe, inside `$(...)` -
     /// and still not for a mere mention in an `echo`.
@@ -930,7 +947,7 @@ mod tests {
         specific.item.severity = Some(Severity::Costly);
         specific.item.text = "docker-compose.yml controls the payment-gateway container".to_string();
         let input = ServeInput {
-            // Both items carry base()'s default Moment(Configure) binding, so
+            // Both items carry base's default Moment(Configure) binding, so
             // this must still resolve it to get either item selected at all -
             // only the CLOSENESS tiebreaker below is what this test is
             // actually about.
@@ -950,7 +967,7 @@ mod tests {
     }
 
     /// THE INVERSION THIS FIXES, measured on the owner's real store
-    /// (2026-08-09): opening the busiest file in it showed four general
+    /// Opening the busiest file in it showed four general
     /// warnings about deploying and NONE of the twelve facts about that very
     /// file. Severity decided everything and closeness was never consulted
     /// across bands, so a rule bound to a broad moment always beat one
@@ -1013,7 +1030,7 @@ mod tests {
             c.item.severity = Some(Severity::Irreversible);
             // deliberately alternate short/long so a length-based sort would
             // reorder these away from plain id order
-            c.item.text = if i % 2 == 0 { "short".repeat(1) } else { "long text ".repeat(20) };
+            c.item.text = if i % 2 == 0 { "short".to_string() } else { "long text ".repeat(20) };
             items.push(c);
         }
         let hits = select(&items, &input_matching_base());
@@ -1093,7 +1110,7 @@ mod tests {
         assert!(!target_matches(TargetKind::Path, "a/b.rs", TargetKind::Symbol, "a/b.rs"));
     }
 
-    // ------------------------------------- step 32: read-only calls and file anchors
+    // Read-only calls and file anchors
 
     fn fact_at(id: &str, kind: Kind, path: &str, text: &str) -> LiveItem {
         let mut c = base(id, kind);
@@ -1136,7 +1153,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT (field test 7): a read-only `cat server/package.json | grep
+    /// THE DEFECT: a read-only `cat server/package.json | grep
     /// test` served facts about changing that file.
     #[test]
     fn a_read_only_call_does_not_serve_advice_about_changing_the_file_it_reads() {
@@ -1153,7 +1170,7 @@ mod tests {
     }
 
     /// A fact that is about reading - it names the very tool - still arrives
-    /// (the 2026-08-07 grep trap in a log file).
+    /// (the grep trap in a log file).
     #[test]
     fn a_read_only_call_still_serves_a_fact_that_names_the_reader() {
         let facts = [fact_at("trap", Kind::Rule, "logs/app.log", "A grep on this log misses lines with a NUL byte; use rg -a.")];
@@ -1229,7 +1246,7 @@ mod tests {
 
     /// The Grep and Glob TOOLS are offered as a tool name, not as a shell
     /// command: a search of the place a fact is anchored at still draws it
-    /// (measured 2026-09-26), whatever the fact says.
+    /// Whatever the fact says.
     #[test]
     fn a_grep_tool_call_is_not_a_read_only_shell_call() {
         let facts = [fact_at("anchored", Kind::Orientation, "src/lib.rs", "This file is generated.")];
@@ -1237,6 +1254,68 @@ mod tests {
         input.add_tool_name("Grep");
         input.add_target(TargetKind::Path, "src/lib.rs");
         assert_eq!(ids(select(&facts, &input)), vec!["anchored"]);
+    }
+
+    // ------------------------------------------- a command anchors like a file
+
+    fn at_git_tag() -> ServeInput {
+        ServeInput {
+            moments: vec![Action::Commit],
+            targets: vec![(TargetKind::Command, "git tag v2.6.14".to_string())],
+            ..ServeInput::default()
+        }
+    }
+
+    fn moment_note(id: &str, severity: Option<Severity>) -> LiveItem {
+        let mut c = base(id, Kind::Rule);
+        c.item.bindings = vec![Binding::Moment(Action::Commit)];
+        c.item.severity = severity;
+        c
+    }
+
+    fn command_note(id: &str, command: &str, severity: Option<Severity>) -> LiveItem {
+        let mut c = base(id, Kind::Rule);
+        c.item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: command.to_string() }];
+        c.item.severity = severity;
+        c
+    }
+
+    fn ids_at(items: &[LiveItem], input: &ServeInput) -> Vec<String> {
+        select(items, input).into_iter().map(|h| h.id).collect()
+    }
+
+    /// At `git tag` (a commit moment) the notes bound to the `git tag` command must be
+    /// shown, not outranked on id order by notes that only reach the call through
+    /// the broad moment. Its id sorts last on purpose.
+    #[test]
+    fn a_note_bound_to_the_very_command_comes_before_moment_notes() {
+        for moment_notes in [3, 5] {
+            let mut items: Vec<LiveItem> = (0..moment_notes).map(|n| moment_note(&format!("a{n}"), None)).collect();
+            items.push(command_note("z-tag", "git tag", None));
+            let ids = ids_at(&items, &at_git_tag());
+            assert_eq!(ids.len(), moment_notes + 1);
+            assert_eq!(ids[0], "z-tag", "with {moment_notes} moment notes: {ids:?}");
+            assert!(ids.iter().position(|i| i == "z-tag").unwrap() < 4);
+        }
+    }
+
+    /// The top band is untouched: a warning about something irreversible still
+    /// comes before a command-bound note with no severity.
+    #[test]
+    fn an_irreversible_moment_note_still_comes_before_a_command_note() {
+        let items = vec![command_note("a-cmd", "git tag", None), moment_note("z-irrev", Some(Severity::Irreversible))];
+        assert_eq!(ids_at(&items, &at_git_tag()), vec!["z-irrev", "a-cmd"]);
+    }
+
+    /// A command that is not the one being run earns nothing. Such a note can
+    /// only be in the pool through another binding (here the commit moment),
+    /// and then it ranks as a moment note: id order decides.
+    #[test]
+    fn a_command_that_is_not_this_call_gets_no_bonus() {
+        let mut other = command_note("z-push", "git push", None);
+        other.item.bindings.push(Binding::Moment(Action::Commit));
+        let items = vec![moment_note("a0", None), other];
+        assert_eq!(ids_at(&items, &at_git_tag()), vec!["a0", "z-push"]);
     }
 }
 

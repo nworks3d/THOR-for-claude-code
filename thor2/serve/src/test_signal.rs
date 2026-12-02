@@ -1,8 +1,8 @@
 //! THE TEST SIGNAL: whether the evaluation has to run a project's tests again,
 //! read from the real-call corpus (`corpus`) and nothing else.
 //!
-//! WHY IT EXISTS. The evaluation routine's step 1 used to say "run the tests
-//! now". Measured on 2026-10-09: repeated full suites were one of the biggest
+//! WHY IT EXISTS. The evaluation routine does not say "run the tests
+//! now". repeated full suites were one of the biggest
 //! wastes of a usage limit, and an evaluation that opens right after a green
 //! run on unchanged code learns nothing from running it again. THOR already
 //! records every tool call of every session at each Stop, tests and builds
@@ -182,7 +182,7 @@ pub fn signal_of<'a>(rows: impl Iterator<Item = &'a CallRow>) -> TestSignal {
 }
 
 impl TestSignal {
-    /// Whether step 1 may quote the recorded run instead of running the tests.
+    /// Whether the evaluation may quote the recorded run instead of running the tests.
     pub fn may_skip(&self, now: i64) -> bool {
         match &self.last_run {
             Some(run) => run.ok == Some(true) && self.changes_since == 0 && now - run.at < FRESH_DAYS * 86_400,

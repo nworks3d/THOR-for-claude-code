@@ -1,4 +1,4 @@
-//! Step 17 (B8, cadence, D13): the project's work clock, the cadence switch
+//! (B8, cadence, D13): the project's work clock, the cadence switch
 //! and the weekly floor.
 
 use super::*;
@@ -75,7 +75,7 @@ fn project_clock_counts_parallel_sessions_once() {
 
 /// Only a new VALID evaluation, read from the log at a Stop, resets the
 /// clock: a hand-set `last_evaluation_seen` resets nothing at the next hook
-/// event (the step-16 leftover), a report on file that does not count resets
+/// event (a report on file that does not count resets
 /// nothing, and the valid one resets the project and its sessions - keeping
 /// each session's Stop count.
 #[test]
@@ -310,7 +310,8 @@ fn serve_to(store: &mut EventStore, session: &str, id: &str) {
 /// A verdict debt that fired nowhere since the project's last counting
 /// evaluation started keeps no project on the daily rhythm: no evaluation can
 /// be handed it. One that fired only in sessions that never touched the
-/// project is no better. One that fired in a session of the project is rot.
+/// project is no better. One that fired in a session of the project is no rot
+/// either: it waits for the weekly check.
 #[test]
 fn debt_nobody_can_be_handed_is_not_rot() {
     let dir = tempfile::tempdir().unwrap();
@@ -354,12 +355,11 @@ fn debt_nobody_can_be_handed_is_not_rot() {
         &["fx-global".to_string()],
         Some("git push origin main"),
     );
-    assert_eq!(
-        crate::eval_filing::project_rot(&store, "fxp"),
-        Some("1 item(s) owe a verdict".to_string()),
-        "fired in a session of the project since the evaluation: an evaluation can be handed it"
-    );
-    // doctor's own count is untouched by the narrower rot test
+    // A verdict that is owed keeps no project on the daily rhythm, also when the note fired in a
+    // session of the project since the evaluation. It waits for the weekly check, which lists
+    // it: notes fire every day, so otherwise the daily check would never go back to weekly.
+    assert_eq!(crate::eval_filing::project_rot(&store, "fxp"), None, "the backlog of verdicts is no rot");
+    // doctor's own count is untouched: the verdict is still owed
     assert_eq!(judgement_debt_counts(&store, Some("fxp")).1, 1);
 }
 
@@ -372,7 +372,7 @@ fn serve_at(store: &mut EventStore, session: &str, id: &str, trigger: &str) {
 
 fn noise(store: &mut EventStore, id: &str, place: Option<&str>) {
     let at = crate::time::iso8601_from_unix(crate::time::now_unix());
-    crate::mark::record_noise_at(store, "mark-session", "l", "a", &at, id, None, place).unwrap();
+    crate::mark::record_noise_at(store, "mark-session", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
 }
 
 fn declared(store: &mut EventStore, id: &str) {

@@ -450,6 +450,7 @@ version = "2.6.14"
 dependencies = [
  "rusqlite",
  "tempfile",
+ "thor-core",
 ]
 
 [[package]]
@@ -2076,6 +2077,7 @@ dependencies = [
  "library",
  "mcp",
  "model",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

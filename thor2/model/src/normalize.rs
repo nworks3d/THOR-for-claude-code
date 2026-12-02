@@ -2,10 +2,12 @@
 //! ONE function, used everywhere a target value must be compared against
 //! something else (the item's own text, a bare-role-name check).
 //!
-//! On 2026-07-30 two places in 1.0 built the same key differently and two
+//! On two places in 1.0 built the same key differently and two
 //! checks disagreed about what "the same target" meant. `model/tests/
 //! single_normalization.rs` greps the whole workspace for a second
 //! definition of this function and fails if one appears.
+
+use std::path::Path;
 
 /// Normalise a target value for comparison: trim surrounding whitespace,
 /// unify path separators to `/`, and lowercase. Idempotent - normalising an
@@ -32,7 +34,7 @@ const NOT_A_PROJECT: &[&str] = &["global", "none", "null", "-"];
 /// that MEANS the global tier collapses onto it. Trims, and treats an empty
 /// or whitespace-only value as absent.
 ///
-/// THE DEFECT THIS CLOSES, caught before it shipped (2026-08-03). Target
+/// Why: caught before it shipped. Target
 /// identity had a normalisation from the start; project identity had none, so
 /// whatever a source happened to write became the value. 1.0 spells the
 /// global tier as the literal word `global` in its footer, and the migration
@@ -107,7 +109,7 @@ pub fn extension_of(token: &str) -> Option<&str> {
 
 /// Every file the command NAMES, as an anchor value.
 ///
-/// THE DEFECT THIS CLOSES, measured on 2026-08-07 in two places. A fact
+/// Why: in two places. A fact
 /// anchored at a file fired when that file was opened with a file tool, and
 /// stayed silent when a shell command read the very same file. Reproduced
 /// here: three facts fired for `thor2/model/src/gate.rs` as a file and zero
@@ -227,7 +229,7 @@ mod dir_anchor_tests {
     use super::*;
     use crate::item::TargetKind;
 
-    /// THE DEFECT THIS CLOSES, from a real session 2026-08-19: a rule anchored
+    /// Why: from a real session a rule anchored
     /// at `/tmp` stayed silent while a file was written to `/tmp/data.json`,
     /// and spoke only for the bare word `/tmp`. A directory anchor that
     /// reaches nothing inside it is a rule nobody can ever receive.
@@ -273,7 +275,7 @@ mod tests {
         assert_eq!(normalize_target("src/Main.RS"), "src/main.rs");
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the owner's real store: a fact
+    /// Why: measured on the owner's real store: a fact
     /// describing an offline backup folder had fired 51 times against the
     /// local git checkout that happened to end in the same directory name.
     /// Comparing only the final segment collapsed every path to its filename.
@@ -351,7 +353,7 @@ mod tests {
 /// its filename, so `a/orders.js` matched `b/orders.js`, and an anchor on a
 /// backup folder matched any checkout ending in the same directory name.
 ///
-/// Measured on the owner's store, 2026-08-09: a fact describing an offline
+/// a fact describing an offline
 /// backup folder had fired 51 times against the local git checkout of the same
 /// name. The fact was true, the anchor looked reasonable, and the matcher put
 /// it somewhere it had no business being. Nothing reported it - it took a
@@ -367,7 +369,7 @@ pub fn target_matches(item_kind: crate::item::TargetKind, item_value: &str, in_k
     // A DIRECTORY ANCHOR REACHES WHAT IS INSIDE IT, which is the only reading
     // of a directory that means anything.
     //
-    // THE DEFECT THIS CLOSES, reported from a real session 2026-08-19: a rule
+    // Why: a rule
     // anchored at `/tmp` - do not write intermediate files there - stayed
     // silent while a file was written to `/tmp/data.json`, and spoke only for
     // the bare word `/tmp`. Every comparison here was equality or a SUFFIX,
@@ -407,4 +409,170 @@ fn ends_on_segment_boundary(longer: &str, shorter: &str) -> bool {
         return false;
     }
     longer.ends_with(shorter) && longer.as_bytes()[longer.len() - shorter.len() - 1] == b'/'
+}
+
+// ---- root- and scope-aware matching (moved here from serve::absent_guard, so the crowding count of
+// the model and the route probe use the very rule delivery uses)
+
+/// Whether `file_abs` names exactly `anchor_abs`, or names something inside
+/// it - requirement 1's two cases ("the file being written, or is a
+/// directory containing it") collapse into this one comparison. Compared as
+/// `model::normalize::normalize_target` strings (unifies `\`/`/` and case -
+/// the ONE place this workspace normalises a path for comparison), never as
+/// raw `Path` components, so a Windows separator or case difference between
+/// the two can never produce a false miss. The trailing `/` appended to the
+/// anchor before the prefix check is what keeps "foo/ba" from wrongly
+/// containing "foo/bar/x.txt" - a bare `starts_with` on the two strings
+/// alone would match that, silently widening "contains" into "shares a text
+/// prefix with".
+pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
+    let anchor = normalize_target(&anchor_abs.to_string_lossy());
+    let file = normalize_target(&file_abs.to_string_lossy());
+    file == anchor || file.starts_with(&format!("{anchor}/"))
+}
+
+// ------------------------------------------- root- and scope-aware matching
+
+/// Root- and project-scope-aware replacement for
+/// `target_matches`, for every site that decides whether
+/// an item's `Path`/`Dir` anchor reaches a REAL touched file - this module's
+/// own `first_violation` (`reached_by_path`) and `rank::select`'s own
+/// `binding_matches`. `target_matches` itself is left
+/// exactly as it was: it has no notion of a root, and its one caller that
+/// compares one item's binding against ANOTHER item's binding at write time
+/// (`model::store::pool_rivals`) has no touched file to have a root FOR - it
+/// is comparing two anchors to each other, not an anchor to a place someone
+/// is about to write.
+///
+/// WHY A ROOT MATTERS. A Rule
+/// scoped to project "The-AI-memory-bible", bound to `Target{Path,
+/// "README.md"}` with a forbidden-literal check, would refuse an `Edit` of a
+/// cloned FOREIGN repository's own `README.md`, sitting under a scratch
+/// directory entirely outside the project. `target_matches` compares by
+/// equality OR by SUFFIX on a segment boundary with no notion of a root at
+/// all, so a bare, repo-relative anchor like "README.md" matches every path
+/// on the machine that happens to end in "/readme.md" - the anchor was only
+/// meant to reach only the one file inside the one project it was written
+/// for.
+///
+/// THE THREE RULES:
+/// 1. The touched file is INSIDE `root`: a RELATIVE anchor is resolved
+///    against that SAME root (`root.join(item_value)`) and compared EXACTLY
+///    from there - a `Path` anchor must now equal the file, a `Dir` anchor
+///    must contain it on a segment boundary (`path_is_or_contains`, the same
+///    comparison the location guard above already uses) - never a suffix.
+///    Consequence: "README.md" does not also match "docs/README.md" - that is a
+///    DIFFERENT file, and a suffix match could never tell the two apart.
+/// 2. The touched file is OUTSIDE `root`: a relative anchor is relative to a
+///    root the file is not even in. An item SCOPED to a project
+///    (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
+///    item (`item_project: None`) keeps today's suffix reach unchanged -
+///    there is no root to resolve it against, and a global rule about
+///    "README.md" is meant everywhere, not only inside one checkout.
+/// 3. `root` is `None` (never resolved for this session): behaviour is
+///    entirely unchanged - every comparison falls straight through to
+///    `target_matches`.
+///
+/// An ABSOLUTE (root-anchored) anchor compares as today in every case,
+/// inside or outside `root` alike: it already names one exact location, so
+/// there is nothing a project root could sharpen. Detected via
+/// `Path::has_root` rather than `Path::is_absolute` alone, for the same
+/// Windows footgun `model::check::resolve_within_root` already documents: a
+/// root-anchored path with no drive prefix (`\temp`, or `/tmp` once
+/// separators are unified) is not "absolute" by that method alone, yet it is
+/// still an exact, unambiguous location, never one this function should
+/// re-root against a project.
+///
+/// Only a `Path`/`Dir` anchor names a filesystem location a root can say
+/// anything about: a `Symbol`/`Host`/`Route`/`Project` anchor (or either side
+/// paired with one of those - a kind mismatch `target_matches` already
+/// refuses) keeps the plain, root-blind `target_matches` comparison
+/// completely unchanged. `Command` never reaches here at all - `rank::
+/// binding_matches` already gives it its own comparison
+/// (`shell::reaches_any` over the call's segments), which has nothing to do
+/// with a filesystem root.
+pub fn scoped_target_matches(
+    item_project: Option<&str>,
+    item_kind: crate::item::TargetKind,
+    item_value: &str,
+    in_kind: crate::item::TargetKind,
+    in_value: &str,
+    root: Option<&Path>,
+) -> bool {
+    if !matches!(item_kind, crate::item::TargetKind::Path | crate::item::TargetKind::Dir) || !matches!(in_kind, crate::item::TargetKind::Path | crate::item::TargetKind::Dir)
+    {
+        return target_matches(item_kind, item_value, in_kind, in_value);
+    }
+    let Some(root) = root else {
+        return target_matches(item_kind, item_value, in_kind, in_value);
+    };
+    if Path::new(item_value).has_root() {
+        return target_matches(item_kind, item_value, in_kind, in_value);
+    }
+    let touched_abs = root.join(in_value);
+    if path_is_or_contains(root, &touched_abs) {
+        let anchor_abs = root.join(item_value);
+        match item_kind {
+            crate::item::TargetKind::Path => {
+                normalize_target(&anchor_abs.to_string_lossy()) == normalize_target(&touched_abs.to_string_lossy())
+            }
+            crate::item::TargetKind::Dir => path_is_or_contains(&anchor_abs, &touched_abs),
+            _ => unreachable!("guarded to Path/Dir above"),
+        }
+    } else {
+        match item_project {
+            Some(_) => false,
+            None => target_matches(item_kind, item_value, in_kind, in_value),
+        }
+    }
+}
+
+// ---- the working copy the anchors of a count are read against
+
+thread_local! {
+    static MATCH_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the previous working copy back when dropped (`scoped_match_root`).
+pub struct MatchRoot {
+    previous: Option<std::path::PathBuf>,
+}
+
+impl Drop for MatchRoot {
+    fn drop(&mut self) {
+        MATCH_ROOT.with(|root| *root.borrow_mut() = self.previous.take());
+    }
+}
+
+/// For as long as the returned guard lives, the places counted on this thread (`store::pool_rivals`)
+/// read a relative `Path`/`Dir` anchor against `root`, the project's registered working copy, the
+/// way delivery does (`scoped_target_matches`); `None` reads them root-blind. The count
+/// that decides a refusal, doctor's crowded places and the route probe then agree with what is
+/// really served: "README.md" and "docs/README.md" are two places, not one.
+pub fn scoped_match_root(root: Option<std::path::PathBuf>) -> MatchRoot {
+    MatchRoot { previous: MATCH_ROOT.with(|slot| slot.replace(root)) }
+}
+
+/// The working copy set by `scoped_match_root` on this thread, if any.
+pub fn match_root() -> Option<std::path::PathBuf> {
+    MATCH_ROOT.with(|root| root.borrow().clone())
+}
+
+/// Whether the anchor `item_value` of an item scoped to `item_project` and the target `in_value`
+/// are one place: the delivery rule (`scoped_target_matches`) for two anchors of the same kind
+/// (both `Path` or both `Dir`) when a working copy is known, the plain `target_matches` for
+/// everything else (a directory is never counted against a file inside it).
+pub fn same_place(
+    item_project: Option<&str>,
+    item_kind: crate::item::TargetKind,
+    item_value: &str,
+    in_kind: crate::item::TargetKind,
+    in_value: &str,
+    root: Option<&Path>,
+) -> bool {
+    if item_kind == in_kind {
+        scoped_target_matches(item_project, item_kind, item_value, in_kind, in_value, root)
+    } else {
+        target_matches(item_kind, item_value, in_kind, in_value)
+    }
 }

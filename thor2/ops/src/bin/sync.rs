@@ -1,9 +1,9 @@
 //! CLI for the replica sync transport (see `ops::transport`):
 //!
-//!   recv    run the receiver: listen, and append only what continues our
+//!   recv run the receiver: listen, and append only what continues our
 //!           chain - refuse anything else, with a reason, and write nothing.
-//!   ship    ask a receiver where it stands, then send it the difference.
-//!   status  say whether both sides agree, and by how much they do not.
+//!   ship ask a receiver where it stands, then send it the difference.
+//!   status say whether both sides agree, and by how much they do not.
 //!
 //! The shared secret is read from THOR_SYNC_TOKEN, never a CLI flag - a
 //! secret on the command line ends up in shell history and `ps`.
@@ -125,7 +125,7 @@ fn short(h: &str) -> &str {
 /// runs instead of making one hourly run run long. See `serve::vectors::
 /// refresh`'s own doc comment for what "an item" means here (never a part).
 ///
-/// MEASURED, NOT ESTIMATED (2026-09-19, the owner's real store): repairing a
+/// MEASURED, NOT ESTIMATED (the owner's real store): repairing a
 /// backlog of 705 items took 2m58s, so about 0.25s per ITEM - roughly sixty
 /// times a bare per-text embedding, because a real item is split into parts
 /// and every part is embedded. So this budget is about 75s of work when a
@@ -283,11 +283,6 @@ fn main() -> ExitCode {
             })
         }
         Command::Ship { db, to, batch } => {
-            // Remember where the copy lives so the session start and doctor
-            // can say plainly when it does not answer.
-            if let Err(e) = serve::replica_reach::record_target(&db, &to) {
-                eprintln!("ship target NOT recorded ({e})");
-            }
             let outcome = require_token().and_then(|token| {
                 let store = thor_core::event_store::EventStore::open_existing(&db)?;
                 let summary = transport::push_once(&store, &to, &token, batch)?;
@@ -304,6 +299,11 @@ fn main() -> ExitCode {
                 // four-week silence this exists to close.
                 if let Err(e) = ops::ship_state::record_success(&db, summary.final_cursor) {
                     eprintln!("ship state NOT recorded ({e}) - the shipment above still succeeded");
+                }
+                // Remember where the copy lives, now that it answered, so the session
+                // start and doctor can say plainly when it stops answering.
+                if let Err(e) = serve::replica_reach::record_target(&db, &to) {
+                    eprintln!("ship target NOT recorded ({e})");
                 }
                 Ok(())
             });
@@ -380,9 +380,9 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    // ---------------------------------------------------------- fail_open()
+    // ---------------------------------------------------------- fail_open
 
-    /// THE DEFECT THIS PREVENTS: a plain `Result`-based fail-open (map the
+    /// Why: a plain `Result`-based fail-open (map the
     /// error and move on) says nothing about a PANIC - a bug anywhere in the
     /// embedder would still take the whole `sync ship` process down with it,
     /// changing its exit code. This forces an actual panic (not merely a
@@ -406,9 +406,9 @@ mod tests {
         assert_eq!(line.as_deref(), Some("hello"));
     }
 
-    // ---------------------------------------------------- maybe_refresh_vectors()
+    // ---------------------------------------------------- maybe_refresh_vectors
 
-    /// THE DEFECT THIS PREVENTS: a machine with no semantic model installed
+    /// Why: a machine with no semantic model installed
     /// is a normal, supported setup (see `serve::semantic_paths::SearchMode::
     /// ModelMissing`) - the hourly ship must stay completely silent about it,
     /// never print a line that could be mistaken for a problem.
@@ -419,7 +419,7 @@ mod tests {
         assert_eq!(maybe_refresh_vectors(&db, None, 0), None);
     }
 
-    // --------------------------------------------------- run_vectors_refresh()
+    // --------------------------------------------------- run_vectors_refresh
 
     /// THE LOG MUST SAY WHY: the cause of a skipped refresh, not just its top
     /// message, reaches the one line.

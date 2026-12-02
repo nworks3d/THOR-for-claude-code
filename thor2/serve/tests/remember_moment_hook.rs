@@ -102,7 +102,7 @@ fn a_namespaced_revise_call_on_a_different_server_serves_the_same_rule() {
     assert!(context.contains("remember-scope-rule"), "{context}");
 }
 
-/// THE DEFECT THIS PREVENTS: an unrelated tool call - built-in, or a
+/// Why: an unrelated tool call - built-in, or a
 /// namespaced call to a DIFFERENT tool on the very same server - serves a
 /// rule bound only to the Remember moment. The store's own fixture carries
 /// nothing else this call could possibly match, so any output at all here

@@ -10,6 +10,9 @@
 //! and LOCALAPPDATA all point at one throwaway directory, so this can never
 //! touch a real `~/.claude` on the machine actually running the suite.
 
+mod common;
+use common::InHome;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -32,7 +35,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         // Belt and braces beyond HOME/USERPROFILE, same as
         // `install_project_index.rs`'s own sandbox: keeps the installer's one
@@ -49,7 +52,7 @@ fn run_install(repo: &std::path::Path, sandbox: &Sandbox, extra_args: &[&str]) -
     cmd.output().unwrap()
 }
 
-/// THE DEFECT THIS GUARDS AGAINST: a version of this feature gated behind
+/// Why: a version of this feature gated behind
 /// `if !cli.no_mcp` would write nothing at all for the one flag combination
 /// this test uses, and a read-only memory - the exact setup where a debt can
 /// pile up silently until someone remembers to reinstall - would never get
@@ -122,7 +125,7 @@ fn seeded_routine() -> String {
     std::fs::read_to_string(sandbox.eval_command_path()).unwrap()
 }
 
-/// THE DEFECT THIS GUARDS AGAINST: the routine told a session to file an open
+/// Why: the routine told a session to file an open
 /// point for every check that had not bitten yet. THOR writes and closes its
 /// own open points now, and `remember` refuses one from a session, so a
 /// routine that still asked for one would send a session into a refusal it

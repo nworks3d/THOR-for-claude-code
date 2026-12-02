@@ -1,7 +1,7 @@
-//! NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK AT A TURN'S END (step 28), end to end
+//! NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK AT A TURN'S END, end to end
 //! through the real compiled `serve hook` binary.
 //!
-//! The owner's decision, 2026-10-02: "1x per sessie is meer dan voldoende",
+//! The owner's "1x per sessie is meer dan voldoende",
 //! "wat ik wil vermijden is dat een sessie nu elk kwartier iets krijgt om te
 //! beoordelen", "liever 1 blok dan random continu lopen zeuren - daar dient de
 //! eval voor". So no Stop holds a turn for the items that fired repeatedly
@@ -46,6 +46,7 @@ fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
     cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", sandbox.home.path()).env("USERPROFILE", sandbox.home.path());
+    cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
     let mut child = cmd.spawn().expect("spawn serve");
     let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
     let out = child.wait_with_output().expect("wait serve");
@@ -235,7 +236,7 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
             "only",
             serve::usefulness::ASSISTANT_DELIVERY_ACTOR,
             "2026-09-08T00:00:00Z",
-            &[id.clone()],
+            std::slice::from_ref(&id),
         );
     }
     assert_eq!(serve::usefulness::served_since_last_verdict(&store).get(&id), Some(&1));
@@ -273,7 +274,7 @@ fn checkout(root: &Path, project: &str) -> PathBuf {
 }
 
 /// `session` has worked `minutes` of its own in `project` and ended a turn
-/// there before: the gates the rule-upkeep question used to wait for.
+/// there before: the gates the rule-upkeep question waits for.
 fn seed_own_work(db: &Path, project: &str, session: &str, minutes: i64) {
     let mut all = serve::usefulness::read_eval_debt_state(db);
     let entry = all.entry(project.to_string()).or_default();

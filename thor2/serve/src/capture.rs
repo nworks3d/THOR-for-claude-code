@@ -1,7 +1,7 @@
 //! Lane C - the capture guard (SPEC-ENFORCEMENT.md section 2): a durable
 //! decision stated by the owner cannot end the turn unrecorded.
 //!
-//! NEVER for a subagent (2026-08-05 correction, `serve/src/bin/serve.rs`'s
+//! NEVER for a subagent (correction, `serve/src/bin/serve.rs`'s
 //! `payload_is_from_a_subagent`): C1/C2/C3 all sit on hook surfaces
 //! (`UserPromptSubmit`/`Stop`/`PreToolUse`) that DO fire inside a Task-tool
 //! subagent. A subagent's own task prompt is written by an orchestrating
@@ -34,7 +34,7 @@
 //!   is always Allow, whatever the judge said; otherwise a `Block` verdict
 //!   blocks turn end exactly once (`block_reason`, naming the judge's own
 //!   citation), and a `Warn` verdict (or no verdict at all) never blocks.
-//!   The judge is measured (2026-08-05, `AB-JUDGE-VS-RULEBOOK.md`) at
+//!   The judge is measured (`AB-JUDGE-VS-RULEBOOK.md`) at
 //!   100%/0% (catch/false-block) against the rulebook's 55%/11.4% on the
 //!   SAME frozen hold-out - so the judge decides here, not the rulebook.
 //! - The rulebook (`decide_capture`, `parse_rulebook`, unchanged matching
@@ -49,7 +49,7 @@
 //!   path here, made explicit for the rulebook specifically.
 //! - C3 (PreToolUse) - `sink_verdict` decides what happens to a Write/Edit
 //!   at a known mirror sink (CLAUDE.md, BRAND.md, AGENTS.md, or a
-//!   `decisions/` path segment), restored 2026-08-05 to fire WITHIN the same
+//!   `decisions/` path segment), to fire WITHIN the same
 //!   turn the decision was stated, not only after that turn's Stop: a
 //!   `Some(Tier::Block)` `provisional_tier` (C1's cheap rulebook match, often
 //!   available before Stop has even run) may only ever WARN - a visible,
@@ -166,7 +166,7 @@ pub fn parse_mode_config(text: &str) -> Option<CaptureMode> {
 /// `judge::default_judge_config_path`): a project directory could otherwise
 /// plant one and silently flip the guard's mode for every session in it.
 pub fn default_mode_config_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-capture-mode.json")
+    thor_core::sidecar::beside(db, "guard-capture-mode.json")
 }
 
 /// The pure mode-selection rule (I/O - reading the two config files this
@@ -209,6 +209,9 @@ pub struct CaptureRule {
     pub any_of: Vec<String>,
     pub none_of: Vec<String>,
     pub min_chars: usize,
+    /// An `any_of` phrase counts only where it begins the prompt or a sentence
+    /// (`phrase_begins_a_sentence`). Off for an entry that does not say so.
+    pub at_sentence_start: bool,
 }
 
 /// Parse the fallback rulebook. Any malformed JSON, or a rule missing/carrying
@@ -241,6 +244,7 @@ pub fn parse_rulebook(text: &str) -> Vec<CaptureRule> {
                     .unwrap_or(0)
                     .try_into()
                     .unwrap_or(usize::MAX),
+                at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         })
         .collect()
@@ -267,7 +271,76 @@ fn to_respond_rule(rule: &CaptureRule) -> respond::Rule {
 /// Does this one rule fire against this haystack? A single-rule call into
 /// `respond::evaluate` - never a second AND/OR/NOT/min_chars implementation.
 fn rule_fires(rule: &CaptureRule, haystack_lower: &str) -> bool {
-    !respond::evaluate(std::slice::from_ref(&to_respond_rule(rule)), haystack_lower).is_empty()
+    let mut adapted = to_respond_rule(rule);
+    if rule.at_sentence_start {
+        // Only the phrases that open a sentence are triggers; the rest of the rule (all_of,
+        // none_of, min_chars) is read by the one matcher.
+        adapted.any_of.retain(|phrase| phrase_begins_a_sentence(haystack_lower, &phrase.to_lowercase()));
+        if adapted.any_of.is_empty() {
+            return false;
+        }
+    }
+    !respond::evaluate(std::slice::from_ref(&adapted), haystack_lower).is_empty()
+}
+
+/// Does `phrase` (lower case) begin the text or a sentence of `haystack_lower` (see
+/// `respond::haystack`)? A sentence begins at the start of the text, after a line break, or after a
+/// `.`, `!` or `?` followed by white space; quotes, list markers (`-`, `*`, a bullet, `1.`, `1)`)
+/// and spaces in front of the phrase are skipped.
+pub fn phrase_begins_a_sentence(haystack_lower: &str, phrase: &str) -> bool {
+    if phrase.is_empty() {
+        return false;
+    }
+    let mut starts = vec![0usize];
+    for (i, c) in haystack_lower.char_indices() {
+        let after = i + c.len_utf8();
+        let ends_a_sentence = matches!(c, '.' | '!' | '?') && haystack_lower[after..].chars().next().is_some_and(char::is_whitespace);
+        if c == '\n' || ends_a_sentence {
+            starts.push(after);
+        }
+    }
+    starts.into_iter().any(|start| {
+        let mut rest = &haystack_lower[start..];
+        loop {
+            let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{201d}' | '\u{2018}' | '\u{2019}' | '-' | '*' | '\u{2022}'));
+            // `1.` or `1)` followed by a space.
+            let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+            let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
+            if numbered {
+                rest = &trimmed[digits + 1..];
+                continue;
+            }
+            return trimmed.starts_with(phrase);
+        }
+    })
+}
+
+/// The sentences of `text`, in order, trimmed, with the quotes and list markers in front of each
+/// removed. A sentence ends at a line break or at a `.`, `!` or `?` followed by white space (the
+/// boundaries `phrase_begins_a_sentence` starts a sentence at); its closing mark stays.
+pub fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |piece: &str| {
+        let trimmed = piece.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{2018}' | '-' | '*' | '\u{2022}'));
+        let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+        let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
+        let body = if numbered { &trimmed[digits + 1..] } else { trimmed };
+        let body = body.trim();
+        if !body.is_empty() {
+            out.push(body.to_string());
+        }
+    };
+    let mut start = 0usize;
+    for (i, c) in text.char_indices() {
+        let after = i + c.len_utf8();
+        let ends_a_sentence = matches!(c, '.' | '!' | '?') && text[after..].chars().next().is_some_and(char::is_whitespace);
+        if c == '\n' || ends_a_sentence {
+            push(&text[start..after]);
+            start = after;
+        }
+    }
+    push(&text[start..]);
+    out
 }
 
 /// What a capture decision settled on: the tier, the quoted trigger text,
@@ -342,7 +415,7 @@ pub fn fallback_decision(rulebook_text: Option<&str>, prompt: &str) -> Option<Fl
 /// real `guard-capture-rulebook.json` exists yet beside the store. This is
 /// what makes "the narrow trigger is the default" a real, running behavior
 /// rather than only a documentation claim: an undeployed, freshly-set-up
-/// guard already behaves as if the narrow rulebook were active (measured:
+/// guard already behaves as if the narrow rulebook were active
 /// ~70% catch on real decisions, ~13% false-fire rate on ordinary prompts -
 /// OPTION4-IMPLEMENTATION.md), instead of silently matching nothing. This
 /// matters most for `CaptureMode::SelfAdjudicate`: unlike the old
@@ -351,7 +424,7 @@ pub fn fallback_decision(rulebook_text: Option<&str>, prompt: &str) -> Option<Fl
 /// with nothing copied anywhere would otherwise never do anything at all.
 const NARROW_TRIGGER_DEFAULT: &str = include_str!("../../guard-capture-rulebook.example.json");
 
-/// Resolve the rulebook text actually used to match a prompt, wherever a
+/// Resolve the rulebook text that actually matches a prompt, wherever a
 /// caller would otherwise read `default_rulebook_path` and get nothing: an
 /// on-disk `guard-capture-rulebook.json` beside the store, when present,
 /// ALWAYS wins outright - an explicit, deliberate override, the same stance
@@ -438,7 +511,7 @@ fn truncate_chars(s: &str, max: usize) -> String {
 /// `provisional_tier`/`provisional_quote`/`provisional_rule_id` are a SEPARATE,
 /// cheaper signal: C1's own immediate rulebook match (`decide_capture`),
 /// available from the moment the prompt is recorded, well before Stop has
-/// judged anything. Restored 2026-08-05 (see `capture`'s own doc comment and
+/// judged anything. (see `capture`'s own doc comment and
 /// `JUDGE-TRANSPORT.md`'s "C3 restored" section) specifically so C3 has
 /// SOMETHING to act on within the same turn - but it may only ever WARN
 /// (`sink_verdict`), never block: it is the same 11.4%-false-block-rate
@@ -472,7 +545,7 @@ pub struct Marker {
 }
 
 /// How long a session's marker is kept after its prompt was flagged: a session
-/// that has not come back to its debt in this long never will (field test 15,
+/// that has not come back to its debt in this long never will
 /// collect 19f: the file only grew, 64 sessions and 54 KB).
 pub const MARKER_KEEP_SECS: i64 = 30 * 86_400;
 
@@ -488,11 +561,11 @@ pub fn prune_markers(markers: &mut HashMap<String, Marker>, now_unix: i64) {
 /// (`respond::default_rulebook_path`) - a project directory could otherwise
 /// plant one and inject verdicts.
 pub fn default_rulebook_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-capture-rulebook.json")
+    thor_core::sidecar::beside(db, "guard-capture-rulebook.json")
 }
 
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("capture-owed.json")
+    thor_core::sidecar::beside(db, "capture-owed.json")
 }
 
 /// Parse the marker file. Malformed JSON (or a file that never existed)
@@ -502,7 +575,7 @@ pub fn read_markers(text: &str) -> HashMap<String, Marker> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-/// C1's write side (SPEC-ENFORCEMENT.md 2.1, corrected 2026-08-05 per
+/// C1's write side (SPEC-ENFORCEMENT.md 2.1, corrected per
 /// `JUDGE-TRANSPORT.md`: cheap and dumb about BLOCKING - the judge, not the
 /// rulebook, decides whether turn end may be blocked, and there is no
 /// rulebook prefilter gating whether a prompt gets recorded at all). Folds a
@@ -513,7 +586,7 @@ pub fn read_markers(text: &str) -> HashMap<String, Marker> {
 /// fallback rulebook `fallback_decision` reads at Stop) is matched here too,
 /// via the ordinary, unforced `decide_capture` - its result is stored ONLY as
 /// `provisional_tier`/`provisional_quote`/`provisional_rule_id`, restored
-/// 2026-08-05 so C3 has a same-turn signal to WARN on (never block on - see
+/// So C3 has a same-turn signal to WARN on (never block on - see
 /// `sink_verdict`). The AUTHORITATIVE `tier` stays `None` here regardless -
 /// that field is Stop's alone to fill in, via the judge. A later call for
 /// the same session always REPLACES the earlier one.
@@ -543,7 +616,9 @@ pub fn flag_marker_text_at(
     markers.insert(
         session_id.to_string(),
         Marker {
-            prompt: prompt.to_string(),
+            // Kept beside the store for up to 30 days: a secret typed in a prompt is blanked
+            // first, as in THOR's other records of what was typed.
+            prompt: crate::deliver::redact_secrets(prompt),
             seq_at_flag,
             blocked_once: false,
             tier: None,
@@ -785,7 +860,7 @@ pub fn is_mirror_sink(file_path: &str) -> bool {
     path.components().any(|c| c.as_os_str().to_str().is_some_and(|s| s.eq_ignore_ascii_case("decisions")))
 }
 
-/// C3's verdict (SPEC-ENFORCEMENT.md 2.3, restored 2026-08-05 to fire within
+/// C3's verdict (SPEC-ENFORCEMENT.md 2.3, to fire within
 /// the same turn - see `capture`'s own doc comment and `JUDGE-TRANSPORT.md`'s
 /// "C3 restored" section).
 #[derive(Debug, Clone, PartialEq)]
@@ -849,6 +924,41 @@ pub fn sink_verdict(marker: Option<&Marker>, debt_paid: bool, file_path: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phrase_counts_only_where_it_begins_the_text_or_a_sentence() {
+        let h = |text: &str| respond::haystack(text);
+        for text in [
+            "always run the tests",
+            "Always run the tests first.",
+            "ok. never push on a Friday",
+            "Fine! Never push",
+            "first line\nnever push",
+            "- never push",
+            "  * Never push",
+            "1. never push",
+            "2) never push",
+            "\"never push\"",
+            "- 1. never push",
+        ] {
+            assert!(phrase_begins_a_sentence(&h(text), if text.to_lowercase().contains("always") { "always " } else { "never " }), "{text}");
+        }
+        for text in ["it always works", "I never saw that", "the build never passes", "e.g. it never passes", "no never", "1.5 never"] {
+            let phrase = if text.contains("always") { "always " } else { "never " };
+            assert!(!phrase_begins_a_sentence(&h(text), phrase), "{text}");
+        }
+        assert!(!phrase_begins_a_sentence("anything", ""));
+    }
+
+    #[test]
+    fn an_entry_without_the_field_reads_its_phrases_anywhere_and_an_unknown_field_is_ignored() {
+        let plain = r#"[{"id":"w","tier":"warn","any_of":["always "],"none_of":["?"],"future_field":1}]"#;
+        let anchored = r#"[{"id":"w","tier":"warn","any_of":["always "],"at_sentence_start":true,"none_of":["?"]}]"#;
+        assert!(decide_capture(Some(plain), "it always works").is_some());
+        assert!(decide_capture(Some(anchored), "it always works").is_none());
+        assert!(decide_capture(Some(anchored), "Always run the tests").is_some());
+        assert!(decide_capture(Some(anchored), "Always run the tests?").is_none(), "none_of still applies");
+    }
 
     /// Synthetic rulebook, generic content only (no real session text - see
     /// the workspace-level constraint on private data in test fixtures).
@@ -914,7 +1024,7 @@ mod tests {
 
     // ---------------------------------------------------------- C1 (flag)
 
-    /// THE DEFECT THIS PREVENTS: session keying is wrong and one session's
+    /// Why: session keying is wrong and one session's
     /// flagged prompt leaks into (or is read by) an unrelated session.
     #[test]
     fn a_marker_from_another_session_is_ignored() {
@@ -922,10 +1032,19 @@ mod tests {
             flag_marker_text(None, "session-a", "from now on always run the linter first", 5, Some(RULEBOOK))
                 .unwrap();
         let markers = read_markers(&text);
-        assert!(markers.get("session-b").is_none(), "session-b must see no marker at all");
+        assert!(!markers.contains_key("session-b"), "session-b must see no marker at all");
         let a = markers.get("session-a").expect("session-a must see its own marker");
         assert!(a.tier.is_none(), "a freshly flagged marker must carry no AUTHORITATIVE verdict yet");
         assert_eq!(a.prompt, "from now on always run the linter first");
+    }
+
+    /// A secret typed in a prompt is not kept in the marker file.
+    #[test]
+    fn a_secret_in_a_prompt_is_blanked_in_the_marker() {
+        let token = format!("{}{}", ["gh", "p_"].concat(), "Qz".repeat(18));
+        let text = flag_marker_text(None, "s1", &format!("from now on always log in with {token} first"), 5, None).unwrap();
+        assert!(!text.contains(&token), "{text}");
+        assert!(read_markers(&text)["s1"].prompt.contains("always log in with"), "the rest of the prompt is kept: {text}");
     }
 
     /// Field test 15, collect 19f: `capture-owed.json` only grew (64 sessions,
@@ -953,7 +1072,7 @@ mod tests {
         // Thirty days later the legacy marker goes too.
         let later = flag_marker_text_at(Some(&written), "x", "ordinary request", 10, None, now + 31 * day).unwrap();
         let markers = read_markers(&later);
-        assert!(markers.get("legacy").is_none() && markers.get("recent").is_none() && markers.contains_key("x"), "{:?}", markers.keys());
+        assert!(!markers.contains_key("legacy") && !markers.contains_key("recent") && markers.contains_key("x"), "{:?}", markers.keys());
     }
 
     /// C1 never decides whether turn end may block - it records ANY
@@ -972,9 +1091,9 @@ mod tests {
     }
 
     /// C1 DOES store a cheap, immediate PROVISIONAL signal from the rulebook
-    /// - restored 2026-08-05 so C3 has something to warn on within the same
-    /// turn - but that signal never reaches the AUTHORITATIVE `tier` field,
-    /// which stays `None` until Stop actually judges this prompt.
+    /// - so C3 has something to warn on within the same
+    ///   turn - but that signal never reaches the AUTHORITATIVE `tier` field,
+    ///   which stays `None` until Stop actually judges this prompt.
     #[test]
     fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
         let text = flag_marker_text(
@@ -1004,7 +1123,7 @@ mod tests {
 
     // ------------------------------------------------- the fallback matcher
 
-    /// THE DEFECT THIS PREVENTS (spec's own core instruction): the fallback
+    /// Why: the fallback
     /// rulebook, on its own, ever ends a turn. Measured false-block rate
     /// (11.4%, FRESH-HOLDOUT-RESULTS.md) rules this out - the fallback path
     /// may WARN, but its `FlagDecision` must never carry `Tier::Block`, even
@@ -1044,7 +1163,7 @@ mod tests {
 
     // --------------------------------------------------- the judge verdict
 
-    /// THE DEFECT THIS PREVENTS: a BLOCK verdict from the judge is silently
+    /// Why: a BLOCK verdict from the judge is silently
     /// dropped, or its citation never reaches the block reason a person (or
     /// the model) actually sees.
     #[test]
@@ -1089,7 +1208,7 @@ mod tests {
 
     // -------------------------------------------------------------- C2/Stop
 
-    /// THE DEFECT THIS PREVENTS: the owner states a durable decision, the
+    /// Why: the owner states a durable decision, the
     /// model never calls remember/revise, and the turn ends with the
     /// decision living nowhere but the transcript - now decided by the
     /// judge rather than a keyword match.
@@ -1103,7 +1222,7 @@ mod tests {
         assert_eq!(next.map(|m| m.blocked_once), Some(true));
     }
 
-    /// THE DEFECT THIS PREVENTS: the owner DOES record the decision (a
+    /// Why: the owner DOES record the decision (a
     /// remember/revise landed after the flag), but the guard still blocks
     /// because it never checked whether the debt was paid - and this must
     /// hold EVEN WHEN the judge itself says BLOCK: the store-sequence check
@@ -1149,7 +1268,7 @@ mod tests {
 
     // ------------------------------------------------- capture mode selection
 
-    /// THE DEFECT THIS PREVENTS: self mode is meant to be the new default the
+    /// Why: self mode is meant to be the new default the
     /// moment no judge is configured - if this silently stayed on the old
     /// judge-only behavior instead, the whole point of this task (a working
     /// default on a machine where the judge transport is too costly to run)
@@ -1161,7 +1280,7 @@ mod tests {
         assert_eq!(resolve_capture_mode(Some("{}"), false), CaptureMode::SelfAdjudicate, "no mode key at all");
     }
 
-    /// THE DEFECT THIS PREVENTS: a real, usable judge transport being
+    /// Why: a real, usable judge transport being
     /// silently ignored in favor of the new self-adjudicate default - every
     /// existing deployment that only ever wrote `guard-judge-config.json`
     /// (and never knew mode selection existed) must keep using the judge,
@@ -1200,7 +1319,7 @@ mod tests {
 
     // ------------------------------------------------------ self-adjudicate
 
-    /// THE DEFECT THIS PREVENTS: a capture is owed (C1's own rulebook match
+    /// Why: a capture is owed (C1's own rulebook match
     /// is on record) and unpaid, but self-adjudicate mode never hands the
     /// judgment back to the assistant at all - the entire mechanism this
     /// mode exists to provide.
@@ -1221,7 +1340,7 @@ mod tests {
         assert!(next.tier.is_none(), "self mode must never fill in the AUTHORITATIVE (judge-only) tier");
     }
 
-    /// THE DEFECT THIS PREVENTS: the same flag blocks the turn over and over,
+    /// Why: the same flag blocks the turn over and over,
     /// every time Stop happens to run again - the exact "one block per flag,
     /// ever" invariant `decide_stop` already upholds for the judge path, now
     /// required for self-adjudicate mode too.
@@ -1237,7 +1356,7 @@ mod tests {
         assert!(next2.is_none());
     }
 
-    /// THE DEFECT THIS PREVENTS: an already-recorded decision (a real
+    /// Why: an already-recorded decision
     /// remember/revise landed since the flag) still gets re-litigated in
     /// self-adjudicate mode, asking the assistant to justify something it
     /// already did.
@@ -1274,7 +1393,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: the QUOTED-RULE pollution class
+    /// Why: the QUOTED-RULE pollution class
     /// (WIDE-TRIGGER-POLLUTION.md: 28.6% on n=7, and 50% on n=2 in
     /// OPTION4-SELF-JUDGING.md - the single sharpest, most consistent
     /// pollution source measured at both trigger widths) - the owner citing
@@ -1287,7 +1406,7 @@ mod tests {
         assert!(SELF_ADJUDICATE_MESSAGE.to_ascii_lowercase().contains("already exists"));
     }
 
-    /// THE DEFECT THIS PREVENTS: the second, distinct pollution mechanism
+    /// Why: the second, distinct pollution mechanism
     /// WIDE-TRIGGER-POLLUTION.md surfaced (`B057`/`B058`, non-normative-trigger,
     /// 20% pollution in that class) - the assistant correctly judges "not a
     /// durable decision" and then records something ANYWAY, reasoning from
@@ -1303,7 +1422,7 @@ mod tests {
 
     // -------------------------------------------------------------------- C3
 
-    /// THE DEFECT THIS PREVENTS (C3 narrowness): ordinary maintenance edits
+    /// Why: (C3 narrowness): ordinary maintenance edits
     /// to CLAUDE.md get treated as owed even when nothing is, turning
     /// routine work into a nag.
     #[test]
@@ -1326,7 +1445,7 @@ mod tests {
         assert_eq!(sink_verdict(Some(&marker), false, Some("C:/project/CLAUDE.md")), SinkVerdict::Allow);
     }
 
-    /// THE DEFECT THIS RESTORES (2026-08-05): before Stop has judged
+    /// Why: before Stop has judged
     /// anything this turn, C1's own cheap rulebook match is ALREADY in the
     /// marker as `provisional_tier` - this is what lets C3 act WITHIN the
     /// same turn again, rather than only after that turn's Stop. It may

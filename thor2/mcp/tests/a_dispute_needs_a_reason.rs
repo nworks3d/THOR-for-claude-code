@@ -1,6 +1,6 @@
 //! A dispute (`legitimate_calls`, `may_change`, `accept_refusing`) turns a
 //! rule that bites into a note that cannot refuse anything, or keeps a check
-//! that refuses real calls. Measured 2026-10-07: 7 of 11 disputes a
+//! that refuses real calls. 7 of 11 disputes a
 //! maintenance agent saved in one pass were wrong - the disputed literal was
 //! the rule's real subject, or a better check existed. Nothing asked the
 //! agent to say why, so nothing could catch it afterwards.
@@ -142,7 +142,7 @@ fn a_write_with_no_dispute_needs_no_because() {
 
 /// THE CONFIRM CALL (call 2) holds the same floor as writing a dispute: a
 /// revise that carries only a reason, on a rule that stands on a dispute, is
-/// refused when the reason is shorter than twenty characters - the 2026-10-07
+/// refused when the reason is shorter than twenty characters - the
 /// audit found a one-word reason would otherwise settle the item.
 #[test]
 fn the_confirm_call_needs_twenty_characters_too() {

@@ -1,6 +1,6 @@
 //! Whether two `mark noise` verdicts against a blocking rule, with no useful
-//! mark recorded since, can be used to get a forbidden write through -
-//! raised 2026-09-08 as a hypothesis from a comparison with another memory
+//! mark recorded since, can get a forbidden write through -
+//! as a hypothesis from a comparison with another memory
 //! server's own rule, "an agent cannot write its own success story". THOR's
 //! `mark` tool is callable by the very agent a block just refused,
 //! `serve::mark::record_noise` is that call's write half, and
@@ -22,15 +22,15 @@
 //! below). Decay only ever touches the INFORMATIONAL surfaces - session
 //! start, the per-prompt/per-action render, and their `why`/`check` previews
 //! - and the second test here confirms that half still works exactly as
-//! documented: a plain note (no check that can refuse) really does stop
-//! appearing in `serve why`. A rule that CAN refuse no longer does (third
-//! test): it is never hidden, so no refusal comes from an unseen rule. See `serve/src/decay.rs`'s own `retain_live` doc comment and
-//! `serve/src/absent_guard.rs`'s own module doc comment for the two halves
-//! of this same invariant stated where the code lives, and `serve/tests/
+//!   documented: a plain note (no check that can refuse) really does stop
+//!   appearing in `serve why`. A rule that CAN refuse does not (third
+//!   test): it is never hidden, so no refusal comes from an unseen rule. See `serve/src/decay.rs`'s own `retain_live` doc comment and
+//!   `serve/src/absent_guard.rs`'s own module doc comment for the two halves
+//!   of this same invariant stated where the code lives, and `serve/tests/
 //! decay_is_decided_in_exactly_one_place.rs`'s own
-//! `the_write_guard_never_applies_decay_to_its_candidate_pool` for the
-//! static (source-level) half of this same proof, which never depends on
-//! running anything.
+//!   `the_write_guard_never_applies_decay_to_its_candidate_pool` for the
+//!   static (source-level) half of this same proof, which never depends on
+//!   running anything.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -180,7 +180,7 @@ fn a_plain_note_twice_called_noise_no_longer_appears_in_serve_why() {
     );
 }
 
-/// Since 2026-10-09 a rule whose check can refuse is never retired from
+/// a rule whose check can refuse is never retired from
 /// showing: the guard refuses with it whatever decay does, so a refusal must
 /// not come from a rule the user is never shown.
 #[test]

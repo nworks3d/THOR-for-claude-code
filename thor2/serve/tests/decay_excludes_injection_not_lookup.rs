@@ -58,7 +58,7 @@ fn serve_it_n_times(db: &mut EventStore, id: &str, n: usize) {
     }
 }
 
-/// THE DEFECT THIS PREVENTS, measured on the first real day (2026-08-03).
+/// Why: measured on the first real day.
 /// Four `prod_data` rules - three `costly`, one `irreversible`, about not
 /// testing a write path against the real store and not running a reseed in
 /// the live container - stopped reaching the moment surface after ONE day.
@@ -88,7 +88,7 @@ fn a_rule_that_fires_constantly_keeps_reaching_the_moment_surface() {
     assert_eq!(hits[0].id, "hot-1");
 }
 
-/// The defect this guards against, found on the first real day (2026-08-03):
+/// The defect this guards against, found on the first real day:
 /// the owner's thirteen standing rules decayed out of session start before he
 /// had used the tool once. He keeps several Claude Code sessions open, every
 /// one fires SessionStart, and a single restart opened four inside ten

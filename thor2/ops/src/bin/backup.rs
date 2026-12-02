@@ -47,7 +47,7 @@ struct Cli {
     /// WHY THIS FLAG EXISTS. `thor_core::backup::restore_jsonl` was written,
     /// tested and reachable from nowhere: 2.0 could write a backup every session
     /// and had no way on earth to read one back. A backup you cannot restore is
-    /// a promise, not a fallback - found 2026-08-15 while documenting the
+    /// a promise, not a fallback - while documenting the
     /// restore steps and discovering there were none.
     ///
     /// Restores only into a store that does not exist yet or is empty, and
@@ -63,6 +63,28 @@ struct Cli {
     /// behaving, not a failure.
     #[arg(long)]
     force: bool,
+}
+
+/// Bring the personal library back from `folder/library.jsonl`, when the backup holds one and
+/// no library file is beside the store yet. A failure is said and never fails the restore of
+/// the log, which is already done.
+fn restore_library(db: &std::path::Path, folder: &std::path::Path) {
+    let source = folder.join("library.jsonl");
+    if !source.is_file() {
+        return;
+    }
+    let path = library::default_path(db);
+    if path.exists() {
+        println!("library: {} is already there and was left as it is", path.display());
+        return;
+    }
+    let restored = std::fs::read_to_string(&source)
+        .map_err(|e| e.to_string())
+        .and_then(|text| library::Library::open(&path).and_then(|lib| lib.import_jsonl(&text)));
+    match restored {
+        Ok(n) => println!("library: restored {n} line(s)"),
+        Err(e) => eprintln!("library: NOT restored ({e}) - its lines are still in {}", source.display()),
+    }
 }
 
 fn main() -> ExitCode {
@@ -81,6 +103,16 @@ fn main() -> ExitCode {
         return match backup::restore_path(&mut store, from) {
             Ok(n) => {
                 println!("restored {n} events into {}", cli.db.display());
+                // The backup carries the personal library and the reply rulebook beside the
+                // log, and a dead disk takes those too: they come back with it, not
+                // the log alone. Neither ever replaces a file that is already there.
+                let folder = if from.is_dir() { from.clone() } else { from.parent().map(PathBuf::from).unwrap_or_default() };
+                restore_library(&cli.db, &folder);
+                match ops::pull::restore_rulebook(&cli.db, &folder) {
+                    Ok(true) => println!("reply rulebook: restored"),
+                    Ok(false) => {}
+                    Err(e) => eprintln!("reply rulebook: NOT restored ({e})"),
+                }
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -110,7 +142,7 @@ fn main() -> ExitCode {
     }
 
     // A backup is a write and a declaration, so it fails loudly (CONTRACT R5).
-    // THE SECOND LANE TRAVELS WITH THE FIRST. Until 2026-08-18 the hourly
+    // THE SECOND LANE TRAVELS WITH THE FIRST. the hourly
     // backup carried the event log and nothing else, so the library - the
     // owner's recipes, books, training log - existed in exactly one file on
     // one machine. Written before the export below, so both land in the same
@@ -178,7 +210,7 @@ fn main() -> ExitCode {
     let requested = (!local_only).then_some(remote_name.as_str());
     match backup::backup_to_remote(&store, &repo, &cli.subdir, cli.force, requested) {
         Ok(line) => {
-            // "backup is Nh old ... skipping" sent nothing: the time of the last copy stays.
+            // "backup is Nh old... skipping" sent nothing: the time of the last copy stays.
             let pushed = !line.starts_with("backup is ");
             ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), pushed);
             if local_only {

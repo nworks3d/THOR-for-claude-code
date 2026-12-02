@@ -1,9 +1,9 @@
 //! The teeth backfill, end to end through the real compiled binary: since
-//! step 8 of the two tracks it is a loop over THOR's own trial
+//!
 //! (`serve::teeth::retest`, then `apply` as the `retest` actor), against each
 //! rule's REGISTERED working copy - never a folder named on the command line.
 //!
-//! MEASURED on a copy of a real store (2026-09-26): the old pass labelled
+//! MEASURED on a copy of a real store: the old pass labelled
 //! every file check "informing" without a working copy - read as "tried,
 //! nothing there" - while nothing had been tried at all, and its dry run did
 //! not predict what `--apply` would be refused. The trial now says per rule

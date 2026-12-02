@@ -32,12 +32,14 @@ pub struct Found {
 }
 
 impl Found {
-    /// The least that tells the writer WHICH token this is without handing it
-    /// back: its first 6 and last 2 characters. A PEM header is public by
-    /// nature and has no value to hide, so it carries no hint at all.
+    /// The least that tells the writer WHICH token this is without handing any of it
+    /// back: the four characters every token of its shape starts with, and its length
+    /// (more of the value would give characters of it away). A PEM header is public by nature and has no value to
+    /// hide, so it carries no hint at all.
     pub fn hint(&self, text: &str) -> Option<String> {
         let token = &text[self.start..self.end];
-        (self.shape != PEM && token.len() >= 12).then(|| format!("{}...{}", &token[..6], &token[token.len() - 2..]))
+        (self.shape != PEM && token.len() >= 12 && token.is_char_boundary(4))
+            .then(|| format!("{}..., {} characters", &token[..4], token.len()))
     }
 }
 
@@ -367,11 +369,12 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_is_six_and_two_characters_and_never_the_whole_value() {
+    fn the_hint_is_the_shape_prefix_and_the_length_and_nothing_of_the_value() {
         let token = fake(("gh", "p_"), "z", 30);
         let text = format!("x {token} y");
         let hint = find(&text)[0].hint(&text).expect("a token has a hint");
-        assert_eq!(hint, "ghp_zz...zz");
+        assert_eq!(hint, format!("ghp_..., {} characters", token.len()));
+        assert!(!hint.contains('z'), "no character of the value: {hint}");
         assert!(!hint.contains(&token));
         let key = pem("PRIVATE KEY");
         assert_eq!(find(&key)[0].hint(&key), None);

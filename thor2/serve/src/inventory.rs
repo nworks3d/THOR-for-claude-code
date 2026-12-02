@@ -108,7 +108,7 @@ pub struct Inventory {
 //    path without a drive letter is case-sensitive (two names that differ in
 //    case are two folders). This is `norm` / `norm_with`.
 // 2. RECOGNISING a name or a pattern inside a path: the broad folder names
-//    (Desktop, Documents ...), OneDrive, AppData/Local/Temp, claude/scratchpad,
+//    (Desktop, Documents...), OneDrive, AppData/Local/Temp, claude/scratchpad,
 //    scratch-workspaces, Program Files. These are names Windows and the apps
 //    write in their own case ("AppData", "Program Files"), and a person's
 //    transcript can come from another machine, so they are matched
@@ -167,20 +167,6 @@ fn pattern_form(p: &Path) -> String {
     norm_with(p, true)
 }
 
-/// The user's home folder: `USERPROFILE`, then `HOME`.
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok()
-}
-
-const BROAD_NAMES: [(&str, &str); 6] = [
-    ("desktop", "Desktop"),
-    ("bureaublad", "Desktop"),
-    ("documents", "Documents"),
-    ("documenten", "Documents"),
-    ("downloads", "Downloads"),
-    ("download", "Downloads"),
-];
-
 /// Is this folder one of the places that are far too broad to be one subject:
 /// the home folder, Desktop, Documents, Downloads (also below a OneDrive
 /// folder) or a drive root? The word it gives is for the person's eyes.
@@ -206,8 +192,10 @@ pub fn broad_place_with(home: &Path, dir: &Path, system_folds_case: bool) -> Opt
     let under_onedrive =
         parent.strip_prefix(&format!("{h}/")).is_some_and(|rest| !rest.contains('/') && rest.to_lowercase().starts_with("onedrive"));
     if under_home || under_onedrive {
-        if let Some((_, label)) = BROAD_NAMES.iter().find(|(n, _)| *n == name) {
-            return Some((*label).to_string());
+        // The names of the broad folders are ONE list, in `model::checkout`, which the
+        // yes-or-no question `is_too_broad_folder` reads too.
+        if let Some(label) = model::checkout::broad_folder_label(&name) {
+            return Some(label.to_string());
         }
     }
     None
@@ -455,10 +443,8 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
                         first_prompt = clip(&text, PROMPT_CHARS);
                     }
                 }
-                Event::Tool { written: Some(p), .. } => {
-                    if Path::new(&p).is_absolute() && !files.contains(&p) {
-                        files.push(p);
-                    }
+                Event::Tool { written: Some(p), .. } if Path::new(&p).is_absolute() && !files.contains(&p) => {
+                    files.push(p);
                 }
                 _ => {}
             }
@@ -482,9 +468,15 @@ pub fn read_session(file: &Path) -> Option<(String, SessionInfo)> {
     Some((cwd.unwrap_or_default(), info))
 }
 
-/// Where Claude Code keeps the transcripts: `<home>/.claude/projects`.
+/// Where Claude Code keeps the transcripts: `<config folder>/projects`, the
+/// config folder being `CLAUDE_CONFIG_DIR` when it is set and `<home>/.claude`
+/// otherwise (`crate::claude_dirs`). The variable counts only when `home`
+/// is this process's own home folder: a home named by hand (`--home`, a test)
+/// is looked at as it is, and never at the transcripts of whoever runs the program.
 pub fn default_projects_dir(home: &Path) -> PathBuf {
-    home.join(".claude").join("projects")
+    let own_home = crate::claude_dirs::home_dir().is_some_and(|own| norm(&own) == norm(home));
+    let config_dir = if own_home { crate::claude_dirs::config_dir_var() } else { None };
+    crate::claude_dirs::projects_dir_from(config_dir.as_deref(), Some(home.as_os_str())).unwrap_or_else(|| home.join(".claude").join("projects"))
 }
 
 fn transcript_files(projects_dir: &Path) -> Vec<PathBuf> {
@@ -598,7 +590,7 @@ fn classify(home: &Path, dir: &Path) -> (bool, Option<String>) {
 pub const SNAPSHOT_FILE: &str = "loose-snapshot.json";
 
 fn snapshot_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(SNAPSHOT_FILE)
+    thor_core::sidecar::beside(db, SNAPSHOT_FILE)
 }
 
 /// The most paths the snapshot keeps: a hard cap so the file stays small on a
@@ -638,7 +630,7 @@ fn files_worth_a_snapshot(projects_dir: &Path, home: &Path) -> Vec<String> {
 /// the tidy note is seeded; files already gone then never appear.
 pub fn snapshot_loose_now(db: &Path, home: &Path) -> std::io::Result<usize> {
     let paths = files_worth_a_snapshot(&default_projects_dir(home), home);
-    std::fs::write(snapshot_path(db), serde_json::to_string(&paths).unwrap_or_default())?;
+    crate::store_dir::write_always(&snapshot_path(db), serde_json::to_string(&paths).unwrap_or_default())?;
     Ok(paths.len())
 }
 
@@ -667,10 +659,31 @@ fn moved_by_a_tidy(db: &Path) -> std::collections::HashSet<String> {
     out
 }
 
+/// How long after the install a vanished loose file keeps "nothing to order" away
+/// The snapshot exists so that nobody can empty the loose files and then
+/// declare the step done without the person's answer. But a file also vanishes
+/// for ordinary reasons (the desktop app clears its scratch workspace, a person
+/// deletes one), and a proposal about files that no longer exist must not be asked
+/// about for ever. The first weeks are when the tidy step is answered; after
+/// that a gone file is simply gone. Fourteen days: long enough for the first
+/// sessions, short enough that a cleared scratch folder does not hold a person
+/// for ever.
+pub const VANISHED_COUNTS_FOR: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+
+/// How old the snapshot is: how long ago THOR was installed. `None` when it cannot be
+/// told, which counts as young.
+fn snapshot_age(db: &Path) -> Option<std::time::Duration> {
+    std::fs::metadata(snapshot_path(db)).and_then(|m| m.modified()).ok()?.elapsed().ok()
+}
+
 /// Fill `inv.vanished` from the snapshot: a loose file of the snapshot that is
-/// gone and that no tidy moved. A store with no snapshot keeps today's behaviour.
+/// gone and that no tidy moved, within `VANISHED_COUNTS_FOR` of the install. A
+/// store with no snapshot keeps today's behaviour.
 pub fn apply_snapshot(inv: &mut Inventory, db: &Path) {
     let Some(snapshot) = read_snapshot(db) else { return };
+    if snapshot_age(db).is_some_and(|age| age > VANISHED_COUNTS_FOR) {
+        return;
+    }
     let moved = moved_by_a_tidy(db);
     inv.vanished = snapshot.into_iter().filter(|p| !Path::new(p).exists() && !moved.contains(&norm(Path::new(p)))).collect();
     // A conversation without a folder whose temporary file vanished behind the
@@ -876,6 +889,36 @@ mod tests {
         assert!(render_text(&inventory_of(vec![])).contains("Nothing to order: no earlier sessions found."));
     }
 
+    /// A loose file that was there at the install and has vanished keeps
+    /// "nothing to order" away for the first weeks, and not for ever: a cleared
+    /// scratch folder must not hold a person to a proposal about files that no
+    /// longer exist.
+    #[test]
+    fn a_vanished_loose_file_stops_counting_once_the_install_is_weeks_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let gone = dir.path().join("Documents").join("cv.md");
+        std::fs::write(snapshot_path(&db), serde_json::to_string(&vec![gone.display().to_string()]).unwrap()).unwrap();
+        let set_age = |days: u64| {
+            let file = std::fs::OpenOptions::new().write(true).open(snapshot_path(&db)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 3600)).unwrap();
+        };
+
+        // The first week: the file is gone and nobody moved it, so the step is not nothing.
+        set_age(3);
+        let mut young = inventory_of(vec![folder(true)]);
+        apply_snapshot(&mut young, &db);
+        assert_eq!(young.vanished, vec![gone.display().to_string()]);
+        assert!(!young.nothing_to_order());
+
+        // Weeks later the same file is simply gone.
+        set_age(20);
+        let mut old = inventory_of(vec![folder(true)]);
+        apply_snapshot(&mut old, &db);
+        assert!(old.vanished.is_empty(), "{:?}", old.vanished);
+        assert!(old.nothing_to_order(), "nothing is left to order, so the step can settle");
+    }
+
     #[test]
     fn a_claude_scratchpad_under_temp_is_at_risk_and_other_temp_files_are_not() {
         let pad = Path::new("C:/Users/ann/AppData/Local/Temp/claude/C--Users-ann-x/s1/scratchpad/cv.md");
@@ -896,6 +939,60 @@ mod tests {
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/OneDrive/Documents")).as_deref(), Some("Documents"));
         assert_eq!(broad_place(home, Path::new("C:/")).as_deref(), Some("drive root"));
         assert_eq!(broad_place(home, Path::new("C:/Users/ann/Documents/Cv en werk zoeken")), None);
+    }
+
+    /// The three broad folders under the names of every language the
+    /// product offers (nl, en, de, fr, es, it) are too broad to be one subject,
+    /// directly in the home folder and below a OneDrive folder.
+    #[test]
+    fn the_broad_folders_of_every_language_the_product_offers_are_known() {
+        let home = Path::new("C:/Users/ann");
+        for (name, want) in [
+            ("Documenten", "Documents"),
+            ("Bureaublad", "Desktop"),
+            ("Dokumente", "Documents"),
+            ("Schreibtisch", "Desktop"),
+            ("Bureau", "Desktop"),
+            ("T\u{e9}l\u{e9}chargements", "Downloads"),
+            ("Telechargements", "Downloads"),
+            ("Documentos", "Documents"),
+            ("Escritorio", "Desktop"),
+            ("Descargas", "Downloads"),
+            ("Documenti", "Documents"),
+            ("Scrivania", "Desktop"),
+            ("Scaricati", "Downloads"),
+            ("Download", "Downloads"),
+        ] {
+            assert_eq!(broad_place(home, &home.join(name)).as_deref(), Some(want), "{name}");
+            assert_eq!(broad_place(home, &home.join("OneDrive").join(name)).as_deref(), Some(want), "{name} below OneDrive");
+            assert_eq!(broad_place(home, &home.join(name).join("Reizen")), None, "a subject folder inside {name} is fine");
+        }
+        assert_eq!(broad_place(home, Path::new("C:/Users/ann/Projects/Dokumente")), None, "only directly in the home folder");
+    }
+
+    /// A home folder named by hand is looked at as it is: `CLAUDE_CONFIG_DIR` (set on this machine
+    /// or not) is read only for this process's own home folder.
+    #[test]
+    fn a_home_named_by_hand_is_taken_as_it_is() {
+        let not_mine = Path::new("/not/the/home/folder/of/this/test/run");
+        assert_eq!(default_projects_dir(not_mine), not_mine.join(".claude").join("projects"));
+    }
+
+    /// One list for two questions: for every name of `model::checkout::BROAD_FOLDER_NAMES`
+    /// the inventory names the folder (with the word the list gives) and the yes-or-no question
+    /// of `model::checkout::is_too_broad_folder_with` says broad, and for a name that is not on
+    /// the list neither does. The two never disagree.
+    #[test]
+    fn the_naming_and_the_yes_or_no_question_read_the_same_list() {
+        let home = Path::new("C:/Users/ann");
+        for (name, label) in model::checkout::BROAD_FOLDER_NAMES {
+            assert_eq!(broad_place(home, &home.join(name)).as_deref(), Some(label), "{name}: named");
+            assert!(model::checkout::is_too_broad_folder_with(Some(home), &home.join(name)), "{name}: too broad");
+        }
+        for name in ["Kitchen", "Projects", "Cv en werk zoeken"] {
+            assert_eq!(broad_place(home, &home.join(name)), None, "{name}: named");
+            assert!(!model::checkout::is_too_broad_folder_with(Some(home), &home.join(name)), "{name}: too broad");
+        }
     }
 
     // ------------------------------------------------ case: identity vs recognising names

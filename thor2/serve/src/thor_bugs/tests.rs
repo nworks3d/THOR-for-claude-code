@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use std::path::PathBuf;
 use model::item::{Item, Kind};
 use model::store::{EvaluationValidation, HookFault, VerdictShares, EVAL_VALIDATOR_ACTOR};
 
@@ -227,6 +228,10 @@ fn rules_loosened_after_refusing_edits_of_one_file_are_not_a_command_pattern() {
     };
     let edits = [block("r1", "C:\\work\\repo\\DEV-LOOP.md"), block("r2", "/home/u/repo/DEV-LOOP.md"), block("r3", "docs/DEV-LOOP.md")];
     assert!(false_block_patterns(&edits).is_empty(), "a file path is not a command word");
+    let bare = [block("r1", "DEV-LOOP.md"), block("r2", "DEV-LOOP.md"), block("r3", "Cargo.toml")];
+    assert!(false_block_patterns(&bare).is_empty(), "a bare file name is not a command word");
+    let programs = [block("r1", "run.cmd"), block("r2", "run.cmd"), block("r3", "setup.exe")];
+    assert!(!false_block_patterns(&programs).is_empty(), "an executable name is a command word");
     let commands = [block("r1", "foo --x"), block("r2", "foo --y")];
     let found = false_block_patterns(&commands);
     assert_eq!(found.len(), 1, "real command-word patterns still count");
@@ -435,6 +440,24 @@ fn a_candidate_nobody_reported_comes_back_once_after_a_day_and_then_never() {
     assert!(nudge_for_session(&fx.db, "s2", T0 + 3_600).is_none(), "an hour later: too soon");
     assert!(nudge_for_session(&fx.db, "s3", T0 + RENUDGE_AFTER_SECONDS + 1).is_some(), "a day later: once more");
     assert!(nudge_for_session(&fx.db, "s4", T0 + 3 * RENUDGE_AFTER_SECONDS).is_none(), "two offers are all it gets");
+}
+
+/// A candidate nobody will be asked about again must not keep the daily rhythm on for every
+/// project: a presented one counts as open only until its last offer, a new one for a week.
+#[test]
+fn a_candidate_that_will_not_be_offered_again_is_no_open_line() {
+    let mut fx = Fx::new();
+    fx.hook_fault("toolu-1", "SessionStart", 126, false);
+    write_mode(&fx.db, Mode::Release).unwrap();
+    let mut book = Book::default();
+    scan(&fx.db, &fx.store, &mut book, T0, "2.6.14 (build x)");
+    save(&fx.db, &book);
+    assert!(open_line_at(&fx.db, T0 + 3_600).is_some(), "new and fresh: open");
+    assert!(open_line_at(&fx.db, T0 + OPEN_NEW_FOR_SECONDS + 1).is_none(), "new for over a week: no longer open");
+    assert!(nudge_for_session(&fx.db, "s1", T0).is_some());
+    assert!(open_line_at(&fx.db, T0 + 3_600).is_some(), "presented once: it will be offered again");
+    assert!(nudge_for_session(&fx.db, "s2", T0 + RENUDGE_AFTER_SECONDS + 1).is_some());
+    assert!(open_line_at(&fx.db, T0 + RENUDGE_AFTER_SECONDS + 2).is_none(), "offered the last time: not open");
 }
 
 #[test]

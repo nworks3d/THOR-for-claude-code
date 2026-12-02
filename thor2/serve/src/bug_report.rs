@@ -23,7 +23,7 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 /// The public repository bug write-ups go to.
-pub const UPSTREAM_REPO: &str = "nworks3d/THOR-for-claude-code";
+pub const UPSTREAM_REPO: &str = "nworks3d/THOR-memory-bible-for-AI";
 
 /// Where a person without the `gh` program opens a new issue.
 pub fn new_issue_url() -> String {
@@ -292,13 +292,11 @@ pub fn nudge(w: &WriteUp<'_>, mode: Mode, known: &Known) -> String {
         new_issue_url()
     ));
     if mode == Mode::Test {
-        out.push_str(&format!(
-            "THIS IS A TEST ENVIRONMENT (the owner's own development setup). Do NOT do step 3 or 4: push nothing - no \
+        out.push_str("THIS IS A TEST ENVIRONMENT (the owner's own development setup). Do NOT do step 3 or 4: push nothing - no \
              gh call, no issue, no pull request, and do not ask for a go. Instead say to the owner, in your own words, \
              \"normally I would push this to the THOR repo\", show the finished write-up (title and body below) in full, \
              and report it to the owner. Then do step 5 with the outcome: shown to the owner, not pushed (test \
-             environment). This lets the owner see that the text and the mechanism work without publishing anything.\n\n"
-        ));
+             environment). This lets the owner see that the text and the mechanism work without publishing anything.\n\n");
     }
     out.push_str(&format!("TITLE: {title}\nBODY:\n{body}"));
     let left = residue(&format!("{title}\n{body}"), known);
@@ -432,7 +430,7 @@ mod tests {
             assert!(text.contains("tags: [\"thor-bug:hook-launch-1a2b3c4d\"]"), "{text}");
             assert!(text.contains("DONE WHEN"), "{text}");
         }
-        assert!(release.contains("gh issue create --repo nworks3d/THOR-for-claude-code"));
+        assert!(release.contains("gh issue create --repo nworks3d/THOR-memory-bible-for-AI"));
         // The one question reassures: exact text, what was removed, no send without a yes, no is fine.
         for part in [
             "THOR vond een fout in zichzelf",

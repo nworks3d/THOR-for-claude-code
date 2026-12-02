@@ -1,5 +1,5 @@
 //! Units of THOR's machine pass at an evaluation start (`machine_pass`,
-//! `begin`, `decide`, `resume` - step 14 of the watertight teeth build): what
+//! `begin`, `decide`, `resume` - the watertight teeth build): what
 //! the machine decides itself, what it hands to the agent, what it leaves to
 //! the owner through its own open points, and how its two writes are ordered
 //! around a time box.
@@ -193,7 +193,7 @@ fn report(id: &str, project: &str) -> Item {
 }
 
 /// File `project`'s evaluation report for `start`, the way the tool server
-/// files one (step 15): a filing context - the call seen in flight, the start
+/// files one: a filing context - the call seen in flight, the start
 /// record it files for.
 fn file(fx: &mut Fx, start: &EvaluationStart, id: &str) -> Result<Event, model::store::WriteError> {
     file_text(fx, start, id, None)
@@ -369,7 +369,7 @@ fn one_point_per_project_wide_blocker() {
     assert_eq!(fx.events_of("open-no-working-copy-gamma").len(), 1, "nothing new to say: nothing written");
 }
 
-/// Step 20 (C3 B2 L416-L439, K10): two OLD rules with NO project carry a
+/// Two OLD rules with NO project carry a
 /// file check - one absolute, one relative. Neither can be tried anywhere,
 /// and giving either a project would narrow a rule meant for every
 /// repository, so they are THOR's blocker: never on the agent's batch (whose
@@ -393,7 +393,7 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     assert_ne!(outcome_of(&start, "glob-abs"), MachineOutcome::Blocked);
     assert_eq!(outcome_of(&start, "glob-rel"), MachineOutcome::Blocked);
     assert!(start.frozen.batch().is_empty() && start.frozen.a4_list().is_empty(), "{:?} {:?}", start.frozen.batch(), start.frozen.a4_list());
-    // Step 21: one point for the whole store, in no project.
+    // One point for the whole store, in no project.
     assert!(model::store::open_points(&fx.store, Some("beta")).is_empty(), "not beta's own point");
     let points = model::store::open_points(&fx.store, None);
     let point = points.iter().find(|p| p.id == model::store::GLOBAL_RULES_POINT_ID).unwrap_or_else(|| panic!("{points:?}"));
@@ -404,10 +404,9 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     assert!(point.text.contains("one for the whole memory"), "{}", point.text);
     assert_eq!(machine.points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec![model::store::GLOBAL_RULES_POINT_ID]);
     assert!(start_note(&start).contains("one point for the whole memory: holds 1 rule(s) with no project"), "{}", start_note(&start));
-    for id in ["glob-rel"] {
-        assert!(matches!(model::store::settlement(&fx.store, id, Some(&start)), Settlement::Settled(Settled::Blocked(_))), "{id}");
-        assert!(matches!(model::store::settlement(&fx.store, id, None), Settlement::Settled(Settled::Blocked(_))), "{id}: not rot at read time either");
-    }
+    let id = "glob-rel";
+    assert!(matches!(model::store::settlement(&fx.store, id, Some(&start)), Settlement::Settled(Settled::Blocked(_))), "{id}");
+    assert!(matches!(model::store::settlement(&fx.store, id, None), Settlement::Settled(Settled::Blocked(_))), "{id}: not rot at read time either");
     assert!(!matches!(model::store::settlement(&fx.store, "glob-abs", None), Settlement::Settled(Settled::Blocked(_))), "glob-abs is tried directly");
     assert!(model::store::show(&fx.store, "glob-rel").unwrap().check.is_some(), "glob-rel: its check stays");
     file(&mut fx, &start, "eval-beta-1").expect("rules held by THOR's blocker hold no filing");
@@ -415,11 +414,9 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     // Both turn out to be about beta and get beta (the named way). Nothing
     // with no project carries a file check now: the next start closes the
     // point.
-    for id in ["glob-rel"] {
-        let before = model::store::show(&fx.store, id).unwrap();
-        let moved = Item { project: Some("beta".to_string()), ..before.clone() };
-        model::store::revise_because(&mut fx.store, "s", "l", "a", &before, &moved, &before, Some("fixture: the rule is about beta")).unwrap();
-    }
+    let before = model::store::show(&fx.store, id).unwrap();
+    let moved = Item { project: Some("beta".to_string()), ..before.clone() };
+    model::store::revise_because(&mut fx.store, "s", "l", "a", &before, &moved, &before, Some("fixture: the rule is about beta")).unwrap();
     let next = fx.start(S2, "beta");
     let closed = &next.frozen.machine.as_ref().unwrap().points_closed;
     assert!(
@@ -485,7 +482,7 @@ fn a_start_is_filed_under_the_spelling_the_memory_already_has() {
     assert_eq!(next.frozen.project, "Acme tool tracking", "THOR's own record is not a spelling an assistant could keep");
 }
 
-/// Step 22 (C3b B4 L433-L470), narrowed by step 26: an OLD orientation
+/// An OLD orientation
 /// carries a `path_exists` check on a file it is not anchored to, and the only
 /// way to name the file (anchor the rule to it) is refused by the crowding
 /// cap. When every fact on that place is a rule whose check can refuse AND is
@@ -540,8 +537,8 @@ fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
     assert_eq!(next.frozen.batch(), &["plan-here".to_string()]);
 }
 
-/// THE OWNER'S DECISION (step 26): a full place is the AGENT's to solve, by
-/// THOR's rules - never "the owner decides". Field case 2026-10-01: the point
+/// THE OWNER'S DECISION: a full place is the AGENT's to solve, by
+/// THOR's rules - never "the owner decides". Field case the point
 /// said the owner decides which fact gives way, the agent asked the owner, and
 /// the owner answered "decide yourself by THOR's rules". When a fact on the
 /// place is lighter, or carries no check that can refuse, the rule goes to the
@@ -580,10 +577,10 @@ fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_e
     assert!(model::store::settlement(&fx.store, "plan-here", None).is_owed(), "owed by the agent, not held by THOR");
 }
 
-/// Step 21: a per-project point for the rules with no project - the shape
-/// the build before step 21 wrote, `open-no-working-copy-global-rules-in-<p>`
+/// A per-project point for the rules with no project - the shape
+/// the build wrote, `open-no-working-copy-global-rules-in-<p>`
 /// - is closed by the next start of that project, replaced by the one
-/// store-wide point, so the rules are never held twice.
+///   store-wide point, so the rules are never held twice.
 #[test]
 fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     let mut fx = Fx::new();
@@ -671,7 +668,7 @@ fn an_uncommitted_contains_is_retried_at_the_start() {
     assert_eq!(second.frozen.machine.as_ref().unwrap().items.iter().map(|i| (i.id.as_str(), i.outcome)).collect::<Vec<_>>(), vec![("co", MachineOutcome::Unchanged)]);
     assert_eq!(fx.machine_writes("co").len(), 1);
     // The start note's TEETH sentence names every outcome, so its parts add
-    // up to the number tried (field test 11: 'tried 36' summed to 35).
+    // up to the number tried.
     assert!(start_note(&second).contains("tried 1 old rule(s)") && start_note(&second).contains("1 tried again and left as they were"), "{}", start_note(&second));
 
     git(&beta, &["commit", "-q", "-am", "keep me"]);
@@ -753,6 +750,25 @@ fn the_pass_stops_at_its_time_box_and_resumes() {
     let cut = begin(&fx.db, &mut fx.store, S3, "beta", "stop-ask").unwrap().start;
     assert!(!cut.frozen.decided());
     assert!(file(&mut fx, &cut, "eval-beta-cut").unwrap_err().to_string().contains(model::store::STILL_DECIDING));
+    // A Stop that runs out of time too says so: it never claims to have finished.
+    let waiting = resumed_note(&cut);
+    assert!(waiting.contains("THOR is still deciding the old rules of 'beta'") && !waiting.contains("finished deciding"), "{waiting}");
+    // The short ask of a turn held again says the same, never "nothing is left, file the report":
+    // that filing would be refused.
+    let short = short_ask(&fx.store, &cut, 2, "today", "thor-eval");
+    assert!(short.contains(model::store::STILL_DECIDING) && !short.contains("nothing on the lists is left"), "{short}");
+    // A pass its caller stopped waiting for writes no batch record: nobody would be shown its note.
+    // Three Stops in a row whose time is over at once: each pass thread is held until the
+    // caller has given up, then released and waited for, so nothing here depends on timing.
+    for stop in 1..=3 {
+        let (release, hold) = std::sync::mpsc::channel();
+        let (finished, done) = std::sync::mpsc::channel();
+        let late = decide_by_gated(&mut fx.store, cut.clone(), Instant::now(), Some((hold, finished)));
+        assert!(!late.frozen.decided(), "stop {stop}");
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(60)).expect("the late pass finished");
+        assert!(!open_evaluation(&fx.store, S3, "beta").unwrap().frozen.decided(), "the late pass of stop {stop} wrote its record");
+    }
     let resumed = resume(&mut fx.store, S3);
     assert_eq!(resumed.len(), 1);
     assert!(resumed[0].frozen.decided() && resumed[0].id == cut.id);
@@ -931,7 +947,7 @@ fn a4_only_items_get_their_own_list_of_16() {
         assert!(note.contains(&call), "{id}: {note}");
     }
     assert!(note.contains("4 more rule(s) like these wait for the next evaluation"), "{note}");
-    // The room the rewording has (step 24, field defect 5): the A4 line says
+    // The room the rewording has: the A4 line says
     // how many characters are left, so a reword fits the first time.
     let used = "Never wipe data volume 0 with the acme tool.".chars().count();
     let budget = format!("text budget: {} of 300 characters left (the text is {used} now)", 300 - used);
@@ -1250,7 +1266,7 @@ fn an_old_contains_check_is_decided_by_the_machine() {
     assert!(model::store::a4_cutoff(&fx.store).is_some(), "and the cutoff is recorded once");
 }
 
-/// STEP 27 (D4): the full-place point an older build wrote still says the owner
+/// The full-place point an older build wrote still says the owner
 /// decides which fact gives way. The first session start in its project judges
 /// it again under the current rule: reworded while a full place of heavier
 /// guards still holds a rule, closed once it no longer does - and never touched
@@ -1700,7 +1716,7 @@ const BUSY_ID: &str = "evaluation-start-demo-500";
 /// signal and a nudge that are added to it later.
 const START_NOTE_ROOM: usize = 550;
 
-/// THE SIGNALS NEVER ARRIVED (field 2026-10-07): on a store like the live one
+/// THE SIGNALS NEVER ARRIVED: on a store like the live one
 /// the start note was cut at about 9 KB right after the heading of the signals
 /// section, because the open point listed 25 carrying sessions and the disputes
 /// block carried 1.4 KB of fixed text. A state as busy as the live one must
@@ -1828,7 +1844,7 @@ fn crowded_places_fit_the_start_note_within_the_size_budget() {
     );
 }
 
-/// "138 probable false blocks ... 130 more were not listed": the line that
+/// "138 probable false blocks... 130 more were not listed": the line that
 /// says how many are not listed also names the command that lists every one,
 /// and says the listed ones are the rules that refused the most calls.
 #[test]
@@ -2326,7 +2342,7 @@ fn a_firing_at_a_tool_call_without_a_command_shows_the_tool_name_and_the_date() 
     assert!(fired_line(Some(&none), 3).contains("neither a command, a file nor the tool's name"));
 }
 
-// ------------------------------------------------ pinned notes to re-read (2026-11-20)
+// ------------------------------------------------ pinned notes to re-read
 
 /// The start note carries the re-read section only when the evaluation listed
 /// pinned notes; it names both calls, refuses the unpin, and a list with only
@@ -2347,7 +2363,7 @@ fn the_start_note_lists_the_pinned_notes_to_re_read_and_never_offers_an_unpin() 
     assert!(!nothing_to_do(&frozen), "a pinned note to re-read is something to do");
 }
 
-// ------------------------------------------------ the list says it once (2026-11-20)
+// ------------------------------------------------ the list says it once
 
 /// A realistic busy evaluation: 15 items to judge with places that fired (three
 /// long places each, some in another session), 3 pinned notes to re-read, 8
@@ -2438,4 +2454,187 @@ fn a_deliberate_cut_with_a_way_to_the_whole_note_raises_no_bug_candidate() {
     assert!(!way_to_the_rest_is_missing(&pointer, whole, BUSY_ID, ["a", "b"].into_iter()));
     assert!(way_to_the_rest_is_missing("cut, and no word of where the rest is", whole, BUSY_ID, ["a"].into_iter()), "no pointer");
     assert!(way_to_the_rest_is_missing(&pointer, whole, BUSY_ID, ["a", "missing"].into_iter()), "an id the whole note lacks");
+}
+
+thread_local! {
+    /// How many workers the fake spawner was asked to start in this test.
+    static SPAWNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_the_spawn(_db: &Path, _session: &str, _project: &str) -> bool {
+    SPAWNED.with(|n| n.set(n.get() + 1));
+    true
+}
+
+/// A pass that costs more than one Stop's box is not started over at every Stop: the Stop that
+/// gives up hands it to a worker, the Stops meanwhile do not repeat it, and the first Stop after
+/// the worker finished shows the start note with its lists.
+#[test]
+fn a_pass_longer_than_one_box_is_finished_by_a_worker_and_the_next_stop_shows_the_lists() {
+    let mut fx = Fx::new();
+    fx.legacy(&rule("slow-rule", "Keep the changelog under 80 lines.", vec![Binding::Moment(intent::Action::Commit)], None, Some("delta")));
+    fx.quiet_others(S4, "delta");
+    let cut = begin(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap().start;
+    assert!(!cut.frozen.decided());
+    crate::eval_worker::SPAWNER.with(|s| s.set(Some(count_the_spawn)));
+    SPAWNED.with(|n| n.set(0));
+
+    // Stop 1: the pass does not answer within the box (its thread is held until the caller gave up).
+    let (release, hold) = std::sync::mpsc::channel();
+    let (finished, done) = std::sync::mpsc::channel();
+    let late = decide_by_gated(&mut fx.store, cut.clone(), Instant::now(), Some((hold, finished)));
+    assert!(!late.frozen.decided());
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(60)).expect("the late pass finished");
+    assert_eq!(SPAWNED.with(|n| n.get()), 1, "the pass was handed to a worker");
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+    assert!(!open_evaluation(&fx.store, S4, "delta").unwrap().frozen.decided(), "the abandoned pass wrote nothing");
+
+    // Stop 2, while the worker runs: the pass is not repeated (its thread is never started).
+    let (release, hold) = std::sync::mpsc::channel();
+    let (finished, _done) = std::sync::mpsc::channel();
+    let waiting = decide_by_gated(&mut fx.store, cut.clone(), Instant::now() + Duration::from_secs(30), Some((hold, finished)));
+    assert!(!waiting.frozen.decided());
+    assert!(release.send(()).is_err(), "no second pass thread was started");
+    assert_eq!(SPAWNED.with(|n| n.get()), 1, "and no second worker");
+
+    // The worker finishes the pass and takes its marker away.
+    assert!(crate::eval_worker::run(&fx.db, S4, "delta"));
+    assert!(!crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // Stop 3: the evaluation is decided and the note carries its lists.
+    let shown = try_start(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap();
+    assert!(!shown.fresh && shown.start.frozen.decided());
+    let note = start_note(&shown.start);
+    assert!(!note.contains(model::store::STILL_DECIDING), "{note}");
+    assert_eq!(outcome_of(&shown.start, "slow-rule"), MachineOutcome::Note);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A marker left by a worker that died holds nothing for ever: the next Stop runs the pass again.
+#[test]
+fn a_dead_workers_marker_goes_stale() {
+    let fx = Fx::new();
+    let old = crate::time::now_unix() - crate::eval_worker::MARKER_STALE_SECS - 1;
+    let text = format!("{{\"session\":\"{S5}\",\"project\":\"p\",\"started_unix\":{old}}}");
+    std::fs::write(thor_core::sidecar::beside(&fx.db, crate::eval_worker::MARKER_FILE), text).unwrap();
+    assert!(!crate::eval_worker::alive(&fx.db, S5, "p"));
+}
+
+// ---------------------------------------------------------------- the start is the worker's
+
+fn spawn_count() -> usize {
+    SPAWNED.with(|n| n.get())
+}
+
+fn with_counting_spawner() {
+    crate::eval_worker::SPAWNER.with(|s| s.set(Some(count_the_spawn)));
+    SPAWNED.with(|n| n.set(0));
+}
+
+fn marker_file(db: &Path) -> PathBuf {
+    thor_core::sidecar::beside(db, crate::eval_worker::MARKER_FILE)
+}
+
+/// A due evaluation is not started by the Stop that finds it: that Stop hands the whole start to a
+/// worker and holds the turn with one line, the Stops meanwhile start nothing and start no second
+/// worker, and the first Stop after the worker finished finds the evaluation open and decided,
+/// with the ask's readings kept for it and the project's lease taken.
+#[test]
+fn a_due_evaluation_is_started_by_a_worker_and_the_next_stop_shows_its_note() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let mut fx = Fx::new();
+    fx.legacy(&rule("slow-rule", "Keep the changelog under 80 lines.", vec![Binding::Moment(intent::Action::Commit)], None, Some("delta")));
+    fx.quiet_others(S4, "delta");
+    with_counting_spawner();
+
+    // Stop 1: the worker is started and the turn is held; the Stop wrote no start record.
+    let Handover::Preparing(line) = prepare_for_ask(&fx.db, S4, "delta") else { panic!("the first Stop hands the start over") };
+    assert!(line.contains("preparing it in a background program"), "{line}");
+    assert_eq!(spawn_count(), 1);
+    assert!(open_evaluation(&fx.store, S4, "delta").is_none(), "the Stop started nothing itself");
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // Stop 2, while the worker runs: the same line, no second worker. Another session of the
+    // project is told it is being prepared for someone else.
+    assert!(matches!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Preparing(_)));
+    assert!(matches!(prepare_for_ask(&fx.db, S5, "delta"), Handover::Elsewhere(_)));
+    assert_eq!(spawn_count(), 1, "and no second worker");
+
+    // The worker starts the evaluation, decides it and takes its marker away.
+    assert!(crate::eval_worker::run(&fx.db, S4, "delta"));
+    assert!(!marker_file(&fx.db).exists());
+
+    // Stop 3: the evaluation is open and decided, the ask finds its readings kept, and the
+    // project's lease is the session's.
+    let shown = try_start(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap();
+    assert!(!shown.fresh && shown.start.frozen.decided());
+    assert_eq!(outcome_of(&shown.start, "slow-rule"), MachineOutcome::Note);
+    let now = crate::time::now_unix();
+    let kept = crate::ask_cache::readings(&fx.db, &fx.store, "delta", S4, now, Some(&shown.start.id), false, || panic!("worked out again"), || None);
+    assert!(kept.0.contains("verdict list"), "{kept:?}");
+    assert_eq!(crate::holder::leases(&fx.db)["delta"].session, S4);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A worker that is busy with another evaluation holds nothing here: this Stop starts its own,
+/// and a marker left by a worker that died goes stale and is replaced.
+#[test]
+fn a_busy_or_dead_worker_does_not_stand_in_the_way() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    let now = crate::time::now_unix();
+    let marker = |session: &str, project: &str, started: i64| format!("{{\"session\":\"{session}\",\"project\":\"{project}\",\"started_unix\":{started}}}");
+
+    // Another project's worker is running: no second worker, the Stop works inline.
+    std::fs::write(marker_file(&fx.db), marker(S5, "other", now)).unwrap();
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 0);
+
+    // A worker that died long ago: its marker is replaced and a new worker starts.
+    std::fs::write(marker_file(&fx.db), marker(S4, "delta", now - crate::eval_worker::MARKER_STALE_SECS - 1)).unwrap();
+    assert!(matches!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Preparing(_)));
+    assert_eq!(spawn_count(), 1);
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // No program can be started: no marker is left behind and the Stop works inline.
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+    std::fs::remove_file(marker_file(&fx.db)).unwrap();
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert!(!marker_file(&fx.db).exists());
+}
+
+/// A worker that ended with no evaluation to show says so in its marker: the Stops do the work
+/// themselves instead of holding the turn on a worker that is gone, and another evaluation's
+/// worker is not blocked by it.
+#[test]
+fn a_worker_that_failed_sends_the_stops_back_to_their_own_work() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    // A store the worker cannot open.
+    let db = fx.dir.path().join("missing.db");
+    assert!(matches!(prepare_for_ask(&db, S4, "delta"), Handover::Preparing(_)));
+    assert!(!crate::eval_worker::run(&db, S4, "delta"));
+    assert!(marker_file(&db).exists(), "the marker stays, marked failed");
+    assert!(!crate::eval_worker::alive(&db, S4, "delta"));
+    assert_eq!(prepare_for_ask(&db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 1, "no second worker for the evaluation it failed on");
+    assert!(matches!(prepare_for_ask(&db, S5, "other"), Handover::Preparing(_)), "another evaluation is not held back");
+    assert_eq!(spawn_count(), 2);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A store held read-only (a probe, a copy) never gets a worker.
+#[test]
+fn a_held_store_gets_no_worker() {
+    use crate::eval_worker::{prepare_for_ask, Handover};
+    let fx = Fx::new();
+    with_counting_spawner();
+    let _hold = crate::store_dir::hold_for(&fx.db, true);
+    assert_eq!(prepare_for_ask(&fx.db, S4, "delta"), Handover::Inline);
+    assert_eq!(spawn_count(), 0);
+    assert!(!marker_file(&fx.db).exists());
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
 }

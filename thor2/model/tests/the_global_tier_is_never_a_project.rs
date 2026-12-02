@@ -1,6 +1,6 @@
 //! The global tier is `None`. Never a project named "global".
 //!
-//! THE DEFECT THIS PREVENTS, caught on 2026-08-03 one step before it shipped.
+//! Why: one step before it shipped.
 //! Target identity was normalised from the first commit; project identity was
 //! not, so whatever a source wrote became the value. 1.0 spells the global
 //! tier as the literal word `global` in its footer, and the migration carried

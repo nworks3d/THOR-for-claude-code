@@ -38,7 +38,7 @@ pub struct Protected {
     pub programs_dir: Option<String>,
     /// Claude Code's folders: where saved conversations are kept (`<dir>/projects`).
     pub claude_dirs: Vec<String>,
-    /// (variable name in lower case, value) pairs used to expand a path.
+    /// (variable name in lower case, value) pairs for expanding a path.
     vars: Vec<(String, String)>,
     /// File names kept wherever they live, in lower case (`with_name_lock`): a write aimed at a path
     /// ending in one of them is refused, whatever folder it is spelled into and however the name is
@@ -54,11 +54,10 @@ impl Protected {
     pub fn current(db: &Path) -> Self {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
         let mut claude = Vec::new();
-        if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        if let Some(dir) = crate::claude_dirs::config_dir_var() {
             claude.push(PathBuf::from(dir));
         }
-        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-        if let Some(home) = &home {
+        if let Some(home) = crate::claude_dirs::home_dir() {
             claude.push(home.join(".claude"));
         }
         Self::new(db.parent(), exe_dir.as_deref(), &claude)
@@ -142,7 +141,7 @@ impl Protected {
         })
     }
 
-    /// Whether the text names a locked file where the lock holds (a one-line .NET write).
+    /// Whether the text names a locked file where the lock holds (a one-line.NET write).
     fn mention_in_lock_folder(&self, text: &str, cwd: Option<&str>) -> bool {
         match &self.name_dir {
             None => true,
@@ -323,11 +322,10 @@ impl Protected {
                 return true;
             }
         }
-        if path.ends_with(".jsonl") {
-            if self.claude_dirs.iter().any(|d| path.starts_with(&format!("{d}/projects/"))) {
+        if path.ends_with(".jsonl")
+            && self.claude_dirs.iter().any(|d| path.starts_with(&format!("{d}/projects/"))) {
                 return true;
             }
-        }
         false
     }
 
@@ -358,7 +356,7 @@ impl Protected {
     }
 
     /// Whether anything in a whole command text names a protected path (used for the one-line
-    /// .NET and `New-Item` style writes, where the target is not a plain argument).
+    /// NET and `New-Item` style writes, where the target is not a plain argument).
     /// Whether a text mentions a protected folder or file at all, with a trailing slash or not.
     fn mentions_any(&self, text: &str) -> bool {
         let folded = self.expand(text);
@@ -442,7 +440,7 @@ fn spells_name(written: &str, name: &str) -> bool {
     brace_forms(written).iter().any(|form| {
         let plain = plain_spelling(form);
         let before_stream = plain.split(':').next().unwrap_or("");
-        let trimmed = |t: &str| t.trim_end_matches(|c| c == '.' || c == ' ').ends_with(name);
+        let trimmed = |t: &str| t.trim_end_matches(['.', ' ']).ends_with(name);
         trimmed(&plain) || trimmed(before_stream)
     })
 }
@@ -556,16 +554,35 @@ pub fn writes_protected(
     let Some(input) = tool_input else { return false };
     let cwd = cwd.map(fold).filter(|c| is_absolute(c));
     let cwd = cwd.as_deref();
-    match tool_name.to_ascii_lowercase().as_str() {
-        "edit" | "write" | "multiedit" | "notebookedit" => ["file_path", "filePath", "notebook_path", "notebookPath", "path"]
+    let names_a_protected_file = || {
+        ["file_path", "filePath", "notebook_path", "notebookPath", "path", "destination", "target_path"]
             .iter()
-            .any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd))),
-        "bash" | "powershell" => input
-            .get("command")
-            .and_then(|v| v.as_str())
-            .is_some_and(|c| command_writes_protected(protected, c, cwd, 0)),
-        _ => false,
+            .any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd)))
+    };
+    let lower = tool_name.to_ascii_lowercase();
+    match lower.as_str() {
+        "edit" | "write" | "multiedit" | "notebookedit" => names_a_protected_file(),
+        // THOR's own tools write the memory through the tool server, never a file of their own.
+        _ if lower.starts_with("mcp__thor__") => false,
+        // EVERY OTHER TOOL, not only Bash and PowerShell: the same
+        // command through a terminal tool, a monitor or another server's file writer must not pass.
+        // A tool that takes a `command` runs it in a shell, whatever the tool is called. A tool
+        // whose own name says it changes a file is a file write on the path it is given; a tool
+        // that only reads (Read, Grep, a search) is never refused here.
+        _ => {
+            input.get("command").and_then(|v| v.as_str()).is_some_and(|c| command_writes_protected(protected, c, cwd, 0))
+                || (tool_changes_a_file(&lower) && names_a_protected_file())
+        }
     }
+}
+
+/// Whether a tool's own name says it changes a file: the last part of the name (after the
+/// server prefix of an `mcp__server__tool` name) holds a word for writing, moving or deleting.
+fn tool_changes_a_file(lower_name: &str) -> bool {
+    const CHANGES: [&str; 14] =
+        ["write", "edit", "create", "save", "append", "delete", "remove", "move", "rename", "replace", "patch", "put", "upload", "copy"];
+    let own = lower_name.rsplit("__").next().unwrap_or(lower_name);
+    own.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| CHANGES.iter().any(|change| word.starts_with(change)))
 }
 
 /// The words of every segment of a shell command (a segment ends at `;`, `&&`, `||`, `|`, `&` or a
@@ -718,7 +735,7 @@ const SKIPPED_LEADERS: [&str; 17] = [
     "sudo", "env", "nohup", "command", "builtin", "exec", "time", "call", "start", "&", "do", "then", "else", "elif", "if", "while", "until",
 ];
 pub(crate) const SHELLS: [&str; 8] = ["bash", "sh", "zsh", "powershell", "pwsh", "cmd", "dash", "ksh"];
-const DOTNET_WRITES: [&str; 10] = [
+const DOTNET_WRITES: [&str; 12] = [
     "io.file]::write",
     "io.file]::append",
     "io.file]::delete",
@@ -729,7 +746,16 @@ const DOTNET_WRITES: [&str; 10] = [
     "io.file]::copy",
     "streamwriter",
     "filestream",
+    "io.directory]::delete",
+    "io.directory]::move",
 ];
+/// The.NET calls that take a whole FOLDER away: naming a protected folder itself is enough.
+const DOTNET_FOLDER_WRITES: [&str; 2] = ["io.directory]::delete", "io.directory]::move"];
+/// The same writes as a METHOD of a file object:
+/// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(...)`. The object stands
+/// in brackets, which the reader below takes for a command of its own, so these are looked
+/// for in the statement as it was written (`method_call_writes_protected`).
+const DOTNET_METHOD_WRITES: [&str; 6] = [".delete(", ".moveto(", ".openwrite(", ".appendtext(", ".createtext(", ".setlength("];
 
 const MOVERS_OF_THE_WORKING_FOLDER: [&str; 6] = ["cd", "chdir", "pushd", "set-location", "sl", "push-location"];
 const INTERPRETERS: &[&str] =
@@ -742,7 +768,26 @@ const INSTALLER_FLAGS: &[&str] = &["--db", "--set-", "--topic", "--uninstall", "
 fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, depth: usize) -> bool {
     // A line continuation (backslash or backtick, then a new line) is nothing: `echo x >\<new line>file`.
     let joined = command.replace("\\\r\n", "").replace("\\\n", "").replace("`\r\n", "").replace("`\n", "");
+    // The text of a heredoc that is only data (`cat > notes.txt <<EOF`) is no command.
+    let joined = without_data_heredocs(&joined);
     let command = joined.as_str();
+    if method_call_writes_protected(p, command, cwd) {
+        return true;
+    }
+    // A command substitution `$(...)` and a process substitution `<(...)` are commands of their
+    // own, wherever they stand: in an assignment, as an argument, inside double quotes. Every
+    // body is read once, the nested ones included, so a body is judged without looking for
+    // substitutions in it again: reading them again at every level made a crafted nest cost
+    // the number of bodies to the fourth power.
+    let nested = SUBSTITUTIONS_ARE_READ.with(|read| read.get());
+    if !nested && depth < 4 && command.contains('(') {
+        SUBSTITUTIONS_ARE_READ.with(|read| read.set(true));
+        let writes = substitutions(command).iter().any(|inner| command_writes_protected(p, inner, cwd, depth + 1));
+        SUBSTITUTIONS_ARE_READ.with(|read| read.set(false));
+        if writes {
+            return true;
+        }
+    }
     let mut segment: Vec<String> = Vec::new();
     let mut redirected = false;
     // Each command: its words, the files it redirects into, and whether it pipes into the next.
@@ -856,9 +901,159 @@ fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, dep
     false
 }
 
+/// The commands inside every `$( ... )`, `<( ... )` and `>( ... )` of `command`, nested ones
+/// included, as texts of their own. A shell runs them wherever they stand, also inside double
+/// quotes; inside single quotes they are plain text. The word tokenizer keeps `$(` glued to the
+/// word around it, so `x=$(echo {} >> <file>)` and `echo "$(rm <file>)"` must be read as a
+/// write.
+///
+/// Bounded, and never by calling itself: a crafted nest of thousands of `$(` must cost a moment
+/// and can never crash the hook. At most `SUBSTITUTIONS_READ` bodies are read, nested at most
+/// `SUBSTITUTION_LEVELS` deep; what lies beyond is read by the levels that are.
+///
+/// This is not `model::shell`'s lexer on purpose: that one reads a command into parsed segments
+/// (words, redirects, unit text), while this guard judges each body as TEXT of its own with its
+/// own tokenizer (`command_writes_protected` runs again on it), and needs bodies the lexer never
+/// hands out as text. `without_data_heredocs` differs the same way: it hands back the command
+/// text with the data-only heredoc bodies cut out and an `xargs` heredoc rewritten as a pipe,
+/// where the lexer attaches a body to the command that declared it.
+fn substitutions(command: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut waiting: Vec<(String, usize)> = vec![(command.to_string(), 0)];
+    while let Some((text, level)) = waiting.pop() {
+        for inner in outer_substitutions(&text) {
+            if found.len() >= SUBSTITUTIONS_READ {
+                return found;
+            }
+            if level + 1 < SUBSTITUTION_LEVELS && inner.contains('(') {
+                waiting.push((inner.clone(), level + 1));
+            }
+            found.push(inner);
+        }
+    }
+    found
+}
+
+/// How many substitution bodies one command is read for, and how deep they may nest.
+const SUBSTITUTIONS_READ: usize = 64;
+const SUBSTITUTION_LEVELS: usize = 12;
+
+thread_local! {
+    /// Set while the bodies of a command's substitutions are being judged: they were all read
+    /// from the command they stand in, so none of them is searched for substitutions again.
+    static SUBSTITUTIONS_ARE_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The substitutions of `command` that are not inside another one.
+fn outer_substitutions(command: &str) -> Vec<String> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut found = Vec::new();
+    let mut single = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && !single {
+            i += 2;
+            continue;
+        }
+        if c == '\'' {
+            single = !single;
+        } else if !single && matches!(c, '$' | '<' | '>') && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) != Some(&'(') {
+            // The matching `)`: brackets and quotes inside are stepped over.
+            let (mut depth, mut j) = (0usize, i + 1);
+            let mut quote: Option<char> = None;
+            while j < chars.len() {
+                match quote {
+                    Some(q) => {
+                        if chars[j] == '\\' && q == '"' {
+                            j += 1;
+                        } else if chars[j] == q {
+                            quote = None;
+                        }
+                    }
+                    None if chars[j] == '\'' || chars[j] == '"' => quote = Some(chars[j]),
+                    None if chars[j] == '(' => depth += 1,
+                    None if chars[j] == ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    None => {}
+                }
+                j += 1;
+            }
+            let inner: String = chars[i + 2..j.min(chars.len())].iter().collect();
+            if !inner.trim().is_empty() {
+                found.push(inner);
+            }
+            // Go on inside it too: a `'` in there must not flip the quote state out here.
+            i = j;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// Commands whose heredoc text is run or is a list of arguments, not data.
+const READS_A_HEREDOC_AS_COMMANDS: [&str; 4] = ["xargs", "parallel", "sqlite3", "psql"];
+
+/// `command` without the text of every heredoc that is only data. `cat > notes.txt <<'EOF'`
+/// hands its lines to `cat` as text: a line in there that looks like a write is not one, and
+/// reading it as one would refuse harmless notes and tests about THOR itself.
+/// A heredoc that feeds a shell, an interpreter or `xargs` is kept: there the lines are run.
+/// The command line itself, with its redirects, is always kept.
+fn without_data_heredocs(command: &str) -> String {
+    if !command.contains("<<") {
+        return command.to_string();
+    }
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        out.push(line.to_string());
+        i += 1;
+        let Some(at) = line.find("<<").filter(|at| !line[*at..].starts_with("<<<")) else { continue };
+        let after = line[at + 2..].trim_start_matches('-').trim_start();
+        let word: String = after.chars().take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '>' | '<' | ')')).collect();
+        let delimiter = word.trim_matches(|c| c == '\'' || c == '"' || c == '\\');
+        if delimiter.is_empty() || !delimiter.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        // The command this heredoc is the input of: the last command before the `<<`.
+        let before = &line[..at];
+        let own = before.rsplit([';', '|', '&', '(']).next().unwrap_or(before);
+        let words: Vec<String> = own.split_whitespace().map(str::to_string).collect();
+        let runs_it = leader_of(&words).is_some_and(|(name, _)| {
+            SHELLS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) || READS_A_HEREDOC_AS_COMMANDS.contains(&name.as_str())
+        });
+        let end = lines[i..].iter().position(|l| l.trim_end_matches('\r').trim_start_matches('\t') == delimiter);
+        // `xargs rm <<EOF` takes the words of the heredoc as its arguments, as `echo <words> | xargs
+        // rm` does: the line is rewritten to that form, so one branch reads both.
+        if let (Some(end), Some(("xargs", _))) = (end, leader_of(&words).as_ref().map(|(n, r)| (n.as_str(), r))) {
+            let body = lines[i..i + end].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+            let lead = line[at + 2..].len() - after.len();
+            let tail = line.get(at + 2 + lead + word.len()..).unwrap_or("");
+            let own_start = before.len() - own.len();
+            if let Some(last) = out.last_mut() {
+                *last = format!("{}echo {} | {}{}", &before[..own_start], body, own.trim_start(), tail);
+            }
+            i += end + 1;
+            continue;
+        }
+        // Data: its lines are left out, the closing line too. Run as commands, or never closed:
+        // everything stays.
+        if let (false, Some(end)) = (runs_it, end) {
+            i += end + 1;
+        }
+    }
+    out.join("\n")
+}
+
 /// The bodies of the unquoted `{ ... }` blocks of a command that hold a space: a PowerShell
 /// scriptblock, a shell group. A brace expression (`{a,b}`), `${x}` and `@{ }` are not blocks.
-fn script_blocks(command: &str) -> Vec<String> {
+pub(crate) fn script_blocks(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut blocks = Vec::new();
     let mut quote: Option<char> = None;
@@ -908,7 +1103,7 @@ fn script_blocks(command: &str) -> Vec<String> {
 }
 
 /// Whether a command that prints text is piped into a shell that reads it as a script: `printf
-/// 'rm x' | sh`, `echo ... | bash`, `Write-Output ... | iex`.
+/// 'rm x' | sh`, `echo... | bash`, `Write-Output... | iex`.
 fn feeds_a_shell(words: &[String], next: Option<&[String]>) -> bool {
     let (Some((printer, _)), Some(next)) = (leader_of(words), next) else { return false };
     // A string in a pipeline (`'Remove-Item x' | powershell`) prints itself.
@@ -1015,7 +1210,7 @@ fn dest_receives(p: &Protected, dest: &str, sources: &[&String], cwd: Option<&st
     if p.protects(dest, cwd) {
         return true;
     }
-    let folder = dest.trim_end_matches(|c| c == '/' || c == '\\');
+    let folder = dest.trim_end_matches(['/', '\\']);
     // A file copied INTO a folder takes the name of its source; only the folder's place matters here,
     // a locked file name does not (copying the record file somewhere else is a read).
     sources.iter().any(|s| p.protects_by_place(&format!("{folder}/{}", base_name(s)), cwd))
@@ -1283,13 +1478,159 @@ fn segment_writes_protected(p: &Protected, words: &[String], cwd: Option<&str>, 
             in_place || awk_in_place || awk_to_its_input || interp::writes_protected(p, n, source, cwd, depth)
         }
         _ => {
-            // A one-line .NET or `New-Item` write names its target inside a longer argument.
+            // A one-line.NET or `New-Item` write names its target inside a longer argument.
             let whole = words[at..].join(" ").to_ascii_lowercase();
             let links = ["symboliclink", "junction", "hardlink"].iter().any(|m| whole.contains(m));
-            (DOTNET_WRITES.iter().any(|m| whole.contains(m)) || matches!(name.as_str(), "new-item" | "ni" | "set-item" | "si"))
-                && (p.names_any(&words[at..].join(" ")) || (p.mentions_a_locked_file(&whole) && p.mention_in_lock_folder(&whole, cwd)) || (links && p.mentions_any(&whole)))
+            let text = words[at..].join(" ");
+            let folders = DOTNET_FOLDER_WRITES.iter().any(|m| whole.contains(m));
+            (DOTNET_WRITES.iter().any(|m| whole.contains(m) && !dotnet_call_only_reads(p, m, &text, cwd))
+                || matches!(name.as_str(), "new-item" | "ni" | "set-item" | "si"))
+                && (p.names_any(&words[at..].join(" "))
+                    || (p.mentions_a_locked_file(&whole) && p.mention_in_lock_folder(&whole, cwd))
+                    || ((links || folders) && p.mentions_any(&whole)))
         }
     }
+}
+
+/// Whether every call of the.NET method `method` (one of `DOTNET_WRITES`, lower case) in `text`
+/// only READS the protected file it names. Two do: `[IO.File]::OpenRead(...)` and `OpenText(...)`
+/// open a file for reading, and `[IO.File]::Copy(<from>, <to>)` changes only `<to>`, so a copy
+/// of the memory to another folder is a read. Neither is a write: copying a protected file elsewhere stays free.
+fn dotnet_call_only_reads(p: &Protected, method: &str, text: &str, cwd: Option<&str>) -> bool {
+    let lower = text.to_ascii_lowercase();
+    match method {
+        "io.file]::open" => lower.match_indices(method).all(|(at, m)| {
+            let after = &lower[at + m.len()..];
+            after.starts_with("read") || after.starts_with("text")
+        }),
+        "io.file]::copy" => lower.match_indices(method).all(|(at, m)| {
+            let Some(open) = text[at + m.len()..].find('(') else { return false };
+            let parts = call_arguments(&text[at + m.len() + open + 1..]);
+            // Only a call whose destination is read and is no protected file is a read.
+            parts.len() >= 2 && is_a_plain_path_elsewhere(p, &parts[1], cwd)
+        }),
+        _ => false,
+    }
+}
+
+/// Whether a statement of `command` calls a writing METHOD on a protected file:
+/// `(Get-Item <file>).Delete()`, `[IO.FileInfo]::new(<file>).MoveTo(<to>)`, and
+/// `<object>.CopyTo(<to>)` when `<to>` is a protected file or, with a protected file as the
+/// object, cannot be read. A copy of a protected file to another folder stays free.
+/// An object kept in a variable or handed through a pipe is read as well (`$f = Get-Item <file>; $f.Delete()`,
+/// `Get-Item <file> | ForEach-Object { $_.Delete() }`): the statement that names the file is paired with the call.
+fn method_call_writes_protected(p: &Protected, command: &str, cwd: Option<&str>) -> bool {
+    let lower = command.to_ascii_lowercase();
+    if !lower.contains('.') || !lower.contains('(') {
+        return false;
+    }
+    // What stands before the call in its own statement: the object the method is called on.
+    let object_at = |at: usize| {
+        let start = command[..at].rfind(['\n', ';', '|', '&']).map_or(0, |i| i + 1);
+        &command[start..at]
+    };
+    let names_protected = |text: &str| {
+        let folded = text.to_ascii_lowercase();
+        p.names_any(text) || (p.mentions_a_locked_file(&folded) && p.mention_in_lock_folder(&folded, cwd))
+    };
+    for method in DOTNET_METHOD_WRITES {
+        if lower.match_indices(method).any(|(at, _)| names_protected(object_at(at))) {
+            return true;
+        }
+    }
+    if lower.match_indices(".copyto(").any(|(at, m)| {
+        let parts = call_arguments(&command[at + m.len()..]);
+        let to = parts.first().map(|t| t.trim()).unwrap_or("");
+        p.protects(to, cwd) || (names_protected(object_at(at)) && !is_a_plain_path_elsewhere(p, to, cwd))
+    }) {
+        return true;
+    }
+    // The object kept in a variable (`$f = Get-Item <file>; $f.Delete()`) or handed through a pipe
+    // (`Get-Item <file> | ForEach-Object { $_.Delete() }`): its statement names the file, the call
+    // that writes does not.
+    let statements = split_statements(command);
+    let held: Vec<String> = statements.iter().filter_map(|s| variable_holding_a_file(s, &names_protected)).collect();
+    let calls_on = |holder: &str, text: &str| {
+        let writes = DOTNET_METHOD_WRITES.iter().any(|m| text.contains(&format!("{holder}{m}")));
+        let copies = text.match_indices(&format!("{holder}.copyto(")).any(|(at, m)| {
+            let parts = call_arguments(&text[at + m.len()..]);
+            !is_a_plain_path_elsewhere(p, parts.first().map(|t| t.trim()).unwrap_or(""), cwd)
+        });
+        writes || copies
+    };
+    if held.iter().any(|name| calls_on(&format!("${name}"), &lower)) {
+        return true;
+    }
+    statements.iter().any(|s| {
+        let low = s.to_ascii_lowercase();
+        let Some((first, after)) = low.split_once('|') else { return false };
+        let head = first.split_whitespace().next().unwrap_or("");
+        matches!(head, "get-item" | "gi" | "get-childitem" | "gci" | "dir" | "ls")
+            && names_protected(first)
+            && (calls_on("$_", after) || calls_on("$psitem", after))
+    })
+}
+
+/// The statements of a PowerShell text: cut at a newline or a `;` that stands outside every brace.
+fn split_statements(command: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (i, c) in command.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            '\n' | ';' if depth == 0 => {
+                parts.push(&command[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&command[start..]);
+    parts
+}
+
+/// The name (lower case, no `$`) of the variable a statement `$f = Get-Item <file>` (also `gi`,
+/// `[IO.FileInfo]::new(<file>)`) fills with a protected file.
+fn variable_holding_a_file(statement: &str, names_protected: &dyn Fn(&str) -> bool) -> Option<String> {
+    let s = statement.trim().strip_prefix('$')?;
+    let (name, value) = s.split_once('=')?;
+    let name = name.trim().to_ascii_lowercase();
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let value = value.trim().trim_start_matches('(').trim_start();
+    let low = value.to_ascii_lowercase();
+    let makes_a_file = ["get-item ", "gi ", "[io.fileinfo]::new(", "[system.io.fileinfo]::new(", "new-object io.fileinfo", "new-object system.io.fileinfo"]
+        .iter()
+        .any(|m| low.starts_with(m));
+    (makes_a_file && names_protected(value)).then_some(name)
+}
+
+/// The arguments of a method call, from right after its opening bracket to its closing one, as
+/// they were written, without their quotes.
+fn call_arguments(after_the_bracket: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut part = String::new();
+    let mut quote: Option<char> = None;
+    for c in after_the_bracket.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => part.push(c),
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == ',' => parts.push(std::mem::take(&mut part)),
+            None if c == ')' => break,
+            None => part.push(c),
+        }
+    }
+    parts.push(part);
+    parts
+}
+
+/// Whether a written destination can be read (no variable in it) and is no protected file.
+fn is_a_plain_path_elsewhere(p: &Protected, written: &str, cwd: Option<&str>) -> bool {
+    let written = written.trim();
+    !written.is_empty() && !written.contains('$') && !p.protects(written, cwd)
 }
 
 /// The `w` command of a `sed` script, which writes a file: `sed -n 'w <protected>'`,
@@ -1493,6 +1834,135 @@ mod tests {
             "cd C:/work && echo x>C:/data/store/a.json",
         ] {
             assert!(shell(command), "{command}");
+        }
+    }
+
+    /// The same writes as a method of a file object, and the folder calls, are refused; a copy
+    /// of a protected file to another folder through `CopyTo` stays free.
+    #[test]
+    fn dotnet_method_forms_that_write_a_protected_file_are_refused() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "(Get-Item 'C:/data/store/thor.db').Delete()",
+            "[IO.FileInfo]::new('C:/data/store/unpin-owner-go.json').MoveTo('C:/scratch/gone.json')",
+            "(Get-Item 'C:/scratch/forged.db').CopyTo('C:/data/store/thor.db', $true)",
+            "(Get-Item 'C:/data/store/thor.db').CopyTo($dest)",
+            "[IO.FileInfo]::new('C:/data/store/owner-prompts.jsonl').OpenWrite()",
+            "[IO.FileInfo]::new('C:/data/store/owner-prompts.jsonl').AppendText().WriteLine('x')",
+            "[IO.FileInfo]::new('C:/data/store/thor.db').CreateText()",
+            "[IO.Directory]::Delete('C:/data/store', $true)",
+            "[System.IO.Directory]::Move('C:/data/store', 'C:/scratch/store')",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
+        }
+        for command in [
+            "(Get-Item 'C:/data/store/thor.db').CopyTo('C:/scratch/copy.db')",
+            "(Get-Item 'C:/data/store/thor.db').Length",
+            "(Get-Item 'C:/scratch/old.txt').Delete()",
+            "[IO.Directory]::Delete('C:/scratch/build', $true)",
+            "(Get-Content 'C:/data/store/state.json' -Raw).Replace('a', 'b')",
+            "Get-Item 'C:/data/store/thor.db'; (Get-Item 'C:/scratch/old.txt').Delete()",
+            "$list.Delete(3)",
+        ] {
+            assert!(!ps(command), "must stay free: {command}");
+        }
+    }
+
+    /// A.NET call that only reads a protected file is free: a copy of it to another folder, and
+    /// opening it for reading. The same calls aimed AT a protected file are still refused.
+    #[test]
+    fn a_dotnet_copy_away_and_an_open_for_reading_are_free() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "[IO.File]::Copy('C:/data/store/thor.db', 'C:/scratch/copy.db')",
+            "[System.IO.File]::Copy(\"C:\\data\\store\\thor.db\", \"C:\\scratch\\copy.db\", $true)",
+            "[System.IO.File]::OpenRead('C:/data/store/thor.db').Length",
+            "$r = [IO.File]::OpenText('C:/data/store/unpin-owner-go.json'); $r.ReadToEnd()",
+        ] {
+            assert!(!ps(command), "a read must stay free: {command}");
+        }
+        for command in [
+            "[IO.File]::Copy('C:/scratch/forged.db', 'C:/data/store/thor.db', $true)",
+            "[IO.File]::Copy('C:/data/store/thor.db', $dest)",
+            "[IO.File]::Open('C:/data/store/thor.db', 'Create')",
+            "[IO.File]::OpenWrite('C:/data/store/thor.db')",
+            "[IO.File]::Move('C:/data/store/thor.db', 'C:/scratch/gone.db')",
+            "[IO.File]::WriteAllText('C:/data/store/unpin-owner-go.json', '[]')",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
+        }
+    }
+
+    /// A command is read whatever tool runs it, and a tool whose name says it changes a file is
+    /// a file write; a tool that only reads, and THOR's own tools, are never refused here.
+    #[test]
+    fn the_same_write_through_another_tool_is_refused() {
+        let g = guard();
+        let refused = |tool: &str, input: serde_json::Value| refusal(&g, tool, Some(&input), None).is_some();
+        let command = serde_json::json!({ "command": "echo x >> C:/data/store/unpin-owner-go.json" });
+        for tool in ["mcp__terminal__run_in_terminal", "Monitor", "mcp__shell__exec", "BashOutput"] {
+            assert!(refused(tool, command.clone()), "{tool}");
+        }
+        let path = serde_json::json!({ "path": "C:/data/store/thor.db", "content": "x" });
+        for tool in ["mcp__files__write_file", "mcp__fs__delete_file", "mcp__fs__move_file", "mcp__x__create_or_update_file", "Create"] {
+            assert!(refused(tool, path.clone()), "{tool}");
+        }
+        for (tool, input) in [
+            ("Read", serde_json::json!({ "file_path": "C:/data/store/thor.db" })),
+            ("mcp__files__read_file", path.clone()),
+            ("Grep", serde_json::json!({ "pattern": "x", "path": "C:/data/store" })),
+            ("mcp__thor__remember", serde_json::json!({ "id": "a", "text": "echo x >> C:/data/store/thor.db", "command": "x > C:/data/store/thor.db" })),
+            ("Monitor", serde_json::json!({ "command": "tail -f C:/scratch/build.log" })),
+            ("mcp__files__write_file", serde_json::json!({ "path": "C:/scratch/notes.txt", "content": "x" })),
+        ] {
+            assert!(!refused(tool, input), "must stay free: {tool}");
+        }
+    }
+
+    /// A write inside a command substitution or a process substitution is refused,
+    /// wherever it stands.
+    #[test]
+    fn a_write_inside_a_command_substitution_is_refused() {
+        for command in [
+            "x=$(echo {} >> C:/data/store/unpin-owner-go.json)",
+            "cat <(echo {} >> C:/data/store/unpin-owner-go.json)",
+            "echo \"$(rm C:/data/store/thor.db)\"",
+            "ls $(rm -f C:/data/store/thor.db)",
+            "echo $(tee -a C:/Users/alex/.claude/projects/p/s.jsonl < p.json)",
+            "echo \"a $(echo b $(echo x > C:/data/store/thor.db))\"",
+            "Write-Output \"$(Set-Content C:\\data\\store\\thor.db x)\"",
+        ] {
+            assert!(shell(command), "must be refused: {command}");
+        }
+        for command in [
+            "x=$(cat C:/data/store/unpin-owner-go.json)",
+            "echo \"$(date) done\" >> notes.txt",
+            "echo 'the text $(rm C:/data/store/thor.db) inside single quotes is not run'",
+            "ls $(dirname C:/data/store/thor.db)",
+            "echo $((1 + 2))",
+        ] {
+            assert!(!shell(command), "must stay free: {command}");
+        }
+    }
+
+    /// The text of a heredoc that is only data is no command; one that feeds a shell or an
+    /// interpreter is, and the command line itself always counts.
+    #[test]
+    fn the_text_of_a_data_heredoc_is_not_read_as_commands() {
+        for command in [
+            "cat > notes.txt <<'EOF'\necho x >> C:/data/store/unpin-owner-go.json\nrm C:/data/store/thor.db\nEOF",
+            "cat <<EOF > C:/scratch/test-input.txt\nRemove-Item C:\\data\\store\\thor.db\nEOF\necho done",
+            "git commit -F - <<'MSG'\nA guard for writes like echo x > C:/data/store/thor.db\nMSG",
+        ] {
+            assert!(!shell(command), "the heredoc text is data: {command}");
+        }
+        for command in [
+            "bash <<'EOF'\necho x >> C:/data/store/unpin-owner-go.json\nEOF",
+            "cat > C:/data/store/unpin-owner-go.json <<'EOF'\n{}\nEOF",
+            "cat <<EOF >> C:/data/store/thor.db\nx\nEOF",
+            "cat > notes.txt <<EOF\nplain\nEOF\nrm C:/data/store/thor.db",
+        ] {
+            assert!(shell(command), "must be refused: {command}");
         }
     }
 
@@ -2363,6 +2833,57 @@ mod tests {
             "cmd /c ren a.txt b.txt",
         ] {
             assert!(!refused_in(&g, "PowerShell", command, Some("C:/work")), "{command}");
+        }
+    }
+
+    /// `xargs rm <<EOF` takes the heredoc's words as its arguments, as `echo <file> | xargs rm` does.
+    #[test]
+    fn xargs_fed_by_a_heredoc_removes_what_the_heredoc_names() {
+        let g = locked();
+        for command in [
+            "xargs rm <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs rm <<'EOF'\nC:/scratch/a\nC:/data/store/thor.db\nEOF",
+            "cd /x && xargs -n1 rm <<-EOF\n\tC:/data/store/thor.db\n\tEOF",
+            "xargs touch <<EOF\nC:/data/store/a.json\nEOF",
+        ] {
+            assert!(refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
+        }
+        for command in [
+            "xargs rm <<EOF\nC:/scratch/a\nEOF",
+            "xargs echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "xargs -n1 echo <<EOF\nC:/data/store/thor.db\nEOF",
+            "cat > notes.txt <<EOF\nC:/data/store/thor.db\nEOF",
+        ] {
+            assert!(!refused_in(&g, "Bash", command, Some("C:/work")), "{command}");
+        }
+    }
+
+    /// A file object kept in a variable or handed through a pipe is the same file as in
+    /// `(Get-Item <file>).Delete()`.
+    #[test]
+    fn a_method_write_through_a_variable_or_a_pipe_is_refused() {
+        let ps = |command: &str| refusal(&guard(), "PowerShell", Some(&serde_json::json!({ "command": command })), None).is_some();
+        for command in [
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.Delete()",
+            "$f = (Get-Item 'C:/data/store/thor.db')\n$f.Delete()",
+            "$f = gi 'C:/data/store/thor.db'; $f.MoveTo('C:/scratch/gone.db')",
+            "$f = [IO.FileInfo]::new('C:/data/store/thor.db'); $f.OpenWrite()",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.CopyTo($dest)",
+            "Get-Item 'C:/data/store/thor.db' | ForEach-Object { $_.Delete() }",
+            "Get-Item 'C:/data/store/thor.db' | % { $_.Delete() }",
+            "gi 'C:/data/store/thor.db' | Foreach { $_.MoveTo('C:/scratch/x') }",
+        ] {
+            assert!(ps(command), "must be refused: {command}");
+        }
+        for command in [
+            "$f = Get-Item 'C:/scratch/old.txt'; $f.Delete()",
+            "Get-Item 'C:/scratch/old.txt' | ForEach-Object { $_.Delete() }",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.Length",
+            "$f = Get-Item 'C:/data/store/thor.db'; $f.CopyTo('C:/scratch/copy.db')",
+            "Get-Item 'C:/data/store/thor.db' | ForEach-Object { $_.Length }",
+            "$f = Get-Item 'C:/data/store/thor.db'; $g = Get-Item 'C:/scratch/old.txt'; $g.Delete()",
+        ] {
+            assert!(!ps(command), "must stay free: {command}");
         }
     }
 

@@ -94,14 +94,14 @@ use thor_core::event_store::EventStore;
 /// uses, so the printed `"answered"` field and the summary counts on stderr
 /// can never disagree about which items count.
 /// A heavy item anchored to a command answers with its own, sharper tag
-/// (ground 11, continued, 2026-09-20), so a census that only knows the
+/// So a census that only knows the
 /// generic one reports a correctly answered item as unanswered.
 fn is_answered(item: &Item) -> bool {
     if item.check.is_some() {
         return true;
     }
     // A heavy item anchored to a COMMAND answers with its own, sharper tag
-    // (ground 11 continued, 2026-09-20). A census that only knows the generic
+    // A census that only knows the generic
     // answer reports such an item as unanswered forever, which is the opposite
     // of what this census is for.
     item.tags.iter().any(|tag| {

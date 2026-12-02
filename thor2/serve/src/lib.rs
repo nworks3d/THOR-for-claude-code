@@ -8,7 +8,7 @@
 //!    does this; a caller may still name a project explicitly instead.
 //! 2. MOMENT OF ACTION - `serve()` below: `live::live_items` + `rank::select`
 //!    + `render::cap`/`render::render_text`, keyed to a real command/file
-//!    about to happen.
+//!      about to happen.
 //! 3. `prompt` - PER PROMPT: `prompt::resolve` turns a raw prompt into a
 //!    `ServeInput`, then the exact same select/cap/render pipeline as
 //!    surface 2. A prompt that resolves to nothing selects nothing; there is
@@ -106,6 +106,8 @@ pub mod audit;
 pub mod bug_report;
 pub mod capture;
 pub mod changelog_flow;
+/// Where Claude Code keeps its files (`model::claude_dirs`, shared with `model`).
+pub use model::claude_dirs;
 pub mod copy_eval;
 pub mod corpus;
 pub mod dead_anchor;
@@ -115,6 +117,7 @@ pub mod deliver;
 pub mod embed;
 pub mod eval_filing;
 pub mod eval_session;
+pub mod eval_worker;
 pub mod evidence;
 pub mod guard_verdict;
 pub mod holder;
@@ -123,11 +126,15 @@ pub mod hook_forge;
 pub mod mode_files;
 pub mod inventory;
 pub mod order_earlier;
+pub mod owner_asked;
 pub mod said;
 pub mod input;
 pub mod judge;
 pub mod leftover_scripts;
 pub mod legit;
+pub mod backup_seen;
+pub(crate) mod failing_run;
+pub mod compact_handback;
 pub mod length_reminder;
 pub mod live;
 pub mod lookup;
@@ -143,6 +150,7 @@ pub mod plan;
 pub mod project;
 pub mod prompt;
 pub mod prompt_record;
+pub mod report_decisions;
 pub mod prove;
 pub mod rank;
 pub mod read_only;
@@ -163,12 +171,16 @@ pub mod sweep;
 pub mod teeth;
 pub mod test_signal;
 pub mod thor_bugs;
+pub mod thor_changes;
 pub mod time;
 pub mod stop_budget;
+pub mod transcript_cursor;
 pub mod crowding_seen;
+pub mod trace;
 pub mod turn_violation;
 pub mod unpin_gate;
 pub mod session_upkeep;
+pub mod ship_seen;
 pub mod write_guard;
 pub mod usefulness;
 #[cfg(feature = "semantic")]
@@ -246,7 +258,7 @@ pub fn serve(store: &EventStore, input: &input::ServeInput) -> Served {
 /// one unchanging store and can therefore load the decay context once
 /// instead of once per input.
 ///
-/// WHY THIS EXISTS, MEASURED 2026-09-17. `DecayContext::load` used to fold the
+/// WHY THIS EXISTS. `DecayContext::load` must not fold the
 /// whole event log twice; it now reads one pass over the verdict events only
 /// (`usefulness::mark_folds`). That is the right trade for a single hook call and the wrong one for a
 /// probe loop: `ops::health::crowding_line` serves every resolvable anchor
@@ -280,7 +292,7 @@ pub fn serve_from_candidates(candidates: &[live::LiveItem], input: &input::Serve
 /// A prompt that resolves to no moment and no declared target produces an
 /// empty `ServeInput`, and `rank::select` on an empty input selects nothing:
 /// there is no separate "silent" branch to maintain, it falls out of the
-/// same select() every other surface uses.
+/// same select every other surface uses.
 pub fn serve_prompt(store: &EventStore, prompt_text: &str) -> Served {
     let candidates = live::live_items(store);
     let input = prompt::resolve(prompt_text, &candidates);

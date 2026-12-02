@@ -6,11 +6,11 @@
 //! is cheap, commit-diff driven, and a no-op the moment HEAD has not moved - but
 //! nothing ever called it, so an index was only fresh if a person remembered.
 //! That is CONTRACT R7 word for word ("If the design needs someone to remember
-//! something, that is a design defect"), and measured on 2026-08-15 it cost a
+//! something, that is a design defect"), and it cost a
 //! lot: with an index three days behind, 83% of `where_used` sites named a line
 //! that no longer held the symbol, against 0% from a fresh one.
 //!
-//! THE DEFECT THIS MODULE MUST NOT CAUSE. Setting `core.hooksPath` makes git
+//! What this module must not cause: setting `core.hooksPath` makes git
 //! ignore every repository's own `.git/hooks` directory outright. This project's
 //! own repository has a `pre-commit` hook that refuses to let the maintainer's
 //! private identifiers reach a public remote. A naive install would switch that
@@ -39,9 +39,63 @@ use crate::install::HookOutcome;
 
 /// Every hook event this directory answers for. A repository hook whose event
 /// has no dispatcher here would be silently skipped once `core.hooksPath` is
-/// set, so this list is a safety floor, not a convenience: it covers every
-/// event in use plus the common neighbours someone may add later.
+/// set, so this list is a safety floor, not a convenience: it is every hook
+/// event git documents (`githooks(5)`, git 2.55), except the two in
+/// `NOT_DISPATCHED`. A missing event would stop a repository's own
+/// `pre-merge-commit`, `update`, `post-receive` or `reference-transaction`
+/// hook, to name four, without a word.
 pub const DISPATCHED_EVENTS: &[&str] = &[
+    "pre-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "post-checkout",
+    "post-merge",
+    "pre-push",
+    "pre-rebase",
+    "post-rewrite",
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-merge-commit",
+    "pre-receive",
+    "update",
+    "proc-receive",
+    "post-receive",
+    "post-update",
+    "reference-transaction",
+    "pre-auto-gc",
+    "sendemail-validate",
+    "p4-changelist",
+    "p4-prepare-changelist",
+    "p4-post-changelist",
+    "p4-pre-submit",
+    "post-index-change",
+];
+
+/// The hook events of `githooks(5)` that get NO dispatcher, each with the reason.
+///
+/// A dispatcher is a file, and for these two the mere existence of a file
+/// changes what git does, so a pass-through file would do harm:
+///
+/// - `push-to-checkout`: when the hook exists git runs it INSTEAD of its own
+///   `receive.denyCurrentBranch=updateInstead` work (it updates the working
+///   tree itself). A dispatcher that finds no repository hook and exits 0 would
+///   make every such push leave the working tree behind. A repository's own
+///   `push-to-checkout` hook therefore stays silent under a hooks folder, and
+///   so does the default behaviour stay intact for everyone else.
+/// - `fsmonitor-watchman`: git runs the program named in `core.fsmonitor`
+///   directly, never through `core.hooksPath`, so no repository hook goes
+///   silent and a file here would never be asked.
+pub const NOT_DISPATCHED: &[(&str, &str)] = &[
+    ("push-to-checkout", "git runs a hook of this name INSTEAD of its own updateInstead work, so a file that only passes control on would break that"),
+    ("fsmonitor-watchman", "git runs the program named in core.fsmonitor itself, never through core.hooksPath"),
+];
+
+/// The nine events every hooks folder THOR ever made holds. A folder with these
+/// carrying THOR's mark is THOR's, however many dispatchers it holds beyond them
+/// (`is_thor_made_hooks_dir`): an older install has only these.
+const FIRST_EVENTS: &[&str] = &[
     "pre-commit",
     "prepare-commit-msg",
     "commit-msg",
@@ -341,14 +395,17 @@ pub fn install_git_hooks(
 
         // Compare as bytes: a stray BOM or CRLF from an earlier hand-edit must
         // read as "different", not as "already fine".
+        // Written in one piece: a dispatcher cut off before its last lines would let
+        // every git command of every repository on the machine fail, or skip the
+        // repository's own hook.
         let outcome = match fs::read(&path) {
             Ok(existing) if existing == wanted.as_bytes() => HookOutcome::AlreadyPresent,
             Ok(_) => {
-                fs::write(&path, &wanted)?;
+                serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Replaced
             }
             Err(_) => {
-                fs::write(&path, &wanted)?;
+                serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Added
             }
         };
@@ -432,12 +489,14 @@ pub fn wire_hooks_path(dir: &Path) -> std::io::Result<HooksPathOutcome> {
     Ok(outcome)
 }
 
-/// Whether `dir` is a hooks folder THOR made: every dispatcher in it starts with
-/// THOR's own header line. Used to recognise THOR's folder whichever memory it
-/// was made for; a folder that is missing, empty or anyone else's is not.
+/// Whether `dir` is a hooks folder THOR made: the dispatchers of the nine first
+/// events (`FIRST_EVENTS`, which every THOR version wrote) all start with THOR's
+/// own header line. This recognises THOR's folder whichever memory it was made
+/// for, and whichever version made it; a folder that is missing, empty or
+/// anyone else's is not.
 pub fn is_thor_made_hooks_dir(dir: &str) -> bool {
     let dir = Path::new(dir.trim());
-    DISPATCHED_EVENTS.iter().all(|event| {
+    FIRST_EVENTS.iter().all(|event| {
         fs::read_to_string(dir.join(event)).is_ok_and(|text| text.lines().take(3).any(|l| l.trim() == THOR_HOOKS_MARK))
     })
 }
@@ -470,7 +529,7 @@ mod tests {
         assert!(body.contains("refresh"), "and it must call refresh");
     }
 
-    /// THE DEFECT THIS PREVENTS: `core.hooksPath` switches off every
+    /// Why: `core.hooksPath` switches off every
     /// repository's own hooks. A dispatcher that does not chain would silence
     /// this project's private-data gate without a word.
     #[test]
@@ -605,16 +664,85 @@ mod tests {
         assert_eq!(calls(), before, "a checkout of a single file must not refresh");
     }
 
+    /// Every hook event of `githooks(5)` in git 2.55 (the manual page's own
+    /// section headings: `git help githooks`). When a later git documents one
+    /// more, it goes here AND in `DISPATCHED_EVENTS` or `NOT_DISPATCHED`, and this
+    /// test says so until it does.
+    const GIT_DOCUMENTS: [&str; 28] = [
+        "applypatch-msg",
+        "pre-applypatch",
+        "post-applypatch",
+        "pre-commit",
+        "pre-merge-commit",
+        "prepare-commit-msg",
+        "commit-msg",
+        "post-commit",
+        "pre-rebase",
+        "post-checkout",
+        "post-merge",
+        "pre-push",
+        "pre-receive",
+        "update",
+        "proc-receive",
+        "post-receive",
+        "post-update",
+        "reference-transaction",
+        "push-to-checkout",
+        "pre-auto-gc",
+        "post-rewrite",
+        "sendemail-validate",
+        "fsmonitor-watchman",
+        "p4-changelist",
+        "p4-prepare-changelist",
+        "p4-post-changelist",
+        "p4-pre-submit",
+        "post-index-change",
+    ];
+
     /// The list is a safety floor: an event missing here is a repository hook
-    /// git silently stops calling.
+    /// git silently stops calling. Checked against ALL of git's documented
+    /// events, in both directions:
+    /// nothing documented is missing, nothing is listed twice, and the events
+    /// left out are named with a reason.
     #[test]
-    fn the_dispatcher_set_covers_every_hook_event_git_can_call_here() {
-        for event in ["pre-commit", "post-commit", "post-checkout", "post-merge", "pre-push"] {
-            assert!(
-                DISPATCHED_EVENTS.contains(&event),
-                "{event} is in use in the owner's repositories and must have a dispatcher"
-            );
+    fn the_dispatcher_set_is_every_hook_event_git_documents() {
+        let mut ours: Vec<&str> = DISPATCHED_EVENTS.iter().copied().chain(NOT_DISPATCHED.iter().map(|(event, _)| *event)).collect();
+        ours.sort_unstable();
+        let mut documented = GIT_DOCUMENTS.to_vec();
+        documented.sort_unstable();
+        assert_eq!(ours, documented, "a hook event git documents has no dispatcher and no reason for having none (or one is listed twice)");
+        for event in FIRST_EVENTS {
+            assert!(DISPATCHED_EVENTS.contains(event), "{event} was dispatched by every earlier version");
         }
+        for (event, why) in NOT_DISPATCHED {
+            assert!(!DISPATCHED_EVENTS.contains(event), "{event} is both dispatched and left out");
+            assert!(why.len() > 20, "{event} is left out without a reason");
+        }
+    }
+
+    #[test]
+    fn install_writes_a_dispatcher_for_every_dispatched_event_and_none_for_the_two_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let results = install_git_hooks(dir.path(), EXE, ROOT).unwrap();
+        assert_eq!(results.len(), DISPATCHED_EVENTS.len());
+        for event in GIT_DOCUMENTS {
+            let left_out = NOT_DISPATCHED.iter().any(|(e, _)| *e == event);
+            assert_eq!(dir.path().join(event).is_file(), !left_out, "{event}");
+        }
+    }
+
+    /// A hooks folder an older version made holds only the nine first
+    /// dispatchers: it is still THOR's own, or an uninstall would leave it.
+    #[test]
+    fn a_hooks_folder_with_only_the_first_nine_dispatchers_is_still_recognised_as_thors() {
+        let dir = tempfile::tempdir().unwrap();
+        install_git_hooks(dir.path(), EXE, ROOT).unwrap();
+        for event in DISPATCHED_EVENTS.iter().filter(|e| !FIRST_EVENTS.contains(e)) {
+            fs::remove_file(dir.path().join(event)).unwrap();
+        }
+        assert!(is_thor_made_hooks_dir(&dir.path().display().to_string()));
+        fs::remove_file(dir.path().join("pre-push")).unwrap();
+        assert!(!is_thor_made_hooks_dir(&dir.path().display().to_string()), "a folder that lost a first dispatcher is not recognised");
     }
 
     #[test]
@@ -727,15 +855,106 @@ mod tests {
 
         /// Put a hook of the repository's own in `.git/hooks/pre-commit`.
         fn own_pre_commit(&self, body: &str) {
-            let hook = self.repo().join(".git").join("hooks").join("pre-commit");
-            fs::create_dir_all(hook.parent().unwrap()).unwrap();
-            fs::write(&hook, body).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            write_hook(&self.repo().join(".git").join("hooks").join("pre-commit"), body);
         }
+    }
+
+    /// Write a hook script at `hook`, executable where that matters.
+    fn write_hook(hook: &Path, body: &str) {
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(hook, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    /// End to end with real git: events outside the first nine. A
+    /// repository's own `pre-merge-commit` and `reference-transaction` hooks
+    /// still run under the machine-wide hooks folder.
+    #[test]
+    fn a_repositorys_own_pre_merge_commit_and_reference_transaction_hooks_still_run() {
+        let repo = GateRepo::new();
+        let log = repo.root.path().join("client-hooks.log");
+        let hooks = repo.repo().join(".git").join("hooks");
+        write_hook(&hooks.join("pre-merge-commit"), &format!("#!/bin/sh\necho pre-merge-commit >> \"{}\"\nexit 0\n", slashes(&log)));
+        write_hook(&hooks.join("reference-transaction"), &format!("#!/bin/sh\ncat > /dev/null\necho \"reference-transaction $1\" >> \"{}\"\nexit 0\n", slashes(&log)));
+        repo.write("a.txt", b"one");
+        repo.stage_all();
+        assert!(repo.commit("one").status.success());
+        repo.git_ok(&["checkout", "--quiet", "-b", "side"]);
+        repo.write("b.txt", b"two");
+        repo.stage_all();
+        assert!(repo.commit("two").status.success());
+        repo.git_ok(&["checkout", "--quiet", "-"]);
+        repo.write("c.txt", b"three");
+        repo.stage_all();
+        assert!(repo.commit("three").status.success());
+
+        repo.git_ok(&["merge", "--quiet", "--no-ff", "--no-edit", "side"]);
+
+        let seen = fs::read_to_string(&log).unwrap_or_default();
+        assert!(seen.lines().any(|l| l == "pre-merge-commit"), "the repository's pre-merge-commit hook never ran: {seen:?}");
+        assert!(seen.lines().any(|l| l == "reference-transaction committed"), "the repository's reference-transaction hook never ran: {seen:?}");
+    }
+
+    /// 12.5, the server side: a repository that receives pushes keeps its own
+    /// `pre-receive`, `update`, `post-receive` and `post-update` hooks.
+    #[test]
+    fn a_repositorys_own_server_side_hooks_still_run_when_it_receives_a_push() {
+        let repo = GateRepo::new();
+        let remote = repo.root.path().join("remote.git");
+        repo.git_ok(&["init", "--bare", "--quiet", &slashes(&remote)]);
+        // The receiving repository sees the same machine-wide setting as the pusher.
+        repo.git_ok(&["-C", &slashes(&remote), "config", "core.hooksPath", &slashes(&repo.hooks())]);
+        let log = repo.root.path().join("server-hooks.log");
+        let events = ["pre-receive", "update", "post-receive", "post-update"];
+        for event in events {
+            write_hook(&remote.join("hooks").join(event), &format!("#!/bin/sh\ncat > /dev/null\necho {event} >> \"{}\"\nexit 0\n", slashes(&log)));
+        }
+        repo.write("a.txt", b"one");
+        repo.stage_all();
+        assert!(repo.commit("one").status.success());
+
+        repo.git_ok(&["push", "--quiet", &slashes(&remote), "HEAD:refs/heads/main"]);
+
+        let seen = fs::read_to_string(&log).unwrap_or_default();
+        for event in events {
+            assert!(seen.lines().any(|l| l == event), "the receiving repository's own {event} hook never ran: {seen:?}");
+        }
+    }
+
+    /// End to end with real git: the shared hooks are the MACHINE-wide
+    /// setting, and a repository's own `core.hooksPath` wins over it. In such a
+    /// repository none of THOR's hooks run (no media check, no refresh of the
+    /// code reading) and the repository's own folder is the one that is used.
+    /// README.md, AGENTS.md and docs/WHAT-THOR-DOES.md say so; this is the
+    /// behaviour they describe.
+    #[test]
+    fn a_repository_with_its_own_hooks_path_is_not_served_by_the_shared_hooks() {
+        let repo = GateRepo::new();
+        // The machine-wide setting, the way the installer writes it. The repository
+        // itself sets nothing yet (the fixture's own line is taken out again).
+        repo.git_ok(&["config", "--global", "core.hooksPath", &slashes(&repo.hooks())]);
+        repo.git_ok(&["config", "--local", "--unset", "core.hooksPath"]);
+        let origin = String::from_utf8_lossy(&repo.git(&["config", "--show-origin", "core.hooksPath"]).stdout).to_string();
+        assert!(!origin.contains(".git/config"), "the machine-wide setting should be the one in force: {origin}");
+        repo.write("clip.mp4", b"not really a video");
+        repo.stage_all();
+        assert_refused(&repo.commit("under the shared hooks"));
+
+        // The repository sets its own hooks folder, as a tool that manages hooks would.
+        let own = repo.root.path().join("own-hooks");
+        let marker = repo.root.path().join("own-hook-ran.txt");
+        write_hook(&own.join("pre-commit"), &format!("#!/bin/sh\necho ran >> \"{}\"\nexit 0\n", slashes(&marker)));
+        repo.git_ok(&["config", "--local", "core.hooksPath", &slashes(&own)]);
+        let origin = String::from_utf8_lossy(&repo.git(&["config", "--show-origin", "core.hooksPath"]).stdout).to_string();
+        assert!(origin.contains(".git/config"), "the pages tell people to look for the repository's own config here: {origin}");
+
+        let out = repo.commit("under its own hooks folder");
+        assert!(out.status.success(), "THOR's media check ran in a repository with its own hooks folder: {}", stderr_of(&out));
+        assert!(marker.exists(), "the repository's own hook did not run");
     }
 
     fn assert_refused(out: &Output) {

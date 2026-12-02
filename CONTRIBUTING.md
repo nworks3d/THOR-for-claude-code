@@ -38,9 +38,17 @@ skipping it silently.
 - [ ] **Commit message says what changed and why**, plainly. No marketing tone,
       no assistant/AI attribution trailers.
 
-`rustfmt` and `clippy` are **not** gates. The tree is not clean under either,
-and a repo-wide `cargo fmt` would churn every file for no behaviour change.
-Match the style of the code around your diff instead.
+`clippy` **is** a gate: CI runs `cargo clippy --workspace --all-targets -- -D warnings`
+for both feature sets, so one remark fails the build. Run the same command (and once
+more with `--features semantic`) before you open a pull request. CI uses one fixed
+Rust version, named in the toolchain step of `.github/workflows/ci.yml`; a newer
+clippy on your machine may name more than CI does. A remark that has to stay gets
+one `#[allow(clippy::<lint>)]` on that one item with a comment saying why, never a
+crate-wide or module-wide allow.
+
+`rustfmt` is **not** a gate. The tree is not formatted with it, and a repo-wide
+`cargo fmt` would churn every file for no behaviour change. Match the style of the
+code around your diff instead.
 
 ## Measuring (read this before you post a number)
 

@@ -2,7 +2,7 @@
 //! has no verdict yet - a loop over `serve::teeth::retest` and, with
 //! `--apply`, `serve::teeth::apply` (actor `retest`).
 //!
-//! WHAT CHANGED (step 8 of the two tracks). This pass used to compute a
+//! WHAT CHANGED. This pass must not compute a
 //! "teeth box" and write it as a label - `teeth:informing` and the like -
 //! through a plain revise. A label is only a readable copy of a trial record
 //! now, and the store refuses a new `teeth:` label that no record implies, so
@@ -27,9 +27,9 @@
 //! `history`, and lands only while the head is still the one tried.
 //!
 //! Usage:
-//!     backfill_teeth --db <path>                     report what the trial decides, write nothing
-//!     backfill_teeth --db <path> --apply              write the rule and note verdicts
-//!     backfill_teeth --db <path> --project <name>     limit to one project (repeatable)
+//!     backfill_teeth --db <path> report what the trial decides, write nothing
+//!     backfill_teeth --db <path> --apply write the rule and note verdicts
+//!     backfill_teeth --db <path> --project <name> limit to one project (repeatable)
 
 use clap::Parser;
 use serve::teeth::{self, Blocker, Maintenance};

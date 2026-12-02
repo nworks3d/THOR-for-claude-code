@@ -1,7 +1,7 @@
 //! What the off-site backup remembers about its own failures: a small sidecar
 //! beside the store (`backup-state.json`), the same shape as `ship_state`.
 //!
-//! WHY IT EXISTS. On 2026-10-01 the single exported log passed GitHub's file
+//! WHY IT EXISTS. On the single exported log passed GitHub's file
 //! size limit and every backup since then failed at the push. The backup runs
 //! as a SessionStart hook, and a failing hook fails open: nothing said a word,
 //! and every session start paid several seconds retrying a push that could not
@@ -60,7 +60,7 @@ impl BackupState {
 }
 
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("backup-state.json")
+    thor_core::sidecar::beside(db, "backup-state.json")
 }
 
 /// What the sidecar holds, or `None` when there is none yet or it cannot be
@@ -81,7 +81,7 @@ fn repo_name(repo: &Path) -> String {
 
 fn write_state(db: &Path, state: &BackupState) -> std::io::Result<()> {
     let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path_for(db), json)
+    serve::store_dir::write(&path_for(db), json)
 }
 
 /// Record a failed attempt before a remote was chosen. See `record_failure_for`.

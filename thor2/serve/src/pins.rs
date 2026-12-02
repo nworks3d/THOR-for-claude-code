@@ -24,7 +24,7 @@ use model::store::{self, WriteError};
 use thor_core::event_store::EventStore;
 
 /// Outcome of one `apply_pins` run. Every pin is accounted for in exactly one
-/// of `pins_linked`/`unmatched_pins`, so `pins_linked + unmatched_pins.len() ==
+/// of `pins_linked`/`unmatched_pins`, so `pins_linked + unmatched_pins.len ==
 /// pins_total` always holds - the same bookkeeping-identity discipline
 /// `serve::migrate::MigrationReport` already uses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

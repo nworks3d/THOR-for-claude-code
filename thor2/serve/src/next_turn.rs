@@ -1,11 +1,11 @@
-//! STOP WARNINGS REACH THE AGENT NEXT TURN (step 26).
+//! STOP WARNINGS REACH THE AGENT NEXT TURN.
 //!
 //! Since 2.5 a Stop notice that does not hold the turn - the Response
 //! Guard's warn tier, "running in session X", "report still owed" - goes out
 //! as `systemMessage` only: a line for the owner. It had to: at `Stop`, Claude
 //! Code reads `additionalContext` as feedback that continues the conversation,
-//! and a notice sent that way woke the model nine times in a row (field case
-//! 2026-10-01). The price was that the agent never learned what the notice
+//! and a notice sent that way woke the model nine times in a row
+//! The price was that the agent never learned what the notice
 //! said.
 //!
 //! So each such notice is also queued here, once, and handed to the same
@@ -32,7 +32,7 @@ pub const LINE_MAX_CHARS: usize = 600;
 const SESSIONS_KEPT: usize = 50;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read(db: &Path) -> BTreeMap<String, Vec<String>> {

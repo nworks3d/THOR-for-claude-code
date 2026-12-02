@@ -6,6 +6,9 @@
 //! second one would leave the id with two heads), so `on` after `off` must still
 //! work: that round trip is tested too.
 
+mod common;
+use common::InHome;
+
 use model::store::{self, ReadError};
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -53,7 +56,7 @@ impl Fx {
             .arg("--db")
             .arg(self.db())
             .env("HOME", self.home.path())
-            .env("USERPROFILE", self.home.path())
+            .in_home(self.home.path())
             .env("LOCALAPPDATA", self.home.path().join("localappdata"))
             .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

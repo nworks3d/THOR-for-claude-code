@@ -136,14 +136,15 @@ pub fn detect_in(path: &Path) -> Detection {
     }
 }
 
-/// Claude Code's per-user state file, `~/.claude.json`, from the environment.
+/// Claude Code's per-user state file, from the environment: `~/.claude.json`, or
+/// `.claude.json` in the folder `CLAUDE_CONFIG_DIR` names when it is set
+/// (`crate::claude_dirs`).
 pub fn default_claude_json() -> Option<PathBuf> {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()?;
-    Some(PathBuf::from(home).join(".claude.json"))
+    crate::claude_dirs::state_file()
 }
 
 fn mode_file(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MODE_FILE)
+    thor_core::sidecar::beside(db, MODE_FILE)
 }
 
 fn read_object(db: &Path) -> serde_json::Map<String, Value> {
@@ -188,7 +189,7 @@ pub fn weekly_check_on(db: &Path) -> bool {
 pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
     let mut object = read_object(db);
     object.insert("weekly_check".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// Whether THOR keeps the real-call corpus (`serve::corpus`): yes unless the
@@ -204,7 +205,7 @@ pub fn recording_on(db: &Path) -> bool {
 pub fn set_recording(db: &Path, on: bool) -> std::io::Result<()> {
     let mut object = read_object(db);
     object.insert("recording".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// The language the owner chose for replies (`install --set-language`), or
@@ -228,7 +229,7 @@ pub fn set_reply_language(db: &Path, code: Option<&str>) -> std::io::Result<()> 
             object.remove("language");
         }
     }
-    std::fs::write(mode_file(db), Value::Object(object).to_string())
+    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
 }
 
 /// Install: settle the plan from `claude_json`. A plan the user already

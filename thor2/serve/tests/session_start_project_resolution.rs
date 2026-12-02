@@ -246,8 +246,8 @@ fn the_session_start_names_a_fresh_registration_for_seven_days_then_stops() {
     assert!(out.contains("(moved from C:/fixture/gamma-old, which no longer exists)"), "a move names both paths: {out}");
 }
 
-/// Step 31: the registration line is shown at most once a day per project, not
-/// at every start (field test 6: about 250 characters of the budget, for
+/// The registration line is shown at most once a day per project, not
+/// at every start
 /// nothing an agent can act on).
 #[test]
 fn the_registration_line_is_shown_once_a_day() {

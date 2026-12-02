@@ -27,15 +27,15 @@
 //!
 //! SCOPE. Every live item whose kind can fire (`model::item::Kind::can_fire`
 //! - Rule or Orientation) is a candidate. Only its Path/Dir Target bindings
-//! matter here: a Symbol, Command, Project, Route or Host binding names
-//! something this tool has no file to read, and is not counted at all, not
-//! even as skipped (`stale_anchors.rs` makes the identical scope decision
-//! for the identical reason). An item with more than one Path/Dir anchor
-//! that resolves contributes one SCORED ROW PER RESOLVED ANCHOR, not one row
-//! per item - the same per-anchor granularity `stale_anchors.rs` already
-//! uses for its own sample rows. The distribution and median this tool
-//! prints are therefore over (item, document) pairs, never claimed to be
-//! over unique items, and the output says so.
+//!   matter here: a Symbol, Command, Project, Route or Host binding names
+//!   something this tool has no file to read, and is not counted at all, not
+//!   even as skipped (`stale_anchors.rs` makes the identical scope decision
+//!   for the identical reason). An item with more than one Path/Dir anchor
+//!   that resolves contributes one SCORED ROW PER RESOLVED ANCHOR, not one row
+//!   per item - the same per-anchor granularity `stale_anchors.rs` already
+//!   uses for its own sample rows. The distribution and median this tool
+//!   prints are therefore over (item, document) pairs, never claimed to be
+//!   over unique items, and the output says so.
 //!
 //! An anchor that does not resolve under REDUNDANCY_ROOT is skipped and
 //! counted separately - resolving anchors is `stale_anchors.rs`'s job, not
@@ -282,7 +282,7 @@ fn walk(dir: &Path, rel: &Path, files: &mut Vec<Entry>, dirs: &mut Vec<Entry>) {
             files.push(Entry { components: components(&child_rel.to_string_lossy()), real_path });
         }
         // Neither: a symlink/junction/reparse point (or something else
-        // file_type() cannot classify) - silently not indexed, see above.
+        // file_type cannot classify) - silently not indexed, see above.
     }
 }
 
@@ -297,7 +297,7 @@ fn build_listing(root: &Path) -> Listing {
 
 /// Resolve one anchor to the single real entry this tool treats as "the
 /// document it is anchored to". Uses the exact same tail-match rule
-/// `stale_anchors.rs::resolves` uses (a real path at least as long as the
+/// `stale_anchors.rs::resolves` uses
 /// anchor, whose trailing components equal the anchor's own exactly), so
 /// the two tools can never disagree about whether an anchor resolves. See
 /// this file's own "DOCUMENT RESOLUTION" doc-comment section for the
@@ -414,7 +414,7 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
     }
     values.sort_by(|a, b| a.partial_cmp(b).expect("an overlap fraction is a count ratio in [0,1], never NaN"));
     let mid = values.len() / 2;
-    if values.len() % 2 == 0 {
+    if values.len().is_multiple_of(2) {
         Some((values[mid - 1] + values[mid]) / 2.0)
     } else {
         Some(values[mid])

@@ -479,7 +479,7 @@ fn an_exe_anchor_needs_the_exe_in_the_call() {
     }
     assert!(fb_ps(a, &["--all"], "& \"C:\\x\\bin\\install.exe\" --all").1);
     assert!(!fb(a, &["--all"], "install -m 644 a b --all").1, "coreutils install is another program");
-    // An anchor written without .exe reaches both spellings, as before.
+    // An anchor written without.exe reaches both spellings, as before.
     assert!(fb(&["install"], &["--all"], "install --all").1);
     assert!(fb(&["install"], &["--all"], "./install.exe --all").1);
 }
@@ -497,7 +497,7 @@ fn a_pure_help_or_version_call_is_never_refused_by_requires() {
     assert!(rq(a, w, r, "install.exe --all -- --help").1, "after -- it is an operand");
     assert!(rq(a, w, r, "install.exe").1, "the bare call is not a help call");
     assert!(rq(a, w, r, "\"C:/x/bin/install.exe\" --register-root").1);
-    // A forbidden check does not refuse a help call either (2026-10-09), only the call that runs.
+    // A forbidden check does not refuse a help call either, only the call that runs.
     assert!(!fb(&["install.exe"], &["install.exe"], "install.exe --help").1);
     assert!(fb(&["install.exe"], &["install.exe"], "install.exe --help && install.exe").1);
 }
@@ -603,7 +603,7 @@ fn a_redirect_after_a_group_has_the_producer_of_the_group() {
 
 // ------------------------------------------------------------ where reading stops
 
-/// The measured exit (2026-09-28): two thousand `$(` after a forbidden
+/// The measured exit: two thousand `$(` after a forbidden
 /// command overflowed the hook's stack, the hook crashed, and a crashed hook
 /// lets the call through. Nesting is now followed `MAX_NEST` deep, the call
 /// is then also read flat, and the command beside the nest is refused
@@ -634,10 +634,12 @@ fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
     assert!(segments(&deep, Dialect::Sh).iter().any(|s| s.flat), "read flat as well");
     let hops = format!("{}{bad}", "ssh h ".repeat(MAX_DEPTH + 2));
     assert!(fb(&["docker exec"], PROD, &hops).1, "{hops}");
-    let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 1), ")".repeat(MAX_DEPTH - 1));
+    // `docker exec` is itself a wrapper now: its own command is one level deeper, so the deepest
+    // call that is still read in full sits one level higher than for a plain command.
+    let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 2), ")".repeat(MAX_DEPTH - 2));
     let segs = segments(&inside, Dialect::Sh);
     assert!(segs.iter().all(|s| !s.flat), "read in full: no flat reading");
-    assert!(segs.iter().any(|s| s.head_text() == bad && s.depth == MAX_DEPTH - 1), "{segs:?}");
+    assert!(segs.iter().any(|s| s.head_text() == bad && s.depth == MAX_DEPTH - 2), "{segs:?}");
 }
 
 /// Only a call that could not be read in full is read flat: an ordinary
@@ -682,7 +684,7 @@ fn reading_a_crafted_call_costs_time_linear_in_its_length() {
 }
 
 /// A line of unclosed `if`s opens one group per `if`, all of them closing at
-/// the line's end. Every command used to search the whole stack of open
+/// the line's end. Every command must not search the whole stack of open
 /// groups for one closing right there, which cost the hook 12 seconds on a
 /// 600 KB line; a closer now only searches when a group of its kind is open.
 /// About 900 KB here; the bound is far above a linear reading, debug build
@@ -696,7 +698,7 @@ fn a_line_of_unclosed_openers_costs_no_search_per_command() {
     assert!(started.elapsed() < bound, "took {:?}", started.elapsed());
 }
 
-/// Every line of a heredoc body used to be found by walking the call's
+/// Every line of a heredoc body must not be found by walking the call's
 /// characters from the very start, so a call of many small heredocs cost
 /// the square of its length. About 720 KB here; the bound is far above a
 /// linear reading, debug build included.
@@ -720,7 +722,7 @@ fn push_dirs(c: &str) -> (Option<String>, Option<String>) {
 }
 
 /// A `cd` moves the folder of what follows only when it certainly ran and
-/// took effect in this shell. The measured exit (2026-09-28): `(cd ../beta)
+/// took effect in this shell. The measured exit: `(cd../beta)
 /// && git push` pushed from the session's folder but was judged as run in
 /// beta, so the session's push ban only advised.
 #[test]
@@ -818,7 +820,7 @@ fn push_dirs_in(c: &str, d: Dialect) -> (Option<String>, Option<String>) {
 
 /// A `cd` the shell refuses moves nothing, as in the shell itself - each
 /// form measured against Git Bash 5.3 and Windows PowerShell 5.1
-/// (2026-09-28). The measured exit: `cd ../beta extra; git push` was judged
+/// The measured exit: `cd ../beta extra; git push` was judged
 /// as run in beta, while bash refused the `cd` ("too many arguments") and
 /// pushed from the session's folder.
 #[test]
@@ -933,7 +935,7 @@ fn the_directory_stack_is_followed_as_the_shell_keeps_it() {
 
 /// The repository git acts on decides the folder, never its work tree:
 /// `git --work-tree=../beta push` pushes the repository of the folder it
-/// runs in (`git rev-parse --git-dir` says so, measured 2026-09-28).
+/// runs in (`git rev-parse --git-dir` says so).
 #[test]
 fn the_repository_decides_the_folder_never_the_work_tree() {
     let dir = |c: &str| push_dirs_in(c, Dialect::Sh).0;
@@ -952,7 +954,7 @@ fn the_repository_decides_the_folder_never_the_work_tree() {
 // ------------------------------------------------------------ arithmetic
 
 /// Arithmetic is read as bash reads it (each form measured against Git Bash
-/// 5.3, 2026-09-28): a `<<` in `((...))`, `$[...]`, `for ((...))` or
+/// 5.3): a `<<` in `((...))`, `$[...]`, `for ((...))` or
 /// `$((...))` is a shift, never a heredoc, so every line after it is still a
 /// command; a `$(...)` or backtick command inside arithmetic still runs;
 /// and `((cmd) )` and `$((cmd) )` are commands, as bash runs them.
@@ -1019,7 +1021,7 @@ fn deciding_what_is_arithmetic_costs_time_linear_in_the_call() {
 
 /// A folder is shared, never copied: every segment in the same folder, and
 /// every group saved open around it, holds one copy of it. The measured
-/// exit (2026-09-28): a 200 KB `cd` before ten thousand open `(` cost the
+/// exit: a 200 KB `cd` before ten thousand open `(` cost the
 /// hook 1.9 GB (a 1 KiB `pushd` stack 4 GB), and under a memory cap the
 /// hook aborted with no decision - a crashed hook lets the call through.
 #[test]
@@ -1055,7 +1057,7 @@ fn ps_words(cmd: &str) -> Vec<String> {
     segments(cmd, Dialect::PowerShell).into_iter().map(|g| g.words.join(" ")).collect()
 }
 
-/// The measured false refusal (2026-10-03, 33 and 35 of 289 real
+/// The measured false refusal (33 and 35 of 289 real
 /// `Start-Process` calls): the `)` that closed `@( ... )` ended the command,
 /// so the flags after the array stood in another segment and two rules that
 /// require them refused a call that carries exactly what they ask for.
@@ -1192,7 +1194,7 @@ fn install_rule_refuses(cmd: &str) -> bool {
     absent_guard::find_requires_violation(&items, "PowerShell", Some(cmd), cmd).is_some()
 }
 
-/// The measured false block (field test 14, H2): a PowerShell line that only
+/// The measured false block: a PowerShell line that only
 /// ASSIGNS a path ending in `install.exe` was read as running `install.exe`,
 /// because `$src='...install.exe'` is one word and `is_assignment` knew only
 /// the sh spelling.

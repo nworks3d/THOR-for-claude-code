@@ -54,7 +54,7 @@ fn is_expired(item: &Item, today: &str) -> bool {
 
 /// `search`, plus how many matches its own expiry rule held back.
 ///
-/// THE DEFECT THIS CLOSES, found by auditing the migration (2026-08-03).
+/// Why: found by auditing the migration.
 /// `expires` was written, validated at the write gate, and read by NOTHING on
 /// any read path - the same stored-and-ignored shape as the project field.
 /// The live store holds 169 items carrying an expiry, 77 of them already
@@ -168,7 +168,7 @@ const MAX_STEM_HITS: usize = 10;
 /// How many leading letters of an `n`-letter word make its stem: all but the
 /// last three, and never fewer than five.
 ///
-/// CHOSEN BY MEASUREMENT (2026-11-11, a copy of the store with 4,896 live
+/// CHOSEN BY MEASUREMENT (a copy of the store with 4,896 live
 /// items; the 30 word-form probes of the retrieval review plus 42 queries made
 /// by giving a word of a real item an "-ing" ending). Rules tried: cut 2, cut
 /// 3 with a floor of 3, 4 or 5 letters, cut 4 with a floor of 4, 5 or 6, cut 5
@@ -241,7 +241,7 @@ pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
     let phrase_hit: Vec<bool> = candidates.iter().map(|h| haystack_contains(h, &q)).collect();
     let any_phrase = phrase_hit.iter().any(|hit| *hit);
 
-    // THE DEFECT THIS CLOSES, reported from a real session and reproduced
+    // Why: reported from a real session and reproduced
     // here: the whole query was matched as ONE substring, so a natural
     // multi-word search found nothing at all. "release checklist launch"
     // returned zero while every word appeared in the store, and the only
@@ -364,7 +364,7 @@ pub struct ScopeEntry {
     ///
     /// Counted separately but never left out of the total, because the
     /// catalogue and `in_scope` have to agree about how big a scope is.
-    /// Measured on the owner's store 2026-08-17, before this field existed:
+    /// before this field existed:
     /// the catalogue announced 42 for a scope that opened to 54 items, and a
     /// count that disagrees with the thing it counts is worse than no count.
     pub fireable: usize,
@@ -380,7 +380,7 @@ pub struct Catalog {
     pub unscoped: usize,
 }
 
-/// THE DOOR THAT WAS MISSING. Measured on the owner's store 2026-08-16: 2
+/// THE DOOR THAT WAS MISSING. 2
 /// `Lookup` items out of 3523, and neither had ever been served. Not because
 /// they were wrong - because `search` filters `Lookup` out by design (it
 /// answers only to its own exact key) and nothing could ask which keys exist.
@@ -551,7 +551,7 @@ pub const MAX_SCOPE_ROWS: usize = 200;
 
 /// Everything filed under one scope, as a list of one-line headings.
 ///
-/// THE SHAPE THIS REPLACES. A growing collection used to have to live inside
+/// A growing collection must not have to live inside
 /// ONE `Lookup` item - every book on its own line of a single page - because
 /// that was the only holder whose answer could not be ranked away or capped.
 /// That page is unreadable at a hundred rows, cannot be filtered, has no room
@@ -619,7 +619,7 @@ pub fn only_kind(hits: Vec<LookupHit>, kind: Kind) -> Vec<LookupHit> {
 
 /// `only_kind` for a SET of kinds, which is what a caller usually needs.
 ///
-/// WHY A SET, LEARNED IN USE (2026-09-19). The first version took exactly one
+/// WHY A SET, LEARNED IN USE. The first version took exactly one
 /// kind, and the first real consumer - a program steering a local model -
 /// broke two of its own checks on it: the fact that mattered there was an
 /// Orientation, not a Rule, so asking for rules hid it. They worked around it
@@ -633,6 +633,78 @@ pub fn only_kinds(hits: Vec<LookupHit>, kinds: &[Kind]) -> Vec<LookupHit> {
         return hits;
     }
     hits.into_iter().filter(|h| kinds.contains(&h.item.kind)).collect()
+}
+
+/// What a search is asked, as both doors (the agent's `lookup` tool and the CLI's `search`) hand
+/// it to `finish`.
+pub struct Ask<'a> {
+    pub query: &'a str,
+    pub scope: Option<&'a str>,
+    pub kinds: &'a [Kind],
+    pub include_evaluations: bool,
+}
+
+/// A finished answer: the hits in the order they are shown, how many the scope left standing
+/// before the kind filter (for `other_kind_hint`), and how many evaluation reports were left out.
+pub struct Finished {
+    pub hits: Vec<LookupHit>,
+    pub unfiltered_count: usize,
+    pub evaluations_left_out: usize,
+}
+
+/// Take the evaluation reports out of `hits`, and say how many there were. They are THOR's own
+/// weekly filings: long, and they restate the notes they judged, so a plain search drowns in them.
+pub fn without_evaluation_reports(hits: Vec<LookupHit>) -> (Vec<LookupHit>, usize) {
+    let total = hits.len();
+    let kept: Vec<LookupHit> = hits.into_iter().filter(|h| !model::gate::is_evaluation_report(&h.item)).collect();
+    let left_out = total - kept.len();
+    (kept, left_out)
+}
+
+/// Move the Reports that are no evaluation report behind the rules, orientations and chunks,
+/// keeping the order inside each group. A hit whose id is the whole query stays first.
+pub fn reports_after_the_rest(hits: Vec<LookupHit>, query: &str) -> Vec<LookupHit> {
+    let wanted = query.trim();
+    let is_late_report = |h: &LookupHit| h.item.kind == Kind::Report && !model::gate::is_evaluation_report(&h.item);
+    let (mut late, mut first): (Vec<LookupHit>, Vec<LookupHit>) = hits.into_iter().partition(is_late_report);
+    first.append(&mut late);
+    move_to_front(&mut first, Some(wanted), |h| h.id.as_str());
+    first
+}
+
+/// Was an evaluation report asked for? Yes when the kinds name Report, when the caller said so,
+/// when the query names the evaluation tag, or when it is an `eval-` id or the whole id of a hit.
+pub fn evaluations_asked(kinds: &[Kind], include_evaluations: bool, query: &str, hits: &[LookupHit]) -> bool {
+    let wanted = query.trim();
+    kinds.contains(&Kind::Report)
+        || include_evaluations
+        || wanted.to_lowercase().contains(model::store::EVALUATION_REPORT_TAG)
+        || wanted.to_lowercase().starts_with("eval-")
+        || hits.iter().any(|h| h.id == wanted)
+}
+
+/// The one line that names how many evaluation reports an answer left out. `how_to_ask` is the
+/// door's own way to ask for them.
+pub fn left_out_note(count: usize, how_to_ask: &str) -> Option<String> {
+    (count > 0).then(|| format!("({count} evaluation report(s) left out; pass {how_to_ask})"))
+}
+
+/// The last steps of every search answer, shared by both doors so they cannot drift apart: the
+/// scope narrows, the kinds narrow, the evaluation reports go unless asked for, and the Reports
+/// that remain rank behind the rules.
+pub fn finish(hits: Vec<LookupHit>, ask: &Ask) -> Finished {
+    let hits = match ask.scope {
+        Some(scope) => only_scope(hits, scope),
+        None => hits,
+    };
+    let unfiltered_count = hits.len();
+    let hits = only_kinds(hits, ask.kinds);
+    let (hits, evaluations_left_out) = if evaluations_asked(ask.kinds, ask.include_evaluations, ask.query, &hits) {
+        (hits, 0)
+    } else {
+        without_evaluation_reports(hits)
+    };
+    Finished { hits: reports_after_the_rest(hits, ask.query), unfiltered_count, evaluations_left_out }
 }
 
 /// The four kinds a search may be narrowed to. `Kind::Lookup` is deliberately
@@ -655,7 +727,7 @@ pub const SEARCHABLE_KIND_NAMES: &[&str] = &["rule", "orientation", "report", "c
 /// therefore never match anything, and a caller would read that silence as a
 /// plain "no matches" rather than learn why.
 ///
-/// LIVES HERE, NOT AT EITHER DOOR (2026-09-19). The agent's `lookup` tool and
+/// LIVES HERE, NOT AT EITHER DOOR. The agent's `lookup` tool and
 /// the CLI's own `search` both take this argument, and this crate is the only
 /// thing both of them already depend on. A copy at each door is exactly how
 /// the two drifted apart once before - the CLI ran letter-and-meaning while
@@ -694,7 +766,7 @@ pub const FIREABLE_KIND_ALIAS: &str = "fires";
 /// could never match anything and a caller would read that silence as a plain
 /// "no matches" rather than learn why.
 ///
-/// LIVES HERE, NOT AT EITHER DOOR (2026-09-19). The agent's `lookup` tool and
+/// LIVES HERE, NOT AT EITHER DOOR. The agent's `lookup` tool and
 /// the CLI's own `search` both take this argument, and this crate is the only
 /// thing both already depend on. A copy at each door is how the two drifted
 /// apart once before - the CLI ran letter-and-meaning while the tool ran
@@ -882,7 +954,7 @@ pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
     {
         return Some(LookupHit { id: li.id.clone(), item: li.item.clone() });
     }
-    // THE ASYMMETRY THIS CLOSES, reported from a real session 2026-08-19: the
+    // Why: the
     // write gate refuses a second register whose key differs "give or take
     // case and punctuation" - it says so in the refusal - while this door
     // compared the two spellings byte for byte. So a key the store itself
@@ -911,13 +983,13 @@ pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
 // text match would have missed. When the semantic path is live it ALSO
 // orders the literal hits by a fused lexical+meaning score (BM25 + cosine to
 // the query), so the first result is the most relevant literal match, not
-// the one with the smallest database id - the recall@1 fix (2026-08-03,
+// the one with the smallest database id - the recall@1 fix (
 // cosine-only at first). It never DROPS a literal hit, only reorders it.
 // The plain `search()` fallback (no model, or no readable sidecar) still
 // returns id order, unchanged.
 //
 // A BM25 lexical-fusion leg was tried TWICE. First attempt (A2/A3,
-// 2026-08-05: `fused = bm_norm + lambda * max(cos, 0)`, mirroring 1.0's
+// `fused = bm_norm + lambda * max(cos, 0)`, mirroring 1.0's
 // `recall_fused`) was REVERTED: the falsifiable prediction was that recall@1
 // and the "report" category's recall@5 would move up together on the
 // 2.0-native recall harness's 199 natural-language QUESTIONS
@@ -932,7 +1004,7 @@ pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
 // `lookup` is actually built for (a function name, a path, an error code)
 // can.
 //
-// Second attempt, on the right instrument (2026-08-05, see
+// Second attempt, on the right instrument (see
 // LANE-A-IDENTIFIER-BATTERY.md): a 112-query battery of SHORT
 // identifier-style queries (one to four tokens - symbol/function names,
 // file paths, command names, config keys, error strings, flag names), every
@@ -955,7 +1027,7 @@ pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
 // them.
 
 /// Minimum cosine similarity for a semantic-only hit (one `search` did not
-/// already find) to be included at all. Raised from 0.45 (A4, 2026-08-05):
+/// already find) to be included at all. Raised from 0.45:
 /// measured on the 2.0-native recall harness (`serve/examples/
 /// recall_native.rs`), calling the SAME shared ranking function live uses
 /// (`rank_literal_and_extras`), at a true uniform floor (every candidate
@@ -1043,7 +1115,8 @@ fn bm25_raw_scores(pool_docs: &[Vec<String>], query_tokens: &[String]) -> Vec<f6
 fn bm25_min_max_normalize(scores: &[f64]) -> Vec<f64> {
     let max = scores.iter().cloned().fold(f64::MIN, f64::max);
     let min = scores.iter().cloned().fold(f64::MAX, f64::min);
-    if !(max > min) {
+    // Written with partial_cmp so a NaN still counts as "no spread", exactly as the negated comparison did.
+    if max.partial_cmp(&min) != Some(std::cmp::Ordering::Greater) {
         return vec![0.0; scores.len()];
     }
     scores.iter().map(|s| (s - min) / (max - min)).collect()
@@ -1057,7 +1130,7 @@ const BM25_K1: f64 = 1.2;
 #[cfg(feature = "semantic")]
 const BM25_B: f64 = 0.75;
 /// Swept 1.0/1.5/2.5 on a 57-query TUNE half of a 112-query identifier
-/// battery (2026-08-05, see LANE-A-IDENTIFIER-BATTERY.md): 2.5 was never
+/// battery (see LANE-A-IDENTIFIER-BATTERY.md): 2.5 was never
 /// worse and sometimes strictly better than 1.0/1.5 on recall@3 in both
 /// halves. Verified ONCE on the 55-query HOLD-OUT half, untouched until
 /// then: recall@1 83.6% -> 92.7% (+9.1pp), recall@3 98.2% -> 100.0%,
@@ -1065,13 +1138,13 @@ const BM25_B: f64 = 0.75;
 /// A pure-BM25 arm (lambda=0, isolating whether cosine reordering was
 /// ACTIVELY harmful) tied fusion on hold-out recall@1 and lost on recall@3
 /// - fusion (not lexical-only) is what ships, since it never underperforms
-/// lexical-only and keeps a semantic fallback for query shapes outside this
-/// battery.
+///   lexical-only and keeps a semantic fallback for query shapes outside this
+///   battery.
 #[cfg(feature = "semantic")]
 const BM25_LAMBDA: f64 = 2.5;
 
-/// THE shared ranking core (A1, 2026-08-05; BM25-fused literal ranking
-/// shipped 2026-08-05, see LANE-A-IDENTIFIER-BATTERY.md): both
+/// THE shared ranking core (A1; BM25-fused literal ranking
+/// see LANE-A-IDENTIFIER-BATTERY.md): both
 /// `search_best_effort_cached` (live, below) and
 /// `serve/examples/recall_native.rs` (the 2.0-native eval harness) call this
 /// ONE function for literal-hit reordering plus the semantic-only extras, so
@@ -1084,7 +1157,7 @@ const BM25_LAMBDA: f64 = 2.5;
 /// `bm_norm + BM25_LAMBDA * max(cos, 0)`, where `bm_norm` is an in-memory
 /// BM25 score (over `texts`, min-max normalized across `literal_ids`'
 /// own pool) and `cos` is cosine similarity to the query. This replaced a
-/// pure-cosine reorder (the 2026-08-03 recall@1 fix) after the BM25 leg was
+/// pure-cosine reorder (the recall@1 fix) after the BM25 leg was
 /// first tried and reverted against a natural-language battery that turned
 /// out to produce zero literal hits (A2/A3, see this file's own "surface 4:
 /// meaning" section comment), then re-tried and CONFIRMED on a battery of
@@ -1162,17 +1235,35 @@ fn extras_above_floor(
     extras
 }
 
+/// The embeddings and the texts of the candidates being ranked (`rank_literal_and_extras`).
+#[cfg(feature = "semantic")]
+#[derive(Clone, Copy)]
+pub struct Embeddings<'a> {
+    pub vectors: &'a HashMap<String, Vec<f32>>,
+    pub texts: &'a HashMap<String, String>,
+}
+
+/// Which candidates that are not literal hits are added, and how many (`rank_literal_and_extras`).
+#[cfg(feature = "semantic")]
+#[derive(Clone, Copy)]
+pub struct ExtraFloor {
+    /// The lowest cosine to the query that earns a place.
+    pub min_similarity: f32,
+    /// The most that are added.
+    pub max_extra: usize,
+}
+
 #[cfg(feature = "semantic")]
 pub fn rank_literal_and_extras(
     query: &str,
     query_vec: &[f32],
     literal_ids: &[String],
     all_candidate_ids: &[String],
-    vectors: &HashMap<String, Vec<f32>>,
-    texts: &HashMap<String, String>,
-    min_similarity: f32,
-    max_extra: usize,
+    embeddings: &Embeddings,
+    floor: &ExtraFloor,
 ) -> (Vec<String>, Vec<String>) {
+    let Embeddings { vectors, texts } = *embeddings;
+    let ExtraFloor { min_similarity, max_extra } = *floor;
     let mut lit: Vec<(f64, String)> = literal_ids
         .iter()
         .cloned()
@@ -1328,7 +1419,7 @@ fn resolve_meaning_setup(
 /// and keeps it alive across repeated calls instead of a fresh one going out
 /// of scope every time.
 ///
-/// THE DEFECT THIS CLOSES (GAP 1, found auditing the MCP server, 2026-08-03):
+/// Why: (GAP 1, found auditing the MCP server):
 /// `search_best_effort` reloads the ONNX model from disk on every single
 /// call. That cost is unavoidable for a one-shot process (the CLI: one
 /// call, then exit), but the MCP server (crate `mcp`, `ThorMcpServer`) is a
@@ -1363,21 +1454,12 @@ pub fn search_best_effort_cached(
         return leg.into_hits();
     };
 
-    // THE recall@1 fix (2026-08-03, cosine-only at first; BM25-fused
-    // 2026-08-05): the first result must be the most relevant literal
+    // THE recall@1 fix (cosine-only at first; BM25-fused
+    // The first result must be the most relevant literal
     // match, not the one with the smallest database id. A literal match is
     // already a strong signal, so NONE are dropped here - they are only
     // reordered.
-    let (lit_order, extra_order) = rank_literal_and_extras(
-        query,
-        &setup.query_vec,
-        &setup.literal_ids,
-        &setup.all_candidate_ids,
-        &setup.vectors,
-        &setup.texts,
-        MIN_SIMILARITY,
-        MAX_SEMANTIC_EXTRA,
-    );
+    let (lit_order, extra_order) = rank_literal_and_extras(query, &setup.query_vec, &setup.literal_ids, &setup.all_candidate_ids, &Embeddings { vectors: &setup.vectors, texts: &setup.texts }, &ExtraFloor { min_similarity: MIN_SIMILARITY, max_extra: MAX_SEMANTIC_EXTRA });
 
     let mut by_id = setup.by_id;
     let mut out = Vec::with_capacity(lit_order.len() + extra_order.len() + leg.id_hits.len());
@@ -1403,7 +1485,7 @@ pub fn search_best_effort_cached(
 /// found it by TEXT, not a similarity number nobody asked for - the floor
 /// and the cap below never apply to it at all.
 ///
-/// NAMED `similarity`, NOT `cosine` (2026-09-19): this field is read from
+/// NAMED `similarity`, NOT `cosine`: this field is read from
 /// `serve/src/bin/serve.rs`, which `serve/tests/semantic_is_lookup_only.rs`
 /// greps for the literal word "cosine" (among other similarity-search
 /// machinery names) and refuses outside `lookup.rs`/`embed.rs`/`vectors.rs` -
@@ -1518,16 +1600,7 @@ pub fn explain_best_effort(
         };
     };
 
-    let (lit_order, extra_order) = rank_literal_and_extras(
-        query,
-        &setup.query_vec,
-        &setup.literal_ids,
-        &setup.all_candidate_ids,
-        &setup.vectors,
-        &setup.texts,
-        MIN_SIMILARITY,
-        MAX_SEMANTIC_EXTRA,
-    );
+    let (lit_order, extra_order) = rank_literal_and_extras(query, &setup.query_vec, &setup.literal_ids, &setup.all_candidate_ids, &Embeddings { vectors: &setup.vectors, texts: &setup.texts }, &ExtraFloor { min_similarity: MIN_SIMILARITY, max_extra: MAX_SEMANTIC_EXTRA });
     // The FULL (uncapped) extras ranking, so a cut-by-cap explanation can
     // count exactly how many outscored the named id - the same list
     // `rank_literal_and_extras` itself truncates to build `extra_order`.
@@ -1625,7 +1698,7 @@ pub fn explain_best_effort(
 // a gate. This is the ONLY place in the `serve` crate allowed to name that
 // crate at all: `serve/tests/codeindex_is_lookup_only.rs` greps every other
 // file under `serve/src` for that literal name and fails if it appears
-// anywhere but here, so session_start/serve()/serve_prompt()/the hook
+// anywhere but here, so session_start/serve/serve_prompt/the hook
 // channel can never quietly grow a path into it. Every type below is owned
 // by THIS crate (never the code index's own struct re-exported), so nothing
 // outside this file ever needs to name that crate either - not even for a
@@ -1651,12 +1724,30 @@ pub struct CodeProvenance {
     pub current_commit: Result<String, String>,
     pub files_differ: Option<usize>,
     pub uncommitted_changed: Option<usize>,
+    /// Set when the index was read from ANOTHER checkout of the repository than the one the
+    /// numbers above describe (a session in a linked worktree): where the index came from,
+    /// then the checkout that was measured.
+    pub other_checkout: Option<(String, String)>,
+}
+
+/// The sentence for an answer whose index came from another checkout than the one the session
+/// stands in, or `None` when they are the same. Without it a worktree session read "checkout
+/// matches" about files of the main checkout.
+pub fn other_checkout_line(p: &CodeProvenance) -> Option<String> {
+    let (index_read_from, measured_at) = p.other_checkout.as_ref()?;
+    Some(format!(
+        "Note: the index was read from {index_read_from}, which is another checkout of this repository than {measured_at} \
+         (a linked worktree, for example). The lines below are those of {index_read_from}: open the real file in your own \
+         checkout before trusting one."
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSearchAnswer {
     pub hits: Vec<CodeHit>,
     pub provenance: CodeProvenance,
+    /// Said under the hits when the limit cut the list: more places exist.
+    pub note: Option<String>,
 }
 
 fn owned_provenance(p: codeindex::Provenance) -> CodeProvenance {
@@ -1665,6 +1756,7 @@ fn owned_provenance(p: codeindex::Provenance) -> CodeProvenance {
         current_commit: p.current_commit,
         files_differ: p.files_differ,
         uncommitted_changed: p.uncommitted_changed,
+        other_checkout: p.other_checkout.map(|o| (o.index_read_from, o.measured_at)),
     }
 }
 
@@ -1682,6 +1774,7 @@ pub fn search_code(
     let store = codeindex::Store::open(index_db_path).map_err(|e| e.to_string())?;
     let answer = codeindex::search(&store, repo_path, query, limit).map_err(|e| e.to_string())?;
     Ok(CodeSearchAnswer {
+        note: answer.note(),
         hits: answer
             .hits
             .into_iter()
@@ -1710,6 +1803,11 @@ pub struct CodeUsage {
     pub name: String,
     pub defined_at: Vec<CodeSite>,
     pub referenced_at: Vec<CodeSite>,
+    /// How many places the index holds in all; the two lists are cut at the caller's limit.
+    pub defined_total: usize,
+    pub referenced_total: usize,
+    /// The sentences that belong under the lists: what was left out, and what counts as a use.
+    pub notes: Vec<String>,
     pub provenance: CodeProvenance,
 }
 
@@ -1731,6 +1829,9 @@ pub fn where_used(
     let usage = codeindex::where_used(&store, name, limit).map_err(|e| e.to_string())?;
     let provenance = codeindex::provenance(&store, repo_path).map_err(|e| e.to_string())?;
     Ok(CodeUsage {
+        notes: usage.notes(),
+        defined_total: usage.defined_total,
+        referenced_total: usage.referenced_total,
         name: usage.name,
         defined_at: owned_sites(usage.defined_at),
         referenced_at: owned_sites(usage.referenced_at),
@@ -1849,7 +1950,7 @@ mod tests {
         assert_eq!(ids, vec!["dune", "piranesi"], "only this scope, and all of it");
     }
 
-    /// THE DEFECT THIS CLOSES, measured on the owner's own store 2026-08-17:
+    /// Why: measured on the owner's own store
     /// the catalogue announced 42 for a scope that opened to 54 items, because
     /// it counted documents and registers but silently skipped the rules filed
     /// there. A count that disagrees with the thing it counts is worse than no
@@ -1963,7 +2064,7 @@ mod tests {
         assert_eq!(kept, vec!["r1".to_string(), "r2".to_string()], "the two Reports must keep the order they arrived in");
     }
 
-    /// THE DEFECT THIS PREVENTS: a kind filter that let another kind through
+    /// Why: a kind filter that let another kind through
     /// would defeat the one thing a caller asked it to do - "rules only"
     /// coming back with a report in it is worse than an empty list, because
     /// it still looks like an answer.
@@ -1979,7 +2080,7 @@ mod tests {
 
     /// An empty ranking has nothing to narrow - `only_kind` must never invent
     /// a hit that was not already there.
-    /// THE DEFECT THIS PREVENTS: two doors that accept different spellings.
+    /// Why: two doors that accept different spellings.
     /// The agent's `lookup` tool and the CLI's `search` both parse a caller's
     /// `kind` through this one function - see its own doc comment for the day
     /// a per-door copy made the two answer differently.
@@ -1997,7 +2098,7 @@ mod tests {
     /// every ranking, so filtering BY it could never match anything. Refused
     /// with a message that points at the key instead of answering an empty
     /// list a caller would read as "nothing is there".
-    /// THE DEFECT THIS PREVENTS, and it is not hypothetical: the first real
+    /// Why: and it is not hypothetical: the first real
     /// consumer of this filter asked for rules, and the fact that had to steer
     /// its action was an Orientation, so the filter hid it and two of that
     /// project's own checks broke. One call has to be able to name both kinds
@@ -2079,7 +2180,7 @@ mod tests {
 
     // ------------------------------------------------- honest answer notes
 
-    /// THE DEFECT THIS PREVENTS: a reply built entirely from semantic-only
+    /// Why: a reply built entirely from semantic-only
     /// extras reads exactly like an ordinary, fully-literal result unless it
     /// says otherwise - a caller has no way to know a short rule that
     /// actually answers the question might simply be missing from the
@@ -2104,7 +2205,7 @@ mod tests {
         assert!(LOOK_IN_FILES_HINT.contains("project's own files"));
     }
 
-    /// THE DEFECT THIS PREVENTS: a kind-filtered search that finds nothing
+    /// Why: a kind-filtered search that finds nothing
     /// reads exactly like an empty memory unless it also says how many hits
     /// of OTHER kinds the very same ranking found - a bare "no matches"
     /// there is a lie by omission. An unfiltered ranking that itself found
@@ -2117,7 +2218,7 @@ mod tests {
         assert!(hint.contains('3'), "{hint}");
     }
 
-    /// THE DEFECT THIS CLOSES, reported from a real session and reproduced:
+    /// Why: reported from a real session and reproduced:
     /// the whole query was matched as one substring, so a natural multi-word
     /// search found nothing while every word appeared in the store. Search was
     /// all or nothing - a phrase gave zero, a single common word gave hundreds.
@@ -2419,7 +2520,7 @@ mod tests {
         assert_eq!(hit.id, "l2");
     }
 
-    /// THE ASYMMETRY THIS CLOSES, from a real session 2026-08-19: the write
+    /// Why: from a real session the write
     /// gate refuses a second register whose key differs only in case or
     /// punctuation, while this door compared byte for byte - so a key the
     /// store itself calls taken answered "not found".
@@ -2460,6 +2561,103 @@ mod tests {
         rule.severity = Some(Severity::HouseStyle);
         store::declare(&mut db, "s", "l", "a", &rule).unwrap();
         assert!(by_key(&db, "release-checklist").is_none(), "only a real Lookup's key may answer here");
+    }
+
+    // ------------------------------------------------ evaluation reports in a search answer
+
+    fn evaluation_report(id: &str, text: &str) -> Item {
+        let mut report = item(id, Kind::Report, text, None);
+        report.tags = vec![model::store::EVALUATION_REPORT_TAG.to_string()];
+        report
+    }
+
+    fn hit(item: Item) -> LookupHit {
+        LookupHit { id: item.id.clone(), item }
+    }
+
+    fn mixed_hits() -> Vec<LookupHit> {
+        vec![
+            hit(evaluation_report("eval-shop-2026-12-01", "weekly review of the shop notes")),
+            hit(item("shop-notes", Kind::Report, "plain notes about the shop", None)),
+            hit(item("shop-rule", Kind::Rule, "the shop rule", None)),
+        ]
+    }
+
+    fn ask<'a>(query: &'a str, kinds: &'a [Kind], include_evaluations: bool) -> Ask<'a> {
+        Ask { query, scope: None, kinds, include_evaluations }
+    }
+
+    #[test]
+    fn plain_query_omits_evaluation_reports_and_counts_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["shop-rule", "shop-notes"]);
+        assert_eq!(done.evaluations_left_out, 1);
+    }
+
+    #[test]
+    fn kind_report_keeps_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[Kind::Report], false));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert!(ids(&done.hits).contains(&"eval-shop-2026-12-01"));
+    }
+
+    #[test]
+    fn flag_keeps_them() {
+        let done = finish(mixed_hits(), &ask("shop", &[], true));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert!(ids(&done.hits).contains(&"eval-shop-2026-12-01"));
+    }
+
+    #[test]
+    fn query_naming_the_tag_keeps_them() {
+        let done = finish(mixed_hits(), &ask("Evaluation-Report shop", &[], false));
+        assert_eq!(done.evaluations_left_out, 0);
+        assert_eq!(done.hits.len(), 3);
+    }
+
+    #[test]
+    fn exact_id_query_returns_the_report_first() {
+        let done = finish(mixed_hits(), &ask("eval-shop-2026-12-01", &[], false));
+        assert_eq!(ids(&done.hits)[0], "eval-shop-2026-12-01");
+        assert_eq!(done.evaluations_left_out, 0);
+        let exact = finish(mixed_hits(), &ask("shop-notes", &[], false));
+        assert_eq!(ids(&exact.hits)[0], "shop-notes", "a hit whose id is the query stays first");
+    }
+
+    #[test]
+    fn other_reports_rank_after_rules() {
+        let hits = vec![
+            hit(item("a-report", Kind::Report, "shop report", None)),
+            hit(item("a-chunk", Kind::Chunk, "shop chunk", None)),
+            hit(item("an-orientation", Kind::Orientation, "shop orientation", None)),
+            hit(item("a-rule", Kind::Rule, "shop rule", None)),
+        ];
+        let done = finish(hits, &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["a-chunk", "an-orientation", "a-rule", "a-report"]);
+    }
+
+    #[test]
+    fn rank_among_rules_is_unchanged() {
+        let hits = vec![
+            hit(item("rule-b", Kind::Rule, "shop b", None)),
+            hit(item("rule-a", Kind::Rule, "shop a", None)),
+            hit(item("rule-c", Kind::Rule, "shop c", None)),
+        ];
+        let done = finish(hits, &ask("shop", &[], false));
+        assert_eq!(ids(&done.hits), vec!["rule-b", "rule-a", "rule-c"]);
+        assert_eq!(done.unfiltered_count, 3);
+    }
+
+    #[test]
+    fn empty_answer_names_the_omitted_count() {
+        let hits = vec![hit(evaluation_report("eval-shop-2026-12-01", "weekly review")), hit(evaluation_report("eval-shop-2026-12-08", "weekly review"))];
+        let done = finish(hits, &ask("review", &[], false));
+        assert!(done.hits.is_empty());
+        assert_eq!(
+            left_out_note(done.evaluations_left_out, "kind: report or include_evaluations: true").as_deref(),
+            Some("(2 evaluation report(s) left out; pass kind: report or include_evaluations: true)")
+        );
+        assert!(left_out_note(0, "x").is_none());
     }
 }
 
@@ -2566,8 +2764,8 @@ mod code_search_tests {
     }
 }
 
-/// The shared ranking core (A1 cosine reorder, 2026-08-05; BM25 fusion
-/// shipped 2026-08-05), tested directly against synthetic vectors/texts - no
+/// The shared ranking core (A1 cosine reorder; BM25 fusion
+/// Tested directly against synthetic vectors/texts - no
 /// store, no ONNX embedder needed, since `rank_literal_and_extras` takes
 /// plain ids, a vector map and a text map. This is the ONE ranking
 /// implementation both `search_best_effort_cached` (below) and the
@@ -2597,7 +2795,7 @@ mod rank_literal_and_extras_tests {
         v(&mut vectors, "strong", vec![0.99, 0.14]); // higher cosine to [1,0]
         let literal_ids = vec!["weak".to_string(), "strong".to_string()];
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(lit, vec!["strong".to_string(), "weak".to_string()], "the more similar literal hit must come first");
         assert!(extras.is_empty(), "an empty candidate pool yields no extras");
         let mut lit_sorted = lit.clone();
@@ -2620,7 +2818,7 @@ mod rank_literal_and_extras_tests {
         // "unscored" has no entry in `vectors` at all.
         let literal_ids = vec!["unscored".to_string(), "scored".to_string()];
         let texts = HashMap::new();
-        let (lit, _) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(lit, vec!["scored".to_string(), "unscored".to_string()], "with no BM25 signal, a hit with no vector never jumps ahead of a scored one");
     }
 
@@ -2637,7 +2835,7 @@ mod rank_literal_and_extras_tests {
         let literal_ids = vec!["lit1".to_string()];
         let all_ids: Vec<String> = vectors.keys().cloned().collect();
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &all_ids, &vectors, &texts, 0.5, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &literal_ids, &all_ids, &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.5, max_extra: 10 });
         assert_eq!(lit, vec!["lit1".to_string()]);
         assert_eq!(extras.len(), 10, "the cap must never be exceeded");
         assert!(!extras.contains(&"lit1".to_string()), "a literal hit must never also appear as an extra");
@@ -2650,7 +2848,7 @@ mod rank_literal_and_extras_tests {
         let query_vec = vec![1.0, 0.0];
         v(&mut vectors, "far", vec![-1.0, 0.0]); // cosine -1.0
         let texts = HashMap::new();
-        let (lit, extras) = rank_literal_and_extras("", &query_vec, &[], &["far".to_string()], &vectors, &texts, 0.45, 10);
+        let (lit, extras) = rank_literal_and_extras("", &query_vec, &[], &["far".to_string()], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.45, max_extra: 10 });
         assert!(lit.is_empty());
         assert!(extras.is_empty(), "a candidate scoring below the floor must never be added as an extra");
     }
@@ -2668,7 +2866,7 @@ mod rank_literal_and_extras_tests {
         let mut texts = HashMap::new();
         texts.insert("freq_hit".to_string(), "uniquetoken uniquetoken uniquetoken".to_string());
         texts.insert("single_hit".to_string(), "uniquetoken other unrelated padding words more".to_string());
-        let (lit, _) = rank_literal_and_extras("uniquetoken", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("uniquetoken", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(
             lit,
             vec!["freq_hit".to_string(), "single_hit".to_string()],
@@ -2690,7 +2888,7 @@ mod rank_literal_and_extras_tests {
         let mut texts = HashMap::new();
         texts.insert("no_vector_strong_bm25".to_string(), "rareterm rareterm rareterm rareterm rareterm".to_string());
         texts.insert("has_vector_weak_bm25".to_string(), "rareterm".to_string());
-        let (lit, _) = rank_literal_and_extras("rareterm", &query_vec, &literal_ids, &[], &vectors, &texts, 0.0, 10);
+        let (lit, _) = rank_literal_and_extras("rareterm", &query_vec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &texts }, &ExtraFloor { min_similarity: 0.0, max_extra: 10 });
         assert_eq!(
             lit,
             vec!["no_vector_strong_bm25".to_string(), "has_vector_weak_bm25".to_string()],
@@ -2778,7 +2976,7 @@ mod semantic_search_tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS (GAP 1): the MCP server keeps ONE cache slot
+    /// Why: (GAP 1): the MCP server keeps ONE cache slot
     /// for the life of the process and passes the SAME `&mut
     /// Option<Embedder>` to every `lookup` call - a second call sharing that
     /// slot must behave exactly like the first, never fight over it, corrupt
@@ -2790,7 +2988,7 @@ mod semantic_search_tests {
     /// Proving that would need the cache to actually hold `Some(Embedder)`
     /// at some point, which needs a real ONNX model file loaded through
     /// `fastembed`/`ort` - exactly what this module's own doc comment rules
-    /// out on purpose ("fast and hermetic ... never loading the real ONNX
+    /// out on purpose ("fast and hermetic... never loading the real ONNX
     /// model"), and this workspace ships no such fixture (nor should it: the
     /// model is a multi-megabyte per-user download, not test data). The
     /// "loaded at most once" guarantee instead follows from
@@ -2856,8 +3054,8 @@ mod semantic_search_tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS, found by auditing the migration
-    /// (2026-08-03). `expires` was written and validated at the write gate
+    /// Why: found by auditing the migration
+    /// `expires` was written and validated at the write gate
     /// and read by NOTHING: the live store held 169 items with an expiry, 77
     /// already past it, and every one came back from a search ranked exactly
     /// like a current answer. "Old facts coming back" is one of the two
@@ -2940,7 +3138,7 @@ mod semantic_search_tests {
 
     const EXPLAIN_QUERY: &str = "espresso machine descaling schedule";
 
-    /// THE DEFECT THIS PREVENTS: nothing on the plain search surface says
+    /// Why: nothing on the plain search surface says
     /// whether a hit was found by TEXT or only by MEANING, so a caller can
     /// never tell a real match from a semantic guess - and showing a cosine
     /// for a literal hit would misleadingly suggest the floor/cap applies to

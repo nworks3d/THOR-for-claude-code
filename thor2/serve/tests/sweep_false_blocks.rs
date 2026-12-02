@@ -1,5 +1,5 @@
 //! Calls that do nothing harmful and were refused, found by replaying 145,976
-//! real tool calls of 30 days through the guard (2026-10-09): a shell program
+//! real tool calls of 30 days through the guard: a shell program
 //! anchor reaching a Claude tool's pseudo-segment, a bounded Monitor loop, a
 //! dry run or a help request, a repository reached through a variable or
 //! made by the call itself, and an exported sandbox variable. Each case has
@@ -392,7 +392,7 @@ fn only_an_assignment_that_certainly_ran_in_this_shell_answers() {
 
 // ------------------------------------------------ inert calls that are not inert
 
-/// Attack of 2026-11-25: a word that looks like a dry-run flag, handed to a
+/// Attack a word that looks like a dry-run flag, handed to a
 /// program as a VALUE, made the whole call inert and so slipped past every
 /// lock. Each case here must still be refused; the documented inert calls
 /// stay inert.
@@ -428,4 +428,94 @@ fn what_if_counts_for_a_cmdlet_only() {
     assert!(!fx.powershell("Remove-Item x -WhatIf"), "a cmdlet with -WhatIf does nothing");
     assert!(fx.powershell("Remove-Item x -WhatIf:$false"));
     assert!(fx.powershell("Remove-Item -Value -WhatIf"), "-WhatIf as the value of another parameter is not the switch");
+}
+
+// ------------------------------------------------------------ a commit that only shows
+
+fn commit_rules() -> Vec<Item> {
+    vec![rule("no-attribution-line", None, &["git commit"], forbidden(&["Generated-By"]), &[])]
+}
+
+/// `git commit --dry-run` makes no commit: a forbidden rule on a commit never refuses it.
+/// A real commit, `-n` (which skips the hooks of a real commit) and
+/// a `--dry-run` that is only the message of a real commit are still refused.
+#[test]
+fn a_commit_that_only_shows_what_it_would_hold_is_not_refused() {
+    let fx = Fx::new(&commit_rules());
+    assert!(!fx.bash("git commit --dry-run -m \"x Generated-By y\""));
+    assert!(!fx.bash("git commit -m \"x Generated-By y\" --dry-run"));
+    assert!(fx.bash("git commit -m \"x Generated-By y\""));
+    assert!(fx.bash("git commit -n -m \"x Generated-By y\""), "-n skips the hooks of a real commit");
+    assert!(fx.bash("git commit -m --dry-run -m \"x Generated-By y\""), "there --dry-run is the message");
+}
+
+/// A program that only carries another one along does not carry it past a rule: each of
+/// these wrappers is looked through.
+#[test]
+fn more_programs_that_only_carry_a_command_along_are_looked_through() {
+    let fx = Fx::new(&push_rules());
+    for command in [
+        "watch -n 5 git push origin main",
+        "unbuffer git push origin main",
+        "taskset -c 0-3 git push origin main",
+        "taskset 0x3 git push origin main",
+        "runuser -u deploy -- git push origin main",
+        "flock /tmp/push.lock git push origin main",
+        "flock -w 10 /tmp/push.lock git push origin main",
+        "chrt -f 10 git push origin main",
+    ] {
+        assert!(fx.bash(command), "must be refused: {command}");
+    }
+    for command in ["watch -n 5 git status", "flock /tmp/push.lock git fetch origin", "unbuffer git push --dry-run origin main"] {
+        assert!(!fx.bash(command), "must stay free: {command}");
+    }
+}
+
+// ------------------------------------------------------------ a flag is read on its own command
+
+/// A rule that forbids a flag reads it on the command it is typed on: the flag
+/// of ANOTHER command of the same pipeline, a flag written inside a quoted message and one in a
+/// heredoc message are not the command's own flag. The flag still counts wherever it
+/// can really reach the command: as its own word in any spelling, inside a wrapper, and handed
+/// over by `xargs`.
+#[test]
+fn a_flag_counts_on_the_command_it_is_typed_on() {
+    let fx = Fx::new(&[
+        rule("no-force-push", None, &["git push"], forbidden(&["--force"]), &[]),
+        rule("no-skip-hooks", None, &["git commit"], forbidden(&["-n"]), &[]),
+    ]);
+    for command in [
+        "git commit -m x 2>&1 | tail -n 3",
+        "git commit -m \"first -n second\"",
+        "git commit -F - <<'EOF'\nsubject\n\nrun with -n to skip\nEOF",
+        "git log | head -n 3 && git commit -m x",
+        "git push origin main 2>&1 | grep -- --force",
+    ] {
+        assert!(!fx.bash(command), "must stay free: {command}");
+    }
+    for command in [
+        "git push --force origin main",
+        "git push origin main --force",
+        "git push \"--force\" origin main",
+        "git push --force=true origin main",
+        "sudo git push --force origin main",
+        "bash -c 'git push --force origin main'",
+        "bash -c \"git push --force origin main\"",
+        "ssh host \"git push --force origin main\"",
+        "ssh host 'cd /repo && git push --force origin main'",
+        "cmd /c \"git push --force origin main\"",
+        "powershell -Command \"git push --force origin main\"",
+        "env X=1 git push --force origin main",
+        "cd /repo && git push --force",
+        "echo --force | xargs git push origin main",
+        "git commit -n -m x",
+        "git commit -m x -n",
+        "git commit -nm x",
+        "bash -c 'git commit -n -m x'",
+        "timeout 5 git commit -n -m x",
+        "echo -n | xargs git commit -m x",
+        "git commit -n -m x 2>&1 | tail -n 3",
+    ] {
+        assert!(fx.bash(command), "must be refused: {command}");
+    }
 }

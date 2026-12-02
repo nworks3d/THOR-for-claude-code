@@ -180,7 +180,7 @@ fn tail_cwds(file: &Path) -> std::io::Result<Vec<String>> {
 /// the same tail the work clock reads, so the list follows the work as the
 /// ask does. A conversation that began in a folder of no project (the desktop
 /// app's temporary one) and moved to a project later names that project only
-/// further on: measured 2026-11-27, none of 228 messages of such a session
+/// further on: none of 228 messages of such a session
 /// reached its project's list while the first folder alone decided.
 fn session_of(file: &Path, project: &str, resolved: &mut HashMap<String, bool>) -> std::io::Result<bool> {
     let mut ours = |cwds: Vec<String>| {
@@ -496,7 +496,7 @@ pub fn collect_in(root: &Path, project: &str, since_ms: i64, until_ms: i64) -> C
 /// Where a started but unfinished read keeps its progress, beside the store.
 pub fn progress_path(db: &Path, project: &str) -> PathBuf {
     let key: String = cursor_key(project).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    db.parent().unwrap_or_else(|| Path::new(".")).join(format!("evaluation-said-progress-{key}.json"))
+    thor_core::sidecar::beside(db, format!("evaluation-said-progress-{key}.json"))
 }
 
 #[cfg(test)]
@@ -558,7 +558,7 @@ pub fn render(project: &str, list: &[Said]) -> String {
 
 /// The small state file beside the store that holds each project's cursor.
 pub fn cursor_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("evaluation-said-cursors.json")
+    thor_core::sidecar::beside(db, "evaluation-said-cursors.json")
 }
 
 fn cursor_key(project: &str) -> String {
@@ -586,11 +586,8 @@ pub fn advance_cursor(db: &Path, project: &str, through_ms: i64) {
     }
     *entry = through_ms;
     let path = cursor_path(db);
-    let temp = path.with_extension("json.tmp");
     if let Ok(text) = serde_json::to_string_pretty(&cursors) {
-        if std::fs::write(&temp, text).is_ok() {
-            let _ = std::fs::rename(&temp, &path);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 

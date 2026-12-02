@@ -175,23 +175,29 @@ fn calls_on_line(line: &str, own_defs: &[(String, DefShape)]) -> Vec<String> {
     out
 }
 
+/// The definitions of one chunk: name, shape, line.
+pub type ChunkDefs = Vec<(String, DefShape, i64)>;
+
+/// The calls of one chunk: name, line.
+pub type ChunkCalls = Vec<(String, i64)>;
+
 /// One chunk's names, with the line each was seen on. `(defs, refs)`, deduped
 /// per LINE - the same name twice on one line is one site, the same name on
 /// two lines is two.
 ///
-/// 1.0 deduped per CHUNK instead, keeping only the first line a name appeared
-/// on. Measured on this repository that turned 8 real call sites of one
-/// function into 4 reported ones, because several sat in the same chunk. For a
-/// "what breaks if I change this" answer an undercount is the worst possible
-/// error: it reads as a complete list and is not one. Every occurrence is
-/// recorded here, and the caller's limit does the trimming visibly.
-pub fn extract_chunk(
-    text: &str,
-    first_line: i64,
-) -> (Vec<(String, DefShape, i64)>, Vec<(String, i64)>) {
-    let mut defs: Vec<(String, DefShape, i64)> = Vec::new();
-    let mut calls: Vec<(String, i64)> = Vec::new();
-    let mut defined_here: HashSet<String> = HashSet::new();
+/// Deduping per CHUNK instead, keeping only the first line a name appeared on,
+/// would turn several real call sites of one function in the same chunk into one
+/// reported site. For a "what breaks if I change this" answer an undercount is the
+/// worst possible error: it reads as a complete list and is not one. Every
+/// occurrence is recorded here, and the caller's limit does the trimming visibly.
+///
+/// A call of a name that is DEFINED in the same chunk is a use like any other:
+/// dropping it would let a function defined and called within the same 200 lines
+/// read as "used at (0)". Only the definition line itself is left out
+/// (`calls_on_line`), so a definition is never a use of itself.
+pub fn extract_chunk(text: &str, first_line: i64) -> (ChunkDefs, ChunkCalls) {
+    let mut defs: ChunkDefs = Vec::new();
+    let mut calls: ChunkCalls = Vec::new();
     let mut seen_d: HashSet<(String, i64)> = HashSet::new();
     let mut seen_c: HashSet<(String, i64)> = HashSet::new();
     for (offset, line) in text.lines().enumerate() {
@@ -203,14 +209,11 @@ pub fn extract_chunk(
             }
         }
         for (d, shape) in line_defs {
-            defined_here.insert(d.clone());
             if seen_d.insert((d.clone(), line_no)) {
                 defs.push((d, shape, line_no));
             }
         }
     }
-    // a name defined in this chunk is not an outgoing call of it
-    calls.retain(|(c, _)| !defined_here.contains(c));
     (defs, calls)
 }
 
@@ -267,18 +270,76 @@ pub struct Usage {
     pub name: String,
     pub defined_at: Vec<Site>,
     pub referenced_at: Vec<Site>,
+    /// How many places the index holds in all. `defined_at` and `referenced_at`
+    /// are cut at the caller's limit (in path order), so these say when the
+    /// list shown is only the first part of it.
+    pub defined_total: usize,
+    pub referenced_total: usize,
 }
 
-/// Sites for one name under any of `roles`. Roles are internal constants, never
-/// caller input, so they are inlined into the SQL rather than bound - there is
-/// no user string anywhere near this statement.
+/// What this index counts as a "use", in words for the person reading the
+/// answer. The index matches line shapes, not meaning (see the module docs), and
+/// an answer that does not say so reads as a complete list of everything that
+/// would break.
+pub const WHAT_COUNTS_AS_A_USE: &str = "What counts as a use here: only a place where the name is written right in front of an opening bracket, like name(. A name used as a value, a constant, a type, a field, a macro call (name!) or a word inside text is not counted, and two unrelated things with the same name are one name. So a short list, or an empty one, does not prove that nothing else uses it: search the code for the name as well.";
+
+impl Usage {
+    /// Whether the lists shown are only the first part of what the index holds.
+    pub fn more_exist(&self) -> bool {
+        self.defined_total > self.defined_at.len() || self.referenced_total > self.referenced_at.len()
+    }
+
+    /// The plain sentences that belong under the lists: first what was left out
+    /// (when anything was), then what a use is (always).
+    pub fn notes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (what, shown, total) in [
+            ("defined at", self.defined_at.len(), self.defined_total),
+            ("used at", self.referenced_at.len(), self.referenced_total),
+        ] {
+            if total > shown {
+                out.push(format!(
+                    "{what}: {shown} of {total} are shown, in path order, so {} more exist. Ask again with a larger limit to see them.",
+                    total - shown
+                ));
+            }
+        }
+        out.push(WHAT_COUNTS_AS_A_USE.to_string());
+        out
+    }
+}
+
+/// `'a', 'b'` for a SQL `IN (...)`. Roles are internal constants, never caller
+/// input, so they are inlined into the SQL rather than bound - there is no user
+/// string anywhere near these statements.
+fn role_list(roles: &[&str]) -> String {
+    roles.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(", ")
+}
+
+/// How many places hold `name` under any of `roles`, whatever the limit. The
+/// same joins as `sites`, so the two can never disagree about what a place is.
+fn count_sites(store: &Store, name: &str, roles: &[&str]) -> Result<usize, CodeIndexError> {
+    let n: i64 = store.connection().query_row(
+        &format!(
+            "SELECT COUNT(*)
+             FROM symbol s JOIN chunk c ON c.id = s.chunk_id JOIN file f ON f.id = c.file_id
+             WHERE s.name = ?1 AND s.role IN ({})",
+            role_list(roles)
+        ),
+        params![name],
+        |r| r.get(0),
+    )?;
+    Ok(n.max(0) as usize)
+}
+
+/// Sites for one name under any of `roles`, at most `limit` of them.
 fn sites(
     store: &Store,
     name: &str,
     roles: &[&str],
     limit: usize,
 ) -> Result<Vec<Site>, CodeIndexError> {
-    let list = roles.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(", ");
+    let list = role_list(roles);
     let mut stmt = store.connection().prepare(&format!(
         "SELECT f.path, s.line
          FROM symbol s JOIN chunk c ON c.id = s.chunk_id JOIN file f ON f.id = c.file_id
@@ -302,15 +363,23 @@ fn sites(
 /// Resolution is by bare name and nothing else (see the module docs): two
 /// unrelated functions sharing a name come back together, so every site is
 /// returned as a file and a line to open, never as a conclusion.
+///
+/// The lists are cut at `limit`, and `defined_total` / `referenced_total` say
+/// how many the index really holds, so a cut list can never read as a complete
+/// one (`Usage::notes` words it, together with what a "use" is).
 pub fn where_used(store: &Store, name: &str, limit: usize) -> Result<Usage, CodeIndexError> {
     let limit = limit.max(1);
+    // Both shapes count as "where this name comes from": a local binding
+    // that shadows a function is exactly the kind of thing you want to see
+    // before you change either.
+    let defined = ["def", "local"];
+    let referenced = ["ref"];
     Ok(Usage {
         name: name.to_string(),
-        // Both shapes count as "where this name comes from": a local binding
-        // that shadows a function is exactly the kind of thing you want to see
-        // before you change either.
-        defined_at: sites(store, name, &["def", "local"], limit)?,
-        referenced_at: sites(store, name, &["ref"], limit)?,
+        defined_at: sites(store, name, &defined, limit)?,
+        referenced_at: sites(store, name, &referenced, limit)?,
+        defined_total: count_sites(store, name, &defined)?,
+        referenced_total: count_sites(store, name, &referenced)?,
     })
 }
 
@@ -403,7 +472,7 @@ mod tests {
     }
 
     /// The two defects this guards against, both seen on a real file: `let mut
-    /// f = ...` recorded as a symbol called "mut", and a module-level `const`
+    /// f =...` recorded as a symbol called "mut", and a module-level `const`
     /// missing from the file's shape while every local `let` was in it.
     #[test]
     fn a_top_level_const_is_shape_and_an_indented_let_is_not() {
@@ -413,6 +482,17 @@ mod tests {
         assert_eq!(by_name("DEBOUNCE_HOURS"), Some(DefShape::Declaration));
         assert_eq!(by_name("file"), Some(DefShape::Binding));
         assert_eq!(by_name("mut"), None, "the mut keyword is not a name");
+    }
+
+    /// A function defined and called inside the same chunk is used: a call of a
+    /// name defined in the chunk is not dropped.
+    #[test]
+    fn a_call_of_a_name_defined_in_the_same_chunk_is_still_a_use() {
+        let text = "fn helper() {}\nfn main() {\n    helper();\n    helper();\n}\n";
+        let (defs, refs) = extract_chunk(text, 10);
+        assert!(defs.iter().any(|(n, _, l)| n == "helper" && *l == 10), "{defs:?}");
+        let lines: Vec<i64> = refs.iter().filter(|(n, _)| n == "helper").map(|(_, l)| *l).collect();
+        assert_eq!(lines, vec![12, 13], "both calls, and not the definition line itself");
     }
 
     #[test]

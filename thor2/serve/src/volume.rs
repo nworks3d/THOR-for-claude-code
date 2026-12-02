@@ -1,7 +1,7 @@
-//! THE VOLUME RECORD (step 28): how much THOR talks, kept so the owner can see
+//! THE VOLUME RECORD: how much THOR talks, kept so the owner can see
 //! whether sessions get nagged.
 //!
-//! The owner's decision, 2026-10-02: "doctor moet deze dan maar bijhouden". A
+//! The owner's "doctor moet deze dan maar bijhouden". A
 //! session must not be handed something to judge every quarter of an hour, and
 //! the facts shown to it are limited to one full showing per context
 //! (`repeat`); doctor shows whether that holds.
@@ -9,12 +9,12 @@
 //! One small append-only file beside the store, `volume-log.jsonl`, one JSON
 //! line per hook call that showed or hid something, and one per Stop:
 //!
-//! - `{"t":<unix>,"k":"show","s":"<session>","i":["<id>",...],"r":<n>}` - the
+//! - `{"t":<unix>,"k":"show","s":"<session>","i":["<id>", ...],"r":<n>}` - the
 //!   facts shown in full (`i`) and how many repeats were left out (`r`);
 //! - `{"t":<unix>,"k":"stop","s":"<session>","h":0|1}` - a Stop, and whether it
 //!   held the turn;
-//! - `{"t":<unix>,"k":"start","s":"<session>","i":["<id>",...],"n":<n>,"b":<bytes>}` -
-//!   a session start (step 29): the standing rules actually put in the
+//! - `{"t":<unix>,"k":"start","s":"<session>","i":["<id>", ...],"n":<n>,"b":<bytes>}` -
+//!   a session start: the standing rules actually put in the
 //!   block (`i`), how many did not fit and were left out (`n`), and the bytes
 //!   the block carried (`b`). Claude Code keeps only about the first 2 KB of a
 //!   hook output over 10,000 characters, so a session start's size matters.
@@ -44,7 +44,7 @@ pub const WINDOWS: [(&str, i64); 2] = [("24 hours", 24 * 3600), ("7 days", 7 * 2
 pub const TOP: usize = 5;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn append(db: &Path, line: String, now: i64) {
@@ -67,7 +67,7 @@ fn prune(file: &Path, now: i64) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let from = now - KEEP_DAYS * 24 * 3600;
     let kept: Vec<&str> = text.lines().filter(|l| parse(l).is_some_and(|e| e.t >= from)).collect();
-    let _ = std::fs::write(file, format!("{}\n", kept.join("\n")));
+    let _ = crate::store_dir::write_always(file, format!("{}\n", kept.join("\n")));
 }
 
 /// One hook call showed `shown` facts in full and left `suppressed` repeats
@@ -84,10 +84,10 @@ pub fn record_showing(db: &Path, session_id: &str, shown: &[&str], suppressed: u
 /// A session start of `session_id` put `shown` standing rules in a block of
 /// `bytes` bytes and left `hidden` out because they did not fit.
 ///
-/// A headless start also records what it kept out (step 32): `lo` the number and
+/// A headless start also records what it kept out: `lo` the number and
 /// `li` the ids of the facts left out as interactive-only, `ao` and `ai` the
 /// same for the facts bound only to the reply, `go` and `gi` for the global facts
-/// cut to the headless cap (step 33). Absent for an interactive start.
+/// cut to the headless cap. Absent for an interactive start.
 pub fn record_start(
     db: &Path,
     session_id: &str,
@@ -110,18 +110,18 @@ fn add_left_out(line: &mut serde_json::Value, left_out: &crate::session_start::L
     line["li"] = serde_json::json!(left_out.interactive_only);
     line["ao"] = serde_json::json!(left_out.answer_only.len());
     line["ai"] = serde_json::json!(left_out.answer_only);
-    // Step 33: the global facts a headless start cut to its cap.
+    // The global facts a headless start cut to its cap.
     line["go"] = serde_json::json!(left_out.global_capped.len());
     line["gi"] = serde_json::json!(left_out.global_capped);
 }
 
-/// How a session start saw the session was started (step 31): the entrypoint
+/// How a session start saw the session was started: the entrypoint
 /// Claude Code named (`env`: the hook's environment, `transcript`: the head
 /// of the session's transcript, `none`: neither) and whether that made the
 /// session headless. Only for the owner to check that the detection saw
 /// something; `doctor` does not read it (an unknown line kind is skipped).
 /// The same `lo`/`li`/`ao`/`ai` fields as the start line say what a headless
-/// start left out (step 32).
+/// start left out.
 pub fn record_entrypoint(
     db: &Path,
     session_id: &str,

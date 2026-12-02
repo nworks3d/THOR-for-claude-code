@@ -312,7 +312,7 @@ fn is_filename_token(path: &str, literal: &str) -> bool {
     }
     let file_name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path);
     let stem = Path::new(file_name).file_stem().and_then(|s| s.to_str()).unwrap_or(file_name);
-    filename_tokens(stem).iter().any(|token| *token == needle)
+    filename_tokens(stem).contains(&needle)
 }
 
 /// A half-open byte range `[start, end)` into a file's content that this

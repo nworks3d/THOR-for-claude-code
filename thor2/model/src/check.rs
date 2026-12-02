@@ -106,7 +106,7 @@ pub fn looks_like_comment(line: &str, extension: &str) -> bool {
 /// to guard drifts or leaves, and refuses a harmless comment cleanup: the one
 /// outcome this system counts as most expensive.
 ///
-/// HELP TEXT COUNTS AS COMMENTARY (field test 14, C4): a literal that sits in
+/// HELP TEXT COUNTS AS COMMENTARY: a literal that sits in
 /// the usage text of a script (a multi-line string opened on a line that names
 /// help or usage, or a line printing "usage"/"help" before it) is prose about
 /// the behaviour, not the behaviour. A check on it was labelled "proven guard"
@@ -149,7 +149,7 @@ fn lines_in_help_strings(body: &str, extension: &str) -> Vec<bool> {
             flags.push(false);
             continue;
         }
-        let mut inside = open.map_or(false, |(_, help)| help);
+        let mut inside = open.is_some_and(|(_, help)| help);
         for &delimiter in delimiters {
             if open.is_some_and(|(d, _)| d != delimiter) {
                 continue;
@@ -303,7 +303,7 @@ fn read_bounded_bytes(path: &Path) -> Option<Vec<u8>> {
 /// worse than not running the check at all (see `Outcome`'s own doc
 /// comment).
 ///
-/// ONE EXCEPTION, `lossy_text` (field test 5, defect D1): `Absent` and
+/// ONE EXCEPTION, `lossy_text`: `Absent` and
 /// `AbsentAll` over a DIRECTORY read a file that is not UTF-8 text (a zip, an
 /// image, a `.3mf` in a fixtures folder) lossily instead of giving up on the
 /// whole directory. An ASCII literal survives a lossy read - it is present in
@@ -313,7 +313,7 @@ fn read_bounded_bytes(path: &Path) -> Option<Vec<u8>> {
 /// `Contains` stays strict: a literal that is not found proves nothing about
 /// a file this runner could not read as text.
 ///
-/// THE GAP THIS CLOSES. A single check can only ever name one path, but a
+/// Why: A single check can only ever name one path, but a
 /// real fact routinely spans two files at once - the case this was built
 /// from: a Klipper fan setting that must never regress, duplicated by the
 /// printer's own config format across `calibrate.cfg` and `macros.cfg` in
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn a_path_that_is_missing_fails_it_is_not_cannot_run() {
-        // THE DEFECT THIS PREVENTS: existence is exactly what PathExists
+        // Why: existence is exactly what PathExists
         // measures, so a missing path is a decided "no" - collapsing it
         // into CannotRun would hide a real, useful answer behind "could not
         // tell".
@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_cannot_run_a_contains_check() {
-        // THE DEFECT THIS PREVENTS: a missing file is not "does not contain
+        // Why: a missing file is not "does not contain
         // the literal" (that would be Holds for Absent / Fails for
         // Contains) - it was never read, so it proves nothing either way.
         let dir = tempfile::tempdir().unwrap();
@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn a_file_containing_the_first_literal_fails_for_absent_all() {
-        // THE DEFECT THIS PREVENTS: a naive implementation that only ever
+        // Why: a naive implementation that only ever
         // checks the LAST literal in the list (a copy-paste of the Absent
         // arm that forgot to loop) would miss a violation sitting in an
         // earlier position.
@@ -730,21 +730,18 @@ mod tests {
 
     // ------------------------------------------------ a DIRECTORY check_path
     //
-    // THE GAP THESE CLOSE: see `read_bounded_targets`'s own doc comment for
+    // Why: see `read_bounded_targets`'s own doc comment for
     // the full case this was built from - one literal, two files, in the
     // same directory, that a single-file `Absent`/`AbsentAll`/`Contains`
     // could only ever anchor one of. Each test below is named after the
     // exact behaviour it pins shut.
     //
     // THIS RETIRES `a_check_against_a_directory_instead_of_a_file_cannot_
-    // run_and_does_not_panic`, previously here: a `Contains` check against a
-    // directory used to report `CannotRun` unconditionally (a directory was
-    // simply not a file `read_bounded_utf8` could open). Directories now
-    // have real meaning for this form, so that fixture - an empty directory
-    // - has a real, decided answer too: `a_contains_check_against_an_empty_
-    // directory_fails` below is its direct successor, with the new,
-    // intended outcome, `Fails`, never `CannotRun`, because there is no file
-    // here that failed to be read.
+    // run_and_does_not_panic`: a `Contains` check against a
+    // directory reports `CannotRun` only when the directory cannot be read. A directory
+    // has a real meaning for this form, so an empty directory has a real, decided
+    // answer: `a_contains_check_against_an_empty_directory_fails` below pins it,
+    // `Fails`, never `CannotRun`, because there is no file here that failed to be read.
 
     #[test]
     fn an_absent_check_holds_against_a_directory_where_no_direct_file_carries_the_literal() {
@@ -757,7 +754,7 @@ mod tests {
 
     #[test]
     fn an_absent_check_fails_against_a_directory_when_any_direct_file_carries_the_literal() {
-        // THE DEFECT THIS PREVENTS: an implementation that only reads ONE
+        // Why: an implementation that only reads ONE
         // file out of the directory (say, whichever `read_dir` happens to
         // return first) would miss a violation sitting in any other -
         // proven here with the offending literal in the SECOND file
@@ -816,7 +813,7 @@ mod tests {
 
     #[test]
     fn a_directory_check_never_recurses_into_a_subdirectory() {
-        // THE DEFECT THIS PREVENTS: a recursive reading would reach into a
+        // Why: a recursive reading would reach into a
         // vendored dependency, a build output, or an archived backup nested
         // underneath the named directory - see `read_bounded_targets`'s own
         // doc comment. The forbidden literal sits only in a NESTED file
@@ -865,7 +862,7 @@ mod tests {
 
     #[test]
     fn a_directory_check_cannot_run_when_one_direct_file_is_unreadable() {
-        // THE DEFECT THIS PREVENTS: silently skipping a file this runner
+        // Why: silently skipping a file this runner
         // could not read (too large, not UTF-8) and answering from the
         // readable rest would let a violation hide in exactly the file that
         // was skipped - proven here by putting the offending literal ONLY in
@@ -885,7 +882,7 @@ mod tests {
 
     #[test]
     fn an_absent_check_over_a_directory_reads_past_a_file_that_is_not_text() {
-        // FIELD TEST 5 (D1): one zip (a .3mf) in a fixtures directory made the
+        // FIELD TEST 5 (D1): one zip (a.3mf) in a fixtures directory made the
         // whole directory CannotRun, so the check could not be tried and a
         // true guard had to be cleared. An ASCII literal survives a lossy
         // read, so the binary file is read lossily instead of sinking the answer.
@@ -956,7 +953,7 @@ mod tests {
 
     // ------------------------------------------------------- root escape
     //
-    // THE DEFECT THESE PREVENT: a check whose path climbs out of the root it
+    // Why: a check whose path climbs out of the root it
     // was handed could read (or prove the presence/absence of a literal in)
     // any file the process can see, far beyond whatever the item was meant
     // to anchor. Every escape attempt must come back CannotRun WITHOUT the
@@ -1014,13 +1011,14 @@ mod tests {
         // a different `Component` (`RootDir` without `Prefix`), which a
         // guard that only checked `is_absolute()` would miss entirely.
         let dir = tempfile::tempdir().unwrap();
-        let naive_join = dir.path().join("\\temp");
+        let rooted = format!("{}temp", std::path::MAIN_SEPARATOR);
+        let naive_join = dir.path().join(&rooted);
         assert_ne!(
             naive_join, dir.path().join("temp"),
             "this test's premise: plain Path::join does not treat \\temp as a normal relative segment"
         );
 
-        let check = Check::PathExists { path: "\\temp".to_string() };
+        let check = Check::PathExists { path: rooted };
         assert_eq!(run(&check, dir.path()), Outcome::CannotRun);
     }
 
@@ -1033,7 +1031,7 @@ mod tests {
 
     // ------------------------------------------------ root escape via a link
     //
-    // THE GAP THESE CLOSE: every escape proven above is caught lexically, by
+    // Why: every escape proven above is caught lexically, by
     // `resolve_within_root`, before the filesystem is ever touched - none of
     // them prove anything about a path that is lexically clean but reads,
     // through a reparse point PLANTED INSIDE the root, to somewhere outside
@@ -1234,7 +1232,7 @@ mod tests {
 
     #[test]
     fn a_forbidden_check_holds_even_against_a_root_that_does_not_exist() {
-        // THE DEFECT THIS PREVENTS: every other form's containment guard
+        // Why: every other form's containment guard
         // (`escapes_root`) fails closed - CannotRun - the instant `root`
         // itself cannot be canonicalised (see that function's own doc
         // comment). If Forbidden's early return in `run` were ever removed

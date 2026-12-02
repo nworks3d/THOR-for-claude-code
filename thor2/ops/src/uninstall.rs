@@ -30,12 +30,44 @@ use std::path::{Path, PathBuf};
 pub struct Targets {
     /// Claude Code's settings file (holds the hooks).
     pub settings: PathBuf,
-    /// Claude Code's tool-server file (`~/.claude.json`).
+    /// Claude Code's tool-server file (`~/.claude.json`, or `.claude.json` in the
+    /// folder `CLAUDE_CONFIG_DIR` names).
     pub claude_json: PathBuf,
     /// The /thor-eval command file, when the home folder is known.
     pub eval_command: Option<PathBuf>,
     /// The memory file; its folder also holds THOR's githooks folder.
     pub db: PathBuf,
+}
+
+impl Targets {
+    /// The files THOR's install touched, found where Claude Code keeps them
+    /// (`serve::claude_dirs`): in the folder `config_dir` names when it is set and not
+    /// empty, else under `home`. `settings` and `claude_json` are the files a person
+    /// named by hand (`--settings`, `--mcp-json`); they win. `None` when a file is
+    /// neither named nor findable (no home folder at all).
+    ///
+    /// Until 4.8 the uninstall was told the home folder's files, and on a machine
+    /// with `CLAUDE_CONFIG_DIR` set it looked in `~/.claude` for hooks that the
+    /// install had put elsewhere, found nothing to remove and said so.
+    pub fn found(
+        config_dir: Option<&std::ffi::OsStr>,
+        home: Option<&std::ffi::OsStr>,
+        settings: Option<PathBuf>,
+        claude_json: Option<PathBuf>,
+        db: PathBuf,
+    ) -> Option<Targets> {
+        Some(Targets {
+            settings: settings.or_else(|| serve::claude_dirs::settings_file_from(config_dir, home))?,
+            claude_json: claude_json.or_else(|| serve::claude_dirs::state_file_from(config_dir, home))?,
+            eval_command: serve::claude_dirs::eval_command_file_from(config_dir, home),
+            db,
+        })
+    }
+
+    /// `found`, from the environment.
+    pub fn found_in_environment(settings: Option<PathBuf>, claude_json: Option<PathBuf>, db: PathBuf) -> Option<Targets> {
+        Targets::found(serve::claude_dirs::config_dir_var().as_deref(), serve::claude_dirs::home_from_env().as_deref(), settings, claude_json, db)
+    }
 }
 
 /// Git's global `core.hooksPath`, behind a seam so a test never touches the
@@ -50,11 +82,7 @@ pub struct RealGit;
 
 fn git_command() -> std::process::Command {
     let mut command = std::process::Command::new("git");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     command
 }
 
@@ -180,7 +208,7 @@ pub fn connected_memories(settings: &Path) -> anyhow::Result<Vec<String>> {
         for group in groups.as_array().into_iter().flatten() {
             for hook in group.get("hooks").and_then(Value::as_array).into_iter().flatten().filter(|h| is_thors_hook(h, None)) {
                 let Some(line) = hook_command_line(hook) else { continue };
-                // The path as written, never the flattened (lowercased) spelling used to compare.
+                // The path as written, never the flattened (lowercased) spelling that is compared.
                 let words = crate::install::raw_command_words(&line);
                 if let Some(db) = words.windows(2).find(|pair| pair[0] == "--db").map(|pair| pair[1].clone()) {
                     if !found.iter().any(|f| flatten_word(f) == flatten_word(&db)) {
@@ -262,10 +290,10 @@ fn remove_hooks(settings: &Path, connections_only: bool) -> anyhow::Result<usize
     serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))
         .map_err(|e| anyhow::anyhow!("the rewritten settings would not parse ({e}); nothing was changed"))?;
     backup_once(settings, &raw)?;
-    std::fs::write(settings, text)?;
+    crate::install::write_in_one_piece(settings, text)?;
     let after = std::fs::read_to_string(settings)?;
     if serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&after)).is_err() {
-        std::fs::write(settings, raw)?;
+        crate::install::write_in_one_piece(settings, raw)?;
         anyhow::bail!("the settings file did not parse after the change; the original was put back");
     }
     Ok(removed)
@@ -294,7 +322,7 @@ pub fn remove_thor_tool_server(claude_json: &Path) -> anyhow::Result<bool> {
     );
     serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))?;
     backup_once(claude_json, &raw)?;
-    std::fs::write(claude_json, text)?;
+    crate::install::write_in_one_piece(claude_json, text)?;
     Ok(true)
 }
 
@@ -362,16 +390,13 @@ impl RunningPrograms for RealProcesses {
         let mut paths: Vec<String> = Vec::new();
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
-            let out = std::process::Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
-                ])
-                .creation_flags(0x0800_0000)
-                .output();
+            let out = thor_core::process::without_console_window(std::process::Command::new("powershell").args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
+            ]))
+            .output();
             if let Ok(out) = out {
                 paths.extend(String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()));
             }
@@ -463,13 +488,17 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "capture-owed.json",
     "changelog-flow-asked.json",
     "changelog-flow.json",
+    "compact-handback.json",
     "copy-eval.json",
     "copy-telemetry.jsonl",
     "crowding-debt-state.json",
     "debt-holders.json",
     "decay-notice.stamp",
+    "eval-ask-cache.json",
     "eval-command-names.txt",
     "eval-debt-state.json",
+    "eval-pass-worker.json",
+    "eval-rot-cache.json",
     "eval-routine-written.json",
     "eval-turn-marks.json",
     "evaluation-said-cursors.json",
@@ -486,9 +515,13 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "leftover-scripts.lock",
     "length-reminder-sessions.json",
     "matcher-tried.json",
+    "mode-files-installer.json",
+    "mode-files-pending.json",
+    "mode-files-seen.json",
     "next-turn-notes.json",
     "no-project-ask-mode.json",
     "order-waiting.json",
+    "owner-prompts.jsonl",
     "real-calls-cursor.json",
     "real-calls.jsonl",
     "real-replies.jsonl",
@@ -502,7 +535,10 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "sync-ship-state.json",
     "sync-ship-target.json",
     "thor-bug-candidates.json",
+    "thor-change-done.json",
+    "thor-change-listed.json",
     "thor-copy.json",
+    "thor-maintainer-project.json",
     "thor-mode.json",
     "tool-server-builds.json",
     "tools-overview-cache.json",
@@ -513,14 +549,16 @@ const THOR_SIDECAR_FILES: &[&str] = &[
 ];
 
 /// THOR's own sub-folders beside the memory: the code index, the saved copies
-/// of the /thor-eval command, and the git helper folder (only when it really is
-/// THOR's).
+/// of the /thor-eval command, the counts of what each conversation was shown,
+/// and the git helper folder (only when it really is THOR's).
 fn is_thor_sidecar(path: &Path, name: &str) -> bool {
-    if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+    // A state file that could not be parsed is kept beside it as `<name>.corrupt`.
+    let own_name = name.strip_suffix(".corrupt").unwrap_or(name);
+    if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(own_name)) {
         return path.is_file();
     }
     match name {
-        "codeindex" | "eval-routine-backups" => path.is_dir(),
+        "codeindex" | "eval-routine-backups" | "shown-counts" => path.is_dir(),
         "githooks" => path.is_dir() && crate::githooks::is_thor_made_hooks_dir(&path.display().to_string()),
         _ => false,
     }
@@ -590,6 +628,44 @@ pub fn phase_two(
 
 #[cfg(test)]
 mod tests {
+    /// THE LIST FOLLOWS THE CODE. Every state file the programs declare by name (a constant whose
+    /// name ends in `FILE`, holding a `.json`, `.jsonl`, `.lock` or `.stamp` name) is one the
+    /// uninstall removes. The list is kept by hand: a new state file fails this test until it is added.
+    #[test]
+    fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        for folder in ["src", "../serve/src", "../model/src", "../core/src", "../mcp/src"] {
+            sources(&here.join(folder), &mut files);
+        }
+        let mut declared: Vec<(String, String)> = Vec::new();
+        for file in &files {
+            for line in std::fs::read_to_string(file).unwrap().lines() {
+                let Some((head, value)) = line.split_once(": &str = \"") else { continue };
+                let Some(name) = head.trim().rsplit(' ').next() else { continue };
+                let Some(value) = value.split('"').next() else { continue };
+                let state_file = [".json", ".jsonl", ".lock", ".stamp"].iter().any(|ext| value.ends_with(ext));
+                if head.contains("const ") && name.ends_with("FILE") && state_file {
+                    declared.push((name.to_string(), value.to_string()));
+                }
+            }
+        }
+        assert!(declared.len() > 20, "the walk found the declarations: {declared:?}");
+        let missing: Vec<&(String, String)> =
+            declared.iter().filter(|(_, value)| !THOR_SIDECAR_FILES.contains(&value.as_str()) && !is_tidy_sidecar(value)).collect();
+        assert!(missing.is_empty(), "state files the uninstall would leave behind: {missing:?}");
+    }
+
     use super::*;
     use serde_json::json;
     use std::cell::{Cell, RefCell};
@@ -644,6 +720,42 @@ mod tests {
             eval_command: Some(dir.join("thor-eval.md")),
             db: PathBuf::from(DB),
         }
+    }
+
+    /// The uninstall finds Claude Code's files where Claude Code keeps them.
+    #[test]
+    fn the_uninstall_finds_claude_codes_files_in_the_config_folder_when_one_is_set() {
+        use std::ffi::OsStr;
+        let db = PathBuf::from("/data/thor.db");
+        let home = Some(OsStr::new("/home/ann"));
+        let usual = Targets::found(None, home, None, None, db.clone()).unwrap();
+        assert_eq!(usual.settings, Path::new("/home/ann/.claude/settings.json"));
+        assert_eq!(usual.claude_json, Path::new("/home/ann/.claude.json"));
+        assert_eq!(usual.eval_command.as_deref(), Some(Path::new("/home/ann/.claude/commands/thor-eval.md")));
+        let moved = Targets::found(Some(OsStr::new("/data/cfg")), home, None, None, db.clone()).unwrap();
+        assert_eq!(moved.settings, Path::new("/data/cfg/settings.json"));
+        assert_eq!(moved.claude_json, Path::new("/data/cfg/.claude.json"));
+        assert_eq!(moved.eval_command.as_deref(), Some(Path::new("/data/cfg/commands/thor-eval.md")));
+        // A file named by hand wins over both; no home folder and no config folder finds nothing.
+        let named = Targets::found(Some(OsStr::new("/data/cfg")), home, Some(PathBuf::from("/x/s.json")), None, db.clone()).unwrap();
+        assert_eq!(named.settings, Path::new("/x/s.json"));
+        assert_eq!(named.claude_json, Path::new("/data/cfg/.claude.json"));
+        assert!(Targets::found(None, None, None, None, db).is_none());
+    }
+
+    /// End to end: THOR's hooks in a settings file that sits in a moved config folder are
+    /// found and removed, not only those in `~/.claude`.
+    #[test]
+    fn hooks_in_a_moved_config_folder_are_found_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = Targets::found(Some(dir.path().as_os_str()), None, None, None, PathBuf::from(DB)).unwrap();
+        assert_eq!(t.settings, dir.path().join("settings.json"));
+        write_settings(&t);
+        let git = FakeGit { current: None, unset_called: Cell::new(false) };
+
+        let report = phase_one(&t, &git).unwrap();
+
+        assert_eq!(report.hooks_removed, 5, "{report:?}");
     }
 
     fn write_settings(t: &Targets) -> Value {

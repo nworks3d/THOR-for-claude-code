@@ -13,7 +13,7 @@
 //! than in `evaluation_debt` itself: this debt must NEVER hold a subagent's
 //! own Stop, and it must speak BEFORE the judgement debt when both are due.
 //!
-//! THE TRIGGER WAS REWRITTEN FOUR TIMES, three of them on 2026-09-16. First,
+//! THE TRIGGER WAS REWRITTEN FOUR TIMES, three of them. First,
 //! a single global "newest verdict" clock - which any verdict on ANY item
 //! applying to a checkout reset, global items included - was replaced with
 //! a per-project sidecar (`eval-debt-state.json`, `serve::usefulness::
@@ -28,7 +28,7 @@
 //! that resolves to no project at all, since no Report can be filed there
 //! to silence it (`model::gate`'s ground 21, `NO_SCOPE_PROBLEM`).
 //!
-//! THE FOURTH REWRITE (owner's decision, 2026-09-16: he does not want to
+//! THE FOURTH REWRITE (owner's he does not want to
 //! ever have to run an evaluation himself) drops the 24-hour rolling window
 //! and `tracking_since` entirely, in favour of a UTC CALENDAR DAY: the
 //! obligation holds whenever no evaluation report for this project has been
@@ -48,14 +48,14 @@
 //! and_resets_once_a_report_is_seen`). `seed_valid_report`/`recently_covered`/
 //! `no_longer_covered` below give the project a VALID report filed at an
 //! exact instant relative to the real wall clock this binary reads (since
-//! step 16 `last_evaluation_seen` comes from the validator's record in the
+//! `last_evaluation_seen` comes from the validator's record in the
 //! log, and every Stop overwrites the sidecar's copy with it);
 //! `seed_tracking_since` (still calling the real, unchanged `update_eval_
 //! debt_state` write) remains only for the no-project tests, which care
 //! about whether the sidecar is touched AT ALL, never about which
 //! particular field it carries.
 //!
-//! A SEVENTH REWRITE (2026-09-17, `serve::usefulness`'s own "evaluation
+//! A SEVENTH REWRITE (`serve::usefulness`'s own "evaluation
 //! debt" section) drops the UTC CALENDAR DAY the fourth rewrite chose, in
 //! favour of a rolling `usefulness::EVAL_REPORT_COVERS_HOURS`-hour window
 //! from `last_evaluation_seen` (`usefulness::eval_report_covers`, replacing
@@ -112,7 +112,7 @@ impl Sandbox {
     }
 
     /// Write a (fake, non-empty) eval command file at the exact path
-    /// `usefulness::default_eval_command_path` would resolve to under this
+    /// `serve::claude_dirs::eval_command_file` would resolve to under this
     /// sandbox's own HOME - so the debt's message can name a file that is
     /// really there.
     fn seed_eval_command(&self) {
@@ -124,6 +124,8 @@ impl Sandbox {
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
         cmd.env("USERPROFILE", self.home.path());
+        // The Stop starts the evaluation itself: these tests read what that Stop says.
+        cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
     }
 
     /// A real, empty directory with no marker and no `.git` anywhere above
@@ -161,7 +163,7 @@ impl Sandbox {
 /// beside it. Run in place it would find the `mcp` the workspace build leaves
 /// next to it and, as the stale-tool-server check compares a session's start
 /// with that file's age, a session start written seconds ago could look older
-/// than a build finished a minute ago (field test 14, H1).
+/// than a build finished a minute ago.
 fn isolated_serve() -> &'static Path {
     static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     COPY.get_or_init(|| {
@@ -265,7 +267,7 @@ fn subagent_pretooluse_payload(session_id: &str, cwd: &Path) -> String {
 ///
 /// TARGET-BOUND, EACH ON ITS OWN UNIQUE COMMAND ANCHOR - never `Binding::
 /// Always`, since `judgement_debt_counts` (and so this debt's own owed
-/// count) excludes pinned items since 2026-09-12: an all-pinned fixture here
+/// count) excludes pinned items an all-pinned fixture here
 /// would silently stop testing the evaluation debt at all. A `Command`
 /// target, not `Path`: ground 19 (`model::gate`) refuses a GLOBAL item
 /// anchored at a source file, and a unique value per item (rather than one
@@ -299,12 +301,12 @@ fn declare_owed_items(store: &mut EventStore, n: usize, project: Option<&str>) -
             check: None,
         };
         model::store::declare(store, "fixture", "fixture", "fixture", &item).unwrap();
-        // Decided by THOR's trial (a note): since step 9 the teeth question
+        // Decided by THOR's trial (a note): the teeth question
         // asks about every rule without a verdict, whatever its weight, and
         // these fixtures are about the judgement and evaluation debts.
         serve::teeth::fixture::decide(store, &id);
         for i in 0..AFTER {
-            serve::deliver::record_delivery_with_trigger(store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()], Some("git push origin main"));
+            serve::deliver::record_delivery_with_trigger(store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id), Some("git push origin main"));
         }
         ids.push(id);
     }
@@ -313,7 +315,7 @@ fn declare_owed_items(store: &mut EventStore, n: usize, project: Option<&str>) -
 
 /// Seed this (project, session) pair's own accrued-work sidecar entry
 /// directly, with `minutes` worth of work already accrued - the fifth
-/// rewrite's own fixture lever (2026-09-17, `serve::usefulness`'s own
+/// rewrite's own fixture lever (`serve::usefulness`'s own
 /// "evaluation debt" section), replacing the retired `serve_marker_in_
 /// session`/`serve_marker_in_session_minutes_ago` (which drove the OLD
 /// mechanism, a wall-clock timestamp on an `item_served` event) now that
@@ -321,22 +323,22 @@ fn declare_owed_items(store: &mut EventStore, n: usize, project: Option<&str>) -
 /// (`serve::usefulness::SessionWorkState`/`record_hook_event`) instead.
 ///
 /// THE ANCHOR IS BUILT FROM THE LITERAL "now" this process reads right now,
-/// `minutes` in the past - safe since 2026-09-17 (seventh rewrite,
+/// `minutes` in the past - safe (seventh rewrite,
 /// `serve::usefulness`'s own "evaluation debt" section) in a way it was not
 /// before: `accrue_session_work` (unlike a plain `last_evaluation_seen`
 /// comparison) re-derives its own answer from a FRESH wall-clock read
 /// inside the real hook subprocess, so a seed built from literal "now"
-/// minus `minutes` used to be able to land on a DIFFERENT UTC calendar day
+/// minus `minutes` could land on a DIFFERENT UTC calendar day
 /// than the subprocess's own "now" whenever a test happened to run within
 /// `minutes` of real UTC midnight - measured directly: this test suite
 /// failed exactly this way when run at 00:25 UTC, seeding "90 minutes ago"
 /// one calendar day before the subprocess's own clock read moments later,
-/// which `session_work_reset_needed` used to read as a new-day reset,
+/// which `session_work_reset_needed` would read as a new-day reset,
 /// silently zeroing the very accrual the test meant to prove. That rule is
 /// gone: `session_work_reset_needed` no longer reads a calendar day at all,
 /// only whether there is an anchor yet and whether a newer report was seen,
 /// so there is no boundary left here to dodge and the elaborate "pin at
-/// noon UTC" workaround this comment used to describe is retired along with
+/// noon UTC" workaround is not needed along with
 /// it.
 ///
 /// A seed `last_event_unix` that lands slightly in the FUTURE relative to
@@ -354,7 +356,7 @@ fn seed_session_work(db: &Path, project: Option<&str>, session_id: &str, minutes
 }
 
 /// The identical fixture as `seed_session_work` above, plus the two risk
-/// counters the sixth rewrite (2026-09-17) added to `SessionWorkState` - see
+/// counters the sixth rewrite added to `SessionWorkState` - see
 /// `serve::usefulness`'s own "the repeat's own risk" doc comment. Needed by
 /// every test proving a REPEAT ask actually fires: accrued time alone is no
 /// longer enough, so `seed_session_work`'s own all-default risk (0, false)
@@ -395,7 +397,7 @@ fn seed_session_work_bare(db: &Path, project: Option<&str>, session_id: &str, mi
             stops: 1,
         },
     );
-    // The project's own clock (step 17, B8): never below what any one of
+    // The project's own clock: never below what any one of
     // its sessions accrued, so a seeded session carries the project with it.
     if entry.work.accrued_secs < minutes * 60 {
         entry.work = serve::usefulness::SessionWorkState {
@@ -428,7 +430,7 @@ fn seed_tracking_since(store: &EventStore, db: &Path, project: Option<&str>, hou
 /// A VALID evaluation report of `project`, filed at unix time `seen` as far
 /// as its transcript tells, and validated the way a Stop validates it (step
 /// 16) - the only way to give the project a covering report at an exact
-/// instant: since step 16 `last_evaluation_seen` comes from the log, and a
+/// instant: `last_evaluation_seen` comes from the log, and a
 /// Stop overwrites whatever the sidecar says with it. Filed by an evaluating
 /// session of its own (`EVALUATOR`), which saw none of the fixture's
 /// firings, so its frozen judgement list is empty.
@@ -446,7 +448,7 @@ const EVALUATOR: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
 /// An instant `usefulness::eval_report_covers` will always agree still
 /// covers, relative to the real "now" - regardless of what wall-clock hour
 /// the test suite happens to run at. Replaces the retired
-/// `start_of_today_utc` (seventh rewrite, 2026-09-17: the UTC calendar day
+/// `start_of_today_utc` (seventh rewrite the UTC calendar day
 /// it measured against is gone).
 ///
 /// FOUR HOURS, NOT ONE - MEASURED WHY. Several tests in this file seed this
@@ -474,8 +476,8 @@ fn no_longer_covered() -> i64 {
 }
 
 /// Settles the judgement debt `declare_owed_items` creates, by giving every
-/// id it returns a plain "useful" verdict - step 2 ("Judge what fired") of
-/// `eval-command.example.md`, in miniature. Needed (2026-09-25) by any
+/// id it returns a plain "useful" verdict - the "Judge what fired" step of
+/// `eval-command.example.md`, in miniature. Needed by any
 /// test that both creates owed items for a project AND then files that
 /// SAME project's evaluation report: `model::store`'s own evaluation-filing
 /// gate now refuses to declare a live `evaluation-report` while real
@@ -506,11 +508,11 @@ fn declare_report(store: &mut EventStore, id: &str, project: &str) {
         falsifier: None,
         check: None,
     };
-    // Filed the way Claude Code files one (step 15): through THOR's remember
+    // Filed the way Claude Code files one: through THOR's remember
     // tool, for a quiet evaluation of the project, by the shared fixture -
     // in an evaluating session of its own, which saw none of the fixture's
     // firings (its frozen judgement list is empty) - and validated the way
-    // the next Stop validates it (step 16).
+    // the next Stop validates it.
     let transcripts = tempfile::tempdir().unwrap();
     serve::eval_filing::fixture::valid_filing(store, transcripts.path(), EVALUATOR, &item, "toolu_fixture_report");
 }
@@ -626,7 +628,7 @@ fn both_debts_due_shows_the_evaluation_first() {
     let mut store = EventStore::new(&db).unwrap();
     let ids = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
     for id in &ids {
-        serve::deliver::record_delivery(&mut store, "s1", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()]);
+        serve::deliver::record_delivery(&mut store, "s1", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(id));
     }
     drop(store);
     seed_session_work(&db, Some("thor-fixture"), "s1", 90);
@@ -643,7 +645,7 @@ fn both_debts_due_shows_the_evaluation_first() {
 /// and again while no report exists" - three separate, fresh turns (each
 /// its own `stop_hook_active: false` payload) with no report ever filed
 /// must ALL block, each naming one more ask than the last - the
-/// once-per-session wall this debt used to hit is gone.
+/// once-per-session wall does not apply to this debt.
 #[test]
 fn blocks_on_the_stop_of_a_new_turn_again_and_again_while_no_report_exists() {
     let dir = tempfile::tempdir().unwrap();
@@ -691,14 +693,14 @@ fn does_not_block_twice_in_the_same_turn() {
     assert_eq!(v["decision"], "block", "fixture sanity: {first}");
 
     // Nothing was done since the hold: the retry never holds again (loop
-    // safety). Since step 24 it is not silent either while the evaluation it
+    // safety). it is not silent either while the evaluation it
     // started is still owed - one line says so.
     let retry = run_hook(&db, &retry_stop_payload("s1", &project_dir), &sandbox);
     assert!(!is_block(&retry), "a retry with nothing done since the hold must never block again: {retry}");
     assert!(retry.contains("does not hold the turn again (nothing was done since the last hold)"), "{retry}");
 }
 
-/// FIELD DEFECT 2 (2026-10-01): both sessions did their evaluation work INSIDE
+/// FIELD DEFECT 2: both sessions did their evaluation work INSIDE
 /// the turn the ask held, then ended it meaning to "file next turn" - and the
 /// Stop of a held turn (`stop_hook_active`) let both go silently, so no next
 /// turn ever came. Now the evaluation the session owes holds that Stop again
@@ -732,7 +734,7 @@ fn a_turn_held_for_the_evaluation_is_held_again_until_its_report_is_filed() {
     assert!(then.contains("is still open and its report is not filed"), "never silent while it is owed: {then}");
 }
 
-/// FIELD TEST 2026-11-18: the hold named `eval-<project>-<date>` also when an
+/// the hold named `eval-<project>-<date>` also when an
 /// earlier evaluation's report already held that id. It names the first FREE
 /// id: the plain one while nothing holds it, `-2` once something does.
 #[test]
@@ -1037,7 +1039,7 @@ fn is_silent_at_fifty_nine_minutes_worked() {
 
 /// Case named in the build brief: a session with no accrued work yet is
 /// silent - the gate against hijacking a session that has done nothing here
-/// at all. Since the fifth rewrite (2026-09-17), this is also exactly what a
+/// at all. Since the fifth rewrite, this is also exactly what a
 /// session's very FIRST hook event in a project looks like: `record_hook_
 /// event` resets a never-before-seen (project, session) pair's accrual to
 /// zero rather than crashing or guessing (`usefulness::accrue_session_
@@ -1145,8 +1147,9 @@ fn a_week_after_a_report_the_ask_comes_and_names_the_rhythm() {
     assert!(reason.contains("your plan is a smaller one, so this check runs once a week at most"), "{reason}");
 }
 
-/// The plan decides: the same store with a Max plan on record and rot (owed
-/// verdicts) is asked after two days, and the ask says it is daily.
+/// The plan decides: the same store with a Max plan on record and rot (a
+/// later report that does not count) is asked after two days, and the ask
+/// says it is daily. A backlog of owed verdicts alone is no rot: see `a_backlog_of_verdicts_alone_keeps_max_on_weekly`.
 #[test]
 fn on_max_rot_brings_the_ask_back_after_a_day() {
     let dir = tempfile::tempdir().unwrap();
@@ -1155,16 +1158,15 @@ fn on_max_rot_brings_the_ask_back_after_a_day() {
     let project_dir = sandbox.project_dir("thor-fixture");
 
     let mut store = EventStore::new(&db).unwrap();
-    let owed = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
+    declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
     drop(store);
     serve::plan::write(&db, serve::plan::Plan::Max, serve::plan::PlanSource::Confirmed).unwrap();
     seed_valid_report(&db, "thor-fixture", serve::time::now_unix() - 2 * 86400, "eval-thor-fixture-covering");
-    // The debt is rot only while an evaluation can still be handed it: the
-    // items are shown again in a session of the project after the report.
+    // Something is wrong: a report filed after it that does not count.
     let mut store = EventStore::open_existing(&db).unwrap();
-    for id in &owed {
-        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", &[id.clone()], Some("git push origin main"));
-    }
+    let dead = serve::eval_filing::fixture::report("eval-thor-fixture-dead", "thor-fixture", "TLDR: all fine.");
+    let body = model::store::canonical_body(&dead).unwrap();
+    store.append_event("mcp", "mcp", "mcp", EventKind::FactCreated, &dead.id, None, &body).unwrap();
     drop(store);
     seed_session_work(&db, Some("thor-fixture"), "s1", 61);
     let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
@@ -1176,7 +1178,7 @@ fn on_max_rot_brings_the_ask_back_after_a_day() {
 
 // ------------------------------------------------------------ repeat: fires
 //
-// Added 2026-09-17 (fifth rewrite, `serve::usefulness`'s own "evaluation
+// (fifth rewrite, `serve::usefulness`'s own "evaluation
 // debt" section): once a report already exists for today, `EVAL_FIRST_WORK_
 // MINUTES` no longer applies at all - only `EVAL_REPEAT_WORK_MINUTES`,
 // measured from whenever that report reset the accrual, does.
@@ -1203,7 +1205,7 @@ fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
 }
 
 /// The 3-hour re-ask is gone (part G): 181 minutes of work after a report seen
-/// today, with the untested edits that used to be the risk, still asks nothing
+/// today, with untested edits, still asks nothing
 /// - end to end, through the real hook binary.
 #[test]
 fn a_report_seen_today_with_three_hours_and_a_risk_no_longer_fires_a_repeat() {
@@ -1230,7 +1232,7 @@ fn a_report_seen_today_with_three_hours_and_a_risk_no_longer_fires_a_repeat() {
 }
 
 /// THE CENTRAL CASE THE SIXTH REWRITE EXISTS FOR (owner's decision,
-/// 2026-09-17): the identical fixture as the test just above, MINUS any
+/// The identical fixture as the test just above, MINUS any
 /// risk, must now stay silent - end to end, through the real hook binary.
 #[test]
 fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
@@ -1341,7 +1343,7 @@ fn a_new_evaluation_report_for_the_project_silences_it() {
     assert!(second.trim().is_empty(), "a newly filed evaluation report must silence the obligation: {second}");
 }
 
-/// THE DEFECT THE FIRST 2026-09-16 REWRITE EXISTED FOR: a clock fed by ANY
+/// Why: a clock fed by ANY
 /// verdict that applied to a checkout - global items included - reset
 /// itself from unrelated activity elsewhere. `last_evaluation_seen`
 /// structurally cannot regress the same way: `update_eval_debt_state` only
@@ -1404,7 +1406,7 @@ fn regression_verdicts_on_unrelated_global_items_never_silence_this() {
 /// session: stays silent, and leaves the sidecar file byte-for-byte exactly
 /// as `seed_tracking_since` left it - not reset, not bumped, not touched at
 /// all. This is also the shape a sidecar written before the third rewrite
-/// (2026-09-16) could still carry on a real machine - proving that legacy
+/// Could still carry on a real machine - proving that legacy
 /// entry is inert, never acted on again.
 #[test]
 fn is_silent_for_a_checkout_with_no_project_even_with_a_pre_existing_sidecar_entry_and_enough_time_worked() {
@@ -1445,7 +1447,7 @@ fn is_silent_for_a_checkout_with_no_project_even_with_a_pre_existing_sidecar_ent
 /// version of the code missing the gate would create the file right here.
 /// This is the one assertion in this file that actually goes red if the
 /// gate in `bin/serve.rs`'s `hook_once` (`if !is_subagent && stop_project.
-/// is_some()`) is weakened back to `if !is_subagent`.
+/// is_some`) is weakened back to `if !is_subagent`.
 #[test]
 fn a_no_project_stop_never_creates_the_sidecar_file_at_all() {
     let dir = tempfile::tempdir().unwrap();
@@ -1499,7 +1501,7 @@ fn the_identical_setup_with_a_real_project_still_fires() {
 
 // --------------------------------------------------- regression: the others
 
-/// THE DEFECT THIS GUARDS AGAINST: this project has measured twice what one
+/// Why: this project has measured twice what one
 /// shared early return across several Stop-time gates does to the ones after
 /// it (see `serve/src/bin/serve.rs`'s own `is_subagent` doc comment). Adding
 /// a sixth gate between `judgement_debt` and the backlog burn must not
@@ -1524,20 +1526,20 @@ fn setup_debt_still_fires_with_an_eval_eligible_backlog_also_present() {
     assert_eq!(v["decision"], "block", "{out}");
     let reason = v["reason"].as_str().unwrap();
     assert!(reason.starts_with("[THOR] This memory was just installed"), "setup_debt must still come first: {reason}");
-    // Step 21: the evaluation ask rides after it in the same block, instead
+    // The evaluation ask rides after it in the same block, instead
     // of waiting for a Stop setup does not hold
     // (`a_setup_block_carries_the_evaluation_ask`).
     assert!(reason.contains("Run the THOR evaluation"), "the ask rides with the setup block: {reason}");
 }
 
-// ------------------------------------------ step 16: only a valid report counts
+// Only a valid report counts
 //
 // The Stop hook validates every report on file once (`serve::eval_filing`),
 // and the evaluation's facts in the sidecar come from that record in the
 // log only - overwritten at every Stop.
 
 /// R16.2 (EV Z10): setting `last_evaluation_seen` to "now" in
-/// `eval-debt-state.json` - no report behind it - used to silence the
+/// `eval-debt-state.json` - no report behind it - must not silence the
 /// evaluation for 16 hours. Both Stops block now, and the Stop puts the
 /// sidecar back to what the log says.
 #[test]
@@ -1570,7 +1572,7 @@ fn an_edited_debt_sidecar_does_not_silence_the_ask() {
 
 /// R16.1 / R16.3 (EV Z11, Z1 c): a report that reached the log past the
 /// tool server's filing gate - here written raw, the shape an older `mcp.exe`
-/// or `model.exe` leaves (since step 15 `model::store::declare` itself
+/// or `model.exe` leaves (`model::store::declare` itself
 /// refuses an evaluation report without a filing context, so the raw write
 /// stands in for it) - does not count: the Stop still holds the turn, names
 /// the report and says why.
@@ -1606,7 +1608,7 @@ fn a_report_written_past_the_gate_does_not_count() {
     assert!(!record.valid && !record.drift, "{record:?}");
 }
 
-// -------------------------------------- step 17: the project's work clock
+// The project's work clock
 //
 // B8, D11, D12, D13, F14, Q10. The clock is the PROJECT's (every session
 // together, parallel minutes once); the ask follows the work, not the
@@ -1803,7 +1805,7 @@ fn first_stop_of_a_session_is_never_held() {
 
     // The Stop count is a sidecar copy: zeroed by hand, the transcript's
     // earlier turn still says this is not the first Stop. On a store of its
-    // own: one project runs one evaluation at a time (step 24), and the
+    // own: one project runs one evaluation at a time, and the
     // first session's is still running in the one above.
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
@@ -1885,7 +1887,7 @@ fn a_running_evaluation_elsewhere_is_not_asked_twice() {
     assert!(out.contains(&format!("[THOR] the evaluation of fxp is running in session {s1}")), "{out}");
 }
 
-/// R17.2 (EV B8, the step-16 leftover): the sidecar's minutes zeroed for S2
+/// R17.2 (EV B8): the sidecar's minutes zeroed for S2
 /// between Stops. S2's own transcript shows 25 minutes of work in the
 /// project, so the ask still lands: with the project's clock intact the
 /// transcript restores S2's own minutes; with the project's zeroed too, the
@@ -1972,7 +1974,7 @@ fn zeroed_project_clock_meets_the_weekly_floor() {
     assert!(!is_block(&quiet), "a valid evaluation three days old: {quiet}");
 }
 
-// ---------------------------------------------------------------- step 20
+// ----------------------------------------------------------------
 //
 // NEW-1 (C3): the Response Guard's block returned before the Stop was counted
 // and before the evaluation was asked, and its retry cannot hold the turn - so
@@ -2032,7 +2034,7 @@ fn a_response_guard_block_carries_the_evaluation_ask() {
 
 /// NEW-1, the count: a fresh session's first Stop is held by the guard (and
 /// is free of the ask, Q10) - it is still counted, so the session's next
-/// Stop is its second and is asked. Before step 20 the guard's block left the
+/// Stop is its second and is asked. the guard's block left the
 /// count at zero and the next Stop was "the first" again.
 #[test]
 fn a_stop_held_by_the_response_guard_still_counts() {
@@ -2053,7 +2055,7 @@ fn a_stop_held_by_the_response_guard_still_counts() {
     assert!(is_block(&second) && second.contains("TLDR") && second.contains("Run the THOR evaluation"), "{second}");
 }
 
-// ---------------------------------------------------------------- step 21
+// ----------------------------------------------------------------
 //
 // C3 B2 L86: a short task session was held at its very first Stop by the
 // teeth question (rules with no current verdict from THOR's trial), work it
@@ -2061,7 +2063,7 @@ fn a_stop_held_by_the_response_guard_still_counts() {
 // Q10): never a session's first Stop in the project, and only once the
 // session has ten minutes of its own work there. And the setup, capture and
 // crowding blocks no longer starve the evaluation ask: it rides with them,
-// the way it rides with the Response Guard's block (step 20).
+// the way it rides with the Response Guard's block.
 
 /// A main session's `SessionStart` in `cwd`: it records where the log stood,
 /// the mark the crowding question reads what this session wrote by.
@@ -2188,8 +2190,8 @@ fn a_crowding_block_carries_the_evaluation_ask() {
 }
 
 // ---------------------------------------------------------------------------
-// STEP 25: a notice that does not hold the turn must never wake the model.
-// Field case 2026-10-01 (session 615bdf12): the void notice said "this Stop
+// A notice that does not hold the turn must never wake the model.
+// (session 615bdf12): the void notice said "this Stop
 // does not hold the turn again" and was delivered with exit 0, yet Claude
 // Code ended every Stop by answering it again, 9 times, until it overrode.
 // Cause: the notice went out with `hookSpecificOutput.additionalContext`,
@@ -2709,7 +2711,7 @@ fn copy_asked_before(sent_days_ago: Option<i64>, n: u32) -> String {
     run_hook(&db, &stop_payload(&s, &fxp), &sandbox)
 }
 
-/// Field report 2026-11-13: a copy asked again one day after its report was
+/// Field report a copy asked again one day after its report was
 /// sent, while the report was still queued. A proven report holds the next ask
 /// off for the weekly rhythm; one never proven is asked as before.
 #[test]
@@ -2775,7 +2777,7 @@ fn read_only_first_turn(sandbox: &Sandbox, session: &str) -> serve::attest::fixt
     transcript
 }
 
-/// Report of 2026-10-19: a due session that typed ONE prompt and has
+/// a due session that typed ONE prompt and has
 /// only read files since (a long routine being read for the first time) is not
 /// asked yet - the ask comes at its next Stop, once anything but reading was
 /// done.
@@ -2825,7 +2827,7 @@ fn an_evaluation_the_session_opened_is_asked_even_while_it_only_reads() {
     assert!(is_block(&out), "{out}");
 }
 
-/// 2026-11-20: a session whose tool server is an older BUILD than the installed one but
+/// A session whose tool server is an older BUILD than the installed one but
 /// recorded the same machine-section renderer and filing format is asked and held as
 /// usual - its report counts - with ONE line of information instead of "restart". A
 /// session that recorded another format (or nothing) keeps the strict line and no ask.
@@ -2914,4 +2916,30 @@ fn an_empty_evaluation_is_settled_by_thor_without_a_hold() {
     }
     let next = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
     assert!(!is_block(&next), "quiet until the project is due again: {next}");
+}
+
+/// A backlog of owed verdicts keeps no project on the daily rhythm. Notes are shown every day
+/// and an evaluation lists at most fifteen, so that backlog never empties and the "daily while
+/// something is wrong" check would never go back to weekly. Two
+/// days after a report that counts, with owed verdicts shown again since, a Max plan is NOT asked.
+#[test]
+fn a_backlog_of_verdicts_alone_keeps_max_on_weekly() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let project_dir = sandbox.project_dir("thor-fixture");
+
+    let mut store = EventStore::new(&db).unwrap();
+    let owed = declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
+    drop(store);
+    serve::plan::write(&db, serve::plan::Plan::Max, serve::plan::PlanSource::Confirmed).unwrap();
+    seed_valid_report(&db, "thor-fixture", serve::time::now_unix() - 2 * 86400, "eval-thor-fixture-covering");
+    let mut store = EventStore::open_existing(&db).unwrap();
+    for id in &owed {
+        serve::deliver::record_delivery_with_trigger(&mut store, "after-report", "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-11-10T00:00:00Z", std::slice::from_ref(id), Some("git push origin main"));
+    }
+    drop(store);
+    seed_session_work(&db, Some("thor-fixture"), "s1", 61);
+    let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
+    assert!(!out.contains("\"block\""), "owed verdicts alone must not bring the daily check: {out}");
 }

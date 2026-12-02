@@ -1,7 +1,10 @@
 //! `doctor` names a THOR program that a hook, the tool server or a scheduled
-//! task calls and that is not on disk (2026-10-11: Windows Defender
+//! task calls and that is not on disk (Windows Defender
 //! quarantined sync.exe and nothing said so for two days), and the ship line
 //! tells "never recorded" apart from "ran and failed".
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,7 +16,7 @@ fn run_doctor(db: &Path, home: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(db)
-        .env("USERPROFILE", home)
+        .in_home(home)
         .env("HOME", home)
         // This fixture's own scheduled tasks; the machine's are never read.
         .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))

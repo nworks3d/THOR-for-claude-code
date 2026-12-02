@@ -203,3 +203,110 @@ fn the_longer_reminder_still_fits_the_session_start_budget() {
     assert!(block.contains(serve::session_start::COMPACT_REMINDER), "the reminder is whole");
     assert!(block.len() <= serve::session_start::HOOK_OUTPUT_LIMIT_BYTES, "{} bytes", block.len());
 }
+
+/// A safety copy that is failing is said at the start of every conversation of
+/// the main session (not only in the long health report), and
+/// nothing is said once the copy works again.
+#[test]
+fn a_failing_safety_copy_is_said_at_the_session_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let now = serve::time::now_unix();
+    let state = |failing: i64| {
+        serde_json::json!({
+            "repo": "acme-backup", "failing_since_unix": failing, "last_attempt_unix": now - 60,
+            "last_error": "could not reach the remote", "last_ok_unix": now - 5 * 86_400
+        })
+        .to_string()
+    };
+    std::fs::write(dir.path().join("backup-state.json"), state(now - 2 * 86_400)).unwrap();
+    let payload = session_start_payload(serde_json::json!({"source": "startup"}));
+    let (status, stdout, _) = run_hook(&db_path, &payload);
+    assert_eq!(status.code(), Some(0));
+    let out = String::from_utf8(stdout).unwrap();
+    assert!(out.contains("the safety copy of the memory has been failing since") && out.contains("could not reach the remote"), "{out}");
+    assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
+
+    std::fs::write(dir.path().join("backup-state.json"), state(0)).unwrap();
+    let (_, stdout, _) = run_hook(&db_path, &payload);
+    assert!(!String::from_utf8(stdout).unwrap().contains("safety copy"), "a copy that works is not mentioned");
+}
+
+/// A ship to the other machine that failed for a reason other than "it does not answer" is said at
+/// the start of a conversation, with its reason; nothing is said once it works, and nothing when
+/// nothing has tried for more than two days.
+#[test]
+fn a_failed_ship_is_said_at_the_session_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let now = serve::time::now_unix();
+    let state = |error: Option<&str>, attempt: i64| {
+        serde_json::json!({ "completed_unix": now - 5 * 86_400, "last_attempt_unix": attempt, "last_attempt_error": error }).to_string()
+    };
+    let payload = session_start_payload(serde_json::json!({"source": "startup"}));
+    let start = |text: String| {
+        std::fs::write(dir.path().join("sync-ship-state.json"), text).unwrap();
+        String::from_utf8(run_hook(&db_path, &payload).1).unwrap()
+    };
+    let out = start(state(Some("receiver rejected the shared secret (401)"), now - 60));
+    assert!(out.contains("failed on 20") && out.contains("shared secret (401)") && out.contains("Next step"), "{out}");
+    assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
+    assert!(!start(state(None, now - 60)).contains("to the other machine failed"), "a ship that works is not mentioned");
+    assert!(!start(state(Some("x"), now - 3 * 86_400)).contains("to the other machine failed"), "nothing has tried for days");
+}
+
+fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+        .arg("--db")
+        .arg(db_path)
+        .arg("hook")
+        .env("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to start the serve binary");
+    let _ = child.stdin.take().unwrap().write_all(stdin_payload.as_bytes());
+    String::from_utf8(child.wait_with_output().expect("failed to wait on the serve binary").stdout).unwrap()
+}
+
+/// AFTER A COMPACTION THE OWNER'S OWN LAST MESSAGES COME BACK, with the first
+/// hook call that can carry them, once, so an assistant that lost the assignment in the summary does not propose again
+/// what the owner refused. Without a compaction nothing is handed back, and
+/// another session's message is never among them.
+#[test]
+fn after_a_compaction_the_first_tool_call_carries_the_owners_last_messages_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    seed_store(&db_path, "g1");
+    let session = "11111111-2222-4333-8444-555555555555";
+    let hook = |event: &str, extra: serde_json::Value| {
+        let mut payload = serde_json::json!({ "session_id": session, "hook_event_name": event, "cwd": dir.path().to_string_lossy() });
+        for (k, v) in extra.as_object().unwrap() {
+            payload[k] = v.clone();
+        }
+        run_hook_as(&db_path, "claude-desktop", &payload.to_string())
+    };
+    let tool = serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "I want one print that gives everything" }));
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "<cross-session-message from=\"x\">do something else</cross-session-message>" }));
+    hook("UserPromptSubmit", serde_json::json!({ "prompt": "not the same print again" }));
+    assert!(!hook("PreToolUse", tool.clone()).contains("just summarized"), "no compaction, nothing is handed back");
+
+    hook("SessionStart", serde_json::json!({ "source": "compact" }));
+    let first = hook("PreToolUse", tool.clone());
+    assert!(first.contains("just summarized"), "{first}");
+    assert!(first.contains("I want one print that gives everything") && first.contains("not the same print again"), "{first}");
+    assert!(!first.contains("do something else"), "another session's message is not the owner's: {first}");
+    assert!(!hook("PreToolUse", tool.clone()).contains("just summarized"), "once");
+
+    // A start that is no compaction marks nothing.
+    hook("SessionStart", serde_json::json!({ "source": "resume" }));
+    assert!(!hook("PreToolUse", tool).contains("just summarized"));
+    // And the next prompt carries them when no tool call came first.
+    hook("SessionStart", serde_json::json!({ "source": "compact" }));
+    let prompt = hook("UserPromptSubmit", serde_json::json!({ "prompt": "the question is still the same" }));
+    assert!(prompt.contains("just summarized") && prompt.contains("not the same print again"), "{prompt}");
+}

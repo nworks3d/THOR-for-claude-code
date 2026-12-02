@@ -61,7 +61,7 @@ fn staleness_is_decided_in_exactly_one_place_in_the_workspace() {
 #[test]
 fn every_injection_surface_caller_applies_retain_live() {
     // The complementary half: every real caller of an injection surface
-    // (lib.rs's serve()/serve_prompt(), and the CLI's hook/session-start/
+    // (lib.rs's serve/serve_prompt, and the CLI's hook/session-start/
     // prompt commands) must route through decay::retain_live rather than
     // rendering rank::select's or session_start::select's raw output
     // directly. Named after the defect it prevents: a new injection call
@@ -85,7 +85,7 @@ fn every_injection_surface_caller_applies_retain_live() {
     );
 }
 
-/// THE HOLE THIS RULES OUT, raised 2026-09-08 against another memory
+/// Rules out the hole in another memory
 /// server's own rule ("an agent cannot write its own success story"): THOR's
 /// mark tool is callable by the very agent a blocking rule just refused, and
 /// two `mark noise` verdicts since the last useful one is all

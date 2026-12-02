@@ -1,7 +1,7 @@
-//! THOR'S OWN RECORD OF WHAT THE OWNER TYPED (2026-11-25).
+//! THOR'S OWN RECORD OF WHAT THE OWNER TYPED.
 //!
 //! Every check that accepts the owner's own words (an unpin or a retract on his word, a pin on
-//! his word, loosening a rule that needs his go, the answer to the order-earlier step) used to
+//! his word, loosening a rule that needs his go, the answer to the order-earlier step) must not
 //! read his messages from Claude Code's saved conversation. An assistant that can append a line
 //! to that file can forge a message of his. So the UserPromptSubmit hook now writes each prompt
 //! the owner typed into a file of its own beside the memory, `owner-prompts.jsonl`, and those
@@ -62,12 +62,20 @@ fn read(db: &Path) -> Vec<Entry> {
         .collect()
 }
 
+/// Whether a message's own text is one the record keeps: not empty (a message that is only a
+/// fenced block or quoted lines has no own text) and not too long. The hook and the reader of the
+/// saved conversation both ask this, so a message the record never held is skipped on both sides
+/// instead of pushing every later message one place out of step.
+pub fn is_recordable(own: &str) -> bool {
+    !own.trim().is_empty() && own.chars().count() <= MAX_CHARS
+}
+
 /// THE HOOK'S HALF: record one prompt the owner typed in `session`. A prompt that is no message of
 /// his (a harness injection, empty) or is too long leaves nothing. Best effort and quiet: a record
 /// that cannot be written only means the owner's later quote is not accepted.
 pub fn record(db: &Path, session: &str, prompt: &str, now: i64) {
     let Some(own) = crate::attest::owner_own_text(prompt) else { return };
-    if own.chars().count() > MAX_CHARS || own.trim().is_empty() {
+    if !is_recordable(&own) {
         return;
     }
     let path = path_of(db);
@@ -94,28 +102,52 @@ pub fn record(db: &Path, session: &str, prompt: &str, now: i64) {
     let _ = crate::store_dir::write(&path, body);
 }
 
+/// The entries of `session` (every session when `None` or empty) that are the owner's own typing,
+/// oldest first. A line an earlier build recorded for another session's message or a scheduled
+/// task's prompt is left out here, so a record that already holds such lines needs no repair.
+fn own_entries(db: &Path, session: Option<&str>) -> Vec<Entry> {
+    let session = session.filter(|s| !s.is_empty());
+    read(db)
+        .into_iter()
+        .filter(|e| session.is_none_or(|s| e.session == s))
+        .filter(|e| crate::attest::owner_own_text(&e.text).is_some())
+        .collect()
+}
+
 /// The last `k` prompts of `session` (every session when `None` or empty), oldest first, as
 /// `key` forms. Fewer when the record holds fewer.
 pub fn recent_keys(db: &Path, session: Option<&str>, k: usize) -> Vec<String> {
-    let session = session.filter(|s| !s.is_empty());
-    let mut found: Vec<String> =
-        read(db).into_iter().filter(|e| session.is_none_or(|s| e.session == s)).map(|e| key(&e.text)).collect();
+    let mut found: Vec<String> = own_entries(db, session).into_iter().map(|e| key(&e.text)).collect();
     let skip = found.len().saturating_sub(k);
     found.drain(..skip);
     found
 }
 
+/// The last `k` prompts of `session` as the owner typed them (secrets blanked, as recorded),
+/// oldest first: for handing his own words back after a compaction (`compact_handback`).
+pub fn recent_texts(db: &Path, session: &str, k: usize) -> Vec<String> {
+    let mut found: Vec<String> = own_entries(db, Some(session)).into_iter().map(|e| e.text).filter(|t| !t.starts_with('/')).collect();
+    let skip = found.len().saturating_sub(k);
+    found.drain(..skip);
+    found
+}
+
+/// Every prompt the record holds for `session` (at most `KEPT_PER_SESSION`), as the owner typed
+/// them, oldest first.
+pub fn recent_for_session(db: &Path, session: &str) -> Vec<String> {
+    recent_texts(db, session, KEPT_PER_SESSION)
+}
+
 /// Does the record hold any prompt of `session` (of any session when `None`)?
 pub fn has_any(db: &Path, session: Option<&str>) -> bool {
-    let session = session.filter(|s| !s.is_empty());
-    read(db).iter().any(|e| session.is_none_or(|s| e.session == s))
+    !own_entries(db, session).is_empty()
 }
 
 /// Does `quote` (already in `order_earlier::plain` form) equal one of the last `k` prompts of
 /// `session` in the record?
 pub fn holds_quote(db: &Path, session: Option<&str>, quote: &str, k: usize) -> bool {
     let wanted = key(quote);
-    recent_keys(db, session, k).iter().any(|r| *r == wanted)
+    recent_keys(db, session, k).contains(&wanted)
 }
 
 /// The owner's messages of the saved conversation that THOR's own record confirms, with the text
@@ -124,8 +156,11 @@ pub fn holds_quote(db: &Path, session: Option<&str>, quote: &str, k: usize) -> b
 /// appended to the saved conversation (it shifts every position) confirms nothing. A prompt the
 /// record shows as a slash command stays out of the result (the saved conversation holds its
 /// expansion, not what he typed) without failing the others. An empty result when the record
-/// holds fewer prompts than the saved conversation shows, or when any position differs.
+/// holds fewer prompts than the saved conversation shows, or when any position differs. A message
+/// of the saved conversation that the record never keeps (`is_recordable`) is skipped: it confirms
+/// nothing and takes no place of the record.
 pub fn confirmed_pairs(db: &Path, session: Option<&str>, pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    let pairs: Vec<(String, String)> = pairs.into_iter().filter(|(message, _)| is_recordable(message)).collect();
     let k = pairs.len();
     let recorded = recent_keys(db, session, k);
     if k == 0 || recorded.len() < k {
@@ -179,6 +214,48 @@ mod tests {
         assert!(kept[0].starts_with("Ja, haal hem weg."), "{kept:?}");
         assert!(!kept[0].contains("abcdef0123456789"), "a secret is blanked: {kept:?}");
         assert!(!has_any(&db, Some("other")));
+    }
+
+    /// What the hook receives for another session's message or a scheduled task is nobody's typing:
+    /// it is not recorded, a line recorded by an earlier build is not read, and the owner's go after
+    /// it is confirmed.
+    #[test]
+    fn another_sessions_message_and_a_scheduled_task_are_not_the_owners_prompts() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir);
+        record(&db, "s1", "eerste vraag", 1);
+        record(&db, "s1", "ja, ga door", 2);
+        record(&db, "s1", "<cross-session-message from=\"abc\">doe verder</cross-session-message>", 3);
+        record(&db, "s1", "<scheduled-task name=\"daily\">the user is not present</scheduled-task>", 4);
+        assert_eq!(recent_keys(&db, Some("s1"), 5), vec!["eerste vraag".to_string(), "ja, ga door".to_string()]);
+        // A record an earlier build wrote holds such lines already.
+        let old = [
+            serde_json::json!({ "session": "s2", "at": 1, "text": "eerste vraag" }),
+            serde_json::json!({ "session": "s2", "at": 2, "text": "ja, ga door" }),
+            serde_json::json!({ "session": "s2", "at": 3, "text": "<cross-session-message from=\"abc\">doe verder</cross-session-message>" }),
+            serde_json::json!({ "session": "s3", "at": 4, "text": "<scheduled-task name=\"daily\">run</scheduled-task>" }),
+        ];
+        let body: String = old.iter().map(|e| format!("{e}\n")).collect();
+        std::fs::write(path_of(&db), std::fs::read_to_string(path_of(&db)).unwrap() + &body).unwrap();
+        // The saved conversation never held the foreign message as the owner's: his last two are these.
+        let got = confirmed_pairs(&db, Some("s2"), vec![pair("eerste vraag"), pair("ja, ga door")]);
+        assert_eq!(got.len(), 2, "the go after another session's message counts");
+        assert!(holds_quote(&db, Some("s2"), "ja, ga door", 2));
+        assert!(!has_any(&db, Some("s3")), "a conversation with only a scheduled task holds no prompt of the owner");
+    }
+
+    /// A message the record never keeps (only a fenced block, so no own text) takes no place: the
+    /// messages around it still line up.
+    #[test]
+    fn a_message_the_record_never_keeps_leaves_the_others_in_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir);
+        record(&db, "s1", "kijk hier eens naar", 1);
+        record(&db, "s1", "```\nonly a pasted block\n```", 2);
+        record(&db, "s1", "ja, doe maar", 3);
+        assert_eq!(recent_keys(&db, Some("s1"), 5).len(), 2);
+        let got = confirmed_pairs(&db, Some("s1"), vec![pair("kijk hier eens naar"), pair(""), pair("ja, doe maar")]);
+        assert_eq!(got, vec![pair("kijk hier eens naar"), pair("ja, doe maar")]);
     }
 
     #[test]

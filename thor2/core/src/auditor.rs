@@ -41,7 +41,7 @@ fn heads_before(
     introduced_at
         .iter()
         .filter(|(_, &born)| born < seq)
-        .filter(|(rev, _)| removed_at.get(rev.as_str()).map_or(true, |&gone| gone >= seq))
+        .filter(|(rev, _)| removed_at.get(rev.as_str()).is_none_or(|&gone| gone >= seq))
         .map(|(rev, _)| rev.clone())
         .collect()
 }
@@ -95,7 +95,7 @@ fn spec_heads_for_entity(events: &[&Event]) -> HashSet<String> {
             Some(parsed) => parsed,
             None => continue,
         };
-        if discarded.iter().any(|rev| *rev == keep_rev) {
+        if discarded.contains(&keep_rev) {
             continue;
         }
         let current = heads_before(event.seq, &introduced_at, &removed_at);
@@ -129,13 +129,10 @@ impl DifferentialAuditor {
         let mut per_entity: HashMap<String, Vec<&Event>> = HashMap::new();
         for event in events {
             match event.kind {
-                // Head-neutral kinds are excluded for the same reason the
-                // canonical fold never stores an entry for them: an entity whose
-                // only events are head-neutral (e.g. a stray reproject against an
-                // id that never existed) must yield NO entry on either side. The
-                // spec used to keep an EMPTY entry for such an entity while the
-                // canonical fold kept none - a representation mismatch reported
-                // as a false head error (hit live on 2026-07-10). Gate
+                // Head-neutral kinds are excluded for the same reason the canonical fold never stores
+                // an entry for them: an entity whose only events are head-neutral (e.g. a stray
+                // reproject against an id that never existed) must yield NO entry on either side, or
+                // the two representations differ and fsck reports a false head error. Gate
                 // telemetry (a refusal, a stand-aside, THOR's recorded
                 // verifications and its A4 cutoff record) says enforcement
                 // happened and never carries fact content: an entity holding
@@ -274,7 +271,7 @@ pub fn detect_fork(events: &[Event]) -> Result<(), String> {
     for event in events {
         prev_hash_to_events
             .entry(event.prev_hash.clone())
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(event);
     }
 
@@ -310,8 +307,8 @@ mod tests {
     fn test_reprojected_only_entity_is_consistent() {
         // A stray reproject against an id with no other events (CLI misuse, a
         // CRLF-mangled id) is head-neutral: BOTH derivations must omit the
-        // entity. The spec used to keep an empty entry while the canonical fold
-        // kept none, and fsck reported a false head error on a healthy log.
+        // entity. The spec keeps no entry for it, as the canonical fold keeps none: an empty
+        // entry here would make fsck report a false head error on a healthy log.
         let mut store = EventStore::in_memory().unwrap();
         store
             .append_event("s", "l", "a", EventKind::FactCreated, "real", None, "a fact")
@@ -361,7 +358,6 @@ mod tests {
         // entity with no fact at all. The canonical fold never stores an entry
         // for gate events; the spec kept an EMPTY one, and doctor printed
         // "CHAIN BROKEN" on a healthy log after the first `retest --apply`
-        // (step 19, measured on a store copy).
         let mut store = EventStore::in_memory().unwrap();
         store
             .append_event("s", "l", "a", EventKind::FactCreated, "real", None, "a fact")
@@ -512,7 +508,7 @@ mod tests {
 
         // a valid resolve: both folds must land on {A}
         store
-            .append_resolve("s1", "l1", "cli", "e1", &rev_a, &[rev_b.clone()])
+            .append_resolve("s1", "l1", "cli", "e1", &rev_a, std::slice::from_ref(&rev_b))
             .unwrap();
         let events = store.get_all_events().unwrap();
         assert!(DifferentialAuditor::verify_consistency(&events).is_ok());

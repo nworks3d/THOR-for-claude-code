@@ -1,12 +1,12 @@
-//! HOW OFTEN ONE AGENT SEES THE SAME FACT (step 27, field test 3; one full
-//! showing per context since step 28).
+//! HOW OFTEN ONE AGENT SEES THE SAME FACT (one full
+//! showing per context).
 //!
-//! Field case 2026-10-01: in 60 minutes two sessions and three subagents were
+//! in 60 minutes two sessions and three subagents were
 //! handed 628 fact showings (250 KB) for work that needed a dozen; one fact was
 //! put in front of one subagent 78 times, on 70% of its shell calls. A fact
 //! bound to a command such as `cd` or `node --test` fires on every such call,
 //! and an agent that has read it once learns nothing from a second copy.
-//! The owner's decision, 2026-10-02: "1x per sessie is meer dan voldoende".
+//! The owner's "1x per sessie is meer dan voldoende".
 //!
 //! So what is DISPLAYED is limited, per context. A context is one session's
 //! main conversation or one subagent (`key_for`): a subagent starts with a
@@ -91,7 +91,7 @@ pub fn key_for(session_id: &str, agent_id: Option<&str>) -> String {
 
 fn file_for(db: &Path, key: &str) -> PathBuf {
     let name: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(120).collect();
-    db.parent().unwrap_or_else(|| Path::new(".")).join(DIR).join(format!("{name}.json"))
+    thor_core::sidecar::beside(db, DIR).join(format!("{name}.json"))
 }
 
 /// What the file says. A file of the earlier format (a map of counts) is read
@@ -118,7 +118,7 @@ fn write(db: &Path, key: &str, seen: &Seen) {
         return;
     }
     if let Ok(text) = serde_json::to_string(seen) {
-        let _ = std::fs::write(&path, text);
+        let _ = crate::store_dir::write_always(&path, text);
     }
     prune(dir);
 }

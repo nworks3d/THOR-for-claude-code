@@ -44,12 +44,8 @@ pub fn real_commits(cwd: &Path, candidates: &[String]) -> Option<std::collection
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // CREATE_NO_WINDOW: a hook never opens a console window.
-        command.creation_flags(0x0800_0000);
-    }
+    // A hook never opens a console window.
+    thor_core::process::without_console_window(&mut command);
     let mut child = command.spawn().ok()?;
     let input: String = candidates.iter().map(|c| format!("{c}^{{commit}}\n")).collect();
     // A write error (git already gone) shows up in the exit status below.

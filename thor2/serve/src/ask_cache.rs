@@ -6,8 +6,10 @@
 //! conversation nothing they read has usually changed, so the same 4 to 5 seconds were spent
 //! again at every Stop.
 //!
-//! The answer is kept in one small file beside the store, for one project and session and one
-//! hour at the most, and for one of two things:
+//! The answer is kept in one small file beside the store, per project and session (the newest
+//! eight, so two held conversations that end their turns in turn do not throw each other's
+//! answer away and read the log again at every Stop), for
+//! one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
 //!   candidates and the sweep): anything else that is written changes it, and the readings are
 //!   made again;
@@ -26,7 +28,10 @@ const FILE: &str = "eval-ask-cache.json";
 /// How long a kept reading may be used at the most, in seconds.
 const MAX_AGE_SECS: i64 = 3600;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// How many conversations' answers are kept side by side.
+const SLOTS_KEPT: usize = 8;
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Kept {
     /// What the readings are about: `tip <seq>` or `start <record id>`.
     anchor: String,
@@ -41,7 +46,7 @@ struct Kept {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 /// A small stamp of a file: its size and modification time, or nothing when it is not there.
@@ -77,13 +82,37 @@ fn start_anchor(start_id: &str) -> String {
     format!("start {start_id}")
 }
 
-fn read_kept(db: &Path) -> Option<Kept> {
-    std::fs::read_to_string(path(db)).ok().and_then(|text| serde_json::from_str(&text).ok())
+/// The project and session of a scope (`project|session|hour`): what an answer is kept under.
+fn slot_of(scope: &str) -> &str {
+    scope.rsplit_once('|').map_or(scope, |(slot, _)| slot)
+}
+
+/// The hour of a scope, for dropping the oldest answer.
+fn hour_of(scope: &str) -> i64 {
+    scope.rsplit_once('|').and_then(|(_, hour)| hour.parse().ok()).unwrap_or(0)
+}
+
+/// Every kept answer. A file in the old one-answer shape does not parse and reads as none.
+fn read_all(db: &Path) -> std::collections::BTreeMap<String, Kept> {
+    std::fs::read_to_string(path(db)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// The answer kept for the project and session of `scope`.
+fn read_kept(db: &Path, scope: &str) -> Option<Kept> {
+    read_all(db).remove(slot_of(scope))
 }
 
 fn write_kept(db: &Path, kept: &Kept) {
-    if let Ok(text) = serde_json::to_string(kept) {
-        let _ = crate::store_dir::write(&path(db), text);
+    let file = path(db);
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
+    let mut all = read_all(db);
+    all.insert(slot_of(&kept.scope).to_string(), kept.clone());
+    while all.len() > SLOTS_KEPT {
+        let Some(oldest) = all.iter().min_by_key(|(_, k)| hour_of(&k.scope)).map(|(slot, _)| slot.clone()) else { break };
+        all.remove(&oldest);
+    }
+    if let Ok(text) = serde_json::to_string(&all) {
+        let _ = crate::store_dir::write(&file, text);
     }
 }
 
@@ -93,7 +122,7 @@ fn write_kept(db: &Path, kept: &Kept) {
 /// finds them. Only readings kept under `tip_before` move; anything else is left as it is.
 pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before: Option<i64>, start_id: &str) {
     let Some(tip_before) = tip_before else { return };
-    let Some(mut kept) = read_kept(db) else { return };
+    let Some(mut kept) = read_kept(db, &scope_of(project, session, now)) else { return };
     if kept.anchor != tip_anchor(tip_before) || kept.scope != scope_of(project, session, now) {
         return;
     }
@@ -101,9 +130,40 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
     write_kept(db, &kept);
 }
 
+/// How many verdicts the evaluation about to start will hold the report to, and
+/// how many items are owed one that it will NOT list
+/// 19b: the ask always said "1 item owed a verdict", which no evaluation lists).
+/// The evaluation lists what fired in the asked session or in another session
+/// of the project (at most the cap). An item owed a verdict that fired in no
+/// session of the project, or that did not fit under the cap, is counted
+/// store-wide, asked of no report and needs nothing now. The list is computed as the start computes it.
+pub fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
+    let (_, owed_in_project) = crate::usefulness::judgement_debt_counts(store, Some(project));
+    let started_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let reachable = model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq).ids.len();
+    let listed = reachable.min(model::store::judgement_list_cap(reachable));
+    let unlisted = owed_in_project.saturating_sub(listed);
+    let on_list = match listed {
+        0 => "No item is on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)".to_string(),
+        n => format!("{n} item(s) will be on this evaluation's verdict list (the items that fired in this session or in another session of this project, and owe a verdict)"),
+    };
+    match unlisted {
+        0 => format!("{on_list}."),
+        n => format!(
+            "{on_list}. {n} more item(s) of this project owe a verdict but are not on this list (they fired in no session of \
+             this project, or did not fit under this evaluation's cap of {}, a quarter of what could be listed, \
+             at least {} and at most {}); they hold no report and need nothing from you now.",
+            model::store::judgement_list_cap(reachable),
+            model::store::EVALUATION_JUDGEMENT_LIST_MIN,
+            model::store::EVALUATION_JUDGEMENT_LIST_MAX
+        ),
+    }
+}
+
 /// The verdict-list words and (when `want_rot`) the reason for the daily rhythm, from the kept
 /// answer when it is still valid, else worked out by the two functions and kept. `open_start`
 /// is the record of the evaluation this session has open for the project, when it has one.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn readings(
     db: &Path,
@@ -127,7 +187,7 @@ pub fn readings(
     let stamps = stamps_of(db);
     let follows_start = anchor.starts_with("start ");
     let still_valid = |k: &Kept| k.anchor == anchor && k.scope == scope && (follows_start || k.stamps == stamps);
-    let mut kept = read_kept(db).filter(still_valid).unwrap_or_else(|| Kept { anchor, scope, stamps, ..Kept::default() });
+    let mut kept = read_kept(db, &scope).filter(still_valid).unwrap_or_else(|| Kept { anchor, scope, stamps, ..Kept::default() });
     let mut changed = false;
     if kept.owed_words.is_empty() {
         kept.owed_words = owed_words();
@@ -144,15 +204,91 @@ pub fn readings(
     (kept.owed_words, if want_rot { kept.rot } else { None })
 }
 
+/// The file that keeps, per project, the last answer to "does this project show rot".
+pub const ROT_FILE: &str = "eval-rot-cache.json";
+
+/// How long that answer is used again, in seconds. Rot only moves a project between a weekly
+/// and a daily check, so an answer half an hour old changes nothing a person would notice.
+const ROT_KEPT_SECS: i64 = 30 * 60;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct RotKept {
+    at: i64,
+    rot: bool,
+}
+
+/// Whether `project` shows rot, from the answer kept in the last half hour, else worked out by
+/// `rot` and kept. A file that cannot be read or written
+/// only means it is worked out again.
+pub fn rot_kept(store: &EventStore, project: &str, now: i64, rot: impl FnOnce() -> bool) -> bool {
+    let Some(db) = store.path() else { return rot() };
+    let file = thor_core::sidecar::beside(&db, ROT_FILE);
+    let fresh = |kept: &RotKept| (0..ROT_KEPT_SECS).contains(&(now - kept.at));
+    let mut all: std::collections::BTreeMap<String, RotKept> =
+        std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    if let Some(kept) = all.get(project).filter(|kept| fresh(kept)) {
+        return kept.rot;
+    }
+    let answer = rot();
+    all.retain(|_, kept| fresh(kept));
+    all.insert(project.to_string(), RotKept { at: now, rot: answer });
+    if let Ok(text) = serde_json::to_string(&all) {
+        let _ = crate::store_dir::write(&file, text);
+    }
+    answer
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
 
+    #[test]
+    fn the_rot_answer_is_worked_out_once_per_half_hour_and_per_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_db, store) = store_in(dir.path());
+        let calls = Cell::new(0);
+        let ask = |project: &str, now: i64, answer: bool| {
+            rot_kept(&store, project, now, || {
+                calls.set(calls.get() + 1);
+                answer
+            })
+        };
+        assert!(!ask("demo", 1_000, false));
+        assert!(!ask("demo", 1_000 + ROT_KEPT_SECS - 1, true), "inside half an hour the kept answer is used");
+        assert_eq!(calls.get(), 1);
+        assert!(ask("other", 1_000, true), "another project has its own answer");
+        assert!(ask("demo", 1_000 + ROT_KEPT_SECS, true), "after half an hour it is worked out again");
+        assert_eq!(calls.get(), 3);
+    }
+
     fn store_in(dir: &Path) -> (PathBuf, EventStore) {
         let db = dir.join("thor.db");
         let store = EventStore::new(&db).unwrap();
         (db, store)
+    }
+
+    /// Two conversations that end their turns in turn each keep their own answer.
+    #[test]
+    fn two_sessions_asking_in_turn_do_not_throw_each_others_readings_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, store) = store_in(dir.path());
+        let calls = Cell::new(0);
+        let ask = |session: &str| {
+            readings(&db, &store, "demo", session, 1_000, None, false, || {
+                calls.set(calls.get() + 1);
+                "3 item(s)".to_string()
+            }, || None)
+        };
+        for _ in 0..3 {
+            ask("s1");
+            ask("s2");
+        }
+        assert_eq!(calls.get(), 2, "one reading per session, not one per Stop");
+        for n in 0..SLOTS_KEPT + 3 {
+            readings(&db, &store, "demo", &format!("more-{n}"), 1_000, None, false, || "x".to_string(), || None);
+        }
+        assert_eq!(read_all(&db).len(), SLOTS_KEPT, "the file keeps a fixed number of answers");
     }
 
     #[test]

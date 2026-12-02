@@ -3,7 +3,7 @@
 //! place. `serve::project` re-exports every name here, so each caller keeps the
 //! path it always used.
 //!
-//! WHY THIS LIVES IN `model` (step 9 of the two-tracks build). A rule's
+//! WHY THIS LIVES IN `model`. A rule's
 //! settlement (`store::settlement`) is read by the evaluation-filing gate,
 //! which runs inside `store`'s own write path, and by the Stop hook and doctor
 //! in the crates above it. A file-check rule is settled while its project has
@@ -105,7 +105,7 @@ fn known_scope_for(name: &str) -> Option<String> {
 
 /// The key two spellings of one project name share: lower case, and every run
 /// of spaces and hyphens one hyphen ("Acme tool tracking", "Acme-tool-tracking"
-/// and "acme  Tool-Tracking" are one key). Outer separators are dropped.
+/// and "acme Tool-Tracking" are one key). Outer separators are dropped.
 /// Nothing else is folded: "acme_tool" is another name.
 pub fn project_match_key(name: &str) -> String {
     let mut key = String::new();
@@ -185,7 +185,7 @@ pub fn split_scopes(scopes: &[(String, i64)]) -> Vec<Vec<(String, i64)>> {
 /// build's own name; `.thor` is 1.0's, and it is honoured because it is the
 /// one that actually exists on disk.
 ///
-/// THE DEFECT THIS CLOSES, found by auditing the migration (2026-08-03).
+/// Why: found by auditing the migration.
 /// 2.0 invented a new marker name and nothing ever wrote it: a filesystem
 /// walk finds five `.thor` markers and zero `.thor-project`. So resolution
 /// always fell through to the git-root basename. For four of the five repos
@@ -232,7 +232,7 @@ fn read_marker(dir: &Path) -> Option<String> {
 /// happens in exactly one place (CONTRACT R6).
 /// A LINKED WORKTREE resolves to the repository it belongs to, not to itself.
 ///
-/// THE DEFECT THIS CLOSES, found by auditing the migration (2026-08-03). In a
+/// Why: found by auditing the migration. In a
 /// linked worktree `.git` is a FILE, not a directory, holding a line like
 /// `gitdir: <main>/.git/worktrees/<slug>`. The old walk stopped there and
 /// handed back the worktree directory, whose basename is a generated slug.
@@ -307,27 +307,69 @@ pub fn plain_root(start_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The names of the three broad folders in every language THOR offers (nl, en,
+/// de, fr, es, it), lower case, with and without accents, each with the word the
+/// person is told. ONE list for both questions about a broad folder: the yes or
+/// no here (`is_too_broad_folder`, which `plain_root` needs) and the naming of
+/// it for a person (`serve::inventory::broad_place_with`) read it, so the two can
+/// never disagree about a folder: a German person's `Dokumente` is a broad folder
+/// for both.
+pub const BROAD_FOLDER_NAMES: [(&str, &str); 17] = [
+    ("desktop", "Desktop"),
+    ("bureaublad", "Desktop"),
+    ("schreibtisch", "Desktop"),
+    ("bureau", "Desktop"),
+    ("escritorio", "Desktop"),
+    ("scrivania", "Desktop"),
+    ("documents", "Documents"),
+    ("documenten", "Documents"),
+    ("dokumente", "Documents"),
+    ("documentos", "Documents"),
+    ("documenti", "Documents"),
+    ("downloads", "Downloads"),
+    ("download", "Downloads"),
+    ("t\u{e9}l\u{e9}chargements", "Downloads"),
+    ("telechargements", "Downloads"),
+    ("descargas", "Downloads"),
+    ("scaricati", "Downloads"),
+];
+
+/// The word for a person ("Desktop", "Documents" or "Downloads") when `name`
+/// (any case) is the name of a broad folder in one of the languages, else `None`.
+pub fn broad_folder_label(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    BROAD_FOLDER_NAMES.iter().find(|(known, _)| *known == lower).map(|(_, label)| *label)
+}
+
 /// Whether `dir` is far too broad to be one project: the home folder, a drive
-/// root, or Desktop, Documents or Downloads directly in the home folder (also
-/// inside a OneDrive folder there). Twin of `serve::inventory::broad_place`,
-/// which names the folder for a person; this one only answers yes or no and
-/// lives here because `plain_root` needs it.
+/// root, or Desktop, Documents or Downloads (in any of the languages of
+/// `BROAD_FOLDER_NAMES`) directly in the home folder (also inside a OneDrive
+/// folder there). Twin of `serve::inventory::broad_place`, which names the
+/// folder for a person; this one only answers yes or no and lives here because
+/// `plain_root` needs it. The home folder is `USERPROFILE`, then `HOME`.
 pub fn is_too_broad_folder(dir: &Path) -> bool {
+    let home = crate::claude_dirs::home_dir();
+    is_too_broad_folder_with(home.as_deref(), dir)
+}
+
+/// `is_too_broad_folder` with the home folder given, so a test never has to
+/// change the environment of a process that other tests share.
+pub fn is_too_broad_folder_with(home: Option<&Path>, dir: &Path) -> bool {
     let form = |p: &Path| p.display().to_string().replace('\\', "/").trim_end_matches('/').to_lowercase();
     let d = form(dir);
     if d.is_empty() || d.ends_with(':') || dir.parent().is_none_or(|p| p.as_os_str().is_empty()) {
         return true;
     }
-    let Some(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok() else { return false };
-    let h = form(Path::new(&home));
+    let Some(home) = home else { return false };
+    let h = form(home);
     if d == h {
         return true;
     }
-    let name = dir.file_name().and_then(|n| n.to_str()).map(str::to_lowercase).unwrap_or_default();
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let parent = dir.parent().map(form).unwrap_or_default();
     let in_home = parent == h
         || parent.strip_prefix(&format!("{h}/")).is_some_and(|rest| !rest.contains('/') && rest.starts_with("onedrive"));
-    in_home && ["desktop", "bureaublad", "documents", "documenten", "downloads", "download"].contains(&name.as_str())
+    in_home && broad_folder_label(name).is_some()
 }
 
 /// The root of the LINKED WORKTREE `start_dir` sits in - the directory that
@@ -338,7 +380,7 @@ pub fn is_too_broad_folder(dir: &Path) -> bool {
 /// Exists for the one question `git_root` deliberately hides: "is the place
 /// I am working in a worktree, and where is it". Every check is judged
 /// against the main checkout (`git_root`), which is what doctor and the
-/// commit gates see - and measured on 2026-09-26, a session attached a
+/// commit gates see - and a session attached a
 /// `contains` check to code that existed only in its own worktree: stored
 /// without complaint, it then blocked every commit on main for eleven
 /// minutes. A caller that knows the worktree can refuse that before it is
@@ -383,7 +425,7 @@ fn main_root_of_worktree(dot_git_file: &Path) -> Option<PathBuf> {
     let content = std::fs::read_to_string(dot_git_file).ok()?;
     let gitdir = content.lines().find_map(|l| l.trim().strip_prefix("gitdir:"))?.trim();
     let gitdir = Path::new(gitdir);
-    // <main>/.git/worktrees/<slug>  ->  <main>
+    // <main>/.git/worktrees/<slug> -> <main>
     let worktrees = gitdir.parent()?;
     if worktrees.file_name()? != "worktrees" {
         return None;
@@ -535,7 +577,7 @@ fn url_rewrites(text: &str) -> Vec<(String, String)> {
 /// The rewrites of the user's own git configuration (`GIT_CONFIG_GLOBAL`, else
 /// `~/.gitconfig` and the XDG file). Empty when none can be read.
 fn user_url_rewrites() -> Vec<(String, String)> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    let home = crate::claude_dirs::home_dir();
     let mut files: Vec<PathBuf> = Vec::new();
     match std::env::var_os("GIT_CONFIG_GLOBAL") {
         Some(path) => files.push(PathBuf::from(path)),
@@ -698,11 +740,11 @@ pub fn binds_the_file(item: &Item, path: &str) -> bool {
     })
 }
 
-/// `Blocker::AnchorFull` for a contains or absent check on `path` (step 24)
+/// `Blocker::AnchorFull` for a contains or absent check on `path`
 /// that the rule is not anchored to, when the file is really in the
 /// registered checkout `root` and the one fix - anchoring the rule to it - is
 /// refused because that place already holds the most facts a place ever
-/// shows, AND no fact there honestly gives way (step 26: every one is a rule
+/// shows, AND no fact there honestly gives way (every one is a rule
 /// whose check can refuse and is heavier). The same rule `crowded_path_anchor`
 /// applies to a `path_exists` check: the rule keeps its true check and is
 /// counted apart. With an honest exit the place is the agent's to clear
@@ -716,7 +758,7 @@ pub fn crowded_file_anchor(store: &EventStore, item: &Item, root: &Path, path: &
 /// The full place a contains or absent check on `path` needs as its anchor
 /// (the rule is not anchored to it, the file is really in the registered
 /// checkout `root`), with its occupants and whether an honest exit exists -
-/// `None` while the place has room (step 26). With an exit, making room is
+/// `None` while the place has room. With an exit, making room is
 /// the AGENT's (`FullPlace::agent_line`); without one, it is THOR's own point
 /// (`crowded_file_anchor`).
 pub fn full_file_place(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<crate::store::FullPlace> {
@@ -739,7 +781,7 @@ pub fn is_file_check(check: &Check) -> bool {
 /// 26: every occupant is a rule whose check can refuse and is heavier). `None`
 /// for any other state: a file that is gone is a rotten check with a different
 /// fix, and a place with room - or a full one with an honest exit - is the
-/// agent's to make (step 22, C3b B4; step 26).
+/// agent's to make.
 pub fn crowded_path_anchor(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<Blocker> {
     full_path_place(store, item, root, path)
         .filter(|place| !place.honest_exit)
@@ -748,7 +790,7 @@ pub fn crowded_path_anchor(store: &EventStore, item: &Item, root: &Path, path: &
 
 /// `full_file_place` for a `path_exists` check on `path` whose literal the
 /// text does not name (A4 refuses it): the full place, its occupants and
-/// whether an honest exit exists - `None` while it has room (step 26).
+/// whether an honest exit exists - `None` while it has room.
 pub fn full_path_place(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<crate::store::FullPlace> {
     if crate::gate::unnamed_literals(item).is_empty() || !root.join(path).exists() {
         return None;
@@ -795,7 +837,7 @@ pub fn check_root(store: &EventStore, item: &Item) -> Result<PathBuf, RootProble
 ///   copy cannot be used (`registered_checkout` fails: none registered, the
 ///   folder gone, not a checkout top, a linked worktree, or resolving to
 ///   another project). A rule with NO project whose check reads a file is
-///   `Blocker::global_rules` (step 20, K10): it has no working copy anywhere,
+///   `Blocker::global_rules`: it has no working copy anywhere,
 ///   and giving it a project would narrow a rule meant for every repository.
 /// - `WorkingTreeDiffers` - a `contains` check whose literals the text names
 ///   (A4 holds, which the retest asks first), whose file is in the registered
@@ -812,7 +854,7 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return None;
     }
     // A rule with no project has no working copy at all to try a file check
-    // in (step 20, K10): blocked, counted apart, the owner's to decide.
+    // in: blocked, counted apart, the owner's to decide.
     let Some(project) = crate::normalize::normalize_project(item.project.as_deref()) else {
         return Some(Blocker::global_rules());
     };
@@ -824,7 +866,7 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return crowded_path_anchor(store, item, &root, path);
     }
     // A contains or absent check the rule is not anchored to, on a place that
-    // is already full (step 24): the owner's decision, as for path_exists.
+    // is already full: the owner's decision, as for path_exists.
     if let Check::Contains { path, .. } | Check::Absent { path, .. } | Check::AbsentAll { path, .. } = check {
         if let Some(blocker) = crowded_file_anchor(store, item, &root, path) {
             return Some(blocker);
@@ -838,6 +880,43 @@ pub fn read_time_blocker(store: &EventStore, item: &Item) -> Option<Blocker> {
         return None;
     }
     in_blob(&root, &default_branch(&root), path, literal).then(|| Blocker::WorkingTreeDiffers { path: path.clone() })
+}
+
+#[cfg(test)]
+mod broad_folder_tests {
+    use super::*;
+
+    /// Model side: every name of the one list is too broad directly in the home
+    /// folder, in any case, also inside a OneDrive folder there, and nowhere else.
+    #[test]
+    fn every_broad_folder_name_of_every_language_is_too_broad_in_the_home_folder() {
+        let home = Path::new("/home/x");
+        assert_eq!(BROAD_FOLDER_NAMES.len(), 17);
+        for (name, label) in BROAD_FOLDER_NAMES {
+            assert!(is_too_broad_folder_with(Some(home), &home.join(name)), "{name} in the home folder");
+            let capitalised: String = name.chars().next().into_iter().flat_map(char::to_uppercase).chain(name.chars().skip(1)).collect();
+            assert!(is_too_broad_folder_with(Some(home), &home.join(&capitalised)), "{capitalised} in the home folder");
+            assert!(is_too_broad_folder_with(Some(home), &home.join("OneDrive").join(name)), "{name} in OneDrive");
+            assert!(!is_too_broad_folder_with(Some(home), &home.join("projects").join(name)), "{name} deeper down is a folder like any other");
+            assert_eq!(broad_folder_label(name), Some(label));
+            assert_eq!(broad_folder_label(&capitalised), Some(label), "the word is found in any case");
+        }
+        // The German, French, Spanish and Italian names the old list did not know.
+        for name in ["Dokumente", "Schreibtisch", "T\u{e9}l\u{e9}chargements", "Telechargements", "Descargas", "Documentos", "Escritorio", "Scrivania", "Documenti", "Scaricati"] {
+            assert!(is_too_broad_folder_with(Some(home), &home.join(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_subject_folder_and_a_missing_home_are_not_too_broad_by_name() {
+        let home = Path::new("/home/x");
+        assert!(!is_too_broad_folder_with(Some(home), &home.join("Kitchen renovation")));
+        assert!(!is_too_broad_folder_with(Some(home), &home.join("Documents and more")));
+        assert!(is_too_broad_folder_with(Some(home), home), "the home folder itself");
+        assert!(is_too_broad_folder_with(None, Path::new("C:\\")), "a drive root, whoever the home folder is");
+        assert!(!is_too_broad_folder_with(None, &home.join("Dokumente")), "without a home folder only roots are broad");
+        assert_eq!(broad_folder_label("Kitchen"), None);
+    }
 }
 
 #[cfg(test)]

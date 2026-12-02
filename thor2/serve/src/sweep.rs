@@ -3,7 +3,7 @@
 //! 30 days (`corpus`), through the very functions the hook uses
 //! (`guard_verdict::pre_tool_in`, `respond::guard_verdict_in_turn`).
 //!
-//! WHY. The owner's standard (2026-10-09): THOR must work whatever kind of
+//! WHY. The owner's standard: THOR must work whatever kind of
 //! work is done, without him hunting for defects. Two one-off sweeps that day
 //! replayed 146,000 real calls and 6,600 real replies and found twelve rules
 //! with false blocks and 21 false answer-guard triggers that no review had
@@ -21,10 +21,10 @@
 //!   same call (tool, folder, input) was later made again, was not refused, and
 //!   ran. Something got past the rule: it was weakened, approved or walked
 //!   around.
-//! A rule bound to the owner's go (`owner-approval`) is never flagged by
-//! either: it is meant to let a call through once he said so.
-//! The rest of the K are calls the rule really refused (or would refuse) and
-//! nobody has said were fine; they are in `serve sweep`, not in the nag.
+//!   A rule bound to the owner's go (`owner-approval`) is never flagged by
+//!   either: it is meant to let a call through once he said so.
+//!   The rest of the K are calls the rule really refused (or would refuse) and
+//!   nobody has said were fine; they are in `serve sweep`, not in the nag.
 //!
 //! WHAT IT KEEPS (`sweep-state.json`, beside the store): per distinct call
 //! that some rule would refuse, the rules and its latest occurrences; per rule
@@ -75,7 +75,7 @@ const NOTE_CANDIDATES_MAX: usize = 25_000;
 pub const NAMED_MAX: usize = 6;
 
 pub fn state_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(STATE_FILE)
+    thor_core::sidecar::beside(db, STATE_FILE)
 }
 
 /// FNV-1a, 64 bit, as 16 hex digits: stable across builds and platforms.
@@ -265,10 +265,7 @@ fn save_state(db: &Path, state: &State) {
         return;
     }
     if let Ok(text) = serde_json::to_string(state) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 
@@ -944,7 +941,7 @@ fn sweep_replies(db: &Path, state: &mut ReplyState, deadline: Instant, now: i64,
         if row.cut || (!fresh && dirty.is_empty()) {
             continue;
         }
-        if tried % 8 == 0 && Instant::now() >= deadline {
+        if tried.is_multiple_of(8) && Instant::now() >= deadline {
             finished = false;
             break;
         }
@@ -1025,6 +1022,14 @@ fn build_report(store: &EventStore, state: &State) -> Report {
     let mut calls: Vec<RuleLine> = Vec::new();
     for (id, hits) in per_rule {
         let item = &rules[&id];
+        // A RULE THAT CHANGED SINCE IT WAS SWEPT IS NOT JUDGED ON WHAT IT WAS. The hits on file
+        // are those of the rule as the sweep read it. Once a session narrows it, they would keep
+        // flagging the rule (and keep its project on the daily check) until some later sweep
+        // got to it, and nothing a session did could clear it.
+        // The next sweep tries the changed rule again and says what it refuses now.
+        if state.calls.fps.get(&id).is_some_and(|swept| *swept != fingerprint(item)) {
+            continue;
+        }
         let owner = is_owner_approval(item);
         let since = rule_changed_at(store, &id);
         let mut ran: Vec<&Hit> = Vec::new();

@@ -88,6 +88,12 @@ fn remove_store_files(db: &Path) {
     }
 }
 
+/// The one next step when a copy and its backup no longer fit together: build
+/// the copy again from the backup, with `--rebuild`.
+fn rebuild_step(db: &Path) -> String {
+    format!("Next step: run sync pull --rebuild --db \"{}\" to build the copy again from the backup; nothing on the main machine changes.", db.display())
+}
+
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("git");
     command
@@ -98,11 +104,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let mut child = command.spawn().map_err(|e| anyhow::anyhow!("git could not be started ({e})"))?;
     let started = Instant::now();
     loop {
@@ -201,6 +203,23 @@ fn pull_whole(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker: 
     let (tip, tip_hash) = if rebuild { (0, String::new()) } else { copy_tip(db)? };
     let source_event = last_event_of(segments.last().expect("checked non-empty"))?;
     let source_last = source_event.seq;
+    // A copy is a prefix of its source. One that is AHEAD of it, or that ends in
+    // another event than the source holds at the same place, is not "up to
+    // date": the source went back (the main memory was restored from an older
+    // backup) and the copy holds what the main memory no longer has. A source
+    // no longer than the copy is only up to date when its last event is the copy's.
+    if !rebuild && source_last < tip {
+        bail!(
+            "this copy is ahead of its backup (the copy is at event {tip}, the backup at {source_last}): the main memory was probably restored from an older backup. {}",
+            rebuild_step(db)
+        );
+    }
+    if !rebuild && source_last == tip && tip > 0 && source_event.this_hash != tip_hash {
+        bail!(
+            "this copy and its backup are both at event {tip} but hold different history: the main memory was probably restored from an older backup and has grown again. {}",
+            rebuild_step(db)
+        );
+    }
     if source_last <= tip && !rebuild {
         marker.source_seq = source_last;
         marker.source_hash = source_event.this_hash;
@@ -247,6 +266,7 @@ impl Drop for Source {
 }
 
 /// Delete a folder tree, including the read-only files git leaves in it.
+// The Windows read-only attribute is cleared here; clippy's concern is the world-writable mode bit on Unix.
 #[allow(clippy::permissions_set_readonly_false)]
 fn remove_tree(path: &Path) {
     fn writable(path: &Path) {
@@ -353,7 +373,7 @@ fn for_each_event(segments: &[PathBuf], mut visit: impl FnMut(&ShippedEvent) -> 
             if event.seq != expected {
                 bail!("the source does not run in order: expected seq {expected}, found {}", event.seq);
             }
-            let kind = thor_core::event_store::EventKind::from_str(&event.kind)
+            let kind = thor_core::event_store::EventKind::from_name(&event.kind)
                 .with_context(|| format!("unknown event kind '{}' at seq {} (this program is older than the source)", event.kind, event.seq))?;
             let canonical = thor_core::event_store::canonical_repr_parts(
                 kind,
@@ -381,7 +401,10 @@ fn pull_selective(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, mark
         return Ok(PullOutcome::UpToDate { tip: if db.is_file() { copy_tip(db)?.0 } else { 0 } });
     };
     let dir = source.root.join(subdir);
-    install_rulebook(db, &dir);
+    // NO reply rulebook here: the owner's own reply rules name him and his
+    // projects, which is exactly what a copy that holds only part of the memory
+    // is chosen to leave out. Only a copy of the whole memory gets them
+    // (`pull_whole`); this one keeps the small default file the setup wrote.
     let segments = segment_files(&dir).with_context(|| format!("no backup segments in {}", dir.display()))?;
     if segments.is_empty() {
         bail!("no events-NNNN.jsonl in {}", dir.display());
@@ -487,7 +510,8 @@ fn stage_and_swap(db: &Path, staged: &Path, segments: &[PathBuf], tip: i64, tip_
             match store.ingest_batch(batch)? {
                 IngestOutcome::Applied { applied: n, .. } => *applied += n,
                 IngestOutcome::Rejected { reason, at_seq, .. } => {
-                    bail!("the source does not continue this copy (seq {at_seq}): {reason}")
+                    // The next step comes before the detail: the marker keeps only the first 300 characters.
+                    bail!("the source does not continue this copy (it breaks at seq {at_seq}). {} Detail: {reason}", rebuild_step(db))
                 }
             }
             batch.clear();
@@ -573,7 +597,20 @@ pub fn carry_rulebook(db: &Path, out_dir: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     std::fs::create_dir_all(out_dir)?;
-    std::fs::copy(&source, out_dir.join(RULEBOOK_FILE))?;
+    // In one piece: a copy cut off halfway would travel to every machine that pulls it.
+    serve::store_dir::write_always(&out_dir.join(RULEBOOK_FILE), std::fs::read(&source)?)?;
+    Ok(true)
+}
+
+/// Bring the reply rulebook back from a backup folder after a restore: copied beside the store
+/// when the backup carries one and none is there yet. `Ok(true)` when it was copied.
+pub fn restore_rulebook(db: &Path, backup_dir: &Path) -> std::io::Result<bool> {
+    let source = backup_dir.join(RULEBOOK_FILE);
+    let dest = serve::respond::default_rulebook_path(db);
+    if !source.is_file() || dest.exists() {
+        return Ok(false);
+    }
+    serve::store_dir::write_always(&dest, std::fs::read(&source)?)?;
     Ok(true)
 }
 
@@ -588,9 +625,9 @@ fn install_rulebook(db: &Path, backup_dir: &Path) {
         if existing == wanted {
             return;
         }
-        let _ = std::fs::write(side(&dest, ".bak"), existing);
+        let _ = serve::store_dir::write_always(&side(&dest, ".bak"), existing);
     }
-    let _ = std::fs::write(&dest, wanted);
+    let _ = serve::store_dir::write_always(&dest, wanted);
 }
 
 /// When git refused a folder as "dubious ownership", the exact line that
@@ -839,6 +876,59 @@ mod tests {
         let err = pull(&w.copy, &opts(&w)).unwrap_err().to_string();
         assert!(err.contains("fork") || err.contains("does not continue"), "{err}");
         assert!(bytes == std::fs::read(&w.copy).unwrap());
+    }
+
+    /// A backup folder holding a log of `count` events whose content is unlike the
+    /// one `world` builds: what a restored main memory looks like, replaced in place.
+    fn replace_the_backup_with_another_history(w: &World, count: usize) -> EventStore {
+        let other = tempfile::tempdir().unwrap();
+        let mut main = EventStore::new(&other.path().join("m.db")).unwrap();
+        for i in 0..count {
+            model::store::declare(&mut main, "s", "s", "s", &rule(&format!("restored{i}"))).unwrap();
+        }
+        for f in segment_files(&w.repo.join("thor2")).unwrap() {
+            std::fs::remove_file(f).unwrap();
+        }
+        export_segments(&main, &w.repo.join("thor2"), 2_000).unwrap();
+        main
+    }
+
+    /// The main memory was restored from an OLDER backup, so the backup is
+    /// shorter than the copy. That is not "up to date": the copy holds events the
+    /// main memory no longer has, and the way out is named.
+    #[test]
+    fn a_copy_that_is_ahead_of_a_restored_backup_is_not_called_up_to_date() {
+        let w = world(12);
+        pull(&w.copy, &opts(&w)).unwrap();
+        let bytes = std::fs::read(&w.copy).unwrap();
+        replace_the_backup_with_another_history(&w, 6);
+
+        let err = pull(&w.copy, &opts(&w)).expect_err("a copy ahead of its source is not up to date").to_string();
+
+        assert!(err.contains("ahead of its backup") && err.contains("--rebuild"), "{err}");
+        assert!(bytes == std::fs::read(&w.copy).unwrap(), "the copy is left as it was");
+        let said = copy_mode::read_marker(&w.copy).last_error;
+        assert!(said.contains("--rebuild"), "the session line carries the next step too: {said}");
+
+        // And the step it names really builds the copy again from the backup.
+        let rebuilt = pull(&w.copy, &PullOptions { rebuild: true, ..opts(&w) }).unwrap();
+        assert!(matches!(rebuilt, PullOutcome::Updated { .. }), "{rebuilt:?}");
+        assert_eq!(tip_of(&w.copy).0, 6, "the copy now ends where the backup ends");
+        assert_eq!(copy_mode::read_marker(&w.copy).last_error, "");
+    }
+
+    /// The same length but another history at the end: the copy and the
+    /// backup do not fit together either.
+    #[test]
+    fn a_copy_and_a_backup_of_the_same_length_with_another_history_are_not_called_up_to_date() {
+        let w = world(8);
+        pull(&w.copy, &opts(&w)).unwrap();
+        let (copy_tip_seq, _) = tip_of(&w.copy);
+        replace_the_backup_with_another_history(&w, copy_tip_seq as usize);
+
+        let err = pull(&w.copy, &opts(&w)).expect_err("another history at the same length is not up to date").to_string();
+
+        assert!(err.contains("different history") && err.contains("--rebuild"), "{err}");
     }
 
     #[test]
@@ -1239,10 +1329,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"owner rules\"]");
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "[\"default\"]", "the file that was there is kept");
 
-        // An identical file is left alone: no churn in the .bak.
+        // An identical file is left alone: no churn in the.bak.
         std::fs::write(side(&beside, ".bak"), "marker").unwrap();
         pull(&w.copy, &opts(&w)).unwrap();
         assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "marker");
+    }
+
+    /// The owner's reply rulebook names him and his projects. A copy that
+    /// holds only part of the memory must not get it; a copy of the whole memory does.
+    #[test]
+    fn a_selective_copy_never_gets_the_owners_reply_rulebook_and_a_whole_one_does() {
+        let w = mixed_world();
+        let main_db = w._dir.path().join("main.db");
+        std::fs::write(main_db.parent().unwrap().join(RULEBOOK_FILE), "[\"names the owner and a project\"]").unwrap();
+        assert!(carry_rulebook(&main_db, &w.repo.join("thor2")).unwrap());
+        let beside = serve::respond::default_rulebook_path(&w.copy);
+
+        pull(&w.copy, &selecting(&w, &["alpha"], true)).unwrap();
+        assert!(!beside.exists(), "a copy that holds only part of the memory gets none of the owner's reply rules");
+        let bytes = bytes_of_copy(&w.copy);
+        assert!(!contains(&bytes, "names the owner"), "and they are not in the copy file either");
+
+        pull(&w.copy, &PullOptions { whole: true, ..remembered(&w) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"names the owner and a project\"]", "the whole memory was chosen");
     }
 
     #[test]

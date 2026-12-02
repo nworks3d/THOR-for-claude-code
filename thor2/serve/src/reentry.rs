@@ -128,7 +128,7 @@ pub fn mark_child(command: &mut Command) {
 mod tests {
     use super::*;
 
-    /// THE DEFECT THIS PREVENTS: an ordinary hook invocation - no
+    /// Why: an ordinary hook invocation - no
     /// `THOR_JUDGE_DEPTH` anywhere in its environment at all - is ever read
     /// as reentrant. This must be the invisible, default case: absent parses
     /// to depth 0, and depth 0 is not reentrant.

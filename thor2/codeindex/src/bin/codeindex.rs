@@ -72,6 +72,9 @@ fn run() -> Result<(), String> {
                     hit.path, hit.start_line, hit.end_line, hit.commit_id, hit.text
                 );
             }
+            if let Some(note) = answer.note() {
+                println!("{note}");
+            }
             Ok(())
         }
         _ => Err(usage()),

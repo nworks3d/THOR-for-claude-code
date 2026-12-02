@@ -2,7 +2,7 @@
 //! end to end through the real compiled `serve hook` binary - read-only: it
 //! informs, and never refuses a read.
 //!
-//! MEASURED (2026-09-26): no shape of Grep or Glob call fired a single path or
+//! MEASURED: no shape of Grep or Glob call fired a single path or
 //! directory rule. The hook read a file only from `file_path`, which Read,
 //! Write and Edit carry; Grep and Glob name theirs in `path`, so a search in a
 //! file or folder the memory has a warning about went by without it.
@@ -66,7 +66,7 @@ fn fixture(dir: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// A session of its own for every call: a fact is shown once per context
-/// (step 28), and each call here asks what THAT call draws.
+/// And each call here asks what THAT call draws.
 static NEXT_SESSION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn run_hook(db: &Path, cwd: &Path, tool: &str, input: serde_json::Value) -> String {
@@ -169,7 +169,7 @@ fn a_search_is_never_refused() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

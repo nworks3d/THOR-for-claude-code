@@ -57,7 +57,7 @@ fn project_of(value: Option<&str>) -> Option<String> {
 
 impl Classes {
     pub fn observe(&mut self, event: &ShippedEvent) {
-        let Some(kind) = EventKind::from_str(&event.kind) else { return };
+        let Some(kind) = EventKind::from_name(&event.kind) else { return };
         let class = self.entities.entry(event.entity_id.clone()).or_default();
         match kind {
             EventKind::FactCreated | EventKind::FactRevised | EventKind::FactSuperseded => match model::store::parse_body(&event.body) {
@@ -141,7 +141,7 @@ impl Rewriter {
         if !self.keep.contains(&event.entity_id) {
             return Ok(None);
         }
-        let Some(kind) = EventKind::from_str(&event.kind) else {
+        let Some(kind) = EventKind::from_name(&event.kind) else {
             bail!("unknown event kind '{}' at seq {} (this program is older than the source)", event.kind, event.seq);
         };
         let body = match kind {

@@ -88,6 +88,39 @@ fn shrink_text(text: &mut String) {
     *text = out;
 }
 
+/// The command of a tool call when it is too long to be read in one piece, exactly as it came
+/// in. Taken BEFORE `clamp_payload` cuts the payload: the cut keeps the two ends and drops the
+/// middle, and a write that stands in the middle would then pass every guard.
+pub fn uncut_command(payload: &serde_json::Value) -> Option<String> {
+    let command = payload.get("tool_input")?.get("command")?.as_str()?;
+    (command.len() > MAX_TOOL_TEXT_BYTES).then(|| command.to_string())
+}
+
+/// A too long command in pieces the guards that refuse can read one by one, so no line of it
+/// goes unread: whole lines, at most half the limit per piece. A single line longer than that
+/// is one piece, shrunk the way every long text is (its padding cut, its ends kept).
+pub fn pieces(command: &str) -> Vec<String> {
+    let limit = MAX_TOOL_TEXT_BYTES / 2;
+    let mut out: Vec<String> = Vec::new();
+    let mut piece = String::new();
+    for line in command.split_inclusive('\n') {
+        if !piece.is_empty() && piece.len() + line.len() > limit {
+            out.push(std::mem::take(&mut piece));
+        }
+        if line.len() > limit {
+            let mut long = line.to_string();
+            shrink_text(&mut long);
+            out.push(long);
+        } else {
+            piece.push_str(line);
+        }
+    }
+    if !piece.is_empty() {
+        out.push(piece);
+    }
+    out
+}
+
 fn clamp_texts(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::String(s) => shrink_text(s),
@@ -177,7 +210,7 @@ mod extreme_input_tests {
 // file-based checks a real Edit/Write already goes through, so the same
 // rule refuses both.
 //
-// THE SAME SEGMENTS AS EVERY COMMAND TOOTH (the door, 2026-09-28). The call
+// THE SAME SEGMENTS AS EVERY COMMAND TOOTH (the door). The call
 // is read with `serve::shell::segments`, the one tokenizer: a write on its
 // own line after a `cd` (`cd x<NL>rm f`), inside `$(...)`, or inside a
 // `bash -lc '...'` that is not at the head of the line is found, where the
@@ -772,7 +805,7 @@ mod tests {
         assert_eq!(shell_write_targets(": > f"), vec![emptied("f")], "the shell no-op idiom names no producer either");
     }
 
-    /// RH1 (field test 15): the redirect of `{ ...; } > f` and `( ... ) > f`
+    /// RH1: the redirect of `{ ...; } > f` and `( ... ) > f`
     /// belongs to the group, not to a command of its own, and the group's
     /// commands are what write the file - it is rewritten, never emptied.
     #[test]
@@ -865,7 +898,7 @@ mod tests {
 
     // ------------------------------------- the same segments as every tooth
     //
-    // The shapes the old tokenizer missed (measured against it: a newline was
+    // The shapes the old tokenizer missed
     // a space, `$(...)` was never read, and a wrapper was unwrapped only at
     // the head of the line), and the ones that must stay data.
 

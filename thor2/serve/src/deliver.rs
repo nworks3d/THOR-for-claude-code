@@ -20,7 +20,7 @@ use thor_core::event_store::{EventKind, EventStore};
 /// What a likely secret is replaced by.
 pub const REDACTED: &str = "[redacted]";
 
-/// `text` with likely secrets replaced by `[redacted]` (step 31). The log keeps
+/// `text` with likely secrets replaced by `[redacted]`. The log keeps
 /// the command a fact fired on, and so do its backups: a token typed in a
 /// command line must not go with it. Four shapes, in this order:
 ///
@@ -106,7 +106,7 @@ pub fn record_delivery(
 
 /// The session id of the `i`-th of several firings of one fact in a fixture:
 /// the first is `base` itself, every other one a session of its own. The
-/// judgement debt counts a fact once per session (step 28), so a fixture that
+/// judgement debt counts a fact once per session, so a fixture that
 /// wants "fired N times" has to fire it in N sessions.
 pub fn nth_session(base: &str, i: usize) -> String {
     match i {
@@ -124,22 +124,22 @@ pub fn nth_session(base: &str, i: usize) -> String {
 /// UTF-8 command (a path with a non-ASCII directory name, say) is never cut
 /// mid-codepoint.
 ///
-/// 400 since step 30 (field test 5, defect D2): at 120 most real `ssh ...
-/// docker exec ... sh -c "..."` calls were cut, the trial of a rule could not
+/// 400: at 120 most real `ssh...
+/// docker exec... sh -c "..."` calls were cut, the trial of a rule could not
 /// see the literal in them, and "would refuse 0" was read as safe. Events an
 /// older build wrote stay cut at `LEGACY_TRIGGER_LIMIT`.
 pub const TRIGGER_LIMIT: usize = 400;
 
-/// What a build before step 30 kept of a trigger. Only read, to recognise a
+/// What a build kept of a trigger. Only read, to recognise a
 /// cut call in an old event.
 pub const LEGACY_TRIGGER_LIMIT: usize = 120;
 
 /// Record one `ItemServed` event per shown item id, each carrying `trigger`
 /// - see `ItemServed::trigger`'s own doc comment for what the three shapes
-/// (a command, a file path, or `"session start"`) mean and the defect naming
-/// them closes. Every other behaviour (fail-open on a broken log, one event
-/// per id) is identical to `record_delivery` above, which is now simply this
-/// function called with `None`.
+///   (a command, a file path, or `"session start"`) mean and the defect naming
+///   them closes. Every other behaviour (fail-open on a broken log, one event
+///   per id) is identical to `record_delivery` above, which is now simply this
+///   function called with `None`.
 ///
 /// `trigger` is truncated to `TRIGGER_LIMIT` HERE, once, rather than trusted
 /// to every caller: `bin/serve.rs`'s own call sites pass a raw command line
@@ -181,7 +181,7 @@ fn append_served(
 
 /// `record_delivery_with_trigger`, keeping for each item the part of `trigger`
 /// AROUND the item's own anchors (`anchors_of` gives them per id) instead of
-/// the first `TRIGGER_LIMIT` characters (step 27, D9). Field case 2026-10-01:
+/// the first `TRIGGER_LIMIT` characters. Field case
 /// a long command named an item's file far from its start, the head was all
 /// that was kept, and the evaluation was shown "...ESTIMATOR.md CL" as the
 /// place the item fired. The excerpt carries its own "..." marks, as
@@ -206,8 +206,8 @@ pub fn record_delivery_around_anchors(
 /// Record what the write guard actually DID: refused a call, or stood aside
 /// with something outstanding it chose not to raise again this session.
 ///
-/// The stand-aside used to mean "a call it had already refused once", which is
-/// what the file and command arms did until 2026-08-08. Neither does any more -
+/// The stand-aside does not mean "a call it had already refused once", which is
+/// what the file and command arms did. Neither does any more -
 /// no prohibition stands aside at all. What is left is the stale-rule nudge at
 /// Stop, which holds off for the rest of a session after it has been paid once.
 ///
@@ -215,42 +215,15 @@ pub fn record_delivery_around_anchors(
 /// person it refused. A gate that quietly declines to look is visible to
 /// nobody, which is exactly how the once-per-session marker survived from the
 /// first day of 2.0 until four separate reviews read it out loud on
-/// 2026-08-08. Until this function existed, nothing in the log recorded that
+/// Until this function existed, nothing in the log recorded that
 /// enforcement had happened at all: the gate was the whole reason this
 /// version was built and the one capability with no measurement, which is the
 /// third time this project has been caught by that exact shape.
 ///
 /// Fail-silent like every other telemetry write here: a log that cannot take
 /// a measurement must never cost a refusal.
-pub fn record_gate_outcome(
-    store: &mut EventStore,
-    session_id: &str,
-    lineage_id: &str,
-    actor: &str,
-    at: &str,
-    refused: bool,
-    entity_id: &str,
-    target: &str,
-) {
-    record_gate_outcome_for_call(store, session_id, lineage_id, actor, at, refused, entity_id, target, None);
-}
-
-/// `record_gate_outcome`, also carrying the id of the tool call the outcome
-/// was about (`tool_use_id` in the hook's payload), so the call can later be
-/// found in the session's own transcript (`serve::attest`). A refusal with no
-/// id can never be checked there, and is never counted as field evidence.
-#[allow(clippy::too_many_arguments)]
-pub fn record_gate_outcome_for_call(
-    store: &mut EventStore,
-    session_id: &str,
-    lineage_id: &str,
-    actor: &str,
-    at: &str,
-    refused: bool,
-    entity_id: &str,
-    target: &str,
-    tool_use_id: Option<&str>,
-) {
+pub fn record_gate_outcome(store: &mut EventStore, outcome: &GateOutcome) {
+    let GateOutcome { session_id, lineage_id, actor, at, refused, entity_id, target, tool_use_id } = *outcome;
     let mut body = serde_json::json!({ "at": at, "target": redact_secrets(target) });
     if let Some(id) = tool_use_id.filter(|id| !id.trim().is_empty()) {
         body["tool_use_id"] = serde_json::Value::String(id.to_string());
@@ -263,6 +236,32 @@ pub fn record_gate_outcome_for_call(
     let _ = store.append_event(session_id, lineage_id, actor, kind, entity_id, None, &body);
 }
 
+/// What the write guard did with one call, for `record_gate_outcome`.
+#[derive(Clone, Copy)]
+pub struct GateOutcome<'a> {
+    pub session_id: &'a str,
+    pub lineage_id: &'a str,
+    pub actor: &'a str,
+    /// When it happened (an ISO 8601 timestamp).
+    pub at: &'a str,
+    /// A refusal (`true`) or a stand-aside (`false`).
+    pub refused: bool,
+    /// The rule it was about, or the name of the guard that stood aside.
+    pub entity_id: &'a str,
+    /// The call, as the log keeps it (secrets blanked).
+    pub target: &'a str,
+    /// The id of the tool call (`tool_use_id` in the hook's payload), so the call can later be
+    /// found in the session's own transcript (`serve::attest`). A refusal with no id can never
+    /// be checked there, and is never counted as field evidence.
+    pub tool_use_id: Option<&'a str>,
+}
+
+/// The hook's record of a call that a rule let through because the owner himself asked for the
+/// step (`crate::owner_asked`, which builds the body): one stood-aside event on the rule, by
+/// that module's own actor. Fail-silent, like every telemetry write here.
+pub fn record_owner_asked(store: &mut EventStore, session_id: &str, actor: &str, rule: &str, body: &str) {
+    let _ = store.append_event(session_id, session_id, actor, EventKind::GateStoodAside, rule, None, body);
+}
 
 /// COPY MODE twin of the delivery records: what `record_delivery*` would have
 /// appended to the log goes to the per-machine telemetry sidecar instead
@@ -280,7 +279,7 @@ pub fn copy_telemetry_served(db: &std::path::Path, session_id: &str, actor: &str
     );
 }
 
-/// COPY MODE twin of `record_gate_outcome_for_call`.
+/// COPY MODE twin of `record_gate_outcome`.
 pub fn copy_telemetry_gate(db: &std::path::Path, session_id: &str, actor: &str, refused: bool, rule: &str, target: &str, tool_use_id: Option<&str>) {
     thor_core::copy_mode::telemetry(
         db,
@@ -318,11 +317,11 @@ mod tests {
         assert_eq!(model::served::last_trigger(&store, "x1"), None);
     }
 
-    /// THE DEFECT THIS CLOSES: an evaluation could not see WHERE an owed
-    /// item had actually been firing (measured 2026-09-17, acme-shop
+    /// Why: an evaluation could not see WHERE an owed
+    /// item had actually been firing (acme-shop
     /// eval 1 and 2 - see `model::served::ItemServed::trigger`'s own doc
     /// comment). `record_delivery_with_trigger` is the half of the fix that
-    /// writes it; `model::served::last_trigger` (proven in `model`'s own
+    /// writes it; `model::served::last_trigger`
     /// tests) is the half that reads it back.
     #[test]
     fn record_delivery_with_trigger_carries_the_trigger_in_the_body() {
@@ -417,14 +416,14 @@ mod tests {
         // hook is fail-open at the boundary; the delivery write for an id
         // that was never declared must be a harmless no-op-ish event, not a
         // crash (defense in depth even though the caller only ever passes
-        // ids that select() just returned).
+        // ids that select just returned).
         let mut store = EventStore::in_memory().unwrap();
         record_delivery(&mut store, "s", "l", "serve", "2026-08-02T12:00:00Z", &["ghost".to_string()]);
         let stats = serving_stats(&store);
         assert_eq!(stats.get("ghost").map(|s| s.times_served), Some(1));
     }
 
-    /// Step 31: a command that carries a secret never lands in the log with it.
+    /// A command that carries a secret never lands in the log with it.
     /// The tokens below are made up for this test.
     #[test]
     fn a_secret_in_a_command_is_redacted_before_it_is_stored() {
@@ -465,7 +464,7 @@ mod tests {
     #[test]
     fn a_refused_command_is_stored_without_its_secret() {
         let mut store = EventStore::in_memory().unwrap();
-        record_gate_outcome(&mut store, "s", "l", "hook", "2026-10-02T00:00:00Z", true, "r1", "tool --password hunter2hunter2 --force");
+        record_gate_outcome(&mut store, &GateOutcome { session_id: "s", lineage_id: "l", actor: "hook", at: "2026-10-02T00:00:00Z", refused: true, entity_id: "r1", target: "tool --password hunter2hunter2 --force", tool_use_id: None });
         let events = store.get_events_by_entity("r1").unwrap();
         assert_eq!(events.len(), 1);
         assert!(!events[0].body.contains("hunter2hunter2"), "{}", events[0].body);

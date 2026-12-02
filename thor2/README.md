@@ -1,5 +1,7 @@
 # THOR 2.0
 
+Writing code here? Start with [ARCHITECTURE.md](ARCHITECTURE.md): the crates, the shared helpers to use and how code is written.
+
 A memory for a coding agent, and a gate that can actually stop a wrong write.
 
 THOR stores what you want an agent to keep knowing: rules, orientation, reports,
@@ -259,9 +261,9 @@ per project and not per folder, when:
   evaluation per week per project: a valid report covers the next 7 days on a
   smaller plan, strictly, and on Max the next 7 days too but only 24 hours while
   the project shows rot - a defect found, a false-block sweep hit, an owed batch
-  or dispute item, a report that did not count, a rule owed a verdict that was
-  shown in a session of the project since the last evaluation started (debt that
-  fired nowhere since is on no list, so it is not rot), or an open THOR bug
+  or dispute item, a report that did not count, something the last evaluation
+  listed and left open (the backlog of verdicts that no evaluation listed yet is
+  not rot: one evaluation lists at most 15 of them), or an open THOR bug
   candidate - until a counting evaluation finds none; there is no repeat after a few hours of
   work; the plan is read from Claude Code's own `~/.claude.json`
   (`organizationRateLimitTier`, undocumented, failing soft) and kept with its
@@ -612,6 +614,14 @@ rule is one entry with:
   in inline code or in quotes still does. Use it to demand that a word the
   owner must type (an approval word) stands on its own line in a fence, so it
   can be copied. Left out, fences are read as ordinary text.
+- `at_sentence_start` - `true`, on an entry of the CAPTURE rulebook
+  (`guard-capture-rulebook.json`, the one that notices a decision in the
+  owner's prompt), makes each `any_of` phrase count only where it begins the
+  prompt or a sentence: at the start of the text, after a line break, or after
+  a `.`, `!` or `?` followed by a space. Quotes, list markers (`-`, `*`, `1.`)
+  and spaces in front of it are skipped. "Always run the tests first." counts,
+  "it always works on my machine" does not. Left out, the phrase counts
+  anywhere, as before; an older THOR ignores the field.
 - `expected_language` - the language the owner writes in: `"nl"`, `"de"`,
   `"fr"` or `"es"`. A rule with this field fires only on a reply that clearly
   reads as English while the owner's last prompt was in that language, so it
@@ -1125,6 +1135,18 @@ hits), the reply ends with one line telling the caller to retry with one or two
 distinctive words and to look in the project's own files too, not to answer from
 a hit that only resembles the question.
 
+A plain search leaves the weekly evaluation reports out, because they are long,
+they match almost any words, and they crowd out the rule that answers. The reply
+says how many it left out, also when nothing else matched: `(N evaluation
+report(s) left out; pass kind: report or include_evaluations: true)` from the
+`lookup` tool, `(N evaluation report(s) left out; pass --kind report or
+--include-evaluations)` from `serve search`. They stay in the answer with
+`kind: report` (`--kind report`), with `include_evaluations: true`
+(`--include-evaluations`), when the query names `evaluation-report`, when it
+starts an `eval-...` id, and when it is a whole id. The other Reports rank after
+rules, orientations and chunks, an exact id hit stays first, and a scope with no
+query lists everything.
+
 ## Run the tests
 
 ```bash
@@ -1260,6 +1282,40 @@ elsewhere; only on a new fact, never on a correction or a removal, because
 those are the maintenance; and only when a check actually ran and came out
 false, never when it could not run at all.
 
+## What each evaluation says about THOR itself
+
+The last question of the evaluation routine (step 7) is "What would you change
+about THOR, from what happened in this project?". Each answer is fixed now, a
+`THOR-CHANGE:` line, or one-off (not when the same point was in the previous
+report). The line has three parts separated by `|`: `THOR-CHANGE: <change> |
+<what happened, with evidence> | <what it fixes>`, or `THOR-CHANGE: none`. The
+filing gate always refuses a line that is not well formed, and refuses the
+report of an evaluation that has something to do when it holds no line at all.
+
+The people who maintain THOR read the lines of every project in one list:
+
+```bash
+serve --db "<store>" thor-changes                 # open points, all projects, most reports first
+serve --db "<store>" thor-changes --project P     # only the lines written in project P
+serve --db "<store>" thor-changes --all           # also the points marked done
+serve --db "<store>" thor-changes --done tc-1a2b3c4d --note "what was done"
+serve --db "<store>" thor-changes --undo-done tc-1a2b3c4d
+```
+
+Lines whose change text shares most of its words are one point, with a count of
+the reports and projects that asked for it, its id (`tc-...`), and the dates. A
+point marked done is hidden; a line written on a later day than the mark is
+counted in the footer, so a point that comes back is noticed. The state is three
+files beside the store: `thor-change-done.json`, `thor-change-listed.json` and
+`thor-maintainer-project.json`.
+
+A project that maintains THOR (its registered working copy holds
+`thor2/core/Cargo.toml` naming `thor-core`, or one named with `install
+--set-maintainer-project <name> --db "<store>"`; `off` removes the name) is told
+about the open points: one line at session start, an informational paragraph
+under the evaluation start note and the Stop ask, and a `THOR changes open:` line
+in `doctor --eval`. None of them holds a turn.
+
 ## One thing worth knowing before you write a rule
 
 A rule needs a binding (a moment, a target, or `always`), a falsifier (one
@@ -1277,14 +1333,15 @@ it then fires only when you type the name. Items stored before these two
 refusals stay correctable, and `doctor` counts them (the `no binding` and
 `project-only` lines) instead of saying `dead moments: none`.
 
-A note may not carry a real secret. The text and the falsifier of every kind of
-note are scanned for a short list of unmistakable token shapes (Stripe-style
+A note may not carry a real secret. Every kind of note (its text, falsifier, key,
+tags, anchors and check) and every other argument of a writing call (a reason, a
+disputed call, a place) is scanned for a short list of unmistakable token shapes (Stripe-style
 `sk_`/`pk_`/`rk_` live and test keys, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`
 and `github_pat_`, Slack `xox`, AWS `AKIA`, `tskey-`, `sk-ant-`, `AIza`, a JWT,
 a PEM private key header), each with a minimum length so a sentence that merely
 mentions `ghp_` is fine. The words password or key, `name=value` and long hex
-(a commit sha) are not scanned. The refusal names the shape, shows the first six
-and last two characters and never the value, and there is no way around it: the
+(a commit sha) are not scanned. The refusal names the shape, shows the four
+characters every token of that shape starts with and its length, never the value, and there is no way around it: the
 log is append-only and its daily backup copies every write, so a stored secret
 can never be removed, only rotated. Write where the secret lives (a file or
 variable name) instead. If a live note already carries one, `doctor` prints a
@@ -1327,6 +1384,7 @@ would happen with `forbidden`.
 A `forbidden` check bound to a command is looked for in every part of a call
 that runs that command, the way a shell splits it: after `cd x &&`, after a
 `;` or a new line, behind a pipe, inside `ssh host "..."`, `bash -c '...'`,
+`su -c`, `script -c`, `docker exec`,
 `$(...)` or a loop, and past `sudo`, `timeout` and the like in front. Its
 literal matches whole words only: `--force` does not match inside
 `--force-with-lease`, and `ssh` does not match inside `sshKey.mjs`, while

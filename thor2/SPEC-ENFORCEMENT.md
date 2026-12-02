@@ -492,7 +492,7 @@ one.
 
 ### 7.7 Tests that pin section 7
 
-`mcp/tests/evaluation_end_to_end.rs`, `model/tests/cli_cannot_file_an_evaluation.rs`,
+`mcp/tests/evaluation_end_to_end.rs`, `mcp/tests/evaluation_stop_end_to_end.rs`, `model/tests/cli_cannot_file_an_evaluation.rs`,
 `serve/tests/write_attestation_marker.rs`, `serve/tests/evaluation_handover_hook.rs`,
 `serve/tests/evaluation_debt_stop_hook.rs`, `serve/tests/owner_queue_banner.rs`,
 `serve/src/eval_session/pass_tests.rs`, `serve/src/eval_filing/tests.rs`,

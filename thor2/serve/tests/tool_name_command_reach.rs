@@ -93,10 +93,10 @@ fn a_command_bound_rule_is_served_on_the_named_tools_own_call() {
     assert!(context.contains("agent-swarm-cheap-model"), "{context}");
 }
 
-/// THE DEFECT THIS PREVENTS: a Command anchor naming a specific tool must
+/// Why: a Command anchor naming a specific tool must
 /// not turn into a blanket rule that fires on every tool call. A Read call
 /// - unrelated, and carrying no "command" field either - must not serve an
-/// item bound only to Command "Agent".
+///   item bound only to Command "Agent".
 #[test]
 fn a_command_bound_rule_is_not_served_on_an_unrelated_tools_call() {
     let dir = tempfile::tempdir().unwrap();
@@ -105,7 +105,7 @@ fn a_command_bound_rule_is_not_served_on_an_unrelated_tools_call() {
     let out = run_hook(&db, &tool_payload("s1", dir.path(), "Read", serde_json::json!({"file_path": "NOTES.md"})));
     let context = additional_context(&out);
     assert!(
-        context.as_deref().map_or(true, |c| !c.contains("agent-swarm-cheap-model")),
+        context.as_deref().is_none_or(|c| !c.contains("agent-swarm-cheap-model")),
         "an Agent-bound rule must not fire on an unrelated tool: {out}"
     );
 }
@@ -150,7 +150,7 @@ fn a_forbidden_literal_check_against_a_bare_tool_name_never_blocks() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

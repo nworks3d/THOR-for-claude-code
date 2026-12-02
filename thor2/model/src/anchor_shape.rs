@@ -17,8 +17,8 @@
 //! `Kind::can_fire` and `normalize::normalize_target`. `serve/examples/
 //! stale_anchors.rs` cannot be edited from here (out of this change's scope
 //! - see the task report this module was built for); it still carries its
-//! own independent copy of the same env-template/route-like/extension
-//! primitives today, and should be pointed at this module instead.
+//!   own independent copy of the same env-template/route-like/extension
+//!   primitives today, and should be pointed at this module instead.
 //!
 //! Three shapes only - a deliberate SUBSET of the census's seven classes,
 //! exactly the ones a write-time refusal needs:
@@ -125,7 +125,7 @@ fn is_route_like(v: &str) -> bool {
 /// The handful of top-level directories that exist on every unix-shaped
 /// machine, Git Bash on Windows included.
 ///
-/// THE DEFECT THIS CLOSES, found 2026-08-19 while repairing a real rule: "do
+/// Why: while repairing a real rule: "do
 /// not write intermediate files to /tmp" could not be anchored at `/tmp` at
 /// all, because the route heuristic reads a single leading slash with nothing
 /// after it as a web route and refuses it as a place. `/tmp` is not a route on
@@ -151,7 +151,7 @@ pub(crate) fn is_a_root_directory(v: &str) -> bool {
 /// its first character (a dotfile like `.gitignore` is not "an extension")
 /// nor its last (a trailing `.` with nothing after it is not one either).
 fn has_extension(v: &str) -> bool {
-    let last_segment = v.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(v);
+    let last_segment = v.rsplit(['/', '\\']).next().unwrap_or(v);
     match last_segment.rfind('.') {
         Some(0) | None => false,
         Some(pos) => pos + 1 < last_segment.len(),
@@ -183,8 +183,8 @@ fn has_path_separator(v: &str) -> bool {
 /// leading forward slash, so never `Route`, and always carries a `\`
 /// separator, so never `BareWord`); a Windows-absolute path (`C:\Users\...`
 /// - same reasoning); a POSIX-absolute path WITH MORE THAN ONE SEGMENT
-/// (`/etc/crontab`, `/srv/x` - the further separator after the leading
-/// slash rules out `Route`, and the separator itself rules out `BareWord`).
+///   (`/etc/crontab`, `/srv/x` - the further separator after the leading
+///   slash rules out `Route`, and the separator itself rules out `BareWord`).
 ///
 /// KNOWN, DELIBERATE GAPS, in both directions - see the task report this
 /// function was built for, which asked for exactly this trade-off rather
@@ -349,12 +349,10 @@ mod tests {
 
     #[test]
     fn a_single_segment_posix_absolute_path_outside_the_known_roots_is_still_a_route() {
-        // The gap this used to pin was total: every single-segment absolute
-        // path, "/etc" and "/tmp" included, was refused as a route, so a rule
-        // about the temp directory could not be anchored at the temp
-        // directory. Since 2026-08-19 the handful of directories that exist on
-        // every unix-shaped machine are read as places (see
-        // is_a_root_directory); everything else keeps the old reading, because
+        // Every single-segment absolute path outside the known roots is a route, but the
+        // handful of directories that exist on every unix-shaped machine ("/etc", "/tmp")
+        // are read as places (see is_a_root_directory), so a rule about the temp directory
+        // can be anchored at it; everything else keeps the route reading, because
         // "/workspace" really is lexically indistinguishable from a route.
         assert_eq!(unmatchable("/etc"), None);
         assert_eq!(unmatchable("/workspace"), Some(UnmatchableAnchor::Route));

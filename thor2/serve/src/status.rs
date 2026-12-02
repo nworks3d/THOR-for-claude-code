@@ -31,7 +31,7 @@ pub struct KindCount {
 /// is not the whole truth, because the AND it comes from has two halves and
 /// only one of them is ever actually deciding anything in real use.
 ///
-/// THE DEFECT THIS PREVENTS. `count` is `times_served >= STALE_AFTER_SERVINGS
+/// Why: `count` is `times_served >= STALE_AFTER_SERVINGS
 /// AND NOT ever_marked_useful`. Marking is documented elsewhere in this
 /// workspace as effectively dead in real use (`crate::decay`'s own doc
 /// comment: "Marks of usefulness recorded in a full day of real work: ZERO.
@@ -102,13 +102,13 @@ pub struct StoreStatus {
     /// here must never be printed without saying whether marking has ever
     /// happened at all in this store.
     ///
-    /// KNOWN CONSUMER BUG, NOT FIXABLE FROM HERE: `mcp/src/lib.rs`'s
+    /// KNOWN CONSUMER BUG, NOT FIXABLE FROM HERE: `mcp/src/tools_read.rs`'s
     /// `status` tool (its `format!` call building the summary string, at
     /// the time of writing around line 734) never reads this field at all -
     /// it prints `st.decayed` a second time under THIS field's label,
     /// left behind by commit 38c53cb ("status stops calling it decayed,
     /// because nothing decays any more"): that commit relabelled the text
-    /// in both `serve/src/bin/serve.rs` and `mcp/src/lib.rs` from "decayed
+    /// in both `serve/src/bin/serve.rs` and `mcp/src/tools_read.rs` from "decayed
     /// (served, never marked useful)" to "served repeatedly, never marked
     /// useful", while both still read `st.decayed` for the value (correct
     /// AT THAT COMMIT, since `decayed` was still servings-based then). The
@@ -118,13 +118,13 @@ pub struct StoreStatus {
     /// carry the old servings-based meaning; it fixed
     /// `serve/src/bin/serve.rs` to read the new field and print `decayed`
     /// under its own new "retired as noise" label, but never touched
-    /// `mcp/src/lib.rs`'s `status` tool at all. So today the MCP surface
+    /// `mcp/src/tools_read.rs`'s `status` tool at all. So today the MCP surface
     /// prints `decayed` (a noise-judgement count) under the label that
     /// belongs to `served_never_marked` (a serving-count), and never prints
     /// `served_never_marked` under any label at all. A store with heavy
     /// real serving traffic and no noise judgements yet reads a perfectly
     /// credible-looking "0" there for entirely the wrong reason. Fixing
-    /// this needs a change in `mcp/src/lib.rs`, outside this file's
+    /// this needs a change in `mcp/src/tools_read.rs`, outside this file's
     /// boundary - see the `serve/src/bin/serve.rs` lines right after the
     /// commit above (the two separate, correctly-wired `println!` calls)
     /// for the shape the MCP tool's `format!` call would need to match.
@@ -200,8 +200,6 @@ mod tests {
             text: "do the thing".to_string(),
             bindings: if kind == Kind::Rule || kind == Kind::Orientation {
                 vec![Binding::Always]
-            } else if kind == Kind::Lookup {
-                vec![]
             } else {
                 vec![]
             },
@@ -296,7 +294,7 @@ mod tests {
     }
 
     /// A serving count is a number to look at, never a retirement. Pins the
-    /// split the falsification of 2026-08-03 forced: the two numbers must not
+    /// split the falsification forced: the two numbers must not
     /// be the same number again (see `crate::decay`).
     #[test]
     fn a_repeatedly_served_item_is_counted_but_never_retired() {
@@ -320,8 +318,8 @@ mod tests {
     // case (marking genuinely discriminates, and these items just were not
     // marked) - see `ServedNeverMarked`'s own doc comment.
 
-    /// THE DEFECT THIS PREVENTS: a store with heavy real serving traffic and
-    /// not one mark of usefulness anywhere used to print a bare "0" (or
+    /// Why: a store with heavy real serving traffic and
+    /// not one mark of usefulness anywhere must not print a bare "0" (or
     /// whatever `count` happened to be) that reads identically to "nothing
     /// to see here" - indistinguishable from a store where marking actually
     /// works and simply had nothing to flag. Real use is documented

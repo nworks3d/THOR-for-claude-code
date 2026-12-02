@@ -10,10 +10,10 @@
 //! a refusal, exactly as a real session leaves them. What a hand-fed payload
 //! cannot leave is the transcript line of the tool call it pretends to be.
 //!
-//! WHAT A REAL BLOCK LEAVES (measured, step 1 of the build, answers 5 and 7):
+//! WHAT A REAL BLOCK LEAVES:
 //! the assistant's `tool_use` block with the call's id, name and input, then a
 //! user line whose `tool_result` block for that id has `is_error` true and
-//! content "PreToolUse:<Tool> hook error: [THOR] rule <id> ...". Nothing else:
+//! content "PreToolUse:<Tool> hook error: [THOR] rule <id>...". Nothing else:
 //! a block leaves no hook attachment (those appear only for a call that was
 //! let through, and only after it finished), so none is looked for.
 //!
@@ -39,12 +39,12 @@
 //! WHAT STAYS OPEN (N9): a hand-written transcript line, or a patched build,
 //! can forge any of this. Each leaves the forged file behind.
 //!
-//! THE SECOND HALF: WHICH SESSION MADE A WRITE (step 12, K21). The tool server
+//! THE SECOND HALF: WHICH SESSION MADE A WRITE. The tool server
 //! cannot know which session calls it: every write it made was stamped with
 //! one shared session name, so a verdict typed into a shell (`serve mark`) or
 //! sent by a second client counted exactly like the evaluating session's own.
 //! Two functions, because what is on disk while a call RUNS differs from what
-//! is on disk at the Stop (step 1 of the build, answers 5 and 6: the hook's
+//! is on disk at the Stop (the hook's
 //! attachments are written only after the tool finished):
 //! - `check_call_in_flight` (the writer) looks for POSITIVE evidence of a side
 //!   door only - no tool call id in the call's `_meta`, no session id in the
@@ -69,16 +69,9 @@ use thor_core::event_store::{Event, EventKind, EventStore};
 use model::item::{Binding, Check, Item, TargetKind};
 use model::store::{Att, SystemActor, ASSISTANT_DELIVERY_ACTOR, ATTESTER_ACTOR};
 
-/// Where Claude Code keeps its transcripts: `<home>/.claude/projects`, from
-/// `USERPROFILE`, else `HOME`. `None` when neither is set.
-pub fn transcripts_root() -> Option<PathBuf> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(PathBuf::from(home).join(".claude").join("projects"))
-}
-
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
 /// hexadecimal digits. Only such a session can have a transcript, and only
-/// such an id is ever used to build a path.
+/// such an id is ever built into a path.
 pub fn is_uuid_shaped(s: &str) -> bool {
     let groups: Vec<&str> = s.split('-').collect();
     groups.len() == 5
@@ -206,11 +199,22 @@ struct Collected {
 /// it is parsed at all; a line counts only when a block's own `id` /
 /// `tool_use_id` field, or an attachment's `toolUseID`, is one of `ids`.
 fn scan(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool) -> HashMap<String, Collected> {
+    scan_from(files, ids, wanted, None)
+}
+
+/// `scan`, reading only the last `tail` bytes of each file when one is given (the line the
+/// read starts in the middle of does not parse and is skipped).
+fn scan_from(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool, tail: Option<u64>) -> HashMap<String, Collected> {
     let mut out: HashMap<String, Collected> = HashMap::new();
     for file in files {
-        let Ok(handle) = std::fs::File::open(file) else { continue };
-        for line in BufReader::new(handle).lines() {
-            let Ok(line) = line else { break };
+        let Ok(mut handle) = std::fs::File::open(file) else { continue };
+        if let Some(tail) = tail {
+            let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
+            if len > tail && std::io::Seek::seek(&mut handle, std::io::SeekFrom::Start(len - tail)).is_err() {
+                continue;
+            }
+        }
+        for line in text_lines(BufReader::new(handle)) {
             if !wanted(&line) {
                 continue;
             }
@@ -265,7 +269,7 @@ fn scan(files: &[PathBuf], ids: &HashSet<&str>, wanted: impl Fn(&str) -> bool) -
 /// Claude Code writes one tool call twice: the assistant entry keeps the
 /// input as typed (`noise: true`, `tags: ["a"]`), a later api-request copy
 /// keeps scalars as strings (`"noise": "true"`) and lists and objects as their
-/// JSON text (`"tags": "[\"a\"]"`, seen from 2026-11-21 in `api-request-blob`
+/// JSON text (`"tags": "[\"a\"]"`, in `api-request-blob`
 /// records). The two are the same call.
 fn scalars_as_text(v: &Value) -> Value {
     match v {
@@ -475,7 +479,7 @@ pub const OWN_EVALUATION_WHY: &str = "refused during the session's own evaluatio
 /// the rule's current check (`self_proof`). Doctor counts these apart.
 pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's check - not proof";
 
-/// SELF-PROOF (step 20, NEW-2): a refusal that really happened but proves
+/// SELF-PROOF: a refusal that really happened but proves
 /// nothing, because the session that met it is the one judging or writing
 /// the rule. Measured in C3: during its own evaluation a session ran the
 /// forbidden commands itself at targets that do not exist (a push to a fake
@@ -485,16 +489,78 @@ pub const OWN_CHECK_WHY: &str = "refused in the session that wrote the rule's ch
 /// - the session had its own evaluation open at the refusal
 ///   (`model::store::evaluation_open_in_session_at`);
 /// - the session itself wrote the rule's check in force at the refusal, the
-///   refusal side of D6 (a real call planted by the writing session stops
+///   refusal side of the rule (a real call planted by the writing session stops
 ///   nothing; a refusal it provokes proves nothing either). A check THOR's
 ///   own actors set is not a writing session's.
 ///
 /// `Some(why)` for a self-proof, `None` otherwise. What stays open: a
 /// session that plants a refused call outside both - before its evaluation
-/// starts, on a rule someone else wrote - looks exactly like a real call
-/// (N15 in the step-20 report); a refusal only ever sets the "proven" label,
+/// starts, on a rule someone else wrote - looks exactly like a real call;
+/// a refusal only ever sets the "proven" label,
 /// never a settlement.
+///
+/// While a `keep_self_proofs` guard is held, each answer is kept: a report asks
+/// it of every refusal in several of its lines. An answer is made of the log
+/// before the refusal only, and the log is only ever appended to, so a kept
+/// answer is still the answer when the log has grown.
 pub fn self_proof(store: &EventStore, event: &Event) -> Option<String> {
+    let Some(file) = store.path().filter(|_| KEPT_PROOFS.with(|kept| kept.borrow().open > 0)) else {
+        return self_proof_of(store, event);
+    };
+    let kept = KEPT_PROOFS.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if kept.file.as_ref() != Some(&file) {
+            kept.file = Some(file.clone());
+            kept.answers.clear();
+        }
+        kept.answers.get(&event.seq).cloned()
+    });
+    if let Some(answer) = kept {
+        return answer;
+    }
+    let answer = self_proof_of(store, event);
+    KEPT_PROOFS.with(|kept| kept.borrow_mut().answers.insert(event.seq, answer.clone()));
+    answer
+}
+
+#[derive(Default)]
+struct KeptProofs {
+    /// Guards held on this thread. At 0 nothing is kept.
+    open: usize,
+    /// The memory file the answers below were given on.
+    file: Option<PathBuf>,
+    answers: HashMap<i64, Option<String>>,
+}
+
+thread_local! {
+    static KEPT_PROOFS: std::cell::RefCell<KeptProofs> = std::cell::RefCell::new(KeptProofs::default());
+}
+
+/// Held while a report is put together: `self_proof` keeps its answers, one
+/// per refusal, until the guard is dropped. It belongs to the thread that took
+/// it.
+#[must_use = "the answers are kept only while this is held"]
+pub struct SelfProofsKept(std::marker::PhantomData<*const ()>);
+
+/// Start keeping the answers of `self_proof` on this thread.
+pub fn keep_self_proofs() -> SelfProofsKept {
+    KEPT_PROOFS.with(|kept| kept.borrow_mut().open += 1);
+    SelfProofsKept(std::marker::PhantomData)
+}
+
+impl Drop for SelfProofsKept {
+    fn drop(&mut self) {
+        KEPT_PROOFS.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            kept.open -= 1;
+            if kept.open == 0 {
+                *kept = KeptProofs::default();
+            }
+        });
+    }
+}
+
+fn self_proof_of(store: &EventStore, event: &Event) -> Option<String> {
     let session = event.session_id.as_str();
     let body = serde_json::from_str::<Value>(&event.body).unwrap_or(Value::Null);
     let at = body.get("at").and_then(|t| t.as_str()).and_then(crate::time::unix_from_iso8601);
@@ -537,10 +603,10 @@ fn check_setter_before(events: &[Event], seq: i64) -> Option<&Event> {
 }
 
 /// Verify and record every refusal of `session` that has no recorded verdict
-/// yet, against the transcripts under `transcripts_root()`. Runs at every Stop
+/// yet, against the transcripts under `crate::claude_dirs::projects_dir()`. Runs at every Stop
 /// of the session and never holds a turn. Returns how many were recorded.
 pub fn record_refusal_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_refusal_verifications_in(store, session, transcripts_root().as_deref())
+    record_refusal_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_refusal_verifications` against the transcripts under `root`.
@@ -660,6 +726,7 @@ fn session_was_served(store: &EventStore, session: &str) -> bool {
 
 /// `is_field_refusal_known`, with the "the session was served something"
 /// question given as a function.
+// Each argument is a different input of one operation, passed as they are by its 2 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn field_refusal_with(
     store: &EventStore,
@@ -712,7 +779,7 @@ fn attested_refusal_with(
     if !verdicts.get(&event.seq).is_some_and(|(field, _)| *field) {
         return false;
     }
-    // A verdict recorded before step 20 said field for a self-proof too:
+    // A verdict recorded said field for a self-proof too:
     // read the log again, so such a refusal never counts either.
     if self_proof(store, event).is_some() {
         return false;
@@ -759,13 +826,13 @@ pub fn field_refusals_known(store: &EventStore, id: &str, item: &Item, known: &d
         .collect()
 }
 
-// ---------------------------------------------------------- writes (step 12)
+// ---------------------------------------------------------- writes
 
 /// The THOR tools that write: the suffix after the last `__` of an MCP tool
 /// name. The PreToolUse hook marks every call of one it lets through.
 pub const WRITE_TOOLS: &[&str] = &["remember", "revise", "retract", "mark", "pin", "unpin", "resolve"];
 
-/// The `_meta` key Claude Code puts the calling tool_use id under (step 1 of
+/// The `_meta` key Claude Code puts the calling tool_use id under (
 /// the build, answer 1).
 pub const META_TOOL_USE_ID: &str = "claudecode/toolUseId";
 
@@ -821,7 +888,16 @@ pub fn check_call_in_flight(
         return InFlight::SideDoor("no CLAUDE_CODE_SESSION_ID in the server's environment".to_string());
     };
     let Some(root) = root else { return InFlight::Unseen };
-    match find_call(&session_transcripts(root, session), id) {
+    // A CALL IN FLIGHT WAS WRITTEN DOWN MOMENTS AGO. Its line is at
+    // the end of a file that was just written, so only the files written in the last ten
+    // minutes are read, and only their last part. Reading every file of the session whole at every write, inside the
+    // store's lock, would cost hundreds of files and over a gigabyte in a long
+    // conversation. A call that is not found this way is `Unseen`, as when it is not on disk
+    // yet; the end of the turn reads everything and has the last word either way.
+    let files = written_within(session_transcripts(root, session), IN_FLIGHT_WINDOW);
+    let ids: HashSet<&str> = [id].into_iter().collect();
+    let found = found_of(scan_from(&files, &ids, |line| line.contains(id), Some(TRANSCRIPT_TAIL_BYTES)).remove(id));
+    match found {
         Found::Nothing => InFlight::Unseen,
         Found::Conflicting => {
             InFlight::SideDoor(format!("the transcript of session {session} holds two different tool calls under {id}"))
@@ -834,6 +910,20 @@ pub fn check_call_in_flight(
         }
         Found::Call(_) => InFlight::Seen,
     }
+}
+
+/// How long ago a file may have been written to still hold a call that is in flight.
+const IN_FLIGHT_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The files of `files` written within `window` (one whose time cannot be read is kept).
+fn written_within(files: Vec<PathBuf>, window: std::time::Duration) -> Vec<PathBuf> {
+    files
+        .into_iter()
+        .filter(|file| {
+            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+            age.is_none_or(|age| age <= window)
+        })
+        .collect()
 }
 
 /// The stamp a write through the tool server carries: the call's tool_use id
@@ -915,6 +1005,29 @@ pub(crate) fn names_seq(text: &str, seq: i64) -> bool {
         .any(|(at, _)| !text[at + needle.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// The lines of a file as text, each with the number of bytes it took in the file (its line end
+/// included). A line that is not valid UTF-8 is read with its bad bytes replaced; it never ends
+/// the file. `BufRead::lines` stops at such a line, and every tool call after it then read as
+/// "not in the transcript", an answer that is recorded for good.
+pub(crate) fn text_lines_with_len<R: std::io::BufRead>(reader: R) -> impl Iterator<Item = (String, u64)> {
+    reader.split(b'\n').map_while(Result::ok).map(|mut bytes| {
+        let len = bytes.len() as u64 + 1;
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+        let line = String::from_utf8(bytes).unwrap_or_else(|bad| String::from_utf8_lossy(bad.as_bytes()).into_owned());
+        (line, len)
+    })
+}
+
+/// `text_lines_with_len` without the lengths.
+pub(crate) fn text_lines<R: std::io::BufRead>(reader: R) -> impl Iterator<Item = String> {
+    text_lines_with_len(reader).map(|(line, _)| line)
+}
+
+/// What Claude Code itself saves as the result of a tool call the person stopped while it ran.
+const CUT_OFF_WORDS: [&str; 2] = ["The user doesn't want to proceed with this tool use", "[Request interrupted by user"];
+
 /// Judge one write against what the transcript holds for its call. `None`
 /// while the call has no result yet (it is still running).
 fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttestation> {
@@ -938,6 +1051,15 @@ fn judge_write(event: &Event, claim: &Claim, found: Found) -> Option<WriteAttest
     }
     if call.results.is_empty() {
         return None;
+    }
+    // CUT OFF BY THE OWNER: he stopped the call while it ran. Claude Code
+    // then saves its own rejection text as the result and no hook line at all, while THOR's tool
+    // server had already made the write. The call stands in the transcript with exactly these
+    // arguments, so it is the session's own call and no side door: counting it as one would void a
+    // whole evaluation. Only Claude Code's own wording counts; a result
+    // with any other text is judged normally.
+    if call.results.iter().all(|(is_error, text)| *is_error && CUT_OFF_WORDS.iter().any(|words| text.contains(words))) {
+        return Some(WriteAttestation::Attested { session: session.clone(), agent_id: call.agent_id, file: call.file });
     }
     let marker = marker_words(id, &claim.digest);
     if !call.markers.iter().any(|m| m.contains(&marker)) {
@@ -971,11 +1093,11 @@ pub fn verify_write(event: &Event, root: Option<&Path>) -> Option<WriteAttestati
 
 /// Verify and record every write of `session` (its session column - the tool
 /// server stamps each write with its session hint) that has no recorded
-/// verification yet, against the transcripts under `transcripts_root()`. Runs
+/// verification yet, against the transcripts under `crate::claude_dirs::projects_dir()`. Runs
 /// at every Stop of the session, `stop_hook_active` or not: recording never
 /// holds a turn. Returns how many were recorded.
 pub fn record_write_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_write_verifications_in(store, session, transcripts_root().as_deref())
+    record_write_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_write_verifications` against the transcripts under `root`. Reads
@@ -994,7 +1116,7 @@ pub fn record_write_verifications_in(store: &mut EventStore, session: &str, root
 /// verdict (a mark) is left to the Stop as before - the one turn between
 /// reading an item and judging it. Returns how many it recorded.
 pub fn attest_finished_writes(store: &mut EventStore, session: &str) -> usize {
-    attest_finished_writes_in(store, session, transcripts_root().as_deref())
+    attest_finished_writes_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `attest_finished_writes` against the transcripts under `root`.
@@ -1002,7 +1124,7 @@ pub fn attest_finished_writes_in(store: &mut EventStore, session: &str, root: Op
     record_writes_of(store, session, session, root, true)
 }
 
-/// THE WRITES OF ANOTHER SESSION ON AN OPEN EVALUATION'S LISTS (step 24),
+/// THE WRITES OF ANOTHER SESSION ON AN OPEN EVALUATION'S LISTS,
 /// checked at the Stop of the evaluating `session`: for every evaluation it
 /// has open, every write by another session to an item on its lists that no
 /// verification covers yet is checked against THAT session's transcript, and
@@ -1012,7 +1134,7 @@ pub fn attest_finished_writes_in(store: &mut EventStore, session: &str, root: Op
 /// So a filing never waits on a session that went quiet. Returns how many it
 /// recorded.
 pub fn record_foreign_write_verifications(store: &mut EventStore, session: &str) -> usize {
-    record_foreign_write_verifications_in(store, session, transcripts_root().as_deref())
+    record_foreign_write_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_foreign_write_verifications` against the transcripts under `root`.
@@ -1033,17 +1155,7 @@ pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &s
         if session_transcripts(root, &writer).is_empty() {
             for (id, seq) in writes {
                 let why = format!("no transcript of session {writer} is on this machine, so its call cannot be checked");
-                let written = model::store::record_write_verification_by(
-                    store,
-                    session,
-                    &writer,
-                    SystemActor::new(ATTESTER_ACTOR),
-                    &id,
-                    seq,
-                    false,
-                    None,
-                    &why,
-                );
+                let written = model::store::record_write_verification_by(store, session, &writer, SystemActor::new(ATTESTER_ACTOR), &model::store::WriteCheck { entity_id: &id, event_seq: seq, attested: false, agent_id: None, why: &why });
                 if matches!(written, Ok(Some(_))) {
                     recorded += 1;
                 }
@@ -1056,12 +1168,12 @@ pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &s
 }
 
 /// Every THOR hook of `session` that Claude Code could not start, as its
-/// transcripts under `transcripts_root()` record it (`hook_faults`), written to
+/// transcripts under `crate::claude_dirs::projects_dir()` record it (`hook_faults`), written to
 /// the log once each. Runs at the main session's Stop and never holds a turn:
 /// it is how a failure THOR itself could not report reaches the log, and so the
 /// evaluation's machine section. Returns how many it recorded.
 pub fn record_hook_faults(store: &mut EventStore, session: &str) -> usize {
-    record_hook_faults_until(store, session, transcripts_root().as_deref(), &|| true)
+    record_hook_faults_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true)
 }
 
 /// `record_hook_faults` against the transcripts under `root`.
@@ -1075,18 +1187,71 @@ pub fn record_hook_faults_in(store: &mut EventStore, session: &str, root: Option
 pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Option<&Path>, more: &dyn Fn() -> bool) -> usize {
     let Some(root) = root else { return 0 };
     let mut recorded = 0;
+    // Each file is read from where the last Stop stopped (`transcript_cursor`).
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
     for file in session_transcripts(root, session) {
         if !more() {
             break;
         }
-        for found in crate::hook_faults::faults_in_file(&file) {
-            let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
-            if matches!(written, Ok(Some(_))) {
-                recorded += 1;
-            }
+        recorded += scan_hook_faults_file(store, session, &file, &mut cursors, crate::time::now_unix().saturating_mul(1000));
+    }
+    cursors.save();
+    recorded
+}
+
+/// One transcript file of `session`, read from its cursor: the failures found are written to the
+/// log, the cursor (and what the next scan must know) is moved on.
+fn scan_hook_faults_file(store: &mut EventStore, session: &str, file: &Path, cursors: &mut crate::transcript_cursor::Cursors, now_ms: i64) -> usize {
+    let Some(seen) = crate::transcript_cursor::stamp(file) else { return 0 };
+    let start = cursors.start("hook_faults", file);
+    let mut carry = cursors.carry("hook_faults", file, start);
+    let (faults, end) =
+        crate::hook_faults::faults_in_file_from(file, start, &mut carry, now_ms, &crate::hook_faults::machine_was_stopping_near);
+    let mut recorded = 0;
+    for found in faults {
+        let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
+        if matches!(written, Ok(Some(_))) {
+            recorded += 1;
         }
     }
+    carry.session = session.to_string();
+    cursors.set("hook_faults", file, seen, end);
+    cursors.set_carry("hook_faults", file, carry);
     recorded
+}
+
+/// The failures of THOR's own hooks that a scan held back for being too young to settle (see
+/// `hook_faults::faults_in_file_from`) and that have settled since, of ANY session: a failure that
+/// was the very last line of a session whose Stop never comes again is found by the next hook call
+/// of another session, a Stop or a session start, not only by its own session's next Stop. Cheap
+/// when nothing is held: the small cursor file is read and nothing else. Returns how many it recorded.
+pub fn record_held_hook_faults(store: &mut EventStore) -> usize {
+    record_held_hook_faults_with(store, crate::time::now_unix().saturating_mul(1000))
+}
+
+/// `record_held_hook_faults` at the time `now_ms` (milliseconds).
+pub fn record_held_hook_faults_with(store: &mut EventStore, now_ms: i64) -> usize {
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
+    let held = cursors.settled_holds("hook_faults", now_ms);
+    let mut recorded = 0;
+    for (file, session) in held {
+        recorded += scan_hook_faults_file(store, &session, &file, &mut cursors, now_ms);
+    }
+    cursors.save();
+    recorded
+}
+
+/// `record_held_hook_faults` for a call that has no store open: nothing is opened unless a held
+/// failure has settled.
+pub fn record_held_hook_faults_at(db: &Path) -> usize {
+    let cursors = crate::transcript_cursor::Cursors::load_beside(Some(db));
+    if cursors.settled_holds("hook_faults", crate::time::now_unix().saturating_mul(1000)).is_empty() {
+        return 0;
+    }
+    match crate::store_dir::open_existing(db) {
+        Ok(mut store) if !crate::store_dir::is_held(db) => record_held_hook_faults(&mut store),
+        _ => 0,
+    }
 }
 
 /// The lines of `file` that hold `needle`, as `fs::read_to_string(file)` followed
@@ -1097,21 +1262,31 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
 /// the needle is turned into a `String`.
 #[cfg(test)]
 fn lines_containing(file: &Path, needle: &[u8]) -> Option<Vec<String>> {
-    lines_containing_at(file, needle).map(|found| found.into_iter().map(|(_, line)| line).collect())
+    lines_containing_from(file, needle, 0).map(|(found, _)| found.into_iter().map(|(_, line)| line).collect())
 }
 
-/// `lines_containing`, each line with the byte position it starts at.
-fn lines_containing_at(file: &Path, needle: &[u8]) -> Option<Vec<(u64, String)>> {
-    let handle = std::fs::File::open(file).ok()?;
+/// `lines_containing`, each line with the byte position it starts at, from byte `start` (the start of a line), also answering
+/// where the last COMPLETE line ends: a last line without its newline may still
+/// be growing, so the next read starts at its front.
+fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<(u64, String)>, u64)> {
+    use std::io::{Seek, SeekFrom};
+    let mut handle = std::fs::File::open(file).ok()?;
+    if start > 0 {
+        handle.seek(SeekFrom::Start(start)).ok()?;
+    }
     let finder = memchr::memmem::Finder::new(needle);
     let mut reader = BufReader::with_capacity(256 * 1024, handle);
     let mut raw = Vec::new();
     let mut found = Vec::new();
-    let mut at = 0u64;
+    let mut at = start;
+    let mut end = start;
     loop {
         raw.clear();
         if reader.read_until(b'\n', &mut raw).ok()? == 0 {
-            return Some(found);
+            return Some((found, end));
+        }
+        if raw.last() == Some(&b'\n') {
+            end = at + raw.len() as u64;
         }
         let text = std::str::from_utf8(&raw).ok()?;
         let line = text.strip_suffix('\n').unwrap_or(text);
@@ -1170,7 +1345,7 @@ fn results_after(file: &Path, from: u64, tool_use_id: &str) -> Vec<(bool, String
 /// read the note this way (`model::store::evaluation_reread_owed`). Runs at the
 /// session's Stop and never holds a turn. Returns how many it recorded.
 pub fn record_note_reads(store: &mut EventStore, session: &str) -> usize {
-    record_note_reads_until(store, session, transcripts_root().as_deref(), &|| true)
+    record_note_reads_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true)
 }
 
 /// `record_note_reads` against the transcripts under `root`.
@@ -1184,11 +1359,15 @@ pub fn record_note_reads_in(store: &mut EventStore, session: &str, root: Option<
 pub fn record_note_reads_until(store: &mut EventStore, session: &str, root: Option<&Path>, more: &dyn Fn() -> bool) -> usize {
     let Some(root) = root else { return 0 };
     let mut recorded = 0;
+    // Each file is read from where the last Stop stopped (`transcript_cursor`).
+    let mut cursors = crate::transcript_cursor::Cursors::load(store);
     for file in session_transcripts(root, session) {
         if !more() {
             break;
         }
-        let Some(candidates) = lines_containing_at(&file, b"__get") else { continue };
+        let Some(seen) = crate::transcript_cursor::stamp(&file) else { continue };
+        let start = cursors.start("note_reads", &file);
+        let Some((candidates, mut end)) = lines_containing_from(&file, b"__get", start) else { continue };
         let already: HashSet<String> = store
             .get_events_by_entity(&model::store::note_read_entity(session))
             .map(|events| model::store::note_reads_in(&events).into_iter().map(|r| r.tool_use_id).collect())
@@ -1219,22 +1398,27 @@ pub fn record_note_reads_until(store: &mut EventStore, session: &str, root: Opti
                 }
             }
         }
-        if fresh.is_empty() {
-            continue;
-        }
         // A `get` counts as a read only when its own result is THOR's answer: a note with that
         // very id. A `get` of another connector (any server may name a tool `get`), one that
         // failed, and one still running (its result is not on disk yet; the next Stop looks
         // again) read nothing.
         for (line_at, read) in &fresh {
-            if !results_after(&file, *line_at, &read.tool_use_id).iter().any(|(is_error, text)| !is_error && is_thor_note(text, &read.id)) {
+            let results = results_after(&file, *line_at, &read.tool_use_id);
+            // A call with no result yet keeps the cursor in front of it, as long as a result
+            // could still be found for it (`RESULT_WINDOW_BYTES`): the next Stop looks again.
+            if results.is_empty() && seen.0.saturating_sub(*line_at) < RESULT_WINDOW_BYTES {
+                end = end.min(*line_at);
+            }
+            if !results.iter().any(|(is_error, text)| !is_error && is_thor_note(text, &read.id)) {
                 continue;
             }
-            if matches!(model::store::record_note_read(store, session, SystemActor::new(ATTESTER_ACTOR), &read), Ok(Some(_))) {
+            if matches!(model::store::record_note_read(store, session, SystemActor::new(ATTESTER_ACTOR), read), Ok(Some(_))) {
                 recorded += 1;
             }
         }
+        cursors.set("note_reads", &file, seen, end);
     }
+    cursors.save();
     recorded
 }
 
@@ -1296,8 +1480,8 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
         .filter(|e| !(positive_only && matches!(e.kind, EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise)))
         // THOR's OWN WRITES (its installer's migration, its machine pass) are
         // made by no tool call, so there is nothing to attest and nothing to
-        // call a side door: the actor is the stamp (step 27, D10). Field case
-        // 2026-10-01: a migration's three revises were recorded as "written
+        // call a side door: the actor is the stamp. Field case
+        // A migration's three revises were recorded as "written
         // by another program" and read as writes that bypassed the tools.
         .filter(|e| !model::store::RESERVED_ACTORS.contains(&e.actor.as_str()))
         .map(|e| {
@@ -1336,17 +1520,7 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
             }
             WriteAttestation::Unattested(why) => (false, None, why),
         };
-        let written = model::store::record_write_verification_by(
-            store,
-            recorder,
-            session,
-            SystemActor::new(ATTESTER_ACTOR),
-            &event.entity_id,
-            event.seq,
-            attested,
-            agent_id.as_deref(),
-            &why,
-        );
+        let written = model::store::record_write_verification_by(store, recorder, session, SystemActor::new(ATTESTER_ACTOR), &model::store::WriteCheck { entity_id: &event.entity_id, event_seq: event.seq, attested, agent_id: agent_id.as_deref(), why: &why });
         if matches!(written, Ok(Some(_))) {
             recorded += 1;
         }
@@ -1356,8 +1530,8 @@ fn record_writes_of(store: &mut EventStore, session: &str, recorder: &str, root:
 
 // ------------------------------------------ the work clock's cross-check
 //
-// STEP 17 (B8, N3). The work clock lives in a sidecar any local process can
-// write: zeroing a session's minutes there used to keep it from ever being
+// The work clock lives in a sidecar any local process can
+// write: zeroing a session's minutes there must not keep it from ever being
 // asked for the evaluation. The session's own transcript says how long it
 // really worked: Claude Code stamps every line with a `timestamp` and the
 // working folder (`cwd`) it was written in. The Stop hook reads it once per
@@ -1423,9 +1597,9 @@ fn is_typed_prompt(line: &str) -> bool {
 
 // ------------------------------------------- a routine changed since read
 
-/// THE ROUTINE CHANGED SINCE IT WAS READ (step 26, field test 2 defect 5): a
+/// THE ROUTINE CHANGED SINCE IT WAS READ: a
 /// session read the evaluation routine once, the routine was rewritten an
-/// hour later, and every Stop after that said "read ... and do what it says"
+/// hour later, and every Stop after that said "read... and do what it says"
 /// without saying the file had changed - the session went on by the old text.
 ///
 /// `command_file` is the routine the Stop names; every absolute path to an
@@ -1534,7 +1708,7 @@ fn routine_reads(transcript: &Path) -> Vec<(String, i64)> {
 
 // ------------------------------------------------- the owner's own words
 
-/// THE OWNER'S OWN WORDS (step 26): the text of the last `last` messages the
+/// THE OWNER'S OWN WORDS: the text of the last `last` messages the
 /// owner himself typed in the session whose main transcript is `transcript`,
 /// oldest first - what a rule marked `model::store::OWNER_APPROVAL_TAG` is
 /// answered by. A message counts only when it is a real user turn: a `user`
@@ -1658,7 +1832,7 @@ pub fn owner_text(line: &str) -> Option<String> {
 /// line of type `queued_command` (mode `prompt`), not as a `user` line, and THOR's prompt record
 /// holds it all the same. Without it the saved conversation and the record fell one place out of
 /// step and no message counted, so a go typed mid-turn and the go after it were both refused
-/// (2026-11-25). A queued prompt that starts a turn of its own is saved as a `user` line only.
+/// A queued prompt that starts a turn of its own is saved as a `user` line only.
 fn queued_owner_text(v: &Value) -> Option<String> {
     if v.get("isSidechain").and_then(|f| f.as_bool()).unwrap_or(false) {
         return None;
@@ -1687,8 +1861,10 @@ fn queued_owner_text(v: &Value) -> Option<String> {
 }
 
 /// The owner's own lines of a message text, or `None` when the text is a harness injection (a Stop
-/// hook's feedback, an interruption marker, a task notification ...) or empty. The transcript line
-/// and the prompt THOR's own hook receives are both read through this, so the two compare equal.
+/// hook's feedback, an interruption marker, a task notification...) or empty. The transcript line
+/// and the prompt THOR's own hook receives are both read through this, so the two compare equal:
+/// the list below is the form the saved conversation holds, `prompt::is_owners_own_text` the form
+/// the hook receives, and a text in either form is nobody's typing on both sides.
 pub fn owner_own_text(text: &str) -> Option<String> {
     let start = text.trim_start();
     let injected = [
@@ -1700,7 +1876,7 @@ pub fn owner_own_text(text: &str) -> Option<String> {
         "<local-command-stdout>",
         "Caveat: The messages below",
     ];
-    if start.is_empty() || injected.iter().any(|p| start.starts_with(p)) {
+    if start.is_empty() || injected.iter().any(|p| start.starts_with(p)) || !crate::prompt::is_owners_own_text(text) {
         return None;
     }
     let mut plain: Vec<usize> = Vec::new();
@@ -1798,24 +1974,178 @@ fn tail_lines(file: &Path) -> Vec<String> {
     lines
 }
 
+/// A search narrows the file to this many bytes before it reads on from there.
+const SEARCH_SPAN_BYTES: u64 = 64 * 1024;
+
+/// The time of the first line that has one at or after byte `offset` of `file` (a line cut by
+/// the offset is skipped), `None` when no such line follows.
+fn time_at(handle: &mut std::fs::File, offset: u64) -> Option<i64> {
+    use std::io::{Seek, SeekFrom};
+    handle.seek(SeekFrom::Start(offset)).ok()?;
+    let mut reader = BufReader::with_capacity(64 * 1024, handle);
+    let mut raw = Vec::new();
+    if offset > 0 {
+        reader.read_until(b'\n', &mut raw).ok()?;
+    }
+    // A line without a time (a snapshot, a summary) is passed over; a few are looked at, no more.
+    for _ in 0..64 {
+        raw.clear();
+        if reader.read_until(b'\n', &mut raw).ok()? == 0 {
+            return None;
+        }
+        let Ok(fields) = serde_json::from_slice::<LineTimes>(&raw) else { continue };
+        if let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) {
+            return Some(unix);
+        }
+    }
+    None
+}
+
+/// A byte offset in `file` at or before the first line timed at `since_unix` or later, close to
+/// it: the lines of a transcript are in time order, so the file is halved until the span left is
+/// `SEARCH_SPAN_BYTES`, and the start of that span is returned. 0 when the file cannot be read.
+fn offset_before(file: &Path, since_unix: i64) -> u64 {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut handle) = std::fs::File::open(file) else { return 0 };
+    let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
+    let (mut low, mut high) = (0u64, len);
+    while high - low > SEARCH_SPAN_BYTES {
+        let middle = low + (high - low) / 2;
+        match time_at(&mut handle, middle) {
+            Some(unix) if unix < since_unix => low = middle,
+            _ => high = middle,
+        }
+    }
+    if low == 0 || handle.seek(SeekFrom::Start(low)).is_err() {
+        return low;
+    }
+    // The span starts inside a line: the scan starts at the next line, the one it cuts is before.
+    let mut cut = Vec::new();
+    let skipped = BufReader::new(handle).read_until(b'\n', &mut cut).unwrap_or(0) as u64;
+    (low + skipped).min(len)
+}
+
+/// The time and the working folder of the last line before byte `end` of `file` that has both,
+/// read backward from `end` in chunks until one is found. `None` when no line before `end` has.
+/// `end` is the start of a line.
+fn last_cwd_before(file: &Path, end: u64) -> Option<(i64, String)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut handle = std::fs::File::open(file).ok()?;
+    let finder = memchr::memmem::Finder::new(b"\"cwd\"");
+    // `buf` holds the bytes [pos, end); the last `examined` of them were looked at already.
+    let (mut pos, mut buf, mut examined) = (end, Vec::<u8>::new(), 0usize);
+    while pos > 0 {
+        let step = (256 * 1024u64).min(pos);
+        pos -= step;
+        let mut chunk = vec![0u8; step as usize];
+        handle.seek(SeekFrom::Start(pos)).ok()?;
+        handle.read_exact(&mut chunk).ok()?;
+        chunk.extend_from_slice(&buf);
+        buf = chunk;
+        // The first line of the buffer may be cut by `pos`: it is looked at once it is whole.
+        let from = if pos == 0 { 0 } else { buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1) };
+        let upto = buf.len() - examined;
+        if from < upto {
+            for line in buf[from..upto].split(|b| *b == b'\n').rev() {
+                if finder.find(line).is_none() {
+                    continue;
+                }
+                let Ok(fields) = serde_json::from_slice::<LineTimes>(line) else { continue };
+                let unix = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp);
+                if let (Some(unix), Some(cwd)) = (unix, fields.cwd) {
+                    return Some((unix, cwd));
+                }
+            }
+            examined = buf.len() - from;
+        }
+    }
+    None
+}
+
+/// Every whole line of `file` from byte `offset` (the start of a line) to the end, one at a
+/// time, so a long file is never held in memory.
+fn for_each_line_from(file: &Path, offset: u64, each: &mut dyn FnMut(&str)) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut handle) = std::fs::File::open(file) else { return };
+    if handle.seek(SeekFrom::Start(offset)).is_err() {
+        return;
+    }
+    let mut reader = BufReader::with_capacity(256 * 1024, handle);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        if !matches!(reader.read_until(b'\n', &mut raw), Ok(n) if n > 0) {
+            return;
+        }
+        each(String::from_utf8_lossy(&raw).trim_end_matches(['\n', '\r']));
+    }
+}
+
 /// Every timed line of `session`'s transcripts under `root` (its main file
 /// and every subagent file, the tail of each), oldest first, each with the
 /// project it was written in. Empty for a session that is not UUID-shaped or
 /// has no transcript.
 pub fn session_timeline(root: &Path, session: &str) -> Vec<TimedLine> {
+    session_timeline_since(root, session, None)
+}
+
+/// How long before `since_unix` a helper's file may have been written last and still be read.
+const TIMELINE_SINCE_MARGIN_SECS: i64 = 3600;
+
+/// Whether `file` was last written before `unix`. `false` when that cannot be told.
+fn written_before(file: &Path, unix: i64) -> bool {
+    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    let secs = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+    secs.is_some_and(|secs| secs < unix)
+}
+
+/// `session_timeline`, for a reader that only counts what happened after `since_unix` (the
+/// evaluation the work is counted from). A helper's file that was last written more than an hour
+/// before that holds nothing it counts, so it is not opened: a long conversation has hundreds of
+/// finished helpers, and reading the tail of each costs seconds at every Stop. The main file is always read, and `None` reads every file.
+pub fn session_timeline_since(root: &Path, session: &str, since_unix: Option<i64>) -> Vec<TimedLine> {
+    timeline_of(root, session, since_unix, false)
+}
+
+/// `session_timeline_since` for a reader that must see EVERY line after `since_unix`, however long
+/// the file is (doctor's cross-check of the work clock). The Stop hook reads only the tail of a
+/// file (`TRANSCRIPT_TAIL_BYTES`) to stay quick; a long session's file is far bigger, so a count
+/// made from the tail alone is too low and doctor warned that the sidecar was wrong when it was
+/// right (sidecar 484 min against about 200). Here each file is read from the first line at or
+/// after `since_unix`, found by a binary search on the line times (`offset_before`).
+pub fn session_timeline_after(root: &Path, session: &str, since_unix: i64) -> Vec<TimedLine> {
+    timeline_of(root, session, Some(since_unix), true)
+}
+
+fn timeline_of(root: &Path, session: &str, since_unix: Option<i64>, whole: bool) -> Vec<TimedLine> {
     let mut raw: Vec<(i64, Option<String>, bool)> = Vec::new();
     for file in session_transcripts(root, session) {
         let main = file.file_stem().and_then(|s| s.to_str()) == Some(session);
-        for line in tail_lines(&file) {
-            let Ok(fields) = serde_json::from_str::<LineTimes>(&line) else { continue };
-            let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { continue };
+        if !main && since_unix.is_some_and(|since| written_before(&file, since - TIMELINE_SINCE_MARGIN_SECS)) {
+            continue;
+        }
+        // Where a read after `since` starts. A read that starts midway still knows where the
+        // session was: the last working folder before the start is kept as a line of its own, so
+        // the first lines count for the project a read from byte 0 gives them. That line is older
+        // than `since`, so it counts no minute.
+        let from = since_unix.filter(|_| whole).map(|since| offset_before(&file, since));
+        if let Some((unix, cwd)) = from.and_then(|start| last_cwd_before(&file, start)) {
+            raw.push((unix, Some(cwd), false));
+        }
+        let mut take = |line: &str| {
+            let Ok(fields) = serde_json::from_str::<LineTimes>(line) else { return };
+            let Some(unix) = fields.timestamp.as_deref().and_then(crate::eval_filing::unix_of_timestamp) else { return };
             let prompt = main
                 && fields.kind.as_deref() == Some("user")
                 && !fields.sidechain
                 && !fields.meta
                 && !fields.compact_summary
-                && is_typed_prompt(&line);
+                && is_typed_prompt(line);
             raw.push((unix, fields.cwd, prompt));
+        };
+        match from {
+            Some(start) => for_each_line_from(&file, start, &mut take),
+            None => tail_lines(&file).iter().for_each(|line| take(line)),
         }
     }
     raw.sort_by_key(|(unix, _, _)| *unix);
@@ -1869,8 +2199,8 @@ pub fn earlier_turn_in(timeline: &[TimedLine], project: &str) -> bool {
         && prompts[..prompts.len() - 1].iter().any(|l| l.project.as_deref().is_none_or(|p| p == project))
 }
 
-/// THE SESSION IS STILL IN ITS FIRST TURN AND HAS ONLY READ FILES (found in
-/// Report of 2026-10-19: the weekly ask landed while the session was
+/// THE SESSION IS STILL IN ITS FIRST TURN AND HAS ONLY READ FILES
+/// the weekly ask landed while the session was
 /// reading a long routine for the first time).
 ///
 /// The first Stop of a session is free (Q10), but a Stop that held the first
@@ -1944,7 +2274,7 @@ pub fn projects_in(timeline: &[TimedLine]) -> Vec<String> {
 
 /// TEST SUPPORT, shared by every crate that needs a refusal to count: writes
 /// Claude Code transcript fixtures in the order a real session writes them
-/// (step 1 of the build, answers 5 and 7), and the whole chain a counting
+/// And the whole chain a counting
 /// refusal needs. Writes only under the folder it is given.
 pub mod fixture {
     use super::*;
@@ -1979,7 +2309,7 @@ pub mod fixture {
     }
 
     /// `minutes` of work in the folder `cwd` as `session`'s main transcript
-    /// under `root` holds it (the work clock's cross-check, step 17): a
+    /// under `root` holds it: a
     /// typed prompt at `from_unix`, then one assistant line a minute up to
     /// `from_unix + minutes * 60`, each with its `timestamp` and `cwd`, the
     /// way Claude Code stamps every line. Appends; returns the file.
@@ -2017,13 +2347,30 @@ pub mod fixture {
             self.lines.push(line.to_string());
         }
 
+        /// The copy of a tool call Claude Code keeps of what it sent to the API, in the shape
+        /// it really has on disk: type
+        /// `api-request-blob`, a `hash`, the session id and the message - and NO `uuid` and no
+        /// `timestamp`, which every other line has.
+        pub fn api_request_copy(&mut self, id: &str, tool: &str, input: &Value) -> &mut Self {
+            let line = serde_json::json!({
+                "type": "api-request-blob",
+                "hash": format!("{:064x}", self.lines.len()),
+                "sessionId": self.session,
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": id, "name": tool, "input": input}
+                ]}
+            });
+            self.lines.push(line.to_string());
+            self
+        }
+
         /// Stamp every line added from here on with `timestamp`.
         pub fn at(&mut self, timestamp: &str) -> &mut Self {
             self.at = Some(timestamp.to_string());
             self
         }
 
-        /// A Stop hook's block, as Claude Code records it (step 1 of the
+        /// A Stop hook's block, as Claude Code records it (the
         /// build, answer 8): the feedback line, then the hook_blocking_error
         /// attachment carrying the reason.
         pub fn stop_block(&mut self, reason: &str) -> &mut Self {
@@ -2042,7 +2389,7 @@ pub mod fixture {
         }
 
         /// A UserPromptSubmit hook's additional context, as Claude Code
-        /// records it (step 1 of the build, answer 8).
+        /// records it.
         pub fn prompt_context(&mut self, context: &str) -> &mut Self {
             self.push(serde_json::json!({
                 "type": "attachment",
@@ -2098,7 +2445,7 @@ pub mod fixture {
         }
 
         /// The PreToolUse hook's two attachments for call `id` it let
-        /// through, written after the tool finished (step 1 of the build,
+        /// through, written after the tool finished (
         /// answer 5): success with its stdout, then the additional context.
         pub fn hook_context(&mut self, id: &str, tool: &str, context: &str) -> &mut Self {
             self.push(serde_json::json!({
@@ -2110,6 +2457,17 @@ pub mod fixture {
                 "type": "attachment",
                 "attachment": {"type": "hook_additional_context", "content": [context], "hookName": format!("PreToolUse:{tool}"),
                                "toolUseID": id, "hookEvent": "PreToolUse"}
+            }));
+            self
+        }
+
+        /// An error result of call `id`, as Claude Code saves one (`is_error` set).
+        pub fn error_result(&mut self, id: &str, text: &str) -> &mut Self {
+            self.push(serde_json::json!({
+                "type": "user",
+                "message": {"role": "user", "content": [
+                    {"tool_use_id": id, "type": "tool_result", "is_error": true, "content": text}
+                ]}
             }));
             self
         }
@@ -2148,6 +2506,7 @@ pub mod fixture {
     /// under `target`, the session's transcript under `root` holds the call
     /// and its block, and the verification is recorded as a Stop would.
     /// Returns the refusal's log seq.
+    // Each argument is a different input of one operation, passed as they are by its 16 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn field_refusal(
         store: &mut EventStore,
@@ -2168,17 +2527,7 @@ pub mod fixture {
             &[rule_id.to_string()],
             Some(target),
         );
-        crate::deliver::record_gate_outcome_for_call(
-            store,
-            session,
-            session,
-            ASSISTANT_DELIVERY_ACTOR,
-            "2026-09-28T00:00:01Z",
-            true,
-            rule_id,
-            target,
-            Some(tool_use_id),
-        );
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: ASSISTANT_DELIVERY_ACTOR, at: "2026-09-28T00:00:01Z", refused: true, entity_id: rule_id, target, tool_use_id: Some(tool_use_id) });
         let seq = store.get_events_by_entity(rule_id).expect("fixture log").last().expect("the refusal").seq;
         main_transcript(root, session).block(tool_use_id, tool, &input, &block_reason(rule_id, target)).write();
         record_refusal_verifications_in(store, session, Some(root));
@@ -2322,7 +2671,7 @@ pub mod fixture {
 
     /// Close every other session's open evaluation of `project` as
     /// superseded by `session`, the way a start finds one whose session went
-    /// quiet (step 24: one project runs one evaluation at a time) - for a
+    /// quiet - for a
     /// fixture about what one start leaves the next, not about two at once.
     pub fn supersede_others(store: &mut EventStore, session: &str, project: &str) {
         let now = crate::time::now_unix();
@@ -2348,7 +2697,7 @@ pub mod fixture {
         for event in writes.iter().filter(|e| !done.contains_key(&e.seq)) {
             let actor = SystemActor::new(ATTESTER_ACTOR);
             let why = "fixture: the session's transcript holds the call";
-            if let Ok(Some(_)) = model::store::record_write_verification(store, session, actor, &event.entity_id, event.seq, true, None, why) {
+            if let Ok(Some(_)) = model::store::record_write_verification(store, session, actor, &model::store::WriteCheck { entity_id: &event.entity_id, event_seq: event.seq, attested: true, agent_id: None, why }) {
                 recorded += 1;
             }
         }
@@ -2366,7 +2715,7 @@ pub mod fixture {
         })
     }
 
-    /// AN EVALUATION REPORT FILED THE WAY CLAUDE CODE FILES ONE (step 15):
+    /// AN EVALUATION REPORT FILED THE WAY CLAUDE CODE FILES ONE:
     /// through THOR's `remember` tool, called by `session` as tool call
     /// `tool_use_id`, for the evaluation `session` has open of the report's
     /// project (a quiet one is started when it has none, `quiet_start`). The
@@ -2378,7 +2727,7 @@ pub mod fixture {
     ///
     /// The start note of the evaluation it files for is in the transcript
     /// first, as the context of the owner's typed command (the Stop-time
-    /// validator looks for it, step 16); `filing_without_the_start_note`
+    /// validator looks for it); `filing_without_the_start_note`
     /// leaves it out.
     pub fn attested_filing_unverified(
         store: &mut EventStore,
@@ -2584,6 +2933,46 @@ mod tests {
         assert_eq!(ids, vec!["toolu_renamed", "toolu_running"]);
     }
 
+    /// THE STOP READS ONLY WHAT IS NEW, also for the notes a session read: a second Stop reads
+    /// no old bytes, and a `get` still running at one Stop is looked at again at the next.
+    #[test]
+    fn note_reads_are_looked_for_from_where_the_last_stop_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("C--Users-someone-dev-demo").join(format!("{S1}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let note = r#"{"id": "the-note", "kind": "rule", "text": "x", "falsifier": "y"}"#;
+        get_call(&file, "mcp__thor__get", "toolu_done", "the-note", Some((note, false)));
+        get_call(&file, "mcp__thor__get", "toolu_running", "the-note", None);
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1, "the first Stop reads the whole file");
+
+        // The running call keeps the cursor in front of itself: it is looked at again, nothing before it.
+        // The finished call is changed in place behind the cursor: a Stop that read it again would find a new read.
+        change_in_place(&file, "toolu_done", "toolu_swap");
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0, "the finished call is not read again");
+
+        let answer = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_running",
+            "content": [{"type": "text", "text": note}]}]}});
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            writeln!(f, "{answer}").unwrap();
+        }
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 1, "the answer that arrived later counts");
+        change_in_place(&file, "toolu_swap", "toolu_swop");
+        assert_eq!(record_note_reads_in(&mut store, S1, Some(dir.path())), 0, "now nothing is read twice");
+    }
+
+    /// Rewrite `from` as `to` in the transcript, in place: the file keeps its length, so a read
+    /// that starts behind the change never sees it, and one that starts at the front finds a
+    /// different call.
+    fn change_in_place(file: &Path, from: &str, to: &str) {
+        assert_eq!(from.len(), to.len());
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(file, text.replace(from, to)).unwrap();
+    }
+
     fn absent_rule() -> Item {
         Item {
             id: "ledger-stays-clean".to_string(),
@@ -2627,7 +3016,7 @@ mod tests {
     }
 
     fn refuse(store: &mut EventStore, session: &str, actor: &str, id: &str, target: &str, tool_use_id: Option<&str>) -> Event {
-        crate::deliver::record_gate_outcome_for_call(store, session, session, actor, "2026-09-28T00:00:01Z", true, id, target, tool_use_id);
+        crate::deliver::record_gate_outcome(store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor, at: "2026-09-28T00:00:01Z", refused: true, entity_id: id, target, tool_use_id });
         store.get_events_by_entity(id).unwrap().last().unwrap().clone()
     }
 
@@ -2700,7 +3089,7 @@ mod tests {
         assert_eq!(field_refusals(&store, &item.id, &item).len(), 1, "the recorded verdict still reads field");
     }
 
-    /// Step 31: a refusal that answered several rules in one combined message
+    /// A refusal that answered several rules in one combined message
     /// is verified for each rule it names, not only for a first one.
     #[test]
     fn a_combined_refusal_message_verifies_for_every_rule_it_names() {
@@ -2748,7 +3137,7 @@ mod tests {
     }
 
     /// The mention of an id in a command is not the call: a structural match
-    /// only (step 1's red probe, door1).
+    /// only.
     #[test]
     fn an_id_mentioned_in_a_command_is_never_the_call() {
         let root = tempfile::tempdir().unwrap();
@@ -2786,7 +3175,41 @@ mod tests {
         assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_F"), Found::Conflicting);
     }
 
-    /// Since 2026-11-21 the api-request copy also holds a list or an object as
+    /// THE REAL SHAPE OF THE SECOND COPY. The tests around this one
+    /// write both copies of a call as ordinary lines with a `uuid`. On disk the api-request
+    /// copy has none, so it sorts in front of the real line and is the copy that stands for
+    /// the call. Whichever copy comes first in the file, and however often the api-request
+    /// copy is repeated, it is one call that matches the arguments the tool server got; a copy
+    /// with other arguments is still a second call.
+    #[test]
+    fn a_call_and_its_api_request_copy_without_a_uuid_are_one_call() {
+        let typed = json!({"id": "x", "noise": true, "tags": ["a", "b"], "place": {"command": "git push"}});
+        let copy = json!({"id": "x", "noise": "true", "tags": "[\"a\", \"b\"]", "place": "{\"command\": \"git push\"}"});
+        let digest = model::store::args_digest(&typed);
+        for copy_first in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut t = main_transcript(root.path(), S1);
+            if copy_first {
+                t.api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            }
+            t.call("toolu_R", "mcp__thor__mark", &typed);
+            t.api_request_copy("toolu_R", "mcp__thor__mark", &copy).api_request_copy("toolu_R", "mcp__thor__mark", &copy);
+            t.write();
+            let Found::Call(call) = find_call(&session_transcripts(root.path(), S1), "toolu_R") else {
+                panic!("one call, copy first: {copy_first}");
+            };
+            assert_eq!(call.name, "mcp__thor__mark");
+            assert!(input_matches_digest(&call.input, &digest), "whichever copy stands for the call, it matches: {:?}", call.input);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut t = main_transcript(root.path(), S2);
+        t.call("toolu_S", "mcp__thor__mark", &typed);
+        t.api_request_copy("toolu_S", "mcp__thor__mark", &json!({"id": "y", "noise": "true"}));
+        t.write();
+        assert_eq!(find_call(&session_transcripts(root.path(), S2), "toolu_S"), Found::Conflicting);
+    }
+
+    /// the api-request copy also holds a list or an object as
     /// its JSON text (`"tags": "[\"evaluation-report\"]"`): still one call, and
     /// it still matches the arguments the tool server got. A list with other
     /// contents is still a second call.
@@ -2926,7 +3349,7 @@ mod tests {
         assert!(field_refusals(&store, &item.id, &changed).is_empty());
     }
 
-    /// NEW-2 (C3, step 20): during its own open evaluation a session runs the
+    /// NEW-2: during its own open evaluation a session runs the
     /// forbidden call itself and the hook refuses it. The refusal is real, and
     /// recorded - as never proof, saying why. The same session's refusal
     /// before its evaluation started, and another session's during it, still
@@ -2954,7 +3377,7 @@ mod tests {
         assert!(verdicts(&store, &item.id)[&after].0, "{:?}", verdicts(&store, &item.id)[&after]);
     }
 
-    /// NEW-2, a verdict recorded before step 20: it said field for a refusal
+    /// A verdict recorded before the self-proof check said field for a refusal
     /// inside the session's own evaluation (C3 storeB, seq 241750-241757).
     /// Every reader reads the log again, so it never counts either.
     #[test]
@@ -2985,6 +3408,39 @@ mod tests {
         assert!(!field && why.starts_with(OWN_CHECK_WHY), "{why}");
         let other = field_refusal(&mut store, root.path(), S2, &item.id, "toolu_X2", "Bash", input, "git push --force origin main");
         assert_eq!(field_refusals(&store, &item.id, &item), vec![(other, "git push --force origin main".to_string())]);
+    }
+
+    /// A report keeps the answers of `self_proof`: each refusal gets the answer
+    /// the plain computation gives, asked again or after the log has grown,
+    /// and nothing stays kept once the guard is gone.
+    #[test]
+    fn kept_self_proofs_are_the_answers_the_plain_computation_gives() {
+        let dir = tempfile::tempdir().unwrap();
+        let item = force_rule();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        model::store::declare(&mut store, S1, S1, "mcp", &item).unwrap();
+        let call = "git push --force origin main";
+        let by_writer = refuse(&mut store, S1, "hook", &item.id, call, Some("toolu_W"));
+        let by_other = refuse(&mut store, S2, "hook", &item.id, call, Some("toolu_O"));
+        quiet_start(&mut store, S2, "fxp");
+        let during = refuse(&mut store, S2, "hook", &item.id, call, Some("toolu_D"));
+
+        let kept = keep_self_proofs();
+        for _ in 0..2 {
+            for e in [&by_writer, &by_other, &during] {
+                assert_eq!(self_proof(&store, e), self_proof_of(&store, e), "refusal at seq {}", e.seq);
+            }
+        }
+        assert!(self_proof(&store, &by_writer).is_some_and(|why| why.starts_with(OWN_CHECK_WHY)));
+        assert_eq!(self_proof(&store, &by_other), None);
+        assert!(self_proof(&store, &during).is_some_and(|why| why.starts_with(OWN_EVALUATION_WHY)));
+
+        let later = refuse(&mut store, S1, "hook", &item.id, call, Some("toolu_L"));
+        assert_eq!(self_proof(&store, &later), self_proof_of(&store, &later));
+        assert_eq!(self_proof(&store, &by_other), None, "an answer kept before the log grew is still the answer");
+
+        drop(kept);
+        assert!(KEPT_PROOFS.with(|kept| kept.borrow().answers.is_empty() && kept.borrow().file.is_none()));
     }
 }
 
@@ -3035,7 +3491,7 @@ mod write_tests {
         format!("stored 'fx-rule' (Rule, event seq {seq})")
     }
 
-    /// Claude Code's own order (step 1, answers 5 and 6): the tool_use line,
+    /// Claude Code's own order: the tool_use line,
     /// the call (the writer sees the line), then the hook's attachments and
     /// the result.
     fn real_call(store: &mut EventStore, root: &Path, transcript: &mut Transcript, id: &str) -> Event {
@@ -3198,6 +3654,43 @@ mod write_tests {
             t.hook_context(tool_use, tool, &marker).result(tool_use, &format!("marked: b-1 (event seq {})", event.seq)).write();
             assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "{tool_use}");
         }
+    }
+
+    /// A line that is not valid text never hides the calls after it.
+    #[test]
+    fn a_line_that_is_not_valid_text_does_not_end_the_file() {
+        let bytes: Vec<u8> = [b"first\r\n".as_slice(), &[0xff, 0xfe, b'x', b'\n'], b"third\n", b"last without an end"].concat();
+        let read: Vec<(String, u64)> = text_lines_with_len(std::io::Cursor::new(bytes.clone())).collect();
+        assert_eq!(read.len(), 4, "{read:?}");
+        assert_eq!((read[0].0.as_str(), read[2].0.as_str(), read[3].0.as_str()), ("first", "third", "last without an end"));
+        assert!(read[1].0.ends_with('x'), "the bad bytes are replaced, the rest of the line is kept: {:?}", read[1]);
+        assert_eq!(read.iter().map(|(_, len)| len).sum::<u64>(), bytes.len() as u64 + 1, "the lengths add up to the file (the last line has no end)");
+    }
+
+    /// The owner stops a remember while it runs. The write was made, Claude Code saved its own
+    /// rejection text as the result and no hook line. That call is the session's own and
+    /// counts; an error result with any other text is judged normally.
+    #[test]
+    fn a_write_the_owner_cut_off_counts_and_another_error_does_not() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = EventStore::in_memory().unwrap();
+        let mut t = main_transcript(root.path(), S);
+        t.call("toolu_C", TOOL, &args()).write();
+        let att = att_for_call(&meta("toolu_C"), Some(S), &args(), "remember", Some(root.path()));
+        let event = write(&mut store, S, &att);
+        assert!(verify_write(&event, Some(root.path())).is_none(), "no result yet: still running");
+        t.error_result("toolu_C", "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).").write();
+        assert!(matches!(verify_write(&event, Some(root.path())), Some(WriteAttestation::Attested { .. })), "the call the owner cut off is the session's own");
+
+        let other_root = tempfile::tempdir().unwrap();
+        let mut other_store = EventStore::in_memory().unwrap();
+        let mut o = main_transcript(other_root.path(), S);
+        o.call("toolu_D", TOOL, &args()).write();
+        let att = att_for_call(&meta("toolu_D"), Some(S), &args(), "remember", Some(other_root.path()));
+        let event = write(&mut other_store, S, &att);
+        o.error_result("toolu_D", "MCP error -32000: connection closed").write();
+        let why = unattested(verify_write(&event, Some(other_root.path())));
+        assert!(why.contains("no THOR hook marker"), "{why}");
     }
 
     /// The result must name THIS write's seq, exactly: a replayed real id
@@ -3397,6 +3890,42 @@ mod clock_tests {
         assert_eq!(session_minutes_from_transcript(&root, "not-a-session", "alpha", None), 0);
     }
 
+    /// A helper's file last written long before the evaluation the work is counted from is not
+    /// opened; the main file and a helper still writing are, and the minutes after that evaluation
+    /// are the same as with every file read.
+    #[test]
+    fn a_helper_file_older_than_the_evaluation_is_not_read() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let t0 = 1_790_000_000;
+        fixture::work_in(&root, S, &alpha, t0, 12);
+        let main = session_transcripts(&root, S).into_iter().next().unwrap();
+        let helpers = main.parent().unwrap().join(S).join("subagents");
+        std::fs::create_dir_all(&helpers).unwrap();
+        let line = |unix: i64| {
+            serde_json::json!({"type": "assistant", "timestamp": crate::time::iso8601_from_unix(unix), "cwd": alpha.to_string_lossy(), "isSidechain": true})
+                .to_string()
+        };
+        let write = |name: &str, lines: Vec<String>, modified: i64| {
+            let path = helpers.join(name);
+            std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified as u64);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+        };
+        let evaluation = t0 + 100 * 60;
+        // Finished a day before the evaluation: nothing in it counts after the evaluation.
+        write("agent-old.jsonl", vec![line(t0 - 86_400), line(t0 - 86_400 + 60)], t0 - 86_400 + 60);
+        // Still writing after the evaluation.
+        write("agent-new.jsonl", vec![line(evaluation + 60), line(evaluation + 120), line(evaluation + 180)], evaluation + 180);
+        let all = session_timeline(&root, S);
+        let recent = session_timeline_since(&root, S, Some(evaluation));
+        assert_eq!(all.len() - recent.len(), 2, "only the old helper's two lines are left out");
+        assert_eq!(minutes_in(&recent, "alpha", Some(evaluation)), minutes_in(&all, "alpha", Some(evaluation)));
+        assert_eq!(minutes_in(&recent, "alpha", Some(evaluation)), 2);
+        assert_eq!(session_timeline_since(&root, S, None).len(), all.len());
+    }
+
     /// Q10's cross-check: a turn that began in the project before the
     /// newest one ended with a Stop there.
     #[test]
@@ -3436,7 +3965,7 @@ mod clock_tests {
         .to_string()
     }
 
-    /// THE FIRST TURN THAT ONLY READS (report of 2026-10-19): one
+    /// THE FIRST TURN THAT ONLY READS: one
     /// typed prompt and nothing but reads since is "still reading"; any other
     /// tool, a second prompt, a turn with no tool call, a compaction or a
     /// helper's own lines change the answer toward asking.
@@ -3520,6 +4049,80 @@ mod clock_tests {
         }
         fixture::work_in(&root, S, &alpha, t0 + 21 * 60, 4);
         assert_eq!(session_minutes_from_transcript(&root, S, "alpha", None), 4, "the first 20 minutes sit before the tail");
+    }
+
+    /// A read that starts midway in a file sees first lines with no working folder; they belong to
+    /// the project of the last line before the start that has one, as in a read from byte 0.
+    #[test]
+    fn lines_without_a_folder_after_since_keep_the_project_of_the_line_before_the_start() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let _beta = project_dir(home.path(), "beta");
+        let t0 = 1_790_000_000;
+        let file = fixture::work_in(&root, S, &alpha, t0, 5);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            // 400 lines of about a kilobyte, one a second, none of which names a folder.
+            for second in 0..400 {
+                let line = serde_json::json!({
+                    "type": "assistant", "timestamp": crate::time::iso8601_from_unix(t0 + 10 * 60 + second), "pad": "x".repeat(1000),
+                });
+                writeln!(f, "{line}").unwrap();
+            }
+        }
+        assert!(std::fs::metadata(&file).unwrap().len() > 4 * SEARCH_SPAN_BYTES, "the search must start midway");
+        let since = t0 + 10 * 60 + 100;
+        let from_zero = session_timeline(&root, S);
+        let after = session_timeline_after(&root, S, since);
+        for project in ["alpha", "beta"] {
+            assert_eq!(
+                minutes_in(&after, project, Some(since)),
+                minutes_in(&from_zero, project, Some(since)),
+                "{project}: the same as a read from byte 0"
+            );
+        }
+        assert_eq!(minutes_in(&after, "alpha", Some(since)), 4);
+        assert_eq!(minutes_in(&after, "beta", Some(since)), 0, "the lines are alpha's, not every project's");
+    }
+
+    /// THE CROSS-CHECK READS EVERY LINE AFTER THE EVALUATION. A long session's file is far bigger
+    /// than the tail the Stop reads, so a count from the tail was too low and doctor warned that
+    /// the sidecar was wrong when it was right. Read from the first line after `since`, the early
+    /// lines count; the Stop's tail read is unchanged.
+    #[test]
+    fn a_file_longer_than_the_tail_is_counted_from_the_first_line_after_since() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("projects");
+        let alpha = project_dir(home.path(), "alpha");
+        let t0 = 1_790_000_000;
+        let file = fixture::work_in(&root, S, &alpha, t0, 30);
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+            let pad = format!(
+                "{{\"type\":\"progress\",\"timestamp\":\"{}\",\"pad\":\"{}\"}}\n",
+                crate::time::iso8601_from_unix(t0 + 30 * 60),
+                "x".repeat(1000)
+            );
+            for _ in 0..(TRANSCRIPT_TAIL_BYTES / 1000 + 10) {
+                f.write_all(pad.as_bytes()).unwrap();
+            }
+        }
+        fixture::work_in(&root, S, &alpha, t0 + 31 * 60, 4);
+        assert!(std::fs::metadata(&file).unwrap().len() > TRANSCRIPT_TAIL_BYTES);
+        let since = t0 + 5 * 60;
+        let whole = session_timeline_after(&root, S, since);
+        // The 24 minutes from the line after `since` to the pad, the minute to the next prompt, and its 4.
+        assert_eq!(minutes_in(&whole, "alpha", Some(since)), 24 + 1 + 4);
+        let tail = session_timeline_since(&root, S, Some(since));
+        assert_eq!(minutes_in(&tail, "alpha", Some(since)), 1 + 4, "the Stop's quick tail read misses the early lines");
+        // Nothing before `since` is handed back that the search could have skipped: the whole
+        // file is not read when the evaluation is recent.
+        let late = session_timeline_after(&root, S, t0 + 31 * 60);
+        assert!(late.len() < whole.len() / 2, "{} against {}", late.len(), whole.len());
+        assert_eq!(minutes_in(&late, "alpha", Some(t0 + 31 * 60)), 3, "the prompt line itself is not after since");
     }
 }
 
@@ -3669,7 +4272,7 @@ mod step_26_tests {
         assert!(says_marker(&words[0], "go-owner"));
     }
 
-    /// STEP 27 (D10): a write THOR makes itself - here the installer's owner-
+    /// A write THOR makes itself - here the installer's owner-
     /// approval migration at session start - is made by no tool call. It is
     /// never recorded as "written by another program", so it never reads as a
     /// side door.

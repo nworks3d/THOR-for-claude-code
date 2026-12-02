@@ -67,6 +67,10 @@ fn a_failed_backup_is_not_retried_at_every_session_start_and_doctor_names_it() {
         text.lines().any(|l| l.starts_with("backup to acme-backup (remote origin: ") && l.contains(") failing since")),
         "doctor must say the backup is failing: {text}"
     );
+    assert!(
+        text.contains("PROBLEM: the safety copy of the memory has been failing since"),
+        "and its short summary must say it too, where a person reads: {text}"
+    );
 
     // --force tries now, whatever the back-off says.
     let (ok3, _out3, err3) = run_backup(&db, &work, &["--force"]);

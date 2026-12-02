@@ -33,9 +33,9 @@ fn moment_rule(id: &str) -> Item {
 #[test]
 /// The mark command must work end to end through the real binary: it writes a
 /// usefulness mark into the log and says so. It no longer changes what applies
-/// - silence stopped removing anything on 2026-08-03, see `serve::decay`'s own
-/// module doc - so this pins the WRITE and the confirmation, and that a mark
-/// never removes anything either.
+/// - silence stopped removing anything see `serve::decay`'s own
+///   module doc - so this pins the WRITE and the confirmation, and that a mark
+///   never removes anything either.
 fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("store.db");

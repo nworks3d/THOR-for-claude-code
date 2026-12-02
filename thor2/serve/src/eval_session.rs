@@ -1,9 +1,9 @@
 //! Where an evaluation starts: in the log, with the lists its report is held
-//! to frozen inside the start record (step 13 of the watertight teeth build),
+//! to frozen inside the start record,
 //! and with THOR deciding the project's old rules itself before anything is
-//! asked of the session (step 14).
+//! asked of the session.
 //!
-//! WHY THE LOG AND NOT A SIDECAR. Until step 13 the hook handed the start
+//! WHY THE LOG AND NOT A SIDECAR. the hook handed the start
 //! over to the tool server in a small file beside the store
 //! (`evaluation-sessions.json`). Any local process could write that file:
 //! editing it moved the start, emptied the list, or tied a filing to a
@@ -30,7 +30,7 @@
 //! ask on a later turn, the command typed again - never moves the start and
 //! never grows the lists: it gets the open one back.
 //!
-//! THE MACHINE DECIDES THE OLD RULES AT THE START (step 14). `start` writes
+//! THE MACHINE DECIDES THE OLD RULES AT THE START. `start` writes
 //! the start record FIRST (the judgement list and the open points), then
 //! runs `machine_pass` under a time box, then writes ONE more event on the
 //! same record - the batch record - with what is left for the session: the
@@ -51,8 +51,8 @@
 //! `retest`, the only name the store takes that mark from). A rule held by
 //! something only the owner can lift
 //! - no registered working copy, a working tree that is mid-change - goes to
-//! THOR's own open point for that subject, written and closed by
-//! `eval-machine`. Only what needs the agent is handed to the session.
+//!   THOR's own open point for that subject, written and closed by
+//!   `eval-machine`. Only what needs the agent is handed to the session.
 
 use crate::legit::Corpus;
 use crate::project;
@@ -80,7 +80,7 @@ pub const EVAL_COMMAND_NAMES: &[&str] = &[EVAL_COMMAND_NAME, "t-eval"];
 /// name, one per line (a leading `/` is fine), beside the store - so opening
 /// it under that name starts an evaluation too. Optional.
 pub fn extra_names_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("eval-command-names.txt")
+    thor_core::sidecar::beside(db, "eval-command-names.txt")
 }
 
 /// Every name that opens the evaluation routine on this machine:
@@ -99,7 +99,7 @@ pub fn command_names(db: &Path) -> Vec<String> {
 /// The retired handover sidecar (see this module's doc comment). Named only
 /// so it can be deleted.
 pub fn retired_handover_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("evaluation-sessions.json")
+    thor_core::sidecar::beside(db, "evaluation-sessions.json")
 }
 
 /// Delete the retired handover sidecar when it is still there. Called at
@@ -123,8 +123,8 @@ pub fn open_evaluation(store: &EventStore, session_id: &str, project: &str) -> O
     })
 }
 
-/// READ-TIME FALLBACK FOR WHERE IT FIRED (step 26, field test 2 defect 1): a
-/// start record written by a build before step 24 carries no frozen places
+/// READ-TIME FALLBACK FOR WHERE IT FIRED: a
+/// start record written by a build carries no frozen places
 /// (`Frozen::fired`), and its note said "where it fired was not recorded" for
 /// every item although the log held each firing. Such a start gets the places
 /// computed now, from the log, exactly as a start freezes them: the evaluating
@@ -193,6 +193,9 @@ pub fn start_box() -> Duration {
 thread_local! {
     /// Where the start this thread runs must be finished, when it has a hard limit.
     static HARD_END: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// Set by the caller of a bounded pass when it stopped waiting (`decide_by`): `true` means
+    /// nobody shows this pass's start note any more, so its batch record is not written.
+    static GIVEN_UP: std::cell::RefCell<Option<std::sync::Arc<std::sync::Mutex<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The most the time box can be set to: one third of the measured hook
@@ -237,14 +240,14 @@ pub fn start(db: &Path, store: &mut EventStore, session_id: &str, project: &str,
     try_start(db, store, session_id, project, started_by).ok()
 }
 
-/// Why a start signal started nothing (step 24).
+/// Why a start signal started nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartRefused {
     /// ONE EVALUATION PER PROJECT: another session runs this project's
     /// evaluation and showed activity on the log within
     /// `model::store::EVALUATION_IDLE_MINUTES` - its start, and how many
     /// minutes it has been quiet.
-    RunningElsewhere { start: EvaluationStart, idle_minutes: i64 },
+    RunningElsewhere { start: Box<EvaluationStart>, idle_minutes: i64 },
     /// The log could not be read or written (a hook run that holds the store
     /// read-only included).
     Store,
@@ -257,8 +260,10 @@ pub enum StartRefused {
 /// `start`, saying why it started nothing (`StartRefused`).
 pub fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
     let end = Instant::now() + start_box();
-    let began = try_begin_until(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref(), Some(end))?;
+    let began = try_begin_until(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref(), Some(end))?;
+    crate::trace::point("start: the start record is on the log");
     let decided = decide_by(store, began.start, end);
+    crate::trace::point("start: the decide pass answered");
     Ok(Started { start: with_fired(store, decided), fresh: began.fresh })
 }
 
@@ -291,7 +296,7 @@ pub fn running_elsewhere_note(start: &EvaluationStart, idle_minutes: i64) -> Str
 /// `model::store::EVALUATION_IDLE_MINUTES`, and is closed as SUPERSEDED once
 /// it has been quiet longer - never voided: its verdicts and edits stay.
 pub fn try_begin(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
-    try_begin_in(db, store, session_id, project, started_by, crate::attest::transcripts_root().as_deref())
+    try_begin_in(db, store, session_id, project, started_by, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `try_begin`, reading the owner's messages (`crate::said`) from the session
@@ -340,7 +345,7 @@ pub fn try_begin_until(
     for other in &others {
         let idle = crate::usefulness::session_idle_minutes(store, &other.frozen.session, now, model::store::EVALUATION_IDLE_MINUTES);
         if let Some(idle_minutes) = idle {
-            return Err(StartRefused::RunningElsewhere { start: other.clone(), idle_minutes });
+            return Err(StartRefused::RunningElsewhere { start: Box::new(other.clone()), idle_minutes });
         }
     }
     // The owner's messages are read before anything is written, under a time
@@ -351,6 +356,7 @@ pub fn try_begin_until(
         None => crate::said::freeze(db, transcripts, project, now),
     }
     .map_err(|_| StartRefused::SaidPending)?;
+    crate::trace::point("start: the owner's messages were frozen");
     for other in &others {
         let idle_minutes = crate::usefulness::session_idle_minutes(
             store,
@@ -367,6 +373,7 @@ pub fn try_begin_until(
         }
     }
     let mut frozen = model::store::frozen_now(store, session_id, project, started_by, now).ok_or(StartRefused::Store)?;
+    crate::trace::point("start: the lists were frozen");
     frozen.report_id = model::store::free_evaluation_report_id(store, project, &start_date(&frozen));
     frozen.said = said;
     let id = model::store::evaluation_start_id(project, frozen.started_seq);
@@ -412,22 +419,67 @@ pub fn decide(store: &mut EventStore, start: EvaluationStart, time_box: Duration
 /// process, and the next Stop or call goes on from the saved verdicts (`resume`). Every verdict is
 /// one write, so nothing is half done.
 pub fn decide_by(store: &mut EventStore, start: EvaluationStart, end: Instant) -> EvaluationStart {
+    decide_by_gated(store, start, end, None)
+}
+
+/// A test's hold on the pass thread of `decide_by_gated`: the thread waits for the first channel
+/// before it starts, and sends on the second when it has finished, so a test settles what the
+/// thread did without sleeping and without racing it.
+pub(crate) type PassGate = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>);
+
+/// `decide_by`, with the pass thread held by `pass_gate` (tests only; `None` runs it freely).
+pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, end: Instant, pass_gate: Option<PassGate>) -> EvaluationStart {
     let Some(db) = store.path().filter(|_| !start.frozen.decided()) else { return start };
     let (session, project) = (start.frozen.session.clone(), start.frozen.project.clone());
+    // A worker is already deciding this evaluation: repeating the pass here would only cost the
+    // Stop its box again. The start is as it was; the Stop after the worker finished shows it.
+    if crate::eval_worker::alive(&db, &session, &project) {
+        return open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(start);
+    }
     let kept = start.clone();
-    match run_bounded(&db, start, end, move |own, start| decide_until_end(own, start, end)) {
+    let given_up = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let gate = given_up.clone();
+    let work = move |own: &mut EventStore, start: EvaluationStart| {
+        if let Some((release, _)) = &pass_gate {
+            let _ = release.recv();
+        }
+        GIVEN_UP.with(|g| *g.borrow_mut() = Some(gate));
+        let decided = decide_until_end(own, start, end);
+        if let Some((_, finished)) = &pass_gate {
+            let _ = finished.send(());
+        }
+        decided
+    };
+    match run_bounded(&db, start, end, work) {
         // The thread wrote through its own connection: read the record back on this one.
         Some(decided) => open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(decided),
-        None => kept,
+        // A pass that finishes after this point would write a batch record whose note nobody is
+        // shown (the session would be held on "still deciding" and never see the
+        // decided lists). It writes nothing, and the next Stop finishes it from the saved
+        // verdicts and shows the note. A record that landed before the flag was set is read back.
+        None => {
+            *given_up.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            // The thread dies with this program, so what it did not finish goes to a program
+            // that outlives the Stop.
+            crate::eval_worker::hand_over(&db, &session, &project);
+            open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(kept)
+        }
     }
 }
 
 /// `decide`, with the rule loop and the sweep held to `end`.
 fn decide_until_end(store: &mut EventStore, start: EvaluationStart, end: Instant) -> EvaluationStart {
+    decide_until_end_within(store, start, end, pass_box())
+}
+
+/// `decide_until_end`, with the rule loop kept to `loop_box` (and to the sweep reserve before
+/// `end`): a Stop uses the pass box, the worker that finishes a pass a Stop gave up
+/// (`eval_worker`) a longer one.
+pub(crate) fn decide_until_end_within(store: &mut EventStore, start: EvaluationStart, end: Instant, loop_box: Duration) -> EvaluationStart {
     HARD_END.with(|c| c.set(Some(end)));
     let loop_end = end.checked_sub(Duration::from_secs(SWEEP_RESERVE_SECS)).unwrap_or(end);
-    let pass_end = loop_end.min(Instant::now() + pass_box());
-    let decided = decide_until(store, start, pass_box().as_secs(), &mut |_| Instant::now() >= pass_end);
+    let pass_end = loop_end.min(Instant::now() + loop_box);
+    let decided = decide_until(store, start, loop_box.as_secs(), &mut |_| Instant::now() >= pass_end);
     HARD_END.with(|c| c.set(None));
     decided
 }
@@ -470,6 +522,13 @@ pub fn decide_until(
     frozen.a4_list = Some(passed.a4_list.clone());
     frozen.machine = Some(passed.machine.clone());
     let text = render_start_note(&start.id, &frozen);
+    // Held across the write, so the caller of a bounded pass either reads this record back or
+    // stops it before it is written (`decide_by`).
+    let gate = GIVEN_UP.with(|g| g.borrow().clone());
+    let given_up = gate.as_ref().map(|g| g.lock().unwrap_or_else(|e| e.into_inner()));
+    if given_up.as_ref().is_some_and(|flag| **flag) {
+        return start;
+    }
     match model::store::record_evaluation_batch(
         store,
         eval_machine(),
@@ -510,12 +569,20 @@ pub fn resume(store: &mut EventStore, session_id: &str) -> Vec<EvaluationStart> 
 
 /// What the session is told when its Stop finished a machine pass that an
 /// earlier hook run was cut off in: the start note, now with its lists.
+/// A start this Stop could not finish either gets the same note, saying so.
 pub fn resumed_note(start: &EvaluationStart) -> String {
-    let line = format!(
-        "[THOR] THOR finished deciding the old rules of '{}' - the hook that started this evaluation was cut off before \
-         it could. What is yours to do is listed now.\n\n",
-        start.frozen.project
-    );
+    let project = &start.frozen.project;
+    let line = match start.frozen.decided() {
+        true => format!(
+            "[THOR] THOR finished deciding the old rules of '{project}' - the hook that started this evaluation was cut \
+             off before it could. What is yours to do is listed now.\n\n"
+        ),
+        false => format!(
+            "[THOR] THOR is still deciding the old rules of '{project}' - this Stop ran out of time too, and what it \
+             decided so far is saved. Do what the note below already lists, then end this turn once more: the next \
+             Stop lists the rest.\n\n"
+        ),
+    };
     format!("{line}{}", start_note_after(start, line.len()))
 }
 
@@ -700,7 +767,7 @@ fn a4_call(store: &EventStore, id: &str) -> String {
 /// THE STILL-OWED ANSWER to a write that changed nothing. A bare
 /// `revise(id)` on a rule that an open evaluation owes on its batch or its A4
 /// list changes nothing a trial reads, so the trial runs none and the reply
-/// used to read "teeth unchanged" as if the rule were settled. This says
+/// must not read "teeth unchanged" as if the rule were settled. This says
 /// plainly that it is NOT, and prints the line the start note shows for it
 /// with its exits (a demotion's two exits, a batch item's fix and call).
 /// `None` when no open evaluation of the item's project owes it.
@@ -778,7 +845,7 @@ fn try_one(store: &mut EventStore, db: Option<&Path>, candidate: &Candidate, cor
             ..machine_item(id, MachineOutcome::Blocked, format!("blocked: {blocker}"))
         },
         Maintenance::NeedsAgent(why) if tried.a4_only => {
-            // The room the rewording has (step 24): field case 2026-10-01, five
+            // The room the rewording has: field case five
             // appends refused for running past the limit, never retried.
             let used = model::store::show(store, id).map(|item| item.text.chars().count()).unwrap_or(0);
             let max = model::gate::MAX_TEXT_CHARS;
@@ -951,7 +1018,7 @@ fn point_text_of(store: &EventStore, project: &str, blocker: &Blocker, rules: &[
                 .and_then(|item| model::store::full_place_occupants(store, &item, &anchor))
                 .unwrap_or_default();
             let shown = occupants.iter().map(|(id, text)| format!("'{id}' ({})", first_words(text))).collect::<Vec<_>>().join("; ");
-            // STEP 26: this point exists only while no fact on the place
+            // This point exists only while no fact on the place
             // honestly gives way - every one a heavier rule whose check can
             // refuse. A place with an honest exit is the agent's (its batch
             // line names the occupants and the exits), never the owner's.
@@ -1015,7 +1082,7 @@ fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Option<String
 
 /// The live rules of `project` whose check reads the full place `path` without
 /// being anchored to it, and that no fact there honestly gives way for (the
-/// step 26 rule): the rules THOR's open point for that place holds.
+/// Rule): the rules THOR's open point for that place holds.
 fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::path::Path) -> Vec<String> {
     crate::live::live_items(store)
         .into_iter()
@@ -1027,7 +1094,7 @@ fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::
                         model::checkout::crowded_path_anchor(store, &li.item, root, path).is_some()
                     }
                     // A contains or absent check the rule is not anchored
-                    // to, on that same full place (step 24).
+                    // to, on that same full place.
                     Some(Check::Contains { path: p, .. } | Check::Absent { path: p, .. } | Check::AbsentAll { path: p, .. })
                         if p == path =>
                     {
@@ -1040,7 +1107,7 @@ fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::
         .collect()
 }
 
-/// The words a full-place point had before step 26 (2.5), when the owner
+/// The words a full-place point had when the owner
 /// "decided which fact gives way". A point still carrying them was written by
 /// an older build and is judged again under the current rule.
 /// The session id THOR's own writes at a session start carry: no session's.
@@ -1048,7 +1115,7 @@ pub const MACHINE_SESSION: &str = "machine";
 
 const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives way";
 
-/// THE POINTS AN OLDER BUILD LEFT (step 27, D4). A full-place open point written
+/// THE POINTS AN OLDER BUILD LEFT. A full-place open point written
 /// before 2.5 still says the owner decides which fact gives way, and went on
 /// saying so until some evaluation started in its project. Judged again here,
 /// at the first start of a session in that project: closed when no rule is held
@@ -1058,8 +1125,8 @@ const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives way";
 /// does nothing the second time. Written as THOR's eval-machine, like every
 /// machine point; returns the ids it closed or reworded.
 ///
-/// NO SESSION ID (step 29): THOR's own housekeeping at a session start is not
-/// the session's work. Written under the agent's session id (field 2026-10-02:
+/// NO SESSION ID: THOR's own housekeeping at a session start is not
+/// the session's work. Written under the agent's session id
 /// a retraction by eval-machine under a headless agent's session), it read as
 /// something that session did. It is written under `MACHINE_SESSION`.
 pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> Vec<String> {
@@ -1112,9 +1179,11 @@ fn machine_pass_until(
     let db = store.path();
     let session = start.frozen.session.clone();
     let corpus = Corpus::load(store);
+    crate::trace::point("pass: corpus loaded");
     let mut compared = db.as_deref().map(teeth::read_matcher_tried).unwrap_or_default();
     let compared_before = compared.len();
     let order = candidates(store, project, start, &compared);
+    crate::trace::point("pass: candidates listed");
     let mut machine = MachinePass { box_secs, ..MachinePass::default() };
     for (place, candidate) in order.iter().enumerate() {
         if stop(place) {
@@ -1127,6 +1196,7 @@ fn machine_pass_until(
         }
     }
     machine.not_reached = machine.not_reached_ids.len();
+    crate::trace::point("pass: rules tried");
     if let (Some(db), true) = (db.as_deref(), compared.len() != compared_before) {
         teeth::write_matcher_tried(db, &compared);
     }
@@ -1150,7 +1220,7 @@ fn machine_pass_until(
     }
     let reached_all = machine.not_reached == 0;
     for (blocker, rules) in &held {
-        // THE OWNER QUEUE (step 16, B5): a subject a valid evaluation already
+        // THE OWNER QUEUE: a subject a valid evaluation already
         // filed past, still blocked now, is the owner's to decide - the
         // point says so, naming every carrying session with its date.
         let carried_by = model::store::carriers_of(store, project, blocker.subject(), i64::MAX);
@@ -1166,7 +1236,7 @@ fn machine_pass_until(
     // A point of an earlier start that this pass found no rule blocked by:
     // closed when its blocker no longer holds, kept when it does (the pass
     // may not have reached its rules). The project's own points, and THOR's
-    // store-wide one for the rules with no project (step 21).
+    // store-wide one for the rules with no project.
     let earlier: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))
         .into_iter()
         .chain(model::store::open_points(store, None))
@@ -1179,7 +1249,7 @@ fn machine_pass_until(
         let (Some(code), Some(subject)) = (point.blocker.clone(), point.subject.clone()) else { continue };
         let blocker = MachineBlocker { code, subject };
         // A per-project point for the rules with no project, the shape the
-        // build before step 21 wrote: the one store-wide point replaces it.
+        // build wrote: the one store-wide point replaces it.
         if blocker.to_blocker().is_global_rules() && point.id != model::store::GLOBAL_RULES_POINT_ID {
             let reason = format!("replaced by THOR's one store-wide point '{}'", model::store::GLOBAL_RULES_POINT_ID);
             if model::store::retract_machine_point(store, eval_machine(), &session, &point.id, &reason).is_ok() {
@@ -1208,6 +1278,7 @@ fn machine_pass_until(
         .map(|previous| previous.disputes_later_ids)
         .unwrap_or_default();
     let disputes = model::store::unverified_disputes(store, project, start.frozen.prev_report_seq, &carried);
+    crate::trace::point("pass: disputes read");
     machine.disputes_later_ids = disputes.iter().skip(model::store::EVALUATION_DISPUTE_LIST).map(|d| d.id.clone()).collect();
     machine.disputes = disputes.into_iter().take(model::store::EVALUATION_DISPUTE_LIST).collect();
 
@@ -1219,15 +1290,18 @@ fn machine_pass_until(
         store,
         start.frozen.prev_report_seq,
         start.frozen.started_seq,
-        crate::attest::transcripts_root().as_deref(),
+        crate::claude_dirs::projects_dir().as_deref(),
     );
-    machine.signals = Some(model::store::signals_so_far(
+    crate::trace::point("pass: transcript faults read");
+    machine.signals = Some(model::store::signals_so_far_of(
         store,
+        Some(project),
         start.frozen.prev_report_seq,
         start.frozen.started_seq,
         &host_wide,
     ));
 
+    crate::trace::point("pass: signals computed");
     // THE FALSE-BLOCK SWEEP (`crate::sweep`): the rules that would refuse real
     // calls of the last 30 days that ran fine, from a short incremental pass
     // over the record of real calls (what it does not reach, the next start,
@@ -1245,6 +1319,18 @@ fn machine_pass_until(
         }
     }
 
+    crate::trace::point("pass: sweep done");
+    // WHAT A RULE LET THROUGH ON THE OWNER'S OWN WORDS (`crate::owner_asked`) since the previous
+    // report, every project's: the list is the owner's protection, so the first evaluation
+    // after one shows it, the newest first.
+    if let Some(signals) = machine.signals.as_mut() {
+        let mut passes = crate::owner_asked::passes(store, start.frozen.prev_report_seq, start.frozen.started_seq);
+        passes.reverse();
+        signals.owner_asked_more = passes.len().saturating_sub(model::store::OWNER_ASKED_LISTED);
+        signals.owner_asked = passes.iter().take(model::store::OWNER_ASKED_LISTED).map(crate::owner_asked::line).collect();
+    }
+
+    crate::trace::point("pass: owner asked read");
     let of = |outcome: MachineOutcome| -> Vec<String> {
         machine.items.iter().filter(|i| i.outcome == outcome).map(|i| i.id.clone()).collect()
     };
@@ -1436,7 +1522,7 @@ fn quoted(ids: &[String]) -> String {
 /// How much of the start note the session is shown at most, in bytes: Claude
 /// Code keeps a hook output over `HOOK_OUTPUT_LIMIT_BYTES` in a file and shows
 /// the agent only its first 2 KB, and a cut at that limit lost whole sections
-/// without a word (field 2026-10-07: the signals never arrived). The margin
+/// without a word (the signals never arrived). The margin
 /// is for the cut's own line; what rides in front of the note (the Stop ask,
 /// the continue line) is taken off the budget (`start_note_after`).
 pub const START_NOTE_BUDGET: usize = 9_300;
@@ -1640,16 +1726,17 @@ pub fn nothing_to_do(frozen: &Frozen) -> bool {
 }
 
 fn has_said(frozen: &Frozen) -> bool {
-    frozen.said.as_ref().map_or(false, |s| s.total > 0)
+    frozen.said.as_ref().is_some_and(|s| s.total > 0)
 }
 
 /// THOR has finished deciding and every list except the three light ones
 /// (judgement, pinned re-read, owner messages) is empty, with quiet signals.
 fn only_light_lists(frozen: &Frozen) -> bool {
     let Some(machine) = frozen.machine.as_ref().filter(|_| frozen.decided()) else { return false };
-    let quiet_signals = machine.signals.as_ref().map_or(true, |s| {
+    let quiet_signals = machine.signals.as_ref().is_none_or(|s| {
         s.sweep.is_empty()
             && s.false_blocks.is_empty()
+            && s.owner_asked.is_empty()
             && s.hook_failures == 0
             && s.skew_events == 0
             && s.host_wide_failures == 0
@@ -1702,10 +1789,19 @@ pub fn short_evaluation_line(frozen: &Frozen) -> Option<String> {
             said.command
         ));
     }
+    steps.push(format!(
+        "Ask yourself: what would you change about THOR, from what happened in this project? Every answer is fixed now \
+         (what changed), a line `{}` in the report (one line per change to THOR; example: `{}`), or one-off (which \
+         circumstance, and why it is gone). With nothing to change, write `THOR-CHANGE: none`; the report is refused \
+         without one of these lines.",
+        model::store::THOR_CHANGE_FORMAT,
+        model::store::THOR_CHANGE_EXAMPLE
+    ));
     steps.push("End the turn once, so THOR can check your calls; the report is refused before that.".to_string());
     steps.push(format!(
         "File the report: mcp__thor__remember(id: \"{report_id}\", kind: \"report\", project: \"{project}\", \
-         tags: [\"evaluation-report\"], text: \"<your summary in plain words: what you judged, re-read or stored>\")."
+         tags: [\"evaluation-report\"], text: \"<your summary in plain words: what you judged, re-read or stored, and \
+         the THOR-CHANGE line>\")."
     ));
     let numbered: Vec<String> = steps.iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect();
     Some(format!(
@@ -1795,7 +1891,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
     if frozen.judgement.is_empty() {
         out.push_str("no item that fired in this session, or in another session of this project, owes a verdict, so the report is held to no judgement.");
     } else {
-        // WHERE IT FIRED, under each item (step 24): the last distinct places
+        // WHERE IT FIRED, under each item: the last distinct places
         // this session served it, frozen with the list. A long list shows one
         // place per item, so the note stays bounded.
         let per_item = if frozen.judgement.len() > model::store::FIRED_FULL_LIST_MAX { 1 } else { model::store::FIRED_TRIGGERS };
@@ -1840,7 +1936,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
                 out.push_str(&format!("\n   - '{item}'{}", compact_fired_line(frozen.fired.get(item))));
                 continue;
             }
-            // CHECK TRUTH FIRST, on every line (step 26): field test 2 saw
+            // CHECK TRUTH FIRST, on every line: field test 2 saw
             // ten verdicts given in five seconds with no look at whether the
             // items were still true; the advice stood once, above the list.
             out.push_str(&format!(
@@ -1859,7 +1955,7 @@ fn render_note(id: &str, frozen: &Frozen, caps: &Caps) -> String {
         ));
     }
 
-    // THE PINNED NOTES TO RE-READ (2026-11-20): shown only when the evaluation
+    // THE PINNED NOTES TO RE-READ: shown only when the evaluation
     // listed any. A re-read, never an unpin.
     if !frozen.reread.is_empty() {
         out.push_str(&format!(
@@ -2284,6 +2380,35 @@ fn host_wide_words(count: usize, alongside: bool) -> String {
     meaning
 }
 
+/// Item c of the signals: the calls a rule let through because the owner himself asked for the
+/// step, for his list. Silent when there are none.
+fn owner_asked_part(out: &mut String, signals: &model::store::SignalsSoFar) {
+    if signals.owner_asked.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "\n   c. LET THROUGH ON THE OWNER'S OWN WORDS since the previous report ({} call(s)), a list for the owner that only \
+         this note holds: a rule refused each of these, the call was repeated with a whole message of the owner quoted, \
+         THOR found that message among the last two he typed, and the call went through.",
+        signals.owner_asked.len() + signals.owner_asked_more
+    ));
+    for line in &signals.owner_asked {
+        out.push_str(&format!("\n      - {line}"));
+    }
+    if signals.owner_asked_more > 0 {
+        out.push_str(&format!("\n      and {} older one(s) not listed here.", signals.owner_asked_more));
+    }
+    out.push_str(
+        "\n      WHAT THIS MEANS: THOR checked that the quoted words were the owner's own, not that they asked for that \
+         step. This list is how he sees it when his words were used for something he did not ask. WHAT TO DO: make no \
+         tool call for this. Write one plain line per call in your summary for the owner: what was done, and on which \
+         words of his; when his words do not clearly ask for what was done (a bare yes, a message about something \
+         else), say so in that line and ask him to check it. DONE WHEN: your \
+         report names every call listed here. EXAMPLE: \"A rule that keeps windows hidden let one call through on your \
+         words 'open the report in a window': the report was opened in a window.\"",
+    );
+}
+
 /// Section 3 of the start note: THOR's health and the refusal outcomes known
 /// at the start (`MachinePass::signals`), so the agent can act on them before
 /// it files. Each says what it means, the exact calls, when it is done and an
@@ -2322,6 +2447,13 @@ fn signals_section(out: &mut String, record: &str, signals: &model::store::Signa
         }
     }
     out.push_str(&format!("\n   b. {}", signals.refusals));
+    false_blocks_part(out, record, signals, caps);
+    owner_asked_part(out, signals);
+}
+
+/// What item b of the signals says under its first line: the probable false blocks, each with
+/// what to do, or that there is nothing to do.
+fn false_blocks_part(out: &mut String, record: &str, signals: &model::store::SignalsSoFar, caps: &Caps) {
     if signals.false_blocks.is_empty() {
         out.push_str("\n      Nothing to do here.");
         return;
@@ -2381,7 +2513,7 @@ fn signals_section(out: &mut String, record: &str, signals: &model::store::Signa
 }
 
 /// Section 4 of the start note: THOR's own open points (nothing for the
-/// agent to do), then the legacy ones an agent filed before step 14.
+/// agent to do), then the legacy ones an agent filed earlier.
 fn open_points_section(out: &mut String, frozen: &Frozen, caps: &Caps) {
     // THOR's own: as the machine pass left them once it has run; before
     // that, the ones that were open at the start.
@@ -2392,7 +2524,7 @@ fn open_points_section(out: &mut String, frozen: &Frozen, caps: &Caps) {
                 .iter()
                 .map(|p| {
                     // The store-wide point says so: one for every project,
-                    // never this project's own (step 21).
+                    // never this project's own.
                     let store_wide = p.id == model::store::GLOBAL_RULES_POINT_ID;
                     let held = match (p.rules.len(), store_wide) {
                         (0, false) => format!("'{}'", p.id),
@@ -2509,13 +2641,17 @@ pub fn short_ask(store: &EventStore, start: &EvaluationStart, asked: u32, since:
     if let Some((id, _)) = disputes.first() {
         owed.push(format!("{} dispute(s) not verified, for example '{id}'", disputes.len()));
     }
-    let owed = match owed.is_empty() {
-        true => "- nothing on the lists is left: file the report".to_string(),
-        false => owed.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"),
+    // While THOR has not finished its own pass over the old rules the batch is not known yet and
+    // a filing is refused, so "nothing is left, file the report" would send the session straight
+    // into that refusal.
+    let owed = match (start.frozen.decided(), owed.is_empty()) {
+        (false, _) => format!("- {}", model::store::STILL_DECIDING),
+        (true, true) => "- nothing on the lists is left: file the report".to_string(),
+        (true, false) => owed.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"),
     };
     format!(
         "[THOR] The evaluation of '{}' is still open (started {}) and its report is not filed: asked {asked} time(s), the first {since}. \
-         A turn cannot end until the report counts.\nStill owed:\n{owed}\n\
+         This turn is held for it: file the report in this turn.\nStill owed:\n{owed}\n\
          The whole ask and the lists again: call the Skill tool with skill \"{command}\" (the owner can type /{command}); \
          the evaluation is open, so it starts nothing new.",
         start.frozen.project,
@@ -2590,7 +2726,7 @@ pub fn call_starts_evaluation(tool_name: &str, tool_input: Option<&serde_json::V
         .is_some_and(|v| is_eval_command(v, names))
 }
 
-/// Close the evaluation `start` records as VOID (step 15, D10): `outside` is
+/// Close the evaluation `start` records as VOID: `outside` is
 /// the write to one of its frozen items that came from outside an attested
 /// THOR call of it. One more `fact_revised` by `eval-machine` on the start
 /// record (`model::store::record_evaluation_void`); from then on it is no
@@ -2612,6 +2748,31 @@ mod tests {
 
     fn names() -> Vec<String> {
         vec![EVAL_COMMAND_NAME.to_string(), "t-eval".to_string(), "my-eval".to_string()]
+    }
+
+    /// The list of calls a rule let through on the owner's words says what it means, what to do,
+    /// when it is done and gives an example; with nothing to list it says nothing at all.
+    #[test]
+    fn the_calls_let_through_on_the_owners_words_are_listed_with_what_to_do() {
+        let mut signals = model::store::SignalsSoFar::default();
+        let mut out = String::new();
+        owner_asked_part(&mut out, &signals);
+        assert!(out.is_empty(), "silent when nothing was let through: {out}");
+        signals.owner_asked =
+            vec!["'keep-windows-hidden' let this through on 2026-11-30 (session 0b0b0b0b): 'acme-open report.html' - on the owner's words \"open the report\"".to_string()];
+        signals.owner_asked_more = 2;
+        owner_asked_part(&mut out, &signals);
+        for part in [
+            "   c. LET THROUGH ON THE OWNER'S OWN WORDS since the previous report (3 call(s))",
+            "- 'keep-windows-hidden' let this through",
+            "and 2 older one(s) not listed here",
+            "WHAT THIS MEANS:",
+            "WHAT TO DO:",
+            "DONE WHEN:",
+            "EXAMPLE:",
+        ] {
+            assert!(out.contains(part), "missing {part:?} in {out}");
+        }
     }
 
     #[test]
@@ -2703,7 +2864,7 @@ mod tests {
         assert!(!again.fresh);
         assert_eq!(again.start, first.start, "the start never moves while the evaluation is open");
         assert_eq!(start_records(&store).len(), 2, "no second record: still the start and its batch record");
-        // ONE PROJECT, ONE EVALUATION (step 24): "sess" is active (its start
+        // ONE PROJECT, ONE EVALUATION: "sess" is active (its start
         // is a minute old), so another session starts none beside it.
         assert_eq!(start(&db, &mut store, "other-sess", "p", "skill"), None, "another session starts none beside it");
         assert_eq!(start_records(&store).len(), 2, "nothing written for the refused start");
@@ -2747,7 +2908,7 @@ mod tests {
     /// A project's served item, fired `n` times in `session` at `at` (unix),
     /// on `trigger` - assistant deliveries, the ones the judgement list counts.
     /// `n` firings in `n` sessions (the debt counts a fact once per session,
-    /// step 28): `session` first, then "<session>-1" ...
+    /// `session` first, then "<session>-1"...
     fn fire(store: &mut EventStore, session: &str, id: &str, n: usize, at: i64, trigger: Option<&str>) {
         let at = crate::time::iso8601_from_unix(at);
         for i in 0..n {
@@ -2804,7 +2965,7 @@ mod tests {
         crate::teeth::fixture::decide(store, id);
     }
 
-    /// FIELD DEFECT 1 (2026-10-01): two sessions evaluated one project at once,
+    /// FIELD DEFECT 1: two sessions evaluated one project at once,
     /// with overlapping frozen lists. Now a second session's start is refused
     /// while the first one's session is active - whatever the first start's
     /// age - and the refusal names that session and how long it has been
@@ -2903,7 +3064,7 @@ mod tests {
         assert_eq!(old.projectless, 0);
     }
 
-    /// FIELD DEFECT 4 (2026-10-01): the start note said "`get` shows where it
+    /// FIELD DEFECT 4: the start note said "`get` shows where it
     /// fired" and nothing showed it. Each judgement item now carries this
     /// session's last distinct places, the part around its own anchor first.
     #[test]
@@ -2943,7 +3104,7 @@ mod tests {
             "background words ".repeat(12),
             "and more trailing words ".repeat(12)
         );
-        crate::corpus::record_reply(&db, &crate::corpus::reply_row(now - 500, "sess", false, false, "/work", "a reply", &prompt, &[], false, false, ""));
+        crate::corpus::record_reply(&db, &crate::corpus::reply_row(&crate::corpus::ReplyJudged { t: now - 500, session: "sess", subagent: false, owner_reads: false, cwd: "/work", reply: "a reply", prompt: &prompt, commands: &[], held: false, warn: false, why: "" }));
         let started = start(&db, &mut store, "sess", "p", "stop-ask").unwrap();
         let note = start_note(&started.start);
         let line = note.lines().find(|l| l.contains("(prompt) ram")).expect("the place is listed");
@@ -2966,7 +3127,7 @@ mod tests {
         assert!(note.contains("(prompt) ram") && !note.contains("how much RAM"), "{note}");
     }
 
-    /// FIELD TEST 2, defect 1 (2026-10-01): an evaluation started by an older
+    /// FIELD TEST 2, defect 1: an evaluation started by an older
     /// build carries no frozen places, and its note said "where it fired was
     /// not recorded" for every item although the log held each firing. The
     /// places are now computed at read time from the log, the same way the
@@ -3093,7 +3254,7 @@ mod tests {
         let filed = model::store::show(&store, "eval-p-earlier").unwrap();
         let mut fixed = filed.clone();
         // Below the machine section THOR wrote: the only part a revise may
-        // change (step 15).
+        // change.
         fixed.text = filed.text.replace("its batch and its list.", "its batch and its whole list.");
         assert_ne!(fixed.text, filed.text, "fixture sanity");
         model::store::revise(&mut store, "sess", "l", "a", &filed, &fixed).unwrap();
@@ -3280,7 +3441,29 @@ mod tests {
         assert!(!short_evaluation(&started.start.frozen), "an empty evaluation is the other short path");
     }
 
-    /// FIELD TEST 2026-11-18: a second evaluation of a project on the same day
+    /// The short path asks the question the routine asks, with the format and
+    /// the example the filing refusal quotes.
+    #[test]
+    fn the_short_evaluation_line_asks_the_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut store) = store_with_events(dir.path(), 3);
+        let started = start(&db, &mut store, "sess", "Acme Demo", "stop-ask").unwrap();
+        let mut judged = started.start.frozen.clone();
+        judged.judgement.push("some-rule".to_string());
+        let line = short_evaluation_line(&judged).expect("a short evaluation");
+        for part in [
+            "what would you change about THOR, from what happened in this project?",
+            model::store::THOR_CHANGE_FORMAT,
+            model::store::THOR_CHANGE_EXAMPLE,
+            "THOR-CHANGE: none",
+            "one-off",
+        ] {
+            assert!(line.contains(part), "missing {part:?} in {line}");
+        }
+        assert!(nothing_to_do_line(&started.start.frozen).is_some_and(|l| !l.contains("THOR-CHANGE")), "the nothing-to-do path asks nothing");
+    }
+
+    /// a second evaluation of a project on the same day
     /// was told `eval-<project>-<date>`, which the first one's report already
     /// held. The start now freezes the first FREE id and every text names it.
     #[test]
@@ -3324,7 +3507,7 @@ mod tests {
         assert!(nothing_to_do_line(&second).unwrap().contains(&format!("id: \"{plain}\",")));
     }
 
-    /// FIELD TEST 2026-11-18: an item that fired in another session only at
+    /// an item that fired in another session only at
     /// its session start, or on a typed prompt, showed a place that gave the
     /// evaluator nothing to judge, so every one was skipped.
     #[test]

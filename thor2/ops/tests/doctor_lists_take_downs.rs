@@ -69,7 +69,7 @@ fn doctor_lists_every_take_down_five_lines_and_the_count_of_the_rest() {
             store.append_mutate_checked("s", "l", "mcp", EventKind::FactRevised, &id, None, &body).unwrap();
         }
     }
-    let lines = ops::health::plain_summary(&db, dir.path(), None, None);
+    let lines = ops::health::plain_summary_with(&db, dir.path(), None, None, &ops::health::SummaryInputs::default());
     let notes: Vec<&String> = lines.iter().filter(|l| l.contains("taken down") || l.contains("unpinned")).collect();
     assert_eq!(notes.len(), 6, "five listed and one line for the rest: {lines:?}");
     assert!(notes[0].contains("unpinned on the owner's own words: pinned-0"), "{notes:?}");
@@ -97,6 +97,6 @@ fn the_setup_note_taken_down_as_asked_is_not_listed() {
         store.append_mutate_checked("s", "l", "mcp", EventKind::FactRetracted, model::store::SETUP_NOTE_ID, None, &body).unwrap();
         assert_eq!(model::store::tool_unpins(&store, 0, i64::MAX).len(), 1, "fixture: it is a take-down THOR knows");
     }
-    let lines = ops::health::plain_summary(&db, dir.path(), None, None);
+    let lines = ops::health::plain_summary_with(&db, dir.path(), None, None, &ops::health::SummaryInputs::default());
     assert!(lines.iter().all(|l| !l.contains(model::store::SETUP_NOTE_ID)), "{lines:?}");
 }

@@ -314,9 +314,9 @@ at the right moment and hope. Version 2 is the same memory with a spine.
   saying something was checked, and never say everything was checked without
   saying what was covered. A reply that breaks one is sent back once to be
   rewritten. A summary or overview you ask for may run longer, and the
-  first-session list is exempt from the length rule. The first prompt you type
-  in a session also carries one short line with that limit, so the first answer
-  is already short and is not written twice. Edit the file, delete one
+  first-session list is exempt from the length rule. Every prompt you type
+  also carries one short line with that limit, so an answer is short the
+  first time and is not written twice. Edit the file, delete one
   entry, or delete the file to change or switch them off. A rule with
   `expected_language` (for example `"nl"`) can also hold a reply that comes
   out in English while you write in that language; the seeded file has none,
@@ -593,20 +593,29 @@ git and Microsoft's Visual C++ runtime. For each of them Windows may ask your
 permission once. Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | sh
 ```
 
 On Windows that script installs what is missing - git, and Microsoft's "Visual
 C++ Redistributable" - with the system's package manager (winget), or, when
 that is not there or does not finish, with the program's own official installer
 that it downloads and runs silently, after checking its digital signature.
-Running it again is always safe.
+Running it again is always safe, and it is also how THOR is updated, even while
+Claude Code is open. Claude Code keeps one of THOR's programs running for as long
+as it is open, and Windows does not let a running program be overwritten or
+deleted, but it does let it be renamed. So the script puts that program aside
+under its own name with a date added (`mcp.exe.old-...`), puts the new one in
+place, and tells your assistant that the old one keeps running until Claude Code
+is restarted. If anything goes wrong halfway, every file is put back and the
+script says so, so there is never a folder with programs of two versions. The
+leftover `.old-` file is deleted by the next run. You never paste anything: your
+assistant runs the same command, and the one restart is asked for anyway.
 
 The setup touches two of Claude Code's own files - its settings and the list of
 tools it may use - and backs up both before it does. There is no macOS build yet,
@@ -668,8 +677,10 @@ the part your assistant writes through. It also installs a shared set of git
 hooks that run in every repository on this machine (unless another tool already
 set git's global hooks folder, in which case THOR leaves that alone and says so),
 which keeps the reading of your code fresh after a commit, a merge or pull, a rebase and a branch switch, and each one hands
-control back to your repository's own hooks so nothing already there stops
-working. The same hooks also stop a commit that would add a video file or a
+control back to your repository's own hook of the same name, so what you already
+have keeps working (two small exceptions, and one case the shared hooks do not
+reach, are in [The shared git hooks and the hooks you already have](#the-shared-git-hooks-and-the-hooks-you-already-have)
+below). The same hooks also stop a commit that would add a video file or a
 very large file (see [The media gate](#the-media-gate-no-video-or-huge-file-in-git-by-accident)
 below). It backs up both
 files before it touches
@@ -846,10 +857,63 @@ To take a setting back, use `git config --unset thor.mediagate.maxbytes` (add
   (each time it makes a copy), and every other repository keeps the check.
 - The check is part of THOR's shared git hooks, so it is only active where those
   are in use. If you already had a global git hooks folder of your own, the
-  installer left it alone and the check is not active.
+  installer left it alone and the check is not active. It is also not active in
+  a repository that sets its own hooks folder (see
+  [The shared git hooks and the hooks you already have](#the-shared-git-hooks-and-the-hooks-you-already-have)).
 - If you installed THOR before this check existed, run the installer once more
   (the same command as in "Getting started"): it updates the hook and changes
   nothing else.
+
+## The shared git hooks and the hooks you already have
+
+THOR's installer sets git's machine-wide hooks folder (a git setting called
+`core.hooksPath`) to a folder of its own. That is how two things happen in every
+repository on this computer without anyone remembering them: the reading of your
+code is refreshed after a commit, a merge or pull, a rebase and a branch switch,
+and the media check above stops a video or a huge file at commit time. This is
+what that does to hooks you already have. (If you already had a machine-wide
+hooks folder of your own, THOR leaves it alone and says so; then none of this
+applies.)
+
+**Your repository's own hooks keep running.** While `core.hooksPath` is set, git
+looks for hooks in that one folder and ignores the `.git/hooks` folder of every
+repository. So that nothing you have goes quiet, THOR's folder holds one small
+file for each of the 26 kinds of hook that git looks up by name (`pre-commit`,
+`commit-msg`, `pre-push`, `pre-merge-commit`, `update`, `post-receive` and the
+rest of git's own list). Each file does THOR's part where it has one, then runs
+your repository's own hook of the same name with the same arguments, and the
+answer of your hook is the answer git gets: a hook of yours that refuses a commit
+still refuses it.
+
+**Two kinds are left out on purpose.**
+
+- `push-to-checkout`: when a hook with that name exists, git runs it INSTEAD of
+  its own way of updating the files of a checked-out branch that someone pushed
+  to. A file that only passes control on would switch that way off for everyone,
+  so THOR has no file for it, and a repository's own `push-to-checkout` hook does
+  not run while THOR's folder is in use.
+- `fsmonitor-watchman`: git does not look this one up in the hooks folder at all
+  (it runs the program that the setting `core.fsmonitor` names), so nothing of
+  yours stops.
+
+A kind of hook that a newer git adds later is not covered until THOR adds it.
+
+**A repository that sets its own hooks folder is not covered at all.** If a
+repository (or a tool that manages hooks for it) sets its own `core.hooksPath`,
+that setting wins over the machine-wide one: git uses that repository's folder
+and THOR's hooks do not run there. In that repository there is no media check,
+and the reading of the code is not refreshed after a commit by itself. THOR never
+changes such a repository's settings. To see which setting is in force, open a
+terminal in that repository and run:
+
+```sh
+git config --show-origin core.hooksPath
+```
+
+The line it prints starts with where the setting comes from. A `.git/config` there
+means this repository set its own hooks folder; a file in your own user folder
+(for example `.gitconfig`) means the machine-wide one is in use. Nothing is
+printed when no hooks folder is set at all.
 
 ## Use THOR on a second machine
 
@@ -913,13 +977,13 @@ knows it (the name of its folder, unless you changed it).
 Windows, in PowerShell:
 
 ```powershell
-$env:THOR_COPY_FROM = "THE-BACKUP-ADDRESS"; $env:THOR_COPY_SCOPES = "YOUR-PROJECT"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex
+$env:THOR_COPY_FROM = "THE-BACKUP-ADDRESS"; $env:THOR_COPY_SCOPES = "YOUR-PROJECT"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="THE-BACKUP-ADDRESS" THOR_COPY_SCOPES="YOUR-PROJECT" THOR_COPY_GLOBAL=1 sh
+curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="THE-BACKUP-ADDRESS" THOR_COPY_SCOPES="YOUR-PROJECT" THOR_COPY_GLOBAL=1 sh
 ```
 
 - `THE-BACKUP-ADDRESS` is the place from step 1 above, for example
@@ -962,13 +1026,13 @@ these itself:
 Windows, in PowerShell:
 
 ```powershell
-$env:THOR_COPY_FROM = "THE-BACKUP-ADDRESS"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex
+$env:THOR_COPY_FROM = "THE-BACKUP-ADDRESS"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="THE-BACKUP-ADDRESS" THOR_COPY_WHOLE=1 sh
+curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="THE-BACKUP-ADDRESS" THOR_COPY_WHOLE=1 sh
 ```
 
 `THOR_COPY_WHOLE` does the same as `--whole-memory`. If you also give
@@ -1120,14 +1184,23 @@ The choice is remembered, so a later `sync pull --db ...` with no options
 repeats it (this is what the automatic refresh does). That is also the way to
 refresh by hand: on a copy made by the install command, `sync pull --db <the
 copy>` is the whole command. The copy remembers its backup and its selection,
-so you do not name them again. The same pull brings over the main computer's
-reply-tidying file (`guard-response-rulebook.json`) when its backup carries
-one; a file already there is kept beside it as `guard-response-rulebook.json.bak`. A narrower choice removes
+so you do not name them again. When the copy holds the whole memory, the same
+pull brings over the main computer's reply-tidying file
+(`guard-response-rulebook.json`) when its backup carries one; a file already
+there is kept beside it as `guard-response-rulebook.json.bak`. A copy that holds
+only some projects does not get that file, because it can name you and the
+projects the copy leaves out: it keeps the small default file instead. A narrower choice removes
 what it no longer covers from the copy at the next pull. `--whole` goes back to
 the whole memory. A refresh builds a new copy next to the old one and swaps it
 in only when it is complete and checks out; if anything goes wrong (no network,
 the NAS is off) the old copy keeps working and the next session start says so
 in one line.
+
+If the pull says the copy is **ahead of its backup**, the main memory was
+restored from an older backup, and the copy still holds what it no longer has.
+Run the same command once more with `--rebuild` added (`sync pull --db <the
+copy> --rebuild`): it builds the copy again from the backup. Nothing on the main
+computer changes.
 
 One thing to know about a company laptop: if you point the command at a
 repository folder that already sits on the laptop (a "clone"), that folder holds

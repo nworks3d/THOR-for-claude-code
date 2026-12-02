@@ -261,12 +261,12 @@ fn segments_of<'a>(slot: &'a mut Option<Vec<model::shell::Segment>>, tool: &str,
 /// Whether any binding of `item` reaches the call `input` stands for (the same
 /// primitives the hook and `pool_rivals` use). `segments` is the call read as
 /// a shell command (empty for any other call).
-fn reached(item: &Item, input: &ServeInput, segments: &[model::shell::Segment]) -> bool {
+fn reached(item: &Item, input: &ServeInput, segments: &[model::shell::Segment], root: Option<&Path>) -> bool {
     item.bindings.iter().any(|binding| match binding {
         Binding::Moment(action) => input.moments.contains(action),
         Binding::Always => false,
         Binding::Target { kind, value } => {
-            input.targets.iter().any(|(k, v)| model::normalize::target_matches(*kind, value, *k, v))
+            input.targets.iter().any(|(k, v)| crate::absent_guard::scoped_target_matches(item.project.as_deref(), *kind, value, *k, v, root))
                 || (*kind == TargetKind::Command && model::shell::reaches_any(value, segments))
         }
     })
@@ -554,7 +554,7 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
     if rules.is_empty() {
         return (Vec::new(), None);
     }
-    let out_of_time = |seen: usize| seen % 16 == 0 && deadline.is_some_and(|d| Instant::now() >= d);
+    let out_of_time = |seen: usize| seen.is_multiple_of(16) && deadline.is_some_and(|d| Instant::now() >= d);
     let needles = needles_of(&rules);
     // The content written by Write and Edit calls, by full path: the fallback
     // for a script that is no longer on the disk.
@@ -583,6 +583,8 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
     // Per rule and literal: how many calls, and the newest one. The example and
     // the `revise` text are built once at the end, not for every call.
     let mut found: BTreeMap<(usize, usize), Found> = BTreeMap::new();
+    // The working copy of each rule's project, read once: a relative anchor reaches a file only inside it.
+    let mut roots: std::collections::HashMap<Option<String>, Option<PathBuf>> = std::collections::HashMap::new();
     for (seen, row) in calls.iter().enumerate() {
         if out_of_time(seen) {
             return (gaps_of(store, &rules, calls, found), Some(seen));
@@ -650,7 +652,8 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
                     *slot = if needs_moments { input_of(row) } else { targets_of(row) };
                 }
                 let Some(call_input) = slot.as_ref() else { continue };
-                if reached(item, call_input, segments_of(&mut segments, &row.tool, command)) {
+                let root = roots.entry(item.project.clone()).or_insert_with(|| model::store::project_root_for(store, item.project.as_deref()));
+                if reached(item, call_input, segments_of(&mut segments, &row.tool, command), root.as_deref()) {
                     continue;
                 }
                 let reach = via.map(|f| f.reach).unwrap_or(Reach::Later);
@@ -848,6 +851,23 @@ mod tests {
         )
     }
 
+    /// The probe reads a relative anchor the way delivery does (`scoped_target_matches`): against
+    /// the project's working copy, so a rule on "README.md" is not reached by "docs/README.md".
+    #[test]
+    fn a_relative_anchor_is_read_against_the_working_copy_like_delivery() {
+        let root = std::path::Path::new(if cfg!(windows) { "C:/work/checkout" } else { "/work/checkout" });
+        let mut item = rule("readme-rule", "Keep the readme short.", vec![Binding::Target { kind: TargetKind::Path, value: "README.md".to_string() }]);
+        item.project = Some("p".to_string());
+        let touching = |relative: &str| {
+            let mut input = ServeInput::default();
+            input.targets.push((TargetKind::Path, format!("{}/{relative}", root.display())));
+            input
+        };
+        assert!(reached(&item, &touching("README.md"), &[], Some(root)), "the README at the root");
+        assert!(!reached(&item, &touching("docs/README.md"), &[], Some(root)), "another file of the same name");
+        assert!(reached(&item, &touching("docs/README.md"), &[], None), "with no working copy known the plain suffix rule stays");
+    }
+
     /// The field case: a script that talks to the host, written and then run,
     /// is a route the rule's bindings never reached.
     #[test]
@@ -902,7 +922,7 @@ mod tests {
 
     /// The port: a URL with the port and a bare `ip:port` token both reach a
     /// Host binding that names that port, so the probe no longer lists them
-    /// (it used to: the binding never fired on them).
+    /// (the binding fires on them).
     #[test]
     fn a_call_the_host_binding_with_a_port_now_reaches_is_not_listed() {
         let store = store_with(&fusion_rule());

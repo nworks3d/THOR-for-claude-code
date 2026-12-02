@@ -179,7 +179,7 @@ fn command_anchor(bindings: &[Binding]) -> Option<&str> {
 /// For a forbidden check on a command: which of its literals the trial's
 /// built form refused and which it let through, by the forms `attempts`
 /// holds (`<anchor> <literal>`, which the trial writes after its own "your
-/// forbidden ... on ...: " label). A literal with no such form tried (a
+/// forbidden... on...: " label). A literal with no such form tried (a
 /// collapsed check, another kind of check) is in neither list.
 pub fn literals_by_outcome(item: &Item, attempts: &[model::store::TrialAttempt]) -> (Vec<String>, Vec<String>) {
     let (Some(Check::Forbidden { literals }), Some(anchor)) = (&item.check, command_anchor(&item.bindings)) else {
@@ -510,7 +510,7 @@ fn forms(item: &Item, root: &Path) -> Result<Forms, String> {
                 clean.push(bash(anchor));
             }
             clean.extend(legit::clean_forms(anchor).iter().map(|f| bash(f)));
-            // MULTI-STATEMENT POWERSHELL (field test 14, C6): the hook reads a
+            // MULTI-STATEMENT POWERSHELL: the hook reads a
             // PowerShell call statement by statement, so the trial does too. The
             // statement carrying the anchor is refused without its answer and
             // let through with it, whatever stands before it; a statement that
@@ -832,14 +832,14 @@ const RECOMMENDING: &[&str] = &[
     // (`recommended_inside_span`).
     "via", "through",
     // The present tense DESCRIBES running a flag ("verify draait set-version.js
-    // --check"), which is no prohibition of it (field test 5, D9).
+    // --check"), which is no prohibition of it.
     "runs", "uses", "adds", "passes", "draait", "gebruikt", "voegt", "kiest", "voert", "voer", "geef", "geeft",
 ];
 
-/// THE INVERSE TOOTH (step 26, field test 2 defect 2): whether the words just
+/// THE INVERSE TOOTH: whether the words just
 /// before position `at` of `text`'s tokens - at most three, never across the
 /// end of a sentence - RECOMMEND what starts there: a recommending word and no
-/// negating one. Field case 2026-10-01 (git-grep-springt-naar-bovenliggende-git):
+/// negating one. Field case (git-grep-springt-naar-bovenliggende-git):
 /// "Gebruik daar git grep --no-index" derived forbidden '--no-index', the very
 /// flag the rule recommends; the write was refused until the agent named a
 /// legitimate call carrying it, no such call existed, and the agent invented
@@ -875,14 +875,14 @@ fn backtick_span_start(raw: &[&str], at: usize) -> Option<usize> {
 /// before the span RECOMMEND ("pipe it via `... | ssh host 'sh -s'`"). The
 /// 3-token window of `recommended_at` never reaches past a long span to the
 /// word that prescribes it, so a command quoted deep inside a prescribed
-/// route was read as a prohibition (field 2026-10-02, a-38c5614df8feac5d:
+/// route was read as a prohibition
 /// `sh -s` forbidden by the very rule that prescribes piping to it).
 fn recommended_inside_span(raw: &[&str], at: usize) -> bool {
     let Some(start) = backtick_span_start(raw, at) else { return false };
     recommended_at(raw, start) && !sentence_negates(raw, at)
 }
 
-/// Words that open a contrasting clause of a sentence ("use `x`, but `y` ...").
+/// Words that open a contrasting clause of a sentence ("use `x`, but `y`...").
 const CLAUSE_WORDS: &[&str] = &["but", "maar", "while", "whereas", "terwijl", "however"];
 
 /// A standalone dash, ASCII or typographic (U+2013, U+2014): it starts a new,
@@ -903,7 +903,7 @@ fn is_clause_boundary(token: &str) -> bool {
 /// docker compose -p x up -d` - kaal `docker compose up -d` botst"): the
 /// recommending word opens the clause and may stand more than the three tokens
 /// of `recommended_at` before the span, so the prescribed call was read as a
-/// prohibition (field 2026-10-03). The clause runs from the token after the
+/// prohibition. The clause runs from the token after the
 /// last boundary before the span to the next boundary after it; a dash, colon,
 /// semicolon, sentence stop or clause word ends it, so a contrasting clause
 /// ("kaal `...` botst") keeps its own reading, a second span of the clause is
@@ -956,7 +956,7 @@ fn sentence_negates(raw: &[&str], at: usize) -> bool {
 /// three, say the command runs or uses what follows ("npm run verify draait
 /// set-version.js --check"): a description of the flag, not a prohibition.
 fn describes_running_after(raw: &[&str], anchor_at: usize, from: usize) -> bool {
-    // A negating word just before the command ("never let X run ...") makes it
+    // A negating word just before the command ("never let X run...") makes it
     // a prohibition again.
     let mut before: Vec<String> = Vec::new();
     for raw_word in raw[..anchor_at].iter().rev().take(3) {
@@ -1201,7 +1201,7 @@ fn derive_all(item: &Item, root: Option<&Path>) -> Vec<Derived> {
             for fragment in &fragments {
                 // A fragment that is a piece of the file's own path ("README"
                 // in README.md) is in the file by the way it is named: no
-                // tooth (field test 5, D9). So is a bare short flag.
+                // tooth. So is a bare short flag.
                 if place.to_lowercase().contains(&fragment.to_lowercase()) || is_bare_short_flag(fragment) {
                     continue;
                 }
@@ -1373,7 +1373,7 @@ impl RefuseCode {
 
 /// THE REFUSAL TABLE of this module (G1): every code a trial or a retest can
 /// answer with, and the words its message always carries that name the way
-/// on - an action the agent runs itself. Step 8's table test
+/// on - an action the agent runs itself. The table test
 /// (`mcp/tests/every_refusal_names_a_way_on.rs`) reads this list.
 pub const REFUSAL_TABLE: &[(&str, &str)] = &[
     ("untryable", "then write this again"),
@@ -1677,7 +1677,7 @@ struct Work<'a> {
     /// through - so ONLY the naming is missing (K23).
     a4_only: bool,
     /// At a write: the check was KEPT although the rule's bindings never
-    /// reach a write to its file (step 24) - what is still missing, recorded
+    /// reach a write to its file - what is still missing, recorded
     /// so the verdict stays undecided (`TrialFields::unreached`).
     unreached: Option<String>,
 }
@@ -1791,7 +1791,7 @@ impl<'a> Work<'a> {
         let item = self.item();
         let path = check_path(check).unwrap_or_default();
         if matches!(problem, RootProblem::GlobalRule) {
-            // AN OLD RULE at a retest or an evaluation's machine pass (step 20,
+            // AN OLD RULE at a retest or an evaluation's machine pass (
             // K10): THOR's blocker, never the agent's batch. Its only exits
             // there were to narrow a rule meant for every repository or to
             // clear a true check - C3 measured an agent deleting two true
@@ -1851,7 +1851,7 @@ impl<'a> Work<'a> {
         // comments is not built: hanging it would be forced on the writer and
         // then guard nothing (see `comment_only_contains`). A retest of a rule
         // that carries no check follows the write gate, or it would list a
-        // tooth the write gate then refuses (field test 13, D3); a rule already
+        // tooth the write gate then refuses; a rule already
         // on the rule track is never demoted by it.
         let filter_comments = match self.mode {
             Mode::Write => true,
@@ -2211,9 +2211,9 @@ impl<'a> Work<'a> {
             if matches!(self.mode, Mode::Retest) {
                 // A path_exists check on a file the rule is not anchored to,
                 // whose one fix - anchoring the rule there - the crowding cap
-                // refuses (step 22, C3b B4): THOR's blocker, never the
+                // refuses: THOR's blocker, never the
                 // agent's batch. Its other exit was to clear a TRUE check.
-                // Making room is the agent's (step 26): the batch line names
+                // Making room is the agent's: the batch line names
                 // every fact there and the honest exits; only when no fact
                 // there honestly gives way is it THOR's own point.
                 if let (Some(Check::PathExists { path }), Some(root)) = (&w, &root_ok) {
@@ -2222,8 +2222,8 @@ impl<'a> Work<'a> {
                     }
                 }
                 // A contains or absent check the rule is not anchored to, whose
-                // anchor is full (step 24): naming its literal would never be
-                // enough - room is made first (step 26).
+                // anchor is full: naming its literal would never be
+                // enough - room is made first.
                 if let (Some(check), Some(root)) = (&w, &root_ok) {
                     if !matches!(check, Check::PathExists { .. }) && self.binding_alone_would_reach(check, root) {
                         if let Some(place) = self.full_file_place(check, root) {
@@ -2399,7 +2399,7 @@ impl<'a> Work<'a> {
                     self.receipt.push(format!("the real hook refused '{target}' (log seq {seq}) in a Claude Code session"));
                 }
                 if let (Check::Contains { literal, .. }, Some(file)) = (check, &tried.file) {
-                    // Step 33: the literal in HEAD, plus the refused removal, shows the tooth
+                    // The literal in HEAD, plus the refused removal, shows the tooth
                     // bites - not that the literal guards what the rule is about. Only a rule
                     // that names the file (in its text or falsifier) is about that file's
                     // content; any other (a click in a web UI, a command on a host) stays
@@ -2475,12 +2475,12 @@ impl<'a> Work<'a> {
             } else {
                 tried.why_not_biting()
             };
-            // A TEXT REVISE NEVER CLEARS A CHECK AS A SIDE EFFECT (step 24). The
+            // A TEXT REVISE NEVER CLEARS A CHECK AS A SIDE EFFECT. The
             // check is the one the rule already carried, it holds, and only its
             // anchor keeps it from reaching a write: it is kept, the verdict
             // stays undecided, and the rebind is named as a step of its own -
             // or, when that place is full, left to the owner. Field case
-            // 2026-10-01: rewording two rules as the evaluation asked cleared
+            // Rewording two rules as the evaluation asked cleared
             // their true contains checks, and the rebind was then refused.
             if let Some(kept) = self.kept_unreached(check, &tried, &try_root) {
                 return kept;
@@ -2488,7 +2488,7 @@ impl<'a> Work<'a> {
             // At a retest, a file check that only lacks its anchor needs the
             // agent: THOR can name the one binding that makes it bite - or,
             // when that place is full, the room the agent makes first, or
-            // THOR's own point when nothing there honestly gives way (step 26).
+            // THOR's own point when nothing there honestly gives way.
             if matches!(self.mode, Mode::Retest) && !tried.reaches() {
                 if let Some(path) = check_path(check).filter(|_| is_file_check(check)) {
                     let mut bound = item.clone();
@@ -2628,7 +2628,7 @@ impl<'a> Work<'a> {
         })
     }
 
-    /// A4's own answer (step 2): refused at a write, needs the agent at a
+    /// A4's own answer: refused at a write, needs the agent at a
     /// retest - in the ground's own words (`gate::a4_ground`: "no longer
     /// named" for a text change that unnamed a literal), else the plain ones.
     fn a4_refusal(&self) -> Decision {
@@ -2686,7 +2686,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// A FULL PLACE IS THE AGENT'S (step 26, the owner's decision): the rule
+    /// A FULL PLACE IS THE AGENT'S: the rule
     /// needs `place` as its anchor and the place is full. When a fact there
     /// honestly gives way (it is lighter, or carries no check that can
     /// refuse), the agent makes room: the refusal names every occupant with its
@@ -2724,7 +2724,7 @@ impl<'a> Work<'a> {
         try_check(&bound, root, &self.known).bites()
     }
 
-    /// STEP 24's keep: at a write that leaves the rule's check exactly as it
+    /// 's keep: at a write that leaves the rule's check exactly as it
     /// was, a check that holds but does not reach from the rule's bindings is
     /// kept, with the verdict undecided and the rebind named as its own step
     /// (or the room to make first, when that place is full). `None` for every
@@ -2749,11 +2749,12 @@ impl<'a> Work<'a> {
         let why = match self.full_file_place(check, root) {
             None => format!(
                 "{kept}, but this rule's bindings never reach a write to {path}, and a text revise never clears a check. \
-                 The rebind is a step of its own: mcp__thor__revise(id: \"{}\", bindings: <its bindings plus \
-                 {{\"target\": {{\"kind\": \"path\", \"value\": \"{path}\"}}}}>) - THOR then tries it as a rule",
+                 The rebind is a step of its own: mcp__thor__revise(id: \"{}\", targets: [<every target it has now>, \
+                 {{\"kind\": \"path\", \"value\": \"{path}\"}}]) - the targets you give replace its targets, its moments \
+                 stay; THOR then tries it as a rule",
                 item.id
             ),
-            // Making room is the agent's (step 26).
+            // Making room is the agent's.
             Some(place) if place.honest_exit => format!(
                 "{kept}, but this rule's bindings never reach a write to {path}, and a text revise never clears a check. {}",
                 place.agent_line(&item.id)
@@ -2810,7 +2811,7 @@ fn and_join(items: &[String]) -> String {
 /// that name the fix.
 fn no_reach_why(check: &Check) -> String {
     match check {
-        // What the hook really does (field test 5, D6; proven by
+        // What the hook really does
         // serve/tests/contains_check_reach.rs): the check guards writes to its
         // OWN path, and it is looked at only for a rule that carries some file
         // or folder anchor - any one, it need not be {path}.
@@ -2831,7 +2832,6 @@ fn no_reach_why(check: &Check) -> String {
 /// item's registered checkout (`project::registered_checkout`); `reality`
 /// is not a parameter of its own - field evidence is read from `env.store`
 /// (`attest::field_refusals`) for a check that is not changing.
-#[allow(clippy::too_many_arguments)]
 pub fn trial(
     env: &Env<'_>,
     write: &Write<'_>,
@@ -2846,6 +2846,7 @@ pub fn trial(
     finish(work, decision)
 }
 
+// Each argument is a different input of one operation, passed as they are by its one call site; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn new_work<'a>(
     env: &'a Env<'a>,
@@ -2991,7 +2992,7 @@ pub fn decided_by_older_matcher(store: &EventStore, id: &str) -> bool {
 pub const MATCHER_TRIED_FILE: &str = "matcher-tried.json";
 
 fn matcher_tried_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MATCHER_TRIED_FILE)
+    thor_core::sidecar::beside(db, MATCHER_TRIED_FILE)
 }
 
 /// The rules this build's matcher revision already tried again and found the
@@ -3293,7 +3294,7 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
             retest.id
         )));
     }
-    // Judged as a revise is (step 24, `capacity_for_revise`): a rule that keeps
+    // Judged as a revise is: a rule that keeps
     // every binding it stands on is answered by its own servings first, so the
     // machine pass and the revise reply can never disagree about one place.
     let measured = model::store::capacity_for_revise(store, &now, stored, &crate::time::now_iso8601());
@@ -3457,7 +3458,7 @@ pub enum WriteTrial {
     /// `record`. `because` is the trial's own reason when it cleared a check
     /// the item carried before and the writer gave none - it goes into the
     /// item's history.
-    Tried { item: Item, record: TrialRecord, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
+    Tried { item: Item, record: Box<TrialRecord>, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
     /// Refused: nothing may be written on the item. Recorded once as a
     /// `GateRefused` by `teeth-write` (K5).
     Refused { code: RefuseCode, message: String, receipt: Vec<String> },
@@ -3496,6 +3497,7 @@ pub fn record_refused_write(
 /// revise that names no field at all still runs the trial when no trial
 /// record counts for the head - the one way an old rule is tried without
 /// inventing a change to it.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn trial_for_write(
     store: &mut EventStore,
@@ -3544,7 +3546,7 @@ pub fn trial_for_write(
         }
     }
     corpus.refresh(store);
-    let root = model::checkout::check_root(store, &item);
+    let root = model::checkout::check_root(store, item);
     let hist = history_for_write(store, before, item, because);
     let parent_rev = before.and_then(|_| head(store, &item.id).ok()).map(|(_, rev)| rev);
     let trial_result = {
@@ -3569,13 +3571,13 @@ pub fn trial_for_write(
                 )),
                 _ => None,
             };
-            WriteTrial::Tried { item: stored, record, outcome, receipt: trial_result.receipt, because: trial_because }
+            WriteTrial::Tried { item: stored, record: Box::new(record), outcome, receipt: trial_result.receipt, because: trial_because }
         }
     }
 }
 
 /// TEST SUPPORT, shared by every crate whose fixtures need a rule that is
-/// already decided - since step 9 a rule with no verdict is owed by the Stop
+/// already decided - a rule with no verdict is owed by the Stop
 /// hook and the filing gate whatever its weight, so a fixture about anything
 /// else settles its rules first. Runs exactly what `serve retest --id <id>
 /// --apply` runs.

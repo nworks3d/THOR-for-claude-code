@@ -1,8 +1,7 @@
 //! A headless session is not served what is written for the owner's interactive
 //! chat, and a session start ranks what this project has been using first
-//! (step 31).
 //!
-//! Field test 6 (2026-10-02): a `claude -p` run was served "delegate everything
+//! Field test 6: a `claude -p` run was served "delegate everything
 //! to a background agent" facts, did so, and its worker could get no shell
 //! permission, so nothing was done. Such a fact is tagged `interactive-only`; it
 //! stays out of the session start and the prompt injection of a session whose
@@ -237,7 +236,7 @@ fn this_projects_facts_come_first_then_heavy_ones_then_what_was_shown_lately_amo
     assert!(!shown.contains(&"zz-unweighted".to_string()), "a global fact with no weight comes last and is cut: {shown:?}");
 }
 
-// ------------------------------------------ what a headless start leaves out (step 32)
+// ------------------------------------------ what a headless start leaves out
 
 fn answer_only(id: &str) -> Item {
     let mut item = always(id, &format!("{id} about how to report"), None, &[]);

@@ -2,7 +2,7 @@
 //! that EVERYTHING was checked ("Ik heb alles nagekeken: de cijfers kloppen")
 //! when the reply does not say what was covered.
 //!
-//! THE DEFECT THIS CLOSES (observed in three test sessions, 2026-10-09): the
+//! Why: (observed in three test sessions): the
 //! assistant passed on a helper's report and wrote that it had checked
 //! everything after ONE partial look. `checked-claim-needs-evidence` stays
 //! quiet there, because the turn did contain one command. This rule does not
@@ -90,7 +90,7 @@ fn an_ordinary_reply_is_left_alone() {
     assert!(!held("Nagekeken: het bestand is 12 KB groot en eindigt op een nieuwe regel."));
 }
 
-/// The shapes the first real-reply replay held wrongly (2026-10-09): a state
+/// The shapes the first real-reply replay held wrongly: a state
 /// the assistant promises to check later, a claim that names what it covers,
 /// and a status line whose list label already says what it is about.
 #[test]

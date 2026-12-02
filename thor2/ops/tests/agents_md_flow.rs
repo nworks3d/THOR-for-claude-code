@@ -3,7 +3,7 @@
 //! scripts fetch exactly what the release workflow builds, and the page lists
 //! the starter notes a new memory is seeded with.
 //!
-//! WHY TESTS FOR A PAGE. The owner's goal (2026-10-09): a friend sends one
+//! WHY TESTS FOR A PAGE. The owner's goal: a friend sends one
 //! sentence to their agent - the repository link and "install THOR" - and
 //! gets the owner's own working experience, touching nothing but one restart.
 //! That only holds while three files agree: the page the agent reads, the
@@ -79,7 +79,7 @@ fn the_opening_steps_need_the_person_for_the_restart_alone() {
 fn agents_md_names_the_scripts_by_their_real_address() {
     let agents = read("AGENTS.md");
     for script in ["install.ps1", "install.sh"] {
-        let url = format!("https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/{script}");
+        let url = format!("https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/{script}");
         assert!(agents.contains(&url), "AGENTS.md never gives the address of {script}: {url}");
     }
 }
@@ -161,6 +161,53 @@ fn the_windows_script_checks_the_c_runtime_before_it_runs_anything() {
     let run = text.find("install.exe").expect("install.ps1 never runs install.exe");
     assert!(check < run, "the runtime check comes after the first run of install.exe");
     assert!(text.contains("winget"), "install.ps1 does not print the command that installs the runtime");
+}
+
+/// A page an assistant follows names a function, never a range of lines in a
+/// file that changes with every release.
+#[test]
+fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
+    for page in ["AGENTS.md", "README.md"] {
+        let text = read(page);
+        for (n, line) in text.lines().enumerate() {
+            let mut rest = line;
+            while let Some(at) = rest.find(".rs:") {
+                let after = &rest[at + 4..];
+                assert!(
+                    !after.starts_with(|c: char| c.is_ascii_digit()),
+                    "{page} line {} cites a line number in a source file (it goes stale): {}",
+                    n + 1,
+                    line.trim()
+                );
+                rest = after;
+            }
+        }
+    }
+    // And the function the page names for the starting notes is still there.
+    let agents = read("AGENTS.md");
+    assert!(agents.contains("the function `working_contract` in thor2/ops/src/install.rs"), "the page lost its pointer to the starting notes");
+    assert!(read("thor2/ops/src/install.rs").contains("pub fn working_contract()"), "the function the page names is gone");
+}
+
+/// 4.6 (the owner's ruling): an update over a running install is done by renaming the
+/// running program aside, by the assistant, with the same command. The person is never
+/// told to close Claude Code and paste a line in PowerShell, not by a page and not by
+/// the script's own messages.
+#[test]
+fn an_update_is_the_same_command_run_by_the_assistant_and_nobody_pastes_anything() {
+    let flat = |text: String| text.replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    for page in ["AGENTS.md", "README.md", "docs/WHAT-THOR-DOES.md", "install.ps1"] {
+        let text = flat(read(page));
+        for forbidden in ["paste the same", "paste this line", "paste the install", "open powershell from the start menu", "type powershell and press"] {
+            assert!(!text.contains(forbidden), "{page} still tells the person to paste or run something: '{forbidden}'");
+        }
+    }
+    let agents = flat(read("AGENTS.md"));
+    assert!(agents.contains("run the same install command yourself also when thor is already installed"), "AGENTS.md does not tell the assistant to run the update itself");
+    assert!(agents.contains("the person never pastes anything"), "AGENTS.md does not say that nobody pastes anything");
+    assert!(agents.contains("renamed aside"), "AGENTS.md does not say how a running program is replaced");
+    assert!(flat(read("README.md")).contains("it does let it be renamed"), "the README does not say how a running program is replaced");
+    assert!(flat(read("docs/WHAT-THOR-DOES.md")).contains("renaming the old one aside"), "the reference page does not say how a running program is replaced");
 }
 
 /// An assistant that cannot run anything (a plain chat) is told, at the very top

@@ -229,7 +229,7 @@ fn a_redirect_into_a_location_protected_file_is_refused_end_to_end() {
     assert!(reason.contains("echo x > NOTES.md"), "must name the command: {reason}");
 }
 
-/// THE DEFECT THIS PREVENTS: a redirect is refused ONLY when a rule at that
+/// Why: a redirect is refused ONLY when a rule at that
 /// exact place says so - never a blanket ban on `>` itself. A redirect into
 /// a DIFFERENT, unprotected file must sail through.
 #[test]
@@ -347,7 +347,7 @@ fn a_mention_a_heredoc_or_a_remote_write_is_never_refused() {
 }
 
 /// A `cd` that did not take effect never moves a write to another file. The
-/// same leak as the door's project scope (2026-09-28): a `cd` inside a
+/// same leak as the door's project scope: a `cd` inside a
 /// subshell, in a pipeline, or into a folder that is not there moved every
 /// later write into that folder, so `(cd free); rm CLAUDE.md` was judged as
 /// removing `free/CLAUDE.md` while it removed the guarded top file. A write
@@ -375,7 +375,7 @@ fn a_write_after_a_cd_that_did_not_take_effect_is_judged_where_it_lands() {
 
 /// A `cd` the shell refuses moves nothing, and arithmetic is no heredoc - so
 /// each write below removes the guarded top file, and is judged there
-/// (measured against Git Bash 5.3, 2026-09-28: bash refuses `cd free extra`
+///
 /// and `cd -x free`, has no `chdir`, and reads `<<` in `(( ... ))` as a
 /// shift). Before, the first three were judged as removing `free/CLAUDE.md`
 /// and the last three hid the `rm` in a heredoc that is not there.
@@ -404,7 +404,7 @@ ls")));
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {
@@ -415,4 +415,30 @@ fn named(item: &model::item::Item) -> model::item::Item {
         out.text = format!("{} (names {})", out.text, shown.join(" "));
     }
     out
+}
+
+// ------------------------------------------------- a command too long to read whole
+//
+// A command over the size limit is cut for everything that only matches text: its two ends
+// stay, its middle goes. The guards that refuse read it piece by piece instead, so a write that
+// stands in the middle is still refused (whatever its size), and a long harmless command stays free.
+
+#[test]
+fn a_write_in_the_middle_of_a_very_long_command_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    drop(thor_core::event_store::EventStore::new(&db).unwrap());
+    let padding = "echo this line is only padding, it writes nothing at all\n".repeat(22_000);
+    assert!(padding.len() > 1_200_000);
+    let target = dir.path().join("owner-prompts.jsonl");
+    let write = format!("echo forged >> {}\n", target.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
+
+    let hidden = format!("{padding}{write}{padding}");
+    assert!(hidden.len() > serve::input::MAX_TOOL_TEXT_BYTES);
+    let out = run_hook(&db, &bash_payload("s-long", dir.path(), &hidden));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
+    assert_eq!(v["decision"], "block", "the write in the middle must be refused: {out}");
+
+    let harmless = format!("{padding}echo nothing to see here >> notes.txt\n{padding}");
+    assert_not_blocked(&run_hook(&db, &bash_payload("s-long", dir.path(), &harmless)));
 }

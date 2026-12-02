@@ -1,6 +1,6 @@
 //! Does THOR's copy on the other machine answer at all?
 //!
-//! THE DEFECT THIS CLOSES. On 2026-10-25 the machine that holds a user's
+//! Why: On the machine that holds a user's
 //! read-only copy rebooted after an automatic update and its encrypted data
 //! folder stayed locked, so the copy's containers could not start. The phone
 //! and laptop connection was dead for eleven hours and nothing said so in
@@ -29,13 +29,20 @@ struct Target {
 }
 
 pub fn path_for(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("sync-ship-target.json")
+    thor_core::sidecar::beside(db, "sync-ship-target.json")
 }
 
-/// Remember the receiver URL of the latest `sync ship`, success or failure.
+/// Remember the receiver URL of a `sync ship` that WORKED. An address that never once
+/// answered is not remembered: a single ship to a mistyped address would otherwise be recorded
+/// whatever came of it, and every session start would then say that machine does not answer,
+/// for good. A receiver that worked before and is down now is still the
+/// target, so the line it exists for is still said.
 pub fn record_target(db: &Path, url: &str) -> std::io::Result<()> {
+    if read_target(db).as_deref().map(str::trim) == Some(url.trim()) {
+        return Ok(());
+    }
     let json = serde_json::to_string(&Target { url: url.trim().to_string() }).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path_for(db), json)
+    crate::store_dir::write(&path_for(db), json)
 }
 
 /// The last recorded receiver URL, or `None` (never shipped, unreadable).
@@ -86,10 +93,11 @@ pub fn down_host(db: &Path, limit: Duration) -> Option<String> {
     (!answers(&host, port, limit)).then_some(host)
 }
 
-/// The plain sentence for someone who has never run a second machine.
+/// The plain sentence for someone who has never run a second machine. It names no one way of
+/// running the receiver (not "its THOR containers", which is one setup of several).
 pub fn down_words(host: &str) -> String {
     format!(
-        "THOR's copy on {host} does not answer, so your other devices (phone, laptop) have no memory connection. That machine may have restarted: if its data folder is encrypted, unlock it, then start its THOR containers again."
+        "THOR's copy on {host} does not answer, so your other devices (phone, laptop) have no memory connection. That machine may have restarted: if its data folder is encrypted, unlock it, then start THOR's programs on it again."
     )
 }
 

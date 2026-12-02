@@ -9,6 +9,7 @@
 //! `check` module is its runner. That runner is deliberately not wired into
 //! anything that blocks, serves, or ranks - it ends at this model boundary.
 
+pub mod claude_dirs;
 pub mod anchor_shape;
 pub mod check;
 pub mod checkout;

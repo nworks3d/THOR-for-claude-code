@@ -4,7 +4,7 @@
 //! project, with a rule that fires, a rule that refuses, and a prompt the
 //! capture guard flags.
 //!
-//! MEASURED (2026-09-26, on a copy of a real store): a `--no-record` hook call
+//! MEASURED (on a copy of a real store): a `--no-record` hook call
 //! still wrote a session line into `eval-debt-state.json` beside the store.
 //! The flag skipped the delivery events and nothing else, so a measurement run
 //! bent the very state (evaluation accrual, watermarks, guard markers) that
@@ -172,7 +172,7 @@ fn each_no_record_call_answers_exactly_like_a_recorded_one() {
 }
 
 /// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): since step 8 of the two tracks the
+/// text (in `U+XXXX` form for a glyph): the
 /// write gate refuses a check whose literal the rule's own words never name
 /// (A4), and these fixtures are about the hook, not about naming.
 fn named(item: &model::item::Item) -> model::item::Item {

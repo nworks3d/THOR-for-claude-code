@@ -117,7 +117,7 @@ pub enum Binding {
 /// section "check field - AbsentAll variant" for the backward-compatibility
 /// proof this requires): a single rule in the owner's head - his typography
 /// rule forbids the em dash, the en dash, the minus glyph, two kinds of
-/// curly quote and the ellipsis character, six literals, one rule - used to
+/// curly quote and the ellipsis character, six literals, one rule - must not
 /// need one `Absent` item PER literal, which is the exact same-topic-cluster
 /// shape the rest of this workspace spent effort learning to treat as one
 /// lead rather than six near-duplicates. `AbsentAll` carries the whole set
@@ -199,7 +199,7 @@ pub enum Check {
     /// case: "name a model" is satisfied by any of the cheap ones, and a rule
     /// that accepted only one of them would refuse the other.
     ///
-    /// THE CASE IT WAS BUILT FROM, measured 2026-08-31: twenty-four agents
+    /// THE CASE IT WAS BUILT FROM, twenty-four agents
     /// were spawned for title work, every one of them on the session's
     /// expensive model, because the field naming a cheap one was simply left
     /// out. The rule saying to name it had existed for weeks.
@@ -376,6 +376,96 @@ impl FromStr for TargetKind {
     }
 }
 
+/// How many items one served block ever holds.
+///
+/// WHY A DELIVERY NUMBER LIVES IN THE ITEM MODEL. The write gate has to be
+/// able to ask "would this item ever be shown", and the answer depends on how
+/// many places a block has. `serve` already depends on `model`, so the
+/// constant cannot live there and be read here without inverting that. It is
+/// re-exported as `serve::render::MAX_ITEMS`, which stays the name every
+/// existing caller uses: one definition, two doors.
+pub const MAX_ITEMS: usize = 4;
+
+/// The byte length of `serve::render::FRAMING_LINE`, the first line of every
+/// standing-rules block. The text stays in `serve` (a rule guards it there); the
+/// write gate only needs its size, and a `serve` test fails the day the two
+/// differ.
+pub const FRAMING_LINE_BYTES: usize = 73;
+
+/// The second line of the standing-rules block, right after the framing line.
+pub const STANDING_RULES_HEADER: &str = "Standing rules for this session:";
+
+/// The most bytes a session start hook output may carry (see
+/// `serve::session_start` for how 9,800 was measured). Here, not there, because
+/// the write gate refuses a pin that would not fit in it.
+pub const HOOK_OUTPUT_LIMIT_BYTES: usize = 9_800;
+
+/// Appended to a session start right after Claude Code has summarized the
+/// conversation (`serve::session_start::compact_reminder`). It must always be
+/// shown: it is the one line that says the summary is no proof, so it has a
+/// reserve in the hook output of exactly its own size. Here, not in `serve`,
+/// because the write gate counts that reserve too.
+pub const COMPACT_REMINDER: &str = "[THOR] This session's context was just summarized, so the summary is not proof of anything in it. Before you call something done, tested, flashed, deployed or live, check it again now - run the check, read the file, or ask the machine. Numbers, sizes, names and paths taken from the summary are unverified too: measure them again before you state them.";
+
+/// The one line a session start adds when other extra lines did not fit in what
+/// the standing rules left (`serve::session_start::fit_extras`). It must always
+/// be shown, so that nothing is left out silently: it has a reserve of its own size.
+pub const EXTRAS_DROPPED_NOTE: &str = "[THOR] Some other lines of this session start did not fit in the hook output next to the standing rules and are left out; doctor shows what a start adds.";
+
+/// The most bytes the line for a session in a folder of no project may take
+/// (`serve::other_project::no_project_line_with` shortens itself to it). It must
+/// always be shown, so a session start in such a folder reserves its room.
+pub const NO_PROJECT_LINE_MAX_BYTES: usize = 600;
+
+/// The bytes the standing rules leave free in a session start for the two lines
+/// that must always be shown, each with its two-byte separator.
+pub const START_EXTRAS_RESERVE_BYTES: usize = COMPACT_REMINDER.len() + 2 + EXTRAS_DROPPED_NOTE.len() + 2;
+
+/// The most bytes the block of standing rules may take: the hook output limit
+/// less the reserve. The write gate refuses a pin past it, and the session start
+/// gives the rules this room first, so what the gate accepts is shown.
+pub const STANDING_BLOCK_LIMIT_BYTES: usize = HOOK_OUTPUT_LIMIT_BYTES - START_EXTRAS_RESERVE_BYTES;
+
+/// The same limit for the block of a session in a folder of no project (only the
+/// global pinned notes are served there): it also keeps the room of the
+/// no-project line. A project's block keeps `STANDING_BLOCK_LIMIT_BYTES`.
+pub const NO_PROJECT_STANDING_LIMIT_BYTES: usize = STANDING_BLOCK_LIMIT_BYTES - (NO_PROJECT_LINE_MAX_BYTES + 2);
+
+/// The most bytes the standing rules of a block for `project` may take.
+pub fn standing_limit_for(project: Option<&str>) -> usize {
+    if project.is_none() {
+        NO_PROJECT_STANDING_LIMIT_BYTES
+    } else {
+        STANDING_BLOCK_LIMIT_BYTES
+    }
+}
+
+/// One standing rule as its block line, without the newline.
+pub fn standing_line(id: &str, text: &str) -> String {
+    format!("- [{id}] {text}")
+}
+
+/// The bytes the two head lines of a standing-rules block take, newlines
+/// included.
+pub fn standing_head_bytes() -> usize {
+    FRAMING_LINE_BYTES + 1 + STANDING_RULES_HEADER.len() + 1
+}
+
+/// Severity, heaviest first, with a missing severity sinking below every
+/// declared one - never landing between costly and irreversible, and never
+/// silently acting as if it were between irreversible and costly either.
+/// (Ord's own default for `Option<Severity>` puts `None` FIRST, which would
+/// rank a severity-less item as if it outranked `Irreversible` - exactly the
+/// silent-middle-value failure this function exists to refuse.)
+pub fn severity_rank(severity: Option<Severity>) -> u8 {
+    match severity {
+        Some(Severity::Irreversible) => 0,
+        Some(Severity::Costly) => 1,
+        Some(Severity::HouseStyle) => 2,
+        None => 3,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,7 +626,7 @@ mod tests {
 
     // ----------------------------------------------------------- check field
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store was
+    // Why: every item already in a real store was
     // written before this field existed, so its stored body has no "check"
     // key at all. The canonical body is exactly what gets hashed into the
     // event log's chain (see `store::canonical_body`), and a hash is a pure
@@ -576,7 +666,7 @@ mod tests {
 
     #[test]
     fn a_fully_populated_item_without_a_check_serialises_byte_for_byte_as_a_golden_literal() {
-        // THE GAP THIS CLOSES: the two tests above prove the "check" key is
+        // Why: the two tests above prove the "check" key is
         // absent when unset, and that an old (pre-`check`, pre-`falsifier`)
         // body still parses - but neither one proves END TO END that a
         // COMPLETE item, every other field populated, still serialises to
@@ -671,7 +761,7 @@ mod tests {
 
     // ------------------------------------------- check field - AbsentAll variant
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store that
+    // Why: every item already in a real store that
     // carries a `Check::PathExists`/`Contains`/`Absent` was serialised
     // before `AbsentAll` existed. `Check` has no `#[serde(tag = ...)]` of
     // its own, so it uses serde's default externally-tagged representation
@@ -831,7 +921,7 @@ mod tests {
 
     // -------------------------------------------- check field - Forbidden variant
     //
-    // THE DEFECT THESE PREVENT: every item already in a real store that
+    // Why: every item already in a real store that
     // carries a `Check::PathExists`/`Contains`/`Absent`/`AbsentAll` was
     // serialised before `Forbidden` existed. `Check` has no `#[serde(tag =
     // ...)]` of its own, so - exactly as the "AbsentAll variant" section
@@ -917,7 +1007,7 @@ mod tests {
 
     #[test]
     fn forbidden_serialises_with_no_path_key_at_all() {
-        // THE DEFECT THIS PREVENTS: Forbidden is deliberately the one form
+        // Why: Forbidden is deliberately the one form
         // with nothing to anchor - if a future edit ever gave it a path
         // field (even one nothing reads), this catches it directly, rather
         // than relying on the golden-literal test below alone to notice a
@@ -999,95 +1089,5 @@ mod tests {
             serde_json::from_str::<Before>(&json).expect("an older build must still parse the body"),
             Before::Requires { when: "Agent".to_string(), required: vec!["haiku".to_string()] }
         );
-    }
-}
-
-/// How many items one served block ever holds.
-///
-/// WHY A DELIVERY NUMBER LIVES IN THE ITEM MODEL. The write gate has to be
-/// able to ask "would this item ever be shown", and the answer depends on how
-/// many places a block has. `serve` already depends on `model`, so the
-/// constant cannot live there and be read here without inverting that. It is
-/// re-exported as `serve::render::MAX_ITEMS`, which stays the name every
-/// existing caller uses: one definition, two doors.
-pub const MAX_ITEMS: usize = 4;
-
-/// The byte length of `serve::render::FRAMING_LINE`, the first line of every
-/// standing-rules block. The text stays in `serve` (a rule guards it there); the
-/// write gate only needs its size, and a `serve` test fails the day the two
-/// differ.
-pub const FRAMING_LINE_BYTES: usize = 73;
-
-/// The second line of the standing-rules block, right after the framing line.
-pub const STANDING_RULES_HEADER: &str = "Standing rules for this session:";
-
-/// The most bytes a session start hook output may carry (see
-/// `serve::session_start` for how 9,800 was measured). Here, not there, because
-/// the write gate refuses a pin that would not fit in it.
-pub const HOOK_OUTPUT_LIMIT_BYTES: usize = 9_800;
-
-/// Appended to a session start right after Claude Code has summarized the
-/// conversation (`serve::session_start::compact_reminder`). It must always be
-/// shown: it is the one line that says the summary is no proof, so it has a
-/// reserve in the hook output of exactly its own size. Here, not in `serve`,
-/// because the write gate counts that reserve too.
-pub const COMPACT_REMINDER: &str = "[THOR] This session's context was just summarized, so the summary is not proof of anything in it. Before you call something done, tested, flashed, deployed or live, check it again now - run the check, read the file, or ask the machine. Numbers, sizes, names and paths taken from the summary are unverified too: measure them again before you state them.";
-
-/// The one line a session start adds when other extra lines did not fit in what
-/// the standing rules left (`serve::session_start::fit_extras`). It must always
-/// be shown, so that nothing is left out silently: it has a reserve of its own size.
-pub const EXTRAS_DROPPED_NOTE: &str = "[THOR] Some other lines of this session start did not fit in the hook output next to the standing rules and are left out; doctor shows what a start adds.";
-
-/// The most bytes the line for a session in a folder of no project may take
-/// (`serve::other_project::no_project_line_with` shortens itself to it). It must
-/// always be shown, so a session start in such a folder reserves its room.
-pub const NO_PROJECT_LINE_MAX_BYTES: usize = 600;
-
-/// The bytes the standing rules leave free in a session start for the two lines
-/// that must always be shown, each with its two-byte separator.
-pub const START_EXTRAS_RESERVE_BYTES: usize = COMPACT_REMINDER.len() + 2 + EXTRAS_DROPPED_NOTE.len() + 2;
-
-/// The most bytes the block of standing rules may take: the hook output limit
-/// less the reserve. The write gate refuses a pin past it, and the session start
-/// gives the rules this room first, so what the gate accepts is shown.
-pub const STANDING_BLOCK_LIMIT_BYTES: usize = HOOK_OUTPUT_LIMIT_BYTES - START_EXTRAS_RESERVE_BYTES;
-
-/// The same limit for the block of a session in a folder of no project (only the
-/// global pinned notes are served there): it also keeps the room of the
-/// no-project line. A project's block keeps `STANDING_BLOCK_LIMIT_BYTES`.
-pub const NO_PROJECT_STANDING_LIMIT_BYTES: usize = STANDING_BLOCK_LIMIT_BYTES - (NO_PROJECT_LINE_MAX_BYTES + 2);
-
-/// The most bytes the standing rules of a block for `project` may take.
-pub fn standing_limit_for(project: Option<&str>) -> usize {
-    if project.is_none() {
-        NO_PROJECT_STANDING_LIMIT_BYTES
-    } else {
-        STANDING_BLOCK_LIMIT_BYTES
-    }
-}
-
-/// One standing rule as its block line, without the newline.
-pub fn standing_line(id: &str, text: &str) -> String {
-    format!("- [{id}] {text}")
-}
-
-/// The bytes the two head lines of a standing-rules block take, newlines
-/// included.
-pub fn standing_head_bytes() -> usize {
-    FRAMING_LINE_BYTES + 1 + STANDING_RULES_HEADER.len() + 1
-}
-
-/// Severity, heaviest first, with a missing severity sinking below every
-/// declared one - never landing between costly and irreversible, and never
-/// silently acting as if it were between irreversible and costly either.
-/// (Ord's own default for `Option<Severity>` puts `None` FIRST, which would
-/// rank a severity-less item as if it outranked `Irreversible` - exactly the
-/// silent-middle-value failure this function exists to refuse.)
-pub fn severity_rank(severity: Option<Severity>) -> u8 {
-    match severity {
-        Some(Severity::Irreversible) => 0,
-        Some(Severity::Costly) => 1,
-        Some(Severity::HouseStyle) => 2,
-        None => 3,
     }
 }

@@ -1,7 +1,7 @@
 //! Read-only census: live GLOBAL Rule/Orientation items that name a source
 //! file, either in their text or in a Path anchor.
 //!
-//! The write gate refuses these since 2026-08-07 (ground 19), but only for
+//! The write gate refuses these (ground 19), but only for
 //! NEW writes - everything declared before that is grandfathered in and still
 //! served in every project on the machine. This counts what is left.
 //!

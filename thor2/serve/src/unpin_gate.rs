@@ -1,4 +1,4 @@
-//! The owner's rule for taking a pinned note down (2026-11-20): "unpinning MUST be
+//! The owner's rule for taking a pinned note down: "unpinning MUST be
 //! proven STALE, without use AND without a replacement".
 //!
 //! A pinned note is the owner's standing choice. Three tool calls can take one down
@@ -67,6 +67,28 @@ pub fn is_gated_call(tool_name: &str) -> bool {
 /// owner's own go for an overflow pin, which the hook witnesses the same way (`witness`).
 pub fn is_pin_call(tool_name: &str) -> bool {
     ["remember", "revise", "pin", "resolve"].iter().any(|t| tool_name == *t || tool_name.ends_with(&format!("__{t}")))
+}
+
+/// What a call asks the owner's go for: taking a note down or loosening it, or pinning it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    TakeDown,
+    Pin,
+}
+
+/// A call that ADDS a pin asks for a pin: the pin tool, and a remember or revise that sets
+/// `always`. Every other gated call asks for a take-down.
+pub fn asked_by(tool_name: &str, input: &serde_json::Value) -> Asked {
+    let tool = tool_name.rsplit("__").next().unwrap_or(tool_name);
+    let always = match input.get("always") {
+        Some(serde_json::Value::Bool(set)) => *set,
+        Some(serde_json::Value::String(text)) => text == "true",
+        _ => false,
+    };
+    match tool == "pin" || (matches!(tool, "remember" | "revise") && always) {
+        true => Asked::Pin,
+        false => Asked::TakeDown,
+    }
 }
 
 /// Does this binding list carry `Always`?
@@ -147,7 +169,6 @@ pub fn in_use_refusal(id: &str, reasons: &[String], quote_unwitnessed: bool, how
 /// first, then proof that it is out of date and unused - or the owner's own words,
 /// which only a hook record can vouch for. On success the reason and the stamp the
 /// write carries (`Att::unpin`).
-#[allow(clippy::too_many_arguments)]
 pub fn judge(
     store: &EventStore,
     item: &Item,
@@ -426,10 +447,22 @@ pub fn owner_quote_matches(because: &str, id: &str, pairs: &[(String, String)]) 
 /// `owner_quote_matches` that also knows the ids of the live notes (`live_ids`), so a question that
 /// names a second real note does not count as a question about this one.
 pub fn owner_quote_matches_among(because: &str, id: &str, pairs: &[(String, String)], live_ids: &[String]) -> bool {
+    owner_quote_matches_for(Asked::TakeDown, because, id, pairs, live_ids)
+}
+
+/// `owner_quote_matches_among` for what the call asks his go for. A plain yes counts only after
+/// a question about that very thing: a question that asks to PIN the note for a pin, one that
+/// asks to take it down for a take-down. A question is not held to the take-down
+/// verbs for a pin, so the owner's yes to "should this come along in every conversation?" is
+/// accepted and a pin on his word does not need him to type the note's id.
+pub fn owner_quote_matches_for(asked: Asked, because: &str, id: &str, pairs: &[(String, String)], live_ids: &[String]) -> bool {
     let quotes = crate::order_earlier::quote_candidates(because);
     pairs.iter().any(|(message, before)| {
         // An answer that does not name the note counts as a go only when it is no refusal.
-        let about_this_note = names_as_a_token(message, id) || (is_a_go(message) && asks_only_about(before, id, live_ids));
+        // The id is the same id in any case: a phone writes the first letter of a message as a
+        // capital, and a go that began with the note's id must not be refused for it.
+        let named = names_as_a_token(&normalised(message), &normalised(id));
+        let about_this_note = named || (is_a_go(message) && asks_only_about(asked, before, id, live_ids));
         about_this_note && quotes.iter().any(|q| crate::order_earlier::plain(message) == *q)
     })
 }
@@ -461,6 +494,22 @@ fn normalised(text: &str) -> String {
     hidden_chars_out(text).to_lowercase()
 }
 
+/// Words of a question that asks to PIN a note, that is to bring it into every conversation, in
+/// nl, en, de, fr and es (lower case; matched where a word starts, so `pin` is not found in
+/// `opinion` or `unpin`). In another language the owner names the note in his own message.
+const PIN_STEMS: [&str; 30] = [
+    "pin", "every conversation", "each conversation", "every session", "each session", "always", "start block",
+    "vastpin", "vastzet", "elk gesprek", "ieder gesprek", "elke sessie", "altijd", "bovenaan", "vooraan", "startblok", "meekom", "meekomt",
+    "anpinn", "anheft", "jedes gespr", "jedem gespr", "immer",
+    "\u{e9}pingl", "epingl", "chaque conversation", "toujours",
+    "fijar", "cada conversaci", "siempre",
+];
+
+/// Whether `stem` stands in `text` at the start of a word.
+fn starts_a_word_in(text: &str, stem: &str) -> bool {
+    text.match_indices(stem).any(|(at, _)| !text[..at].chars().next_back().is_some_and(char::is_alphanumeric))
+}
+
 /// Stems of the verbs that take a note down or loosen it, in nl, en, de, fr and es.
 const TAKE_DOWN_STEMS: [&str; 34] = [
     "unpin", "retract", "remov", "delet", "drop", "loosen", "take down", "taking down", "lift", "detach", "relax", "loskoppel",
@@ -474,7 +523,7 @@ const TAKE_DOWN_STEMS: [&str; 34] = [
 /// a question mark, and the id of no other LIVE note may stand anywhere in the message (an ordinary
 /// word with a hyphen in it is not an id, so it blocks nothing). A message that merely mentions the
 /// id, or lists several notes, is no question to answer yes to.
-fn asks_only_about(before: &str, id: &str, live_ids: &[String]) -> bool {
+fn asks_only_about(asked: Asked, before: &str, id: &str, live_ids: &[String]) -> bool {
     let (before, id) = (normalised(before), normalised(id));
     let id_char = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     let others = before.split(|c: char| !id_char(c)).any(|w| w != id && live_ids.iter().any(|l| normalised(l) == w));
@@ -485,7 +534,11 @@ fn asks_only_about(before: &str, id: &str, live_ids: &[String]) -> bool {
     // done to it (unpin, retract, remove, loosen). A passing mention ("Shall I run the build (<id>)?")
     // is not a question about the note. A short question that names nothing ("Mag dat?") counts when
     // the sentence right before it, in the same message, is the one that names the note and the verb.
-    let about = |sentence: &str| names_as_a_token(sentence, &id) && TAKE_DOWN_STEMS.iter().any(|v| sentence.contains(v));
+    let says_it = |sentence: &str| match asked {
+        Asked::TakeDown => TAKE_DOWN_STEMS.iter().any(|v| sentence.contains(v)),
+        Asked::Pin => PIN_STEMS.iter().any(|v| starts_a_word_in(sentence, v)),
+    };
+    let about = |sentence: &str| names_as_a_token(sentence, &id) && says_it(sentence);
     let mut sentences: Vec<(String, char)> = Vec::new();
     let mut current = String::new();
     for c in before.chars() {
@@ -533,10 +586,14 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
     let live_ids: Vec<String> = thor_core::event_store::EventStore::open_existing(db)
         .map(|store| crate::live::live_items(&store).into_iter().map(|l| l.id).collect())
         .unwrap_or_default();
-    if !owner_quote_matches_among(because, id, &pairs, &live_ids) {
+    let tool_name = payload.get("tool_name").and_then(|v| v.as_str()).unwrap_or_default();
+    if !owner_quote_matches_for(asked_by(tool_name, input), because, id, &pairs, &live_ids) {
         return;
     }
     let path = go_path(db);
+    // Two take-downs in one message run their hooks at the same moment: without the lock one
+    // witness overwrote the other, and that call was refused.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut kept: Vec<serde_json::Value> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
@@ -545,7 +602,7 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
     kept.push(serde_json::json!({ "id": id, "because": go_key(because), "session": session, "at": now }));
     let skip = kept.len().saturating_sub(GO_KEPT);
     let kept: Vec<_> = kept.into_iter().skip(skip).collect();
-    let _ = std::fs::write(&path, serde_json::to_string(&kept).unwrap_or_default());
+    let _ = crate::store_dir::write(&path, serde_json::to_string(&kept).unwrap_or_default());
 }
 
 /// THE TOOL SERVER'S HALF: did the hook witness this very quote for this very note
@@ -679,6 +736,10 @@ mod tests {
         let long = "he said \"Ja, haal a-12 maar weg, dat mag.\"";
         assert!(owner_quote_matches(long, "a-12", &pairs));
         assert!(!owner_quote_matches(long, "a-1", &pairs), "a-1 is not inside a-12");
+        // A phone capitalises the first letter: the id is still that id.
+        let phone = vec![("Kort-antwoorden mag weg, die is achterhaald".to_string(), String::new())];
+        assert!(owner_quote_matches("he typed \"Kort-antwoorden mag weg, die is achterhaald\"", "kort-antwoorden", &phone));
+        assert!(!owner_quote_matches("he typed \"Kort-antwoorden mag weg, die is achterhaald\"", "kort-antwoord", &phone));
         assert!(!owner_quote_matches(long, "a", &pairs));
         assert!(owner_quote_matches("he said \"ok\"", "a-1", &pairs));
         assert!(!owner_quote_matches("he said \"ok\"", "a-12", &pairs));
@@ -707,6 +768,100 @@ mod tests {
         assert!(ok("Shall I unpin note-x or fix the pre-commit hook?"), "an ordinary hyphenated word is no id");
         assert!(!ok("Shall I unpin note-xy?"), "a longer id is another note");
         assert!(!ok(""));
+    }
+
+    /// THE GO IS FOUND IN A REAL TRANSCRIPT. The other tests of the owner's go build the transcript
+    /// line and the owner record from one literal string in a hand-made shape. This one reads line
+    /// shapes Claude Code really wrote (`tests/data/owner_go_transcript.ndjson`, personal text
+    /// blanked: a question of the assistant, a task notification, the owner's answer, a compaction
+    /// summary, the assistant again, and a message the owner typed while a turn ran, saved as a
+    /// `queued_command` attachment) and an owner record written through `prompt_record`'s own
+    /// writer from hook payloads, with another session's message and a scheduled task's prompt
+    /// among them. The witness finds the go; a record that does not hold the message finds none.
+    #[test]
+    fn a_go_is_found_in_a_real_transcript_beside_foreign_lines() {
+        const SESSION: &str = "5e1f0c3a-0000-4000-8000-000000000b05";
+        let transcript = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("owner_go_transcript.ndjson");
+        let now = 1_791_000_000;
+        let hook = |db: &Path, session: &str, prompt: &str, at: i64| {
+            let payload = serde_json::json!({ "session_id": session, "prompt": prompt, "hook_event_name": "UserPromptSubmit" });
+            crate::prompt_record::record(db, payload["session_id"].as_str().unwrap(), payload["prompt"].as_str().unwrap(), at);
+        };
+        let take_down = |because: &str| {
+            serde_json::json!({
+                "session_id": SESSION,
+                "transcript_path": transcript.to_string_lossy(),
+                "tool_name": "mcp__thor__unpin",
+                "tool_input": { "id": "fixture-note-id", "because": because },
+            })
+        };
+        let quote = "\"Yes, go ahead and take it down.\"";
+
+        // The record of the owner's prompts, as the UserPromptSubmit hook writes it, with foreign
+        // entries between his two messages.
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&db).unwrap();
+        hook(&db, SESSION, "Yes, go ahead and take it down.", now - 100);
+        hook(&db, "0a0a0a0a-1111-4222-8333-444444444444", "A message typed in another session of his.", now - 99);
+        hook(&db, SESSION, "<task-notification>\n<task-id>fixture</task-id>\n</task-notification>", now - 98);
+        hook(&db, SESSION, "Thanks, carry on with the tests.", now - 97);
+
+        // The real shapes read as the owner's two messages, each with the assistant text before it.
+        assert_eq!(
+            owner_pairs(&transcript),
+            vec![
+                ("Yes, go ahead and take it down.".to_string(), "Should I unpin fixture-note-id? It no longer needs to come along in every conversation.\n".to_string()),
+                ("Thanks, carry on with the tests.".to_string(), "Done with that. Anything else?\n".to_string()),
+            ],
+            "the task notification and the compaction summary are no owner message, the queued prompt is"
+        );
+
+        witness(&db, &take_down(quote), now);
+        assert!(owner_go_recorded(&db, "fixture-note-id", quote, Some(SESSION), now), "his whole message, after a question naming the note");
+        assert!(!owner_go_recorded(&db, "fixture-note-id", "\"go ahead\"", Some(SESSION), now), "a piece of his message");
+        assert!(!owner_go_recorded(&db, "another-note", quote, Some(SESSION), now), "another note");
+        assert!(!owner_go_recorded(&db, "fixture-note-id", quote, Some("another-session"), now), "another session");
+
+        // THE PROOF IT CAN FAIL: a record that does not hold his message finds no go, whatever the
+        // transcript says.
+        let empty = tempfile::tempdir().unwrap();
+        let bare = empty.path().join("thor.db");
+        thor_core::event_store::EventStore::new(&bare).unwrap();
+        hook(&bare, SESSION, "Something else he typed.", now - 100);
+        witness(&bare, &take_down(quote), now);
+        assert!(!owner_go_recorded(&bare, "fixture-note-id", quote, Some(SESSION), now), "his message is not in THOR's own record");
+    }
+
+    /// A yes after a question that asks to PIN the note is a go for a pin, in five languages,
+    /// and for nothing else: it takes no note down, and a yes to a take-down question pins none.
+    #[test]
+    fn a_yes_to_a_pin_question_is_a_go_for_the_pin_and_only_for_the_pin() {
+        let live: Vec<String> = ["note-x", "note-y"].iter().map(|s| s.to_string()).collect();
+        let yes = |asked: Asked, before: &str| owner_quote_matches_for(asked, "he said \"ja harde eis\"", "note-x", &[("ja harde eis".to_string(), before.to_string())], &live);
+        for question in [
+            "Wil je dat deze regel (note-x) ook bovenaan elk THOR-gesprek meekomt?",
+            "Should note-x come along in every conversation?",
+            "Shall I pin note-x?",
+            "Soll note-x in jedes Gespr\u{e4}ch mitkommen?",
+            "Dois-je \u{e9}pingler note-x ?",
+            "Debo fijar note-x?",
+        ] {
+            assert!(yes(Asked::Pin, question), "{question}");
+            assert!(!yes(Asked::TakeDown, question), "a yes to a pin takes nothing down: {question}");
+        }
+        assert!(!yes(Asked::Pin, "Shall I unpin note-x?"), "a yes to a take-down pins nothing");
+        assert!(!yes(Asked::Pin, "What is your opinion on note-x?"), "pin is not found inside another word");
+        assert!(!yes(Asked::Pin, "Shall I pin note-x and note-y?"), "a second real note blocks it");
+        assert!(!yes(Asked::Pin, "I will pin note-x now."), "a statement is no question");
+        // Which of the two a call asks for.
+        let call = |tool: &str, input: serde_json::Value| asked_by(tool, &input);
+        assert_eq!(call("mcp__thor__pin", serde_json::json!({"id": "note-x"})), Asked::Pin);
+        assert_eq!(call("mcp__thor__revise", serde_json::json!({"id": "note-x", "always": true})), Asked::Pin);
+        assert_eq!(call("mcp__thor__remember", serde_json::json!({"id": "note-x", "always": "true"})), Asked::Pin);
+        assert_eq!(call("mcp__thor__revise", serde_json::json!({"id": "note-x", "always": false})), Asked::TakeDown);
+        assert_eq!(call("mcp__thor__unpin", serde_json::json!({"id": "note-x"})), Asked::TakeDown);
+        assert_eq!(call("mcp__thor__retract", serde_json::json!({"id": "note-x"})), Asked::TakeDown);
     }
 
     #[test]

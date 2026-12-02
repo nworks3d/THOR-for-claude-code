@@ -1,4 +1,4 @@
-//! THE DEFECT THIS PINS DOWN. The CHANGELOG and the evaluation-filing refusal
+//! What this pins down: the CHANGELOG and the evaluation-filing refusal
 //! both tell a user to run the teeth backfill, but the release left the
 //! program out of the bundle (`SHIPPED_BINS` in the release workflow), and
 //! the text called it `backfill-teeth` while Cargo builds `backfill_teeth`.

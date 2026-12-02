@@ -69,7 +69,16 @@ pub const STORE_UNWRITABLE_MARKER: &str = "memory file cannot be written";
 /// the text wins; the evaluation ask, which rides along with many of them, only
 /// counts when nothing more specific is there.
 pub fn classify(event: &str, reason: &str) -> Hold {
-    let lower = reason.to_lowercase();
+    // A reply hold quotes the owner's own prompt. Those are HIS words, not the name of a hold:
+    // a prompt that said "evaluation" or "durable decision" would make a length hold read as "your
+    // assistant is tidying the memory" or "storing a decision". The
+    // quote runs to the end of its line and is left out.
+    let lower: String = reason
+        .lines()
+        .map(|line| line.find(crate::respond::OWNER_REQUEST_LEAD).map_or(line, |at| &line[..at]))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .to_lowercase();
     if event == "Stop" {
         let specific: [(String, Hold); 11] = [
             (other_project::HOLD_MARKER.to_lowercase(), Hold::NoProject),
@@ -295,6 +304,20 @@ mod tests {
         for (event, reason, want) in cases {
             assert_eq!(classify(event, &reason), want, "{reason}");
         }
+    }
+
+    /// The owner's own prompt, quoted in a reply hold, never names the hold.
+    #[test]
+    fn the_owners_quoted_prompt_does_not_choose_the_sentence() {
+        for said in ["run the evaluation now", "this is a durable decision", "it was stored onto a place that is already full"] {
+            let reason = format!("[THOR] This answer is over 1000 characters. Shorten it. {}\"{said}\". Then stop.", crate::respond::OWNER_REQUEST_LEAD);
+            assert_eq!(classify("Stop", &reason), Hold::Neutral, "{reason}");
+        }
+        let riding = format!(
+            "[THOR] This answer is over 1000 characters. {}\"keep it short\".\n\n[THOR] The evaluation of 'x' is still open",
+            crate::respond::OWNER_REQUEST_LEAD
+        );
+        assert_eq!(classify("Stop", &riding), Hold::TidyUp, "a real ask on a later line still counts");
     }
 
     #[test]

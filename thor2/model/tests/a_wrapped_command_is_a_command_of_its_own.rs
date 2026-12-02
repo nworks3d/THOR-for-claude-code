@@ -1,5 +1,5 @@
 //! A command behind a wrapper (`timeout 5 deploy-prod`, `env -i FOO=1 deploy-prod`, `echo x |
-//! xargs deploy-prod`, `find . -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
+//! xargs deploy-prod`, `find. -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
 //! about `deploy-prod` binds to it exactly as if it ran bare. Ordinary look-alikes that only carry or
 //! mention other programs stay free.
 
@@ -62,6 +62,43 @@ fn the_look_alikes_stay_free() {
     // The wrapped program is its own command: the wrapper itself is no longer the head.
     assert!(reaches("timeout 5 cargo test", "cargo test") && reaches("env FOO=1 npm test", "npm test") && reaches("time git status", "git status"));
     assert!(reaches("find . -name x -exec grep y {} \\;", "grep y"));
+}
+
+/// `su -c`, `script -qc`, `wsl`, `parallel` and `docker exec` carry a command past every rule bound
+/// to it unless they are looked through.
+#[test]
+fn su_script_wsl_parallel_and_docker_exec_carry_the_command() {
+    for command in [
+        "su -c 'deploy-prod --now'",
+        "su - root -c 'deploy-prod --now'",
+        "su -c 'cd /srv && deploy-prod' bob",
+        "script -qc 'deploy-prod --now' /dev/null",
+        "script -c 'deploy-prod --now' out.log",
+        "wsl -- deploy-prod --now",
+        "wsl deploy-prod --now",
+        "wsl -d Ubuntu -u root -- deploy-prod --now",
+        "parallel deploy-prod ::: a b",
+        "parallel -j4 deploy-prod {} ::: a b",
+        "docker exec c deploy-prod --now",
+        "docker exec -it -e A=1 -w /srv c deploy-prod --now",
+        "docker exec -u root c sh -c 'deploy-prod --now'",
+    ] {
+        assert!(reaches(command, "deploy-prod"), "{command}");
+    }
+    for command in [
+        "su - root",
+        "script -q out.log",
+        "wsl --list",
+        "docker exec c ls",
+        "docker ps deploy-prod",
+        "parallel gzip ::: deploy-prod",
+        "wsl -d deploy-prod -- ls",
+    ] {
+        assert!(!reaches(command, "deploy-prod"), "{command}");
+    }
+    assert!(reaches("wsl -- git push origin main", "git push"));
+    assert!(reaches("su -c 'git push'", "git push"));
+    assert!(reaches("docker exec c git push", "git push"));
 }
 
 #[test]

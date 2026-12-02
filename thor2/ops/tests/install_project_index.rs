@@ -1,8 +1,8 @@
 //! CLI-level proof for the installer's project scoping and code indexing,
 //! run against the REAL compiled `install` binary - see `bin/install.rs`'s
-//! own "THE DEFECT THIS CLOSES" doc comment on step 5 for the full story.
+//! own doc comment for the full story.
 //!
-//! THE DEFECT THIS FILE GUARDS AGAINST, measured 2026-09-09 in a sandboxed
+//! Why: in a sandboxed
 //! first run that followed the setup page literally: running `install`
 //! without `--project` inside a git repository wrote no `.thor-project`
 //! marker and built no code index at all, and said nothing about it - both
@@ -20,6 +20,9 @@
 //! never the one running any other. `--no-mcp` is passed throughout: these
 //! tests are about the project marker and the code index, not the tool
 //! server registration `install_tool_server.rs`'s own tests already cover.
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -46,7 +49,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.local_app_data());
         // Belt and braces beyond HOME/USERPROFILE: these two guarantee
         // `git config --global core.hooksPath ...` (the installer's one
@@ -86,7 +89,7 @@ fn stdout_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-/// THE DEFECT ITSELF: leaving `--project` off used to skip step 5 entirely,
+/// THE DEFECT ITSELF: leaving `--project` off must not skip the code reading,
 /// silently. Fixed, this must read the code under the folder's own name
 /// (`serve::project::resolve_project`'s git-root-basename fallback) and
 /// write no marker - the folder name is not something this run decided, so
@@ -181,7 +184,7 @@ fn outside_any_git_repository_nothing_is_indexed_and_the_installer_says_so() {
     );
 }
 
-/// THE EXISTING REFUSAL, still exercised at the CLI level after the step 5
+/// THE EXISTING REFUSAL, exercised at the CLI level after the
 /// refactor: re-scoping a folder that already has a marker must still be
 /// refused, never silently overwritten - see `ops::install::
 /// write_project_marker`'s own unit test `the_marker_refuses_to_rescope_a_folder`

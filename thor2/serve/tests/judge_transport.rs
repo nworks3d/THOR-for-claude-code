@@ -74,7 +74,7 @@ fn stop_payload(session_id: &str) -> String {
     .to_string()
 }
 
-/// THE DEFECT THIS PREVENTS: no judge config file exists at all (the quiet,
+/// Why: no judge config file exists at all (the quiet,
 /// ordinary case - SPEC: "this must be the quiet, ordinary case, not an
 /// error") and, with no fallback rulebook either, Stop must neither block
 /// nor produce any error output.
@@ -100,7 +100,7 @@ fn a_missing_judge_config_never_blocks_and_never_errors() {
     assert!(stop_out.trim().is_empty(), "no judge config and no fallback: must ALLOW silently, got: {stop_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: a judge command that runs long past its
+/// Why: a judge command that runs long past its
 /// configured timeout is waited on anyway, either blocking the turn forever
 /// or eventually returning a stale/late verdict that gets treated as real.
 /// The command here sleeps for 5 seconds; timeout_ms is 200 - the whole hook
@@ -124,7 +124,7 @@ fn a_judge_command_that_times_out_never_blocks() {
     );
 }
 
-/// THE DEFECT THIS PREVENTS: the judge command runs and exits promptly, but
+/// Why: the judge command runs and exits promptly, but
 /// its output does not parse into BLOCK/WARN/ALLOW - and that garbage is
 /// silently treated as some verdict (worst case, a block) instead of "no
 /// verdict at all".
@@ -139,12 +139,12 @@ fn a_judge_answer_that_does_not_parse_never_blocks() {
     assert!(stop_out.trim().is_empty(), "an unparseable judge answer must never block turn end: {stop_out}");
 }
 
-/// THE DEFECT THIS PREVENTS: the judge is invoked at UserPromptSubmit
+/// Why: the judge is invoked at UserPromptSubmit
 /// instead of Stop, paying its multi-second latency in front of every prompt
 /// - exactly what SPEC-ENFORCEMENT.md's redesign exists to avoid. Proven
-/// directly: the configured judge writes a sentinel file the instant it is
-/// invoked, at ANY mode. If UserPromptSubmit ever called it, the sentinel
-/// would exist right after that call; it must not.
+///   directly: the configured judge writes a sentinel file the instant it is
+///   invoked, at ANY mode. If UserPromptSubmit ever called it, the sentinel
+///   would exist right after that call; it must not.
 #[test]
 fn the_judge_is_never_invoked_at_user_prompt_submit() {
     let dir = fixture();
@@ -194,7 +194,7 @@ fn a_paid_debt_skips_the_judge_call_entirely() {
         };
         model::store::declare(&mut store, "s1", "s1", "assistant", &item).unwrap();
         // Settled by THOR's trial (a note), so the teeth question - which
-        // since step 9 asks about every rule without a verdict, whatever its
+        // Asks about every rule without a verdict, whatever its
         // weight - is not what this test hears.
         serve::teeth::fixture::decide(&mut store, &item.id);
     }

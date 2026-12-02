@@ -46,7 +46,7 @@ fn relative_files(root: &Path) -> Vec<String> {
             // the tree, at whatever layout they were cut at. Indexing them
             // makes every file that has since MOVED look like it is still in
             // its old place, and a repair built on that would point live
-            // anchors into a throwaway checkout. Caught 2026-08-07 when the
+            // anchors into a throwaway checkout. when the
             // census proposed repointing docs/OPTIONAL-FEATURES.md at a
             // worktree copy instead of the docs/1.0/ it had just moved to.
             if name == ".git" || name == ".claude" || name == "target" || name == "node_modules" {

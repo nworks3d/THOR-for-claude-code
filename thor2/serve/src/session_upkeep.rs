@@ -1,6 +1,6 @@
 //! KEEPING THE PER-SESSION STATE FILES SMALL.
 //!
-//! Five files beside the memory hold one entry per session and used to grow for ever (one real
+//! Five files beside the memory hold one entry per session and must not grow for ever (one real
 //! machine: 336 entries in one of them, 221 older than 30 days): the session watermark, the
 //! evaluation's turn marks, and the three "this attempt was already refused once" markers of
 //! the guards. A session that has had no hook call for `KEEP_DAYS` days is over, so its
@@ -47,15 +47,14 @@ struct LastSeen {
 }
 
 fn path_in(db: &Path, name: &str) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(name)
+    thor_core::sidecar::beside(db, name)
 }
 
+/// `None` only while the file cannot be read right now. A file that holds nothing, or does not
+/// parse (what a power loss leaves), starts again from nothing: read as kept, it stopped this
+/// bookkeeping and the pruning of five other state files for good.
 fn read_last_seen(path: &Path) -> Option<LastSeen> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).ok(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(LastSeen::default()),
-        Err(_) => None,
-    }
+    store_dir::read_json_for_update::<LastSeen>(path).map(Option::unwrap_or_default)
 }
 
 /// Note that `session` made a hook call at `now`. Cheap: nothing is written while its last-seen
@@ -90,9 +89,49 @@ pub fn prune_if_due(db: &Path, now: i64) -> usize {
         return 0;
     }
     let removed = prune_files(db, &mut state, now);
+    remove_stale_temp_files(db);
     state.pruned_at = now;
     if let Ok(text) = serde_json::to_string(&state) {
         let _ = store_dir::write(&path, text);
+    }
+    drop(_lock);
+    // The real-call record is otherwise cut only inside a sweep, so a machine that never
+    // sweeps kept every call. Cheap: a file whose first line is still young is not read.
+    crate::corpus::prune_if_old(db, now);
+    heal_search_index(db);
+    removed
+}
+
+/// Once a day: the full check of the search index against the log, healed when it has drifted.
+/// Opening the store only looks at the newest rows (`EventStore::new`), so a hole in the middle
+/// of the index is found here. Nothing is done for a store that is not there or while the folder
+/// is held (a measurement run or a copy changes nothing beside the store).
+fn heal_search_index(db: &Path) {
+    if store_dir::is_held(db) {
+        return;
+    }
+    if let Ok(store) = thor_core::event_store::EventStore::open_existing(db) {
+        let _ = store.heal_fts_in_full();
+    }
+}
+
+/// A temporary file older than this was left by a write that never finished.
+const TEMP_STALE: std::time::Duration = std::time::Duration::from_secs(86_400);
+
+/// A state file is written as a temporary file beside it (`.<name>.<pid>.<n>.tmp`) and then
+/// renamed. A hook that is killed between the two leaves the temporary file, and nothing else
+/// removes one. Those older than a day go; a younger one may
+/// still be a write in progress. Only that exact shape of name is touched. Returns how many went.
+fn remove_stale_temp_files(db: &Path) -> usize {
+    let dir = db.parent().unwrap_or_else(|| Path::new("."));
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let old = || entry.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > TEMP_STALE);
+        if name.starts_with('.') && name.ends_with(".tmp") && entry.path().is_file() && old() && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
     }
     removed
 }
@@ -172,6 +211,27 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
     }
 
+    /// A temporary file a killed write left is removed once it is a day old; a fresh one, and
+    /// every file of another shape, stays.
+    #[test]
+    fn a_temporary_file_left_by_a_killed_write_goes_after_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        write(dir.path(), ".eval-turn-marks.json.4242.7.tmp", "{");
+        write(dir.path(), ".fresh.json.4242.8.tmp", "{");
+        write(dir.path(), "notes.tmp", "the owner's own file");
+        write(dir.path(), "session-watermark.json", "{}");
+        let two_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        let old = std::fs::File::options().write(true).open(dir.path().join(".eval-turn-marks.json.4242.7.tmp")).unwrap();
+        old.set_modified(two_days_ago).unwrap();
+        drop(old);
+        assert_eq!(remove_stale_temp_files(&db), 1);
+        assert!(!dir.path().join(".eval-turn-marks.json.4242.7.tmp").exists());
+        for kept in [".fresh.json.4242.8.tmp", "notes.tmp", "session-watermark.json"] {
+            assert!(dir.path().join(kept).exists(), "{kept}");
+        }
+    }
+
     #[test]
     fn a_session_unused_for_ninety_days_loses_its_entries_and_a_used_one_keeps_them() {
         let dir = tempfile::tempdir().unwrap();
@@ -200,6 +260,31 @@ mod tests {
         assert_eq!(prune_if_due(&db, now + 3_600), 0);
         // 91 days later the unknown session, unused since, goes too.
         assert!(prune_if_due(&db, now + 91 * DAY) >= 1);
+    }
+
+    /// The open of the store only looks at the newest rows, so the daily upkeep checks the whole
+    /// search index and heals a hole in the middle of it.
+    #[test]
+    fn the_daily_upkeep_heals_a_hole_in_the_middle_of_the_search_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        {
+            let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+            for i in 0..30 {
+                store
+                    .append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, &format!("e{i}"), None, &format!("gamma delta fact {i}"))
+                    .unwrap();
+            }
+            store.conn().execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn().execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 12", []).unwrap();
+        }
+        let broken = |db: &Path| {
+            let store = thor_core::event_store::EventStore::open_existing(db).unwrap();
+            thor_core::event_store::verify_fts_projection(store.conn()).is_err()
+        };
+        assert!(broken(&db), "fixture sanity");
+        prune_if_due(&db, 1_800_000_000);
+        assert!(!broken(&db), "healed by the daily upkeep");
     }
 
     #[test]

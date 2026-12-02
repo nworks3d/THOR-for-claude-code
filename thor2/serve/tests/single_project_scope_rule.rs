@@ -2,7 +2,7 @@
 //! decided in exactly one place: `serve::project::applies_to`. This test
 //! fails if a second copy of that comparison appears anywhere in the crate.
 //!
-//! THE DEFECT THIS PREVENTS. Until 2026-08-03 there was exactly one copy -
+//! Why: there was exactly one copy -
 //! written inline in `session_start::select` - and the moment-of-action
 //! surface simply did not have it. Not a wrong comparison: a MISSING one, in
 //! the surface that fires on every tool call. Measured on the live store, 136

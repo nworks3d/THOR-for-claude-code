@@ -10,12 +10,12 @@
 //!
 //! Usage: `fake_judge <mode> [args...]`
 //!
-//!   block <citation words...>       -> "VERDICT: BLOCK\nJUSTIFICATION: <citation>"
-//!   warn <citation words...>        -> "VERDICT: WARN\nJUSTIFICATION: <citation>"
-//!   allow                           -> "VERDICT: ALLOW\nJUSTIFICATION: nothing stood out"
-//!   garbage                         -> output that does not parse as a verdict at all
-//!   sleep <ms> <mode...>            -> sleeps `ms` milliseconds, THEN behaves like <mode...>
-//!   sentinel <path> <mode...>       -> writes a marker file at `<path>` (proof this
+//!   block <citation words...> -> "VERDICT: BLOCK\nJUSTIFICATION: <citation>"
+//!   warn <citation words...> -> "VERDICT: WARN\nJUSTIFICATION: <citation>"
+//!   allow -> "VERDICT: ALLOW\nJUSTIFICATION: nothing stood out"
+//!   garbage -> output that does not parse as a verdict at all
+//!   sleep <ms> <mode...> -> sleeps `ms` milliseconds, THEN behaves like <mode...>
+//!   sentinel <path> <mode...> -> writes a marker file at `<path>` (proof this
 //!                                      command was actually invoked), then behaves
 //!                                      like <mode...>
 //!   respawn <serve_exe> <db> <session_id> <counter_file> <inner_stdout_file>

@@ -38,9 +38,9 @@ it), do not use the steps below: go to "A second machine" further down.
      runtime by itself first, so you only check them yourself on other systems.
    - Then run the one command for their system:
      - Windows, in PowerShell:
-       `irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+       `irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
      - Linux:
-       `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | sh`
+       `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | sh`
      - macOS or any other system: there is no download for it yet, so build it
        from source (see "Installing from a build you made yourself" below).
 
@@ -232,12 +232,32 @@ in between (a `command` plus an `args` list and `onFailure: continue`), so they 
 whether Claude Code runs hooks in Git Bash or in PowerShell; an older shell-form
 entry of THOR's is rewritten in place on the next run and needs one restart.
 
+You run the same install command yourself also when THOR is already installed (an
+update) and also while Claude Code is open: the person never pastes anything. On
+Windows the script unpacks the download into a new folder inside the install
+folder, and then replaces the files one by one. A running program cannot be
+overwritten or deleted, but Windows lets it be renamed, and Claude Code keeps
+THOR's note-saving program (`mcp.exe`) running for as long as it is open. So each
+file that is replaced is first renamed aside (`mcp.exe.old-<date>-<time>`), the new
+one is moved in, and the old files are deleted afterwards; one that is still
+running stays until a later run. The script then says in plain words which
+programs are running and that the old version of each keeps running until it is
+started again, which for `mcp.exe` is when Claude Code is restarted: that is the
+one restart you ask for in step 3 anyway, so say nothing extra about it. If
+anything fails halfway, every file is put back and the script says so (the THOR
+the person has keeps working, and you run the same command again). Leftover
+`.old-` files, and the folder of an update that was cut off, are removed by the
+next run.
+
 `install` in the common case takes no arguments at all. It finds Claude Code's own
 two config files by itself - the per-user `settings.json` for the hooks, and
-`~/.claude.json` for the tool server you write through - creates their memory if
-there is not one yet, seeds the notes in "First session with a new owner" below,
-and wires it all together. It backs up both files first, never removes anything it
-did not put there, and a second run changes nothing.
+`~/.claude.json` for the tool server you write through (both inside the folder
+`CLAUDE_CONFIG_DIR` names, when Claude Code runs with that set) - creates their
+memory if there is not one yet, seeds the notes in "First session with a new
+owner" below, and wires it all together. It backs up both files first, never
+removes anything it did not put there, replaces each file in one piece (a
+temporary file renamed over the old one, so nothing ever reads half a file), and a
+second run changes nothing.
 
 It also points git at a shared set of hooks that run in every repository on this
 machine, not only this one - each one still finishes by running that repository's
@@ -245,6 +265,27 @@ own hook, so nothing already there stops working. If git's global hooks folder
 (`core.hooksPath`) is already set to something else, the install leaves it alone
 and says so; the shared hooks are then not wired, and searching a project's code
 does not update by itself after a commit, a merge or pull, a rebase and a branch switch until that is sorted out.
+
+What those shared hooks do to hooks a repository already has, so that you can answer
+when the person asks. While `core.hooksPath` is set git ignores every repository's
+`.git/hooks`, so THOR's folder holds a dispatcher for each of the 26 kinds of hook
+that git looks up by name; each does THOR's part where it has one and then runs the
+repository's own hook of the same name with the same arguments, so those keep
+working and a hook that refuses still refuses. Two kinds are left out on purpose:
+`push-to-checkout` (git runs a hook of that name INSTEAD of its own working-tree
+update after a push, so a file that only passes control on would break that for
+everyone; a repository's own hook of that name does not run under the shared
+folder) and `fsmonitor-watchman` (git runs the program named in `core.fsmonitor`
+itself, so nothing goes quiet). A repository that sets its own `core.hooksPath`
+(in its own config, for example through a tool that manages hooks) is not covered
+at all: git uses that repository's folder, so there the media check does not run
+and the code reading is not refreshed after a commit. THOR never changes such a
+repository's setting. When the person asks why a video was not stopped in one
+repository, or why searching its code is out of date, run
+`git config --show-origin core.hooksPath` inside it before looking anywhere else:
+a `.git/config` in the answer means the repository set its own folder. Tell them
+that in one plain sentence. The README section "The shared git hooks and the hooks
+you already have" is the version for the person.
 
 Those shared hooks also stop one mistake that is hard to undo: a commit that adds
 a video file or a very large file. The check looks at what is staged at that
@@ -444,10 +485,10 @@ values from the environment, or take the options on the second line of
 each pair when THOR is already unpacked):
 
 - Windows, in PowerShell:
-  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_SCOPES = "<project>"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_SCOPES = "<project>"; $env:THOR_COPY_GLOBAL = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
   or `& "$HOME\thor2\install.exe" --copy-from "<backup>" --scope <project> --include-global`
 - Linux:
-  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_SCOPES="<project>" THOR_COPY_GLOBAL=1 sh`
+  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_SCOPES="<project>" THOR_COPY_GLOBAL=1 sh`
   or `~/.thor2/install --copy-from "<backup>" --scope <project> --include-global`
 
 For a FULL copy of the whole memory, ask only where the backup is, and say
@@ -457,10 +498,10 @@ it is only for a computer the person trusts and never a work or company laptop.
 Then run (no project needed):
 
 - Windows, in PowerShell:
-  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.ps1 | iex`
+  `$env:THOR_COPY_FROM = "<backup>"; $env:THOR_COPY_WHOLE = "1"; irm https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.ps1 | iex`
   or `& "$HOME\thor2\install.exe" --copy-from "<backup>" --whole-memory`
 - Linux:
-  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-for-claude-code/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_WHOLE=1 sh`
+  `curl -fsSL https://raw.githubusercontent.com/nworks3d/THOR-memory-bible-for-AI/main/install.sh | THOR_COPY_FROM="<backup>" THOR_COPY_WHOLE=1 sh`
   or `~/.thor2/install --copy-from "<backup>" --whole-memory`
 
 `THOR_COPY_WHOLE` (1, true, yes or on) wins over a project or general-rules
@@ -522,15 +563,20 @@ the weekly report through the connection", "sending the proof of it"), and that
 nothing is needed from them.
 
 Later refreshes are a single command, `sync pull --db "<the copy>"`: the copy
-remembers its backup and its selection, so nothing else is named. A pull also
-brings over the main machine's reply rulebook (`guard-response-rulebook.json`,
-carried in the backup) and keeps any file it replaces as `.bak`. If git refuses
+remembers its backup and its selection, so nothing else is named. A pull of the
+WHOLE memory also brings over the main machine's reply rulebook
+(`guard-response-rulebook.json`, carried in the backup) and keeps any file it
+replaces as `.bak`; a selective copy never gets it, because it can name the owner
+and projects the copy leaves out, and keeps the small default file. If git refuses
 the backup folder with "dubious ownership", the install prints the exact
-`git config --global --add safe.directory` line to run.
+`git config --global --add safe.directory` line to run. If the pull says the copy
+is ahead of its backup (the main memory was restored from an older backup), run
+it again with `--rebuild` added, `sync pull --db "<the copy>" --rebuild`: that
+builds the copy again from the backup, and the main machine is not touched.
 
 ## When the other machine stops answering
 
-THOR remembers where `sync ship` last sent the memory (the receiver address, in
+THOR remembers where `sync ship` last sent the memory with success (the receiver address, in
 `sync-ship-target.json` beside the store). At every session start and in
 `doctor` it tries one connection to that host and port, abandoned after 800 ms,
 so a machine that is off never delays a start. If nothing answers, the session
@@ -538,7 +584,7 @@ start prints one plain line and `doctor` prints the same words as a PROBLEM line
 in its short summary; the `ship:` line then names the dead copy instead of
 sending the person to Task Scheduler. When you see it, tell the person in plain
 words: the other machine may have restarted; if its data folder is encrypted they
-must unlock it, then start its THOR containers again. Nothing to configure:
+must unlock it, then start THOR's programs on it again. Nothing to configure:
 no known target means no line, and an answering receiver means no line.
 
 ## Backup
@@ -567,7 +613,14 @@ on the backup uses `nas` by itself, with no other setting. If git says the folde
 "dubious ownership", add it as a safe directory with the line git prints. `doctor`
 then names the place the last copy went. The memory can be rebuilt from it with
 `backup.exe --db "<a new store path>" --restore-from "<the thor2 folder of the
-backup>"`.
+backup>"`: that brings back the notes, the personal library and the reply rules,
+and never replaces a file that is already there.
+
+When a copy fails (the other machine is off, a sign-in ran out), the start of every
+conversation says so in a line that begins `[THOR] PROBLEM: the safety copy of the
+memory has been failing since`, and the short summary of `doctor` says the same.
+Tell the person in one plain sentence what it says, then find out what the copy
+needs. Never switch the copy off to make the line go away.
 
 ## Two folders the person may name (only when they ask)
 
@@ -622,7 +675,14 @@ announce themselves.
 - `lookup` - search everything, any project, before you store. It looks in a
   note's text, tags and id (a word of a readable id, or a whole machine-made
   id), and when nothing holds your exact words it also tries other forms of
-  your long words and says so. `get` - read one
+  your long words and says so. A plain lookup leaves the weekly evaluation
+  reports out and says how many it left out ("N evaluation report(s) left out;
+  pass kind: report or include_evaluations: true"; on the command line
+  `--kind report` or `--include-evaluations`): they stay in a search with
+  `kind: report`, with `include_evaluations: true`, with a query that names
+  `evaluation-report`, an `eval-...` id or a whole id. Other Reports come after
+  rules, orientations and chunks, and a project with no query lists everything.
+  `get` - read one
   note by its id. `history` - walk one note's whole life.
 - `status` - what is in the memory right now.
 - `retract` - remove a note that is simply wrong, with a reason. `mark` - record
@@ -671,7 +731,10 @@ here because you are reading it *before* that restart, when the memory cannot
 tell you anything yet. One more thing arrives the same way, not a note either
 of you wrote: a session that starts right after a compaction gets a built-in
 reminder that the summary is not proof, so check again before calling
-anything done, tested, flashed, deployed or live.
+anything done, tested, flashed, deployed or live. Right after it, with your
+first tool call or the person's next message, THOR also hands you the last
+messages the person typed in that conversation, in their own words: a summary
+blurs what was asked, so go by those, and by the newest one where they disagree.
 
 They are ordinary notes. If they decide one does not suit them, it can be
 unpinned, rewritten, or thrown out like any other.
@@ -709,6 +772,18 @@ The gate refuses a rule without one.
 
 **Keep it under 300 characters**, one constraint per line, no run-up. Longer
 reasoning belongs in a report, not in a rule.
+
+**A Report is never where a decision belongs.** After a successful `remember`
+or `revise` of an ordinary Report (not an evaluation report), THOR reads its
+sentences. A sentence that may be something the owner agreed to (the capture
+rulebook recognises it, or at least 60% of its words, five words or more, are
+in one of the owner's recent messages in this session; questions are skipped,
+at most three are named, and on a revise only the new sentences) is named in one
+extra line of the reply: "[THOR] This Report holds N sentence(s) that may be an
+owner agreement ...", with a `remember` template. For each one that is a lasting
+decision, `lookup` first, then store it as a rule or orientation bound to the
+file, command or tool it is about, with a falsifier, or judge that it is no
+decision. The line only informs; nothing is refused or held.
 
 **Correct, do not duplicate.** Search before you store. A second copy of a note
 takes a place a different note could have had.
@@ -750,12 +825,21 @@ a family of names, end it with one `*`: `/thor*` catches `/thor-probe` and
 or owner-approval rule: one that only asks for `--help` or `--version`, a call
 with `--help` as the first word after the command (or after one subcommand word,
 as in `docker compose up --help`; a `--help` further along does not count), a
-`git push --dry-run` (or `-n`), or a PowerShell cmdlet call (a Verb-Noun name
-such as `Remove-Item`) with `-WhatIf`. `-n` and `--dry-run` count only as a flag
-of `git push` itself, never as the value of an option such as `-o` or
-`--receive-pack`, and `-WhatIf` means nothing to `git`, `gh` or any other
-program. The flag has to be on the same command as the rule's, not on a later
-one joined by `&&` or `;`.
+`git push --dry-run` (or `-n`), a `git commit --dry-run` (there `-n` does NOT
+count: on a commit it skips the hooks of a real commit), or a PowerShell cmdlet
+call (a Verb-Noun name such as `Remove-Item`) with `-WhatIf`. `-n` and
+`--dry-run` count only as a flag of the git command itself, never as the value of
+an option such as `-o`, `-m` or `--receive-pack`, and `-WhatIf` means nothing to
+`git`, `gh` or any other program. The flag has to be on the same command as the
+rule's, not on a later one joined by `&&` or `;`.
+
+**A forbidden flag is read on the command it is typed on.** A literal that is one
+flag (it starts with `-` and holds no space) counts only as a word of the command
+itself: the same flag on another command of the pipeline (`git commit -m x | tail
+-n 3` under a rule that forbids `-n` on a commit), inside a quoted message or in a
+heredoc message is not that command's flag. When a word of the command is filled
+in at run time (`$F`, a backtick, `@args`) or `xargs` hands the words over, the
+whole line is read, as for any other literal.
 
 **A `requires` answer can be matched a little more loosely, and one answer is
 reserved.** A plain answer with no hyphen in it ("subagent") is also found when
@@ -1244,7 +1328,7 @@ changes nothing). Only run it when the person asks for it (for example "helpers 
 - `mid-task-message-does-not-redirect-an-agent` - a message to a helper that is already
   working does not redirect it; a changed scope gets a new helper with a new brief.
 
-Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is `working_contract` in thor2/ops/src/install.rs:923-1145) about writing a note
+Besides these, the install also seeded twenty-one pinned notes (a twenty-second, the setup note, is retracted once the first session is done; the list is the function `working_contract` in thor2/ops/src/install.rs) about writing a note
 that comes back and about honesty, agent-spawning and memory hygiene; those are
 described in the sections below.
 
@@ -1379,9 +1463,9 @@ could not read) that is strict: the next ask comes after a week, whatever is
 found, so the evaluation leaves the owner's limit for his own work. On Max the
 week is the same, but it goes daily (a report then covers the next 24 hours)
 while the project shows rot: a defect found, a false-block sweep hit, a batch
-or dispute item left owed, a report that did not count, a rule owed a verdict
-that was shown in a session of the project since the last evaluation started
-(a debt that fired nowhere since then is on no list, so it is not rot), or a
+or dispute item left owed, a report that did not count, something the last
+evaluation listed and left open (the backlog of verdicts that no evaluation
+listed yet is not rot: one evaluation lists at most 15 of them), or a
 THOR bug candidate waiting. It goes back to weekly the first time a counting evaluation finds none
 of that. THOR reads the plan from Claude Code's own settings at install and
 confirms it with the owner as question 1 of the first-session questions
@@ -1505,6 +1589,18 @@ half an hour or more never counts.
      transcript files could not be read. The next window starts after the last
      message printed, and only once a report that counts is filed, so nothing is
      dropped.
+   - **The question every evaluation answers (step 7 of the routine).** "What
+     would you change about THOR, from what happened in this project?" Each
+     answer is fixed now (a change in the memory, with how you know it holds),
+     a `THOR-CHANGE:` line, or one-off (not allowed when the same point was in
+     the previous report). A `THOR-CHANGE:` line has three parts separated by
+     `|`: `THOR-CHANGE: <change> | <what happened, with evidence> | <what it
+     fixes>`, one line per change, or `THOR-CHANGE: none`. THOR always refuses a
+     line that is not well formed, and refuses a report of an evaluation with
+     something to do that holds no `THOR-CHANGE:` line at all; it checks that the
+     line is there, not that it is true. The people who maintain THOR list the
+     lines of every project together (`serve --db "<their store>" thor-changes`),
+     so the same change asked for by three projects is one point with a count.
    - **Open points.** THOR writes and closes these itself, for things only the
      owner can do, such as a project whose working copy is not registered.
      Rules that belong to no project and check a file share ONE open point for
@@ -1587,6 +1683,29 @@ second budget of the same size. A pin that would not fit there either is
 refused with the same text. Doctor's `pinned:` lines name the overflow pins per
 project, and its `pinned exceptions:` lines list every pin kept this way.
 
+**A rule yields when the owner himself asked for the step.** A rule exists to stop
+you from drifting, not to stop the person from getting what they asked for. So a
+refusal by a rule of the memory ends with one sentence saying how it yields: give
+the owner's WHOLE message behind the words `owner asked:`, between double quotes,
+on one line. There are two ways, and the refusal names both. A call with text of
+its own is run again with those words in it: a shell command carries them as a
+comment at the end of its line (`acme-open report.html # owner asked: "Open the
+report in a window, I want to see it."`), a helper's brief anywhere in its text.
+Any other call, such as a file edit, has no place for them, so first run a shell
+command that is nothing but the comment line (`# owner asked: "..."`, it runs
+nothing) and then repeat the refused call unchanged: the call this session had
+refused last goes through once, within half an hour. THOR compares the quote with
+what the owner typed in his last two messages (the same record an unpin on his
+words is checked against); the answer to the comment line says whether the words
+were his. Use it only when his message really asks for that very step: THOR
+proves the words are his, not what they ask for, and every call let through this
+way is written into the log and listed for the owner in the next evaluation, with
+the rule, the call and his words. A piece of a message, an older message or words
+he never typed change nothing. It never works for a rule that needs his go-word
+(see the next paragraph), nor for the wall around THOR's own files. Before you
+repeat the call, tell the person in one plain sentence what you are doing; never
+ask them to type anything for it.
+
 **The owner's go is his to type.** A rule that needs the owner's explicit go
 (tagged `owner-approval`) is answered only by his own message, this turn or
 the one before. Writing the word into your own call does not count, and
@@ -1662,8 +1781,8 @@ and warns you if it is not sure.
    anders mee. Mag ik het versturen? Nee zeggen kan gewoon." Ask for nothing but
    yes or no. Never ask them to type, copy or edit anything.
 3. After a yes: when `gh auth status` succeeds, run `gh issue create --repo
-   nworks3d/THOR-for-claude-code --title "<title>" --body-file <file with the
-   body>`. Otherwise open `https://github.com/nworks3d/THOR-for-claude-code/issues/new?title=<title>&body=<body>`
+   nworks3d/THOR-memory-bible-for-AI --title "<title>" --body-file <file with the
+   body>`. Otherwise open `https://github.com/nworks3d/THOR-memory-bible-for-AI/issues/new?title=<title>&body=<body>`
    in their browser (title and body URL-encoded, the whole address within about
    7,000 characters; cut a longer body and end it with "(shortened)"), so they only
    have to click Submit. After a no, send nothing.
@@ -1731,6 +1850,7 @@ run by hand.
 ## More detail, when you need it
 
 - [thor2/README.md](thor2/README.md) - the program: how it is built, what each part does
+- [thor2/ARCHITECTURE.md](thor2/ARCHITECTURE.md) - the code map: the crates, the shared helpers to use, how code is written here
 - [thor2/CONTRACT.md](thor2/CONTRACT.md) - the standard it is judged against
 - [thor2/SPEC-ENFORCEMENT.md](thor2/SPEC-ENFORCEMENT.md) - how a note proves itself
 - [docs/WHAT-THOR-DOES.md](docs/WHAT-THOR-DOES.md) - full reference: what THOR arranges, enforces and refuses, and why

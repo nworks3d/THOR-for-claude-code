@@ -39,14 +39,14 @@ pub struct ItemServed {
     /// file path for a file-triggered serve, the literal `"session start"`
     /// for the Always block at `SessionStart`, or `None` for every other
     /// surface (a prompt-triggered serve, or a body this crate did not write
-    /// itself). Added 2026-09-17 - `#[serde(default)]` so an event written
+    /// itself). - `#[serde(default)]` so an event written
     /// before this field existed still deserializes, as `None` rather than a
     /// parse failure (see `served_round_trips_without_a_trigger` below).
     ///
-    /// THE DEFECT THIS CLOSES. `serve::usefulness::judgement_debt_named`
+    /// Why: `serve::usefulness::judgement_debt_named`
     /// named an item's binding, but never WHERE among the places that
     /// binding reaches it had actually been firing - and an evaluation's own
-    /// question is "did it belong where it fired". Measured 2026-09-17:
+    /// question is "did it belong where it fired".
     /// acme-shop eval 1 skipped two owed items outright because it could
     /// not see where they fired; eval 2 skipped three more from the same
     /// gap in a different session of the same project.
@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(body, back);
     }
 
-    /// THE DEFECT THIS PREVENTS: a body written before `trigger` existed - no
+    /// Why: a body written before `trigger` existed - no
     /// such key in its JSON at all, not merely a `null` - must still
     /// deserialize, as `None`, rather than fail to parse. Every reader on
     /// this boundary (`served_count`, `last_trigger`) fails open to a

@@ -255,7 +255,7 @@ fn an_owner_time_in_the_future_does_not_delay_the_take_over() {
     let mut owner = serve::order_earlier::owner_on_file(&f.db()).unwrap();
     owner.seen_unix = serve::time::now_unix() + 10 * 24 * 3600;
     std::fs::write(f.root.path().join(serve::order_earlier::OWNER_FILE), serde_json::to_string(&owner).unwrap()).unwrap();
-    // Still alive by the clamp for now (seen counts as now): B is not held.
+    // Still alive by the clamp (seen counts as now): B is not held.
     assert!(!blocked(&f.stop(B)));
     // Quiet for good: clamped to now, then aged 31 minutes, it is taken over.
     let store = EventStore::open_existing(&f.db()).unwrap();

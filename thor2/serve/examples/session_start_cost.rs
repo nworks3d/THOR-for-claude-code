@@ -14,13 +14,13 @@
 //!   3. `serve::decay::DecayContext::load` + `serve::decay::retain_live` -
 //!      drop anything called noise twice and never marked useful.
 //!   4. `serve::session_start::render` - the block text itself.
-//! This is exactly the sequence `bin/serve.rs`'s own `SessionStart` hook
-//! branch runs, and exactly what its `cmd_session_start` preview command
-//! (`serve session-start`) runs too - not a reimplementation of either.
-//! `session_start::select` never sorts (see its own doc comment: "a pure
-//! filter... no further sort is applied"), and `retain_live` is
-//! order-preserving, so the order this tool measures over is the same order
-//! a real session would actually be shown.
+//!      This is exactly the sequence `bin/serve.rs`'s own `SessionStart` hook
+//!      branch runs, and exactly what its `cmd_session_start` preview command
+//!      (`serve session-start`) runs too - not a reimplementation of either.
+//!      `session_start::select` never sorts (see its own doc comment: "a pure
+//!      filter... no further sort is applied"), and `retain_live` is
+//!      order-preserving, so the order this tool measures over is the same order
+//!      a real session would actually be shown.
 //!
 //! READ-ONLY. SSC_DB must point at the path of a COPY of a store, never the
 //! live one - required, with no default fallback; unset prints why and exits
@@ -89,7 +89,7 @@ fn text_length_stats(items: &[RankedItem]) -> (f64, Option<(usize, String)>) {
     let mut lengths: Vec<usize> = items.iter().map(|r| r.item.text.chars().count()).collect();
     lengths.sort_unstable();
     let mid = lengths.len() / 2;
-    let median = if lengths.len() % 2 == 0 {
+    let median = if lengths.len().is_multiple_of(2) {
         (lengths[mid - 1] + lengths[mid]) as f64 / 2.0
     } else {
         lengths[mid] as f64

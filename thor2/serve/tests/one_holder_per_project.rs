@@ -1,6 +1,6 @@
-//! ONE HOLDER PER PROJECT (step 26), end to end through the real `serve hook`
+//! ONE HOLDER PER PROJECT, end to end through the real `serve hook`
 //! binary. The owner's decision: never two sessions in the same repository
-//! owe judgement at once. Field case 2026-10-01, in one business project: two sessions
+//! owe judgement at once. Field case in one business project: two sessions
 //! in the same checkout were both held for the same project's judgement debt
 //! and evaluation, and did the same work twice.
 //!
@@ -8,7 +8,7 @@
 //! the session holding the lease the evaluation ask took, else the first one
 //! asked. Another session working there is not asked while the holder showed
 //! activity in the last `EVALUATION_IDLE_MINUTES`; it gets one non-blocking
-//! line naming the holder. Since step 28 the evaluation is the only debt that
+//! line naming the holder. the evaluation is the only debt that
 //! holds a turn (no Stop holds one for a judgement or the rule upkeep), so it
 //! is the only thing that takes the lease.
 
@@ -43,6 +43,7 @@ impl Fx {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
+        cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
         let mut child = cmd.spawn().expect("spawn serve");
         let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
         let out = child.wait_with_output().expect("wait serve");
@@ -101,7 +102,7 @@ fn due_for(db: &std::path::Path, project: &str, session: &str, minutes: i64) {
         model::store::declare(&mut store, "fixture", "fixture", "fixture", &item).unwrap();
         serve::teeth::fixture::decide(&mut store, &id);
         for i in 0..serve::usefulness::JUDGEMENT_DEBT_AFTER {
-            serve::deliver::record_delivery_with_trigger(&mut store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", &[id.clone()], Some("git push origin main"));
+            serve::deliver::record_delivery_with_trigger(&mut store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id), Some("git push origin main"));
         }
     }
     drop(store);
@@ -150,9 +151,9 @@ fn two_sessions_due_for_the_evaluation_in_one_project_only_the_first_asked_is_he
     assert!(line.contains("alpha"), "and the project: {second}");
 }
 
-/// STEP 27 (D5), field case 2026-10-01: the retry Stop (`stop_hook_active`)
+/// Field case the retry Stop (`stop_hook_active`)
 /// returns before the release at the end of the first-pass arm, so a session
-/// kept the project's lease for as long as it stayed quiet. Since step 28 the
+/// kept the project's lease for as long as it stayed quiet. the
 /// lease is the evaluation's: the retry frees it once the evaluation is no
 /// longer open.
 #[test]

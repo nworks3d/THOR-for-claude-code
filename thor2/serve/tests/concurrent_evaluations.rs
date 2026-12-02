@@ -1,4 +1,4 @@
-//! STEP 24, FIELD DEFECT 1 (2026-10-01): two sessions evaluated one project
+//! Two sessions evaluated one project
 //! at once. Their frozen lists overlapped; the first one's attested edits of
 //! listed rules voided the other's evaluation, and neither report was ever
 //! filed. These cases pin the two halves of the fix through the library the

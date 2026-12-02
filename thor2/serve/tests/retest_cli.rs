@@ -1,4 +1,4 @@
-//! `serve retest`, end to end through the real compiled binary (step 9): the
+//! `serve retest`, end to end through the real compiled binary: the
 //! one maintenance door to THOR's trial, which replaced `probe-teeth`.
 //!
 //! What it must never do: write without `--apply`, write over a rule that

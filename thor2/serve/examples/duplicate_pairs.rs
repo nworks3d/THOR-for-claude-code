@@ -6,7 +6,7 @@
 //! were already there when that rule arrived, or that entered before it. They
 //! cost twice: two items say one thing, and a block shows at most a handful,
 //! so a duplicate takes a slot a different fact could have had. Measured
-//! 2026-08-08: 66 of 225 anchors have more applying than the block can show,
+//! 66 of 225 anchors have more applying than the block can show,
 //! and 257 items are eligible at their own anchor and never once shown.
 //!
 //! ONE DEFINITION, NOT A SECOND ONE. It calls `model::store`'s own

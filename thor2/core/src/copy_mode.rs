@@ -148,11 +148,11 @@ impl Marker {
 pub const DOCTOR_STALE_SECS: i64 = 3 * 24 * 3600;
 
 pub fn marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(MARKER)
+    crate::sidecar::beside(db, MARKER)
 }
 
 pub fn telemetry_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(TELEMETRY)
+    crate::sidecar::beside(db, TELEMETRY)
 }
 
 /// Whether the store at `db` is a copy: the marker is there, or `THOR_COPY=1`.
@@ -167,10 +167,8 @@ pub fn read_marker(db: &Path) -> Marker {
 
 /// Write the marker (atomically: a temporary file, then a rename).
 pub fn write_marker(db: &Path, marker: &Marker) -> std::io::Result<()> {
-    let path = marker_path(db);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(marker).unwrap_or_else(|_| "{}".into()))?;
-    std::fs::rename(&tmp, &path)
+    let text = serde_json::to_string_pretty(marker).unwrap_or_else(|_| "{}".into());
+    crate::file_write::write_in_one_piece(&marker_path(db), text.as_bytes())
 }
 
 /// Append one telemetry line: what a normal hook would have written to the log.
@@ -220,6 +218,16 @@ pub fn session_line(marker: &Marker) -> String {
 /// machine: then the weekly check is asked here too, and the sentence about
 /// the connector's queue replaces the one about the main machine.
 pub fn session_line_with(marker: &Marker, connected: bool) -> String {
+    // A copy that names a backup to refresh from but has no `sync` program beside
+    // the running one is never refreshed again, and `spawn_pull` fails without a
+    // word. Said here, at every session start, until it is put right.
+    let sync_missing = marker.repo.is_some() && std::env::current_exe().ok().and_then(|me| sync_program_beside(&me)).is_none();
+    session_line_for(marker, connected, sync_missing)
+}
+
+/// `session_line_with`, told whether the `sync` program is missing: the part a
+/// test can reach without a machine that lacks one.
+fn session_line_for(marker: &Marker, connected: bool, sync_missing: bool) -> String {
     let mut line = match connected {
         true => format!("This machine runs a copy of the memory. Nothing is written into this copy. {CONNECTOR_LINE}"),
         false => String::from(
@@ -233,7 +241,16 @@ pub fn session_line_with(marker: &Marker, connected: bool) -> String {
     if !marker.last_error.is_empty() {
         line.push_str(&format!(" The last refresh of the copy failed ({}), so the older copy is still in use.", marker.last_error));
     }
+    if sync_missing {
+        line.push_str(" This copy cannot be refreshed at all: the program sync, which brings it up to date, is missing next to THOR's other programs, so it only gets older. Next step: run THOR's install command again, which puts the whole set of programs in one folder, then start a new session.");
+    }
     line
+}
+
+/// The `sync` program that sits beside `exe` (the running program), when it is there.
+fn sync_program_beside(exe: &Path) -> Option<PathBuf> {
+    let sync = exe.parent()?.join(if cfg!(windows) { "sync.exe" } else { "sync" });
+    sync.is_file().then_some(sync)
 }
 
 /// The one plain sentence a session start adds on a copy that is connected to
@@ -246,11 +263,7 @@ pub const CONNECTOR_LINE: &str = "This machine is connected to the replica conne
 /// The `sync` program is looked for beside the running program.
 pub fn spawn_pull(db: &Path) -> bool {
     let Ok(me) = std::env::current_exe() else { return false };
-    let Some(dir) = me.parent() else { return false };
-    let sync = dir.join(if cfg!(windows) { "sync.exe" } else { "sync" });
-    if !sync.is_file() {
-        return false;
-    }
+    let Some(sync) = sync_program_beside(&me) else { return false };
     let mut command = std::process::Command::new(sync);
     command
         .arg("pull")
@@ -259,13 +272,8 @@ pub fn spawn_pull(db: &Path) -> bool {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // CREATE_NO_WINDOW | DETACHED_PROCESS: no console window, outlives the hook.
-        command.creation_flags(0x0800_0000 | 0x0000_0008);
-    }
-    command.spawn().is_ok()
+    // No console window, and the pull outlives the hook.
+    crate::process::spawn_detached_without_console_window(&mut command).is_ok()
 }
 
 #[cfg(test)]
@@ -279,6 +287,35 @@ mod tests {
         assert!(!is_copy(&db));
         write_marker(&db, &Marker::default()).unwrap();
         assert!(is_copy(&db));
+    }
+
+    /// Two writers at once never leave half a file: every writer has a temporary file of its own,
+    /// and a reader (here the other thread, right after each write) always finds a whole marker.
+    #[test]
+    fn two_writers_never_leave_a_half_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let big = |tag: &str| Marker { scopes: (0..400).map(|n| format!("{tag}-{n}")).collect(), ..Marker::default() };
+        let writers: Vec<_> = ["a", "b"]
+            .into_iter()
+            .map(|tag| {
+                let db = db.clone();
+                let marker = big(tag);
+                std::thread::spawn(move || {
+                    for _ in 0..60 {
+                        write_marker(&db, &marker).unwrap();
+                        let text = std::fs::read_to_string(marker_path(&db)).unwrap();
+                        let read: Marker = serde_json::from_str(&text).expect("a whole marker");
+                        assert!(read.scopes.len() == 400 && read.scopes.iter().all(|s| s.starts_with(tag) || s.starts_with(if tag == "a" { "b-" } else { "a-" })));
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, vec![MARKER.to_string()], "no temporary file is left behind: {left:?}");
     }
 
     #[test]
@@ -345,6 +382,32 @@ mod tests {
         m.set_selection(&Selection { scopes: vec!["alpha".into()], include_global: true });
         let line = session_line(&m);
         assert!(line.contains("holds only: project alpha, general rules (no project)"), "{line}");
+    }
+
+    /// A copy whose `sync` program is missing says so: otherwise the refresh
+    /// would simply never start, and the copy would only get older.
+    #[test]
+    fn a_copy_that_cannot_refresh_because_sync_is_missing_says_so_at_a_session_start() {
+        let mut m = Marker { repo: Some("backup".into()), ..Default::default() };
+        let said = session_line_for(&m, false, true);
+        assert!(said.contains("cannot be refreshed") && said.contains("program sync") && said.contains("Next step"), "{said}");
+        assert!(!session_line_for(&m, false, false).contains("cannot be refreshed"), "a copy that can refresh says nothing of it");
+        // It is said on top of a failed refresh, not instead of it.
+        m.last_error = "git fetch timed out".into();
+        let both = session_line_for(&m, true, true);
+        assert!(both.contains("git fetch timed out") && both.contains("cannot be refreshed"), "{both}");
+        // A copy that names no backup has nothing to refresh from, and the real entry point says nothing.
+        assert!(!session_line_with(&Marker::default(), false).contains("cannot be refreshed"));
+    }
+
+    #[test]
+    fn the_sync_program_is_found_only_beside_the_running_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(if cfg!(windows) { "serve.exe" } else { "serve" });
+        let sync = dir.path().join(if cfg!(windows) { "sync.exe" } else { "sync" });
+        assert_eq!(sync_program_beside(&exe), None);
+        std::fs::write(&sync, b"not a real program").unwrap();
+        assert_eq!(sync_program_beside(&exe), Some(sync));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! registered as the project's working copy without a repository, a rule with
 //! a file check is tried against its files, and doctor calls it fine.
 //!
-//! WHY THIS EXISTS. THOR used to refuse every folder that was not a git
+//! WHY THIS EXISTS. THOR must not refuse every folder that was not a git
 //! checkout ("Start a repository there first (git init, then one commit)"),
 //! which sent a person who only wanted a memory for "Kitchen renovation" to a
 //! tool they had never heard of. The folder is now the project, and a small
@@ -13,6 +13,9 @@
 //! at a throwaway sandbox (see `install_records_project_opened.rs`), and every
 //! install passes `--no-mcp` plus an explicit `--settings`, so no real file of
 //! the machine is ever opened.
+
+mod common;
+use common::InHome;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -33,7 +36,7 @@ impl Sandbox {
 
     fn apply(&self, cmd: &mut Command) {
         cmd.env("HOME", self.home.path());
-        cmd.env("USERPROFILE", self.home.path());
+        cmd.in_home(self.home.path());
         cmd.env("LOCALAPPDATA", self.home.path().join("localappdata"));
         cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");

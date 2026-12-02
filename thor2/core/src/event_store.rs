@@ -5,6 +5,12 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
+/// A verdict event: seq, kind, item id and the place its body names, when it names one.
+pub type VerdictPlace = (i64, EventKind, String, Option<String>);
+
+/// A firing or verdict event: seq, kind, item id, actor and session.
+pub type FiringOrVerdict = (i64, EventKind, String, String, String);
+
 #[derive(Debug, Clone)]
 pub struct Event {
     pub seq: i64,
@@ -87,7 +93,7 @@ pub enum EventKind {
     /// "this did not belong here". Head-neutral, exactly like `ItemServed`
     /// and `ItemMarkedUseful`: telemetry only, never fact content.
     ///
-    /// Why this exists (2026-08-03). Decay by silence was falsified on its
+    /// Why this exists. Decay by silence was falsified on its
     /// first day of real use: zero usefulness marks occur, so "never marked
     /// useful" is a constant and the rule degenerated into a timer that
     /// retired the most-used rules first. What it needed was the OTHER
@@ -99,7 +105,7 @@ pub enum EventKind {
     /// the three above: it records that enforcement happened, never fact
     /// content. Body carries the rule id, the target, and the reason.
     ///
-    /// WHY THIS EXISTS (2026-08-08). Nothing in this log ever recorded that
+    /// WHY THIS EXISTS. Nothing in this log ever recorded that
     /// the gate did anything. Four independent reviews of this system on one
     /// day all reached the same place: the gate is the whole reason 2.0 was
     /// built, and it was the one capability with no measurement at all. This
@@ -138,7 +144,9 @@ impl EventKind {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    /// The kind a stored name stands for, the inverse of `as_str`. `None` for a name no build
+    /// of THOR writes.
+    pub fn from_name(s: &str) -> Option<Self> {
         match s {
             "fact_created" => Some(EventKind::FactCreated),
             "fact_revised" => Some(EventKind::FactRevised),
@@ -196,7 +204,7 @@ fn frame(field: &str) -> String {
 ///
 /// This is `canonical(event)` from the spec formula
 /// `this_hash = sha256(prev_hash || canonical(event))` (design section 4):
-/// `canonical(event) = frame(kind) . frame(entity_id) . frame(parent_rev) .
+/// `canonical(event) = frame(kind). frame(entity_id). frame(parent_rev).
 /// frame(body_ch)`. It covers exactly the FACT-CONTENT QUAD, no more. Two kinds
 /// of fields are deliberately OUTSIDE the hash:
 ///
@@ -290,8 +298,8 @@ const EVENT_COLUMNS: &str = "seq, event_uuid, session_id, lineage_id, actor, kin
 fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
     // `kind` is read through `get_ref` (a borrowed `&str` straight off the
     // column, no allocation) instead of `get::<_, String>` - the column value
-    // exists only to be matched against `EventKind::from_str` and thrown away
-    // immediately after, so the allocation `get::<_, String>` used to do on
+    // exists only to be matched against `EventKind::from_name` and thrown away
+    // immediately after, so the allocation `get::<_, String>` would do on
     // EVERY row (this runs once per row of the whole log, not just the head
     // set) was pure waste. Every other field is returned to the caller, so it
     // still needs its own owned `String`.
@@ -302,7 +310,7 @@ fn row_to_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
         session_id: row.get(2)?,
         lineage_id: row.get(3)?,
         actor: row.get(4)?,
-        kind: EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?,
+        kind: EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?,
         entity_id: row.get(6)?,
         parent_rev: row.get(7)?,
         body: row.get(8)?,
@@ -441,6 +449,8 @@ fn query_events_by_entity(conn: &Connection, entity_id: &str) -> SqlResult<Vec<E
 /// write lock. seq and prev_hash are read on that same handle, inside the
 /// transaction: two writers can therefore never observe the same
 /// MAX(seq)/last hash and race each other. The caller commits.
+// Each argument is a different input of one operation, passed as they are by its 6 call sites; grouping them would only rename them.
+#[allow(clippy::too_many_arguments)]
 fn insert_event(
     conn: &Connection,
     session_id: &str,
@@ -585,6 +595,16 @@ fn immutable_uri(path: &Path) -> String {
     format!("{prefix}{encoded}?immutable=1")
 }
 
+/// The size above which the write-ahead log of a store is checkpointed at open.
+const WAL_CHECKPOINT_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Whether the `-wal` file beside `path` is over `WAL_CHECKPOINT_BYTES`.
+fn wal_is_large(path: &Path) -> bool {
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    std::fs::metadata(std::path::PathBuf::from(wal)).is_ok_and(|m| m.len() > WAL_CHECKPOINT_BYTES)
+}
+
 impl EventStore {
     pub fn new(path: &Path) -> SqlResult<Self> {
         let conn = Connection::open(path)?;
@@ -618,7 +638,12 @@ impl EventStore {
         // use gets a chance to walk the WAL back down without a background
         // thread or timer. Errors are deliberately not propagated - a
         // checkpoint is a nicety, never a precondition for opening the store.
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE)");
+        // Only when the WAL has grown past what SQLite's own automatic checkpoint (1000 pages,
+        // about 4 MiB) leaves behind: a smaller one is walked back by the next writer's commit
+        // anyway, and the call is the dearest part of an open that has nothing to do.
+        if wal_is_large(path) {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE)");
+        }
         Ok(EventStore { conn, session_reads: Default::default() })
     }
 
@@ -665,7 +690,7 @@ impl EventStore {
     ///
     /// WHY TWO SHAPES. A read-only SQLite connection to a WAL-mode store still
     /// creates the `-wal` and `-shm` companions when they are missing, and
-    /// leaves them behind (measured 2026-09-26 on a closed copy: two new files
+    /// leaves them behind (on a closed copy: two new files
     /// after one read). So:
     /// - no `-wal` beside the store: nothing is writing to it right now and
     ///   every committed page is in the main file, so it is opened
@@ -882,7 +907,7 @@ impl EventStore {
                         let rows = stmt.query_map(params![entity_id], |r| r.get::<_, String>(0))?;
                         rows.collect::<Result<_, _>>()?
                     };
-                    let keep_also_discarded = discarded.iter().any(|d| *d == keep_rev);
+                    let keep_also_discarded = discarded.contains(&keep_rev);
                     let mut cited: std::collections::HashSet<String> =
                         discarded.iter().cloned().collect();
                     cited.insert(keep_rev.clone());
@@ -992,7 +1017,7 @@ impl EventStore {
         })?;
         for row in rows {
             let (seq, kind_s, entity_id, parent_rev, body, this_hash) = row?;
-            let Some(kind) = EventKind::from_str(&kind_s) else {
+            let Some(kind) = EventKind::from_name(&kind_s) else {
                 // An unknown kind cannot be folded; leave the projection
                 // stale (tip stays behind), so readers keep falling back.
                 return Err(rusqlite::Error::InvalidQuery);
@@ -1021,7 +1046,7 @@ impl EventStore {
     /// an aborted backfill). Cheap no-op when they already match. Append keeps
     /// them in lockstep in-transaction; this only heals a cold-open mismatch.
     ///
-    /// TWO BUGS FOUND LIVE (2026-09-02) in the previous shape of this
+    /// TWO BUGS FOUND LIVE in the previous shape of this
     /// function, on a store 73k rows behind: it kept a `Rows` cursor over
     /// `event` open for the whole reinsert loop while writing `event_fts` one
     /// row at a time on the SAME connection - SQLite will not actually commit
@@ -1066,6 +1091,24 @@ impl EventStore {
     /// still standing, from either cause, falls through to the same full
     /// delete-all-and-rebuild.
     fn sync_fts(conn: &Connection) -> SqlResult<()> {
+        // THE QUICK LOOK at every open: the newest row of the log and the newest row of the index
+        // (the index is keyed by the log's own `seq`). Both are a single step at the end of their
+        // table; the two full counts of `sync_fts_full` cost 23 ms and 8 ms on a 400 MB log
+        // at every hook call. An index that holds the newest event is left
+        // alone here; one that does not, or whose newest row differs, goes through the full count
+        // and the heal. A hole in the MIDDLE of the index, with its newest row in place, is not seen
+        // by this look: `heal_fts_in_full` (once a day at a session start, and `doctor` through
+        // `verify_fts_projection`) finds and heals it.
+        let newest_event: Option<i64> = conn.query_row("SELECT MAX(seq) FROM event", [], |r| r.get(0))?;
+        let newest_indexed: Option<i64> = conn.query_row("SELECT MAX(rowid) FROM event_fts", [], |r| r.get(0))?;
+        if newest_event == newest_indexed {
+            return Ok(());
+        }
+        Self::sync_fts_full(conn)
+    }
+
+    /// The whole check and heal: full counts, the incremental catch-up, the full rebuild.
+    fn sync_fts_full(conn: &Connection) -> SqlResult<()> {
         let events: i64 = conn.query_row("SELECT COUNT(*) FROM event", [], |r| r.get(0))?;
         let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM event_fts", [], |r| r.get(0))?;
         if events == indexed {
@@ -1141,7 +1184,7 @@ impl EventStore {
             // head_state itself is not caught up (a bypass writer); leave
             // item_binding unbuilt too and try again on the next open. The
             // read path already falls back to the full scan whenever
-            // heads_projection_current() is false, so nothing here is ever
+            // heads_projection_current is false, so nothing here is ever
             // relied on before it is genuinely ready.
             return Ok(());
         }
@@ -1223,6 +1266,13 @@ impl EventStore {
     /// projection is current.
     pub fn projected_heads_fingerprint(&self) -> SqlResult<(i64, i64)> {
         self.conn.query_row("SELECT COALESCE(MAX(head_seq), 0), COUNT(*) FROM head_state", [], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    /// `projected_heads_fingerprint`, only when the projection is current and the fingerprint
+    /// can be read: the key a list derived from the live items is kept under. `None` means the
+    /// list must be worked out from the store and nothing may be kept.
+    pub fn kept_heads_fingerprint(&self) -> Option<(i64, i64)> {
+        self.heads_projection_current().then(|| self.projected_heads_fingerprint().ok()).flatten()
     }
 
     /// Is this rev a CURRENT head of its entity? (Point lookup on the PK.)
@@ -1516,6 +1566,8 @@ impl EventStore {
         Ok(issues)
     }
 
+    // Each argument is a different input of one operation, passed as they are by about 386 call sites; grouping them would only rename them.
+    #[allow(clippy::too_many_arguments)]
     pub fn append_event(
         &mut self,
         session_id: &str,
@@ -1559,6 +1611,7 @@ impl EventStore {
     /// spliced onto the body as the trailing key `"att"`. Every reader of a
     /// resolve body reads `keep_rev` and `discarded` by name, so the extra key
     /// changes nothing for them.
+    // Each argument is a different input of one operation, passed as they are by its 3 call sites; grouping them would only rename them.
     #[allow(clippy::too_many_arguments)]
     pub fn append_resolve_stamped(
         &mut self,
@@ -1628,6 +1681,8 @@ impl EventStore {
     /// diverged entity then rejects with "resolve first". This is the safe write
     /// path for agents (MCP): plain `append_event` stays the raw, branch-capable
     /// primitive.
+    // Each argument is a different input of one operation, passed as they are by about 49 call sites; grouping them would only rename them.
+    #[allow(clippy::too_many_arguments)]
     pub fn append_mutate_checked(
         &mut self,
         session_id: &str,
@@ -1681,7 +1736,7 @@ impl EventStore {
             }
         };
 
-        // A TOMBSTONE IS NOT A PARENT TO BUILD ON (2026-07-30, found by an audit
+        // A TOMBSTONE IS NOT A PARENT TO BUILD ON
         // swarm). Liveness is decided everywhere - recall, the guard's anchor
         // pass, consolidate - by the KIND of the current head, and nothing here
         // looked at that kind: a revise citing a retracted head fast-forwarded
@@ -1693,7 +1748,7 @@ impl EventStore {
         // leaves a create in the log where a resurrection left nothing.
         // ...but a RETRACT of an already-retracted fact is not a revival, it is
         // the same decision arriving twice, and the inbox drain is at-least-once
-        // by design (found by two adversarial verifiers, 2026-07-30: refusing it
+        // by design
         // made one replayed op fail its batch forever, so nothing the replica
         // captured afterwards ever reached the authority). It appends a second
         // tombstone, exactly as before, and the batch stays clean.
@@ -1746,8 +1801,8 @@ impl EventStore {
     /// - no live (non-retracted) head accepted by `is_dup` may exist; the caller
     ///   supplies the near-duplicate predicate over
     ///   (entity_id, effective_project, head_body).
-    /// On conflict nothing is written and a typed MutateConflict names the
-    /// blocking entity (reason "already exists" or "near-duplicate").
+    ///   On conflict nothing is written and a typed MutateConflict names the
+    ///   blocking entity (reason "already exists" or "near-duplicate").
     pub fn append_created_unique<F>(
         &mut self,
         session_id: &str,
@@ -1867,7 +1922,7 @@ impl EventStore {
     /// Every event's `(kind, entity_id)` only, in log order - a far lighter
     /// read than `get_all_events` for a caller that only ever inspects those
     /// two fields. `serve::usefulness`'s two decay folds (`ever_marked_useful`,
-    /// `noise_counts`) used to call `get_all_events` and pay for a fully
+    /// `noise_counts`) must not call `get_all_events` and pay for a fully
     /// materialized `Event` - body, body_ch, both hashes, session/lineage/
     /// actor, parent_rev, all of it thrown away - on every row of the WHOLE
     /// log, twice per hook call. This selects only the two columns either
@@ -1878,7 +1933,7 @@ impl EventStore {
         let mut stmt = self.conn.prepare_cached("SELECT kind, entity_id FROM event ORDER BY seq")?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             Ok((kind, entity_id))
         })?;
@@ -1902,11 +1957,23 @@ impl EventStore {
         let names: Vec<&str> = kinds.iter().map(|k| k.as_str()).collect();
         let rows = stmt.query_map(rusqlite::params_from_iter(names), |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             Ok((kind, entity_id))
         })?;
         rows.collect()
+    }
+
+    /// The log position of the newest verdict (`item_marked_useful`, `item_marked_noise`) and
+    /// how many verdicts the log holds: it moves with every verdict, and with nothing else. One
+    /// lookup on the index of kinds. What a caller keeps from `verdict_places` is still good
+    /// while this has not moved.
+    pub fn verdict_fingerprint(&self) -> SqlResult<(i64, i64)> {
+        self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0), COUNT(*) FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
     /// Every verdict (`item_marked_useful`, `item_marked_noise`) as `(seq, kind,
@@ -1914,13 +1981,13 @@ impl EventStore {
     /// body names, when it names one. The body is read only for the rows that
     /// carry a place at all (a `LIKE` on the column), so a long log of plain
     /// verdicts costs no more than `event_kinds_of` did.
-    pub fn verdict_places(&self) -> SqlResult<Vec<(i64, EventKind, String, Option<String>)>> {
+    pub fn verdict_places(&self) -> SqlResult<Vec<VerdictPlace>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, CASE WHEN body LIKE '%\"place\"%' THEN body ELSE NULL END FROM event WHERE kind IN ('item_marked_useful', 'item_marked_noise') ORDER BY seq",
         )?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(1)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let body: Option<String> = row.get(3)?;
             let place = body
                 .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
@@ -1945,7 +2012,7 @@ impl EventStore {
         let mut stmt = self.conn.prepare_cached("SELECT kind, entity_id, actor FROM event ORDER BY seq")?;
         let rows = stmt.query_map([], |row| {
             let kind_str: &str = row.get_ref(0)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             let entity_id: String = row.get(1)?;
             let actor: String = row.get(2)?;
             Ok((kind, entity_id, actor))
@@ -1963,7 +2030,7 @@ impl EventStore {
     /// WHICH session it fired (so a session is only asked about what it was
     /// there to see). Same scan shape as `event_kinds_with_actor`: three
     /// small columns more, still no bodies.
-    pub fn firings_and_verdicts(&self) -> SqlResult<Vec<(i64, EventKind, String, String, String)>> {
+    pub fn firings_and_verdicts(&self) -> SqlResult<Vec<FiringOrVerdict>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT seq, kind, entity_id, actor, session_id FROM event \
              WHERE kind IN ('item_served', 'item_marked_useful', 'item_marked_noise') ORDER BY seq",
@@ -1971,7 +2038,7 @@ impl EventStore {
         let rows = stmt.query_map([], |row| {
             let seq: i64 = row.get(0)?;
             let kind_str: &str = row.get_ref(1)?.as_str()?;
-            let kind = EventKind::from_str(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
+            let kind = EventKind::from_name(kind_str).ok_or(rusqlite::Error::InvalidQuery)?;
             Ok((seq, kind, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
         })?;
         rows.collect()
@@ -2205,7 +2272,7 @@ impl EventStore {
             {
                 let mut read =
                     self.conn.prepare(&format!("SELECT {EVENT_COLUMNS} FROM event WHERE seq <= ? ORDER BY seq"))?;
-                let marks = vec!["?"; 12].join(", ");
+                let marks = ["?"; 12].join(", ");
                 let mut write = tx.prepare(&format!("INSERT INTO event ({EVENT_COLUMNS}) VALUES ({marks})"))?;
                 let mut rows = read.query([until_seq])?;
                 while let Some(row) = rows.next()? {
@@ -2290,7 +2357,7 @@ impl EventStore {
             // error: classify it as a Rejected (carrying the resume cursor) like
             // every other bad-batch branch, never a bare Err - a bare Err has no
             // cursor and is indistinguishable from a transient DB failure.
-            let kind = match EventKind::from_str(&r.kind) {
+            let kind = match EventKind::from_name(&r.kind) {
                 Some(k) => k,
                 None => {
                     return Ok(reject(
@@ -2330,6 +2397,21 @@ impl EventStore {
         tx.commit()?;
         let (cseq, tip) = self.contiguous_tip()?;
         Ok(IngestOutcome::Applied { applied, skipped, contiguous_seq: cseq, tip_hash: tip })
+    }
+
+    /// The full check of the search index against the log (`verify_fts_projection`: counts, rows
+    /// missing from the index, rows in it that name no event) and, when it finds drift, the heal.
+    /// The open only looks at the newest rows (`sync_fts`), so a hole in the middle of the index
+    /// is found here instead. Returns whether the index was out of step and was healed.
+    pub fn heal_fts_in_full(&self) -> SqlResult<bool> {
+        if verify_fts_projection(&self.conn).is_ok() {
+            return Ok(false);
+        }
+        Self::sync_fts_full(&self.conn)?;
+        if verify_fts_projection(&self.conn).is_err() {
+            rebuild_fts(&self.conn).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        }
+        Ok(true)
     }
 
     pub fn conn(&self) -> &Connection {
@@ -2504,7 +2586,7 @@ mod fts_integrity_tests {
 
     /// The load-bearing test. A damaged index block leaves the row count, the
     /// rowid set and the orphan set perfectly intact, so the row-set check
-    /// reports OK - which is exactly how fsck used to print "FTS projection: OK"
+    /// reports OK - which is exactly how fsck could print "FTS projection: OK"
     /// over a store whose search had silently gone lossy.
     #[test]
     fn a_damaged_index_block_passes_the_row_set_check_and_fails_the_integrity_check() {
@@ -2562,6 +2644,69 @@ mod fts_integrity_tests {
 
         assert!(verify_fts_projection(&store.conn).is_ok(), "the missing tail must be caught up");
         assert!(verify_fts_integrity(&store.conn).is_ok());
+    }
+
+    /// The open of a store on disk goes by the newest rows first (no full count), and an index
+    /// that misses the tail of the log is still healed by it, with its text searchable again.
+    #[test]
+    fn opening_a_store_whose_index_misses_its_tail_heals_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        {
+            let mut store = EventStore::new(&path).unwrap();
+            for i in 0..40 {
+                store
+                    .append_event("s", "l", "a", EventKind::FactCreated, &format!("e{i}"), None, &format!("alpha beta fact number {i} with words to index"))
+                    .unwrap();
+            }
+            store.conn.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn.execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <= 25", []).unwrap();
+            assert!(verify_fts_projection(&store.conn).is_err(), "fixture sanity: behind");
+        }
+        let store = EventStore::new(&path).unwrap();
+        assert!(verify_fts_projection(&store.conn).is_ok(), "the tail is back");
+        let found: i64 =
+            store.conn.query_row("SELECT COUNT(*) FROM event_fts WHERE event_fts MATCH 'beta'", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, 40, "every event is searchable again");
+    }
+
+    /// A hole in the MIDDLE of the search index, its newest row in place, is not seen by the quick
+    /// look at open, and is found and healed by the full check (`heal_fts_in_full`, run once a day
+    /// at a session start) - not only by the manual `verify` tool.
+    #[test]
+    fn a_hole_in_the_middle_of_the_index_is_found_and_healed_by_the_full_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        {
+            let mut store = EventStore::new(&path).unwrap();
+            for i in 0..40 {
+                store
+                    .append_event("s", "l", "a", EventKind::FactCreated, &format!("e{i}"), None, &format!("alpha beta fact number {i} with words to index"))
+                    .unwrap();
+            }
+            store.conn.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn.execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 17", []).unwrap();
+            assert!(verify_fts_projection(&store.conn).is_err(), "fixture sanity: a middle row is missing");
+        }
+        let store = EventStore::new(&path).unwrap();
+        assert!(verify_fts_projection(&store.conn).is_err(), "the quick look at open does not see a middle hole");
+        assert!(store.heal_fts_in_full().unwrap(), "the full check finds it and says it healed");
+        assert!(verify_fts_projection(&store.conn).is_ok());
+        assert!(!store.heal_fts_in_full().unwrap(), "nothing to heal the second time");
+    }
+
+    /// A WAL under the size limit is left alone at open, a larger one is checkpointed.
+    #[test]
+    fn a_wal_is_checkpointed_at_open_only_when_it_is_large() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thor.db");
+        drop(EventStore::new(&path).unwrap());
+        let wal = dir.path().join("thor.db-wal");
+        assert!(!wal_is_large(&path));
+        std::fs::write(&wal, vec![0u8; WAL_CHECKPOINT_BYTES as usize + 1]).unwrap();
+        assert!(wal_is_large(&path));
+        std::fs::write(&wal, vec![0u8; 1024]).unwrap();
+        assert!(!wal_is_large(&path));
     }
 
     /// The genuinely-wrong shape of drift: an orphan rowid in `event_fts`
@@ -2696,7 +2841,7 @@ mod tests {
     /// to stay after a checkpoint reclaims it - `journal_size_limit` is a
     /// per-connection setting SQLite does not persist to the database file,
     /// so it has to be set again on every open, not just the one that
-    /// created the store (measured live: a WAL that reached 3.4 GB against a
+    /// created the store
     /// 75 MB store because nothing ever capped it).
     #[test]
     fn new_and_open_existing_both_cap_the_wal_journal_size() {
@@ -2725,7 +2870,7 @@ mod tests {
             .collect()
     }
 
-    /// THE DEFECT THIS PREVENTS: a read-only SQLite connection to a closed
+    /// Why: a read-only SQLite connection to a closed
     /// WAL-mode store creates `-wal` and `-shm` beside it and leaves them there,
     /// so a caller that promised to change nothing in the store's directory
     /// still changed it. The directory also carries a space and a `#`, the two
@@ -3078,7 +3223,7 @@ mod tests {
         // Lock the wire format of the hash: this_hash = sha256(prev_hash ||
         // canonical(event)) where canonical(event) is the length-framed SEMANTIC
         // event and deliberately EXCLUDES the storage seq (design section 4).
-        // The framed format is spelled out here (NOT via frame()/canonical_repr)
+        // The framed format is spelled out here (NOT via frame/canonical_repr)
         // so a helper change cannot silently hide a wire-format regression; if
         // someone reintroduces seq or drops framing, this test fails loudly.
         let mut store = EventStore::in_memory().unwrap();
@@ -3110,7 +3255,7 @@ mod tests {
             "{}:{}{}:{}{}:{}{}:{}",
             "fact_revised".len(), "fact_revised",
             "e1".len(), "e1",
-            ev.this_hash.len(), &ev.this_hash,
+            ev.this_hash.len(), ev.this_hash,
             "next body".len(), "next body",
         );
         assert_eq!(ev2.this_hash, hash_event(&ev2.prev_hash, &canonical2));
@@ -3119,7 +3264,7 @@ mod tests {
     #[test]
     fn test_seq_integrity_is_structural_not_hashed() {
         // Two independent claims, each with its own assertion (the earlier
-        // version asserted only is_err(), which passes whether or not seq is
+        // version asserted only is_err, which passes whether or not seq is
         // hashed - so it proved neither half):
         //   (a) seq is NOT in the hash: the stored this_hash still equals a
         //       recompute over the semantic fields after seq is changed;
@@ -3270,7 +3415,7 @@ mod tests {
         assert_eq!(retrieved.unwrap().seq, 1);
     }
 
-    /// A retraction is a decision, not a pause (2026-07-30, found by an audit
+    /// A retraction is a decision, not a pause
     /// swarm). Liveness is read everywhere from the KIND of the current head,
     /// and nothing checked that kind before accepting a parent - so a revise
     /// citing a retracted head fast-forwarded off the tombstone like any other

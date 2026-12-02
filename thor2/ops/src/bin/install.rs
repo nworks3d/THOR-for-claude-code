@@ -20,7 +20,7 @@ use clap::Parser;
 use std::path::Path;
 use ops::githooks;
 use ops::install::{
-    check_registration, check_registration_at, default_data_dir, default_eval_command_path, default_settings_path,
+    check_registration, check_registration_at, default_data_dir, default_settings_path,
     default_user_mcp_path, ensure_store, install_hooks, install_tool_server, record_project_opened,
     record_topic_opened, register_command_for, topic_of, register_root_for, register_root_remote, seed_eval_command, seed_response_rulebook,
     seed_working_contract_at, standard_hooks, write_project_marker, EvalCommandOutcome, HookOutcome, HookSpec,
@@ -45,7 +45,7 @@ struct Cli {
     /// The file to register the tool server in. Backed up the same way.
     /// Defaults to Claude Code's per-user MCP config (~/.claude.json), so the
     /// agent can write its memory in every project. Name one to write
-    /// elsewhere (a project's own .mcp.json, say).
+    /// elsewhere (a project's own.mcp.json, say).
     #[arg(long = "mcp-json")]
     mcp_json: Option<PathBuf>,
 
@@ -138,7 +138,7 @@ struct Cli {
     /// no code index. Run it from inside the checkout (or, for a plain topic
     /// folder, inside the folder: it is marked as a topic first). Needs --db,
     /// so it registers into the memory your assistant really uses. The project
-    /// is the one the folder already resolves to (its .thor-project marker,
+    /// is the one the folder already resolves to (its.thor-project marker,
     /// else its folder name).
     #[arg(
         long = "register-root",
@@ -319,6 +319,19 @@ struct Cli {
     )]
     set_tools_folder: Option<String>,
 
+    /// Set ONLY the project that maintains THOR itself, and nothing else. A
+    /// project whose working copy holds THOR's own source needs no setup; this
+    /// names one that does not (a project of its own that works on a THOR
+    /// fork, say). Give its name, or `off` to remove the name. That project's
+    /// sessions are then told about the THOR changes the evaluations of other
+    /// projects asked for. Needs --db.
+    #[arg(
+        long = "set-maintainer-project",
+        value_name = "NAME|off",
+        conflicts_with_all = ["project", "settings", "mcp_json", "no_mcp", "serve_exe", "mcp_exe", "code_index_root", "register_root", "set_mode", "set_plan", "set_weekly_check", "set_backup", "set_recording", "set_language", "set_helpers", "set_temp_folder", "set_tools_folder", "topic", "copy_from"]
+    )]
+    set_maintainer_project: Option<String>,
+
     /// Put the person's loose files in order: carry out a plan (--plan) of
     /// `[{"folder": "<absolute path>", "files": ["<absolute path>", ...]}]`.
     /// Each folder is made if needed and given its own memory exactly as
@@ -463,7 +476,7 @@ fn copy_install(cli: &Cli, source: String) -> ExitCode {
 }
 
 /// The git helpers: write them beside the memory and tell git to use them
-/// (step 3 of a plain install, and `install --set-git-hooks on`). Only when we
+/// Only when we
 /// know where the indexes live - without an index root there is nothing for a
 /// refresh to update, and wiring a machine-wide git setting for nothing is
 /// exactly the kind of surprise this installer must not spring. Someone who
@@ -1005,6 +1018,29 @@ fn set_work_folders_only(db: Option<PathBuf>, temp: Option<&str>, tools: Option<
     ExitCode::SUCCESS
 }
 
+/// `install --set-maintainer-project <name>|off`: name the project that maintains
+/// THOR (or remove the name) and change nothing else.
+fn set_maintainer_project_only(db: Option<PathBuf>, word: &str) -> ExitCode {
+    let Some(db) = db.filter(|d| d.is_file()) else {
+        eprintln!("REFUSED: name the memory to set this for: install --set-maintainer-project <project name> --db <your memory>. Nothing was changed.");
+        return ExitCode::FAILURE;
+    };
+    let word = word.trim();
+    let name = (!word.eq_ignore_ascii_case("off")).then_some(word).filter(|w| !w.is_empty());
+    if let Err(e) = serve::thor_changes::set_maintainer_override(&db, name) {
+        eprintln!("could not write the maintainer project: {e}. Nothing was changed.");
+        return ExitCode::FAILURE;
+    }
+    match name {
+        Some(name) => {
+            println!("+ '{name}' now counts as a project that maintains THOR. Its sessions are told about the THOR changes other projects' evaluations asked for, and can list them with `serve --db <your memory> thor-changes`.");
+            println!("  To remove it again: install --set-maintainer-project off --db \"{}\"", db.display());
+        }
+        None => println!("+ the named maintainer project is removed. A project whose working copy holds THOR's own source still counts without a name."),
+    }
+    ExitCode::SUCCESS
+}
+
 /// `install --set-language <code>|off`: write the owner's chosen reply language
 /// (or remove it) and nothing else.
 fn set_language_only(db: Option<PathBuf>, word: &str) -> ExitCode {
@@ -1262,7 +1298,7 @@ fn set_plan_only(db: Option<PathBuf>, word: &str) -> ExitCode {
     }
     // Told by the user: `confirmed` when Claude Code's file had a tier to
     // confirm, `asked` when it had none.
-    let found = serve::plan::default_claude_json().map(|p| serve::plan::detect_in(&p));
+    let found = default_user_mcp_path().map(|p| serve::plan::detect_in(&p));
     let source = match found {
         Some(d) if d.tier_found => serve::plan::PlanSource::Confirmed,
         _ => serve::plan::PlanSource::Asked,
@@ -1327,22 +1363,59 @@ fn sibling(name: &str) -> Option<PathBuf> {
 }
 
 
+/// Say which starting notes the gate refused, with its own words, and that the
+/// next install run tries them again.
+fn say_which_starting_notes_were_refused(db: &Path, seeded: &[ops::install::SeededItem]) {
+    for s in seeded.iter().filter(|s| !s.stored) {
+        let why = s.refusal.as_deref().unwrap_or("no reason given");
+        println!("  ! {} was refused: {}", s.id, why);
+        // THOR's own note refused by THOR's own gate is a bug
+        // in THOR: it becomes a candidate (`serve::thor_bugs`).
+        serve::thor_bugs::add(db, serve::thor_bugs::seed_refused_finding(&s.id, why));
+    }
+    if seeded.iter().any(|s| !s.stored) {
+        println!("  The notes that did not get in are tried again the next time the install runs.");
+    }
+}
+
 /// Read this project's code once, under its own key, so `search_code`,
 /// `where_used` and `outline` answer here and the post-commit hook has an
-/// index to refresh. `Ok(None)` when one already exists: reading it again
-/// would throw away the commit it is at for no gain.
+/// index to refresh. `Ok(None)` when a finished read already exists: reading it
+/// again would throw away the commit it is at for no gain.
+///
+/// A FILE IS NOT A FINISHED READ. Opening the index creates its file, and a read
+/// that then fails (a project with no commit yet, git refusing the folder) would
+/// leave that empty file behind: the next install would see a file, say "already
+/// read", and searching the code would stay empty for ever. So a failed read removes
+/// the file it made, and a file with no commit on record counts as not read yet
+/// and is read again.
 fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Result<Option<usize>> {
     let db = index_root.join(format!("{key}.db"));
     if db.exists() {
-        return Ok(None);
+        match codeindex::Store::open(&db).and_then(|store| store.indexed_commit()) {
+            Ok(Some(_)) => return Ok(None),
+            // An empty leftover: read again below.
+            Ok(None) => {}
+            // Cannot be told (in use, damaged): leave it exactly as it is.
+            Err(e) => anyhow::bail!("the code index at {} could not be opened ({e}); close Claude Code and run the install again", db.display()),
+        }
     }
     // Not a git checkout? Then there is nothing to index against a commit,
     // and saying so beats writing an index that can never be refreshed.
     anyhow::ensure!(repo.join(".git").exists(), "this folder is not a git checkout");
     std::fs::create_dir_all(index_root)?;
-    let mut store = codeindex::Store::open(&db).map_err(|e| anyhow::anyhow!(e))?;
-    let stats = codeindex::build_full(&mut store, repo).map_err(|e| anyhow::anyhow!(e))?;
-    Ok(Some(stats.files_indexed))
+    let built = codeindex::Store::open(&db).and_then(|mut store| codeindex::build_full(&mut store, repo));
+    match built {
+        Ok(stats) => Ok(Some(stats.files_indexed)),
+        Err(e) => {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                let mut name = db.as_os_str().to_owned();
+                name.push(suffix);
+                let _ = std::fs::remove_file(name);
+            }
+            anyhow::bail!("{e}. Next step: once git can read this folder and it has its first commit, run the install again from inside it")
+        }
+    }
 }
 
 /// The file count on record in a sidecar that ALREADY exists for `key`, for
@@ -1355,14 +1428,18 @@ fn build_project_index(index_root: &Path, key: &str, repo: &Path) -> anyhow::Res
 /// of those, or on the very first install; any other run says none is needed.
 fn restart_lines(because: &[&str], code_read_now: bool) -> Vec<String> {
     if because.is_empty() {
-        let mut lines = vec![
+        if code_read_now {
+            // The tool server looks up the code index once, when it starts. The first line
+            // must not say nothing is left to do, because the second says searching
+            // starts the next time Claude Code is opened.
+            return vec![
+                "Done. Your notes work at once, and nothing that Claude Code loads when it starts was changed, so you do not need to restart it for them.".to_string(),
+                "One more thing, only if you want your assistant to search this project's code: that starts working the next time Claude Code is opened in this folder (a new conversation there is enough).".to_string(),
+            ];
+        }
+        return vec![
             "Done. Nothing is left for you to do: nothing that Claude Code loads when it starts was changed, so you do not need to restart it.".to_string(),
         ];
-        if code_read_now {
-            // The tool server looks up the code index once, when it starts.
-            lines.push("Notes work at once. Searching this project's code starts the next time Claude Code is opened in this folder.".to_string());
-        }
-        return lines;
     }
     vec![
         "Done. ONE THING LEFT FOR YOU: close Claude Code completely and open it again.".to_string(),
@@ -1543,7 +1620,7 @@ fn tidy_main(cli: &Cli) -> ExitCode {
         eprintln!("REFUSED: name the memory with --db (an existing thor.db). Nothing was changed.");
         return ExitCode::FAILURE;
     };
-    let Some(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok().map(PathBuf::from) else {
+    let Some(home) = serve::claude_dirs::home_dir() else {
         eprintln!("REFUSED: could not find your home folder. Nothing was changed.");
         return ExitCode::FAILURE;
     };
@@ -1577,11 +1654,10 @@ fn uninstall_main(cli: &Cli) -> ExitCode {
         eprintln!("NOTHING WAS CHANGED: could not work out which memory to remove - name it with --db");
         return ExitCode::FAILURE;
     };
-    let (Some(settings), Some(claude_json)) = (cli.settings.clone().or_else(default_settings_path), cli.mcp_json.clone().or_else(default_user_mcp_path)) else {
+    let Some(targets) = ops::uninstall::Targets::found_in_environment(cli.settings.clone(), cli.mcp_json.clone(), db) else {
         eprintln!("NOTHING WAS CHANGED: could not find your home folder to find Claude Code's files");
         return ExitCode::FAILURE;
     };
-    let targets = ops::uninstall::Targets { settings, claude_json, eval_command: default_eval_command_path(), db };
     if cli.finish {
         let Some(bin_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
             eprintln!("NOTHING WAS CHANGED: could not work out where THOR's programs are");
@@ -1617,7 +1693,7 @@ fn uninstall_main(cli: &Cli) -> ExitCode {
 /// The switch a run of the installer is, for the one neutral line a changed setting file gets
 /// (`serve::mode_files`): `install --set-language` and its kin, else plain `install`.
 fn switch_of(cli: &Cli) -> String {
-    let switches: [(&str, bool); 15] = [
+    let switches: [(&str, bool); 16] = [
         ("--set-mode", cli.set_mode.is_some()),
         ("--set-plan", cli.set_plan.is_some()),
         ("--set-weekly-check", cli.set_weekly_check.is_some()),
@@ -1632,6 +1708,7 @@ fn switch_of(cli: &Cli) -> String {
         ("--set-temp-folder", cli.set_temp_folder.is_some()),
         ("--set-tools-folder", cli.set_tools_folder.is_some()),
         ("--set-backup", cli.set_backup.is_some()),
+        ("--set-maintainer-project", cli.set_maintainer_project.is_some()),
         ("--uninstall", cli.uninstall),
     ];
     switches.iter().find(|(_, on)| *on).map(|(name, _)| format!("install {name}")).unwrap_or_else(|| "install".to_string())
@@ -1700,6 +1777,9 @@ fn run(cli: Cli) -> ExitCode {
     if cli.set_temp_folder.is_some() || cli.set_tools_folder.is_some() {
         return set_work_folders_only(cli.db, cli.set_temp_folder.as_deref(), cli.set_tools_folder.as_deref());
     }
+    if let Some(word) = cli.set_maintainer_project.as_deref() {
+        return set_maintainer_project_only(cli.db, word);
+    }
     if let Some(word) = cli.set_backup.as_deref() {
         return set_backup_only(cli.db, cli.settings.clone(), word);
     }
@@ -1727,7 +1807,7 @@ fn run(cli: Cli) -> ExitCode {
     // binary that is not present is the same silent half-install the serve
     // check below refuses - the agent would simply never be able to write,
     // with nothing saying why. A missing binary here becomes `None`, which the
-    // step-3 match turns into a loud refusal, not a dead registration.
+    // old-version match turns into a loud refusal, not a dead registration.
     let mcp_exe = cli.mcp_exe.or_else(|| sibling("mcp")).filter(|p| p.exists());
     let db = match cli.db.or_else(|| data_dir.as_ref().map(|d| thor_core::app_data::resolve(&d.join("thor.db")))) {
         Some(p) => p,
@@ -1816,7 +1896,7 @@ fn run(cli: Cli) -> ExitCode {
     // that afterwards, and THIS is the only moment it is still visible - so it
     // is a refusal, not a warning.
     //
-    // A warning stood here until 2026-08-14. It went to stderr in the middle
+    // A warning stood here. It went to stderr in the middle
     // of a wall of "+ done" lines, which is precisely where an install that
     // did not work hides: a newcomer reads the successes, restarts the agent,
     // and owns a memory that will never speak to them. An installer that can
@@ -1868,6 +1948,13 @@ fn run(cli: Cli) -> ExitCode {
     // those, on a machine that was set up before, needs no restart.
     let mut restart_because: Vec<&str> = Vec::new();
     let mut code_read_now = false;
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let paths = ops::questionnaire::Paths {
+        installer: std::env::current_exe().ok(),
+        db: Some(absolute(&db)),
+        settings: Some(absolute(&settings)),
+        tool_server_file: mcp_target.as_deref().map(absolute),
+    };
     match ensure_store(&db) {
         Ok(StoreOutcome::Created) => {
             restart_because.push("this is the first install");
@@ -1877,14 +1964,7 @@ fn run(cli: Cli) -> ExitCode {
             // shapes that never come back - which fails silently on both
             // sides. Seeding an EXISTING memory would be pushing four notes
             // into someone's real work uninvited, so that never happens.
-            let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-            let paths = ops::questionnaire::Paths {
-                installer: std::env::current_exe().ok(),
-                db: Some(absolute(&db)),
-                settings: Some(absolute(&settings)),
-                tool_server_file: mcp_target.as_deref().map(absolute),
-            };
-            match seed_working_contract_at(&db, serve::plan::default_claude_json().as_deref(), &paths) {
+            match seed_working_contract_at(&db, default_user_mcp_path().as_deref(), &paths) {
                 Ok(seeded) => {
                     // The numbered first-session list is a lookup item, not a note.
                     let stored = seeded.iter().filter(|s| s.stored && s.id != ops::questionnaire::LOOKUP_ID).count();
@@ -1892,24 +1972,35 @@ fn run(cli: Cli) -> ExitCode {
                     if seeded.iter().any(|s| s.stored && s.id == ops::questionnaire::LOOKUP_ID) {
                         println!("+ put the numbered list of everything this install set up in it too: your assistant shows it to you in your first session, and you answer by number (nothing waits for you).");
                     }
-                    for s in seeded.iter().filter(|s| !s.stored) {
-                        let why = s.refusal.as_deref().unwrap_or("no reason given");
-                        println!("  ! {} was refused: {}", s.id, why);
-                        // THOR's own note refused by THOR's own gate is a bug
-                        // in THOR: it becomes a candidate (`serve::thor_bugs`).
-                        serve::thor_bugs::add(&db, serve::thor_bugs::seed_refused_finding(&s.id, why));
-                    }
+                    say_which_starting_notes_were_refused(&db, &seeded);
                     println!("  You never have to read them. Any of them can be changed or deleted later: just ask your assistant.");
                 }
-                Err(e) => println!("  ! could not write the starting notes: {e}"),
+                Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
             }
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
-            if let Some(home) = serve::inventory::home_dir() {
+            if let Some(home) = serve::claude_dirs::home_dir() {
                 let _ = serve::inventory::snapshot_loose_now(&db, &home);
             }
         }
-        Ok(StoreOutcome::AlreadyThere) => println!("= your memory was already there; nothing in it was touched"),
+        Ok(StoreOutcome::AlreadyThere) => {
+            // A starting note an earlier run could not store is tried again. Only
+            // those: a memory that was complete is never seeded again.
+            let owed = ops::install::seeding_owed(&db);
+            if owed.is_empty() {
+                println!("= your memory was already there; nothing in it was touched");
+            } else {
+                println!("= your memory was already there; {} starting note(s) an earlier run could not store are tried again now", owed.len());
+                match ops::install::retry_owed_seeding(&db, default_user_mcp_path().as_deref(), &paths) {
+                    Ok(seeded) => {
+                        let stored = seeded.iter().filter(|s| s.stored).count();
+                        println!("+ put {stored} of them in the memory");
+                        say_which_starting_notes_were_refused(&db, &seeded);
+                    }
+                    Err(e) => println!("  ! could not write the starting notes: {e} - the next install run tries again"),
+                }
+            }
+        }
         Err(e) => {
             eprintln!("install refused: could not create the memory: {e}");
             return ExitCode::FAILURE;
@@ -1944,7 +2035,7 @@ fn run(cli: Cli) -> ExitCode {
 
     // 1a-2. The plan: read from Claude Code's own file, never guessed silently.
     // The first-session questions confirm it with the user (numbered item 1).
-    let claude_json = serve::plan::default_claude_json();
+    let claude_json = default_user_mcp_path();
     let plan_before = serve::plan::read(&db);
     match serve::plan::settle(&db, claude_json.as_deref()) {
         // A second run that finds the same plan on record changes nothing and says so.
@@ -1990,7 +2081,7 @@ fn run(cli: Cli) -> ExitCode {
     // settled in bulk. Written regardless of --no-mcp (see
     // seed_eval_command's own doc comment for why). A copy that is already
     // there is brought up to date; one the owner changed is saved first.
-    match default_eval_command_path() {
+    match serve::claude_dirs::eval_command_file() {
         Some(path) => {
             let bin_dir = serve_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
             match seed_eval_command(&path, &bin_dir, &db) {
@@ -2164,7 +2255,7 @@ fn run(cli: Cli) -> ExitCode {
     // 5. The project scope: the marker only with --project, the code index
     // either way.
     //
-    // GIVING A FOLDER ITS OWN MEMORY IS ONE ACTION. Measured 2026-08-18, on a
+    // GIVING A FOLDER ITS OWN MEMORY IS ONE ACTION. on a
     // fresh project the owner asked an agent to scope: it had to find three
     // separate things - the marker file that binds this folder to the key, a
     // first fact carrying that key so the scope exists at all, and a code
@@ -2173,9 +2264,9 @@ fn run(cli: Cli) -> ExitCode {
     // because the owner pointed at another repository that had one. Three
     // steps nobody can discover is a step that gets skipped.
     //
-    // THE DEFECT THIS CLOSES, measured 2026-09-09 in a sandboxed first run
+    // Why: in a sandboxed first run
     // that followed the setup page literally. Both the marker write and the
-    // code index used to live behind `if let Some(key) = &cli.project`, but
+    // code index must not live only behind `if let Some(key) = &cli.project`, but
     // the setup page tells a newcomer to leave that flag off most of the
     // time now, because a folder is already named after its own project (see
     // `serve::project::resolve_project`). Leaving it off therefore wrote no
@@ -2284,9 +2375,22 @@ mod restart_tests {
         assert!(none.contains("do not need to restart"), "{none}");
         assert!(!none.contains("ONE THING LEFT") && !none.contains("Searching this project's code"), "{none}");
         let read = restart_lines(&[], true).join("\n");
-        assert!(read.contains("do not need to restart") && read.contains("Searching this project's code starts the next time"), "{read}");
+        assert!(read.contains("do not need to restart it for them") && read.contains("search this project's code"), "{read}");
         let some = restart_lines(&["THOR's connections in Claude Code's settings changed"], true).join("\n");
         assert!(some.contains("ONE THING LEFT FOR YOU: close Claude Code completely"), "{some}");
         assert!(some.contains("connections in Claude Code's settings changed"), "{some}");
+    }
+
+    /// A closing that says "Nothing is left for you to do" and, in the next
+    /// breath, that code search starts the next time Claude Code is opened,
+    /// contradicts itself. When the code was just read, something IS left (only for
+    /// code search), and the closing says so without the word "nothing".
+    #[test]
+    fn a_closing_never_says_nothing_is_left_and_then_names_something_that_is() {
+        let read = restart_lines(&[], true).join("\n");
+        assert!(!read.contains("Nothing is left for you to do"), "{read}");
+        assert!(read.contains("only if you want your assistant to search this project's code"), "{read}");
+        // When nothing at all is left, it says so.
+        assert!(restart_lines(&[], false).join("\n").contains("Nothing is left for you to do"));
     }
 }

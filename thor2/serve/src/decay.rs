@@ -8,7 +8,7 @@
 //! should not linger, and the threshold was documented from the start as NOT
 //! MEASURED, with "revisit once real serving numbers exist".
 //!
-//! THE MEASUREMENT, on the first real day of use (2026-08-03). Real numbers
+//! THE MEASUREMENT, on the first real day of use. Real numbers
 //! now exist, and they falsify it outright:
 //!
 //! - Marks of usefulness recorded in a full day of real work: ZERO. Not few.
@@ -53,7 +53,7 @@
 //! a mark of usefulness still clears every noise mark recorded before it. A
 //! serving count decides nothing.
 //!
-//! TWO LIMITS ADDED LATER (found on a live rule, 2026-10-09). A noise mark
+//! TWO LIMITS ADDED LATER (found on a live rule). A noise mark
 //! judged the version served when it was given, so a revision that changes the
 //! rule's text, check or bindings clears the marks before it
 //! (`usefulness::noise_since_last_change`). And a rule whose check can refuse
@@ -61,9 +61,9 @@
 //! refuses with it regardless, and a refusal must not come from a rule the
 //! user is never shown.
 //!
-//! WHAT THAT LAST SENTENCE USED TO SAY, AND THE DEFECT IT CARRIED. Until
-//! 2026-08-08 one mark of usefulness made an item immortal: `is_stale`
-//! returned false forever after it, and no operation anywhere undoes a
+//! WHY A MARK DOES NOT MAKE AN ITEM IMMORTAL.
+//! One mark of usefulness must not make an item immortal (`is_stale` returning
+//! false forever after it): no operation anywhere undoes a
 //! verdict. The judgement debt asks first about the items served most often -
 //! the ones already winning every place they can - so the only maintenance
 //! loop in the system was quietly freezing exactly the items that dominate,
@@ -122,6 +122,51 @@ fn reaches_a_threshold(tally: &NoiseTally) -> bool {
     enough_marks(tally.placeless) || tally.places.values().any(|n| enough_marks(*n)) || tally.places.len() >= NOISE_PLACES_BEFORE_GLOBAL
 }
 
+/// The folds of `DecayContext::load` as they were last worked out, with what they were worked
+/// out from: the verdicts (`EventStore::verdict_fingerprint`) and the notes
+/// (`EventStore::projected_heads_fingerprint`; a note's own changes reset its verdicts).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptFolds {
+    verdicts: (i64, i64),
+    notes: (i64, i64),
+    ever_marked_useful: Vec<String>,
+    /// Per note: its marks that name no place, and its marks per place.
+    noise: Vec<(String, usize, std::collections::BTreeMap<String, usize>)>,
+}
+
+/// `DecayContext::folds`, KEPT BETWEEN HOOK CALLS. Every hook call that offers notes loads this,
+/// and working it out reads every verdict of the log and the whole history of each note that
+/// sits at a threshold, most of the time such a call takes on a large memory. Nothing in it changes until a verdict is given or a note is written, and
+/// both move a fingerprint, so the folds are kept beside the memory under those two
+/// (`<memory file>.verdict-folds.json`, one of the memory's own files) and worked out again
+/// only when one has moved. A store with no file, one whose projection is not current and one
+/// whose kept file cannot be read are worked out again; a run that must leave the folder
+/// as it is reads a kept answer and writes none (`store_dir::write`).
+fn kept_folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
+    let Some(db) = store.path() else { return DecayContext::folds(store) };
+    let fingerprints = (|| {
+        let notes = store.kept_heads_fingerprint()?;
+        Some((store.verdict_fingerprint().ok()?, notes))
+    })();
+    let Some((verdicts, notes)) = fingerprints else { return DecayContext::folds(store) };
+    let path = thor_core::sidecar::named_after(&db, ".verdict-folds.json");
+    let kept: Option<KeptFolds> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+    if let Some(kept) = kept.filter(|k| k.verdicts == verdicts && k.notes == notes) {
+        let noise = kept.noise.into_iter().map(|(id, placeless, places)| (id, NoiseTally { placeless, places })).collect();
+        return (kept.ever_marked_useful.into_iter().collect(), noise);
+    }
+    let (ever_marked_useful, noise) = DecayContext::folds(store);
+    let mut useful: Vec<String> = ever_marked_useful.iter().cloned().collect();
+    useful.sort();
+    let mut tallies: Vec<(String, usize, std::collections::BTreeMap<String, usize>)> =
+        noise.iter().map(|(id, tally)| (id.clone(), tally.placeless, tally.places.clone())).collect();
+    tallies.sort();
+    if let Ok(text) = serde_json::to_string(&KeptFolds { verdicts, notes, ever_marked_useful: useful, noise: tallies }) {
+        let _ = crate::store_dir::write(&path, text);
+    }
+    (ever_marked_useful, noise)
+}
+
 /// Everything decay needs about the store, loaded once per call so a serving
 /// path folds the log a single time rather than once per candidate.
 pub struct DecayContext {
@@ -135,6 +180,14 @@ pub struct DecayContext {
 impl DecayContext {
     /// Load what a decay decision needs, once, from the real store: one pass over the verdict events.
     pub fn load(store: &EventStore) -> Self {
+        let (ever_marked_useful, noise) = kept_folds(store);
+        let flow_off = store.path().map(|db| crate::changelog_flow::off_keys(&db)).unwrap_or_default();
+        DecayContext { ever_marked_useful, noise, flow_off }
+    }
+
+    /// What `load` works out from the log, with nothing kept: the verdicts in one pass, and
+    /// for a note at a threshold its verdicts since it last changed.
+    fn folds(store: &EventStore) -> (HashSet<String>, HashMap<String, NoiseTally>) {
         // Deliberately does NOT fold the serving history any more: a serving
         // count decides nothing here, so loading it on every hook call would
         // be work done to reach a number nobody reads.
@@ -150,8 +203,7 @@ impl DecayContext {
             }
             *tally = crate::usefulness::tally_since_last_change(store, id);
         }
-        let flow_off = store.path().map(|db| crate::changelog_flow::off_keys(&db)).unwrap_or_default();
-        DecayContext { ever_marked_useful, noise, flow_off }
+        (ever_marked_useful, noise)
     }
 
     /// Was this item ever marked useful? Exposed so `status` can report the
@@ -180,7 +232,7 @@ impl DecayContext {
     /// unpin, and that is the owner's own act (the evaluation re-reads a pinned
     /// note and has it confirmed or rewritten, never unpinned).
     ///
-    /// MEASURED, ON THE FIRST REAL DAY (2026-08-03), so this is not a
+    /// MEASURED, ON THE FIRST REAL DAY, so this is not a
     /// precaution: the owner runs several Claude Code sessions at once, and
     /// every one of them fires SessionStart. His first restart on 2.0 opened
     /// four sessions inside ten seconds, so all thirteen of his standing
@@ -280,7 +332,7 @@ impl DecayContext {
 /// `serve::guard_verdict`'s `file_write`/`command`/`requires`, which the
 /// hook runs) is not a fourth one: it decides whether a write is
 /// REFUSED outright, and it must never route its own candidate pool through
-/// this function. Investigated 2026-09-08 against another memory server's
+/// this function. Investigated against another memory server's
 /// own rule ("an agent cannot write its own success story"): `mark::
 /// record_noise` is callable by the very agent a block just refused, and
 /// `NOISE_MARKS_BEFORE_STALE` calls to it is all `is_stale` above needs. Had
@@ -350,6 +402,46 @@ mod tests {
         DecayContext { ever_marked_useful: HashSet::new(), noise, flow_off: HashSet::new() }
     }
 
+    /// What is kept between calls is what the log says, after every kind of write that can
+    /// change it: a verdict, a verdict at a place, a mark of usefulness, and a rewrite of the
+    /// note (which starts its verdicts again). The kept file is really used in between.
+    #[test]
+    fn the_kept_folds_follow_every_verdict_and_every_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let kept = dir.path().join("thor.db.verdict-folds.json");
+        let mut store = EventStore::new(&db).unwrap();
+        let mut note = bound("i1");
+        note.falsifier = Some("the rule turns out wrong".to_string());
+        note.project = Some("demo".to_string());
+        model::store::declare(&mut store, "s", "l", "a", &note).unwrap();
+        let same = |store: &EventStore, what: &str| {
+            let (kept_useful, kept_noise) = kept_folds(store);
+            let (useful, noise) = DecayContext::folds(store);
+            assert_eq!((kept_useful, kept_noise), (useful, noise), "{what}");
+        };
+        same(&store, "a new memory");
+        assert!(kept.exists(), "the folds are kept beside the memory");
+        for n in 0..NOISE_MARKS_BEFORE_STALE {
+            crate::mark::record_noise(&mut store, "s", "l", "a", &format!("2026-08-0{}T00:00:00Z", n + 1), "i1", None).unwrap();
+            same(&store, "after a noise mark");
+        }
+        assert!(DecayContext::load(&store).is_stale(&note), "the marks count through the kept folds");
+        let stamp = std::fs::read_to_string(&kept).unwrap();
+        same(&store, "asked again with nothing written");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), stamp, "nothing written, nothing worked out again");
+        let mut rewritten = note.clone();
+        rewritten.text = "rule i1, said another way".to_string();
+        model::store::revise(&mut store, "s", "l", "a", &note, &rewritten).unwrap();
+        same(&store, "after the note was rewritten");
+        assert!(!DecayContext::load(&store).is_stale(&rewritten), "a rewrite starts its verdicts again");
+        crate::mark::record_useful(&mut store, "s", "l", "a", "2026-08-09T00:00:00Z", "i1", None).unwrap();
+        same(&store, "after a mark of usefulness");
+        // A kept file that does not belong to this state of the log is not used.
+        std::fs::write(&kept, stamp).unwrap();
+        same(&store, "with a kept file of an older state");
+    }
+
     #[test]
     fn one_noise_judgement_is_not_enough() {
         assert!(
@@ -363,8 +455,8 @@ mod tests {
         assert!(called_noise("i1", NOISE_MARKS_BEFORE_STALE).is_stale(&bound("i1")));
     }
 
-    /// THE DEFECT THIS PREVENTS, measured on the first real day (2026-08-03).
-    /// Decay used to retire on a SERVING count with no mark of usefulness.
+    /// Why: measured on the first real day.
+    /// Decay must not retire on a SERVING count with no mark of usefulness.
     /// Zero marks occur in real use, so that was a timer, and it retired the
     /// most-used rules first - four `prod_data` rules, one of them
     /// irreversible, were gone after one day. Firing often is what relevance
@@ -412,8 +504,8 @@ mod tests {
         assert!(!judged("i1", &verdicts).is_stale(&bound("i1")), "a later verdict settles it");
     }
 
-    /// THE DEFECT THIS PREVENTS, found independently by two reviews on
-    /// 2026-08-08. "Ever marked useful" made one verdict permanent, and the
+    /// Why: found independently by two reviews on
+    /// "Ever marked useful" made one verdict permanent, and the
     /// judgement debt asks first about the items served most often - the ones
     /// already winning every place. So the only maintenance loop in the
     /// system quietly made the dominant items immortal, and the cheapest
@@ -421,7 +513,7 @@ mod tests {
     #[test]
     fn noise_after_a_mark_of_usefulness_still_retires_it() {
         let mut verdicts = vec![true];
-        verdicts.extend(std::iter::repeat(false).take(NOISE_MARKS_BEFORE_STALE));
+        verdicts.extend(std::iter::repeat_n(false, NOISE_MARKS_BEFORE_STALE));
         assert!(
             judged("i1", &verdicts).is_stale(&bound("i1")),
             "a verdict from before must not outrank one made later with better information"
@@ -665,7 +757,7 @@ mod tests {
         assert!(!judged("i1", &verdicts).is_stale(&bound("i1")));
     }
 
-    // ---------------------------------------------------- noise per place (2026-11-20)
+    // ---------------------------------------------------- noise per place
 
     fn two_files() -> Item {
         let mut item = item_of(
@@ -689,9 +781,9 @@ mod tests {
         for i in 0..n {
             let at = format!("2026-11-{:02}T00:00:00Z", i + 1);
             if noise {
-                crate::mark::record_noise_at(store, "s", "l", "a", &at, id, None, place).unwrap();
+                crate::mark::record_noise_at(store, "s", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
             } else {
-                crate::mark::record_useful_at(store, "s", "l", "a", &at, id, None, place).unwrap();
+                crate::mark::record_useful_at(store, "s", "l", "a", &crate::mark::MarkVerdict { marked_at: &at, id, att: None, place }).unwrap();
             }
         }
     }

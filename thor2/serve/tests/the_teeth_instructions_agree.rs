@@ -1,17 +1,17 @@
 //! Every place that tells an agent how a rule gets its teeth must describe
-//! the same trial (step 8): AGENTS.md, the seeded working-contract notes, the
+//! the same trial: AGENTS.md, the seeded working-contract notes, the
 //! Stop hook's teeth question, the fields remember and revise really take,
 //! and the receipts THOR's own trial writes.
 //!
-//! THE DEFECT THIS PINS DOWN (2026-09-26, and again at step 8). The routine
+//! What this pins down: the routine
 //! told an agent that a justified `no-literal` tag settles a heavy rule while
 //! the Stop hook said it did not; an agent that followed one was held by the
-//! other, and the cheapest way out of both was a label. Since step 8 THOR
+//! other, and the cheapest way out of both was a label. THOR
 //! tries every rule when it is written and a reason tag answers nothing, so
 //! every text an agent reads must say that, name the three outcomes by the
 //! words the trial writes, and name only arguments the door accepts.
 //!
-//! The evaluation routine (`eval-command.example.md`, step 18 of the build)
+//! The evaluation routine
 //! says the same: THOR tries the old rules itself, the agent handles only the
 //! frozen batch and the frozen A4 list with the call the start note gives, a
 //! reason settles nothing, and the report is filed with the THOR tool alone.
@@ -27,6 +27,25 @@ fn thor2() -> PathBuf {
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(thor2().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
+
+/// The text of every file of the store module (`model/src/store/`, its tests
+/// included), joined in path order.
+fn read_store() -> String {
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    collect(&thor2().join("model/src/store"), &mut files);
+    files.sort();
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
 /// The evaluation routine with one space for every run of whitespace, so a
@@ -85,7 +104,7 @@ fn agents_md_names_the_three_outcomes_by_the_words_the_trial_writes() {
 #[test]
 fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
     let section = agents_teeth_section();
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for args in ["RememberArgs", "ReviseArgs"] {
         let body = struct_body(&mcp, args);
         for field in ["legitimate_calls", "may_change", "accept_refusing"] {
@@ -103,7 +122,7 @@ fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
 }
 
 /// A reason tag answers nothing: AGENTS.md, the seeded note and the
-/// evaluation's start note (where the rule upkeep is asked since step 28, no
+/// evaluation's start note (where the rule upkeep is asked no
 /// Stop holds a turn for it any more) all say so, and the start note sends an
 /// agent to the trial instead of asking for a quoted call.
 #[test]
@@ -181,7 +200,7 @@ fn the_routine_describes_the_judgement_list_and_the_skip_the_gate_accepts() {
 #[test]
 fn the_routine_names_the_real_arguments_and_the_start_notes_call() {
     let routine = routine();
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for field in ["legitimate_calls", "may_change", "accept_refusing"] {
         assert!(routine.contains(&format!("`{field}`")), "the routine must name {field}");
         assert!(struct_body(&mcp, "ReviseArgs").contains(&format!("pub {field}: Vec<String>")), "revise must take {field}");
@@ -230,7 +249,7 @@ fn agents_md_gives_the_numbers_the_evaluation_really_uses() {
 
 #[test]
 fn neither_sends_an_agent_to_a_bulk_relabel() {
-    let refusal = read("model/src/store.rs");
+    let refusal = read("model/src/store/filing.rs");
     let start = refusal.find("fn check_evaluation_report_filing").expect("the filing gate exists");
     let end = start + refusal[start..].find("\n}\n").expect("the function ends");
     assert!(
@@ -239,13 +258,13 @@ fn neither_sends_an_agent_to_a_bulk_relabel() {
     );
 }
 
-/// A dispute needs its reason (2026-10-07: 7 of 11 disputes one pass saved
+/// A dispute needs its reason (7 of 11 disputes one pass saved
 /// were wrong). Both doors take `because`, and AGENTS.md, the routine and the
 /// start note all say that the three arguments need it, with the same length
 /// the door enforces.
 #[test]
 fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for args in ["RememberArgs", "ReviseArgs"] {
         assert!(struct_body(&mcp, args).contains("pub because: Option<String>"), "{args} must take because");
     }
@@ -263,7 +282,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     }
 }
 
-/// The signals of the 2026-10-07 field audit (a DEMOTION line, the disputes to
+/// The signals of the field audit (a DEMOTION line, the disputes to
 /// verify, the refusal outcomes, THOR's health) are each described in the
 /// routine in the words the start note and the machine section really print:
 /// the two exits of a demotion with the retest command and the narrowing
@@ -275,7 +294,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
 fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     let routine = routine();
     let note = read("serve/src/eval_session.rs");
-    let model = read("model/src/store.rs");
+    let model = read_store();
     for (phrase, why) in [
         ("A DEMOTION in the batch", "the demotion bullet"),
         ("`retest --id '<id>' --apply`", "exit (a), the retest command in the pre-approved form"),
@@ -307,7 +326,7 @@ fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     }
 }
 
-/// THE PINNED RE-READ AND THE DYNAMIC CAP (2026-11-20): AGENTS.md, the routine,
+/// THE PINNED RE-READ AND THE DYNAMIC CAP: AGENTS.md, the routine,
 /// the docs, the start note and the filing refusal all say the same things, with
 /// the code's own numbers: at most `EVALUATION_REREAD_LIST` pinned notes, none
 /// within `REREAD_MIN_DAYS` days, settled by a useful mark or a rewrite, never
@@ -345,7 +364,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
         note.contains("1b. PINNED NOTES TO RE-READ") && note.contains("do not unpin it, and do not mark it noise"),
         "the start note must say it"
     );
-    let gate = joined("model/src/store.rs");
+    let gate = squash(read_store().replace("\\\n", ""));
     assert!(
         gate.contains("it is re-read, never unpinned") && gate.contains("do not unpin it, and do not mark it noise"),
         "the filing refusal must say it"
@@ -355,14 +374,14 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
     assert!(routine.contains("at least 5 and at most 15"), "the routine must give the bounds of the list");
     assert!(docs.contains("at least 5 and at most 15"), "the docs must give the bounds of the list");
     // `mark`'s own description names the place and the pinned refusal.
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/tools_mark.rs");
     assert!(
         mcp.contains("A verdict is about a PLACE") && mcp.contains("a noise mark is refused with nothing written"),
         "mark's description must say it"
     );
 }
 
-/// THE OWNER'S RULE FOR UNPINNING (2026-11-20): every text that tells an agent
+/// THE OWNER'S RULE FOR UNPINNING: every text that tells an agent
 /// about the unpin tool gives the same numbers the gate really uses.
 #[test]
 fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
@@ -373,10 +392,33 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
     let agents = squash(std::fs::read_to_string(repo.join("AGENTS.md")).expect("AGENTS.md"));
     let docs = squash(std::fs::read_to_string(repo.join("docs/WHAT-THOR-DOES.md")).expect("docs"));
     let routine = routine();
-    let mcp = squash(read("mcp/src/lib.rs"));
+    let mcp = squash(read("mcp/src/tools_standing.rs"));
     for (name, text) in [("AGENTS.md", &agents), ("docs/WHAT-THOR-DOES.md", &docs), ("the routine", &routine), ("the unpin tool's description", &mcp)] {
         assert!(text.contains("last 90 days") && text.contains("last 30 days"), "{name} must give the 90 and 30 days");
         assert!(text.contains("at least 20 characters"), "{name} must give the length of the reason");
         assert!(text.contains("whole message"), "{name} must name the owner's own words");
     }
+}
+
+/// The routine, the short evaluation line and the filing refusal all name the
+/// THOR-CHANGE line, and the routine and the refusal quote the same format and
+/// the same example.
+#[test]
+fn the_routine_and_the_filing_message_quote_the_same_format() {
+    let routine = routine();
+    let short = read("serve/src/eval_session.rs");
+    let filing = read("model/src/store/filing.rs");
+    assert!(routine.contains(model::store::THOR_CHANGE_FORMAT), "the routine must quote the format");
+    assert!(routine.contains(model::store::THOR_CHANGE_EXAMPLE), "the routine must quote the example the refusal quotes");
+    assert!(routine.contains("`THOR-CHANGE: none`"), "the routine must name the line for nothing to change");
+    assert!(routine.contains("What would you change about THOR, from what happened in this project?"), "the routine asks the question");
+    assert!(short.contains("model::store::THOR_CHANGE_FORMAT"), "the short evaluation line must quote the format");
+    assert!(
+        filing.contains("{THOR_CHANGE_FORMAT}") && filing.contains("{THOR_CHANGE_EXAMPLE}") && filing.contains("THOR-CHANGE: none"),
+        "the filing refusal must quote the format, the example and the line for nothing"
+    );
+    assert!(
+        !routine.contains("name the one missing thing as \"a THOR code change\""),
+        "the old way of reporting a THOR code change is replaced by the THOR-CHANGE line"
+    );
 }

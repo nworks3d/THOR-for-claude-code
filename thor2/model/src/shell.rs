@@ -5,7 +5,7 @@
 //! "docker exec") and forbids a literal in the call, or requires an answer in
 //! it. Until this module the anchor was compared with the FIRST words of the
 //! whole line, and the literal was looked for anywhere in it. Measured on the
-//! owner's own transcripts (2026-09-28): about half of the real calls a rule
+//! owner's own transcripts: about half of the real calls a rule
 //! was written for never reached it - `cd /srv && docker exec ...`, a command
 //! over `ssh`, a commit message fed on a heredoc, a loop, `sudo -u root ...` -
 //! while a literal that merely sat in a LATER, unrelated command of the same
@@ -37,11 +37,11 @@
 //! `)` - so does this scanner.
 //!
 //! THE HEAD (`Segment::head`). The words with shell syntax taken off the
-//! front: reserved words (`do`, `then`, `if`, `!`, `{` ...), `NAME=value`
+//! front: reserved words (`do`, `then`, `if`, `!`, `{`...), `NAME=value`
 //! assignments, and the pass-through prefixes `sudo`, `env`, `nohup`, `exec`,
 //! `command`, `builtin`, `nice`, `timeout` with their own options; then the
 //! first word loses its directory and a `.exe` suffix, and git's own global
-//! options (`-C dir`, `-c k=v`, `--git-dir`, `--no-pager` ...) are removed.
+//! options (`-C dir`, `-c k=v`, `--git-dir`, `--no-pager`...) are removed.
 //! An anchor reaches a segment when its words are a prefix of the segment's
 //! words as typed or of its head, compared case-insensitively. An anchor is
 //! tokenized once with the PowerShell dialect (a backslash is literal, so a
@@ -460,7 +460,7 @@ fn cd_effect(words: &[String], head: &[String], d: Dialect) -> CdEffect {
     }
 }
 
-/// bash's `cd [-L|[-P [-e]]] [dir]` (measured against Git Bash 5.3, where
+/// bash's `cd [-L|[-P [-e]]] [dir]`
 /// `-@` is refused): options only from `L`, `P` and `e`, then `--` or one
 /// folder at most.
 fn sh_cd(args: &[String]) -> CdEffect {
@@ -925,8 +925,8 @@ impl Groups {
     /// Close the innermost open group of `kind` (and every group opened
     /// inside it): the folder goes back to what it was when the group opened
     /// - for a subshell the any-cd folder and the `cd` text too, since
-    /// nothing done in one outlives it - and the and-or list around the group
-    /// picks up where it was. `false` when no such group is open.
+    ///   nothing done in one outlives it - and the and-or list around the group
+    ///   picks up where it was. `false` when no such group is open.
     fn close(&mut self, kind: GroupKind, place: &mut Place, undo: &mut Option<Undo>) -> bool {
         if self.count.get(&kind).copied().unwrap_or(0) == 0 {
             return false;
@@ -1274,7 +1274,7 @@ fn is_assignment(w: &str) -> bool {
 /// A PowerShell variable assignment typed without spaces: `$name='...'`,
 /// `$env:NAME=...`, `$name+=...` (`${name}=` is cut into three words by the
 /// scanner before it gets here, and is not handled). The word is the assignment,
-/// never the program - `$src='C:\tools\install.exe'` runs nothing (field test
+/// never the program - `$src='C:\tools\install.exe'` runs nothing
 /// 14, H2). A spaced `$name = ...` needs no help: its first word is `$name`.
 fn is_ps_assignment(w: &str) -> bool {
     let Some(rest) = w.strip_prefix('$') else { return false };
@@ -1323,6 +1323,10 @@ fn ps_assigned_command(words: &[String], text: &str) -> Option<Vec<String>> {
 /// list (`serve::hook_forge`); there is no second copy.
 pub const WRAPPER_PROGRAMS: &[&str] = &[
     "timeout", "env", "nice", "ionice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "command", "builtin", "call", "setsid", "xargs",
+    // Each runs the wrapped command, so it is looked through to reach every rule bound to it.
+    "watch", "unbuffer", "taskset", "runuser", "flock", "chrt",
+    // They carry the command along as well (`wsl -- git push`, `parallel git push ::: a b`).
+    "wsl", "parallel",
 ];
 
 /// The index of the word after a wrapper's own options. `at` is the index of the wrapper word.
@@ -1380,6 +1384,67 @@ pub fn skip_wrapper(name: &str, words: &[String], at: usize) -> usize {
         "xargs" => {
             while flag(i) {
                 i += if takes(i, &["-n", "-I", "-L", "-P", "-s", "-E", "-d", "-a"]) { 2 } else { 1 };
+            }
+        }
+        "watch" => {
+            while flag(i) {
+                i += if takes(i, &["-n", "--interval"]) { 2 } else { 1 };
+            }
+        }
+        "unbuffer" => {
+            while flag(i) {
+                i += 1;
+            }
+        }
+        "runuser" => {
+            while flag(i) {
+                i += if takes(i, &["-u", "-g", "-G", "-s", "-w"]) { 2 } else { 1 };
+            }
+        }
+        // `taskset -c 0-3 deploy` names its processors with a flag, `taskset 0x3 deploy` as a word.
+        "taskset" => {
+            let mut listed = false;
+            while flag(i) {
+                listed |= takes(i, &["-c", "--cpu-list"]);
+                i += if takes(i, &["-c", "--cpu-list"]) { 2 } else { 1 };
+            }
+            if !listed {
+                i += 1;
+            }
+        }
+        // `flock [options] <lock file> deploy`, `chrt [options] <priority> deploy`: one word of
+        // their own after the options.
+        "flock" => {
+            while flag(i) {
+                i += if takes(i, &["-w", "--timeout", "-E", "--conflict-exit-code"]) { 2 } else { 1 };
+            }
+            i += 1;
+        }
+        "chrt" => {
+            while flag(i) {
+                i += 1;
+            }
+            i += 1;
+        }
+        // `wsl [-d X] [-u X] [--cd X] [--] cmd`: `--` ends the options.
+        "wsl" => {
+            while flag(i) {
+                if words[i] == "--" {
+                    i += 1;
+                    break;
+                }
+                i += if takes(i, &["-d", "--distribution", "-u", "--user", "--cd", "--shell-type"]) { 2 } else { 1 };
+            }
+        }
+        // `parallel [options] cmd ::: args`: the command is the first word after the options; the
+        // arguments after `:::` are only its input.
+        "parallel" => {
+            while flag(i) {
+                i += if takes(i, &["-j", "--jobs", "-a", "--arg-file", "-S", "--sshlogin", "-n", "-N", "-L", "-I", "--colsep", "-d", "--delimiter"]) {
+                    2
+                } else {
+                    1
+                };
             }
         }
         _ => {}
@@ -1660,6 +1725,8 @@ fn git_log_patterns(words: &[String], from: usize) -> Vec<(usize, String)> {
 
 /// The unit, unit words and head of the segment at `k` with the patterns of every read-only
 /// search in `range` left out - `None` when none of them has a pattern, so nothing differs.
+// Each argument is a different input of one operation, passed as they are by its one call site; grouping them would only rename them.
+#[allow(clippy::too_many_arguments)]
 fn masked_reading(
     command: &str,
     raws: &[Raw],
@@ -1749,6 +1816,22 @@ fn wrapped_commands(head: &[String], heredoc: &str, d: Dialect) -> Vec<(String, 
         } else if !heredoc.is_empty() && rest.iter().all(|w| w.starts_with('-')) {
             out.push((heredoc.to_string(), Dialect::Sh, false));
         }
+    } else if name == "su" || name == "script" {
+        // `su -c 'cmd' [user]`, `script -qc 'cmd' /dev/null`: the string after the c flag runs in a
+        // shell of its own, exactly as after `bash -c`.
+        let is_c = |w: &String| {
+            w == "--command"
+                || (w.starts_with('-') && !w.starts_with("--") && w.len() > 1 && w[1..].chars().all(|c| c.is_ascii_alphabetic()) && w.contains('c'))
+        };
+        if let Some(inner) = rest.iter().position(is_c).and_then(|pos| rest.get(pos + 1)) {
+            out.push((inner.clone(), Dialect::Sh, false));
+        }
+    } else if name == "docker" {
+        // `docker exec [opts] <container> <cmd>`: the command runs in another place, as after ssh.
+        let remote = docker_exec_words(rest);
+        if !remote.is_empty() {
+            out.push((remote.join(" "), Dialect::Sh, true));
+        }
     } else if name == "powershell" || name == "pwsh" {
         if let Some(pos) = rest.iter().position(|w| w.eq_ignore_ascii_case("-command") || w.eq_ignore_ascii_case("-c")) {
             let inner = rest[pos + 1..].join(" ");
@@ -1805,6 +1888,21 @@ fn wrapped_commands(head: &[String], heredoc: &str, d: Dialect) -> Vec<(String, 
         }
     }
     out
+}
+
+/// The words after `docker exec`'s container: options (the ones that take a value skip it), then the
+/// container, then the command. Empty when the call is no `exec` or names no command.
+fn docker_exec_words(rest: &[String]) -> Vec<String> {
+    if rest.first().map(String::as_str) != Some("exec") {
+        return Vec::new();
+    }
+    const WITH_VALUE: &[&str] = &["-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir", "--detach-keys"];
+    let mut i = 1;
+    while i < rest.len() && rest[i].starts_with('-') && rest[i].len() > 1 {
+        i += if WITH_VALUE.contains(&rest[i].as_str()) { 2 } else { 1 };
+    }
+    // `i` is the container; the command follows it.
+    rest.get(i + 1..).map(<[String]>::to_vec).unwrap_or_default()
 }
 
 /// The words after ssh's destination: options (with the ones that take an
@@ -2764,12 +2862,14 @@ fn word_eq(word: &str, anchor: &str) -> bool {
     if !word.contains(is_sep) && !anchor.contains(is_sep) {
         return false;
     }
-    let slashed = |text: &str| -> String {
-        text.chars().flat_map(char::to_lowercase).map(|c| if c == '\\' { '/' } else { c }).collect()
-    };
     let (word, anchor) = (slashed(word), slashed(anchor));
     let word = if anchor.starts_with("./") { word.as_str() } else { word.strip_prefix("./").unwrap_or(&word) };
     word == anchor
+}
+
+/// `text` as `word_eq` compares a path: lowercase, with one kind of separator.
+fn slashed(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).map(|c| if c == '\\' { '/' } else { c }).collect()
 }
 
 fn prefix(words: &[String], anchor: &[String]) -> bool {
@@ -2921,6 +3021,60 @@ pub fn reaches_any(anchor: &str, segs: &[Segment]) -> bool {
     segs.iter().any(|s| rest_after_parsed(&a, anchor, s).is_some())
 }
 
+/// Where in a list of calls an anchor can only be found: the simple commands
+/// are filed under the first word of their head and of their words, so asking
+/// whether an anchor reaches ANY of many calls looks at the few commands that
+/// start with its first word instead of at every one. What it answers is what
+/// `reaches_any` over every call answers; only the commands that cannot be
+/// filed (a tool call, a flat segment) are always looked at, and an anchor
+/// that cannot be looked up by its first word (an `.exe`, a compound or empty
+/// one, a first word that is not ASCII) looks at every command.
+pub struct ReachIndex {
+    /// Under a first word as `word_eq` compares it, and under that word without
+    /// a leading `./`: (call, segment) of each command that starts with it.
+    by_first_word: HashMap<String, Vec<(usize, usize)>>,
+    /// The commands that are not filed by a first word.
+    unfiled: Vec<(usize, usize)>,
+    /// How many calls there are.
+    calls: usize,
+}
+
+impl ReachIndex {
+    /// Index the commands of `calls`, each call being a list of simple commands.
+    pub fn new<'s>(calls: impl IntoIterator<Item = &'s [Segment]>) -> Self {
+        let mut index = ReachIndex { by_first_word: HashMap::new(), unfiled: Vec::new(), calls: 0 };
+        for (call, segs) in calls.into_iter().enumerate() {
+            index.calls = call + 1;
+            for (at, seg) in segs.iter().enumerate() {
+                if seg.tool || seg.flat {
+                    index.unfiled.push((call, at));
+                    continue;
+                }
+                for first in [seg.head.first(), seg.words.first()].into_iter().flatten() {
+                    let word = slashed(first);
+                    if let Some(bare) = word.strip_prefix("./") {
+                        index.by_first_word.entry(bare.to_string()).or_default().push((call, at));
+                    }
+                    index.by_first_word.entry(word).or_default().push((call, at));
+                }
+            }
+        }
+        index
+    }
+
+    /// Whether `anchor` reaches any command of the calls this index was built
+    /// from; `call(n)` gives the n-th of them.
+    pub fn reaches_any<'s>(&self, anchor: &str, call: impl Fn(usize) -> &'s [Segment]) -> bool {
+        let a = anchor_of(anchor);
+        let first = a.words.first().filter(|w| w.is_ascii() && !a.compound && a.exe.is_none());
+        let Some(first) = first else {
+            return (0..self.calls).any(|c| call(c).iter().any(|seg| rest_after_parsed(&a, anchor, seg).is_some()));
+        };
+        let filed = self.by_first_word.get(&slashed(first)).map(Vec::as_slice).unwrap_or_default();
+        filed.iter().chain(&self.unfiled).any(|&(c, s)| rest_after_parsed(&a, anchor, &call(c)[s]).is_some())
+    }
+}
+
 /// The words that ask a program about itself and run nothing.
 const HELP_WORDS: &[&str] = &["--help", "-h", "-?", "/?", "help", "--version", "-V"];
 
@@ -2969,8 +3123,8 @@ pub fn bounds_a_loop(anchor: &str, seg: &Segment) -> bool {
 /// subcommand word such as `up` in `docker compose up --help`), before a bare
 /// `--`. That is how a program is asked for its help. A script given other
 /// arguments first (`node tools/push.mjs 10.0.0.9 --help`) or another flag first
-/// (`--live --help`) may ignore the flag and run, so it stays judged (field test
-/// 15, collect 19c: the exemption used to trust `--help` anywhere in a segment).
+/// (`--live --help`) may ignore the flag and run, so it stays judged
+/// the exemption must not trust `--help` anywhere in a segment).
 fn asks_for_help_first(anchor: &str, seg: &Segment) -> bool {
     let Some(rest) = rest_after(anchor, seg) else { return false };
     let rest: Vec<&String> = rest.iter().take_while(|w| *w != "--").collect();
@@ -3010,9 +3164,31 @@ pub fn is_inert_call(anchor: &str, seg: &Segment) -> bool {
     if asks_for_help_first(anchor, seg) {
         return true;
     }
-    head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"))
-        && head.get(1).map(String::as_str) == Some("push")
-        && has_push_dry_run_flag(&head[2..])
+    let git = head.first().is_some_and(|w| w.eq_ignore_ascii_case("git"));
+    // A commit that only shows what it would hold: `--dry-run` as a flag of the commit itself
+    // (never `-n`, which skips the hooks of a real commit).
+    (git && head.get(1).map(String::as_str) == Some("push") && has_push_dry_run_flag(&head[2..]))
+        || (git && head.get(1).map(String::as_str) == Some("commit") && has_commit_dry_run_flag(&head[2..]))
+}
+
+/// `git commit` options that take the next word as their value: that word is the message, a
+/// file or a name, never a flag of the commit.
+const COMMIT_VALUE_OPTIONS: &[&str] =
+    &["-m", "--message", "-F", "--file", "-C", "-c", "--reuse-message", "--reedit-message", "--author", "--date", "-t", "--template", "--fixup", "--squash", "--cleanup", "--pathspec-from-file"];
+
+/// `--dry-run` as a flag of the commit itself, not as the value of an option that takes one.
+/// `after_commit` holds the words after `git commit`.
+fn has_commit_dry_run_flag(after_commit: &[String]) -> bool {
+    let mut words = after_commit.iter();
+    while let Some(w) = words.next() {
+        if w == "--dry-run" {
+            return true;
+        }
+        if COMMIT_VALUE_OPTIONS.contains(&w.as_str()) {
+            words.next();
+        }
+    }
+    false
 }
 
 /// Whether `word` is spelled as a PowerShell cmdlet (Verb-Noun, such as
@@ -3500,6 +3676,10 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
     if seg.tool && field_token(literal).is_some() {
         return literal_at_boundary(&seg.fields, literal).then(|| (seg.fields.clone(), literal.to_string()));
     }
+    // A FLAG belongs to the command it is typed on (see `flag_of_another_command`).
+    if flag_of_another_command(seg, literal) {
+        return None;
+    }
     // What a read-only search looks FOR (its pattern) is not looked at: it writes nothing.
     let (unit, command_len, unit_words) = match &seg.masked {
         Some(m) => (m.unit.as_str(), m.command_len, m.unit_words.as_str()),
@@ -3523,7 +3703,38 @@ pub fn literal_site(seg: &Segment, literal: &str) -> Option<(String, String)> {
         Some(m) => m.head.join(" "),
         None => seg.head_text(),
     };
-    literal_at_boundary(&head, &short).then(|| (head, short))
+    literal_at_boundary(&head, &short).then_some((head, short))
+}
+
+/// A FLAG IS READ ON ITS OWN COMMAND. A literal that is one flag
+/// (it starts with `-` and holds no whitespace) is not looked for in the whole unit like any other
+/// literal, or a rule that forbids `-n` on `git commit` would refuse `git commit -m x 2>&1 | tail -n 3`
+/// (the flag of another command of the pipeline), `git commit -m "first -n second"` (text of a
+/// message) and a commit whose heredoc message holds the flag. A flag takes effect only as a
+/// word of the command it is typed on, so it is looked for there: in the segment's own words,
+/// a word that holds whitespace (a quoted text) left out.
+///
+/// `false` (the unit is read) whenever the flag could still reach this command from
+/// elsewhere in the unit: a tool call, a word of the command that is expanded when it runs
+/// (`$F`, a backtick, PowerShell's `@args`), or `xargs`/`parallel` anywhere in the unit, which
+/// hand the command words from a pipe or a heredoc. `true` only when the literal is a flag and
+/// no word of the command itself carries it: then it is not this command's flag, wherever else
+/// in the unit it stands.
+fn flag_of_another_command(seg: &Segment, literal: &str) -> bool {
+    let flag = literal.trim();
+    if seg.tool || flag.len() < 2 || !flag.starts_with('-') || flag.contains(char::is_whitespace) {
+        return false;
+    }
+    let words: &[String] = match &seg.masked {
+        Some(m) => &m.head,
+        None => &seg.words,
+    };
+    let expanded = seg.words.iter().any(|w| w.contains('$') || w.contains('`') || w.starts_with('@'));
+    let handed_over = ["xargs", "parallel"].iter().any(|carrier| literal_at_boundary(&seg.unit, carrier));
+    if expanded || handed_over || words.is_empty() {
+        return false;
+    }
+    !words.iter().filter(|w| !w.contains(char::is_whitespace)).any(|w| literal_at_boundary(w, flag))
 }
 
 /// Whether a forbidden `literal` is in `seg`'s unit (see this module's doc

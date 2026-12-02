@@ -1,11 +1,10 @@
 //! The example hourly ship script records a failed attempt, a missing program
 //! included, so `doctor` can tell "never ran" from "ran and failed" from
-//! "program missing" (2026-10-11: a quarantined sync.exe made the script die
+//! "program missing" (a quarantined sync.exe made the script die
 //! silently and doctor blamed a sleeping machine for two days).
 
 #![cfg(windows)]
 
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 
 fn script() -> PathBuf {
@@ -13,15 +12,13 @@ fn script() -> PathBuf {
 }
 
 fn run(sync: &std::path::Path, db: &std::path::Path) -> std::process::ExitStatus {
-    std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+    thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]))
         .arg(script())
         .arg("-SyncExe")
         .arg(sync)
         .arg("-Store")
         .arg(db)
         .args(["-To", "http://127.0.0.1:9"])
-        .creation_flags(0x0800_0000)
         .status()
         .unwrap()
 }

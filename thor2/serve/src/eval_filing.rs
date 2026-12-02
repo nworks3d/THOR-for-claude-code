@@ -1,8 +1,8 @@
-//! The Stop hook validates an evaluation report (step 16 of the watertight
+//! The Stop hook validates an evaluation report (the watertight
 //! teeth build: Z1 reader, Z10, Z11, D10, D14).
 //!
 //! WHY A READER. The tool server refuses a filing that is plainly a side
-//! door (step 15), but while the filing call runs its own lines are not in
+//! door, but while the filing call runs its own lines are not in
 //! the transcript yet, so the writer can only refuse on positive evidence.
 //! And a report can reach the log without passing the writer at all: an
 //! older binary, a repair tool, a store written by hand. Measured on a store
@@ -44,7 +44,7 @@ use model::store::{
     CarryEntry, EvaluationStart, EvaluationValidation, FilingContext, SystemActor, VerdictShares, WriteDoor,
 };
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::{Event, EventKind, EventStore};
 
@@ -61,12 +61,12 @@ pub const DRIFT_LINE: &str = "[THOR] this Claude Code version writes its transcr
 /// not count.
 pub const NOT_ATTESTED: &str = "not filed through an attested THOR tool call";
 
-/// Why a report filed before THOR checked filings does not count (step 24),
-/// in the words a reader needs: the rule stands - such a report never counts
-/// - but it was not written by another program. Field case 2026-10-01: a
-/// report filed through the THOR tool itself at 06:36, before the checking
-/// build was installed, was described as "written by another program (the
-/// command line, a repair tool or an older build)".
+/// Why a report filed before THOR checked filings does not count,
+/// in the words a reader needs: the rule stands, such a report never counts,
+/// but it was not written by another program. A report filed through the THOR
+/// tool itself before the checking build was installed must not be described
+/// as "written by another program (the command line, a repair tool or an older
+/// build)".
 pub const FILED_BEFORE_CHECKS: &str = "filed before THOR 2.5 checked filings; does not count after the upgrade";
 
 /// The log seq of the first write THOR's attester ever verified as an
@@ -84,7 +84,7 @@ fn filed_before_checks(store: &EventStore, event: &Event) -> bool {
 }
 
 /// The reason a validator record gives, in today's words: a record written
-/// before step 24 for a report filed before checked filings began says
+/// For a report filed before checked filings began says
 /// `FILED_BEFORE_CHECKS` instead of "written by another program".
 pub fn why_in_words(store: &EventStore, v: &EvaluationValidation) -> String {
     let unstamped = v.why.starts_with(NOT_ATTESTED) && v.why.contains("carries no stamp of THOR's tool server");
@@ -184,7 +184,7 @@ fn session_made_a_thor_call(db_path: &Path, session: &str) -> bool {
 /// array with a `tool_use` block carrying a string `id` and `name`.
 fn holds_a_known_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
         v.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_array()).is_some_and(|blocks| {
             blocks.iter().any(|b| {
@@ -202,7 +202,7 @@ fn holds_a_known_tool_use(file: &Path) -> bool {
 /// context, a pasted note) is neither: only structure counts.
 fn holds_an_unreadable_tool_use(file: &Path) -> bool {
     let Ok(handle) = std::fs::File::open(file) else { return false };
-    BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("tool_use")).any(|line| {
+    crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("tool_use")).any(|line| {
         match serde_json::from_str::<Value>(&line) {
             Ok(v) => has_tool_use_structure(&v),
             Err(_) => true,
@@ -260,7 +260,7 @@ pub fn start_note_shown(files: &[PathBuf], start: &EvaluationStart) -> bool {
     let record = format!("THOR's record '{}'", start.id);
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).filter(|line| line.contains("THOR's record")).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).filter(|line| line.contains("THOR's record")).any(|line| {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { return false };
             let Some(attachment) = v.get("attachment") else { return false };
             hook_texts(attachment).iter().any(|text| text.contains(&opening) && text.contains(&record))
@@ -627,7 +627,7 @@ fn shares(log: &EventStore, start: &EvaluationStart, filed_seq: i64, project: &s
                     shares.unattested += 1;
                 }
             }
-            // Another session's verdict (step 24): that session's own share,
+            // Another session's verdict: that session's own share,
             // never this evaluation's and never a side door.
             WriteDoor::Machine | WriteDoor::Pending | WriteDoor::OtherSession { .. } | WriteDoor::OtherSessionPending { .. } => {}
         }
@@ -756,7 +756,7 @@ pub fn newest_invalid_report(store: &EventStore, project: Option<&str>) -> Optio
         .find_map(|(id, _, v)| v.filter(|v| !v.valid).map(|v| (id, why_in_words(store, &v))))
 }
 
-/// What the evaluation ask says about the project's reports (field test 14,
+/// What the evaluation ask says about the project's reports
 /// C2): the id of the newest report that COUNTS (`None` when none does), and
 /// every report on file after it that does not, newest first, each with the
 /// validator's reason. `newest_invalid_report` names only the newest dead one,
@@ -774,7 +774,7 @@ pub fn reports_not_counted(store: &EventStore, project: &str) -> (Option<String>
 
 // ------------------------------------------------------- version skew, before and after
 
-/// THE REFUSAL OF A FILING THAT CANNOT COUNT (field test 13, D1). A tool server
+/// THE REFUSAL OF A FILING THAT CANNOT COUNT. A tool server
 /// renders the machine section with its own build of the renderer; the
 /// checker (`serve.exe`, run by the Stop hook) compares it byte for byte with
 /// its own. When the two renderer revisions differ the report is on file but
@@ -825,11 +825,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
     }
     let mut command = Command::new(&exe);
     command.arg("--version").stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    thor_core::process::without_console_window(&mut command);
     let mut child = command.spawn().ok()?;
     let started = std::time::Instant::now();
     loop {
@@ -849,7 +845,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
 }
 
 /// A report of `project` that THIS session filed was refused as version skew,
-/// and the session has not been restarted since (field test 13, D2). The Stop
+/// and the session has not been restarted since. The Stop
 /// then must not start a fresh evaluation and hold the turn for it: the
 /// session's tool server is still the old build, so the second report would be
 /// dead the same way and the hold would leave no other way out. Returns the
@@ -862,7 +858,7 @@ pub fn installed_checker_version(bin_dir: &Path) -> Option<String> {
 pub fn skew_awaiting_restart(store: &EventStore, project: &str, session: &str, root: Option<&Path>) -> Option<String> {
     let valid_seq = newest_valid_evaluation(store, Some(project)).map_or(0, |v| v.report_seq);
     // THIS session's newest skew-refused report: another session's newer dead
-    // report of the project must not hide it (field test 14, H1).
+    // report of the project must not hide it.
     let (id, skew) = reports_of_project(store, project)
         .into_iter()
         .filter(|(_, seq, _)| *seq > valid_seq)
@@ -896,12 +892,15 @@ pub fn note_tool_server_build(db: &Path, session: &str, started: i64, renderer: 
         return;
     }
     let path = db.with_file_name(BUILDS_FILE);
+    // Read and rewritten under the file's lock: two sessions doing this at
+    // the same moment each wrote the file from its own reading, and one entry was lost.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
     let mut all: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     all.retain(|e| e.get("session").and_then(Value::as_str) != Some(session));
     all.push(serde_json::json!({ "session": session, "started": started, "renderer": renderer, "filing": filing }));
     let skip = all.len().saturating_sub(BUILDS_KEPT);
     let all: Vec<Value> = all.into_iter().skip(skip).collect();
-    let _ = std::fs::write(&path, serde_json::to_string(&all).unwrap_or_default());
+    let _ = crate::store_dir::write(&path, serde_json::to_string(&all).unwrap_or_default());
 }
 
 /// The (renderer, filing format) the tool server of `session` recorded, if it did.
@@ -932,7 +931,7 @@ pub struct ServerGap {
     pub counts: bool,
 }
 
-/// THIS SESSION'S TOOL SERVER IS AN OLDER BUILD THAN THE INSTALLED ONE (field test 14,
+/// THIS SESSION'S TOOL SERVER IS AN OLDER BUILD THAN THE INSTALLED ONE
 /// H1): the session's last `SessionStart:startup` or `SessionStart:resume` in
 /// its transcript is older than the modification time of the installed tool
 /// server (`mcp_exe`). A tool server loads only when Claude starts. When it
@@ -998,7 +997,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
         .iter()
         .filter_map(|file| std::fs::File::open(file).ok())
         .flat_map(|handle| {
-            BufReader::new(handle).lines().map_while(Result::ok).filter_map(|line| {
+            crate::attest::text_lines(BufReader::new(handle)).filter_map(|line| {
                 if !line.contains("\"hookName\":\"SessionStart:") {
                     return None;
                 }
@@ -1018,7 +1017,7 @@ fn last_session_start(files: &[PathBuf]) -> Option<i64> {
 fn restarted_after(files: &[PathBuf], after_unix: i64) -> bool {
     files.iter().any(|file| {
         let Ok(handle) = std::fs::File::open(file) else { return false };
-        BufReader::new(handle).lines().map_while(Result::ok).any(|line| {
+        crate::attest::text_lines(BufReader::new(handle)).any(|line| {
             if !line.contains("\"hookName\":\"SessionStart:") {
                 return false;
             }
@@ -1055,16 +1054,15 @@ fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: 
     disputes.first().map(|(id, _)| format!("{} dispute(s) not verified, for example '{id}'", disputes.len()))
 }
 
-/// WHETHER `project` SHOWS ROT, for the weekly cadence (step 17), from the log
+/// WHETHER `project` SHOWS ROT, for the weekly cadence, from the log
 /// only: why it does, or `None` for a clean project. Rot is any of: no valid
 /// evaluation at all; the newest valid evaluation left something of its frozen
 /// lists open (a verdict, a re-read, a teeth batch or A4 rule, a dispute);
 /// since that evaluation, a report that does not count, a write to an item
 /// of the project outside an attested THOR call, a live rule of the project
-/// that `settlement` calls owed, judgement debt in the project that was served
-/// since that evaluation started in a session of the project (debt that fired
-/// nowhere since then is on no list, so it is not rot), an open THOR bug
-/// candidate, or a rule of the project the false-block sweep flags.
+/// that `settlement` calls owed, an open THOR bug candidate, or a rule of the
+/// project the false-block sweep flags. The backlog of verdicts that no
+/// evaluation listed is NOT rot (see below).
 pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     let Some(valid) = newest_valid_evaluation(store, Some(project)) else {
         return Some("no evaluation of it counts".to_string());
@@ -1094,10 +1092,11 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     if let Some(li) = rot {
         return Some(format!("the rule '{}' has no verdict (rot)", li.id));
     }
-    let owed = reachable_judgement_debt(store, project, valid.started_seq.unwrap_or(valid.report_seq));
-    if owed > 0 {
-        return Some(format!("{owed} item(s) owe a verdict"));
-    }
+    // THE BACKLOG OF VERDICTS IS NO ROT. An item that owes a verdict and is shown again does
+    // not keep the project on the daily rhythm: an evaluation lists at most fifteen and notes
+    // are shown every day, so that backlog never empties and the daily check would never go
+    // back to weekly. What the last evaluation LISTED and
+    // left without a verdict is rot above (`left_open`); the rest waits for the weekly check.
     // THE SIGNALS THOR KEEPS BESIDE THE STORE (part G): a THOR bug candidate
     // waiting, or a rule of this project the last false-block sweep found
     // refusing real calls that ran fine. Both read from their sidecars, never
@@ -1110,56 +1109,6 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     crate::sweep::flagged_rule_ids(&db, store).into_iter().find(|id| ids.contains(id)).map(|id| format!("the false-block sweep flags the rule '{id}'"))
 }
 
-/// HOW MANY OF THE ITEMS OWED A VERDICT IN `project` AN EVALUATION OF IT CAN
-/// STILL BE HANDED: the owed items (the project's own and the global ones, as
-/// `judgement_debt_named` counts them) that were served after log seq
-/// `since_seq` (the start of the project's last counting evaluation) in a
-/// session of this project. A session counts as "of this project" when it was
-/// served at least one item scoped exactly to the project after `since_seq`;
-/// the log carries no project column on a serving, and a session's start serves
-/// the project's own rules, so this finds the sessions that worked there.
-/// Debt that fired nowhere since that evaluation started can be on no
-/// evaluation's verdict list, so it does not keep the project on the daily
-/// rhythm (measured 2026-11-10: 15 dormant global items did, for weeks).
-/// Doctor's debt list and the ask's line about other sessions are unchanged.
-fn reachable_judgement_debt(store: &EventStore, project: &str, since_seq: i64) -> usize {
-    let owed: std::collections::HashSet<String> =
-        crate::usefulness::judgement_debt_named(store, Some(project)).into_iter().map(|d| d.id).collect();
-    if owed.is_empty() {
-        return 0;
-    }
-    let Ok(events) = store.firings_and_verdicts() else { return 0 };
-    let own = crate::usefulness::items_of_project(store, project);
-    let served =
-        |kind: &EventKind, actor: &str| *kind == EventKind::ItemServed && actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR;
-    let sessions: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, _)| *seq > since_seq && served(kind, actor) && own.contains(id))
-        .map(|(.., session)| session.as_str())
-        .collect();
-    let reached: std::collections::HashSet<&str> = events
-        .iter()
-        .filter(|(seq, kind, id, actor, session)| {
-            *seq > since_seq && served(kind, actor) && owed.contains(id) && sessions.contains(session.as_str())
-        })
-        .map(|(_, _, id, ..)| id.as_str())
-        .collect();
-    // A serving that recorded no place cannot be judged from another session, so
-    // it is no rot: only an item with a serving that holds a place counts.
-    reached
-        .into_iter()
-        .filter(|id| {
-            store.get_events_by_entity(id).unwrap_or_default().iter().any(|e| {
-                e.seq > since_seq
-                    && e.kind == EventKind::ItemServed
-                    && e.actor == crate::usefulness::ASSISTANT_DELIVERY_ACTOR
-                    && sessions.contains(e.session_id.as_str())
-                    && model::store::served_with_a_place(e)
-            })
-        })
-        .count()
-}
-
 /// Whether the newest validator record on the log says the transcript was in
 /// a shape THOR cannot read - doctor's cold read of D14.
 pub fn drift_recorded(store: &EventStore) -> bool {
@@ -1167,7 +1116,7 @@ pub fn drift_recorded(store: &EventStore) -> bool {
 }
 
 /// The one-way flag (B7): at least this many verdicts on an evaluation's
-/// list, every one the same way. A whole judgement list: since 2026-11-01 an
+/// list, every one the same way. A whole judgement list: an
 /// evaluation lists as few as `EVALUATION_JUDGEMENT_LIST_MIN` items, so the old
 /// floor of ten could not be reached by a small list and the flag would have
 /// died silently.

@@ -20,7 +20,7 @@
 //! Where a command has told the module which project scopes the memory holds
 //! ([`load_known_scopes`]), the name from steps 1 to 4 is spelled the way an
 //! existing scope spells it when the two differ only in case, spaces and
-//! hyphens, and a plain folder (step 5) whose own name matches a scope belongs
+//! hyphens, and a plain folder whose own name matches a scope belongs
 //! to it - so a folder never opens a second spelling of a project.
 //!
 //! Steps 2 to 4 exist because both of this module's measured defects had one
@@ -35,7 +35,7 @@
 //! on failure (R5), exactly like `live::live_items`.
 //!
 //! The resolution itself, and the check of a project's registered working
-//! copy, live in `model::checkout` since step 9 of the two-tracks build (a
+//! copy, live in `model::checkout` of the two-tracks build (a
 //! rule's settlement, read by the filing gate inside `model::store`, needs the
 //! same judgement the retest makes) and are re-exported here unchanged, so
 //! every caller keeps this path. `serve/tests/single_project_resolution.rs`
@@ -57,8 +57,62 @@ pub use model::checkout::{
 /// start of a command that resolves folders (a hook, doctor, install, the
 /// tool server).
 pub fn load_known_scopes(db: &Path) {
-    let scopes = thor_core::event_store::EventStore::open_read_only(db).map(|store| model::store::resolvable_scope_counts(&store)).unwrap_or_default();
+    load_known_scopes_kept(db, true);
+}
+
+/// The scopes as they were last worked out, with the state of the memory's notes they were
+/// worked out from (`EventStore::projected_heads_fingerprint`).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptScopes {
+    fingerprint: (i64, i64),
+    scopes: Vec<(String, i64)>,
+}
+
+/// Where the scopes are kept: `<memory file>.scope-names.json`, one of the memory's own files.
+fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
+    thor_core::sidecar::named_after(db, ".scope-names.json")
+}
+
+/// `load_known_scopes`, kept between calls. EVERY hook call starts here, and working the
+/// scopes out reads every note of the memory, over half of the time of a hook call that has nothing to
+/// judge on a large memory. The scopes change only when a note
+/// is created, revised, retracted or resolved, which is exactly when the fingerprint of the
+/// notes moves, so the answer is kept beside the memory under that fingerprint and worked out
+/// again only when it has moved. `keep` false (a run that must leave the folder as it is)
+/// still reads a kept answer, and writes none. A memory whose projection is not current, or
+/// that cannot be read, is worked out from the store every time.
+pub fn load_known_scopes_kept(db: &Path, keep: bool) {
+    let scopes = thor_core::event_store::EventStore::open_read_only(db).map(|store| kept_scopes(&store, db, keep)).unwrap_or_default();
     use_known_scopes(scopes);
+}
+
+/// The scopes of the memory `store` reads (`model::store::resolvable_scope_counts`), from the
+/// kept answer while it is still good. For a reader inside a hook call: the line about another
+/// project would otherwise work the scopes out again at every typed prompt, although the
+/// start of the same call has just read them.
+pub fn scopes_of(store: &thor_core::event_store::EventStore) -> Vec<(String, i64)> {
+    match store.path() {
+        Some(db) => kept_scopes(store, &db, true),
+        None => model::store::resolvable_scope_counts(store),
+    }
+}
+
+fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool) -> Vec<(String, i64)> {
+    let fingerprint = store.kept_heads_fingerprint();
+    let path = kept_scopes_path(db);
+    if let Some(fingerprint) = fingerprint {
+        let kept: Option<KeptScopes> = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(kept) = kept.filter(|k| k.fingerprint == fingerprint) {
+            return kept.scopes;
+        }
+    }
+    let scopes = model::store::resolvable_scope_counts(store);
+    if let (Some(fingerprint), true) = (fingerprint, keep) {
+        if let Ok(text) = serde_json::to_string(&KeptScopes { fingerprint, scopes: scopes.clone() }) {
+            let _ = crate::store_dir::write(&path, text);
+        }
+    }
+    scopes
 }
 
 /// May an item declared under `item_project` be served to a session sitting in
@@ -72,7 +126,7 @@ pub fn load_known_scopes(db: &Path) {
 ///   project's rules inside another is worse than serving fewer, because a
 ///   rule that does not apply here teaches the reader to skim past the block.
 ///
-/// THE DEFECT THIS CLOSES, measured on the live store (2026-08-03). Session
+/// Why: measured on the live store. Session
 /// start already scoped by project; the moment-of-action surface did not, so
 /// every moment-bound rule in the store competed for that surface's four
 /// slots in every project. The store holds 136 moment-bound rules belonging
@@ -196,7 +250,7 @@ pub fn registration_notice(
 /// to. The inventory `doctor` needs, because the two defects this module has
 /// now had are both of one shape - an item names a project nothing answers to
 /// - and neither was visible from any surface. A rule scoped out is
-/// indistinguishable from a rule that simply never matched.
+///   indistinguishable from a rule that simply never matched.
 ///
 /// `resolvable` is what the caller found by resolving every checkout it knows
 /// about; anything an item claims that is not in there is orphaned.
@@ -363,7 +417,7 @@ mod tests {
 
     // ------------------------------------- the two measured resolution bugs
 
-    /// THE DEFECT THIS PREVENTS (2026-08-03). 2.0 invented the marker name
+    /// Why: 2.0 invented the marker name
     /// `.thor-project` and nothing ever wrote one: the owner's machine holds
     /// five `.thor` markers and zero `.thor-project`. Resolution therefore
     /// always fell through to the git-root basename, which happened to equal
@@ -398,8 +452,8 @@ mod tests {
         assert_eq!(resolve_project(&repo).as_deref(), Some("new-key"));
     }
 
-    /// THE DEFECT THIS PREVENTS (2026-08-03). In a linked worktree `.git` is
-    /// a FILE pointing at `<main>/.git/worktrees/<slug>`. Resolution used to
+    /// Why: In a linked worktree `.git` is
+    /// a FILE pointing at `<main>/.git/worktrees/<slug>`. Resolution must not
     /// stop there and hand back the worktree's own basename - a generated
     /// slug - so every rule the repository owns was scoped out in the very
     /// checkout where the work was happening. Reproduced live before the fix:

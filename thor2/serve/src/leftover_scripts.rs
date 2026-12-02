@@ -66,7 +66,7 @@ const WRITE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 pub const HOLD_MARKER: &str = "Script file(s) were written outside any git repository";
 
 fn book_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -109,7 +109,7 @@ const LOCK_FILE: &str = "leftover-scripts.lock";
 
 /// The note file's lock (`store_dir::lock`).
 fn lock_book(db: &Path) -> store_dir::FileLock {
-    store_dir::lock(&db.parent().unwrap_or_else(|| Path::new(".")).join(LOCK_FILE))
+    store_dir::lock(&thor_core::sidecar::beside(db, LOCK_FILE))
 }
 
 // ------------------------------------------------------------ comparing paths
@@ -170,6 +170,7 @@ pub fn record_write(db: &Path, session_id: &str, agent: Option<&str>, tool_name:
 
 /// `record_write` with the git lookup passed in (`None` = unknown, which notes
 /// nothing).
+// Each argument is a different input of one operation, passed as they are by its 14 call sites; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn record_write_with(
     db: &Path,
@@ -209,14 +210,23 @@ pub fn record_write_with(
 
     let _lock = lock_book(db);
     let mut book = read_book(db);
+    // What nothing will read again goes in the same write: old sessions, and the subagents
+    // that were last heard of longer ago than the notes are kept.
     book.retain(|_, record| now - record.at < KEEP_SECS);
+    for record in book.values_mut() {
+        record.agents.retain(|_, last| now - *last < KEEP_SECS);
+    }
     let record = book.entry(session_id.to_string()).or_default();
     record.at = now;
     let key = normalize(&absolute_text);
-    if record.files.len() < MAX_FILES_PER_SESSION && !record.files.iter().any(|known| normalize(known) == key) {
+    let mut known: Vec<String> = record.files.iter().map(|file| normalize(file)).collect();
+    if record.files.len() < MAX_FILES_PER_SESSION && !known.contains(&key) {
         record.files.push(absolute_text);
+        known.push(key.clone());
     }
-    // The latest writer of the file decides who it belongs to.
+    // The latest writer of the file decides who it belongs to. A writer is only of use for a
+    // file that is noted (the hold looks writers up by noted file), so there are never more
+    // writers than `MAX_FILES_PER_SESSION`.
     match agent.filter(|a| !a.is_empty()) {
         Some(agent) => {
             record.writers.insert(key, agent.to_string());
@@ -226,6 +236,7 @@ pub fn record_write_with(
             record.writers.remove(&key);
         }
     }
+    record.writers.retain(|file, _| known.contains(file));
     write_book(db, &book);
 }
 
@@ -259,10 +270,13 @@ fn message(files: &[String], tools: &str) -> String {
 /// When the subagent `agent` of `session` last did anything, as its own
 /// transcript file (`agent-<id>.jsonl` under the session's folder, any depth)
 /// says, in unix seconds. `None` when no such file is found.
-fn agent_transcript_activity(root: Option<&Path>, session: &str, agent: &str) -> Option<i64> {
+///
+/// `transcripts` is the session's transcript listing (`attest::session_transcripts`), made once
+/// by the caller: a listing walks the whole transcripts folder, so it is never made per agent.
+fn agent_transcript_activity(transcripts: &[PathBuf], agent: &str) -> Option<i64> {
     let stem = format!("agent-{agent}");
-    crate::attest::session_transcripts(root?, session)
-        .into_iter()
+    transcripts
+        .iter()
         .filter(|file| file.file_stem().is_some_and(|s| s.to_string_lossy() == stem))
         .filter_map(|file| std::fs::metadata(file).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|since| since.as_secs() as i64)
@@ -274,8 +288,16 @@ fn agent_transcript_activity(root: Option<&Path>, session: &str, agent: &str) ->
 /// in one session. A file a still-running subagent wrote is neither listed nor
 /// marked.
 pub fn hold_reason(db: &Path, session_id: &str, now: i64) -> Option<String> {
-    let root = crate::attest::transcripts_root();
-    hold_reason_with(db, session_id, now, &|agent| agent_transcript_activity(root.as_deref(), session_id, agent))
+    let root = crate::claude_dirs::projects_dir();
+    hold_reason_listing(db, session_id, now, &|| root.as_deref().map(|root| crate::attest::session_transcripts(root, session_id)).unwrap_or_default())
+}
+
+/// `hold_reason` with the listing of the session's transcripts passed in. The listing is made
+/// at most once per call, the first time a subagent's activity is asked for, however many
+/// subagents the session has.
+pub fn hold_reason_listing(db: &Path, session_id: &str, now: i64, list_transcripts: &dyn Fn() -> Vec<PathBuf>) -> Option<String> {
+    let transcripts = std::cell::OnceCell::new();
+    hold_reason_with(db, session_id, now, &|agent| agent_transcript_activity(transcripts.get_or_init(list_transcripts), agent))
 }
 
 /// `hold_reason` with the subagents' last activity passed in (agent id to unix
@@ -548,6 +570,32 @@ mod tests {
         assert!(book.contains_key("new") && !book.contains_key("old"), "{:?}", book.keys().collect::<Vec<_>>());
     }
 
+    /// The note file's writers and agents were never cut (the real file was 430 KB): a session
+    /// that wrote many files by subagents kept every one, and a subagent never heard of again
+    /// stayed for ever.
+    #[test]
+    fn writers_are_capped_and_old_agents_are_forgotten() {
+        let fx = fixture();
+        let by = |agent: &str, name: &str, at: i64| {
+            let input = json!({ "file_path": fx.scratch.join(name).display().to_string() });
+            record_write_with(&fx.db, "s1", Some(agent), "Write", Some(&input), None, at, &outside_git);
+        };
+        for n in 0..MAX_FILES_PER_SESSION + 20 {
+            by("busy", &format!("f{n}.py"), NOW);
+        }
+        let record = read_book(&fx.db).remove("s1").unwrap();
+        assert_eq!(record.files.len(), MAX_FILES_PER_SESSION);
+        assert_eq!(record.writers.len(), MAX_FILES_PER_SESSION, "a writer is kept only for a noted file");
+
+        by("old-agent", "o.py", NOW);
+        by("other", "p.py", NOW + KEEP_SECS - 1);
+        let agents = |at_least: &str| read_book(&fx.db).remove("s1").unwrap().agents.contains_key(at_least);
+        assert!(agents("old-agent"), "not old yet");
+        by("other", "q.py", NOW + KEEP_SECS + 1);
+        assert!(!agents("old-agent") && !agents("busy"), "agents older than the notes are kept are dropped");
+        assert!(agents("other"));
+    }
+
     #[test]
     fn a_broken_note_file_starts_over() {
         let fx = fixture();
@@ -579,7 +627,7 @@ mod tests {
         assert_eq!(hold_reason(&fx.db, "s1", changed + 86_400), None);
     }
 
-    /// Owner decision 2026-11-01 (corrected): junk goes, a new tool replaces the
+    /// Owner (corrected): junk goes, a new tool replaces the
     /// old one, and anything usable or in doubt is deleted only after the
     /// owner's own yes. The hold still has its one way out (end the turn).
     #[test]
@@ -745,11 +793,32 @@ mod tests {
         std::fs::write(folder.join("agent-abc123.jsonl"), "{}\n").unwrap();
         std::fs::write(folder.join("agent-other.jsonl"), "{}\n").unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let seen = agent_transcript_activity(Some(root.path()), session, "abc123").expect("its transcript exists");
+        let listing = crate::attest::session_transcripts(root.path(), session);
+        let seen = agent_transcript_activity(&listing, "abc123").expect("its transcript exists");
         assert!((now - seen).abs() < 60, "{now} {seen}");
-        assert_eq!(agent_transcript_activity(Some(root.path()), session, "abc"), None, "a prefix is not the agent");
-        assert_eq!(agent_transcript_activity(Some(root.path()), "not-a-session", "abc123"), None);
-        assert_eq!(agent_transcript_activity(None, session, "abc123"), None);
+        assert_eq!(agent_transcript_activity(&listing, "abc"), None, "a prefix is not the agent");
+        let other = crate::attest::session_transcripts(root.path(), "not-a-session");
+        assert_eq!(agent_transcript_activity(&other, "abc123"), None);
+        assert_eq!(agent_transcript_activity(&[], "abc123"), None);
+    }
+
+    /// THE LISTING IS MADE ONCE. A session with many subagents listed its transcripts folder
+    /// once per subagent at every turn end.
+    #[test]
+    fn many_subagents_cost_one_listing_of_the_transcripts() {
+        let fx = fixture();
+        for n in 0..5 {
+            let file = make_script(&fx.scratch, &format!("helper{n}.py"));
+            write_by(&fx, "s1", &format!("agent{n}"), &file, mtime(&file));
+        }
+        let listings = std::cell::Cell::new(0);
+        let list = || {
+            listings.set(listings.get() + 1);
+            Vec::new()
+        };
+        let late = NOW * 2;
+        assert!(hold_reason_listing(&fx.db, "s1", late, &list).is_some());
+        assert_eq!(listings.get(), 1, "five subagents, one listing");
     }
 
     /// The field case: a running agent writes scratch scripts all the time
@@ -787,12 +856,15 @@ mod tests {
     fn a_lock_left_by_a_dead_hook_does_not_stop_the_note() {
         let fx = fixture();
         let lock = fx.db.parent().unwrap().join(LOCK_FILE);
-        std::fs::write(&lock, "").unwrap();
-        // Not stale yet: the change waits a second, then goes on without the lock.
+        // A lock a hook that died left long ago (a foreign process id, a modified time an hour ago):
+        // its age says the holder is gone, so the note takes it over and is written.
+        std::fs::write(&lock, (std::process::id() + 1).to_string()).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::OpenOptions::new().write(true).open(&lock).unwrap().set_modified(old).unwrap();
         let started = std::time::Instant::now();
         write(&fx, "s1", "Write", &fx.scratch.join("fix.py"));
         assert_eq!(noted(&fx, "s1").len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(lock.exists(), "a lock this call did not take is not removed");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(!lock.exists(), "the lock this call took over is released again");
     }
 }

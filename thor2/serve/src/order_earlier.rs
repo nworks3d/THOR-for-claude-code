@@ -69,7 +69,7 @@ pub enum Owns {
 }
 
 fn owner_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(OWNER_FILE)
+    thor_core::sidecar::beside(db, OWNER_FILE)
 }
 
 /// The owner on file, `None` when there is none or the file is unreadable (the
@@ -83,7 +83,7 @@ pub fn owner_on_file(db: &Path) -> Option<Owner> {
 const WAITING_FILE: &str = "order-waiting.json";
 
 fn waiting_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(WAITING_FILE)
+    thor_core::sidecar::beside(db, WAITING_FILE)
 }
 
 fn waiting_since(db: &Path) -> Option<i64> {
@@ -180,19 +180,13 @@ pub enum Entry {
     Setup,
 }
 
-/// The words that make an answer a refusal, lower case, whole words only.
-const REFUSAL_WORDS: [&str; 11] = ["no", "nee", "neen", "niet", "geen", "nein", "nicht", "kein", "non", "nope", "nah"];
-
+/// The words of `text`, lower case, for finding the item NUMBERS a quoted answer
+/// names; no word of an answer is ever read as a "yes" or a "no" (see `judge`).
 fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
-/// Whether `text` holds a refusal word (any language of the list above).
-pub fn has_refusal_word(text: &str) -> bool {
-    words(text).iter().any(|w| REFUSAL_WORDS.contains(&w.as_str()))
-}
-
-/// How many numbered items a proposal holds: the length of the run 1, 2, 3 ...
+/// How many numbered items a proposal holds: the length of the run 1, 2, 3...
 /// of lines that start with a number. Whatever symbols come first on a line
 /// are skipped (a bullet, bold stars, a quote mark, a heading hash, an emoji,
 /// a table bar), and the number may be followed by a dot, a bracket, a
@@ -408,11 +402,9 @@ pub enum Verdict {
 pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str>) -> Verdict {
     let proposal = timeline.iter().position(|e| matches!(e, Entry::Proposal { .. }));
     let Some(p) = proposal else {
-        return Verdict::Owed(format!(
-            "No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
+        return Verdict::Owed("No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
              settles this by itself; otherwise write the numbered proposal of THE TIDY STEP in the person's language, as a numbered list \
-             (a line starting with 1.) in the message right after the inventory call, then wait for their answer"
-        ));
+             (a line starting with 1.) in the message right after the inventory call, then wait for their answer".to_string());
     };
     let Entry::Proposal { items, .. } = timeline[p] else { unreachable!() };
     let after: Vec<(i64, &str)> = timeline[p + 1..]
@@ -435,14 +427,14 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     let is_question = |t: &str| t.trim().ends_with('?');
     let first_tidy = evidence.iter().filter(|e| e.kind == "tidy" && e.at >= proposal_at).map(|e| e.at).min();
     let first_real: Option<(i64, &str)> = after.iter().find(|(_, t)| !is_question(t)).copied();
-    let last_before = |t: i64| after.iter().filter(|(a, _)| *a <= t).last().copied();
+    let last_before = |t: i64| after.iter().rfind(|(a, _)| *a <= t).copied();
     let answer_msg: Option<(i64, &str)> = match (first_real, first_tidy) {
         (Some((at, _)), Some(t)) if at > t => last_before(t).or(first_real),
         (Some(f), _) => Some(f),
         (None, Some(t)) => last_before(t),
         (None, None) => None,
     };
-    let (first_at, first_text) = answer_msg.unwrap_or((i64::MAX, ""));
+    let first_at = answer_msg.map_or(i64::MAX, |(at, _)| at);
     let tidy_after = answer_msg.is_some() && evidence.iter().any(|e| e.kind == "tidy" && e.at >= first_at);
 
     // THE REFUSAL ROUTE. The assistant files the Report quoting, exactly and
@@ -489,17 +481,15 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     if refusal_found && tidy_after {
         return Verdict::Settled("part carried out by install --tidy, part refused in the person's own words".to_string());
     }
-    if tidy_after && !has_refusal_word(first_text) {
-        return Verdict::Settled("carried out by install --tidy after the person's answer".to_string());
-    }
+    // THE TIDY SETTLES IT. `install --tidy` ran after the person's answer:
+    // that is a carried-out answer, whatever words it held. No list of refusal words
+    // is read, or a plain yes such as "ja, geen probleem" would keep the end of every
+    // turn held until a Report quoted it as if it were a refusal. What the person refused is told by the
+    // quote the assistant files (above), which names items or refuses all; a
+    // refusal nobody quoted leaves those items exactly as they were, which is
+    // what refusing them means.
     if tidy_after {
-        // The answer holds a refusal word but no valid answer Report covers it.
-        return Verdict::Owed(format!(
-            "`install --tidy` ran, but the person's answer holds a refusal for some items. File the Report '{}' (kind report, \
-             no project) that quotes the refusal exactly, between double quotes{}",
-            model::store::ORDER_ANSWER_ID,
-            quote_problem.map(|p| format!(" (what is wrong now: {p})")).unwrap_or_default()
-        ));
+        return Verdict::Settled("carried out by install --tidy after the person's answer".to_string());
     }
     if refusal_found {
         return Verdict::Owed(
@@ -554,12 +544,15 @@ mod tests {
         assert_eq!(confirm_with_record(&db, "s", forged), vec![proposal(2)]);
     }
 
+    /// A yes that holds a word like "no", "niet", "geen" or "non" is a yes.
+    /// The tidy that ran after it settles the step; no word of an answer is read
+    /// as a refusal (the quote the assistant files is what says "no").
     #[test]
-    fn refusal_words_are_whole_words() {
-        assert!(has_refusal_word("2 no, because it is private"));
-        assert!(has_refusal_word("Nee, liever niet"));
-        assert!(!has_refusal_word("yes, go ahead, nothing to add"));
-        assert!(!has_refusal_word("ja graag, mooi voorstel"));
+    fn a_yes_that_holds_a_word_like_no_or_geen_is_still_a_yes() {
+        for said in ["ja, geen probleem", "yes, no problem", "ja, doe maar, niet moeilijk", "oui, non-stop alles", "ja, kein Problem", "yes please, nothing else"] {
+            let t = [proposal(2), person(20, said)];
+            assert!(matches!(judge(&t, &[tidy_at(25)], None), Verdict::Settled(_)), "{said}");
+        }
     }
 
     #[test]
@@ -710,8 +703,9 @@ mod tests {
         let answer = "\"yes, but 2 no, because it is private\"";
         assert!(matches!(judge(&t, &[], Some(answer)), Verdict::Owed(m) if m.contains("install --tidy")));
         assert!(matches!(judge(&t, &[tidy_at(30)], Some(answer)), Verdict::Settled(_)));
-        // Tidy ran but the refusal is not on file.
-        assert!(matches!(judge(&t, &[tidy_at(30)], None), Verdict::Owed(m) if m.contains("order-earlier-work-answer")));
+        // The tidy ran and no refusal was quoted: the tidy settles it. What the person
+        // refused stays exactly as it was; no word of the answer is read as a "no".
+        assert!(matches!(judge(&t, &[tidy_at(30)], None), Verdict::Settled(_)));
     }
 
     #[test]

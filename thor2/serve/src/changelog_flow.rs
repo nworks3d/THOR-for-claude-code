@@ -57,7 +57,7 @@ pub fn key_of(project: &str) -> String {
 }
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read_map(file: &Path) -> BTreeMap<String, String> {
@@ -117,7 +117,7 @@ pub fn set(db: &Path, project: &str, on: bool) -> Result<Change, String> {
     }
     map.insert(key, word.to_string());
     let text = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
-    crate::store_dir::write(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    crate::store_dir::write_durable(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
     Ok(if before.is_none() { Change::Recorded } else { Change::Switched })
 }
 
@@ -161,7 +161,7 @@ pub fn commit_line(project: &str, install: &str, db: &Path) -> String {
 /// remembered so the rest of the session stays quiet. A file that cannot be
 /// read or written means the line is shown, never lost.
 pub fn ask_once_this_session(db: &Path, session_id: &str, project: &str, record: bool) -> bool {
-    let file = db.parent().unwrap_or_else(|| Path::new(".")).join(ASKED_FILE);
+    let file = thor_core::sidecar::beside(db, ASKED_FILE);
     let entry = format!("{session_id}\t{}", key_of(project));
     let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
     let mut asked: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

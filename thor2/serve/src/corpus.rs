@@ -3,7 +3,7 @@
 //! tried against what really happened (`sweep`) instead of against the few
 //! forms its writer thought of.
 //!
-//! WHY IT EXISTS. Two one-off sweeps on 2026-10-09 replayed 146,000 real calls
+//! WHY IT EXISTS. Two one-off sweeps replayed 146,000 real calls
 //! through the guard and 6,600 real replies through the Response Guard. They
 //! found 12 rules that refused calls which were fine and 21 answer-guard
 //! triggers that were false - none of which a review of reports had shown. A
@@ -106,19 +106,15 @@ const COMMANDS_KEPT: usize = 200;
 const WHY_CLIP: usize = 700;
 
 pub fn calls_path(db: &Path) -> PathBuf {
-    sidecar(db, CALLS_FILE)
+    thor_core::sidecar::beside(db, CALLS_FILE)
 }
 
 pub fn replies_path(db: &Path) -> PathBuf {
-    sidecar(db, REPLIES_FILE)
+    thor_core::sidecar::beside(db, REPLIES_FILE)
 }
 
 fn cursor_path(db: &Path) -> PathBuf {
-    sidecar(db, CURSOR_FILE)
-}
-
-fn sidecar(db: &Path, name: &str) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(name)
+    thor_core::sidecar::beside(db, CURSOR_FILE)
 }
 
 fn is_false(b: &bool) -> bool {
@@ -242,21 +238,26 @@ fn scrubbed(value: &Value, limit: usize, cut: &mut bool) -> Value {
     }
 }
 
+/// What the Stop knows of one reply the guard judged, for `reply_row`.
+#[derive(Clone, Copy)]
+pub struct ReplyJudged<'a> {
+    pub t: i64,
+    pub session: &'a str,
+    pub subagent: bool,
+    pub owner_reads: bool,
+    pub cwd: &'a str,
+    pub reply: &'a str,
+    pub prompt: &'a str,
+    pub commands: &'a [String],
+    pub held: bool,
+    pub warn: bool,
+    pub why: &'a str,
+}
+
 /// The reply row for one reply the guard judged. `reply`, `prompt` and
 /// `commands` are what the Stop already read; nothing is read again here.
-pub fn reply_row(
-    t: i64,
-    session: &str,
-    subagent: bool,
-    owner_reads: bool,
-    cwd: &str,
-    reply: &str,
-    prompt: &str,
-    commands: &[String],
-    held: bool,
-    warn: bool,
-    why: &str,
-) -> ReplyRow {
+pub fn reply_row(judged: &ReplyJudged) -> ReplyRow {
+    let ReplyJudged { t, session, subagent, owner_reads, cwd, reply, prompt, commands, held, warn, why } = *judged;
     let (reply, cut) = clip(reply, REPLY_CLIP);
     ReplyRow {
         t,
@@ -358,16 +359,31 @@ pub fn prune_file(path: &Path, cap: u64, now: i64) {
         out.push_str(line);
         out.push('\n');
     }
-    let tmp = path.with_extension("jsonl.tmp");
-    if std::fs::write(&tmp, out).is_ok() && std::fs::rename(&tmp, path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
+    // Written through `store_dir::write`: one temporary file per
+    // writer and a rename, so two writers never share a temporary file and no reader sees half.
+    let _ = crate::store_dir::write(path, out);
 }
 
 /// Keep both files to their window and cap (the sweep calls this).
 pub fn prune(db: &Path, now: i64) {
     prune_file(&calls_path(db), CALLS_CAP_BYTES, now);
     prune_file(&replies_path(db), REPLIES_CAP_BYTES, now);
+}
+
+/// `prune` for a file that is only cut when it holds a line older than `KEEP_DAYS`, which the
+/// first line tells (lines are appended in time order): reading one line costs nothing, so a
+/// session start can ask it. A first line that is no corpus line counts as old.
+pub fn prune_if_old(db: &Path, now: i64) {
+    for (path, cap) in [(calls_path(db), CALLS_CAP_BYTES), (replies_path(db), REPLIES_CAP_BYTES)] {
+        let Ok(file) = std::fs::File::open(&path) else { continue };
+        let mut first = String::new();
+        if std::io::BufRead::read_line(&mut std::io::BufReader::new(file), &mut first).unwrap_or(0) == 0 {
+            continue;
+        }
+        if line_time(first.trim_end()).is_none_or(|t| t < now - KEEP_DAYS * 86_400) {
+            prune_file(&path, cap, now);
+        }
+    }
 }
 
 /// Every call of the corpus, oldest first, each with the late results already
@@ -458,11 +474,12 @@ pub fn select_calls_until(
     let mut patches: HashMap<String, CallRow> = HashMap::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut lines_read = 0u64;
-    for line in std::io::BufReader::new(file).lines() {
-        let Ok(line) = line else { break };
-        read_bytes += line.len() as u64 + 1;
+    // A line that is not valid text is read with its bad bytes replaced and counted by its real
+    // size: stopping there kept the reading at that line for good.
+    for (line, len) in crate::attest::text_lines_with_len(std::io::BufReader::new(file)) {
+        read_bytes += len;
         lines_read += 1;
-        if lines_read % 512 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines_read.is_multiple_of(512) && deadline.is_some_and(|d| Instant::now() >= d) {
             stopped = Some(ScanStopped { read_bytes, file_bytes, calls_seen });
             break;
         }
@@ -656,10 +673,7 @@ fn save_cursor(db: &Path, cursor: &Cursor, now: i64) {
     let from = now - (KEEP_DAYS + 1) * 86_400;
     let kept = Cursor { files: cursor.files.iter().filter(|(_, c)| c.at >= from).map(|(k, v)| (k.clone(), v.clone())).collect() };
     if let Ok(text) = serde_json::to_string(&kept) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        let _ = crate::store_dir::write(&path, text);
     }
 }
 
@@ -788,7 +802,7 @@ pub fn read_slice(
         lines += 1;
         // The time ran out: this line was read but not used, so it is not
         // consumed - the next read starts at it.
-        if lines % 256 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
             slice.complete = false;
             break;
         }
@@ -985,7 +999,7 @@ pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Ins
         }
         consumed += n as u64;
         lines += 1;
-        if lines % 256 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
             out.complete = false;
             consumed = turn_start.unwrap_or(line_start);
             break;
@@ -1043,7 +1057,7 @@ pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Ins
                     let t = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::eval_filing::unix_of_timestamp).unwrap_or(0);
                     let cwd = v.get("cwd").and_then(|c| c.as_str()).unwrap_or_default();
                     let sidechain = v.get("isSidechain").and_then(|s| s.as_bool()).unwrap_or(false);
-                    let mut row = reply_row(t, &ctx.session, ctx.agent || sidechain, false, cwd, &reply, &prompt, &commands, !said.is_empty(), false, &said.join("  ||  "));
+                    let mut row = reply_row(&ReplyJudged { t, session: &ctx.session, subagent: ctx.agent || sidechain, owner_reads: false, cwd, reply: &reply, prompt: &prompt, commands: &commands, held: !said.is_empty(), warn: false, why: &said.join("  ||  ") });
                     row.b.clear(); // read back from a transcript: the build that judged it is unknown
                     if !v.get("sessionId").and_then(|s| s.as_str()).unwrap_or_default().is_empty() {
                         row.s = v["sessionId"].as_str().unwrap_or_default().chars().take(8).collect();
@@ -1131,18 +1145,20 @@ fn folder_name(root: &Path, file: &Path) -> String {
         .to_string()
 }
 
+/// The settings of one recording pass (`record_files`).
+#[derive(Clone, Copy)]
+pub struct FilesPass<'a> {
+    pub fallback_project: Option<&'a str>,
+    pub build: &'a str,
+    /// How many bytes a file with no cursor yet is read from its end.
+    pub first_read_bytes: u64,
+    pub budget: Duration,
+}
+
 /// Record the new tool calls of `files` (transcript files under `root`),
 /// resuming each from its cursor, for at most `budget`.
-pub fn record_files(
-    db: &Path,
-    root: &Path,
-    files: &[PathBuf],
-    fallback_project: Option<&str>,
-    build: &str,
-    first_read_bytes: u64,
-    budget: Duration,
-    now: i64,
-) -> Recorded {
+pub fn record_files(db: &Path, root: &Path, files: &[PathBuf], pass: &FilesPass, now: i64) -> Recorded {
+    let FilesPass { fallback_project, build, first_read_bytes, budget } = *pass;
     let mut recorded = Recorded { complete: true, ..Default::default() };
     if crate::store_dir::is_held(&calls_path(db)) || !crate::plan::recording_on(db) {
         return recorded;
@@ -1214,7 +1230,7 @@ pub fn record_session(
             files.push(named.to_path_buf());
         }
     }
-    record_files(db, root, &files, fallback_project, crate::BUILD_ID, FIRST_READ_BYTES, Duration::from_millis(STOP_BUDGET_MS), now)
+    record_files(db, root, &files, &FilesPass { fallback_project, build: crate::BUILD_ID, first_read_bytes: FIRST_READ_BYTES, budget: Duration::from_millis(STOP_BUDGET_MS) }, now)
 }
 
 /// What a backfill did.
@@ -1250,7 +1266,7 @@ pub fn backfill(db: &Path, root: &Path, budget: Duration, now: i64) -> Backfille
             out.complete = false;
             break;
         }
-        let done = record_files(db, root, chunk, None, "", 256 * 1024 * 1024, left, now);
+        let done = record_files(db, root, chunk, &FilesPass { fallback_project: None, build: "", first_read_bytes: 256 * 1024 * 1024, budget: left }, now);
         out.files_read += done.files;
         out.calls += done.calls;
         if !done.complete {

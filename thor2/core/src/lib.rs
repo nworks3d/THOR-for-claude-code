@@ -9,9 +9,12 @@ pub mod ledger;
 pub mod app_data;
 pub mod copy_mode;
 pub mod json_config;
+pub mod file_write;
+pub mod process;
+pub mod sidecar;
 
 /// True when `arg` is either spelling of the version flag. THE GAP THIS
-/// CLOSES: verified 2026-09-08 by grepping every binary in the workspace for
+/// CLOSES: by grepping every binary in the workspace for
 /// `CARGO_PKG_VERSION` and finding it nowhere - no binary answered
 /// `--version`, `status` carried no version line, and MCP's own serverInfo
 /// showed only the SDK's version, so a client's tool list, a pasted bug
@@ -459,7 +462,7 @@ mod comprehensive_tests {
             .unwrap()
             .this_hash;
 
-        let result = store.append_resolve("s1", "l1", "cli", "e1", &rev_a, &[rev_b.clone()]);
+        let result = store.append_resolve("s1", "l1", "cli", "e1", &rev_a, std::slice::from_ref(&rev_b));
         assert!(
             result.is_err(),
             "a resolve citing a stale head-set must be rejected"
@@ -534,7 +537,7 @@ mod comprehensive_tests {
             .unwrap()
             .this_hash;
 
-        let result = store.append_resolve("s1", "l1", "cli", "e1", "never-a-head", &[rev_a.clone()]);
+        let result = store.append_resolve("s1", "l1", "cli", "e1", "never-a-head", std::slice::from_ref(&rev_a));
         assert!(
             result.is_err(),
             "a keep_rev that was never a head must be rejected"

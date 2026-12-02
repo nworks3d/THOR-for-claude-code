@@ -1,7 +1,7 @@
 //! `mcp --db <path>`: serve the agent surface over stdio for one store.
 //! Never creates the store (see `EventStore::open_existing`'s own doc comment)
 //! - a typo'd `--db` is a plain startup error, not a fresh, healthy-looking
-//! empty memory.
+//!   empty memory.
 //!
 //! `--code-index-db` and `--repo` are optional and go together: without them
 //! the `search_code` tool still exists and says plainly that no index is
@@ -66,7 +66,11 @@ fn resolve_code_index(root: &Path) -> Option<mcp::CodeIndexPaths> {
     // The index is named by the folder itself, not by the project it is filed
     // under: the git hook that refreshes it has no memory to ask.
     let project = serve::project::folder_own_name(&cwd)?;
-    let repo = serve::project::git_root(&cwd)?;
+    serve::project::git_root(&cwd)?;
+    // The checkout the session stands in, a linked worktree included: the answer is measured
+    // against the files it really works on, and says so when the index was read from the main
+    // checkout, instead of measuring the main checkout and reading "checkout matches".
+    let repo = serve::project::checkout_top(&cwd);
     let index_db = root.join(format!("{project}.db"));
     index_db.exists().then_some(mcp::CodeIndexPaths { index_db, repo })
 }

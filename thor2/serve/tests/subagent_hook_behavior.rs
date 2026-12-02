@@ -1,4 +1,4 @@
-//! Renamed 2026-08-05 from `subagent_session_start_suppression.rs`: that file
+//! from `subagent_session_start_suppression.rs`: that file
 //! tested a `SessionStart` subagent GATE that was removed from
 //! `serve/src/bin/serve.rs` as dead code. Claude Code's own hooks
 //! documentation, verified after that gate was written, confirms
@@ -16,7 +16,7 @@
 //!   `SessionStart` (this was always true and remains true with no gate on
 //!   that arm at all);
 //! - a subagent's own moment-of-action (`PreToolUse`) surface still fires
-//!   normally - `render::FRAMING_LINE` (a real, live fix, untouched by this
+//!   normally - `render::FRAMING_LINE`
 //!   file's rename) is what makes that surface safe to read as background
 //!   rather than an order, and this test keeps proving it.
 
@@ -101,7 +101,7 @@ fn the_owners_own_main_session_still_gets_the_standing_rules_block() {
     assert!(out.contains("standing rule g1"), "the main session must still see it, got: {out}");
 }
 
-/// The narrow scope of the ORIGINAL fix this file used to test (step 2,
+/// The narrow scope of the original fix this file tests (
 /// `render::FRAMING_LINE`), still real and still worth pinning: a subagent's
 /// own PreToolUse (moment of action) is untouched. Suppressing safety-
 /// relevant, command-specific facts for a subagent about to run something

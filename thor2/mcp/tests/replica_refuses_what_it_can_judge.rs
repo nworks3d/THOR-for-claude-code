@@ -1,4 +1,4 @@
-//! A replica judges on the spot what it can (step 8, F13), through its real
+//! A replica judges on the spot what it can, through its real
 //! HTTP door (`mcp --http ... --capture-inbox ...`).
 //!
 //! A replica queues a write for the main machine, and a refusal there reaches
@@ -22,7 +22,7 @@ fn replica() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     (tmp, db, inbox)
 }
 
-/// Owner decision 2026-10-26 ("the report is made where the session runs"): a
+/// Owner ("the report is made where the session runs"): a
 /// weekly-check report is no longer refused at a replica. It is queued, and
 /// the reply says it counts once the main machine has its proof. The
 /// main machine holds it until the attestation arrives (`ops::drain`).

@@ -169,7 +169,7 @@ impl VectorStore {
     /// as "no semantic opinion" and falls back to the text-only hits.
     /// For each id, the vector of the part that best matches `query_vec`.
     ///
-    /// THE DEFECT THIS CLOSES, measured 2026-08-16 on the owner's own store.
+    /// Why: on the owner's own store.
     /// One vector per item averages a whole document into a point that is close
     /// to nothing in particular, and the longer the item the worse it gets. A
     /// stored pizza recipe scored 0.490 against a question about its own
@@ -183,7 +183,7 @@ impl VectorStore {
     /// EVERY stored part of each id, in part order - the whole vector set an
     /// item carries, not one chosen chunk.
     ///
-    /// WHY THIS EXISTS (2026-09-19). `get_many_best` above needs the query
+    /// WHY THIS EXISTS. `get_many_best` above needs the query
     /// vector to pick a chunk, so a caller that scores MANY queries against
     /// the same store either re-reads the sidecar once per query or scores
     /// the wrong chunk. The recall harness took the second road by calling
@@ -259,7 +259,7 @@ fn blob_to_f32(b: &[u8]) -> Option<Vec<f32>> {
     if b.is_empty() || !b.len().is_multiple_of(4) {
         return None;
     }
-    Some(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Some(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
 /// A content fingerprint for staleness detection: two different texts almost
@@ -270,6 +270,9 @@ fn content_hash(text: &str) -> String {
     hasher.update(text.as_bytes());
     format!("{:x}", hasher.finalize())
 }
+
+/// One embedded part of an item: id, part, content hash, vector.
+type EmbeddedPart = (String, usize, String, Vec<f32>);
 
 /// Turn a batch of live items into the flat `(id, part, hash, vector)` rows
 /// `upsert_parts` expects. THE ONE PLACE `build` and `refresh` both chunk and
@@ -283,7 +286,7 @@ fn content_hash(text: &str) -> String {
 /// embedder truncates at 1000 characters, so everything past that in a long
 /// item never reached the model at all; and a single vector for a whole
 /// document averages every subject in it into a point near none of them.
-/// Measured 2026-08-16 - see `VectorStore::get_many_best` for the numbers.
+/// - see `VectorStore::get_many_best` for the numbers.
 ///
 /// A short item yields exactly one part, so its stored vector is bit for bit
 /// what it was before parts existed. That is what keeps the ranking that was
@@ -297,7 +300,7 @@ fn content_hash(text: &str) -> String {
 /// behaviour change nobody asked for, from a data migration. With the whole
 /// item at 0, an older binary behaves exactly as it always did, and only a
 /// binary that knows about parts sees the improvement.
-fn embed_rows(embedder: &mut Embedder, items: &[&LiveItem]) -> Result<Vec<(String, usize, String, Vec<f32>)>> {
+fn embed_rows(embedder: &mut Embedder, items: &[&LiveItem]) -> Result<Vec<EmbeddedPart>> {
     let mut flat_ids: Vec<(String, usize, String)> = Vec::new();
     let mut flat_texts: Vec<String> = Vec::new();
     for li in items {
@@ -516,7 +519,7 @@ mod split_tests {
         assert_eq!(split_for_embedding(text), vec![text.to_string()]);
     }
 
-    /// THE DEFECT THIS PREVENTS, measured 2026-08-16: the embedder truncates at
+    /// Why: the embedder truncates at
     /// 1000 characters, so everything past that in a long item never reached
     /// the model. Every part must therefore stay under that bound.
     #[test]
@@ -530,7 +533,7 @@ mod split_tests {
         }
     }
 
-    /// THE HANG THIS PREVENTS, hit on the real store 2026-08-16: when the only
+    /// Why: when the only
     /// boundary inside the bound sits at position 0, the cut consumed nothing
     /// and the loop spun forever. A build that never returns is worse than one
     /// that splits a word, so a cut is never allowed to be zero.
@@ -712,7 +715,7 @@ mod tests {
         assert!(vs.delete_ids(&["nope".to_string()]).is_ok());
     }
 
-    // -------------------------------------------------------------- report()
+    // -------------------------------------------------------------- report
 
     #[test]
     fn report_on_a_never_built_sidecar_counts_everything_missing() {
@@ -802,7 +805,7 @@ mod tests {
         assert_eq!(r.live_count, 0, "a Lookup item must never be counted in the semantic population");
     }
 
-    // ------------------------------------------------------------- refresh()
+    // ------------------------------------------------------------- refresh
 
     /// The real per-user semantic model, when this machine actually has one.
     /// Every `refresh` test below that needs to embed something for real
@@ -828,11 +831,11 @@ mod tests {
             .collect()
     }
 
-    /// THE DEFECT THIS PREVENTS: two independent write paths (a full rebuild
+    /// Why: two independent write paths (a full rebuild
     /// and an incremental refresh) that quietly embedded the same text
     /// differently would be a split-brain no `report` count could ever catch
     /// - a search's ranking would silently depend on WHICH path happened to
-    /// write an item last.
+    ///   write an item last.
     #[test]
     fn refresh_embeds_missing_and_stale_but_leaves_unchanged_alone() {
         let Some(model_dir) = require_model() else {
@@ -875,7 +878,7 @@ mod tests {
         assert_eq!(all_parts(&vs, "unchanged"), vec![v(0.222)], "an unchanged item's stored vector must not move at all");
     }
 
-    /// THE DEFECT THIS PREVENTS: an id that was retracted, diverged away, or
+    /// Why: an id that was retracted, diverged away, or
     /// otherwise stopped being live must not go on answering searches forever
     /// just because nobody has run a full rebuild since it left.
     #[test]
@@ -907,7 +910,7 @@ mod tests {
         assert!(stored.contains_key("still-here"), "the still-live item's vector must remain");
     }
 
-    /// THE DEFECT THIS PREVENTS: a first catch-up over hundreds of missing
+    /// Why: a first catch-up over hundreds of missing
     /// items must never turn one hourly run into an unbounded one - `budget`
     /// is how `ops::sync`'s hourly job stays short, and this pins that a
     /// budget of N really does stop at N, leaving the rest for next time.

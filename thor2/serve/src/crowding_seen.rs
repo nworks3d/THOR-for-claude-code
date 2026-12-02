@@ -1,7 +1,7 @@
 //! What the crowding check has already looked at, per session.
 //!
 //! The crowding check (`crowding_debt` in the serve binary) asks about the notes
-//! a session wrote. Looking at one costs tens of milliseconds, and it used to
+//! a session wrote. Looking at one costs tens of milliseconds, and it must not
 //! look at every note written since the session began at every Stop, so a long
 //! session paid more with each note it wrote. This keeps, per session, the
 //! highest log position already examined and the notes that were found in debt
@@ -27,12 +27,22 @@ pub struct Seen {
     pub seq: i64,
     /// Notes still owed an answer, in the order they were written.
     pub pending: Vec<String>,
+    /// Notes written above the session's start that belong to ANOTHER project than the one
+    /// the session works in (`elsewhere_for`). They are not this session's to answer while it
+    /// stays there, so they are not read again at every Stop: a day-long
+    /// conversation can carry hundreds of them, and reading each from the store at the end of
+    /// every turn costs more than a second. They are looked at again when the session's project changes.
+    #[serde(default)]
+    pub elsewhere: Vec<String>,
+    /// The project the session worked in when `elsewhere` was set aside.
+    #[serde(default)]
+    pub elsewhere_for: Option<String>,
     /// When this session last had a Stop, unix seconds.
     pub at: i64,
 }
 
 pub fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn read_all(db: &Path) -> BTreeMap<String, Seen> {
@@ -51,7 +61,8 @@ pub fn load(db: &Path, session: &str) -> Option<Seen> {
 pub fn save(db: &Path, session: &str, mut seen: Seen, now: i64) {
     let mut all = read_all(db);
     if let Some(old) = all.get(session) {
-        if old.seq == seen.seq && old.pending == seen.pending && now - old.at < 24 * 3600 {
+        let same = old.seq == seen.seq && old.pending == seen.pending && old.elsewhere == seen.elsewhere && old.elsewhere_for == seen.elsewhere_for;
+        if same && now - old.at < 24 * 3600 {
             return;
         }
     }
@@ -77,8 +88,8 @@ mod tests {
     fn saved_progress_is_read_back() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
-        save(&db, "s", Seen { seq: 9, pending: vec!["a".into()], at: 0 }, 1_000);
-        assert_eq!(load(&db, "s"), Some(Seen { seq: 9, pending: vec!["a".into()], at: 1_000 }));
+        save(&db, "s", Seen { seq: 9, pending: vec!["a".into()], ..Default::default() }, 1_000);
+        assert_eq!(load(&db, "s"), Some(Seen { seq: 9, pending: vec!["a".into()], at: 1_000, ..Default::default() }));
     }
 
     #[test]

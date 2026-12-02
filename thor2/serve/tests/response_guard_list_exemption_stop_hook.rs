@@ -1,5 +1,5 @@
 //! `respond::guard_verdict`'s `list_request_any_of` exemption (FALSE BLOCK A,
-//! reported by the owner from other sessions, fixed 2026-09-07) - end to end,
+//! reported by the owner from other sessions,) - end to end,
 //! through the real compiled `serve hook` binary, the same discipline every
 //! sibling Stop-hook test file in this directory uses
 //! (`response_guard_stop_hook.rs` for the plain BLOCK path,
@@ -106,7 +106,7 @@ fn long_list_reply() -> String {
     s
 }
 
-/// THE DEFECT THIS PREVENTS (FALSE BLOCK A), proven through the real
+/// Why: (FALSE BLOCK A), proven through the real
 /// binary's own transcript-reading code path, not just the pure parser: a
 /// list the owner explicitly asked for, read back out of a REAL transcript
 /// file via `transcript_path`, must not be blocked for its length.

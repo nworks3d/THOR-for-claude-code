@@ -1,4 +1,4 @@
-//! THE WEEKLY CHECK ON A READ-ONLY COPY (owner decision 2026-10-26: "the report
+//! THE WEEKLY CHECK ON A READ-ONLY COPY (owner "the report
 //! is made where the session runs").
 //!
 //! A copy cannot write the log, so it cannot start an evaluation or file a
@@ -19,7 +19,7 @@
 //!    a configured connector, or THOR tools in this session's own transcript),
 //!    the Stop holds the turn with a copy-specific ask: judge, correct, and
 //!    file the report with `mcp__thor__remember` (kind report, tag
-//!    evaluation-report). The connector queues it and answers "queued ...
+//!    evaluation-report). The connector queues it and answers "queued...
 //!    capture <id>".
 //! 2. At the next Stop, THOR reads Claude Code's own transcript of the session
 //!    (`find_filing`): the filing must be a real tool call of that session with
@@ -501,7 +501,7 @@ pub struct Ask {
 }
 
 pub fn state_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("copy-eval.json")
+    thor_core::sidecar::beside(db, "copy-eval.json")
 }
 
 pub fn read_state(db: &Path) -> CopyEvalState {
@@ -510,7 +510,7 @@ pub fn read_state(db: &Path) -> CopyEvalState {
 
 fn write_state(db: &Path, state: &CopyEvalState) {
     if let Ok(text) = serde_json::to_string(state) {
-        let _ = std::fs::write(state_path(db), text);
+        let _ = crate::store_dir::write_always(&state_path(db), text);
     }
 }
 
@@ -653,17 +653,7 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
         }
         let facts = crate::usefulness::update_eval_debt_state(&store, db, Some(&project), now);
         let stop_here = folder_project == Some(project.as_str());
-        let decision = crate::usefulness::stop_decision(
-            &store,
-            &facts,
-            &project,
-            session,
-            &timeline,
-            stop_here,
-            true,
-            now,
-            crate::usefulness::cadence_in(db),
-        );
+        let decision = crate::usefulness::stop_decision(&store, &facts, &project, session, &crate::usefulness::StopFacts { timeline: &timeline, stop_here, first_stop_is_free: true, now_unix: now, cadence: crate::usefulness::cadence_in(db) });
         if !matches!(decision, crate::usefulness::StopDecision::Ask(_)) {
             continue;
         }
@@ -710,7 +700,7 @@ impl Pending {
     }
 
     pub fn write(&self, db: &Path) -> std::io::Result<()> {
-        std::fs::write(pending_path(db), serde_json::to_string(self).unwrap_or_default())
+        crate::store_dir::write_always(&pending_path(db), serde_json::to_string(self).unwrap_or_default())
     }
 
     pub fn is_empty(&self) -> bool {

@@ -1,7 +1,7 @@
 //! Does this rule's check actually refuse anything? Answered by trying it,
 //! not by reading it.
 //!
-//! THE DEFECT THIS CLOSES, named by the owner on 2026-08-09: "the gate must
+//! Why: named by the owner "the gate must
 //! not just store something as important - it has to be PROVEN working."
 //!
 //! Until now a rule counted as armed the moment somebody wrote a check on it.
@@ -26,11 +26,11 @@
 //! command can. Reach is still worth proving, because the shape that fails it
 //! is the one that looks strongest and can never fire.
 //!
-//! SCOPE, WIDENED 2026-09-24 (the second half of this file's own defect: a
+//! SCOPE, WIDENED (the second half of this file's own defect: a
 //! heavy fact, or one carrying a check that COULD refuse, being stored with
 //! nobody ever having tried it, and the write receipt saying only that it was
 //! stored). Four check kinds are now genuinely tried: `Forbidden` (as
-//! before), plus `Absent`/`AbsentAll` (a real root is required - see
+//! before), plus `Absent`/`AbsentAll`
 //! `test_anchored`) and `Requires` (its own reach is always a `Command`
 //! binding - `model::gate`'s own ground 23 forces this at write time, so
 //! there is no "neither reach exists" shape for this kind the way there is
@@ -51,7 +51,7 @@
 //! (`mcp::remember`/`mcp::revise`) is what actually appends it; this module
 //! only ever decides which one.
 //!
-//! TWO SIDES, NOT ONE (2026-09-24, the same day, continued). Everything
+//! TWO SIDES, NOT ONE (the same day, continued). Everything
 //! above this paragraph proves REACH, and reach alone was measured to be
 //! almost free: the synthesised payload is BUILT from the literal, so it
 //! always carries it, and once any reach exists at all the guard cannot help
@@ -109,7 +109,7 @@ use thor_core::event_store::{EventKind, EventStore};
 
 // ------------------------------------------------------------- against reality
 //
-// THE DEFECT THIS CLOSES (2026-09-26). Everything below this section proves
+// Why: Everything below this section proves
 // REACH: an attempt is built out of the rule's own anchor and its own
 // literal, and handed to the guard. That can never tell a real tooth from an
 // invented one. Measured on a copy of a real store: a rule about
@@ -129,8 +129,8 @@ use thor_core::event_store::{EventKind, EventStore};
 // written content the log does not keep, the refusal only counts when it
 // came after the current check was set.
 //
-// A SERVED CALL NEVER PROVES ANYTHING (2026-09-28, N12). A call a rule was
-// served on used to count too, when the current check would refuse it. A
+// A SERVED CALL NEVER PROVES ANYTHING. A call a rule was
+// served on does not count, even when the current check would refuse it. A
 // hand-fed payload makes served events as easily as a real session does, so
 // that door is closed: only an attested refusal is evidence.
 //
@@ -590,20 +590,20 @@ pub enum TeethBox {
     /// module also decided the other three: a `Forbidden` check that can
     /// never reach anything, whatever it looks like.
     KeepRefusing(String),
-    /// PROVEN AGAINST REALITY (2026-09-26): the check has bitten a real call
+    /// PROVEN AGAINST REALITY: the check has bitten a real call
     /// on record - `evidence` names it (see `bitten`) - and, where a
     /// synthesised two-sided test can be built at all, that test held too
     /// (`forbidden_tried`/`clean_tried`, `None` for a file check that only a
     /// real write can try). The only box a counter of real teeth may count.
     ProvenGuard { evidence: String, forbidden_tried: Option<String>, clean_tried: Option<String> },
-    /// WIRED, NOT PROVEN (2026-09-26): BOTH synthesised sides held - the
+    /// WIRED, NOT PROVEN: BOTH synthesised sides held - the
     /// forbidden form was refused and the clean one let through - but nothing
     /// in the log shows this check ever meeting a real call. It is reach,
     /// never a tooth: the attempt was built from the rule's own literal, so a
     /// literal no command will ever carry lands here exactly as a good one
     /// does. Never counted as proven; `note` says what would prove it.
     Wired { forbidden_tried: String, clean_tried: String, note: String },
-    /// THE THIRD OUTCOME (2026-09-24): the guard refused the forbidden form
+    /// THE THIRD OUTCOME: the guard refused the forbidden form
     /// AND the clean, legitimate one - it cannot tell a genuine violation of
     /// this fact apart from ordinary, authorised use of the very same
     /// anchor. Never filed as `ProvenGuard` (it is not one) and never filed
@@ -613,7 +613,7 @@ pub enum TeethBox {
     /// footnote. The write still goes through - only the label says what was
     /// found.
     RefusesLegitimateUse { forbidden_tried: String, clean_tried: String, note: String },
-    /// THE COLLAPSED CASE (2026-09-24): the fact's own anchor already
+    /// THE COLLAPSED CASE: the fact's own anchor already
     /// contains one of the check's own literals, so no clean form free of
     /// that literal could ever be built from the anchor at all - the
     /// two-sided test never even ran (`anchor_and_literals_for_collapse`/
@@ -731,7 +731,7 @@ pub fn teeth_box(id: &str, item: &Item, root: Option<&Path>, reality: &Reality) 
             // tooth that bit - the question of whether the anchor is meant to be
             // that specific is still named, but no longer a reason to count
             // this as unproven and push someone into swapping a working check
-            // for an invented one (measured: exactly that happened, on request
+            // for an invented one
             // of the Stop hook, in a test on a copy of a real store).
             if let Some(evidence) = bitten(id, item, reality) {
                 return TeethBox::ProvenGuard {
@@ -1186,7 +1186,7 @@ mod tests {
     /// THE PRIMARY CLAIM, end to end: a command rule is proven only once
     /// BOTH sides are shown, and the receipt (`teeth_box`'s own `forbidden_
     /// tried`/`clean_tried` pair) carries both, never just the one side that
-    /// used to be the whole story.
+    /// is never the whole story.
     #[test]
     fn a_wired_guard_carries_both_the_forbidden_and_the_clean_attempt() {
         let item = rule(
@@ -1240,7 +1240,7 @@ mod tests {
         }
     }
 
-    /// An INNER trigger (2026-09-26) is tried as the binding carrying the
+    /// An INNER trigger is tried as the binding carrying the
     /// trigger: without an answer it refuses, with one it passes, and the bare
     /// binding - any other call on it - passes too.
     #[test]
@@ -1480,7 +1480,7 @@ mod tests {
         item.tags = vec![];
         let created = model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
         crate::deliver::record_delivery_with_trigger(&mut store, "s", "l", "hook", "2026-09-26T00:00:00Z", &["r1".to_string()], Some("git push origin main"));
-        crate::deliver::record_gate_outcome(&mut store, "s", "l", "hook", "2026-09-26T00:00:02Z", true, "r1", "git push --force");
+        crate::deliver::record_gate_outcome(&mut store, &crate::deliver::GateOutcome { session_id: "s", lineage_id: "l", actor: "hook", at: "2026-09-26T00:00:02Z", refused: true, entity_id: "r1", target: "git push --force", tool_use_id: None });
         let r = reality(&store, "r1", item.check.as_ref());
         assert_eq!(r.check_since, created.seq);
         assert!(r.refusals.is_empty(), "an unverified refusal from a non-Claude Code session is no evidence");
@@ -1514,7 +1514,7 @@ mod tests {
         model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
         let session = "0de7dc52-1b97-4b66-948f-61e4438043b2";
         crate::deliver::record_delivery_with_trigger(&mut store, session, session, "hook", "2026-09-26T00:00:00Z", &["r1".to_string()], Some("git push"));
-        crate::deliver::record_gate_outcome_for_call(&mut store, session, session, "hook", "2026-09-26T00:00:01Z", true, "r1", "git push --force", Some("toolu_HAND"));
+        crate::deliver::record_gate_outcome(&mut store, &crate::deliver::GateOutcome { session_id: session, lineage_id: session, actor: "hook", at: "2026-09-26T00:00:01Z", refused: true, entity_id: "r1", target: "git push --force", tool_use_id: Some("toolu_HAND") });
         // The session has a transcript, but not this call.
         crate::attest::fixture::main_transcript(root.path(), session)
             .let_through("toolu_OTHER", "Bash", &serde_json::json!({"command": "ls"}), "ctx", "ok")

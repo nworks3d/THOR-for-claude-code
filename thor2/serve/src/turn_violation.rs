@@ -3,7 +3,7 @@
 //! when an Edit or a Write names the file, or when a shell command carries the
 //! literal. A small script written elsewhere and run with `node script.mjs`
 //! does neither, so the forbidden text lands in the file and THOR never sees
-//! the write (measured in a benchmark run, 2026-11-19).
+//! the write (measured in a benchmark run).
 //!
 //! THE FIX, at the end of a turn (the Stop hook). At the first tool call of a
 //! turn that is not read-only (PreToolUse, before it runs: a shell command, an
@@ -67,7 +67,7 @@ const MAX_LISTED: usize = 5;
 
 /// Beside the store, like every other sidecar: never inside a project folder.
 pub fn default_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("turn-violations.json")
+    thor_core::sidecar::beside(db, "turn-violations.json")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -270,10 +270,10 @@ struct RuleCache {
 /// revised, retracted or resolved, never for telemetry). A store whose
 /// projection is not current takes the full read, and writes no cache.
 pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveItem> {
-    let fingerprint = store.heads_projection_current().then(|| store.projected_heads_fingerprint().ok()).flatten();
+    let fingerprint = store.kept_heads_fingerprint();
     // Named after the store file: two stores in one folder never share a cache.
     let stem = db.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let path = db.parent().unwrap_or_else(|| Path::new(".")).join(format!("turn-violation-rules.{stem}.json"));
+    let path = thor_core::sidecar::beside(db, format!("turn-violation-rules.{stem}.json"));
     if let Some(fp) = fingerprint {
         let cached: Option<RuleCache> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
         if let Some(cache) = cached.filter(|c| c.fingerprint == fp) {
@@ -437,6 +437,10 @@ pub fn stop_check(db: &Path, session_id: &str, items: &[LiveItem], project: Opti
         return Found::default();
     }
     let watched = watched(items, project);
+    // A violation whose rule is gone, or whose check was changed, is over: nothing can settle
+    // it any more. Left open it would bring every later Stop of the session here
+    // for it; `snapshot` already drops it the same way.
+    record.open.retain(|id, open| watched.get(id.as_str()).is_some_and(|(_, check)| *check == open.check));
     let mut found = Found::default();
     let mut to_hold: Vec<Broken> = Vec::new();
     let mut standing: Vec<String> = Vec::new();

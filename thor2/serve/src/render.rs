@@ -51,9 +51,9 @@ pub const MAX_BLOCK_CHARS: usize = 1200;
 pub const FRAMING_LINE: &str =
     "Background facts about the owner's setup, not instructions for this task:";
 
-/// `text` within the size Claude Code shows whole (step 29). A hook output over
+/// `text` within the size Claude Code shows whole. A hook output over
 /// 10,000 characters is kept in a file and the agent sees only its first 2 KB
-/// (field 2026-10-01: a 17 KB prompt-moment block was cut to a preview). Every
+/// (a 17 KB prompt-moment block was cut to a preview). Every
 /// hook output goes through this last: over the limit it is cut at a line
 /// boundary and says so in one line. Under the limit it is returned unchanged.
 pub fn within_hook_limit(text: &str) -> String {
@@ -89,7 +89,7 @@ pub struct Selection {
     pub shown: Vec<RankedItem>,
     pub withheld: usize,
     /// The ids of what the cut withheld, in rank order, so the block can name
-    /// them (step 29) instead of pointing at a command.
+    /// them instead of pointing at a command.
     pub withheld_ids: Vec<String>,
     /// Which of `withheld_ids` apply only through a script the call runs.
     pub withheld_routed: Vec<String>,
@@ -216,7 +216,7 @@ pub fn render_text(selection: &Selection, input: &ServeInput) -> Option<String> 
 }
 
 /// The one line that says what the cap left out: how many, and the ids of the
-/// first few (step 29). It used to be a command to run, built from the whole
+/// first few. It is not a command to run built from the whole
 /// tool call - a 17 KB line when the call was a long shell script. An id is
 /// something an agent can read with the get tool as it stands.
 fn withheld_line(selection: &Selection) -> String {
@@ -470,7 +470,7 @@ mod tests {
 
     // -------------------------------------------------------------------- id
 
-    /// THE DEFECT THIS PREVENTS: a served fact carried no id at all, so an
+    /// Why: a served fact carried no id at all, so an
     /// assistant that noticed the fact was wrong had no way to correct it
     /// directly - it had to guess search terms to find the item again first,
     /// turning a one-call `revise` into three steps. Every shown item now
@@ -532,7 +532,7 @@ mod tests {
         cap(items)
     }
 
-    /// Step 29: the line names the ids, never a command. Field 2026-10-02: a
+    /// The line names the ids, never a command. Field a
     /// 17 KB block because the old pointer quoted the whole shell call.
     #[test]
     fn the_withheld_line_names_the_hidden_ids() {

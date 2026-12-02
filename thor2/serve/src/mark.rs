@@ -39,7 +39,17 @@ pub fn record_useful<'a>(
     id: &str,
     att: Option<&Att>,
 ) -> anyhow::Result<Event> {
-    record_useful_at(store, session_id, lineage_id, actor, marked_at, id, att, None)
+    record_useful_at(store, session_id, lineage_id, actor, &MarkVerdict { marked_at, id, att, place: None })
+}
+
+/// What a mark says: when, about which item, with which attestation, and at which place.
+#[derive(Clone, Copy)]
+pub struct MarkVerdict<'a> {
+    pub marked_at: &'a str,
+    pub id: &'a str,
+    pub att: Option<&'a Att>,
+    /// The place the verdict is about (`model::marked::place_label`); `None` is the plain mark.
+    pub place: Option<&'a str>,
 }
 
 /// `record_useful` for a verdict that is about one PLACE (`model::marked::
@@ -50,11 +60,9 @@ pub fn record_useful_at<'a>(
     session_id: &str,
     lineage_id: &str,
     actor: impl Into<WriteActor<'a>>,
-    marked_at: &str,
-    id: &str,
-    att: Option<&Att>,
-    place: Option<&str>,
+    verdict: &MarkVerdict,
 ) -> anyhow::Result<Event> {
+    let MarkVerdict { marked_at, id, att, place } = *verdict;
     let actor = fence(store, actor.into(), id).map_err(|e| anyhow::anyhow!("{e}"))?;
     let body = serde_json::to_string(&ItemMarkedUseful { marked_at: marked_at.to_string(), place: place.map(str::to_string) })?;
     let body = model::store::with_att(body, att)?;
@@ -78,7 +86,7 @@ pub fn record_noise<'a>(
     id: &str,
     att: Option<&Att>,
 ) -> anyhow::Result<Event> {
-    record_noise_at(store, session_id, lineage_id, actor, marked_at, id, att, None)
+    record_noise_at(store, session_id, lineage_id, actor, &MarkVerdict { marked_at, id, att, place: None })
 }
 
 /// `record_noise` for a verdict that is about one PLACE (`model::marked::
@@ -89,11 +97,9 @@ pub fn record_noise_at<'a>(
     session_id: &str,
     lineage_id: &str,
     actor: impl Into<WriteActor<'a>>,
-    marked_at: &str,
-    id: &str,
-    att: Option<&Att>,
-    place: Option<&str>,
+    verdict: &MarkVerdict,
 ) -> anyhow::Result<Event> {
+    let MarkVerdict { marked_at, id, att, place } = *verdict;
     let actor = fence(store, actor.into(), id).map_err(|e| anyhow::anyhow!("{e}"))?;
     let body = serde_json::to_string(&ItemMarkedNoise { marked_at: marked_at.to_string(), place: place.map(str::to_string) })?;
     let body = model::store::with_att(body, att)?;

@@ -48,7 +48,7 @@
 //!   of this. An item twice called noise since anyone last called it useful
 //!   stops reaching the three INJECTION surfaces only (session start, the
 //!   per-prompt/per-action render, their `why`/`check` previews) - see that
-//!   file's own doc comment, and the one it carries (updated 2026-09-08) on
+//!   file's own doc comment, and the one it carries on
 //!   the single function every injection surface calls, for why this guard
 //!   is deliberately not a fourth one. Investigated the same day against
 //!   another memory server's own rule ("an agent cannot write its own
@@ -163,7 +163,7 @@
 //! is essentially never equal to a short anchor like "git commit". The call
 //! is cut into the simple commands it runs (`shell::segments`: every `;`,
 //! `&&`, `|`, newline, loop body, `$(...)`, `sh -c`, `ssh host cmd`, heredoc
-//! fed to a shell ...), and an anchor REACHES a segment when its words are a
+//! fed to a shell...), and an anchor REACHES a segment when its words are a
 //! WORD PREFIX of that segment, case-insensitively, as typed or with shell
 //! syntax taken off the front (`sudo`, `NAME=value`, the program's directory
 //! and `.exe`, git's global options): "git commit" reaches `git commit -m ...`
@@ -194,9 +194,9 @@
 //! has no such identity - two commands that trip the SAME rule rarely share
 //! the same text at all (a commit message differs on every retry by design).
 //!
-//! That observation used to be the reason this arm keyed on the matched ANCHOR
+//! That observation is not the reason to key this arm on the matched ANCHOR
 //! ("git commit") ALONE, and stood aside once per session per anchor. Both
-//! halves are gone as of 2026-08-08. Nothing is suppressed any more: a repeat
+//! halves are gone as. Nothing is suppressed any more: a repeat
 //! is refused too, and the key decides only whether the wording says so. Which
 //! is exactly why the key can now carry the command's own fingerprint beside
 //! the anchor - the objection above was about suppression, and there is none
@@ -241,7 +241,8 @@
 use crate::live::LiveItem;
 use crate::rank::RankedItem;
 use model::item::{Binding, Check, Item, Severity, TargetKind};
-use model::normalize::normalize_target;
+use model::normalize::{normalize_target, path_is_or_contains};
+pub use model::normalize::scoped_target_matches;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -258,7 +259,7 @@ const CONTEXT_CHARS: usize = 20;
 /// `capture::default_marker_path`): beside the store, never inside a project
 /// directory a session could plant one in.
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-blocked.json")
+    thor_core::sidecar::beside(db, "absent-guard-blocked.json")
 }
 
 /// Parse the marker file: session id -> the set of file paths already
@@ -273,7 +274,7 @@ pub fn read_blocked(text: &str) -> HashMap<String, HashSet<String>> {
 /// The key one blocked ATTEMPT is remembered under: the file (or command
 /// anchor) plus a fingerprint of the text that call was carrying.
 ///
-/// THE DEFECT THIS CLOSES. The key used to be the file alone, so the first
+/// Why: The key must not be the file alone, so the first
 /// block in a session disarmed this guard for that file entirely: every later
 /// write to it passed unexamined, including one carrying a different and
 /// genuinely forbidden change, and including under an Irreversible rule. The
@@ -284,7 +285,7 @@ pub fn read_blocked(text: &str) -> HashMap<String, HashSet<String>> {
 /// real: an agent that retries the IDENTICAL write after a block would be
 /// blocked forever, and a gate that cannot be satisfied is a gate people
 /// route around. Fingerprinting the carried text keeps precisely that
-/// escape - and on 2026-08-08 even that stopped being an escape: a repeat is
+/// escape - and even that stopped being an escape: a repeat is
 /// now refused too, and the marker only decides whether the refusal says it
 /// is a repeat (see [`escalated`]). A DIFFERENT attempt is a fresh decision
 /// and gets its own plain verdict. Version 1 reached the same answer for a
@@ -362,7 +363,7 @@ pub fn attempt_key(target: &str, carried: Option<&str>) -> String {
 
 /// The wording a repeat of an ALREADY refused attempt gets.
 ///
-/// WHY THIS EXISTS AT ALL. Until 2026-08-08 a repeat did not get wording, it
+/// WHY THIS EXISTS AT ALL. a repeat did not get wording, it
 /// got through: the marker returned before any rule was read, so the second
 /// send of a refused write landed. The fear behind that was a retry loop -
 /// an agent resending the same bytes forever against a gate that says no
@@ -415,7 +416,7 @@ pub fn mark_blocked_text(existing_text: Option<&str>, session_id: &str, file_pat
 /// anything this call inserts is in it, and nothing else can be. For the
 /// one arm that asks whether a required literal REMAINS, it is the wrong
 /// thing entirely - see [`content_after_write`], which exists because this
-/// function's doc comment used to claim it answered both.
+/// function does not answer both.
 pub fn proposed_content<'a>(tool_name: &str, tool_input: Option<&'a Value>) -> Option<std::borrow::Cow<'a, str>> {
     let field = match tool_name {
         "Write" => "content",
@@ -434,7 +435,7 @@ pub fn proposed_content<'a>(tool_name: &str, tool_input: Option<&'a Value>) -> O
 /// What the file will actually HOLD after this call, as opposed to the
 /// fragment the call carries ([`proposed_content`]).
 ///
-/// THE DEFECT THIS CLOSES, caught in the act (2026-08-07). The "must
+/// Why: caught in the act. The "must
 /// remain" arm below was fed `proposed_content`, so on an `Edit` it asked
 /// whether the REPLACEMENT FRAGMENT contained the guarded literal. A
 /// two-word correction to a comment in a guarded file was refused, because
@@ -690,7 +691,7 @@ fn first_violation<'a>(
         if !anchor_is_current(check_path, root) {
             continue;
         }
-        // THE FALSE BLOCK THIS PREVENTS. An item reaches this pool either
+        // Why: An item reaches this pool either
         // because a TARGET matched the file being written, or because a
         // MOMENT matched - and `ServeInput::add_file` derives moments from the
         // path, so a filename containing the word "prod" is enough. For a
@@ -698,7 +699,7 @@ fn first_violation<'a>(
         // this file. For a moment-matched one, nothing did: the check's path
         // was treated as a currency proof only, so a rule whose check names
         // one file would refuse a write to any OTHER file whose name happened
-        // to trigger the same moment. Measured 2026-08-08: `prod_data` fired
+        // to trigger the same moment. `prod_data` fired
         // 47 times in one session on filenames alone.
         //
         // So a moment-only match must additionally land inside the file the
@@ -719,8 +720,8 @@ fn first_violation<'a>(
         // item in.
         //
         // ROOT- AND SCOPE-AWARE, via `scoped_target_matches` - never the bare
-        // `model::normalize::target_matches` any more. THE DEFECT THIS
-        // CLOSES, measured in a real session (2026-09-08): with the bare
+        // `model::normalize::target_matches` Why:
+        // CLOSES, measured in a real session: with the bare
         // suffix comparison, a project-scoped item anchored at a
         // repo-relative "README.md" reached this file's own foreign clone
         // under a scratch directory, because that path also ends in
@@ -926,7 +927,7 @@ pub fn find_requires_violation(items: &[LiveItem], tool: &str, command: Option<&
 /// reached like the bare command.
 ///
 /// THE TRIGGER IS THE REACH, AND NOTHING ELSE COMPARES IT TO THE CALL.
-/// `when` used to be checked a SECOND time here, against the exact same
+/// `when` is not checked a SECOND time here, against the exact same
 /// text the reach itself already matched - and that second comparison is
 /// what quietly killed a second binding on the same item. MEASURED on the
 /// owner's own store: `zwerm-noemt-altijd-een-model` is bound to TWO
@@ -941,14 +942,14 @@ pub fn find_requires_violation(items: &[LiveItem], tool: &str, command: Option<&
 /// trigger below). The message quotes the binding that actually matched,
 /// never a `when` that merely names a binding.
 ///
-/// Matching used to be `content.contains(when)` before ANY of this:
+/// Matching is not `content.contains(when)` before ANY of this, or
 /// "reagent(" tripped "agent(", a Grep call searching FOR the trigger text
 /// tripped it on its own pattern (`a_grep_for_the_trigger_text_is_never_
 /// refused` below reproduces this verbatim).
 ///
-/// THE REQUIREMENT IS LOOKED FOR IN THE TRIGGERED COMMAND ONLY (step 29). It
-/// used to be satisfied by any of `required` anywhere in the call's flattened
-/// input, and field 2026-10-02 showed the cost: `git log -- x.test.js && cd
+/// THE REQUIREMENT IS LOOKED FOR IN THE TRIGGERED COMMAND ONLY. It
+/// is not satisfied by any of `required` anywhere in the call's flattened
+/// input, and field showed the cost: `git log -- x.test.js && cd
 /// server && node --test | tail` passed the rule that wants `node --test` to
 /// carry a reporter, a timeout or a `.test.js` file, because the `.test.js`
 /// belonged to the `git log`. Now every segment the trigger reaches must carry
@@ -958,7 +959,7 @@ pub fn find_requires_violation(items: &[LiveItem], tool: &str, command: Option<&
 /// segment whose unit is the whole input, as before. A rule that needs the
 /// OWNER's go is the exception: it reads the owner's own words, below.
 ///
-/// THE INNER TRIGGER (2026-09-26), the one case where `when` is read again.
+/// THE INNER TRIGGER, the one case where `when` is read again.
 /// A trigger that names none of the item's bindings (`model::gate::
 /// requires_trigger_names_a_binding`) is a literal INSIDE the bound command -
 /// "-p my-dev" inside an `ssh` call - and the write gate has already held it
@@ -999,7 +1000,7 @@ pub const OWNER_CAN_CHANGE_IT: &str = "The owner can also change or lift this ru
 /// this session (`attest::owner_messages`), or why they cannot be read.
 pub type OwnerWords<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
 
-/// [`find_requires_violation_in`], with THE OWNER'S GO (step 26): a rule
+/// [`find_requires_violation_in`], with THE OWNER'S GO: a rule
 /// marked `model::store::OWNER_APPROVAL_TAG` is answered only by the owner's
 /// own words, read from `owner` - never by `content`, the call's own input. An
 /// agent typing the marker in its call answers nothing; the owner saying it in
@@ -1116,7 +1117,7 @@ pub fn find_requires_violation_owned(
                     })
                 };
                 // A profile variable answers only when it points somewhere else
-                // than the real profile (field test 15, collect 19d).
+                // than the real profile.
                 named
                     && !r.strip_suffix('=').is_some_and(|name| {
                         let env = env.get_or_init(|| crate::shell::env_before(segments, *at));
@@ -1209,7 +1210,7 @@ fn shell_comments(content: &str) -> String {
     out
 }
 
-/// Every rule one call trips, in ONE refusal (step 27). Field case 2026-10-01: an
+/// Every rule one call trips, in ONE refusal. Field case an
 /// Agent call was refused three times in 35 seconds, one failing rule per
 /// refusal, each fix revealing the next. A single reason is returned as it
 /// always was; several come with a line saying there are several, so one
@@ -1264,7 +1265,7 @@ pub fn find_forbidden_violation(items: &[LiveItem], content: &str) -> Option<Str
         // write to every file, and anything narrower means the rule was
         // written about a place this arm cannot honour.
         //
-        // It used to rest on the caller passing `live::always_candidates`.
+        // It does not rest on the caller passing `live::always_candidates`.
         // That function falls back to `live_items` - the entire store - on
         // three separate paths (a stale binding projection, or either
         // projected read failing), so in that state a target-bound
@@ -1336,128 +1337,14 @@ fn location_anchor(item: &Item) -> Option<&str> {
     anchored.then_some(check_path.as_str())
 }
 
-/// Whether `file_abs` names exactly `anchor_abs`, or names something inside
-/// it - requirement 1's two cases ("the file being written, or is a
-/// directory containing it") collapse into this one comparison. Compared as
-/// `model::normalize::normalize_target` strings (unifies `\`/`/` and case -
-/// the ONE place this workspace normalises a path for comparison), never as
-/// raw `Path` components, so a Windows separator or case difference between
-/// the two can never produce a false miss. The trailing `/` appended to the
-/// anchor before the prefix check is what keeps "foo/ba" from wrongly
-/// containing "foo/bar/x.txt" - a bare `starts_with` on the two strings
-/// alone would match that, silently widening "contains" into "shares a text
-/// prefix with".
-fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
-    let anchor = normalize_target(&anchor_abs.to_string_lossy());
-    let file = normalize_target(&file_abs.to_string_lossy());
-    file == anchor || file.starts_with(&format!("{anchor}/"))
-}
-
-// ------------------------------------------- root- and scope-aware matching
-
-/// Root- and project-scope-aware replacement for
-/// `model::normalize::target_matches`, for every site that decides whether
-/// an item's `Path`/`Dir` anchor reaches a REAL touched file - this module's
-/// own `first_violation` (`reached_by_path`) and `rank::select`'s own
-/// `binding_matches`. `model::normalize::target_matches` itself is left
-/// exactly as it was: it has no notion of a root, and its one caller that
-/// compares one item's binding against ANOTHER item's binding at write time
-/// (`model::store::pool_rivals`) has no touched file to have a root FOR - it
-/// is comparing two anchors to each other, not an anchor to a place someone
-/// is about to write.
-///
-/// THE DEFECT THIS CLOSES, measured in a real session (2026-09-08). A Rule
-/// scoped to project "The-AI-memory-bible", bound to `Target{Path,
-/// "README.md"}` with a forbidden-literal check, refused an `Edit` of a
-/// cloned FOREIGN repository's own `README.md`, sitting under a scratch
-/// directory entirely outside the project. `target_matches` compares by
-/// equality OR by SUFFIX on a segment boundary with no notion of a root at
-/// all, so a bare, repo-relative anchor like "README.md" matches every path
-/// on the machine that happens to end in "/readme.md" - the anchor was only
-/// ever meant to reach the one file inside the one project it was written
-/// for.
-///
-/// THE THREE RULES:
-/// 1. The touched file is INSIDE `root`: a RELATIVE anchor is resolved
-///    against that SAME root (`root.join(item_value)`) and compared EXACTLY
-///    from there - a `Path` anchor must now equal the file, a `Dir` anchor
-///    must contain it on a segment boundary (`path_is_or_contains`, the same
-///    comparison the location guard above already uses) - never a suffix any
-///    more. Consequence, stated rather than left to be rediscovered:
-///    "README.md" no longer also matches "docs/README.md" - that is a
-///    DIFFERENT file, and a suffix match could never tell the two apart.
-/// 2. The touched file is OUTSIDE `root`: a relative anchor is relative to a
-///    root the file is not even in. An item SCOPED to a project
-///    (`item_project: Some(_)`) can therefore never reach it there; a GLOBAL
-///    item (`item_project: None`) keeps today's suffix reach unchanged -
-///    there is no root to resolve it against, and a global rule about
-///    "README.md" is meant everywhere, not only inside one checkout.
-/// 3. `root` is `None` (never resolved for this session): behaviour is
-///    entirely unchanged - every comparison falls straight through to
-///    `model::normalize::target_matches`.
-///
-/// An ABSOLUTE (root-anchored) anchor compares as today in every case,
-/// inside or outside `root` alike: it already names one exact location, so
-/// there is nothing a project root could sharpen. Detected via
-/// `Path::has_root` rather than `Path::is_absolute` alone, for the same
-/// Windows footgun `model::check::resolve_within_root` already documents: a
-/// root-anchored path with no drive prefix (`\temp`, or `/tmp` once
-/// separators are unified) is not "absolute" by that method alone, yet it is
-/// still an exact, unambiguous location, never one this function should
-/// re-root against a project.
-///
-/// Only a `Path`/`Dir` anchor names a filesystem location a root can say
-/// anything about: a `Symbol`/`Host`/`Route`/`Project` anchor (or either side
-/// paired with one of those - a kind mismatch `target_matches` already
-/// refuses) keeps the plain, root-blind `target_matches` comparison
-/// completely unchanged. `Command` never reaches here at all - `rank::
-/// binding_matches` already gives it its own comparison
-/// (`shell::reaches_any` over the call's segments), which has nothing to do
-/// with a filesystem root.
-pub fn scoped_target_matches(
-    item_project: Option<&str>,
-    item_kind: TargetKind,
-    item_value: &str,
-    in_kind: TargetKind,
-    in_value: &str,
-    root: Option<&Path>,
-) -> bool {
-    if !matches!(item_kind, TargetKind::Path | TargetKind::Dir) || !matches!(in_kind, TargetKind::Path | TargetKind::Dir)
-    {
-        return model::normalize::target_matches(item_kind, item_value, in_kind, in_value);
-    }
-    let Some(root) = root else {
-        return model::normalize::target_matches(item_kind, item_value, in_kind, in_value);
-    };
-    if Path::new(item_value).has_root() {
-        return model::normalize::target_matches(item_kind, item_value, in_kind, in_value);
-    }
-    let touched_abs = root.join(in_value);
-    if path_is_or_contains(root, &touched_abs) {
-        let anchor_abs = root.join(item_value);
-        match item_kind {
-            TargetKind::Path => {
-                normalize_target(&anchor_abs.to_string_lossy()) == normalize_target(&touched_abs.to_string_lossy())
-            }
-            TargetKind::Dir => path_is_or_contains(&anchor_abs, &touched_abs),
-            _ => unreachable!("guarded to Path/Dir above"),
-        }
-    } else {
-        match item_project {
-            Some(_) => false,
-            None => model::normalize::target_matches(item_kind, item_value, in_kind, in_value),
-        }
-    }
-}
-
 #[cfg(test)]
 mod scoped_target_matches_tests {
     use super::*;
 
-    /// THE DEFECT THIS FIXTURE STYLE CLOSES. "thor2 / linux (default)" went
+    /// Why: "thor2 / linux (default)" went
     /// red on commit 0c9aea8 (six tests, exit 101) while the identical suite
     /// stayed green on Windows - not because `scoped_target_matches` behaves
-    /// differently per platform, but because these tests used to stand in
+    /// differently per platform, but because these tests must not stand in
     /// for "an absolute path" with a hand-typed Windows literal like
     /// `Path::new("C:/repo")`. This function decides "absolute or not" via
     /// `Path::has_root` and resolves a relative anchor via `PathBuf::join`,
@@ -1486,7 +1373,7 @@ mod scoped_target_matches_tests {
     /// calls `has_root()`/`join` on their literal, so it is never parsed as
     /// a `Path` at all, only ever compared as an opaque string - there is no
     /// platform-dependent branch left in either one to fix.
-
+    ///
     /// Rule 1, and the consequence the function's own doc comment states
     /// plainly: a relative `Path` anchor resolved against the root must
     /// equal the touched file EXACTLY - never a suffix any more, so
@@ -1671,7 +1558,7 @@ mod scoped_target_matches_tests {
 /// separator or case difference between the two can never produce a false
 /// miss.
 ///
-/// THE DEFECT THIS PREVENTS. `path_is_or_contains` above is deliberately
+/// Why: `path_is_or_contains` above is deliberately
 /// RECURSIVE - an existing `Dir`-bound rule is meant to reach every file
 /// anywhere under it (see `first_dir_violation`'s own doc comment) - which is
 /// exactly wrong for a check_path that itself names a directory (see
@@ -1883,9 +1770,9 @@ pub fn find_dir_content_violation(items: &[LiveItem], file_path: &str, content: 
 /// The first live candidate among `items` whose check is a still-current
 /// `Check::Absent`/`Check::AbsentAll` (`absent_literals` + `anchor_is_current`
 /// - the SAME two steps every other arm in this file already uses) whose OWN
-/// check_path currently resolves to a DIRECTORY that DIRECTLY contains
-/// `file_path`, and whose forbidden literal appears in `content` - the
-/// PROPOSED content, never the file on disk.
+///   check_path currently resolves to a DIRECTORY that DIRECTLY contains
+///   `file_path`, and whose forbidden literal appears in `content` - the
+///   PROPOSED content, never the file on disk.
 ///
 /// `check_path_abs.is_dir()` is the ONLY signal this function ever uses to
 /// decide it applies at all: when check_path names an ordinary FILE (or
@@ -1969,7 +1856,7 @@ fn command_bindings(item: &Item) -> Vec<&str> {
 /// `rank::select`, the hard guards in `guard_verdict`, a rule's trial in
 /// `teeth`), so this stays only for the tests below that pin the comparison.
 ///
-/// THE DEFECT THIS CLOSES, reproduced against the real store on 2026-08-14.
+/// Why: reproduced against the real store.
 /// The blocking arm used this comparison; the SERVING path used
 /// `rank::target_matches`, which decides whole-string-or-path-segment
 /// equality. So a rule anchored to "gh repo edit" was served for a bare
@@ -2062,11 +1949,11 @@ pub fn find_command_violation(items: &[LiveItem], command: &str, root: Option<&P
 /// [`find_command_violation`] over a call already cut into `segments`, each
 /// judged under its own project when `scope` is given. Reuses `block_message`
 /// - the SAME message shape `find_violation`/`find_dir_content_violation`
-/// already produce - quoted from the reached segment's unit, around the
-/// occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
-/// reason (unlike its two siblings, which return only the reason) because the
-/// caller cannot know the once-per-session marker key up front the way it can
-/// for a file path - see this module's own top-of-file doc comment.
+///   already produce - quoted from the reached segment's unit, around the
+///   occurrence that sits on a token boundary. Returns the anchor ALONGSIDE the
+///   reason (unlike its two siblings, which return only the reason) because the
+///   caller cannot know the once-per-session marker key up front the way it can
+///   for a file path - see this module's own top-of-file doc comment.
 pub fn find_command_violation_in(
     items: &[LiveItem],
     segments: &[crate::shell::Segment],
@@ -2097,10 +1984,10 @@ pub fn find_command_violation_in(
 /// below already follows for a differently-keyed space (beside the store,
 /// never inside a project directory a session could plant one in).
 pub fn default_command_marker_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-command-blocked.json")
+    thor_core::sidecar::beside(db, "absent-guard-command-blocked.json")
 }
 
-// -------------------------------------------- classification (2026-09-19)
+// -------------------------------------------- classification
 //
 // A THIRD reader of the exact matching the command guard above already runs,
 // never a second definition of it. Where `find_command_violation` DECIDES
@@ -2115,7 +2002,7 @@ pub fn default_command_marker_path(db: &Path) -> PathBuf {
 // can refuse on them and log the reason, and so a new rail can be written as
 // a fact instead of as a code change.
 //
-// THE DEFINITION IS DELIBERATELY NARROW (the owner's own words, 2026-09-19):
+// THE DEFINITION IS DELIBERATELY NARROW (the owner's own words):
 // a served fact is a prohibition for this moment when, and only when, its
 // own machine check would catch the very thing being proposed - it carries
 // `Check::Forbidden` and at least one of that check's literals actually
@@ -2134,7 +2021,7 @@ pub fn default_command_marker_path(db: &Path) -> PathBuf {
 // (`shell::anchor_reaches`, `shell::literal_in`) rather than a second copy of
 // either. `command_literals` returns `Some((None, literals))` for ONE check
 // form only (`Forbidden`; every anchored form comes back `Some((Some(path),
-// ..))`, every unrelated form `None`), so testing its path half for `None`
+// `, every unrelated form `None`), so testing its path half for `None`
 // IS "is this check a Forbidden check", with nothing here re-deciding that
 // question a second way. For an item bound to a `Command` anchor the literal
 // is looked for exactly where the guard looks: in the unit of a segment the
@@ -2288,7 +2175,7 @@ pub struct StaleRecord {
 /// `capture::default_marker_path`): beside the store, never inside a project
 /// directory a session could plant one in.
 pub fn default_stale_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("absent-guard-stale.json")
+    thor_core::sidecar::beside(db, "absent-guard-stale.json")
 }
 
 /// Parse the staleness sidecar: item id -> its own `StaleRecord`. Malformed
@@ -2486,8 +2373,8 @@ pub fn stale_in_command_in(
 /// `scanned` is every id this pass actually looked at. An id that was looked at
 /// and is NOT among the findings has recovered, and its record is dropped.
 ///
-/// THE DEFECT THIS CLOSES, reported from a fresh session on 2026-08-10. This
-/// function used to return early on an empty finding list and never removed
+/// Why: reported from a fresh session. This
+/// function must not return early on an empty finding list and never remove
 /// anything, so a proof that once came out false stayed on file forever. The
 /// owner's own AGENTS.md rule was reported as broken for hours after the word
 /// it forbids had already been taken out - the daily scan agreed it was fine,
@@ -2498,7 +2385,6 @@ pub fn stale_in_command_in(
 /// Only ids in `scanned` are dropped. A record for an item this pass never
 /// examined is left exactly as it was, because "not looked at" and "looked at
 /// and healthy" are different answers and this file must not confuse them.
-
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
@@ -2512,7 +2398,7 @@ mod recovery_tests {
         }
     }
 
-    /// THE DEFECT, reported from a fresh session on 2026-08-10: a proof that
+    /// THE DEFECT, reported from a fresh session a proof that
     /// once came out false was reported for hours after it had been fixed,
     /// because nothing ever took the record back out.
     #[test]
@@ -2597,7 +2483,7 @@ mod comment_tests {
 #[cfg(test)]
 mod tests {
 
-    /// `when: "Workflow"` on purpose, not the "agent(" this fixture used to
+    /// `when: "Workflow"` on purpose, not the "agent(" this fixture does not
     /// carry: reach is decided entirely by the item's own Command BINDING
     /// (`command_anchor_names`) now - `when` is never compared to the call
     /// at all any more - so a fixture meant to exercise a Command-bound
@@ -2629,15 +2515,15 @@ mod tests {
         vec![LiveItem { id: item.id.clone(), item }]
     }
 
-    /// THE FALSE BLOCK THIS PREVENTED, and the shape it took: bound Always,
-    /// this item used to be reached by EVERY call, held back only by a
+    /// The false block to avoid, and its shape: bound Always,
+    /// this item must not be reached by EVERY call, held back only by a
     /// content-substring match on the trigger - the very match that let
     /// "reagent(" trip "agent(" and let a comment merely mentioning the
     /// trigger trip it too. Always is no longer a reach for this check kind
     /// at all - the gate now refuses declaring one outright (`gate::declare`
     /// ground 23) - and this proves the guard agrees on its own terms, for a
     /// store that somehow still held one anyway: no call reaches it, however
-    /// loudly the content matches what the trigger used to be.
+    /// loudly the content matches what the trigger is.
     #[test]
     fn a_conditional_check_bound_always_reaches_nothing() {
         let items = conditional_item(model::item::Binding::Always);
@@ -2651,7 +2537,7 @@ mod tests {
         .is_none());
     }
 
-    /// THE FALSE BLOCK THIS PREVENTS, and it happened the hour this form was
+    /// Why: and it happened the hour this form was
     /// built: bound Always, the rule refused the very message asking someone
     /// to WRITE such a call, because the old trigger read the call's own
     /// free-text content. Bound to the tool it is about instead, content
@@ -2679,7 +2565,7 @@ mod tests {
         );
     }
 
-    /// THE SILENCE THIS PREVENTS: reach used to be decided against the bare
+    /// THE SILENCE THIS PREVENTS: reach must not be decided against the bare
     /// TOOL NAME only, so a multi-word BINDING like "git commit" could never
     /// match ("Bash" never equals "git commit", whatever the call actually
     /// ran). Reach is decided against the REAL command string when the call
@@ -2737,8 +2623,8 @@ mod tests {
         );
     }
 
-    /// THE FALSE BLOCK THIS PREVENTS, reproduced verbatim from the report: a
-    /// Grep call searching FOR the trigger text used to trip the rule,
+    /// Why: reproduced verbatim from the report: a
+    /// Grep call searching FOR the trigger text must not trip the rule,
     /// because the old trigger was `content.contains(when)` and a search
     /// pattern is exactly that content. The trigger is now the CALL itself -
     /// its own tool or command - never a substring of what it carries: Grep
@@ -2753,7 +2639,7 @@ mod tests {
         assert!(find_requires_violation(&items, "Grep", None, "Workflow").is_none());
     }
 
-    // ------------------------------------------- inner triggers (2026-09-26)
+    // ------------------------------------------- inner triggers
 
     /// A rule bound to `ssh` whose trigger is a literal INSIDE the command:
     /// a dev compose run over ssh must name the dev compose file.
@@ -2806,7 +2692,7 @@ mod tests {
         .is_none());
     }
 
-    /// THE FALSE BLOCK THIS MUST NEVER BECOME: every other ssh call - the
+    /// A false block that must never happen: every other ssh call - the
     /// prod stack, a status check, a project whose name merely starts with
     /// the trigger's - goes through untouched.
     #[test]
@@ -2892,7 +2778,7 @@ mod tests {
         assert!(find_requires_violation(&items, "Agent", None, "look around").is_some());
     }
 
-    /// THE DEFECT THIS CLOSES. Before this function stopped comparing `when`
+    /// Why: Before this function stopped comparing `when`
     /// against the call a second time, this exact item's "Workflow" binding
     /// was dead: it reached this function (the binding matched), then
     /// failed `command_anchor_names("Agent", "Workflow ...")` and passed
@@ -2941,7 +2827,7 @@ mod tests {
         assert!(reason.contains("Workflow"), "{reason}");
     }
 
-    /// THE DOOR THE BLIND TEST FOUND, 2026-09-01: a cheap agent asked for a
+    /// THE DOOR THE BLIND TEST a cheap agent asked for a
     /// swarm reached for the direct tool, not for a script, so a rule aimed
     /// at the script form watched the wrong door and three agents went out on
     /// the expensive model. The trigger now also fires on the tool's own
@@ -3003,8 +2889,8 @@ sonnet").is_none(),
     }
 
 
-    /// THE DEFECT THIS PREVENTS, and it went to the heart of what this system
-    /// claims to be. The block marker used to be keyed on the file alone, so
+    /// Why: and it went to the heart of what this system
+    /// claims to be. The block marker must not be keyed on the file alone, or
     /// the first refusal in a session disarmed this guard for that file
     /// entirely: every later write to it passed unexamined, including one
     /// carrying a different and genuinely forbidden change, and including
@@ -3088,11 +2974,11 @@ sonnet").is_none(),
 
     // --------------------------------------------------------------- block
 
-    /// THE FALSE BLOCK THIS PREVENTS. An item reaches this pool either because
+    /// Why: An item reaches this pool either because
     /// a TARGET matched the file, or because a MOMENT matched - and moments are
     /// derived from the path, so a filename carrying the word "prod" is enough
     /// (`prod_data` fired 47 times in one session on filenames alone,
-    /// 2026-08-08). The check's path was a currency proof only, so a rule whose
+    /// The check's path was a currency proof only, so a rule whose
     /// check named ONE file would refuse a write to any OTHER file that
     /// happened to trigger the same moment.
     ///
@@ -3151,7 +3037,7 @@ sonnet").is_none(),
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: a write containing the forbidden literal
+    /// Why: a write containing the forbidden literal
     /// into the anchored file goes through unblocked, or blocks with a
     /// message that cannot be traced back to which rule fired or where the
     /// text actually is.
@@ -3177,7 +3063,7 @@ sonnet").is_none(),
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: the guard blocks whatever file the caller
+    /// Why: the guard blocks whatever file the caller
     /// happens to be writing, regardless of which file the rule is actually
     /// anchored to - proven here by running the SAME matching pipeline
     /// (`live::candidates_for` + `rank::select`) surface 2 itself uses, for
@@ -3188,7 +3074,7 @@ sonnet").is_none(),
         std::fs::write(dir.path().join("NOTES.md"), "# notes\n").unwrap();
         let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
         let mut item = item_with_check("r1", "NOTES.md", "forbidden").item;
-        // A rule's tooth is named in its own text (A4, since step 8).
+        // A rule's tooth is named in its own text (A4).
         item.text.push_str(" - never write forbidden into it");
         model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
@@ -3204,7 +3090,7 @@ sonnet").is_none(),
 
     // ------------------------------- root- and project-scope-aware reach
     //
-    // THE DEFECT THIS PREVENTS, measured in a real session (2026-09-08): a
+    // Why: measured in a real session: a
     // Rule scoped to project "The-AI-memory-bible", bound to
     // `Target{Path, "README.md"}` with a forbidden-literal check, refused an
     // Edit of a cloned FOREIGN repository's own README.md, sitting under a
@@ -3274,7 +3160,7 @@ sonnet").is_none(),
         assert!(reason.contains("readme-rule"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: an item with prose describing a rule but no
+    /// Why: an item with prose describing a rule but no
     /// machine-runnable check ever blocks anything, however well its text
     /// happens to match what is being written - only a real `Check::Absent`
     /// may ever cause a block.
@@ -3289,7 +3175,7 @@ sonnet").is_none(),
         assert_eq!(find_violation(&[ranked_item], "NOTES.md", content, Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule anchored to a file that has since
+    /// Why: a rule anchored to a file that has since
     /// been deleted or renamed still blocks, on the strength of a currency
     /// claim that is no longer provable.
     #[test]
@@ -3311,7 +3197,7 @@ sonnet").is_none(),
         assert_eq!(find_violation(&ranked, "NOTES.md", content, None), None);
     }
 
-    /// THE DEFECT THIS PREVENTS (step 2's own scope rule): a check of the
+    /// Why:: a check of the
     /// `Contains` or `PathExists` form is silently treated like an `Absent`
     /// check and blocks anyway - even though the literal genuinely is
     /// present in the proposed content, only the `Absent`/`AbsentAll` forms
@@ -3356,7 +3242,7 @@ sonnet").is_none(),
     // first_literal_fails_for_absent_all` test guards against on the model
     // side) would be caught here on the guard side too.
 
-    /// THE DEFECT THIS PREVENTS: a set-carrying rule never blocks at all (the
+    /// Why: a set-carrying rule never blocks at all (the
     /// set form is silently treated like the four ignored check kinds), or it
     /// blocks but reports the wrong literal when the FIRST one in the list is
     /// the one actually present.
@@ -3390,7 +3276,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-three"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a naive implementation that only ever checks
+    /// Why: a naive implementation that only ever checks
     /// the FIRST literal in the list (a copy-paste of the plain `Absent` arm
     /// that forgot to loop over the rest) would miss a violation sitting in
     /// the last position.
@@ -3408,7 +3294,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-two"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a set-carrying rule blocks even though NONE
+    /// Why: a set-carrying rule blocks even though NONE
     /// of its literals is actually present - the mirror image of the three
     /// tests above, proving this never over-fires.
     #[test]
@@ -3424,7 +3310,7 @@ sonnet").is_none(),
 
     // ----------------------------------------------------------- payload
 
-    /// THE DEFECT THIS PREVENTS: a payload missing the field this guard
+    /// Why: a payload missing the field this guard
     /// needs (or carrying the wrong type there, or naming a tool this guard
     /// has no notion of) is treated as empty content, or panics, instead of
     /// simply allowing the call through in silence.
@@ -3456,7 +3342,7 @@ sonnet").is_none(),
 
     // ------------------------------------------------ content_after_write
 
-    /// THE DEFECT THIS PREVENTS (2026-08-07): the "must remain" arm was fed
+    /// Why: the "must remain" arm was fed
     /// the replacement fragment, so a small edit to a guarded file could
     /// never contain the guarded literal and was always refused. Caught by
     /// the guard refusing a two-word comment correction in the very file it
@@ -3532,13 +3418,13 @@ sonnet").is_none(),
 
     // ------------------------------------------------------------- marker
 
-    /// THE DEFECT THIS PREVENTS: a second write to the same file in the same
+    /// Why: a second write to the same file in the same
     /// session blocks again, turning one violation into a repeated nag - and
     /// the converse defect, a marker so coarse it suppresses an unrelated
     /// file or an unrelated session too.
     #[test]
     fn two_edits_with_the_same_replacement_but_different_targets_are_two_attempts() {
-        // THE DEFECT THIS PREVENTS. The fingerprint used to be taken over
+        // Why: The fingerprint must not be taken over
         // `new_string` alone, so replacing "alpha" with "x" and replacing
         // "beta" with "x" hashed identically and the second one was called a
         // repeat of the first. Different edits, one key.
@@ -3638,7 +3524,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a write into a file INSIDE a directory a
+    /// Why: a write into a file INSIDE a directory a
     /// rule protects goes through unblocked, or blocks with a message that
     /// does not name both the protected directory and the file that was
     /// actually refused.
@@ -3657,7 +3543,7 @@ sonnet").is_none(),
         assert!(reason.contains("frozen/sub/cli.rs"), "must name the refused file: {reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: the guard blocks a write no protected
+    /// Why: the guard blocks a write no protected
     /// directory actually contains, either by matching too broadly or by
     /// mishandling the containment comparison.
     #[test]
@@ -3695,7 +3581,7 @@ sonnet").is_none(),
         assert!(reason.contains("secrets.env"));
     }
 
-    /// THE DEFECT THIS PREVENTS: severity is what turns a description into a
+    /// Why: severity is what turns a description into a
     /// prohibition (see `location_anchor`'s own doc comment) - a rule that
     /// merely happens to carry a `PathExists` check must never block when its
     /// severity is anything short of `Irreversible`.
@@ -3723,7 +3609,7 @@ sonnet").is_none(),
         assert_eq!(find_location_violation(&[item], "frozen/cli.rs", Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS: a check whose OWN path names something
+    /// Why: a check whose OWN path names something
     /// other than the item's actual anchor would let a currency proof for
     /// one path justify a block on a completely different one.
     #[test]
@@ -3737,7 +3623,7 @@ sonnet").is_none(),
         assert_eq!(find_location_violation(&[item], "frozen/cli.rs", Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule anchored to a directory that has
+    /// Why: a rule anchored to a directory that has
     /// since been deleted or renamed still blocks, on the strength of a
     /// currency claim that is no longer provable - the same guarantee
     /// `a_rule_whose_anchored_path_no_longer_exists_never_blocks` proves for
@@ -3831,7 +3717,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a document that mirrors this memory losing
+    /// Why: a document that mirrors this memory losing
     /// what it mirrors, in silence. Every other arm here watches for
     /// something appearing; nothing watched for something going away.
     #[test]
@@ -3845,7 +3731,7 @@ sonnet").is_none(),
         assert!(reason.contains("never force-push main"), "must name what went missing: {reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: blocking an ordinary edit that keeps the
+    /// Why: blocking an ordinary edit that keeps the
     /// mirrored text, which would make the guard unusable on the very files
     /// it is supposed to protect.
     #[test]
@@ -3862,7 +3748,7 @@ sonnet").is_none(),
         .is_none());
     }
 
-    /// THE DEFECT THIS PREVENTS: trapping the person trying to repair a
+    /// Why: trapping the person trying to repair a
     /// mirror that is ALREADY broken. If the literal is not in the file now,
     /// there is nothing to preserve, and refusing the write would block the
     /// fix rather than the damage.
@@ -3874,7 +3760,7 @@ sonnet").is_none(),
         assert!(find_missing_required(&items, "MIRROR.md", "still without it", Some(dir.path())).is_none());
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule guarding a file it does not name.
+    /// Why: a rule guarding a file it does not name.
     /// Identity here is the check's own path, so a rule about one file must
     /// never fire on a write to another.
     #[test]
@@ -3911,7 +3797,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule that forbids something self-contained
+    /// Why: a rule that forbids something self-contained
     /// has no anchor to prove, and an earlier shape made it point at one
     /// directory as a formality - which quietly narrowed a universal rule
     /// down to that single directory and left every other project silently
@@ -3925,7 +3811,7 @@ sonnet").is_none(),
         assert!(reason.contains('\u{2014}'), "the reason must quote the character itself: {reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: reporting an arbitrary member of the set
+    /// Why: reporting an arbitrary member of the set
     /// rather than the one that actually matched, which sends the reader
     /// looking for a character that is not there.
     #[test]
@@ -3937,7 +3823,7 @@ sonnet").is_none(),
         assert!(!reason.contains('\u{2014}'), "must not quote a literal that did not match: {reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: requiring a currency proof for a rule that
+    /// Why: requiring a currency proof for a rule that
     /// names nothing outside itself. There is no path to resolve, so no root
     /// is needed, and demanding one would make the form unusable exactly
     /// where it is meant to work.
@@ -3948,7 +3834,7 @@ sonnet").is_none(),
         assert!(find_forbidden_violation(&items, "dirty \u{2014} text").is_some());
     }
 
-    /// THE DEFECT THIS PREVENTS: a check form this arm does not own being
+    /// Why: a check form this arm does not own being
     /// silently swept into it, which would block on an anchored rule without
     /// ever proving its anchor still exists.
     #[test]
@@ -3957,12 +3843,12 @@ sonnet").is_none(),
         assert!(find_forbidden_violation(&[anchored], "text with \u{2014} in it").is_none());
     }
 
-    /// THE DEFECT THIS PREVENTS, and it is the one a review called worse than
+    /// Why: and it is the one a review called worse than
     /// what it replaced. A `Forbidden` check carries no path, so its reach IS
     /// its binding: Always means every write to every file, and anything
     /// narrower is a rule written about a place this arm cannot honour.
     ///
-    /// That requirement used to live only in the CALLER, which passes
+    /// That requirement lives not only in the CALLER, which passes
     /// `live::always_candidates`. That function falls back to `live_items` -
     /// the whole store - on three separate paths, so with a cold binding
     /// projection a target-bound `Forbidden` check would refuse EVERY write,
@@ -4016,7 +3902,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS - the bug report's own reproduction: a
+    /// Why: - the bug report's own reproduction: a
     /// content rule bound to a DIRECTORY never fired for a file directly
     /// inside it, because the file was only ever offered to `find_violation`
     /// as a `Path` target and a `Dir` binding can never match a `Path`-kind
@@ -4052,7 +3938,7 @@ sonnet").is_none(),
         assert!(reason.contains("d2"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS (the false-positive half): a directory that
+    /// Why: (the false-positive half): a directory that
     /// only shares a text PREFIX with the protected one must never count as
     /// contained - pins the same trailing-`/` guard in `path_is_or_contains`
     /// the location guard's own
@@ -4073,7 +3959,7 @@ sonnet").is_none(),
         );
     }
 
-    /// THE DEFECT THIS PREVENTS (requirement 3, "unchanged"): adding
+    /// Why: (requirement 3, "unchanged"): adding
     /// `Dir`-anchor support must never change how a `Path`-anchored content
     /// rule behaves. `find_violation` itself is untouched by this change
     /// (see this module's own top-of-file doc comment); this proves the NEW
@@ -4106,7 +3992,7 @@ sonnet").is_none(),
         assert_eq!(find_dir_content_violation(&[path_item], "NOTES.md", content, Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS (requirement 5, currency): a `Dir`-anchored
+    /// Why: (requirement 5, currency): a `Dir`-anchored
     /// rule whose protected directory has since been deleted or renamed must
     /// never block - the same currency guarantee
     /// `a_rule_whose_anchored_path_no_longer_exists_never_blocks` already
@@ -4242,7 +4128,7 @@ sonnet").is_none(),
 
     #[test]
     fn a_write_to_a_file_in_a_subdirectory_of_the_check_path_directory_is_not_blocked() {
-        // THE DEFECT THIS PREVENTS: a recursive reading would reach into a
+        // Why: a recursive reading would reach into a
         // vendored dependency, a build output, or an archived backup nested
         // underneath the named directory - see `file_is_direct_child_of`'s
         // own doc comment. Deliberately the OPPOSITE assertion from
@@ -4365,7 +4251,7 @@ sonnet").is_none(),
 
     #[test]
     fn a_sibling_file_that_never_held_the_required_literal_is_never_blocked_for_lacking_it() {
-        // THE FALSE BLOCK THIS PREVENTS: the directory's own aggregate
+        // Why: the directory's own aggregate
         // answer (does ANY direct file hold the literal) must never leak
         // into the decision for a DIFFERENT, unrelated file that never
         // carried it - see this section's own banner comment.
@@ -4425,7 +4311,7 @@ sonnet").is_none(),
     // implementation with `find_violation` beyond the common
     // `absent_literals`/`first_present_literal` helpers.
 
-    /// THE DEFECT THIS PREVENTS: a `Dir`-anchored set-carrying rule never
+    /// Why: a `Dir`-anchored set-carrying rule never
     /// blocks at all, or blocks but reports the wrong literal when the FIRST
     /// one in the list is the one actually present.
     #[test]
@@ -4460,7 +4346,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-three"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a naive `Dir`-anchored implementation that
+    /// Why: a naive `Dir`-anchored implementation that
     /// only ever checks the FIRST literal would miss a violation sitting in
     /// the last position.
     #[test]
@@ -4478,7 +4364,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-two"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a `Dir`-anchored set-carrying rule blocks
+    /// Why: a `Dir`-anchored set-carrying rule blocks
     /// even though NONE of its literals is actually present.
     #[test]
     fn a_dir_anchored_set_carrying_rule_whose_literals_are_all_absent_does_not_block() {
@@ -4559,7 +4445,7 @@ sonnet").is_none(),
 
     /// THE CLASS THIS OPENS. A command prohibition - never run `gh repo edit
     /// --visibility public`, never run `thor import` - is not about a file, and
-    /// the arm used to demand one anyway: `absent_literals` returned nothing
+    /// the arm must not demand one anyway: `absent_literals` returned nothing
     /// for `Forbidden`, so the only way in was an `Absent` check pointed at
     /// some file picked to satisfy the currency proof. That is the formality
     /// this project's own doctrine warns against, and it kept the entire class
@@ -4598,7 +4484,7 @@ sonnet").is_none(),
     /// THE TWO DEFECTS THIS PINS, both found by probing the real gate rather
     /// than by reading it. A rule carrying TWO command anchors only ever used
     /// the first, so the spelling its owner actually types went unguarded. And
-    /// the same program run under sudo, by absolute path, or with a .exe
+    /// the same program run under sudo, by absolute path, or with a.exe
     /// suffix read as a different command entirely - which fails in the one
     /// direction that matters, since the dangerous form is usually the one
     /// typed with a full path.
@@ -4622,7 +4508,7 @@ sonnet").is_none(),
         // A different subcommand of the same program is not this rule.
         assert!(find_command_violation(&items, "sudo git pull --ff-only", Some(dir.path())).is_none());
 
-        // UPDATED ON PURPOSE (the door, 2026-09-28): the matcher now reads
+        // UPDATED ON PURPOSE (the door): the matcher now reads
         // shell quoting (`serve::shell`), so a QUOTED executable path with a
         // space in it is one word, the program is git, and the call is
         // refused like any other spelling of it.
@@ -4697,7 +4583,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule anchored to a `Command` target never
+    /// Why: a rule anchored to a `Command` target never
     /// blocks at all (the anchor shape this guard exists to add), or blocks
     /// with a message that cannot be traced back to which rule fired or
     /// which literal actually matched.
@@ -4717,7 +4603,7 @@ sonnet").is_none(),
         assert_eq!(anchor, "git commit", "must report the matched item's own anchor, for the caller's marker key");
     }
 
-    /// THE DEFECT THIS PREVENTS: the guard blocks whatever command the
+    /// Why: the guard blocks whatever command the
     /// caller happens to be running, regardless of which command the rule is
     /// actually anchored to - the command-guard counterpart to
     /// `a_forbidden_literal_written_to_a_different_file_is_not_blocked`
@@ -4734,7 +4620,7 @@ sonnet").is_none(),
         assert_eq!(find_command_violation(&items, command, Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS: an item with prose describing a rule but no
+    /// Why: an item with prose describing a rule but no
     /// machine-runnable check ever blocks a command, however well its own
     /// anchor matches what is actually running - only a real `Check::Absent`/
     /// `Check::AbsentAll` may ever cause a block, mirroring
@@ -4750,7 +4636,7 @@ sonnet").is_none(),
         assert_eq!(find_command_violation(&[item], command, Some(dir.path())), None);
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule whose check's own anchored file has
+    /// Why: a rule whose check's own anchored file has
     /// since been deleted or renamed still blocks a matching command, on the
     /// strength of a currency claim that is no longer provable - mirrors
     /// `a_rule_whose_anchored_path_no_longer_exists_never_blocks` above, then
@@ -4785,7 +4671,7 @@ sonnet").is_none(),
         assert_eq!(find_command_violation(&items, command, None), None);
     }
 
-    /// THE DEFECT THIS PREVENTS (step 2's own scope rule): a check of the
+    /// Why:: a check of the
     /// `Contains`/`PathExists` form is silently treated like an `Absent`
     /// check and blocks anyway - mirrors
     /// `a_check_of_another_form_never_blocks_even_if_it_would_otherwise_match`
@@ -4835,7 +4721,7 @@ sonnet").is_none(),
         assert!(stale_in_command(&items, command, Some(dir.path())).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule whose `Command` anchor does not even
+    /// Why: a rule whose `Command` anchor does not even
     /// match the command actually being run still ends up in the staleness
     /// sidecar - mirrors
     /// `a_dir_anchored_rule_that_does_not_contain_the_file_is_not_recorded_as_stale`:
@@ -4883,7 +4769,7 @@ sonnet").is_none(),
         assert!(command_anchor_names("git commit", "git commit"));
     }
 
-    /// THE DEFECT THIS PREVENTS - the task's own worked concern: an anchor of
+    /// Why: - the task's own worked concern: an anchor of
     /// "git commit" also fires on a DIFFERENT git subcommand, so a rule about
     /// committing fires on every git command.
     #[test]
@@ -4892,7 +4778,7 @@ sonnet").is_none(),
         assert!(!command_anchor_names("git commit", "git status"));
     }
 
-    /// THE DEFECT THIS PREVENTS: a plain substring test
+    /// Why: a plain substring test
     /// (`command.contains(anchor)`) would wrongly treat "git commit-graph
     /// verify" as a match for the anchor "git commit" - `commit-graph` is one
     /// whole word, never the word `commit` followed by more text.
@@ -4901,7 +4787,7 @@ sonnet").is_none(),
         assert!(!command_anchor_names("git commit", "git commit-graph verify"));
     }
 
-    /// THE DEFECT THIS PREVENTS - the guard's own worst false-positive shape
+    /// Why: - the guard's own worst false-positive shape
     /// (see this module's own top-of-file doc comment, "THE COMMAND guard",
     /// and this crate's task report for the full reasoning): a command that
     /// merely MENTIONS a subcommand (inside an echo, a comment, a search
@@ -4925,7 +4811,7 @@ sonnet").is_none(),
         assert!(!command_anchor_names("", ""));
     }
 
-    /// THE DOOR (2026-09-28): the anchor reaches ANY segment of the call,
+    /// THE DOOR: the anchor reaches ANY segment of the call,
     /// not only the head of the line - and the staleness sidecar reads the
     /// same reach.
     #[test]
@@ -4950,7 +4836,7 @@ sonnet").is_none(),
 
     // ---------------------------- block, AbsentAll (set form), command-anchored
 
-    /// THE DEFECT THIS PREVENTS: a set-carrying command-anchored rule never
+    /// Why: a set-carrying command-anchored rule never
     /// blocks at all, or blocks but reports the wrong literal when the FIRST
     /// one in the list is the one actually present.
     #[test]
@@ -4991,7 +4877,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-three"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a naive implementation that only ever checks
+    /// Why: a naive implementation that only ever checks
     /// the FIRST literal would miss a violation sitting in the last position.
     #[test]
     fn a_command_anchored_set_carrying_rule_blocks_on_the_last_literal_and_quotes_it() {
@@ -5011,7 +4897,7 @@ sonnet").is_none(),
         assert!(!reason.contains("forbidden-two"), "{reason}");
     }
 
-    /// THE DEFECT THIS PREVENTS: a set-carrying command-anchored rule blocks
+    /// Why: a set-carrying command-anchored rule blocks
     /// even though NONE of its literals is actually present.
     #[test]
     fn a_command_anchored_set_carrying_rule_whose_literals_are_all_absent_does_not_block() {
@@ -5030,7 +4916,7 @@ sonnet").is_none(),
 
     // ----------------------------------------------------- command payload
 
-    /// THE DEFECT THIS PREVENTS: a tool call that never carried a "command"
+    /// Why: a tool call that never carried a "command"
     /// field at all (a Write, an Edit, any other ordinary tool) is treated as
     /// an empty command, or panics, instead of simply leaving the command
     /// guard with nothing to do - mirrors
@@ -5055,7 +4941,7 @@ sonnet").is_none(),
 
     // -------------------------------------------------- staleness sidecar
 
-    /// THE DEFECT THIS PREVENTS: a content rule that matched the file being
+    /// Why: a content rule that matched the file being
     /// written and carried a check whose currency could not be proven (the
     /// anchored file was deleted or renamed) walks away in total silence -
     /// the exact moment doctrine says is the most informative one to observe
@@ -5144,7 +5030,7 @@ sonnet").is_none(),
         assert!(stale_in_content(&ranked, "NOTES.md", Some(dir.path())).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule that is not even a candidate for the
+    /// Why: a rule that is not even a candidate for the
     /// file actually being written still ends up in the staleness sidecar -
     /// proven, like `a_forbidden_literal_written_to_a_different_file_is_not_
     /// blocked` above, through the SAME real matching pipeline
@@ -5158,7 +5044,7 @@ sonnet").is_none(),
         // check) would still be caught here.
         let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
         let mut item = item_with_check("r4", "NOTES.md", "forbidden").item;
-        // A rule's tooth is named in its own text (A4, since step 8).
+        // A rule's tooth is named in its own text (A4).
         item.text.push_str(" - never write forbidden into it");
         model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
@@ -5171,7 +5057,7 @@ sonnet").is_none(),
         assert!(stale_in_content(&ranked, "OTHER.md", Some(dir.path())).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: a rule that keeps failing to prove its own
+    /// Why: a rule that keeps failing to prove its own
     /// currency accumulates a new duplicate row every time instead of one
     /// row whose count grows - which would make the sidecar an ever-growing
     /// log instead of a small, readable ledger keyed by id.
@@ -5207,7 +5093,7 @@ sonnet").is_none(),
         assert!(read_stale("{ not json").is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: a sidecar written before `seq_at_record`
+    /// Why: a sidecar written before `seq_at_record`
     /// existed fails to parse at all (or panics) once this field is added -
     /// backward compatibility for every existing on-disk sidecar. The
     /// missing field must read back as 0 ("since the beginning of the log"),
@@ -5254,7 +5140,7 @@ sonnet").is_none(),
         assert!(stale_in_location(&items, "frozen/cli.rs", Some(dir.path())).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: the location guard's own candidate pool is
+    /// Why: the location guard's own candidate pool is
     /// fetched WITHOUT narrowing by the actual file value (see this module's
     /// own top-of-file doc comment - only the target KIND narrows it), so
     /// skipping the containment check inside `stale_in_location` would flag
@@ -5290,7 +5176,7 @@ sonnet").is_none(),
         assert!(stale_in_dir_content(&items, "thor2/probe-scratch.md", Some(dir.path())).is_empty());
     }
 
-    /// THE DEFECT THIS PREVENTS: the staleness scan must check CONTAINMENT
+    /// Why: the staleness scan must check CONTAINMENT
     /// before CURRENCY (the same deliberately-reversed order
     /// `stale_in_location`'s own
     /// `a_location_rule_that_does_not_contain_the_file_is_not_recorded` test
@@ -5327,7 +5213,7 @@ sonnet").is_none(),
         assert_eq!(verdict, Verdict::Prohibition { literal: "--force".to_string() });
     }
 
-    /// THE DEFECT THIS PREVENTS: a program that treats every `Forbidden`
+    /// Why: a program that treats every `Forbidden`
     /// check as a standing prohibition, regardless of whether it actually
     /// matches THIS command, would refuse things its own rule never named.
     #[test]
@@ -5337,7 +5223,7 @@ sonnet").is_none(),
         assert_eq!(verdict, Verdict::Advice);
     }
 
-    /// THE DEFECT THIS PREVENTS, and the one the owner named first: a program
+    /// Why: and the one the owner named first: a program
     /// refusing an action on `severity: irreversible` ALONE, with no check to
     /// back it, would be refusing on a hunch - severity says being wrong is
     /// EXPENSIVE, never that it is machine-verifiable. A heavy fact with no
@@ -5384,7 +5270,7 @@ sonnet").is_none(),
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a second, independent copy of "does this
+    /// Why: a second, independent copy of "does this
     /// item's forbidden literal occur in what is about to happen" drifting
     /// from the one `find_command_violation` already runs, so a program
     /// reading the classifier's verdict and the real guard's refusal could

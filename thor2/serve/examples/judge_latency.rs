@@ -7,7 +7,7 @@
 //! If no judge config exists on this machine, or the configured command
 //! cannot even be spawned, this prints that plainly and reports latency as
 //! UNMEASURED - see `JUDGE-TRANSPORT.md`'s own latency section for exactly
-//! that outcome, run on this machine, on 2026-08-05: there is no
+//! that outcome, run on this machine, there is no
 //! `ANTHROPIC_API_KEY` and no `claude` CLI here, so nothing was measured.
 //! This harness exists so the number can be produced the moment a real
 //! transport is configured, without writing a new tool at that time.

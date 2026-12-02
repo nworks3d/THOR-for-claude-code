@@ -1,5 +1,5 @@
 //! The judge transport for the capture guard (see `capture`'s own doc
-//! comment for the whole picture). Measured 2026-08-05
+//! comment for the whole picture).
 //! (`AB-JUDGE-VS-RULEBOOK.md`, `FRESH-HOLDOUT-RESULTS.md`, both at the repo
 //! root): a cheap judge model, given the exact prompt in `JUDGE_PROMPT`
 //! below, catches 60/60 genuine durable decisions with 0/70 false blocks on
@@ -99,7 +99,7 @@ pub struct JudgeConfig {
 /// project directory could otherwise plant one and redirect every judge call
 /// somewhere the owner never chose.
 pub fn default_judge_config_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join("guard-judge-config.json")
+    thor_core::sidecar::beside(db, "guard-judge-config.json")
 }
 
 /// Parse the judge config. Missing file, malformed JSON, a missing/empty
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(p.parent(), Some(Path::new("C:/Users/x/thor2")));
     }
 
-    /// THE DEFECT THIS PREVENTS: a missing or unreadable config file is
+    /// Why: a missing or unreadable config file is
     /// treated as an error instead of the quiet, ordinary "no judge
     /// configured" case.
     #[test]
@@ -559,7 +559,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: a judge answer that does not parse into one
+    /// Why: a judge answer that does not parse into one
     /// of the three verdicts is treated as some other verdict (e.g. silently
     /// defaulting to BLOCK) instead of "no verdict at all".
     #[test]
@@ -582,7 +582,7 @@ mod tests {
     // of realistic messy outputs and their per-class parse rates. These six
     // are the specific named regressions called out for this module.)
 
-    /// THE DEFECT THIS PREVENTS: a model that reasons out loud before (and
+    /// Why: a model that reasons out loud before (and
     /// after) stating its verdict - normal behavior for a small local model,
     /// unlike the hosted model the original clean-only parser assumed - is
     /// read as "no verdict" just because the VERDICT line is not the only
@@ -602,7 +602,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a chat-tuned local model wraps its whole
+    /// Why: a chat-tuned local model wraps its whole
     /// answer in a markdown code fence (plain, language-tagged, or even
     /// wraps just the VERDICT line in inline backticks/bold) and the fence
     /// markers themselves are read as part of the verdict line, or hide it
@@ -626,7 +626,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: the judge answers in the
+    /// Why: the judge answers in the
     /// `{"verdict": "...", "reason": "..."}` shape a JSON-preferring local
     /// model naturally reaches for, and it is read as unparseable because it
     /// never contains a `VERDICT:`-prefixed line at all.
@@ -665,7 +665,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: an answer that names more than one verdict
+    /// Why: an answer that names more than one verdict
     /// in a way nothing here can safely resolve - two contradicting
     /// `VERDICT:` lines, a hedge naming two tokens with no structured signal
     /// at all, or a JSON verdict that disagrees with a `VERDICT:` line
@@ -693,7 +693,7 @@ mod tests {
         );
     }
 
-    /// THE DEFECT THIS PREVENTS: unrelated, empty, or truncated output from
+    /// Why: unrelated, empty, or truncated output from
     /// a misbehaving judge command is read as some verdict (worst case,
     /// BLOCK) instead of "no verdict at all" - the same property
     /// `an_unparseable_answer_is_no_verdict` already covers for the
@@ -719,7 +719,7 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: the safety property stated as one sentence
+    /// Why: the safety property stated as one sentence
     /// in `parse_judge_output`'s own doc comment - "no verdict" degrading
     /// into a guessed BLOCK anywhere along the tolerant-parsing path - is
     /// exercised directly here as its own invariant, over every ambiguous
@@ -757,12 +757,12 @@ mod tests {
         }
     }
 
-    /// THE DEFECT THIS PREVENTS: a model that echoes `JUDGE_PROMPT`'s own
+    /// Why: a model that echoes `JUDGE_PROMPT`'s own
     /// literal answer-format placeholder (`VERDICT: <BLOCK|WARN|ALLOW>`)
     /// before giving its real answer has that placeholder text misread as
     /// the verdict `BLOCK` (the first alphabetic run inside the placeholder)
     /// - or, worse, creates a spurious second distinct token that makes a
-    /// real, unambiguous answer look ambiguous.
+    ///   real, unambiguous answer look ambiguous.
     #[test]
     fn an_echoed_format_placeholder_does_not_shadow_the_real_answer() {
         let raw = "You asked me to answer in the format:\n\
@@ -774,7 +774,7 @@ mod tests {
         assert_eq!(parse_judge_output(raw), Some(JudgeVerdict::Allow));
     }
 
-    /// THE DEFECT THIS PREVENTS: spawning a command that does not exist on
+    /// Why: spawning a command that does not exist on
     /// this system panics or hangs instead of failing open.
     #[test]
     fn a_command_that_cannot_be_spawned_yields_no_verdict() {

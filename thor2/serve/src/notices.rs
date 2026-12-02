@@ -1,7 +1,7 @@
-//! Info lines a session start repeats only once a day per project (step 31).
+//! Info lines a session start repeats only once a day per project.
 //!
-//! Field test 6 (2026-10-02): every start repeated "working copy ... is
-//! registered at ..." and "N open point(s) ... are the owner's to read", about
+//! Field test 6: every start repeated "working copy... is
+//! registered at..." and "N open point(s)... are the owner's to read", about
 //! 250 characters of the 9,500-byte budget each time, with nothing for the
 //! agent to do about either. They are shown at most once per day per project;
 //! `doctor` has both whenever the owner wants them.
@@ -20,7 +20,7 @@ pub const FILE: &str = "info-notice-log.json";
 pub const QUIET_SECONDS: i64 = 24 * 3600;
 
 fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 /// Whether the `kind` line of `project` is due now: it was never shown, or

@@ -66,7 +66,7 @@ const SHOWN_NAMES: usize = 4;
 const NOTICE_PROJECT: &str = "";
 const TEMP_KIND: &str = "temp-until-live";
 const TOOLS_CHECK_KIND: &str = "tools-check";
-/// The file extensions that make a file a script (also used to find leftovers).
+/// The file extensions that make a file a script (also for finding leftovers).
 pub const SCRIPT_EXTENSIONS: [&str; 11] = ["py", "ps1", "psm1", "mjs", "cjs", "js", "ts", "sh", "bat", "cmd", "vbs"];
 /// The README names a tool folder may carry, in the order they are tried.
 const README_NAMES: [&str; 2] = ["README.txt", "README.md"];
@@ -78,11 +78,11 @@ const FIRST_LINE_BYTES: u64 = 4096;
 pub const OVERVIEW_ADVICE: &str = "Look here before writing a new helper script; a new reusable helper gets its own folder here with a README whose first line says what it does.";
 
 pub fn path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(FILE)
+    thor_core::sidecar::beside(db, FILE)
 }
 
 fn cache_path(db: &Path) -> PathBuf {
-    db.parent().unwrap_or_else(|| Path::new(".")).join(CACHE_FILE)
+    thor_core::sidecar::beside(db, CACHE_FILE)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +143,7 @@ fn update(db: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::R
     let mut object = read_object_strict(db)?;
     change(&mut object);
     let text = serde_json::to_string_pretty(&Value::Object(object)).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path(db), format!("{text}\n"))
+    crate::store_dir::write_durable(&path(db), format!("{text}\n"))
 }
 
 /// Name the temp-until-live folder, or take it away (`None`). Naming it also
@@ -949,7 +949,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const DAY: i64 = 86_400;
-    /// 2026-10-20 00:00:00 UTC.
+    /// 00:00:00 UTC.
     const NOW: i64 = 1_792_454_400;
 
     fn store(dir: &Path) -> PathBuf {

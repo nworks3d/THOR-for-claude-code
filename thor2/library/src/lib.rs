@@ -107,7 +107,7 @@ pub enum Reached {
     Prefix,
     /// Not every word was found, and that is not a reason to answer nothing.
     ///
-    /// THE DEFECT THIS CLOSES, measured 2026-08-18: "eiwit training spier
+    /// Why: "eiwit training spier
     /// creatine gym" returned nothing at all, on a library holding an entry
     /// about protein and creatine - because one word of the five ("gym") was
     /// absent, and every step before this one demands ALL of them. A search
@@ -336,7 +336,7 @@ impl Library {
         let all = self.rows("SELECT id, shelf, title, body, labels, added, updated, retired FROM entry WHERE shelf = ?1 COLLATE NOCASE AND retired = '' ORDER BY added, id", [shelf])?;
         let Some(label) = label.map(str::trim).filter(|l| !l.is_empty()) else { return Ok(all) };
         let want = label.to_lowercase();
-        Ok(all.into_iter().filter(|e| e.labels.iter().any(|l| *l == want)).collect())
+        Ok(all.into_iter().filter(|e| e.labels.contains(&want)).collect())
     }
 
     pub fn get(&self, id: i64) -> Result<Option<Entry>, String> {
@@ -471,7 +471,7 @@ impl Library {
 
     /// Correct an entry that already exists, keeping its number.
     ///
-    /// WHY THIS EXISTS. Until 2026-08-18 the only way to fix a title, a typo
+    /// WHY THIS EXISTS. the only way to fix a title, a typo
     /// or a wrong label was to retire the entry and file a new one - which
     /// changes the number every reference points at, and splits one thing's
     /// story across two entries. The code lane has had `revise` from the
@@ -479,7 +479,7 @@ impl Library {
     /// MAINTAIN, not only to fill.
     ///
     /// NOTHING IS LOST: the version being replaced is copied into `revision`
-    /// first, so `history` can walk what an entry used to say. Same promise
+    /// first, so `history` can walk what an entry said before. Same promise
     /// the event log makes, kept the cheap way.
     pub fn revise(
         &self,
@@ -536,7 +536,7 @@ impl Library {
         Ok(())
     }
 
-    /// What this entry used to say, oldest first. Empty when it was never
+    /// What this entry said before, oldest first. Empty when it was never
     /// corrected - which is a different answer from "no such entry", and the
     /// caller can tell because `get` answers that one.
     pub fn history(&self, id: i64) -> Result<Vec<(String, String, String, String)>, String> {
@@ -622,7 +622,7 @@ impl Library {
     /// first, then every entry INCLUDING the retired ones.
     ///
     /// WHY THIS EXISTS. The hourly off-site backup exports the event log and
-    /// nothing else, so on 2026-08-18 the library was 84 entries living in one
+    /// nothing else, so the library was 84 entries living in one
     /// file on one machine with no copy anywhere - the exact shape of loss the
     /// event log was built to make impossible. Text, one line per thing, so a
     /// git history of it is readable and a half-written file costs one line
@@ -815,7 +815,7 @@ fn prefix(word: &str) -> String {
 }
 
 /// The comma is the separator this column stores labels with, so a label that
-/// contains one is SPLIT rather than dropped. It used to be filtered out
+/// contains one is SPLIT rather than dropped. Filtering it out would be
 /// silently, which meant an entry quietly landed with fewer labels than the
 /// caller asked for - the kind of loss nobody notices until they filter on a
 /// label that was never stored.
@@ -876,7 +876,7 @@ pub fn render_shelf(shelf: &str, entries: &[Entry], shown: usize, total: usize) 
     if entries.is_empty() {
         return format!("shelf '{shelf}' is empty.\n");
     }
-    // WHY `total` IS A SEPARATE NUMBER: a listing narrowed by a label used to
+    // WHY `total` IS A SEPARATE NUMBER: a listing narrowed by a label must not
     // print its own length as the size of the shelf, so "shelf eten: 12
     // entries" appeared for a shelf holding 25. A reader who believes that
     // number stops looking for the other thirteen.
@@ -1149,7 +1149,7 @@ mod tests {
 
     // -------------------------------------------------------------- revise
 
-    /// The defect this closes: correcting a typo used to mean retiring the
+    /// Why: correcting a typo must not mean retiring the
     /// entry and filing a new one, which changes the number every reference
     /// points at.
     #[test]
@@ -1269,7 +1269,7 @@ mod tests {
 
     // ------------------------------------------------- rommel uit de review
 
-    /// It used to be dropped without a word, so an entry landed with fewer
+    /// Dropping it without a word would mean an entry landed with fewer
     /// labels than the caller asked for and nobody noticed until a filter
     /// came up empty.
     #[test]
@@ -1289,7 +1289,7 @@ mod tests {
         assert!(refusal.problem.contains("index line"), "{refusal:?}");
     }
 
-    /// A listing narrowed by a label used to report its own length as the size
+    /// A listing narrowed by a label must not report its own length as the size
     /// of the shelf, so a reader stopped looking for the rest.
     #[test]
     fn a_listing_narrowed_by_a_label_says_how_big_the_shelf_really_is() {
@@ -1321,7 +1321,7 @@ mod tests {
     // -------------------------------------------------------------- backup
 
     /// A backup you cannot restore is a promise, not a fallback - the same
-    /// lesson the event log learned on 2026-08-15.
+    /// lesson the event log learned.
     #[test]
     fn an_export_restores_into_an_empty_library_with_every_number_intact() {
         let (lib, _d) = stocked();

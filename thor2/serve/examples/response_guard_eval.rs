@@ -4,7 +4,7 @@
 //! read (only the six plain-language rule intents were known at authoring
 //! time) through the REAL matcher (`serve::respond::guard_verdict` - the one
 //! the Stop hook in `serve/src/bin/serve.rs` actually calls; this ran against
-//! `block_reason` until 2026-08-07, which ignores the `before` and `tier`
+//! `block_reason` which ignores the `before` and `tier`
 //! keys the live rulebook carries, so every number it printed described a
 //! code path production does not use) against
 //! the REAL live rulebook (named by `RESPONSE_GUARD_EVAL_RULEBOOK`, read
@@ -43,7 +43,6 @@ use std::path::PathBuf;
 fn rulebook_path() -> PathBuf {
     std::env::var("RESPONSE_GUARD_EVAL_RULEBOOK")
         .map(PathBuf::from)
-        .map(PathBuf::from)
         .expect("set RESPONSE_GUARD_EVAL_RULEBOOK to the live rulebook this measurement is about - there is deliberately no default, because a real path here is one machine's and this repository is public")
 }
 
@@ -68,8 +67,8 @@ struct Case {
     reply: String,
     /// The owner's own last prompt, for the `list_request_any_of` exemption
     /// - empty when the case carries no `"prompt"` field at all (every case
-    /// written before that field existed), which `guard_verdict` already
-    /// reads as "no signal".
+    ///   written before that field existed), which `guard_verdict` already
+    ///   reads as "no signal".
     prompt: String,
     rule: Option<u64>,
     class: String,
@@ -115,13 +114,13 @@ fn main() {
     // `respond::block_reason`, see this file's own module doc comment for
     // why that is the entire point of this harness - now with a THIRD
     // argument, `&case.prompt`, added for the list exemption (FALSE BLOCK A,
-    // fixed 2026-09-07). Before that field existed, every call here read
+    // Before that field existed, every call here read
     // verbatim as `respond::guard_verdict(Some(&rulebook_text), &case.reply).block_reason`;
     // `&case.prompt` is threaded through now (empty for any case written
     // before the `"prompt"` field existed), unchanged in WHICH function it
     // calls.
     //
-    // A FOURTH argument, `is_subagent`, was added 2026-09-09 for the
+    // A FOURTH argument, `is_subagent`, was for the
     // `owner_reading_only` per-rule field (see `respond.rs`'s own "reader
     // scope" section). Hardcoded to `false` here, not threaded from any case
     // field: this corpus has no notion of an agent_id (every case is a bare

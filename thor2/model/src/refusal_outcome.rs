@@ -1,6 +1,6 @@
 //! FALSE BLOCKS AS A NUMBER, read from THOR's own log and nothing else.
 //!
-//! THE GAP THIS CLOSES. THOR counted refusals and never asked what happened
+//! Why: THOR counted refusals and never asked what happened
 //! to the rule that made them. A rule that refused real calls and was then
 //! weakened or retracted is the false block the doctrine fears most, and
 //! until now that sequence existed in the log but in no number.
@@ -115,10 +115,10 @@ pub fn fates(
                 }
                 EventKind::FactRevised if !by_thor => {
                     let (Some(before), Ok(after)) = (&snapshots[stood[j - 1]].0, parse_body(&later.body)) else { continue };
-                    let weakened = before.kind.can_fire().then(|| crate::gate::weakenings_widened(before, &after)).unwrap_or_default();
+                    let weakened = if before.kind.can_fire() { crate::gate::weakenings_widened(before, &after) } else { Default::default() };
                     // A weakening that only undoes a strengthening made after the
                     // refusal leaves the rule as it was when it refused: no outcome.
-                    let below_then = then_item.kind.can_fire().then(|| crate::gate::weakenings_widened(&then_item, &after)).unwrap_or_default();
+                    let below_then = if then_item.kind.can_fire() { crate::gate::weakenings_widened(&then_item, &after) } else { Default::default() };
                     if !weakened.is_empty() && !below_then.is_empty() {
                         let labels = weakened.iter().map(|w| w.label).collect::<Vec<_>>().join(", ");
                         fate.fate = Fate::Weakened(labels);
