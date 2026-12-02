@@ -1,22 +1,14 @@
-//! Model/vector-sidecar identity and presence checks, deliberately kept free
-//! of the ONNX embedding crate or any SQL dependency so this whole file
-//! compiles and runs in EVERY build, feature or no feature. That is the
-//! point: `status`/`doctor` must
-//! always be able to say which search mode is active (CONTRACT: "een
-//! ontbrekend model is geen fout maar een stille terugval - en het
-//! statuscommando en de gezondheidscheck zeggen WELKE modus actief is,
-//! zodat het nooit onduidelijk is"), and they must agree with each other
-//! and with `lookup::search_best_effort` about what "the model" even means -
-//! one definition, read by all three, rather than three call sites each
-//! guessing the same path or the same identity string separately.
+//! Model/vector-sidecar identity and presence checks, deliberately kept free of the ONNX
+//! embedding crate or any SQL dependency so this whole file compiles and runs in EVERY build,
+//! feature or no feature. `status` and `doctor` must always be able to say which search mode is
+//! active (a missing model is not an error but a silent fallback, and they say WHICH mode is
+//! active so it is never unclear), and they must agree with each other and with
+//! `lookup::search_best_effort` about what "the model" means: one definition, read by all three.
 //!
-//! `default_model_dir` mirrors THOR 1.0's own `ledger::data_dir` resolution
-//! exactly (`LOCALAPPDATA` / `XDG_DATA_HOME` / `HOME/.local/share`, then
-//! `thor/model`) because it points at the SAME per-user model directory 1.0
-//! already uses - the model files are a generic local sentence-embedding
-//! model, not something owned by either codebase, so both may read the same
-//! copy. This workspace only ever reads that directory; it never writes,
-//! moves or deletes anything there.
+//! `default_model_dir` resolves the per-user model directory (`LOCALAPPDATA` / `XDG_DATA_HOME` /
+//! `HOME/.local/share`, then `thor/model`). The model files are a generic local
+//! sentence-embedding model that is not owned by THOR. This crate only ever reads that
+//! directory; it never writes, moves or deletes anything there.
 
 use std::path::{Path, PathBuf};
 
@@ -26,11 +18,8 @@ use std::path::{Path, PathBuf};
 pub const MODEL_FILES: [&str; 5] =
     ["model_optimized.onnx", "tokenizer.json", "config.json", "special_tokens_map.json", "tokenizer_config.json"];
 
-/// Identity of the embedding model + pooling recipe this workspace's own
-/// vector sidecar was built with. Deliberately a DIFFERENT string from THOR
-/// 1.0's own `embed::MODEL_ID` (even though both currently point at the same
-/// physical model file) so a thor2 sidecar and a 1.0 sidecar are never
-/// mistaken for interchangeable just because they happen to share a model.
+/// Identity of the embedding model + pooling recipe this workspace's own vector sidecar was built
+/// with. A sidecar stamped with another id holds vectors from another embedding space.
 pub const MODEL_ID: &str = "paraphrase-multilingual-MiniLM-L12-v2@mean-thor2-v1";
 
 /// Output dimensionality of the model above (`config.json`'s own
@@ -38,8 +27,7 @@ pub const MODEL_ID: &str = "paraphrase-multilingual-MiniLM-L12-v2@mean-thor2-v1"
 pub const DIM: usize = 384;
 
 /// The per-user model directory: `LOCALAPPDATA`/`XDG_DATA_HOME`/
-/// `HOME/.local/share`, then `thor/model` - the exact resolution order THOR
-/// 1.0's `ledger::data_dir` uses, so both land on the same directory. `None`
+/// `HOME/.local/share`, then `thor/model`. `None`
 /// when no per-user home resolves at all; callers treat that as "no model"
 /// the same way a present-but-empty directory is treated.
 pub fn default_model_dir() -> Option<PathBuf> {
@@ -70,13 +58,9 @@ pub fn model_present(dir: &Path) -> bool {
     MODEL_FILES.iter().all(|f| dir.join(f).is_file())
 }
 
-/// The vector sidecar's own path, derived from the main store's path -
-/// `thor2-vectors.db` next to it. A different filename from THOR 1.0's own
-/// `thor-vectors.db` on purpose (see `MODEL_ID`'s doc comment): the two
-/// sidecars are never meant to be confused, even if they end up in the same
-/// directory.
+/// The vector sidecar's own path: `thor2-vectors.db` beside the main store.
 pub fn default_vectors_path(db: &Path) -> PathBuf {
-    db.with_file_name("thor2-vectors.db")
+    thor_core::sidecar::beside(db, "thor2-vectors.db")
 }
 
 /// Which mode `lookup::search_best_effort` is running in right now, in three

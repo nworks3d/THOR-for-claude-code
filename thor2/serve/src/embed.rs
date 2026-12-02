@@ -1,25 +1,19 @@
-//! The embedding layer for surface 4's meaning search (feature `semantic`,
-//! part of the OPZOEKEN surface only - see this crate's own `lib.rs` doc
-//! comment and `lookup::search_best_effort`, the only caller). Wraps
+//! The embedding layer for surface 4's meaning search (feature `semantic`, part of the lookup
+//! surface only - see this crate's own `lib.rs` doc comment and `lookup::search_best_effort`, the
+//! only caller). Wraps
 //! fastembed's ONNX runtime to turn text into a unit-norm dense vector with
 //! the EXACT model + pooling `semantic_paths::MODEL_ID` names; query and
 //! stored document vectors MUST come from this one path so their cosines are
 //! comparable - a mismatch is caught by `vectors::VectorStore::model_id`
 //! before this struct is ever loaded (see `lookup::search_best_effort`).
-//!
-//! Ported from THOR 1.0's own proven `embed.rs` (same model file, same
-//! fastembed version, same recipe) rather than re-derived - see this
-//! workspace's CONTRACT.md instruction to reuse the existing local model
-//! rather than build a second embedding path.
 
 use crate::semantic_paths::MODEL_FILES;
 use anyhow::{Context, Result};
 use fastembed::{InitOptionsUserDefined, Pooling, TextEmbedding, TokenizerFiles, UserDefinedEmbeddingModel};
 use std::path::Path;
 
-/// Bodies are truncated to this many chars before embedding - carried over
-/// from THOR 1.0's own proven recipe (a known-good engineering bound on
-/// tokenization cost for this exact model), not a claim about accuracy.
+/// Bodies are truncated to this many chars before embedding: a bound on tokenization cost for this
+/// model, not a claim about accuracy.
 const MAX_EMBED_CHARS: usize = 1000;
 
 /// A loaded ONNX embedder. Loading is expensive (roughly a second: onnxruntime

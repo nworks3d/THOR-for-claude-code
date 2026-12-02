@@ -93,47 +93,27 @@ impl VectorStore {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM vec", [], |r| r.get(0))?)
     }
 
-    /// Drop every stored vector (used before a full rebuild). The caller
-    /// re-stamps `model_id` via `set_model_id` right after.
-    pub fn clear(&self) -> Result<()> {
-        self.conn.execute("DELETE FROM vec", [])?;
+    /// Insert/replace vectors that may cover SEVERAL parts of one item. Every part of an id must be
+    /// written in the same call: the id's old rows are cleared first, so a rebuild can never leave
+    /// a stale part behind that a later query would still score against. A wrong-dimension vector
+    /// is refused loudly rather than stored: a bad row would poison every cosine it takes part in.
+    pub fn upsert_parts(&mut self, rows: &[EmbeddedPart]) -> Result<()> {
+        check_dims(rows)?;
+        let tx = self.conn.transaction()?;
+        write_parts(&tx, rows)?;
+        tx.commit()?;
         Ok(())
     }
 
-    /// Insert/replace a batch of `(id, content_hash, vector)` rows in one
-    /// transaction. Rejects a wrong-dimension vector loudly rather than
-    /// storing a corrupt row - a bad row here would silently poison every
-    /// future cosine comparison it takes part in.
-    pub fn upsert_batch(&mut self, rows: &[(String, String, Vec<f32>)]) -> Result<()> {
-        let parts: Vec<(String, usize, String, Vec<f32>)> =
-            rows.iter().map(|(id, h, v)| (id.clone(), 0usize, h.clone(), v.clone())).collect();
-        self.upsert_parts(&parts)
-    }
-
-    /// Insert/replace vectors that may cover SEVERAL parts of one item. Every
-    /// part of an id must be written in the same call: the id's old rows are
-    /// cleared first, so a rebuild can never leave a stale part behind that a
-    /// later query would still score against.
-    pub fn upsert_parts(&mut self, rows: &[(String, usize, String, Vec<f32>)]) -> Result<()> {
-        for (id, _, _, v) in rows {
-            if v.len() != DIM {
-                bail!("refusing to store id '{id}' with dim {} (expected {DIM})", v.len());
-            }
-        }
+    /// Replace the whole sidecar in one transaction: every old vector goes, `model_id` is
+    /// stamped and `rows` are stored, or nothing changes. A rebuild that fails half way leaves the
+    /// old sidecar and its old model id untouched.
+    pub fn replace_all(&mut self, model_id: &str, rows: &[EmbeddedPart]) -> Result<()> {
+        check_dims(rows)?;
         let tx = self.conn.transaction()?;
-        {
-            let mut del = tx.prepare("DELETE FROM vec WHERE id = ?")?;
-            let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-            for (id, _, _, _) in rows {
-                if seen.insert(id.as_str()) {
-                    del.execute(params![id])?;
-                }
-            }
-            let mut st = tx.prepare("INSERT OR REPLACE INTO vec(id, part, content_hash, v) VALUES(?,?,?,?)")?;
-            for (id, part, hash, v) in rows {
-                st.execute(params![id, *part as i64, hash, f32_to_blob(v)])?;
-            }
-        }
+        tx.execute("DELETE FROM vec", [])?;
+        tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('model_id', ?)", params![model_id])?;
+        write_parts(&tx, rows)?;
         tx.commit()?;
         Ok(())
     }
@@ -163,58 +143,26 @@ impl VectorStore {
         Ok(out)
     }
 
-    /// Fetch the vectors for a candidate set of ids. An id with no stored
-    /// vector, or a corrupt blob, is simply absent from the map, never an
-    /// error - the caller (`lookup::search_best_effort`) treats an absent id
-    /// as "no semantic opinion" and falls back to the text-only hits.
-    /// For each id, the vector of the part that best matches `query_vec`.
+    /// For each id, the vector of the stored part that best matches `query_vec`. An id with no
+    /// stored vector, or only corrupt blobs, is absent from the map, never an error - the caller
+    /// (`lookup::search_best_effort`) treats an absent id as "no semantic opinion" and falls back
+    /// to the text-only hits. A database error is an error.
     ///
-    /// Why: on the owner's own store.
-    /// One vector per item averages a whole document into a point that is close
-    /// to nothing in particular, and the longer the item the worse it gets. A
-    /// stored pizza recipe scored 0.490 against a question about its own
-    /// hydration - just under the 0.50 floor, so the answer came back empty.
-    /// Its best paragraph scored 0.628. A research report scored 0.287 whole
-    /// and 0.509 by its best paragraph. Short items do not move at all, which
-    /// is what makes this safe: it can only raise a score, never lower one.
-    ///
-    /// Returning the best PART's vector rather than a score keeps every caller
-    /// downstream unchanged - the ranking core still works on one vector per
-    /// EVERY stored part of each id, in part order - the whole vector set an
-    /// item carries, not one chosen chunk.
-    ///
-    /// WHY THIS EXISTS. `get_many_best` above needs the query
-    /// vector to pick a chunk, so a caller that scores MANY queries against
-    /// the same store either re-reads the sidecar once per query or scores
-    /// the wrong chunk. The recall harness took the second road by calling
-    /// `get_many` (part 0 only) once for the whole battery, which silently
-    /// measured first-chunk similarity while live measures best-chunk - a
-    /// divergence at the data layer, in a file whose own header warns about
-    /// exactly that class of divergence in the ranking layer. With this, a
-    /// batch caller reads the parts once and applies live's own max-over-
-    /// chunks rule itself, per query, with no second trip to the database.
-    pub fn get_many_parts(&self, ids: &[String]) -> Result<HashMap<String, Vec<Vec<f32>>>> {
-        let mut out = HashMap::with_capacity(ids.len());
-        let mut st = self.conn.prepare("SELECT v FROM vec WHERE id = ? ORDER BY part")?;
-        for id in ids {
-            let Ok(rows) = st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0)) else { continue };
-            let parts: Vec<Vec<f32>> = rows.flatten().filter_map(|blob| blob_to_f32(&blob)).collect();
-            if !parts.is_empty() {
-                out.insert(id.clone(), parts);
-            }
-        }
-        Ok(out)
-    }
-
-    /// id, and never learns that parts exist.
+    /// One vector per item averages a whole document into a point that is close to nothing in
+    /// particular, and the longer the item the worse it gets, so every item stores one vector per
+    /// part and the best part answers. Short items have one part and do not move at all, so this
+    /// can only raise a score, never lower one. Returning the best PART's vector rather than a
+    /// score keeps every caller downstream unchanged: the ranking core still works on one vector
+    /// per id. Stored and query vectors are unit-norm (`embed`), so the dot product used here is
+    /// the cosine.
     pub fn get_many_best(&self, ids: &[String], query_vec: &[f32]) -> Result<HashMap<String, Vec<f32>>> {
         let mut out = HashMap::with_capacity(ids.len());
         let mut st = self.conn.prepare("SELECT v FROM vec WHERE id = ? ORDER BY part")?;
         for id in ids {
-            let Ok(rows) = st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0)) else { continue };
+            let rows = st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))?;
             let mut best: Option<(f32, Vec<f32>)> = None;
-            for blob in rows.flatten() {
-                let Some(v) = blob_to_f32(&blob) else { continue };
+            for blob in rows {
+                let Some(v) = blob_to_f32(&blob?) else { continue };
                 if v.len() != query_vec.len() {
                     continue;
                 }
@@ -229,19 +177,31 @@ impl VectorStore {
         }
         Ok(out)
     }
+}
 
-    pub fn get_many(&self, ids: &[String]) -> Result<HashMap<String, Vec<f32>>> {
-        let mut out = HashMap::with_capacity(ids.len());
-        let mut st = self.conn.prepare("SELECT v FROM vec WHERE id = ? AND part = 0")?;
-        for id in ids {
-            if let Ok(blob) = st.query_row(params![id], |r| r.get::<_, Vec<u8>>(0)) {
-                if let Some(v) = blob_to_f32(&blob) {
-                    out.insert(id.clone(), v);
-                }
-            }
+fn check_dims(rows: &[EmbeddedPart]) -> Result<()> {
+    for (id, _, _, v) in rows {
+        if v.len() != DIM {
+            bail!("refusing to store id '{id}' with dim {} (expected {DIM})", v.len());
         }
-        Ok(out)
     }
+    Ok(())
+}
+
+/// Delete the old rows of every id in `rows`, then insert `rows`, inside `tx`.
+fn write_parts(tx: &rusqlite::Transaction, rows: &[EmbeddedPart]) -> Result<()> {
+    let mut del = tx.prepare("DELETE FROM vec WHERE id = ?")?;
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (id, _, _, _) in rows {
+        if seen.insert(id.as_str()) {
+            del.execute(params![id])?;
+        }
+    }
+    let mut st = tx.prepare("INSERT OR REPLACE INTO vec(id, part, content_hash, v) VALUES(?,?,?,?)")?;
+    for (id, part, hash, v) in rows {
+        st.execute(params![id, *part as i64, hash, f32_to_blob(v)])?;
+    }
+    Ok(())
 }
 
 /// Encode a vector as little-endian f32 bytes.
@@ -320,27 +280,28 @@ fn embed_rows(embedder: &mut Embedder, items: &[&LiveItem]) -> Result<Vec<Embedd
     Ok(flat_ids.into_iter().zip(vectors).map(|((id, part, hash), v)| (id, part, hash, v)).collect())
 }
 
-/// Rebuild the sidecar from scratch: every live item except `Lookup` - the
-/// same population `lookup::search` itself covers (any project, archive
-/// kinds `Report`/`Chunk` fully included; CONTRACT: "opzoeken is geen
-/// injectie"). Always a clean, whole-store re-embedding, never a partial
-/// patch, so a build's result never depends on what was there before. See
-/// `refresh` below for the incremental complement that keeps a store fresh
-/// in between full rebuilds.
+/// The live items that get a vector: every one except `Lookup` - the same population
+/// `lookup::search` itself covers (any project, archive kinds `Report`/`Chunk` fully included;
+/// a lookup is a search, never an injection).
+fn embeddable_items(store: &EventStore) -> Vec<LiveItem> {
+    live_items(store).into_iter().filter(|li| li.item.kind != Kind::Lookup).collect()
+}
+
+/// Rebuild the sidecar from scratch. Always a clean, whole-store re-embedding, never a partial
+/// patch, so a build's result never depends on what was there before; the old sidecar is replaced
+/// in one transaction only after every item embedded (`VectorStore::replace_all`). See `refresh`
+/// for the incremental complement that keeps a store fresh in between full rebuilds.
 pub fn build(store: &EventStore, model_dir: &Path, vectors_path: &Path) -> Result<usize> {
-    let candidates: Vec<_> = live_items(store).into_iter().filter(|li| li.item.kind != Kind::Lookup).collect();
-    let mut vs = VectorStore::open(vectors_path)?;
-    vs.clear()?;
-    vs.set_model_id(MODEL_ID)?;
-    if candidates.is_empty() {
-        return Ok(0);
-    }
-    let mut embedder = Embedder::load(model_dir)?;
-    let refs: Vec<&LiveItem> = candidates.iter().collect();
-    let rows = embed_rows(&mut embedder, &refs)?;
-    let n = candidates.len();
-    vs.upsert_parts(&rows)?;
-    Ok(n)
+    let candidates = embeddable_items(store);
+    let rows = if candidates.is_empty() {
+        Vec::new()
+    } else {
+        let mut embedder = Embedder::load(model_dir)?;
+        let refs: Vec<&LiveItem> = candidates.iter().collect();
+        embed_rows(&mut embedder, &refs)?
+    };
+    VectorStore::open(vectors_path)?.replace_all(MODEL_ID, &rows)?;
+    Ok(candidates.len())
 }
 
 /// What one `refresh` call actually did. `build` returns a plain count
@@ -406,7 +367,7 @@ pub fn refresh(store: &EventStore, model_dir: &Path, vectors_path: &Path, budget
         }
     }
 
-    let live: Vec<_> = live_items(store).into_iter().filter(|li| li.item.kind != Kind::Lookup).collect();
+    let live = embeddable_items(store);
     let live_ids: std::collections::HashSet<&str> = live.iter().map(|li| li.id.as_str()).collect();
     let stored: HashMap<String, String> = vs.all_ids_and_hashes()?.into_iter().collect();
 
@@ -506,8 +467,7 @@ pub fn split_for_embedding(text: &str) -> Vec<String> {
     parts
 }
 
-
-/// "Hoeveel er zijn en of ze bij de huidige inhoud passen" - the count-and-
+/// How many vectors there are and whether they match the current content - the count-and-
 /// freshness half of the `vectors` commands. Never loads the embedder: every
 /// number here comes from comparing the sidecar's own stored ids/hashes
 /// against `live_items`, so checking freshness never pays the model-load
@@ -541,7 +501,7 @@ impl VectorsReport {
 
 pub fn report(store: &EventStore, vectors_path: &Path) -> Result<VectorsReport> {
     let vs = VectorStore::open(vectors_path)?;
-    let live: Vec<_> = live_items(store).into_iter().filter(|li| li.item.kind != Kind::Lookup).collect();
+    let live = embeddable_items(store);
     let stored: HashMap<String, String> = vs.all_ids_and_hashes()?.into_iter().collect();
     let live_ids: std::collections::HashSet<&str> = live.iter().map(|li| li.id.as_str()).collect();
 
@@ -566,6 +526,9 @@ pub fn report(store: &EventStore, vectors_path: &Path) -> Result<VectorsReport> 
         orphaned,
     })
 }
+
+#[cfg(test)]
+mod test_support;
 
 #[cfg(test)]
 mod split_tests;

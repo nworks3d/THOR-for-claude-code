@@ -386,3 +386,21 @@ fn refresh_from_empty_matches_build_from_scratch_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn a_rebuild_that_cannot_embed_leaves_the_old_sidecar_alone() {
+    let mut db = EventStore::in_memory().unwrap();
+    store::declare(&mut db, "s", "l", "a", &report_item("r1", Kind::Report, "something to embed")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let vectors_path = dir.path().join("v.db");
+    {
+        let mut vs = VectorStore::open(&vectors_path).unwrap();
+        vs.set_model_id("an-older-model").unwrap();
+        vs.upsert_batch(&[("old".to_string(), "h".to_string(), v(0.3))]).unwrap();
+    }
+    let no_model_here = dir.path().join("no-model");
+    assert!(build(&db, &no_model_here, &vectors_path).is_err(), "the model cannot load");
+    let vs = VectorStore::open(&vectors_path).unwrap();
+    assert_eq!(vs.model_id().as_deref(), Some("an-older-model"), "the old stamp stays");
+    assert_eq!(vs.count().unwrap(), 1, "the old vectors stay");
+}

@@ -52,23 +52,5 @@ required-features = ["semantic"]
 name = "backfill_teeth"
 path = "src/bin/backfill_teeth.rs"
 
-[[example]]
-name = "recall2_eval"
-required-features = ["semantic"]
-
-[[example]]
-name = "recall_native"
-required-features = ["semantic"]
-
-[[example]]
-name = "attach_checks"
-
-[[example]]
-name = "dump_corpus"
-
-[[example]]
-name = "identifier_battery_eval"
-required-features = ["semantic"]
-
 [dev-dependencies]
 tempfile = "3"
