@@ -4,14 +4,25 @@ use super::*;
 use crate::item::{Binding, Check, Kind, Severity, TargetKind};
 use intent::Action;
 
-mod write_gate;
-mod lifecycle_and_filing;
-mod crowding_and_frozen;
-mod machine_section;
+mod declare_and_revise;
+mod duplicates_and_opposition;
+mod crowding_refusals;
+mod lifecycle;
+mod setup_note_and_filing;
+mod crowding;
+mod frozen_start;
+mod dispute_records;
+mod machine_section_disputes;
+mod machine_section_hooks_and_batch;
 mod thor_change;
 mod settlement;
-mod actors_and_trial_record;
-mod old_stock_and_rereads;
+mod retract_gates;
+mod refusal_evidence;
+mod actors;
+mod trial_record;
+mod trial_record_sources;
+mod old_stock;
+mod rereads;
 
 pub(super) fn sample() -> Item {
     Item {

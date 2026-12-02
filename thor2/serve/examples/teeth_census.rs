@@ -65,7 +65,7 @@
 //! what is already there must never risk triggering as a side effect of
 //! merely looking. `open_existing` already carries its own 5-second
 //! `busy_timeout` for ordinary contention during one connection's lifetime
-//! (see that constructor's own doc comment in `core/src/event_store.rs`);
+//! (see that constructor's own doc comment in `core/src/event_store/open.rs`);
 //! `open_with_retry` adds a second, coarser layer on top for contention AT
 //! OPEN TIME - another process (a backup, a bulk repair) holding the store
 //! exclusively for longer than one busy_timeout window. This never writes,
@@ -139,7 +139,7 @@ fn is_database_locked(err: &anyhow::Error) -> bool {
 /// Open `db` the same way `main` always has - through `EventStore::
 /// open_existing`, never `new` (a census must not repair the store it is
 /// counting: `new` runs schema work and an FTS heal on open, see that
-/// constructor's own doc comment in `core/src/event_store.rs`) - but retry a
+/// constructor's own doc comment in `core/src/event_store/open.rs`) - but retry a
 /// "database is locked" failure up to 10 times, 3 seconds apart, before
 /// giving up. `open_existing`'s own `busy_timeout` already covers ordinary
 /// contention DURING one connection's lifetime; this loop is for contention

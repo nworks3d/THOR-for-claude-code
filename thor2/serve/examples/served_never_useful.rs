@@ -22,7 +22,7 @@
 //! Opens through `EventStore::open_existing`, the same constructor
 //! `stale_anchors.rs` (and the inspection commands - doctor, fsck, status) use
 //! precisely because it does no schema work and no FTS heal on open (see that
-//! constructor's own doc comment in `core/src/event_store.rs`) - the closest
+//! constructor's own doc comment in `core/src/event_store/open.rs`) - the closest
 //! thing this crate exposes to a read-only open. Every store read after that
 //! (`audit::audit_rows`, `decay::DecayContext::load`) is a SELECT-only reader
 //! too.

@@ -4,7 +4,7 @@
 //! detection, defect scanning and repair, field surgery, ...) that belongs to
 //! layers NOT ported here.
 //!
-//! Storage needs exactly the footer FORMAT core, because event_store.rs's
+//! Storage needs exactly the footer FORMAT core, because event_store/append.rs's
 //! append_mutate_checked calls `carry_over` in production (a content-only
 //! REVISE must not silently drop the previous head's footer - type, tags,
 //! fires-when, anchors), and its test suite calls `compose` / `strip` /

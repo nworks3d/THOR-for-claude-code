@@ -81,7 +81,7 @@
 //! the same constructor `check_census.rs`/`check_lint.rs`/`dead_anchors.rs`
 //! and the inspection commands (doctor, fsck, status) all use, because it
 //! does no schema work and no FTS heal on open (see that constructor's own
-//! doc comment in `core/src/event_store.rs`). Every store read after that
+//! doc comment in `core/src/event_store/open.rs`). Every store read after that
 //! (`serve::live::live_items`) is a SELECT-only reader too, and every
 //! filesystem read is `model::check::run` itself, which only ever reads and
 //! bounds every file at `model::check::MAX_CHECK_FILE_BYTES`.
