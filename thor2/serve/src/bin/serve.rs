@@ -57,6 +57,12 @@ mod hook_entry;
 mod hook_inner;
 #[path = "serve/hook_output.rs"]
 mod hook_output;
+#[path = "serve/hook_pre_tool.rs"]
+mod hook_pre_tool;
+#[path = "serve/hook_session.rs"]
+mod hook_session;
+#[path = "serve/hook_stop.rs"]
+mod hook_stop;
 #[path = "serve/moments.rs"]
 mod moments;
 #[path = "serve/payload.rs"]
@@ -88,6 +94,9 @@ use eval_stop::*;
 use hook_entry::*;
 use hook_inner::*;
 use hook_output::*;
+use hook_pre_tool::*;
+use hook_session::*;
+use hook_stop::*;
 use moments::*;
 use payload::*;
 use person_line::*;
