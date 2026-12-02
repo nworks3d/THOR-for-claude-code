@@ -32,22 +32,22 @@ impl EventStore {
             -- store without it (read-only open of an older store, a copy) gives
             -- the same rows by a scan, only slower.
             CREATE INDEX IF NOT EXISTS idx_event_kind_seq ON event(kind, seq);
-            -- Recall projection (M1): a contentless FTS5 index over body_ch,
+            -- Recall projection: a contentless FTS5 index over body_ch,
             -- keyed by the event seq (rowid). Written in the SAME transaction as
             -- the event append (see insert_event), so the index can never lag the
             -- log. `verify` (verify_fts_projection) asserts the index ROW SET
             -- equals the log; sync_fts heals a cold-open row-count mismatch (a
-            -- pre-M1 store or aborted backfill). Per-row text is not separately
+            -- store from before the index existed, or aborted backfill). Per-row text is not separately
             -- audited (contentless index), but it cannot drift from the code path.
             CREATE VIRTUAL TABLE IF NOT EXISTS event_fts USING fts5(body_ch, content='');
-            -- Heads projection (M2): cas::compute_head_sets and
+            -- Heads projection: cas::compute_head_sets and
             -- compute_projects, materialized. head_state holds every CURRENT
             -- head (one row per contested head; >1 rows = DIVERGED);
             -- entity_meta holds the effective project per seen entity (NULL =
             -- global); projection_meta.tip_seq records the last folded seq.
             -- Maintained by apply_projection_delta inside the append
             -- transaction; any writer that bypasses append (restore, a
-            -- pre-M2 binary) leaves tip_seq behind MAX(seq), which makes
+            -- store from before the projection existed) leaves tip_seq behind MAX(seq), which makes
             -- every reader fall back to the full fold and the next append
             -- rebuild the projection in-transaction. Nothing here is truth.
             CREATE TABLE IF NOT EXISTS head_state (

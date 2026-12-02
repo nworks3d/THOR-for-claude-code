@@ -20,9 +20,9 @@
 //!   person can read without knowing any of this).
 //!
 //! Deliberately NOT built here: any serve path, hook, or injection channel.
-//! Requirement 5 of the design note this crate answers is explicit that code
-//! is an archive - findable only when something explicitly asks `search` or
-//! `provenance` a question, never pushed into anyone's context on its own.
+//! Code is an archive here - findable only when something explicitly asks
+//! `search` or `provenance` a question, never pushed into anyone's context on
+//! its own.
 //! The `codeindex` binary in `src/bin` is a manual CLI over this library, not
 //! a channel into anything else in this workspace on its own.
 //!

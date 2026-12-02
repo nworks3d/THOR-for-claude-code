@@ -106,8 +106,8 @@ fn matching_lines(chunk_text: &str, query: &str) -> Vec<usize> {
 }
 
 /// Everything `search` answers with: the hits, AND where they came from.
-/// Requirement 2 again - a hit's text is never handed back without also
-/// saying what commit produced it and whether the working copy has moved on.
+/// A hit's text is never handed back without also saying what commit produced
+/// it and whether the working copy has moved on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchAnswer {
     pub hits: Vec<SearchHit>,

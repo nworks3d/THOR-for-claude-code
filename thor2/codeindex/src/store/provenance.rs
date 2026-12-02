@@ -1,8 +1,7 @@
 use super::*;
 
 /// Where an answer comes from, and whether the world has moved on since:
-/// requirement 2 of the design note - every answer names its commit AND
-/// whether the working copy diverges from it. Being behind is fine; being
+/// every answer names its commit AND whether the working copy diverges from it. Being behind is fine; being
 /// silently behind is not, so a field that could not be determined is
 /// `None`, never defaulted to a value that would claim "nothing changed".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +99,7 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
     Ok(Provenance { indexed_commit, current_commit, files_differ, uncommitted_changed, other_checkout })
 }
 
-/// A human status line: requirement 4 of the design note. One template
+/// A human status line. One template
 /// covers every reachable state (clean or behind) so there is no branch that
 /// can drift from the numbers it reports; only the "repository unreachable"
 /// case is genuinely a different sentence, because there is nothing to

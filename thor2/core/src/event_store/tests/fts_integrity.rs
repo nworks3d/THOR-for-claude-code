@@ -97,7 +97,7 @@ fn rebuild_repairs_a_damaged_index() {
 
 /// The ordinary shape of drift: `event_fts` holds a valid SUBSET of
 /// `event` (a cold open after a burst of writes, or a store upgraded
-/// from a pre-M1 binary), no orphan rowid anywhere. `sync_fts` must take
+/// from before the index existed), no orphan rowid anywhere. `sync_fts` must take
 /// the cheap incremental path here - one set-based catch-up insert, not
 /// a delete-and-replace of rows that were already correct.
 #[test]
@@ -188,7 +188,7 @@ fn a_wal_is_checkpointed_at_open_only_when_it_is_large() {
 }
 
 /// The genuinely-wrong shape of drift: an orphan rowid in `event_fts`
-/// that names no real event (a restore, a pre-M1 store, tampering).
+/// that names no real event (a restore, a store from before the index existed, tampering).
 /// `sync_fts` must fall back to the full delete-all-and-rebuild here -
 /// the incremental catch-up alone could never remove a row that should
 /// not exist.

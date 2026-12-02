@@ -32,8 +32,8 @@ pub fn without_console_window(command: &mut Command) -> &mut Command {
 /// A hook is run by an assistant that waits for the end of its output pipes, not only for its
 /// exit. On Windows a started program inherits every inheritable handle of its parent, whatever
 /// it was given as its own input and output, so a program that outlives its hook would hold the
-/// hook's pipes open and the hook would seem to run as long as it does (63 seconds measured,
-/// for a hook that answered in 2). The hook's own standard handles are therefore closed to
+/// hook's pipes open and the hook would seem to run as long as it does (a hook that answered in 2
+/// seconds seemed to take over a minute). The hook's own standard handles are therefore closed to
 /// inheritance for the moment of the start, and given back as they were.
 pub fn spawn_detached_without_console_window(command: &mut Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]

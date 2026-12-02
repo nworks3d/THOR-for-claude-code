@@ -98,7 +98,7 @@ fn heads_projection_equals_fold_after_every_append() {
     assert_projection(&store, "echo (head-neutral)");
 }
 
-/// A write that bypasses append (raw insert, the restore/pre-M2 shape)
+/// A write that bypasses append (raw insert, the restore shape)
 /// leaves the projection STALE - readers must fall back - and the next
 /// ordinary append rebuilds it in-transaction from the whole log.
 #[test]
@@ -177,7 +177,7 @@ fn rebuild_heads_projection_repairs_a_store_wiped_back_to_pre_m2() {
     assert!(store.heads_projection_current(), "fixture sanity: current right after append");
 
     // Simulate "the projection predates this store": wipe head_state,
-    // entity_meta and the tip_seq marker, exactly what copying a pre-M2
+    // entity_meta and the tip_seq marker, exactly what copying a store from before the projection existed
     // store to this binary looks like (the log itself is untouched).
     store.conn().execute("DELETE FROM head_state", []).unwrap();
     store.conn().execute("DELETE FROM entity_meta", []).unwrap();
@@ -250,5 +250,5 @@ fn projected_head_events_match_fold() {
         );
     }
     assert!(rows.iter().any(|(e, n, _)| e.entity_id == "P:mem-a" && *n == 2));
-    let _ = a;
+    assert!(rows.iter().any(|(ev, _, _)| ev.this_hash == a.this_hash), "the first revision of P:mem-a is one of the heads");
 }

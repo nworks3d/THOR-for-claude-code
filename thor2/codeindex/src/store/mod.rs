@@ -5,8 +5,7 @@
 //! `chunk::chunk_text`).
 //!
 //! This is a lookup table, not the append-only hash-chained log `thor-core`
-//! keeps for facts: code is an archive here (requirement 5 of the design
-//! note this crate was built against) - there is no serve path, no
+//! keeps for facts: code is an archive here - there is no serve path, no
 //! injection, nothing fires on its own. The only way anything here is ever
 //! read is a caller explicitly asking `search` or `status` a question.
 
@@ -19,7 +18,7 @@ use crate::gitutil::{self, ChangedPath, GitError};
 /// Everything that can go wrong building, refreshing or reading the index.
 /// Every variant is meant to be shown to the caller - a codeindex operation
 /// is always "read and answer" or "write and declare", and per this crate's
-/// own status contract (requirement 4) neither one may fail silently.
+/// own status contract neither one may fail silently.
 #[derive(Debug)]
 pub enum CodeIndexError {
     /// `path` is not inside a git working tree - refused, not guessed at.

@@ -2,8 +2,8 @@ use super::*;
 
 // ---- where_used: every call counts, also next to the definition --------
 
-/// 12.2 end to end: the definition and its calls sit in one 200-line chunk,
-/// and where_used must still name every call.
+/// The definition and its calls sit in one 200-line chunk, and where_used must
+/// still name every call.
 #[test]
 fn where_used_counts_calls_in_the_same_chunk_as_the_definition() {
     let repo = TestRepo::init();

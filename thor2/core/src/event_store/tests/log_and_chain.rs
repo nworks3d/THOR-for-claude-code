@@ -23,10 +23,10 @@ fn test_hash_consistency() {
 }
 
 #[test]
-fn test_event_store_creation() {
+fn a_new_store_starts_its_log_at_seq_one() {
     let store = EventStore::in_memory().unwrap();
-    let seq = store.get_next_seq().unwrap();
-    assert_eq!(seq, 1);
+    assert_eq!(store.get_next_seq().unwrap(), 1);
+    assert_eq!(store.log_tip().unwrap(), 0);
 }
 
 #[test]
@@ -81,9 +81,8 @@ fn test_this_hash_follows_seqless_spec_formula() {
 
 #[test]
 fn test_seq_integrity_is_structural_not_hashed() {
-    // Two independent claims, each with its own assertion (the earlier
-    // version asserted only is_err, which passes whether or not seq is
-    // hashed - so it proved neither half):
+    // Two independent claims, each with its own assertion (is_err alone
+    // passes whether or not seq is hashed, so it would prove neither half):
     //   (a) seq is NOT in the hash: the stored this_hash still equals a
     //       recompute over the semantic fields after seq is changed;
     //   (b) the tamper is nonetheless caught, specifically by the
@@ -228,19 +227,17 @@ fn test_append_event() {
     assert_eq!(event.entity_id, "entity1");
     assert_eq!(event.kind, EventKind::FactCreated);
 
-    let retrieved = store.get_event_by_uuid(&event.event_uuid).unwrap();
-    assert!(retrieved.is_some());
-    assert_eq!(retrieved.unwrap().seq, 1);
+    let retrieved = store.get_event_by_uuid(&event.event_uuid).unwrap().expect("the event is found by its uuid");
+    assert_eq!(retrieved.seq, 1);
+    assert_eq!(retrieved.this_hash, event.this_hash);
 }
 
-/// A retraction is a decision, not a pause
-/// swarm). Liveness is read everywhere from the KIND of the current head,
-/// and nothing checked that kind before accepting a parent - so a revise
-/// citing a retracted head fast-forwarded off the tombstone like any other
-/// head and the fact was simply live again, indistinguishable from one that
-/// had been revised twice, with no word about it in the reply. A stale id
-/// from an earlier session was enough to bring back something deliberately
-/// killed.
+/// A retraction is a decision, not a pause. Liveness is read everywhere from
+/// the KIND of the current head, so a revise citing a retracted head must be
+/// refused: otherwise it would fast-forward off the tombstone like any other
+/// head and the fact would be live again, indistinguishable from one that had
+/// been revised twice. A stale id from an earlier session must not be enough to
+/// bring back something deliberately killed.
 #[test]
 fn a_retracted_fact_cannot_be_revived_by_revising_its_tombstone() {
     let mut store = EventStore::in_memory().unwrap();

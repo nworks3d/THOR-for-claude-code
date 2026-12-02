@@ -103,8 +103,7 @@ pub enum EventKind {
     /// Recorded for the same reason a refusal is, and it is the more
     /// important half. A gate that refuses is visible to the person it
     /// refused. A gate that quietly declines to look is visible to nobody,
-    /// which is how the once-per-session marker survived unexamined from the
-    /// first day of 2.0 until it was read out loud.
+    /// which is how a once-per-session marker can go unexamined for good.
     GateStoodAside,
 }
 

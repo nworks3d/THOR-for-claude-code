@@ -1,6 +1,6 @@
 use super::*;
 
-// ---- requirement 2: provenance on every answer -----------------------
+// ---- provenance on every answer -----------------------
 
 #[test]
 fn a_stale_index_says_so_instead_of_looking_current() {
@@ -96,7 +96,7 @@ fn an_answer_about_a_linked_worktree_says_the_index_was_read_from_the_other_chec
     assert!(said.contains("another checkout of this repository"), "{said}");
 }
 
-// ---- requirement 4: the human status string ---------------------------
+// ---- the human status string ---------------------------
 
 #[test]
 fn human_status_on_a_clean_working_copy_names_zero_of_everything() {

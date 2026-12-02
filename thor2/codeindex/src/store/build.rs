@@ -107,8 +107,8 @@ pub struct RefreshStats {
 
 /// Bring an existing index up to the repository's current HEAD by rereading
 /// only the files git's own tree diff reports as different between the
-/// previously indexed commit and the new one (requirement 3: a refresh never
-/// needs a full reindex). Errors with `NotIndexed` if `build_full` never ran.
+/// previously indexed commit and the new one (a refresh never needs a full
+/// reindex). Errors with `NotIndexed` if `build_full` never ran.
 pub fn refresh(store: &mut Store, path: &Path) -> Result<RefreshStats, CodeIndexError> {
     require_repo(path)?;
     let root = gitutil::repo_root(path)?;
