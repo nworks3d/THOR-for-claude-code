@@ -104,6 +104,10 @@ pub struct Inventory {
     /// stand in the way of "nothing to order". Empty without a snapshot.
     #[serde(default)]
     pub vanished: Vec<String>,
+    /// The snapshot is there but cannot be read, so which files vanished is unknown. Like a
+    /// vanished file it stands in the way of "nothing to order".
+    #[serde(default)]
+    pub snapshot_unreadable: bool,
 }
 
 // ------------------------------------------------------------------ places

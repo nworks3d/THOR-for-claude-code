@@ -272,7 +272,7 @@ pub fn inventory(projects_dir: &Path, home: &Path) -> Inventory {
     folders.sort_by(|a, b| b.without_folder.cmp(&a.without_folder).then(a.ordered.cmp(&b.ordered)).then(b.sessions.len().cmp(&a.sessions.len())).then(a.folder.cmp(&b.folder)));
     let loose_files_left_out = loose.len().saturating_sub(MAX_FILES);
     loose.truncate(MAX_FILES);
-    Inventory { sessions_found, sessions_left_out, sessions_left_out_unordered, sessions_left_out_ordered, folders, loose_files: loose, loose_files_left_out, vanished: Vec::new() }
+    Inventory { sessions_found, sessions_left_out, sessions_left_out_unordered, sessions_left_out_ordered, folders, loose_files: loose, loose_files_left_out, vanished: Vec::new(), snapshot_unreadable: false }
 }
 
 /// A folder is in order when it is a git repository or already a THOR project

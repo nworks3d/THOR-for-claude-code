@@ -70,6 +70,11 @@ pub fn render_text(inv: &Inventory) -> String {
             }
         }
     }
+    if inv.snapshot_unreadable {
+        out.push_str("
+THE LIST OF FILES THAT WERE LOOSE AT THE INSTALL CANNOT BE READ (loose-snapshot.json), so it is not known whether any of them is gone; the proposal and the person's answer are the way to settle the step
+");
+    }
     if !inv.vanished.is_empty() {
         out.push_str("\nNO LONGER THERE (these files were loose when THOR was installed, are gone now, and no tidy-up moved them; the proposal and the person's answer are still the way to settle the step)\n");
         for p in &inv.vanished {
