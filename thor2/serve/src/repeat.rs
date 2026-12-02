@@ -1,12 +1,8 @@
-//! HOW OFTEN ONE AGENT SEES THE SAME FACT (one full
-//! showing per context).
+//! HOW OFTEN ONE AGENT SEES THE SAME FACT (one full showing per context).
 //!
-//! in 60 minutes two sessions and three subagents were
-//! handed 628 fact showings (250 KB) for work that needed a dozen; one fact was
-//! put in front of one subagent 78 times, on 70% of its shell calls. A fact
-//! bound to a command such as `cd` or `node --test` fires on every such call,
-//! and an agent that has read it once learns nothing from a second copy.
-//! The owner's "1x per sessie is meer dan voldoende".
+//! A fact bound to a command such as `cd` or `node --test` fires on every such call, and an agent
+//! that has read it once learns nothing from a second copy: without a limit, one fact is put in
+//! front of one subagent on most of its shell calls.
 //!
 //! So what is DISPLAYED is limited, per context. A context is one session's
 //! main conversation or one subagent (`key_for`): a subagent starts with a
@@ -94,33 +90,21 @@ fn file_for(db: &Path, key: &str) -> PathBuf {
     thor_core::sidecar::beside(db, DIR).join(format!("{name}.json"))
 }
 
-/// What the file says. A file of the earlier format (a map of counts) is read
-/// as well: every id in it has been shown at least once.
+/// What the file says; a missing or unreadable file means nothing was shown yet.
 fn read(db: &Path, key: &str) -> Seen {
-    let Some(text) = std::fs::read_to_string(file_for(db, key)).ok() else { return Seen::default() };
-    if let Ok(seen) = serde_json::from_str::<Seen>(&text) {
-        return seen;
-    }
-    #[derive(serde::Deserialize)]
-    struct Earlier {
-        counts: std::collections::BTreeMap<String, u32>,
-    }
-    serde_json::from_str::<Earlier>(&text).map(|e| Seen { seen: e.counts.into_keys().collect() }).unwrap_or_default()
+    std::fs::read_to_string(file_for(db, key)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn write(db: &Path, key: &str, seen: &Seen) {
+/// Change what this context has been shown, under the file's lock: two calls of one context that
+/// run at the same moment never lose each other's showing. `None` when the file could not be
+/// changed (the facts then show in full again, never hidden by mistake).
+fn update<R>(db: &Path, key: &str, change: impl FnOnce(&mut Seen) -> R) -> Option<R> {
     let path = file_for(db, key);
-    if crate::store_dir::is_held(&path) {
-        return;
-    }
-    let Some(dir) = path.parent() else { return };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    if let Ok(text) = serde_json::to_string(seen) {
-        let _ = crate::store_dir::write_always(&path, text);
-    }
+    let dir = path.parent()?;
+    std::fs::create_dir_all(dir).ok()?;
+    let out = crate::store_dir::update_json(&path, change).ok()?;
     prune(dir);
+    Some(out)
 }
 
 fn prune(dir: &Path) {
@@ -192,30 +176,34 @@ pub fn mark_seen(db: &Path, key: &str, ids: &[String]) {
     if ids.is_empty() {
         return;
     }
-    let mut seen = read(db, key);
-    seen.seen.extend(ids.iter().cloned());
-    write(db, key, &seen);
+    update(db, key, |seen| seen.seen.extend(ids.iter().cloned()));
 }
 
 /// Decide what one block shows this context, and count it. `all` is the ranked
 /// list the block would have been made from; `record` is false for a run that
 /// must leave no trace (the counts are then read but not written).
 pub fn arrange(db: &Path, key: &str, all: &[RankedItem], record: bool) -> Arranged {
-    let mut seen = read(db, key);
-    let mut fresh: Vec<RankedItem> = Vec::new();
-    let mut suppressed = 0;
-    for item in without_near_duplicates(all) {
-        match seen.seen.contains(&item.id) {
-            true => suppressed += 1,
-            false => fresh.push(item.clone()),
+    let arrange_with = |seen: &mut Seen| {
+        let mut fresh: Vec<RankedItem> = Vec::new();
+        let mut suppressed = 0;
+        for item in without_near_duplicates(all) {
+            match seen.seen.contains(&item.id) {
+                true => suppressed += 1,
+                false => fresh.push(item.clone()),
+            }
+        }
+        let arranged = Arranged { selection: render::cap(fresh), suppressed };
+        if record {
+            seen.seen.extend(arranged.displayed_ids().into_iter().map(str::to_string));
+        }
+        arranged
+    };
+    if record {
+        if let Some(arranged) = update(db, key, arrange_with) {
+            return arranged;
         }
     }
-    let arranged = Arranged { selection: render::cap(fresh), suppressed };
-    if record && !arranged.displayed_ids().is_empty() {
-        seen.seen.extend(arranged.displayed_ids().into_iter().map(str::to_string));
-        write(db, key, &seen);
-    }
-    arranged
+    arrange_with(&mut read(db, key))
 }
 
 #[cfg(test)]
@@ -328,11 +316,17 @@ mod tests {
     }
 
     #[test]
-    fn a_counting_file_of_the_earlier_format_still_counts_as_seen() {
-        let (dir, db) = state();
-        let all = vec![ranked("f1", "A fact long enough to be a fact for this test of the earlier format.")];
-        std::fs::create_dir_all(dir.path().join(DIR)).unwrap();
-        std::fs::write(file_for(&db, "s1"), r#"{"counts":{"f1":2}}"#).unwrap();
-        assert_eq!(arrange(&db, "s1", &all, true).selection.shown.len(), 0);
+    fn calls_of_one_context_at_the_same_moment_lose_no_showing() {
+        let (_dir, db) = state();
+        let threads: Vec<_> = (0..6)
+            .map(|n| {
+                let db = db.clone();
+                std::thread::spawn(move || mark_seen(&db, "s1", &[format!("f{n}")]))
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(read(&db, "s1").seen.len(), 6);
     }
 }
