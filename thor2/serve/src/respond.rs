@@ -1949,7 +1949,7 @@ pub fn is_setup_list_reply(haystack_lower: &str) -> bool {
 /// empty string when it could not be read - `list_exempted` treats that
 /// exactly like "the field is absent", never as a match. `is_subagent` is the
 /// caller's own answer to "is this payload from a Task-tool subagent"
-/// (`serve/src/bin/serve.rs`'s own `payload_is_from_a_subagent`) - `true`
+/// (`serve/src/bin/serve/payload.rs`'s own `payload_is_from_a_subagent`) - `true`
 /// drops every fired rule whose `owner_reading_only` is `true`, `false` drops
 /// none of them.
 pub fn evaluate_opt_in(

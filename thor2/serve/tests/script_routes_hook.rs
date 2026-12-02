@@ -202,13 +202,35 @@ fn the_guards_verdict_is_the_same_with_and_without_routes() {
     assert!(!with.contains("reached through"), "a refused call carries no route text: {with}");
 }
 
+/// A source file and, when it has a module folder of the same name beside it
+/// (`absent_guard.rs` and `absent_guard/`), every file in that folder, joined
+/// in path order.
+fn read_module(src: &Path, file: &str) -> String {
+    fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let root_file = src.join(file);
+    let mut files = vec![root_file.clone()];
+    collect(&root_file.with_extension(""), &mut files);
+    files.sort();
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// STRUCTURE: no guard reads a route. The guard modules never mention the
 /// look-through or the `routes` field of the input.
 #[test]
 fn no_guard_module_reads_a_route() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for file in ["guard_verdict.rs", "absent_guard.rs", "capture.rs", "stale_guard.rs"] {
-        let text = std::fs::read_to_string(src.join(file)).unwrap();
+        let text = read_module(&src, file);
         for forbidden in ["script_routes", ".routes", "add_script_routes"] {
             assert!(!text.contains(forbidden), "{file} must not read a route ({forbidden})");
         }

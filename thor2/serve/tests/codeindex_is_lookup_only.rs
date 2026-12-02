@@ -2,7 +2,7 @@
 //! workspace builds from git may be reached ONLY through `serve::lookup`
 //! (surface 4, OPZOEKEN) - never from `session_start` (surface 1), the
 //! moment/prompt selection path (`serve()`/`serve_prompt()` in `lib.rs`,
-//! `rank.rs`, `prompt.rs`), or the `hook` channel (`bin/serve.rs`'s
+//! `rank.rs`, `prompt.rs`), or the `hook` channel (`bin/serve/hook_entry.rs`'s
 //! `hook_once`), since those are the three injection surfaces this workspace
 //! promises never touch code on their own.
 //!

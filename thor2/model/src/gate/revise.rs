@@ -142,7 +142,7 @@ pub fn revise(existing: &Item, updated: &Item) -> Result<(), Refusal> {
 /// unread for months as a note beside a write, until it was given a debt
 /// that holds the turn instead of a sentence that hopes. This ground is the
 /// retract-time half of the identical fix - see `serve::setup_debt` in
-/// `serve/src/bin/serve.rs` for the Stop-hook half that holds the turn
+/// `serve/src/bin/serve/stop_debts.rs` for the Stop-hook half that holds the turn
 /// while the note is still live.
 ///
 /// `answers_recorded` is the caller's job to establish, never this

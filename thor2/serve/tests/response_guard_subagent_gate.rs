@@ -39,7 +39,7 @@
 //! fourth debt (`setup_debt_stop_hook.rs`), and the three below) share the
 //! same exemption, each deciding it independently at its own call site in
 //! `hook_once`'s `Stop` arm, rather than behind one shared early return - see
-//! `serve/src/bin/serve.rs`'s own `is_subagent` doc comment for why: a shared
+//! `serve/src/bin/serve/hook_entry.rs`'s own `is_subagent` doc comment for why: a shared
 //! early return across several gates is the exact defect this project has
 //! already measured twice under a different name, the loop guard that
 //! blinded a whole hook. Each test below proves its own gate independently,

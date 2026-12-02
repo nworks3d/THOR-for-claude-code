@@ -86,7 +86,7 @@
 //! 2 itself: it is a THIRD Stop-time check (after the Response Guard and
 //! Lane C), blocking turn end at most once per session when a rule
 //! `absent_guard` recorded as unable to prove its own currency is still
-//! outstanding. See `stale_guard`'s own doc comment, and `bin/serve.rs`'s
+//! outstanding. See `stale_guard`'s own doc comment, and `bin/serve/stop_guards.rs`'s
 //! `stale_guard_stop_check` for where it sits in the Stop arm.
 //!
 //! `work_folders` and `leftover_scripts` are off until the owner names a

@@ -52,7 +52,7 @@ fn read_mcp_sources() -> String {
 #[test]
 fn the_agent_door_reaches_the_same_search_as_the_terminal_door() {
     let mcp = read_mcp_sources();
-    let cli = read("../serve/src/bin/serve.rs");
+    let cli = read("../serve/src/bin/serve/cmd_search.rs");
 
     assert!(
         cli.contains("lookup::search_best_effort"),

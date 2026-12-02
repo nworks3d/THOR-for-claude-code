@@ -108,7 +108,7 @@ fn a_subagent_payload_never_includes_the_reminder_even_with_source_compact() {
     seed_store(&db_path, "g3");
 
     // SessionStart never actually carries agent_id from Claude Code itself
-    // (see `payload_is_from_a_subagent`'s own doc comment in bin/serve.rs) -
+    // (see `payload_is_from_a_subagent`'s own doc comment in bin/serve/payload.rs) -
     // this is defense in depth, proven the same way regardless.
     let payload = session_start_payload(serde_json::json!({"source": "compact", "agent_id": "a1dca2c0feb7f44fb"}));
     let (status, stdout, stderr) = run_hook(&db_path, &payload);

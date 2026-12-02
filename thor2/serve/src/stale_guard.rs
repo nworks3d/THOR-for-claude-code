@@ -62,7 +62,7 @@
 //! per-item event lookup that fails - every one of these lets the turn end
 //! in silence, never a block. An entry whose settlement cannot be proven
 //! either way is never the reason work cannot finish; see
-//! `serve/src/bin/serve.rs`'s `stale_guard_stop_check` for where every one
+//! `serve/src/bin/serve/stop_guards.rs`'s `stale_guard_stop_check` for where every one
 //! of these is actually read (this module itself touches no filesystem and
 //! opens no store - every function below is a pure decision over data its
 //! caller already fetched, the same separation `capture`'s own pure
@@ -159,7 +159,7 @@ pub fn mark_blocked_text(existing_text: Option<&str>, session_id: &str) -> Optio
 /// slice of events, nothing more) for the OTHER pair of kinds that retire an
 /// entry here: `kinds_since_recorded` must already be the caller's own
 /// events for ONE item's `entity_id`, filtered to `seq` greater than that
-/// item's own `StaleRecord::seq_at_record` (see `serve/src/bin/serve.rs`'s
+/// item's own `StaleRecord::seq_at_record` (see `serve/src/bin/serve/stop_guards.rs`'s
 /// `stale_guard_stop_check`, which does that filtering with
 /// `EventStore::get_events_by_entity` - the same call `model::store::show`/
 /// `history` already use to read one item's own history - so this stays a

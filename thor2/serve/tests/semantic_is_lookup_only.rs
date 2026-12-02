@@ -1,7 +1,7 @@
 //! Meaning search (feature `semantic`) belongs to surface 4 (OPZOEKEN)
 //! ONLY - never session_start (surface 1), the moment/prompt selection path
 //! (`serve()`/`serve_prompt()` in `lib.rs`, `rank.rs`, `prompt.rs`), or the
-//! `hook` channel (`bin/serve.rs`'s `hook_once`): CONTRACT's own words, "daar
+//! `hook` channel (`bin/serve/hook_entry.rs`'s `hook_once`): CONTRACT's own words, "daar
 //! mag nooit een gelijkenisscore binnenkomen, want dat is precies de
 //! gerangschikte pool die 2.0 afschaft."
 //!

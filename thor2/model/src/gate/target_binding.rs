@@ -296,7 +296,7 @@ pub fn check_dir_check_path_exists(path: &str, root: &Path) -> Result<(), Refusa
 /// produces, so a Moment binding to one is silent forever.
 ///
 /// `intent::from_command`/`from_path` cover the rest between them (see
-/// their own doc comments for exactly which), and `serve/src/bin/serve.rs`'s
+/// their own doc comments for exactly which), and `serve/src/bin/serve/moments.rs`'s
 /// hook adds `Remember` explicitly (`is_remember_moment`). `intent::
 /// from_draft` is the one producer with NO caller anywhere in `serve`
 /// outside its own tests - confirmed by reading the whole workspace for

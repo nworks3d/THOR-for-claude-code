@@ -14,7 +14,7 @@
 //!   3. `serve::decay::DecayContext::load` + `serve::decay::retain_live` -
 //!      drop anything called noise twice and never marked useful.
 //!   4. `serve::session_start::render` - the block text itself.
-//!      This is exactly the sequence `bin/serve.rs`'s own `SessionStart` hook
+//!      This is exactly the sequence `bin/serve/cmd_serving.rs`'s own `SessionStart` hook
 //!      branch runs, and exactly what its `cmd_session_start` preview command
 //!      (`serve session-start`) runs too - not a reimplementation of either.
 //!      `session_start::select` never sorts (see its own doc comment: "a pure

@@ -210,7 +210,7 @@ fn stop_payload(session_id: &str, cwd: &Path) -> String {
 /// Claude Code's own signal that a Stop hook already held this turn once
 /// and this is a retry within the SAME turn. Needed by `does_not_block_
 /// twice_in_the_same_turn` below: this debt relies entirely on `hook_once`'s
-/// own top-of-`Stop`-arm handling of this flag (`bin/serve.rs`'s
+/// own top-of-`Stop`-arm handling of this flag (`bin/serve/hook_entry.rs`'s
 /// `already_fired` branch) for its "at most once per turn" safety, adding
 /// no second copy of the mechanism itself, so this is the one payload shape
 /// that actually exercises it.
@@ -227,7 +227,7 @@ fn retry_stop_payload(session_id: &str, cwd: &Path) -> String {
 
 /// The same shape as `stop_payload`, plus `agent_id` - Claude Code's own
 /// documented signal (per `payload_is_from_a_subagent`'s doc comment in
-/// `serve.rs`) that a Stop payload arrived from inside a Task-tool subagent
+/// `serve/payload.rs`) that a Stop payload arrived from inside a Task-tool subagent
 /// rather than the owner's own main session.
 fn subagent_stop_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
@@ -1446,7 +1446,7 @@ fn is_silent_for_a_checkout_with_no_project_even_with_a_pre_existing_sidecar_ent
 /// seeded at all - the very first Stop this checkout would ever see - a
 /// version of the code missing the gate would create the file right here.
 /// This is the one assertion in this file that actually goes red if the
-/// gate in `bin/serve.rs`'s `hook_once` (`if !is_subagent && stop_project.
+/// gate in `bin/serve/hook_entry.rs`'s `hook_once` (`if !is_subagent && stop_project.
 /// is_some`) is weakened back to `if !is_subagent`.
 #[test]
 fn a_no_project_stop_never_creates_the_sidecar_file_at_all() {

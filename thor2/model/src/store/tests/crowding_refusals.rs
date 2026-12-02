@@ -128,7 +128,7 @@ fn a_directory_bound_rival_now_shares_the_pool_of_a_file_inside_it() {
 ///
 /// `Capacity::Broad`, not `Capacity::Crowded`, - see
 /// `Capacity::Broad`'s own doc comment for the measured case a shared
-/// shape with `Crowded` caused: `crowding_debt` (`bin/serve.rs`) read
+/// shape with `Crowded` caused: `crowding_debt` (`bin/serve/crowding.rs`) read
 /// this exact note as a rival pool being full and nagged the writer to
 /// fold, re-anchor, or tag the item crowded-on-purpose, for a place that
 /// was never actually full.

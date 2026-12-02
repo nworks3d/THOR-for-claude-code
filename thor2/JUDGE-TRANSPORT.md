@@ -25,7 +25,7 @@ reached at all.
 1. **The judge decides, not the rulebook.** No rulebook prefilter sits in
    front of it.
 2. **The judge runs at Stop (turn end), never at UserPromptSubmit.** C1
-   (`serve/src/bin/serve.rs::capture_flag`) is now "cheap and dumb": it
+   (`serve/src/bin/serve/capture_hooks.rs::capture_flag`) is now "cheap and dumb": it
    records the raw prompt text and the store's current max event seq
    (`seq_at_flag`) for the session, unconditionally, on every non-empty
    prompt - no rulebook match, no judge call, no classification of any kind.
@@ -82,7 +82,7 @@ reached at all.
   incidental one - see "Tests" below); `sink_is_blocked` was replaced by
   `sink_verdict` returning a three-way `SinkVerdict { Allow, Warn(String),
   Block(String) }` (see "C3 restored").
-- `serve/src/bin/serve.rs` - `capture_flag` (C1) never calls the judge (only
+- `serve/src/bin/serve/capture_hooks.rs` - `capture_flag` (C1) never calls the judge (only
   C2 does), but now DOES read the fallback rulebook again to compute the
   provisional signal it passes into `flag_marker_text`; `capture_stop_check`
   (C2) computes `debt_paid` first and ONLY calls `classify_capture` (which
@@ -134,7 +134,7 @@ fires ONLY in the main session, never inside a Task-tool subagent.
 `PreToolUse`, `UserPromptSubmit` and `Stop` DO fire inside a subagent, and
 `agent_id`/`agent_type` are present on the payload ONLY in that case - a
 reliable, documented gate on exactly those three events.
-`payload_is_from_a_subagent` (`serve/src/bin/serve.rs`) reads it: a
+`payload_is_from_a_subagent` (`serve/src/bin/serve/payload.rs`) reads it: a
 non-empty `agent_id` string, and nothing else (see `INJECTION-FRAMING.md`
 step 3 for how this predicate was established).
 
@@ -176,7 +176,7 @@ on a real risk (untested edits or a context summary) rather than on accrued
 time alone, and finally - after a report filed at 01:30 local was followed
 39 minutes later by a fresh demand, because 02:00 local IS midnight UTC
 here - to a ROLLING 16-HOUR WINDOW measured from the report itself instead
-of a calendar day: `serve/src/bin/serve.rs`'s `evaluation_debt`, `serve::
+of a calendar day: `serve/src/bin/serve/eval_ask.rs`'s `evaluation_debt`, `serve::
 usefulness`'s own "evaluation debt" section - holds when no evaluation
 report for this project, first seen by a Stop, still covers it
 (`serve::usefulness::eval_report_covers`, `EVAL_REPORT_COVERS_HOURS` - a
@@ -253,7 +253,7 @@ own call site in `hook_once`'s `Stop` arm, rather than behind one shared
 early return: this project has measured twice what a single early return
 across several gates does to the ones after it, most recently when an
 early `is_subagent` return in this same `Stop` arm silenced the Response
-Guard along with Lane C. See `serve/src/bin/serve.rs`'s own `is_subagent`
+Guard along with Lane C. See `serve/src/bin/serve/hook_entry.rs`'s own `is_subagent`
 doc comment in `hook_once`'s `Stop` arm for the per-gate shape, and
 `serve/tests/response_guard_subagent_gate.rs`, `serve/tests/
 setup_debt_stop_hook.rs` and `serve/tests/evaluation_debt_stop_hook.rs`
@@ -423,7 +423,7 @@ No config file present, or a config file that fails to parse (bad JSON, no
 `command`, or an empty/whitespace-only `command`), is the quiet, ordinary
 case: no judge, fall through to the rulebook fallback. This is not an error
 and never logged as one (`judge::parse_judge_config` returns `None`, and
-`serve.rs`'s `classify_capture` just moves on to the fallback).
+`serve/capture_hooks.rs`'s `classify_capture` just moves on to the fallback).
 
 ### Worked example (UNVERIFIED - read before using)
 
