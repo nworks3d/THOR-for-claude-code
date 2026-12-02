@@ -28,6 +28,10 @@ const MAX_FILE_LINES: usize = 800;
 /// Empty: a long file is split by responsibility instead.
 const LONG_FILE_ALLOWANCES: &[(&str, &str)] = &[];
 
+/// Deliberate examples of a path that does not exist, each as (file, the path it names).
+/// Empty: a comment or a document names a real file, or none.
+const EXAMPLE_PATHS: &[(&str, &str)] = &[];
+
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("ops sits in the workspace").to_path_buf()
 }
@@ -279,6 +283,34 @@ fn long_file_findings(file: &str, source: &str, allowances: &[(&str, &str)]) -> 
     vec![Finding { file: file.to_string(), line: 1, what: format!("{lines} lines, the limit is {MAX_FILE_LINES}") }]
 }
 
+/// Every crate-relative Rust path (a crate folder, then `src`, `tests` or `examples`) that a comment of
+/// a Rust file, or any line of a Markdown file, names and that `exists` does not know. A string
+/// literal is no comment, so a fixture path in test code is never looked at. `allowances` holds
+/// (file, mention) pairs for deliberate examples.
+fn dangling_path_findings(file: &str, source: &str, exists: &dyn Fn(&str) -> bool, allowances: &[(&str, &str)]) -> Vec<Finding> {
+    static PATH: OnceLock<Regex> = OnceLock::new();
+    let path = PATH.get_or_init(|| {
+        Regex::new(r"(?:^|[^A-Za-z0-9_/]|thor2/)((?:core|codeindex|library|model|serve|mcp|ops)/(?:src|tests|examples)/[A-Za-z0-9_/\-]*\.rs)\b")
+            .expect("a valid pattern")
+    });
+    let lines: Vec<(usize, String)> = if file.ends_with(".rs") {
+        line_comments(source)
+    } else {
+        source.lines().enumerate().map(|(at, line)| (at + 1, line.to_string())).collect()
+    };
+    let mut out = Vec::new();
+    for (line, text) in lines {
+        for found in path.captures_iter(&text) {
+            let mention = &found[1];
+            let allowed = allowances.iter().any(|(f, m)| file.ends_with(f) && *m == mention);
+            if !allowed && !exists(mention) {
+                out.push(Finding { file: file.to_string(), line, what: format!("names {mention}, which does not exist") });
+            }
+        }
+    }
+    out
+}
+
 /// The helpers `ARCHITECTURE.md` lists: every bullet of its "Shared helpers" section names a
 /// file and then the functions, traits or macros in it.
 fn architecture_findings(map: &str, workspace: &Path) -> Vec<Finding> {
@@ -376,6 +408,17 @@ fn no_rust_file_is_longer_than_800_lines() {
     }
 }
 
+#[test]
+fn no_comment_or_document_names_a_source_file_that_does_not_exist() {
+    let exists = |rel: &str| workspace().join(rel).is_file();
+    let mut findings = Vec::new();
+    for path in text_files().iter().filter(|p| p.extension().is_some_and(|e| e == "rs" || e == "md")) {
+        let source = std::fs::read_to_string(path).unwrap_or_default();
+        findings.extend(dangling_path_findings(&shown(path), &source, &exists, EXAMPLE_PATHS));
+    }
+    refuse("dangling file mention", "name the file where the thing lives now, or drop the path", &findings);
+}
+
 #[cfg(test)]
 mod each_check_bites {
     use super::*;
@@ -446,6 +489,20 @@ mod each_check_bites {
         let allowed = [("a/src/x.rs", "it is generated from a table and cannot be cut by responsibility")];
         assert_eq!(long_file_findings("thor2/a/src/x.rs", &over, &allowed).len(), 0);
         assert_eq!(long_file_findings("thor2/a/src/y.rs", &over, &allowed).len(), 1);
+    }
+
+    #[test]
+    fn a_comment_naming_a_missing_file_is_found_and_a_string_is_not() {
+        let exists = |rel: &str| rel == "serve/src/real.rs";
+        let comment = "fn a() {}\n// see serve/src/gone.rs for the rest\n";
+        let found = dangling_path_findings("x.rs", comment, &exists, &[]);
+        assert_eq!((found.len(), found[0].line), (1, 2));
+        assert_eq!(dangling_path_findings("x.rs", "// see serve/src/real.rs\n", &exists, &[]).len(), 0);
+        assert_eq!(dangling_path_findings("x.rs", "let p = \"serve/src/gone.rs\";\n", &exists, &[]).len(), 0, "a string is no comment");
+        assert_eq!(dangling_path_findings("a.md", "Read `mcp/tests/gone.rs` first.\n", &exists, &[]).len(), 1);
+        assert_eq!(dangling_path_findings("a.md", "no path, only src/gone.rs\n", &exists, &[]).len(), 0);
+        let allowed = [("a.md", "mcp/tests/gone.rs")];
+        assert_eq!(dangling_path_findings("docs/a.md", "Read `mcp/tests/gone.rs` first.\n", &exists, &allowed).len(), 0);
     }
 
     #[test]
