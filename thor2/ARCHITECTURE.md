@@ -45,100 +45,48 @@ checks that every path and name below exists.
 - `mcp/src/secret.rs`: `refuse_a_secret` - the first step of every writing tool; refuses a call that carries a real secret.
 - `ops/tests/common/mod.rs`: `InHome` - run a program in a test's own home folder with `CLAUDE_CONFIG_DIR` removed.
 
-## The mcp crate, file by file
+## The core crate: the event store and the backup, file by file
 
-`mcp/src/lib.rs` holds the crate docs, the imports every file shares, the module
-declarations and the re-exports that keep the public API in one place. Each file
-starts with `use super::*;`, and an item shared between files is `pub(crate)`.
+`core/src/event_store/mod.rs` holds the imports every file shares, the `EventStore`
+struct and the module declarations; each file starts with `use super::*;` and an item
+shared between files is `pub(crate)`. The public API is re-exported from `mod.rs`.
 
-- `mcp/src/server.rs`: the `ThorMcpServer` struct, its constructors and `with_*` builders, the capture and read-only-copy helpers, and `tool_router()`, which joins the tool routers below.
-- `mcp/src/handler.rs`: the server instructions text and the `ServerHandler` impl.
-- `mcp/src/run.rs`: `run`, `run_in` and `run_http`, the ways the server is started.
-- `mcp/src/tools_declare.rs`: the `remember` and `revise` tools.
-- `mcp/src/tools_standing.rs`: the `pin`, `unpin`, `retract` and `resolve` tools.
-- `mcp/src/tools_mark.rs`: the `mark` tool.
-- `mcp/src/tools_read.rs`: the `get`, `lookup`, `history` and `status` tools.
-- `mcp/src/tools_library.rs`: the `library` and `shelve` tools of the second lane.
-- `mcp/src/tools_code.rs`: the `where_used`, `outline` and `search_code` tools.
-- `mcp/src/args.rs`: the argument struct of every tool.
-- `mcp/src/arg_shapes.rs`: the readers that turn a loosely shaped argument (targets, string lists, `always`) into the typed one, with the shape named when it is wrong.
-- `mcp/src/secret.rs`: `RawArgs`, the secret scan of a call, and the `refuse_a_secret!` macro.
-- `mcp/src/stamp.rs`: the `Stamp` a write call carries and the identity constants of its writes.
-- `mcp/src/failed_call.rs`: the failed-call flag and `is_refusal_text`, so a refusal reaches the client as an error.
-- `mcp/src/capture.rs`: what a replica says instead of writing, `CapturedOutcome`, and `apply_captured`, which replays a captured call at the main machine.
-- `mcp/src/checker.rs`: the check that a filed evaluation report would be counted, and the notes of when the server started and which build it is.
-- `mcp/src/collections.rs`: the refusal of a write that would open a collection nobody named, and the scope menu it offers.
-- `mcp/src/shelf.rs`: the library refusals (a long entry, an unknown shelf, a new shelf only the owner may name).
-- `mcp/src/refusals.rs`: the other refusals of a write (reserved tags, a dispute without a reason, a loosening resolve, a check that holds only in a worktree).
-- `mcp/src/filing.rs`: the trial of a write, its receipt, the filing context and the refusal text of the gate.
-- `mcp/src/pins.rs`: the owner's-message refusals for a pin and the writes that change a pin or a binding.
-- `mcp/src/revise_plan.rs`: how a revise call becomes the item it writes (the edit modes, the clear flags, the bindings).
-- `mcp/src/warnings.rs`: the notes appended to a successful write and the check suggested for a rule.
-- `mcp/src/render.rs`: the text of an answer: the lookup list and its size cap, the history lines, and the code-answer drift line.
-- `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
-- `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
-- `mcp/tests/common/mod.rs`, `mcp/tests/evaluation_support/mod.rs`, `mcp/tests/two_tracks_support/mod.rs`: the fixtures the integration tests share (the session and its hooks, the evaluation fixtures, the two-tracks helpers); each large behaviour is split over a pair of test files that mount them.
+- `core/src/event_store/event.rs`: `Event`, `ShippedEvent`, `EventKind`, the conflict types and `IngestOutcome`.
+- `core/src/event_store/canonical.rs`: the canonical text of an event and its hash.
+- `core/src/event_store/rows.rs`: the column list, the row-to-event reader, the binding rows read out of an item body, the seq and hash helpers and `insert_event`.
+- `core/src/event_store/open.rs`: `new`, `open_existing`, `open_read_only`, `in_memory`, and the WAL size cap.
+- `core/src/event_store/schema.rs`: the schema, the heads projection upkeep, the item-binding projection and the full-text index sync.
+- `core/src/event_store/heads.rs`: the reads and checks of the heads projection (`projected_*`, `kept_heads_fingerprint`, `verify_heads_projection`).
+- `core/src/event_store/append.rs`: `append_event`, `append_resolve*`, `append_mutate_checked`, `append_created_unique`, `append_created_unless_live`.
+- `core/src/event_store/reads.rs`: the reads of the log: by uuid, entity, kind, session and seq, the per-session memo, the verdict and firing reads.
+- `core/src/event_store/ingest.rs`: `truncated_copy`, `ingest_batch`, `heal_fts_in_full` and the raw connection accessors.
+- `core/src/event_store/fts.rs`: `verify_fts_projection`, `verify_fts_integrity`, `rebuild_fts`.
+- `core/src/event_store/tests/`: the unit tests, one file per behaviour.
+- `core/src/backup/mod.rs`: the size limits and `Sizes`; the files below do the work.
+- `core/src/backup/git.rs`: starting git (`command`, the run limits, `run_git`), the failure text and the media-gate exemption.
+- `core/src/backup/target.rs`: where a backup goes: the remotes, the upstream, `resolve_target` and the commit-age reads.
+- `core/src/backup/run.rs`: `backup_to_repo`, `backup_to_remote`, `backup_to_repo_sized` and the push of unpushable commits.
+- `core/src/backup/lock.rs`: the run lock that keeps two backups apart.
+- `core/src/backup/export.rs`: the log as JSONL segments.
+- `core/src/backup/restore.rs`: replaying a backup into an empty store.
+- `core/src/backup/tests/`: the unit tests, one file per behaviour.
 
-## The ops crate, file by file
+## The codeindex and library crates, file by file
 
-Each parent file below (`health.rs`, `install.rs`, `githooks.rs`, `pull.rs`,
-`transport.rs`, `uninstall.rs`) holds its imports, its module declarations and
-its re-exports, so the public paths (`ops::health::...`, `ops::install::...`)
-are unchanged. A file in its folder starts with `use super::*;`, and an item
-shared between files is `pub(crate)`.
-
-`ops/src/health.rs` (the health check; one plain line per component):
-
-- `ops/src/health/summary.rs`: the version line, the short plain summary, the state files set aside, the search-by-meaning line and the work-folder notes.
-- `ops/src/health/hook_failures.rs`: the scan of hooks that could not start and the line it becomes, plus the Stop upkeep line.
-- `ops/src/health/store_read.rs`: reading the memory file (held-file patience, the shared reading of the log), the store, code index and replica lines, and the write-ahead file line.
-- `ops/src/health/program_versions.rs`: tool servers older than the installed programs, programs built from different sources, and the program lines.
-- `ops/src/health/backup_ship.rs`: the backup and ship lines and the scheduled-task checks.
-- `ops/src/health/maintenance_lines.rs`: the drain refusals, stale left-alone, owner-asked and falsifier lines.
-- `ops/src/health/proof.rs`: the proof line (which rules can really refuse).
-- `ops/src/health/checkouts.rs`: finding the working copies root and its line.
-- `ops/src/health/decay.rs`: the decay check (anchors that no longer exist) and its line.
-- `ops/src/health/judgement.rs`: the unjudged line and the judgement debt line.
-- `ops/src/health/evaluations.rs`: the evaluation, cadence, work clock, owner queue, batch, open points and answer guard lines.
-- `ops/src/health/projects.rs`: the semantic line, split scopes, orphan projects, working copies, standing-rule overflow and contradictions.
-- `ops/src/health/teeth.rs`: the teeth line and what it counts (refusals apart, rules taken off the track, rewords after a refusal).
-- `ops/src/health/pinned.rs`: the pinned line, the pinned block and the pin exceptions.
-- `ops/src/health/gate.rs`: the gate line, the refusal outcomes and the false-block sweep.
-- `ops/src/health/crowding.rs`: the crowding probes and lines.
-- `ops/src/health/note_hygiene.rs`: dead moment bindings, secrets in notes, command anchors that never fired and the volume lines.
-- `ops/src/health/report.rs`: the whole report, the evaluation form of it, the routine-gap note and the gate verdict.
-- `ops/src/health/tests/`: the unit tests, one file per area beside the code above; `mod.rs` holds the fixtures more than one file uses.
-
-`ops/src/install.rs` (the installer library):
-
-- `ops/src/install/paths.rs`: where the data folder, the settings file and the tool-server file are by default.
-- `ops/src/install/store_and_rulebook.rs`: creating the store and seeding the reply rulebook.
-- `ops/src/install/eval_command.rs`: the `/thor-eval` command: rendering, seeding, its record and the copy kept aside.
-- `ops/src/install/hooks.rs`: the four hook entries: building, recognising, repointing and writing them in Claude Code's settings.
-- `ops/src/install/contract_notes.rs`: the starting notes (`working_contract`) and the setup note.
-- `ops/src/install/starter_pack.rs`: the work-habit starter pack and its changelog flow notes.
-- `ops/src/install/note_switches.rs`: the switches that store or retract the changelog, helper and starter notes.
-- `ops/src/install/seeding.rs`: seeding the notes into a new store and retrying a seeding that was cut off.
-- `ops/src/install/tool_server.rs`: registering the tool server in `~/.claude.json`.
-- `ops/src/install/project_marker.rs`: the project marker file and the record that a project was opened.
-- `ops/src/install/registration.rs`: registering a checkout as a project's working copy, and its refusals.
-- `ops/src/install/tests/`: the unit tests, one file per area.
-
-`ops/src/bin/install.rs` is the `install` program: its `main` and the module declarations.
-
-- `ops/src/bin/install/cli.rs`: the command line (`Cli`) and the environment readers.
-- `ops/src/bin/install/copy_and_hooks.rs`: the second-machine copy install and the machine-wide git hooks.
-- `ops/src/bin/install/switches.rs`: the on and off commands for connections, git hooks, reply rules, helpers, starter rules and the changelog flow.
-- `ops/src/bin/install/settings.rs`: the commands for work folders, language, recording, backup, weekly check, plan and mode.
-- `ops/src/bin/install/register.rs`: reading a project's code, registering a checkout and the closing lines.
-- `ops/src/bin/install/commands.rs`: the tidy and uninstall commands and the switch a run records.
-- `ops/src/bin/install/dispatch.rs`: `run`, which reads the command line and does the whole setup.
-- `ops/src/bin/install/tests/`: the unit tests.
-
-The other split files keep their code in the parent file and move only the tests:
-
-- `ops/src/githooks/tests/`, `ops/src/pull/tests/`, `ops/src/transport/tests/`, `ops/src/uninstall/tests/`: the unit tests of the file of the same name, one file per area.
-- `ops/tests/release_smoke.rs`: the fresh-install smoke test; `ops/tests/release_smoke/support.rs` holds the harness and `install_steps.rs`, `mcp_steps.rs` and `topic_steps.rs` hold its steps.
+- `codeindex/src/store/mod.rs`: `CodeIndexError`, the `Store` and its open and write methods.
+- `codeindex/src/store/build.rs`: `build_full`, `refresh` and the per-file reread.
+- `codeindex/src/store/provenance.rs`: the commit and checkout an index was read at, and `human_status`.
+- `codeindex/src/store/search.rs`: `search` and the excerpt around a match.
+- `codeindex/src/store/tests/`: the unit tests, one file per behaviour.
+- `library/src/lib.rs`: the crate docs, the limits, the `Library` struct and the module declarations.
+- `library/src/types.rs`: `Refusal`, `Shelf`, `Entry`, `Reached`, `Found` and `default_path`.
+- `library/src/shelves.rs`: opening the library, listing and creating shelves, the label counts.
+- `library/src/entries.rs`: adding, reading, retiring, revising and moving an entry, the near-duplicate check.
+- `library/src/search.rs`: `search` and the word helpers it uses.
+- `library/src/health.rs`: the health lines of the library.
+- `library/src/transfer.rs`: export to and import from JSONL.
+- `library/src/render.rs`: the text of a listing, a shelf, an entry and a search answer.
+- `library/src/tests/`: the unit tests, one file per behaviour.
 
 ## The model crate: gate, shell, check, checkout and item
 
@@ -192,50 +140,7 @@ parts is `pub(crate)`.
 - `model/src/checkout/tests/`: the unit tests, one file per behaviour.
 - `model/src/item.rs`: the item kinds, bindings, checks and the standing-block limits; `model/src/item/tests.rs` holds its unit tests.
 
-## The event store and the backup, file by file
-
-`core/src/event_store/mod.rs` holds the imports every file shares, the `EventStore`
-struct and the module declarations; each file starts with `use super::*;` and an item
-shared between files is `pub(crate)`. The public API is re-exported from `mod.rs`.
-
-- `core/src/event_store/event.rs`: `Event`, `ShippedEvent`, `EventKind`, the conflict types and `IngestOutcome`.
-- `core/src/event_store/canonical.rs`: the canonical text of an event and its hash.
-- `core/src/event_store/rows.rs`: the column list, the row-to-event reader, the binding rows read out of an item body, the seq and hash helpers and `insert_event`.
-- `core/src/event_store/open.rs`: `new`, `open_existing`, `open_read_only`, `in_memory`, and the WAL size cap.
-- `core/src/event_store/schema.rs`: the schema, the heads projection upkeep, the item-binding projection and the full-text index sync.
-- `core/src/event_store/heads.rs`: the reads and checks of the heads projection (`projected_*`, `kept_heads_fingerprint`, `verify_heads_projection`).
-- `core/src/event_store/append.rs`: `append_event`, `append_resolve*`, `append_mutate_checked`, `append_created_unique`, `append_created_unless_live`.
-- `core/src/event_store/reads.rs`: the reads of the log: by uuid, entity, kind, session and seq, the per-session memo, the verdict and firing reads.
-- `core/src/event_store/ingest.rs`: `truncated_copy`, `ingest_batch`, `heal_fts_in_full` and the raw connection accessors.
-- `core/src/event_store/fts.rs`: `verify_fts_projection`, `verify_fts_integrity`, `rebuild_fts`.
-- `core/src/event_store/tests/`: the unit tests, one file per behaviour.
-- `core/src/backup/mod.rs`: the size limits and `Sizes`; the files below do the work.
-- `core/src/backup/git.rs`: starting git (`command`, the run limits, `run_git`), the failure text and the media-gate exemption.
-- `core/src/backup/target.rs`: where a backup goes: the remotes, the upstream, `resolve_target` and the commit-age reads.
-- `core/src/backup/run.rs`: `backup_to_repo`, `backup_to_remote`, `backup_to_repo_sized` and the push of unpushable commits.
-- `core/src/backup/lock.rs`: the run lock that keeps two backups apart.
-- `core/src/backup/export.rs`: the log as JSONL segments.
-- `core/src/backup/restore.rs`: replaying a backup into an empty store.
-- `core/src/backup/tests/`: the unit tests, one file per behaviour.
-
-## The code index and the library, file by file
-
-- `codeindex/src/store/mod.rs`: `CodeIndexError`, the `Store` and its open and write methods.
-- `codeindex/src/store/build.rs`: `build_full`, `refresh` and the per-file reread.
-- `codeindex/src/store/provenance.rs`: the commit and checkout an index was read at, and `human_status`.
-- `codeindex/src/store/search.rs`: `search` and the excerpt around a match.
-- `codeindex/src/store/tests/`: the unit tests, one file per behaviour.
-- `library/src/lib.rs`: the crate docs, the limits, the `Library` struct and the module declarations.
-- `library/src/types.rs`: `Refusal`, `Shelf`, `Entry`, `Reached`, `Found` and `default_path`.
-- `library/src/shelves.rs`: opening the library, listing and creating shelves, the label counts.
-- `library/src/entries.rs`: adding, reading, retiring, revising and moving an entry, the near-duplicate check.
-- `library/src/search.rs`: `search` and the word helpers it uses.
-- `library/src/health.rs`: the health lines of the library.
-- `library/src/transfer.rs`: export to and import from JSONL.
-- `library/src/render.rs`: the text of a listing, a shelf, an entry and a search answer.
-- `library/src/tests/`: the unit tests, one file per behaviour.
-
-## The model store: the files that were split
+## The model crate: the store files that were split
 
 - `model/src/store/filing.rs`: the live-item reads, `FilingContext` and the refusal texts of an evaluation filing.
 - `model/src/store/frozen_writes.rs`: the writes frozen by an open evaluation: `write_door`, `FrozenWrites` and who is credited.
@@ -244,7 +149,7 @@ shared between files is `pub(crate)`. The public API is re-exported from `mod.rs
 - `model/src/store/false_blocks.rs`: the false-block sweep: refusal outcomes, the ranking and the lines it prints.
 - `model/src/store/tests/`: the store tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 
-## The serve binary, file by file
+## The serve crate: the serve binary, file by file
 
 `serve/src/bin/serve.rs` holds the program's docs, the imports every file shares, the
 `Cli` and `Command` definitions, the argument parsing, `main` and `open_store_or_die`.
@@ -277,7 +182,7 @@ attribute; each starts with `use super::*;`, and an item shared between files is
 - `serve/src/bin/serve/cmd_rules.rs`: `sweep`, `mark` and `retest`.
 - `serve/src/bin/serve/tests/`: the unit tests, one file per behaviour.
 
-## The absent guard, file by file
+## The serve crate: the absent guard, file by file
 
 `serve/src/absent_guard.rs` holds the module docs, the shared imports, the module
 declarations and the `pub use` re-exports that keep the public API in one place.
@@ -453,6 +358,101 @@ into `<name>/tests/` the same way.
 - `serve/src/work_folders/cache_lines.rs`: the overview cache, and the session-start and doctor lines built from both folders.
 - `serve/examples/guard_acceptance/`: the write-guard acceptance run; `fixtures.rs` builds the rules and files, `cases.rs` holds the cases.
 - `serve/examples/check_lint/` and `serve/examples/redundancy_gate/`: each example is a `main.rs` with its tests in `tests.rs`.
+
+## The mcp crate, file by file
+
+`mcp/src/lib.rs` holds the crate docs, the imports every file shares, the module
+declarations and the re-exports that keep the public API in one place. Each file
+starts with `use super::*;`, and an item shared between files is `pub(crate)`.
+
+- `mcp/src/server.rs`: the `ThorMcpServer` struct, its constructors and `with_*` builders, the capture and read-only-copy helpers, and `tool_router()`, which joins the tool routers below.
+- `mcp/src/handler.rs`: the server instructions text and the `ServerHandler` impl.
+- `mcp/src/run.rs`: `run`, `run_in` and `run_http`, the ways the server is started.
+- `mcp/src/tools_declare.rs`: the `remember` and `revise` tools.
+- `mcp/src/tools_standing.rs`: the `pin`, `unpin`, `retract` and `resolve` tools.
+- `mcp/src/tools_mark.rs`: the `mark` tool.
+- `mcp/src/tools_read.rs`: the `get`, `lookup`, `history` and `status` tools.
+- `mcp/src/tools_library.rs`: the `library` and `shelve` tools of the second lane.
+- `mcp/src/tools_code.rs`: the `where_used`, `outline` and `search_code` tools.
+- `mcp/src/args.rs`: the argument struct of every tool.
+- `mcp/src/arg_shapes.rs`: the readers that turn a loosely shaped argument (targets, string lists, `always`) into the typed one, with the shape named when it is wrong.
+- `mcp/src/secret.rs`: `RawArgs`, the secret scan of a call, and the `refuse_a_secret!` macro.
+- `mcp/src/stamp.rs`: the `Stamp` a write call carries and the identity constants of its writes.
+- `mcp/src/failed_call.rs`: the failed-call flag and `is_refusal_text`, so a refusal reaches the client as an error.
+- `mcp/src/capture.rs`: what a replica says instead of writing, `CapturedOutcome`, and `apply_captured`, which replays a captured call at the main machine.
+- `mcp/src/checker.rs`: the check that a filed evaluation report would be counted, and the notes of when the server started and which build it is.
+- `mcp/src/collections.rs`: the refusal of a write that would open a collection nobody named, and the scope menu it offers.
+- `mcp/src/shelf.rs`: the library refusals (a long entry, an unknown shelf, a new shelf only the owner may name).
+- `mcp/src/refusals.rs`: the other refusals of a write (reserved tags, a dispute without a reason, a loosening resolve, a check that holds only in a worktree).
+- `mcp/src/filing.rs`: the trial of a write, its receipt, the filing context and the refusal text of the gate.
+- `mcp/src/pins.rs`: the owner's-message refusals for a pin and the writes that change a pin or a binding.
+- `mcp/src/revise_plan.rs`: how a revise call becomes the item it writes (the edit modes, the clear flags, the bindings).
+- `mcp/src/warnings.rs`: the notes appended to a successful write and the check suggested for a rule.
+- `mcp/src/render.rs`: the text of an answer: the lookup list and its size cap, the history lines, and the code-answer drift line.
+- `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
+- `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
+- `mcp/tests/common/mod.rs`, `mcp/tests/evaluation_support/mod.rs`, `mcp/tests/two_tracks_support/mod.rs`: the fixtures the integration tests share (the session and its hooks, the evaluation fixtures, the two-tracks helpers); each large behaviour is split over a pair of test files that mount them.
+
+## The ops crate, file by file
+
+Each parent file below (`health.rs`, `install.rs`, `githooks.rs`, `pull.rs`,
+`transport.rs`, `uninstall.rs`) holds its imports, its module declarations and
+its re-exports, so the public paths (`ops::health::...`, `ops::install::...`)
+are unchanged. A file in its folder starts with `use super::*;`, and an item
+shared between files is `pub(crate)`.
+
+`ops/src/health.rs` (the health check; one plain line per component):
+
+- `ops/src/health/summary.rs`: the version line, the short plain summary, the state files set aside, the search-by-meaning line and the work-folder notes.
+- `ops/src/health/hook_failures.rs`: the scan of hooks that could not start and the line it becomes, plus the Stop upkeep line.
+- `ops/src/health/store_read.rs`: reading the memory file (held-file patience, the shared reading of the log), the store, code index and replica lines, and the write-ahead file line.
+- `ops/src/health/program_versions.rs`: tool servers older than the installed programs, programs built from different sources, and the program lines.
+- `ops/src/health/backup_ship.rs`: the backup and ship lines and the scheduled-task checks.
+- `ops/src/health/maintenance_lines.rs`: the drain refusals, stale left-alone, owner-asked and falsifier lines.
+- `ops/src/health/proof.rs`: the proof line (which rules can really refuse).
+- `ops/src/health/checkouts.rs`: finding the working copies root and its line.
+- `ops/src/health/decay.rs`: the decay check (anchors that no longer exist) and its line.
+- `ops/src/health/judgement.rs`: the unjudged line and the judgement debt line.
+- `ops/src/health/evaluations.rs`: the evaluation, cadence, work clock, owner queue, batch, open points and answer guard lines.
+- `ops/src/health/projects.rs`: the semantic line, split scopes, orphan projects, working copies, standing-rule overflow and contradictions.
+- `ops/src/health/teeth.rs`: the teeth line and what it counts (refusals apart, rules taken off the track, rewords after a refusal).
+- `ops/src/health/pinned.rs`: the pinned line, the pinned block and the pin exceptions.
+- `ops/src/health/gate.rs`: the gate line, the refusal outcomes and the false-block sweep.
+- `ops/src/health/crowding.rs`: the crowding probes and lines.
+- `ops/src/health/note_hygiene.rs`: dead moment bindings, secrets in notes, command anchors that never fired and the volume lines.
+- `ops/src/health/report.rs`: the whole report, the evaluation form of it, the routine-gap note and the gate verdict.
+- `ops/src/health/tests/`: the unit tests, one file per area beside the code above; `mod.rs` holds the fixtures more than one file uses.
+
+`ops/src/install.rs` (the installer library):
+
+- `ops/src/install/paths.rs`: where the data folder, the settings file and the tool-server file are by default.
+- `ops/src/install/store_and_rulebook.rs`: creating the store and seeding the reply rulebook.
+- `ops/src/install/eval_command.rs`: the `/thor-eval` command: rendering, seeding, its record and the copy kept aside.
+- `ops/src/install/hooks.rs`: the four hook entries: building, recognising, repointing and writing them in Claude Code's settings.
+- `ops/src/install/contract_notes.rs`: the starting notes (`working_contract`) and the setup note.
+- `ops/src/install/starter_pack.rs`: the work-habit starter pack and its changelog flow notes.
+- `ops/src/install/note_switches.rs`: the switches that store or retract the changelog, helper and starter notes.
+- `ops/src/install/seeding.rs`: seeding the notes into a new store and retrying a seeding that was cut off.
+- `ops/src/install/tool_server.rs`: registering the tool server in `~/.claude.json`.
+- `ops/src/install/project_marker.rs`: the project marker file and the record that a project was opened.
+- `ops/src/install/registration.rs`: registering a checkout as a project's working copy, and its refusals.
+- `ops/src/install/tests/`: the unit tests, one file per area.
+
+`ops/src/bin/install.rs` is the `install` program: its `main` and the module declarations.
+
+- `ops/src/bin/install/cli.rs`: the command line (`Cli`) and the environment readers.
+- `ops/src/bin/install/copy_and_hooks.rs`: the second-machine copy install and the machine-wide git hooks.
+- `ops/src/bin/install/switches.rs`: the on and off commands for connections, git hooks, reply rules, helpers, starter rules and the changelog flow.
+- `ops/src/bin/install/settings.rs`: the commands for work folders, language, recording, backup, weekly check, plan and mode.
+- `ops/src/bin/install/register.rs`: reading a project's code, registering a checkout and the closing lines.
+- `ops/src/bin/install/commands.rs`: the tidy and uninstall commands and the switch a run records.
+- `ops/src/bin/install/dispatch.rs`: `run`, which reads the command line and does the whole setup.
+- `ops/src/bin/install/tests/`: the unit tests.
+
+The other split files keep their code in the parent file and move only the tests:
+
+- `ops/src/githooks/tests/`, `ops/src/pull/tests/`, `ops/src/transport/tests/`, `ops/src/uninstall/tests/`: the unit tests of the file of the same name, one file per area.
+- `ops/tests/release_smoke.rs`: the fresh-install smoke test; `ops/tests/release_smoke/support.rs` holds the harness and `install_steps.rs`, `mcp_steps.rs` and `topic_steps.rs` hold its steps.
 
 ## How code is written here
 
