@@ -228,8 +228,9 @@ fn reconcile(book: &mut Book, store: &EventStore) {
 
 /// Read the log since the last scan, note every finding, reconcile with the
 /// memory's own reports, and move the watermark.
-pub fn scan(db: &Path, store: &EventStore, book: &mut Book, now: i64, version: &str) {
-    let head = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+/// Errors, with the book untouched, when the log's tip cannot be read.
+pub fn scan(db: &Path, store: &EventStore, book: &mut Book, now: i64, version: &str) -> anyhow::Result<()> {
+    let head = store.log_tip()?;
     let since = if book.scanned_seq > 0 { book.scanned_seq } else { (head - FIRST_SCAN_EVENTS).max(0) };
     if head > since {
         for finding in detect(store, since) {
@@ -237,15 +238,12 @@ pub fn scan(db: &Path, store: &EventStore, book: &mut Book, now: i64, version: &
         }
     }
     // A panic is noted once and then taken off the panic file.
-    let panics = read_panics(db);
-    if !panics.is_empty() {
-        for panic in &panics {
-            upsert(book, hook_panic_finding(&panic.event, &panic.location), now, version);
-        }
-        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, PANIC_FILE), "[]");
+    for panic in take_panics(db) {
+        upsert(book, hook_panic_finding(&panic.event, &panic.location), now, version);
     }
     book.scanned_seq = head.max(book.scanned_seq);
     reconcile(book, store);
+    Ok(())
 }
 
 /// The candidate to offer now: the oldest new one, else a presented one
@@ -282,23 +280,39 @@ fn known_for(store: &EventStore) -> Known {
 /// presented and the session is remembered, in one write.
 pub fn nudge_for_session(db: &Path, session: &str, now: i64) -> Option<String> {
     let mode = read_mode(db)?;
-    let mut book = load(db);
+    // Between scans, with nothing waiting, a prompt costs one small file read: no lock, and the
+    // store is not even opened.
+    let book = load(db);
     if book.nudged.contains_key(session) {
         return None;
     }
-    // Between scans, with nothing waiting, a prompt costs one small file read:
-    // the store is not even opened.
-    let scan_due = now - book.last_scan_unix >= SCAN_EVERY_SECONDS || book.last_scan_unix > now;
-    if !scan_due && pick(&book, now).is_none() {
+    if !scan_due(&book, now) && pick(&book, now).is_none() {
+        return None;
+    }
+    // The decision is made again under the lock: another session may have nudged meanwhile.
+    crate::store_dir::update_json(&book_path(db), |book: &mut Book| nudge_in(db, mode, book, session, now)).ok().flatten()
+}
+
+fn scan_due(book: &Book, now: i64) -> bool {
+    now - book.last_scan_unix >= SCAN_EVERY_SECONDS || book.last_scan_unix > now
+}
+
+/// The nudge itself, on the book as it is under the lock.
+fn nudge_in(db: &Path, mode: Mode, book: &mut Book, session: &str, now: i64) -> Option<String> {
+    if book.nudged.contains_key(session) {
+        return None;
+    }
+    let due = scan_due(book, now);
+    if !due && pick(book, now).is_none() {
         return None;
     }
     let store = crate::store_dir::open_existing(db).ok()?;
     let version = version_text();
-    if scan_due {
-        scan(db, &store, &mut book, now, &version);
+    if due {
+        scan(db, &store, book, now, &version).ok()?;
         book.last_scan_unix = now;
     }
-    let chosen = pick(&book, now);
+    let chosen = pick(book, now);
     let text = chosen.map(|i| {
         let known = known_for(&store);
         let c = &book.candidates[i];
@@ -330,15 +344,13 @@ pub fn nudge_for_session(db: &Path, session: &str, now: i64) -> Option<String> {
             };
         }
     }
-    save(db, &book);
     text
 }
 
 /// `doctor_line`, only while a candidate is waiting (new or presented): the
 /// evaluation routine reads it as a THOR health line.
 pub fn open_line(db: &Path) -> Option<String> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    open_line_at(db, now)
+    open_line_at(db, crate::time::now_unix())
 }
 
 /// A new candidate stays open for a week, a presented one until it was offered `MAX_PRESENTATIONS`

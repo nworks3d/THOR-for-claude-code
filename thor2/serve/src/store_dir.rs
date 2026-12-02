@@ -4,12 +4,10 @@
 //! (`eval-debt-state.json`, `session-watermark.json`, `capture-owed.json`,
 //! `teeth-asked.json`, the guard markers, the decay stamp, ...).
 //!
-//! Why: (on a copy of a real store).
-//! `--no-record` skipped the three delivery writes and nothing else, so a
-//! measurement run still wrote a session line into `eval-debt-state.json`,
-//! and every other state file a hook arm keeps was just as open to it. The
-//! flag's own promise, "leave no trace", held for the log and not for the
-//! directory the log lives in.
+//! Why: a measurement run that skips only the delivery writes still writes
+//! state files (a session line into `eval-debt-state.json`, every other file a
+//! hook arm keeps), so the flag's promise, "leave no trace", has to cover the
+//! directory the log lives in and not only the log.
 //!
 //! HOW IT HOLDS. For the length of one hook call the store's directory is
 //! HELD (`hold`, released when the returned guard drops). While it is held,
@@ -223,12 +221,34 @@ impl Drop for FileLock {
     }
 }
 
-/// Create the lock file and put this process's id in it, or `None` when it is there.
-fn create_lock(lock_path: &Path) -> Option<FileLock> {
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path).ok()?;
-    // The holder's process id, so a waiter of the same process knows who has it.
-    let _ = std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
-    Some(FileLock { path: Some(lock_path.to_path_buf()), skipping: false })
+/// What creating the lock file came to.
+enum Created {
+    Taken(FileLock),
+    /// The file is there: a holder has it, wait for it.
+    Held,
+    /// Refused with no lock file to be seen. On Windows a lock file that is being deleted
+    /// answers "access denied" for a moment; a folder nobody may write in answers it for good.
+    Denied,
+    /// The file cannot be made at all (the folder is not there, a full disk): waiting never helps.
+    Unwritable,
+}
+
+/// How long a refusal with no lock file in sight is treated as a holder's lock going away,
+/// before it counts as a folder that cannot be written. A lock is held for milliseconds.
+const DENIED_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Create the lock file and put this process's id in it.
+fn create_lock(lock_path: &Path) -> Created {
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(lock_path) {
+        Ok(mut file) => {
+            // The holder's process id, so a waiter of the same process knows who has it.
+            let _ = std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
+            Created::Taken(FileLock { path: Some(lock_path.to_path_buf()), skipping: false })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || lock_path.exists() => Created::Held,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Created::Denied,
+        Err(_) => Created::Unwritable,
+    }
 }
 
 /// The age of the file `path` by its own modified time, `None` when it is not there or its time
@@ -259,9 +279,17 @@ fn lock_with(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::
         return FileLock::none();
     }
     let started = std::time::Instant::now();
+    let mut denied_since: Option<std::time::Instant> = None;
     loop {
-        if let Some(taken) = create_lock(lock_path) {
-            return taken;
+        match create_lock(lock_path) {
+            Created::Taken(taken) => return taken,
+            Created::Unwritable => return FileLock::untaken(),
+            Created::Denied => {
+                if denied_since.get_or_insert_with(std::time::Instant::now).elapsed() > DENIED_GRACE {
+                    return FileLock::untaken();
+                }
+            }
+            Created::Held => denied_since = None,
         }
         // A lock held by another thread of THIS process is never dead: a thread lets go of it
         // when it ends, even when it panics, however slow it is.
@@ -294,7 +322,10 @@ fn take_over(lock_path: &Path, stale_after: std::time::Duration) -> Option<FileL
     if age_of(lock_path).is_some_and(|age| age > stale_after) {
         let _ = std::fs::remove_file(lock_path);
     }
-    let taken = create_lock(lock_path);
+    let taken = match create_lock(lock_path) {
+        Created::Taken(taken) => Some(taken),
+        Created::Held | Created::Denied | Created::Unwritable => None,
+    };
     let _ = std::fs::remove_file(&claim);
     taken
 }
@@ -312,9 +343,8 @@ pub fn lock_path_of(state: &Path) -> PathBuf {
 ///
 /// A file that holds nothing but NUL bytes or white space is `Some(None)`
 /// too: there is no state in it to keep. A power loss right after a write
-/// leaves a state file of the right size filled with NUL bytes
-/// Two state files written four minutes before an unexpected
-/// shutdown), and keeping it would skip every later update for good.
+/// leaves a state file of the right size filled with NUL bytes, and keeping it
+/// would skip every later update for good.
 ///
 /// A file whose content does not parse (half a document, text followed by
 /// NUL bytes, bytes that are no text) will never parse later either: writes
@@ -343,7 +373,6 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
     }
 }
 
-
 /// A locked read-modify-write of one JSON state file: takes the file's lock, reads it
 /// (`read_json_for_update`; a missing or set-aside file starts from `T::default()`), applies
 /// `change`, writes the result in one piece and returns what `change` returned. Errors, naming
@@ -351,6 +380,25 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
 /// run then, and the file is left as it was. A write failure is an error too. While the folder is
 /// held (`hold`) the change is computed but nothing is written.
 pub fn update_json<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    update_json_with(path, write, change)
+}
+
+/// `update_json` for a file that holds a person's own choice: written with `write_durable`.
+pub fn update_json_durable<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    update_json_with(path, write_durable, change)
+}
+
+fn update_json_with<T, R>(
+    path: &Path,
+    write_file: impl FnOnce(&Path, Vec<u8>) -> std::io::Result<()>,
+    change: impl FnOnce(&mut T) -> R,
+) -> std::io::Result<R>
 where
     T: serde::Serialize + serde::de::DeserializeOwned + Default,
 {
@@ -365,9 +413,10 @@ where
     let mut state = read.unwrap_or_default();
     let result = change(&mut state);
     let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
-    write(path, bytes)?;
+    write_file(path, bytes)?;
     Ok(result)
 }
+
 /// Move a state file that cannot be parsed out of the way, as `<name>.corrupt`. Nothing is
 /// touched while the directory is held (a measurement run changes nothing beside the store).
 fn set_aside(path: &Path) {
@@ -487,6 +536,19 @@ mod tests {
         }
         write(&state, "free").unwrap();
         assert_eq!(std::fs::read_to_string(&state).unwrap(), "free", "the guard is gone: writing works again");
+    }
+
+    /// A lock file that cannot be made at all (the folder is not there) is no holder: the guard
+    /// comes back not taken at once instead of waiting out the whole wait for a lock that does not
+    /// exist.
+    #[test]
+    fn a_lock_in_a_folder_that_is_not_there_is_given_up_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_file = dir.path().join("no-such-folder").join("state.json.lock");
+        let started = std::time::Instant::now();
+        let held = lock_with(&lock_file, MS(500), std::time::Duration::from_secs(5));
+        assert!(!held.is_taken());
+        assert!(started.elapsed() < MS(1_000), "not waited for: {:?}", started.elapsed());
     }
 
     /// Eight waiters meet a dead holder's lock at the same moment: exactly one at a time takes it
