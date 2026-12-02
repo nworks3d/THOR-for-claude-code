@@ -140,7 +140,7 @@ const WARN_MESSAGE: &str = "ik zou liever dit anders zien, maar het is jouw proj
 /// is simply lost - the exact gap this task exists to close. A matching
 /// reply with nothing else pending must produce visible text, on the `Stop`
 /// event, that carries no `"decision"` key at all (see `HookOutput::Warn`'s
-/// own doc comment in `serve.rs` for why that specific absence is the whole
+/// own doc comment in `serve/hook_output.rs` for why that specific absence is the whole
 /// safety argument for this shape).
 #[test]
 fn a_warn_tier_rule_produces_visible_text_and_does_not_block() {

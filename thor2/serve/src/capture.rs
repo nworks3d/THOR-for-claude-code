@@ -1,7 +1,7 @@
 //! Lane C - the capture guard (SPEC-ENFORCEMENT.md section 2): a durable
 //! decision stated by the owner cannot end the turn unrecorded.
 //!
-//! NEVER for a subagent (correction, `serve/src/bin/serve.rs`'s
+//! NEVER for a subagent (correction, `serve/src/bin/serve/payload.rs`'s
 //! `payload_is_from_a_subagent`): C1/C2/C3 all sit on hook surfaces
 //! (`UserPromptSubmit`/`Stop`/`PreToolUse`) that DO fire inside a Task-tool
 //! subagent. A subagent's own task prompt is written by an orchestrating
@@ -26,7 +26,7 @@
 //!   judged anything, for C3 to warn on (never to block on - see C3 below
 //!   and `sink_verdict`'s own doc comment for exactly why).
 //! - C2 (Stop) - the AUTHORITATIVE classification happens HERE, once, at
-//!   turn end. The caller (`serve/src/bin/serve.rs`'s `capture_stop_check`)
+//!   turn end. The caller (`serve/src/bin/serve/capture_hooks.rs`'s `capture_stop_check`)
 //!   reads the marker, checks whether the debt is already paid (`debt_paid`,
 //!   unchanged from before - a later `fact_created`/`fact_revised` event
 //!   proves it), and ONLY if unpaid asks the judge (`judge::run_judge`) what
@@ -170,7 +170,7 @@ pub fn default_mode_config_path(db: &Path) -> PathBuf {
 }
 
 /// The pure mode-selection rule (I/O - reading the two config files this
-/// depends on - lives in `serve/src/bin/serve.rs::load_capture_mode`, so this
+/// depends on - lives in `serve/src/bin/serve/capture_hooks.rs::load_capture_mode`, so this
 /// decision itself is unit-tested without spawning anything):
 ///
 /// 1. An explicit, parseable `mode_config_text` always wins outright - this

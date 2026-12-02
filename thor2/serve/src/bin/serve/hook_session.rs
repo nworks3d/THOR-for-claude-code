@@ -1,7 +1,8 @@
 use super::*;
 
 /// The SessionStart event: the pinned start block and what goes with it.
-pub(crate) fn hook_session_start(db_path: &Path, actor: &str, no_record: bool, copy: bool, remember_shown: bool, payload: Value, session_id: String, event_name: String, session_cwd: Option<PathBuf>, folder_project: Option<String>, mut store: EventStore) -> Option<HookOutput> {
+pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
+    let HookCall { db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, .. } = call;
     // The plan follows Claude Code's own file when it was only ever
     // detected (an upgrade or a downgrade); a plan the user confirmed
     // or told is left alone. Best effort, never a reason to lose a start.
@@ -175,7 +176,8 @@ pub(crate) fn hook_session_start(db_path: &Path, actor: &str, no_record: bool, c
 }
 
 /// The UserPromptSubmit event: what the memory has for the owner's typed prompt.
-pub(crate) fn hook_prompt(db_path: &Path, actor: &str, no_record: bool, copy: bool, remember_shown: bool, payload: Value, session_id: String, event_name: String, session_cwd: Option<PathBuf>, folder_project: Option<String>, session_project: Option<String>, mut store: EventStore) -> Option<HookOutput> {
+pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
+    let HookCall { db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, session_project, .. } = call;
     // Surface 3. Claude Code's UserPromptSubmit payload carries the
     // raw text under a top-level "prompt" field (never under
     // tool_input, which is a PreToolUse-only shape).

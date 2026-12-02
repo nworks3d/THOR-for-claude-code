@@ -23,6 +23,21 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// A source file and, when it has a module folder of the same name beside it
+/// (`absent_guard.rs` and `absent_guard/`), every file in that folder, joined
+/// in path order.
+fn read_module(workspace_root: &Path, rel: &str) -> String {
+    let root_file = workspace_root.join(rel);
+    let mut files = vec![root_file.clone()];
+    collect_rs_files(&root_file.with_extension(""), &mut files);
+    files.sort();
+    files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{} must be readable: {e}", p.display())))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn staleness_is_decided_in_exactly_one_place_in_the_workspace() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -73,7 +88,7 @@ fn every_injection_surface_caller_applies_retain_live() {
         .to_path_buf();
 
     let lib_rs = std::fs::read_to_string(workspace_root.join("serve/src/lib.rs")).unwrap();
-    let bin_serve_rs = std::fs::read_to_string(workspace_root.join("serve/src/bin/serve.rs")).unwrap();
+    let bin_serve_rs = read_module(&workspace_root, "serve/src/bin/serve.rs");
 
     assert_eq!(lib_rs.matches("decay::retain_live").count(), 2, "serve() and serve_prompt() must both apply decay");
     assert_eq!(
@@ -116,8 +131,7 @@ fn the_write_guard_never_applies_decay_to_its_candidate_pool() {
         .expect("serve/ has a parent directory (the workspace root)")
         .to_path_buf();
     for file in ["serve/src/absent_guard.rs", "serve/src/guard_verdict.rs"] {
-        let source = std::fs::read_to_string(workspace_root.join(file))
-            .unwrap_or_else(|e| panic!("{file} must be readable: {e}"));
+        let source = read_module(&workspace_root, file);
         for needle in ["decay::", "DecayContext", "retain_live", "is_stale"] {
             assert!(
                 !source.contains(needle),

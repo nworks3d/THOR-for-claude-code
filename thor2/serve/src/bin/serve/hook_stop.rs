@@ -708,5 +708,5 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
         (None, false) => Some(riders.join("\n\n")),
         (text, true) => text,
     };
-    return warn_text.map(|text| HookOutput::Warn { text });
+    warn_text.map(|text| HookOutput::Warn { text })
 }

@@ -78,6 +78,56 @@ starts with `use super::*;`, and an item shared between files is `pub(crate)`.
 - `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
 - `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 
+## The serve binary, file by file
+
+`serve/src/bin/serve.rs` holds the program's docs, the imports every file shares, the
+`Cli` and `Command` definitions, the argument parsing, `main` and `open_store_or_die`.
+Its modules sit in `serve/src/bin/serve/` and are declared there with a `#[path]`
+attribute; each starts with `use super::*;`, and an item shared between files is `pub(crate)`.
+- `serve/src/bin/serve/hook_entry.rs`: `cmd_hook`, `hook_once`, the preflight and the actor flag, and the panic place.
+- `serve/src/bin/serve/hook_inner.rs`: `hook_inner`, which reads the payload and the session and hands each event to one of the three files below.
+- `serve/src/bin/serve/hook_stop.rs`: the Stop event: the response guard, the capture check, the debts, the stale-rule guard, the evaluation hold.
+- `serve/src/bin/serve/hook_session.rs`: the SessionStart event and the UserPromptSubmit event.
+- `serve/src/bin/serve/hook_pre_tool.rs`: the PreToolUse event (also the default for an unknown event name): the guards, then the notes bound to the call.
+- `serve/src/bin/serve/hook_output.rs`: `HookOutput` and its JSON form.
+- `serve/src/bin/serve/payload.rs`: reading a hook payload: subagent and owner-reads-the-answer checks, the turn view, the session id and the session kind.
+- `serve/src/bin/serve/person_line.rs`: the plain line for the person that rides on a hook answer.
+- `serve/src/bin/serve/startup_notices.rs`: the project of the working folder, the sibling programs, the stale tool server lines and the decay notice.
+- `serve/src/bin/serve/pre_tool_guard.rs`: the PreToolUse guard block, the owner's words that let a refused call through, and the guard staleness records.
+- `serve/src/bin/serve/stop_guards.rs`: the Stop checks of the stale-rule guard and the turn-violation guard.
+- `serve/src/bin/serve/stop_debts.rs`: the changelog line and the setup and tidy-step debts.
+- `serve/src/bin/serve/capture_hooks.rs`: the capture flag, the capture Stop check, the capture mode and the capture sink.
+- `serve/src/bin/serve/crowding.rs`: the crowding debt, the session watermark and the check whether a write reached a block.
+- `serve/src/bin/serve/eval_ask.rs`: the evaluation debt, the skill-call answer and the evaluation ask text.
+- `serve/src/bin/serve/eval_stop.rs`: the evaluation at a Stop: the hold after an ask, the worker hand-over and the Stop decision.
+- `serve/src/bin/serve/turn_marks.rs`: the per-turn marks, the once-per-session lines and the no-project line and hold.
+- `serve/src/bin/serve/moments.rs`: the remember moment: which tool calls count as one.
+- `serve/src/bin/serve/check_rows.rs`: the rows of `check --json`.
+- `serve/src/bin/serve/cmd_serving.rs`: `check`, `why`, `session-start` and `prompt`.
+- `serve/src/bin/serve/cmd_search.rs`: `search` and `lookup-key`, and the reply text of a search.
+- `serve/src/bin/serve/cmd_code.rs`: `search-code`, `where-used` and `outline`.
+- `serve/src/bin/serve/cmd_status.rs`: `status` and the vector sidecar commands.
+- `serve/src/bin/serve/cmd_reports.rs`: `inventory`, `said`, `thor-changes` and `audit`.
+- `serve/src/bin/serve/cmd_rules.rs`: `sweep`, `mark` and `retest`.
+- `serve/src/bin/serve/tests/`: the unit tests, one file per behaviour.
+
+## The absent guard, file by file
+
+`serve/src/absent_guard.rs` holds the module docs, the shared imports, the module
+declarations and the `pub use` re-exports that keep the public API in one place.
+Each file starts with `use super::*;`, and an item shared between files is `pub(crate)`.
+- `serve/src/absent_guard/block_marker.rs`: the per-session marker of what was already refused, and the key of an attempt.
+- `serve/src/absent_guard/proposal.rs`: what a call is about to write or run: the content, the content after an edit, the command.
+- `serve/src/absent_guard/content_guard.rs`: the file-content guard: a forbidden or missing literal in a write, with the quoted context and the refusal text.
+- `serve/src/absent_guard/requires.rs`: the `requires` check: a trigger in a call that needs an answer, and the owner's go.
+- `serve/src/absent_guard/forbidden.rs`: the forbidden-literal check that needs no file, and the shell comments and profile handling it reads.
+- `serve/src/absent_guard/location_guard.rs`: the guard of a protected path or directory.
+- `serve/src/absent_guard/dir_guard.rs`: the guard of a directory-anchored content rule and of a check path that is a directory.
+- `serve/src/absent_guard/command_guard.rs`: the guard of a command-anchored rule.
+- `serve/src/absent_guard/classify.rs`: `Verdict` and the classifiers that decide whether a fact is a prohibition or advice.
+- `serve/src/absent_guard/staleness.rs`: the records of a rule whose check could not run, and the readers of them.
+- `serve/src/absent_guard/tests/`: the unit tests, one file per guard.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,

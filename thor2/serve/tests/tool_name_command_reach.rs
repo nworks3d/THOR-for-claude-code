@@ -1,5 +1,5 @@
 //! The tool-name reach (`hook_once`'s PreToolUse branch in
-//! `serve/src/bin/serve.rs`), end to end through the real compiled `serve
+//! `serve/src/bin/serve/hook_entry.rs`), end to end through the real compiled `serve
 //! hook` binary.
 //!
 //! MEASURED: a Rule bound to Target command "Agent" (or "Artifact",

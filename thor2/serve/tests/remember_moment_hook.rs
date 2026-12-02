@@ -2,7 +2,7 @@
 //! (`mcp__<server>__remember` / `mcp__<server>__revise`) as the
 //! `intent::Action::Remember` moment, end to end through the real compiled
 //! `serve hook` binary. The pure suffix-matching logic
-//! (`is_remember_moment`/`mcp_tool_suffix` in `serve/src/bin/serve.rs`) has
+//! (`is_remember_moment`/`mcp_tool_suffix` in `serve/src/bin/serve/moments.rs`) has
 //! its own unit tests in that same file (`remember_moment_tests`); this file
 //! proves the WIRING - a real store, a real Rule bound to
 //! `Binding::Moment(Action::Remember)`, and a real PreToolUse payload naming

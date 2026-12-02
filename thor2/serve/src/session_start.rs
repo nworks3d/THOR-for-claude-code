@@ -678,7 +678,7 @@ pub use model::item::COMPACT_REMINDER;
 /// The subagent check is defense in depth, not a live gate: Claude Code's
 /// `SessionStart` never actually fires inside a subagent at all (confirmed
 /// See `payload_is_from_a_subagent`'s own doc comment in
-/// `bin/serve.rs`, and `serve/tests/subagent_hook_behavior.rs` for the dead
+/// `bin/serve/payload.rs`, and `serve/tests/subagent_hook_behavior.rs` for the dead
 /// code this same fact already retired once). Kept here anyway because this
 /// function is a cheap, pure predicate that has no other way to prove its
 /// own "never for a subagent" half except by being handed one - the same

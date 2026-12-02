@@ -48,6 +48,25 @@ fn read_store() -> String {
     files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
+/// The text of the serve binary: its root file and every file of its module
+/// folder (`serve/src/bin/serve/`, its tests included), joined in path order.
+fn read_serve_bin() -> String {
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = vec![thor2().join("serve/src/bin/serve.rs")];
+    collect(&thor2().join("serve/src/bin/serve"), &mut files);
+    files.sort();
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// The evaluation routine with one space for every run of whitespace, so a
 /// line break in the prose never hides a phrase.
 fn routine() -> String {
@@ -130,7 +149,7 @@ fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
     let section = agents_teeth_section();
     let seeds = read("ops/src/install.rs");
     let note = read("serve/src/eval_session.rs");
-    let hook = read("serve/src/bin/serve.rs");
+    let hook = read_serve_bin();
     assert!(section.contains("A `no-literal:` tag answers nothing"), "AGENTS.md must say a reason answers nothing");
     assert!(seeds.contains("A no-literal tag answers nothing."), "the seeded note must say a reason answers nothing");
     assert!(

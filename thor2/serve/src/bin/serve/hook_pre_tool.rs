@@ -1,7 +1,8 @@
 use super::*;
 
 /// The PreToolUse event (and the safe default for any event name the hook does not know): the guards, then the notes bound to the tool call.
-pub(crate) fn hook_pre_tool(db_path: &Path, actor: &str, no_record: bool, copy: bool, remember_shown: bool, payload: Value, uncut_pieces: Vec<Value>, session_id: String, event_name: String, session_cwd: Option<PathBuf>, folder_project: Option<String>, session_project: Option<String>, hook_work: Option<usefulness::SessionWorkState>, mut store: EventStore) -> Option<HookOutput> {
+pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
+    let HookCall { db_path, actor, no_record, copy, remember_shown, payload, uncut_pieces, session_id, event_name, session_cwd, folder_project, session_project, hook_work, .. } = call;
     // Surface 2 (PreToolUse, and the safe default for any event name
     // this hook does not otherwise recognise).
     let tool_input = payload.get("tool_input");

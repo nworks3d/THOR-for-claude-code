@@ -201,7 +201,7 @@ fn vectors_refresh_line(outcome: &serve::vectors::RefreshOutcome) -> Option<Stri
 /// a panic from unwinding past this call; it does not stop Rust's default
 /// panic hook from printing its own multi-line message first, so the hook is
 /// silenced for the duration of the call and restored immediately after - the
-/// same belt-and-braces `bin/serve.rs`'s own `cmd_hook` already uses for the
+/// same belt-and-braces `bin/serve/hook_entry.rs`'s own `cmd_hook` already uses for the
 /// identical "must never be the reason a caller sees more than one line"
 /// requirement.
 #[cfg(feature = "semantic")]

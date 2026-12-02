@@ -26,7 +26,7 @@ pub enum Capacity {
     /// the note is about BREADTH (this reaches every file under a whole
     /// tree, read after anything anchored at the exact file touched), never
     /// about a rival pool being full. Split out from `Crowded`
-    /// the two do not share one shape, and `crowding_debt` (`bin/serve.rs`)
+    /// the two do not share one shape, and `crowding_debt` (`bin/serve/crowding.rs`)
     /// read either one as "stored onto a place that is already full" and
     /// nagged the writer to fold, re-anchor or tag it crowded-on-purpose.
     /// Measured the same day: `claude-app-sandbox-echte-schijf-via-wmi` and

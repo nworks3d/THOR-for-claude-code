@@ -32,7 +32,7 @@
 //! a model call takes seconds, and paying that latency in front of every
 //! single prompt (before the model has even started answering) is far worse
 //! than paying it once, at the end, while the owner is reading the reply.
-//! Nothing in this module is wired to C1; see `serve/src/bin/serve.rs`'s
+//! Nothing in this module is wired to C1; see `serve/src/bin/serve/capture_hooks.rs`'s
 //! `capture_flag` (C1) and `capture_stop_check` (C2) for where each half is
 //! actually called, and `JUDGE-TRANSPORT.md` at the repo root for the design
 //! this module implements plus everything about it that remains unmeasured
@@ -413,7 +413,7 @@ pub fn parse_judge_output(raw: &str) -> Option<JudgeVerdict> {
 /// 1. `reentry::is_reentrant()`, checked FIRST, before anything else in this
 ///    function: if THIS process is already running under the mark (i.e. it
 ///    is itself a descendant of an earlier judge call - the belt-and-braces
-///    case; the primary guard is `cmd_hook` in `serve/src/bin/serve.rs`,
+///    case; the primary guard is `cmd_hook` in `serve/src/bin/serve/hook_entry.rs`,
 ///    which exits before ever reaching this call at all), refuse to spawn
 ///    anything and return `None` - "no verdict", the exact same fail-open
 ///    shape as a command that cannot be spawned or a run that times out.
@@ -788,7 +788,7 @@ mod tests {
 
     // The judge's OWN hard refusal when the reentrancy mark is already
     // present (belt-and-braces, independent of `cmd_hook`'s guard in
-    // `serve/src/bin/serve.rs`) is proven in `serve/tests/
+    // `serve/src/bin/serve/hook_entry.rs`) is proven in `serve/tests/
     // judge_refuses_when_marked.rs`, not here: `CARGO_BIN_EXE_*` (needed to
     // locate the real `fake_judge` fixture binary) is only defined for
     // integration test binaries, not for this crate's own `--lib` unit

@@ -757,7 +757,7 @@ mod judgement_debt_counting_tests {
     }
 
     /// The evaluation debt's own "items currently owe a verdict" context
-    /// count (`bin/serve.rs`'s `evaluation_debt` message) is `judgement_
+    /// count (`bin/serve/eval_ask.rs`'s `evaluation_debt` message) is `judgement_
     /// debt_counts`'s `in_project` half - an all-pinned backlog, however
     /// large, must still read as zero, the same exclusion `an_always_
     /// bound_item_served_past_the_threshold_is_never_owed` above already
@@ -937,7 +937,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // `bin/serve.rs`'s Stop hook, once per session, asks the owner to run the
 // WHOLE end-of-session evaluation (`ops::install::seed_eval_command`'s
 // routine) rather than judging one more item, once this project has gone
-// long enough without one. See `bin/serve.rs`'s own `evaluation_debt` for
+// long enough without one. See `bin/serve/eval_ask.rs`'s own `evaluation_debt` for
 // the Stop-hook wiring; everything below is the pure/reusable half, kept
 // here for the same reason `JUDGEMENT_DEBT_AFTER` and `judgement_debt_counts`
 // already are: `doctor` (`ops::health::judgement_debt_line`) needs the exact
@@ -982,7 +982,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // any other archive-kind item, with no project at all. A checkout with no
 // project could never file the report that would silence this ask, so
 // asking it at all would hold a turn once a day, forever, with no honest
-// way out. `bin/serve.rs`'s `evaluation_debt` and its own call site both
+// way out. `bin/serve/eval_ask.rs`'s `evaluation_debt` and its own call site both
 // gate on this independently (see that function's own doc comment);
 // `update_eval_debt_state` below is skipped at the same call site too, so a
 // no-project checkout's sidecar entry (keyed `""`, see `project_key`)
@@ -1012,7 +1012,7 @@ pub fn tally_since_last_change(store: &EventStore, id: &str) -> NoiseTally {
 // session-keyed sidecar file distinct from this one, all three retired by
 // this rewrite) is gone too: the debt now blocks the first Stop of EVERY
 // turn for as long as it holds, with Claude Code's own `stop_hook_active`
-// (`bin/serve.rs`'s `hook_once`, the `already_fired` branch at the very top
+// (`bin/serve/hook_entry.rs`'s `hook_once`, the `already_fired` branch at the very top
 // of its `Stop` arm) the only thing standing between that and blocking a
 // retry of the same turn too - this debt adds no second copy of that
 // safety, it relies on the one already there, same as every other debt in
@@ -2237,7 +2237,7 @@ fn evaluation_report_ids(store: &EventStore, project: Option<&str>) -> Vec<Strin
 
 /// Refresh this project's own facts from `store` as it stands right now,
 /// and write the sidecar back if anything actually changed. Called ONCE PER
-/// MAIN-SESSION STOP in a project (`bin/serve.rs`'s `hook_once`,
+/// MAIN-SESSION STOP in a project (`bin/serve/hook_entry.rs`'s `hook_once`,
 /// unconditionally within its own `!is_subagent && stop_project.is_some()`
 /// guard) - deliberately unconditioned by the enough-time-worked-here gate
 /// that decides whether the obligation is actually SHOWN (the minutes-
@@ -2336,7 +2336,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
 
 /// Record one more Stop-hook ask for this project's evaluation debt -
 /// called only when the debt actually fires and the turn is about to be
-/// blocked for it (`bin/serve.rs`'s `hook_once`, right where the old
+/// blocked for it (`bin/serve/hook_entry.rs`'s `hook_once`, right where the old
 /// session-keyed `record_eval_debt_asked` writes `eval-debt-
 /// asked.json`, alongside the once-per-session gate - see
 /// this section's own doc comment, fourth rewrite). Increments this
@@ -2373,13 +2373,13 @@ pub fn record_eval_debt_asked(db: &Path, project: Option<&str>, now_unix: i64) {
 /// only not yet persisted. `None` for `project: None`, touching neither the
 /// sidecar nor the filesystem at all - the identical stance every other
 /// evaluation-debt write already takes (`update_eval_debt_state`'s own call
-/// site in `bin/serve.rs`'s `hook_once`): a checkout with no project can
+/// site in `bin/serve/hook_entry.rs`'s `hook_once`): a checkout with no project can
 /// never file the Report that silences this debt, so there is nothing
 /// honest for a `""`-keyed session entry to track.
 ///
 /// CALLED ON EVERY HOOK EVENT of a session inside a project - `SessionStart`,
 /// `UserPromptSubmit`, `PreToolUse` and `Stop` alike, a subagent's own
-/// events included (`bin/serve.rs`'s `hook_once`, unconditioned by
+/// events included (`bin/serve/hook_entry.rs`'s `hook_once`, unconditioned by
 /// `is_subagent`: a subagent's own work still counts as work of ITS session,
 /// even though its `Stop` can never be the one that blocks - that gate is
 /// applied where `evaluation_debt` decides whether to speak, never here).

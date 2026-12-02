@@ -5,7 +5,7 @@
 //! `SessionStart` fires ONLY in the main session - it never fires inside a
 //! Task-tool subagent at all, so a subagent check on that arm could never
 //! execute (see `INJECTION-FRAMING.md`'s own addendum, and
-//! `payload_is_from_a_subagent`'s doc comment in `serve.rs`, which now gates
+//! `payload_is_from_a_subagent`'s doc comment in `serve/payload.rs`, which now gates
 //! Lane C's capture guard instead - the three surfaces that actually DO fire
 //! inside a subagent; see `serve/tests/capture_guard_subagent_gate.rs`).
 //!

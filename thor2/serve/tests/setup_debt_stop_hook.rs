@@ -1,4 +1,4 @@
-//! THE FOURTH DEBT (`serve::setup_debt`, `serve/src/bin/serve.rs`), end to
+//! THE FOURTH DEBT (`serve::setup_debt`, `serve/src/bin/serve/stop_debts.rs`), end to
 //! end through the real compiled `serve hook` binary - mirrors
 //! `stale_guard_stop_hook.rs`'s own shape for the same reason: the pure
 //! decision logic already has its own unit tests in `serve.rs`'s own
@@ -44,7 +44,7 @@ fn stop_payload(session_id: &str) -> String {
 }
 
 /// The same shape, plus `agent_id` - Claude Code's own documented signal
-/// (per `payload_is_from_a_subagent`'s doc comment in `serve.rs`) that a Stop
+/// (per `payload_is_from_a_subagent`'s doc comment in `serve/payload.rs`) that a Stop
 /// payload arrived from inside a Task-tool subagent rather than the owner's
 /// own main session.
 fn subagent_stop_payload(session_id: &str) -> String {

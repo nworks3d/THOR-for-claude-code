@@ -2171,7 +2171,7 @@ fn other_actors_sentence(counts: &std::collections::HashMap<String, usize>) -> S
 /// debt_asked`, never writes it - a diagnostic that mutated state on every
 /// run would make the two facts depend on whichever tool happened to run
 /// last. Built on the exact same sidecar fields the Stop hook acts on
-/// (`bin/serve.rs`'s `evaluation_debt`), so this can never silently
+/// (`bin/serve/eval_ask.rs`'s `evaluation_debt`), so this can never silently
 /// disagree with what it reports on - the same reasoning this whole line
 /// already exists for (see this doc comment's own history above).
 ///

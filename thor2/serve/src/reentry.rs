@@ -28,7 +28,7 @@
 //!   invocation), any MCP server it registers - inherits that same
 //!   environment variable, whether or not each of those children
 //!   individually knows anything about THOR at all.
-//! - `serve/src/bin/serve.rs`'s `cmd_hook` (the ONLY entry point Claude Code
+//! - `serve/src/bin/serve/hook_entry.rs`'s `cmd_hook` (the ONLY entry point Claude Code
 //!   itself ever invokes, via the hooks THOR installs) checks this mark
 //!   FIRST, before the store is opened or any surface runs: present at all
 //!   (depth >= 1) means "this process is a descendant of a judge call", and

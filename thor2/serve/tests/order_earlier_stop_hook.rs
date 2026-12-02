@@ -1,4 +1,4 @@
-//! THE LAST SETUP STEP (`serve::order_earlier`, `order_debt` in `serve.rs`),
+//! THE LAST SETUP STEP (`serve::order_earlier`, `order_debt` in `serve/stop_debts.rs`),
 //! end to end through the real `serve hook` and `serve inventory` programs.
 //!
 //! After the first-session welcome is answered, THOR holds the end of every

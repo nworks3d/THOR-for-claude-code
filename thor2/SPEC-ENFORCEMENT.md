@@ -2,7 +2,7 @@
 
 Implementable contract for `PLAN-NEXT.md` sections 0.1, 4 (B3) and 4b (C1-C4).
 Written against the code as it stands: `serve/src/respond.rs` (the response
-guard) and `serve/src/bin/serve.rs::hook_once` (the hook dispatcher).
+guard) and `serve/src/bin/serve/hook_entry.rs::hook_once` (the hook dispatcher).
 
 Scope of this spec: the SAFETY MODEL (B3) and the CAPTURE GUARD (Lane C).
 B1/B2 (the action guard with a judge model) build on the same safety model and

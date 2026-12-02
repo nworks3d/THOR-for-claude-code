@@ -994,7 +994,7 @@ fn last_sentence_cut(text: &str) -> Option<(usize, usize)> {
 /// produces, so a Moment binding to one is silent forever.
 ///
 /// `intent::from_command`/`from_path` cover the rest between them (see
-/// their own doc comments for exactly which), and `serve/src/bin/serve.rs`'s
+/// their own doc comments for exactly which), and `serve/src/bin/serve/moments.rs`'s
 /// hook adds `Remember` explicitly (`is_remember_moment`). `intent::
 /// from_draft` is the one producer with NO caller anywhere in `serve`
 /// outside its own tests - confirmed by reading the whole workspace for
@@ -3095,7 +3095,7 @@ pub fn warnings(item: &Item) -> Vec<Warning> {
 /// unread for months as a note beside a write, until it was given a debt
 /// that holds the turn instead of a sentence that hopes. This ground is the
 /// retract-time half of the identical fix - see `serve::setup_debt` in
-/// `serve/src/bin/serve.rs` for the Stop-hook half that holds the turn
+/// `serve/src/bin/serve/stop_debts.rs` for the Stop-hook half that holds the turn
 /// while the note is still live.
 ///
 /// `answers_recorded` is the caller's job to establish, never this

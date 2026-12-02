@@ -43,6 +43,23 @@ pub(crate) fn anchors_of(shown: &[RankedItem]) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// Everything the hook has resolved about one event before it hands it to the handler of that event.
+pub(crate) struct HookCall<'a> {
+    pub(crate) db_path: &'a Path,
+    pub(crate) actor: &'a str,
+    pub(crate) no_record: bool,
+    pub(crate) copy: bool,
+    pub(crate) remember_shown: bool,
+    pub(crate) payload: Value,
+    pub(crate) uncut_pieces: Vec<Value>,
+    pub(crate) session_id: String,
+    pub(crate) event_name: String,
+    pub(crate) session_cwd: Option<PathBuf>,
+    pub(crate) folder_project: Option<String>,
+    pub(crate) session_project: Option<String>,
+    pub(crate) hook_work: Option<usefulness::SessionWorkState>,
+}
+
 pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_record: bool) -> Option<HookOutput> {
     serve::trace::point("start");
     // A COPY store (marker beside it) never records: it behaves as `--no-record`,
@@ -194,9 +211,24 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
     let store = serve::store_dir::open_for_hook(db_path)?;
 
     serve::trace::point("store open");
-    match event_name.as_str() {
-        "SessionStart" => hook_session_start(db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, store),
-        "UserPromptSubmit" => hook_prompt(db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, session_project, store),
-        _ => hook_pre_tool(db_path, actor, no_record, copy, remember_shown, payload, uncut_pieces, session_id, event_name, session_cwd, folder_project, session_project, hook_work, store),
+    let call = HookCall {
+        db_path,
+        actor,
+        no_record,
+        copy,
+        remember_shown,
+        payload,
+        uncut_pieces,
+        session_id,
+        event_name,
+        session_cwd,
+        folder_project,
+        session_project,
+        hook_work,
+    };
+    match call.event_name.as_str() {
+        "SessionStart" => hook_session_start(call, store),
+        "UserPromptSubmit" => hook_prompt(call, store),
+        _ => hook_pre_tool(call, store),
     }
 }
