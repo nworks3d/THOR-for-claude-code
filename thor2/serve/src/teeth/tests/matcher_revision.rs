@@ -126,3 +126,32 @@ fn a_requires_trial_accepts_the_absolute_path_answer() {
     let t = fx.write(&shell_item);
     assert!(matches!(t.outcome, Outcome::Rule { .. }), "{:?}\n{}", t.outcome, receipt(&t));
 }
+
+/// The matcher revision is a hash of `MATCHER_SOURCES`, so a production file
+/// split off `model/src/shell/`, `serve/src/rank/` or `serve/src/guard_verdict/`
+/// and left out of that list would change what a call is refused for without
+/// changing the revision. Every non-test `.rs` file in those folders must be named there.
+#[test]
+fn every_matcher_file_on_disk_is_in_the_matcher_sources() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let list = include_str!("../matcher.rs");
+    let mut missing = Vec::new();
+    for (folder, include_prefix) in [
+        ("../model/src/shell", "../../../model/src/shell/"),
+        ("src/rank", "../rank/"),
+        ("src/guard_verdict", "../guard_verdict/"),
+    ] {
+        for entry in std::fs::read_dir(manifest.join(folder)).unwrap().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            let is_test_file = name == "tests.rs" || name.ends_with("_tests.rs");
+            if path.is_dir() || path.extension().is_none_or(|e| e != "rs") || is_test_file {
+                continue;
+            }
+            if !list.contains(&format!("include_str!(\"{include_prefix}{name}\")")) {
+                missing.push(format!("{folder}/{name}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "add these files to MATCHER_SOURCES in serve/src/teeth/matcher.rs: {missing:?}");
+}
