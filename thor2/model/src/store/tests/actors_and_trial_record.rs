@@ -186,6 +186,7 @@ const STORE_FOLDER: &str = "model/src/store/";
 const SYSTEM_ACTOR_MODULES: &[&str] = &[
     "ops/src/install.rs",
     "serve/src/teeth.rs",
+    "serve/src/teeth/",
     "serve/src/eval_session.rs",
     "serve/src/eval_filing.rs",
     "serve/src/attest/",
@@ -744,7 +745,7 @@ fn the_note_tag_is_a_teeth_tag() {
 // ------------------------------------ the record's two fences (X6)
 
 /// The one module allowed to seal a new trial record: THOR's own trial.
-const TRIAL_RECORD_BUILDERS: &[&str] = &["serve/src/teeth.rs"];
+const TRIAL_RECORD_BUILDERS: &[&str] = &["serve/src/teeth.rs", "serve/src/teeth/"];
 
 /// `text` with its test modules blanked and its comment lines dropped: a
 /// comment builds and reads nothing.
