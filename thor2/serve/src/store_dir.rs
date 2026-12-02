@@ -375,7 +375,7 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
 
 /// A locked read-modify-write of one JSON state file: takes the file's lock, reads it
 /// (`read_json_for_update`; a missing or set-aside file starts from `T::default()`), applies
-/// `change`, writes the result in one piece and returns what `change` returned. Errors, naming
+/// `change`, writes the result in one piece (only when `change` altered the state) and returns what `change` returned. Errors, naming
 /// the file, when the file cannot be read right now or the lock was not taken; `change` has not
 /// run then, and the file is left as it was. A write failure is an error too. While the folder is
 /// held (`hold`) the change is computed but nothing is written.
@@ -411,9 +411,12 @@ where
         return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, message));
     };
     let mut state = read.unwrap_or_default();
+    let before = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
     let result = change(&mut state);
-    let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
-    write_file(path, bytes)?;
+    let after = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
+    if after != before {
+        write_file(path, after)?;
+    }
     Ok(result)
 }
 
