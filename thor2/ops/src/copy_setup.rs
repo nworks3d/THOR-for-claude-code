@@ -240,6 +240,15 @@ pub fn run(req: &Request) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `text` with its first character in capital letters (whatever its width).
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,14 +474,5 @@ mod tests {
         s.req.whole = true;
         let said = run(&s.req).unwrap().join("\n");
         assert!(said.contains("backup carried no reply rulebook") && said.contains("run sync pull"), "{said}");
-    }
-}
-
-/// `text` with its first character in capital letters (whatever its width).
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }

@@ -148,7 +148,8 @@ fn settings_and_mcp_json_flags_point_doctor_at_files_in_other_places() {
     std::fs::create_dir_all(&other).unwrap();
     let settings = other.join("my-settings.json");
     let command = format!("\"serve.exe\" --db \"{}\" hook", db.display());
-    let hooks = serde_json::json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": command}]}]}});
+    let entry = serde_json::json!([{"hooks": [{"type": "command", "command": command}]}]);
+    let hooks = serde_json::json!({"hooks": {"SessionStart": entry, "PreToolUse": entry, "UserPromptSubmit": entry, "Stop": entry}});
     std::fs::write(&settings, hooks.to_string()).unwrap();
     let mcp = other.join("my-claude.json");
     let servers = serde_json::json!({"mcpServers": {"thor": {"command": "mcp.exe", "args": ["--db", db.display().to_string()]}}});

@@ -299,7 +299,7 @@ pub fn settle_held(
         Err(e) => {
             // The held reports stay held: they are saved before the failure is returned.
             save_pending(db, pending, summary);
-            return Err(e.into());
+            return Err(e);
         }
     };
     let settled = copy_eval::settle(&mut store, pending, thor_core::time::now_unix());

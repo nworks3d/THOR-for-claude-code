@@ -344,8 +344,10 @@ fn open_source(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker:
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     let remote_head = git(&home, &["ls-remote", &address, "HEAD"]).map_err(|why| {
+        let why = format!("{why:#}");
+        let why = why.trim_start_matches("git ls-remote failed: ");
         anyhow::anyhow!(
-            "the backup at {address} could not be reached ({why:#}). Next step: check the address or folder, that it is switched on and that you may read it (a sign-in may be needed), then run the same command again; it is safe to repeat"
+            "the backup at {address} could not be reached ({why}). Next step: check the address or folder, that it is switched on and that you may read it (a sign-in may be needed), then run the same command again; it is safe to repeat"
         )
     })?;
     let commit = remote_head.split_whitespace().next().unwrap_or_default().to_string();

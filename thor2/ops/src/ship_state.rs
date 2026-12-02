@@ -94,7 +94,7 @@ pub fn record_success(db: &Path, receiver_seq: i64) -> std::io::Result<()> {
 /// test (or `ops::health`'s own tests) uses to write a state that is already
 /// hours old without actually waiting for them.
 pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> std::io::Result<()> {
-    let state = ShipState {
+    let fresh = ShipState {
         completed_unix,
         receiver_seq,
         // A successful `push_once` only ever returns once the receiver has
@@ -105,7 +105,7 @@ pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> s
         last_attempt_unix: Some(completed_unix),
         last_attempt_error: None,
     };
-    write(db, &state)
+    update(db, |state| *state = fresh)
 }
 
 /// Record that a `sync ship` attempt just failed, with a one-line `reason`.
@@ -123,19 +123,15 @@ pub fn record_failure(db: &Path, reason: &str) -> std::io::Result<()> {
 /// `record_failure`, with the attempt time given explicitly - the same test
 /// seam `record_success_at` has, and for the same reason.
 pub fn record_failure_at(db: &Path, reason: &str, attempted_unix: u64) -> std::io::Result<()> {
-    let mut state = read(db).unwrap_or_default();
-    state.last_attempt_unix = Some(attempted_unix);
-    state.last_attempt_error = Some(crate::text::one_line(reason));
-    write(db, &state)
+    update(db, |state| {
+        state.last_attempt_unix = Some(attempted_unix);
+        state.last_attempt_error = Some(crate::text::one_line(reason));
+    })
 }
 
-fn write(db: &Path, state: &ShipState) -> std::io::Result<()> {
-    // `Vec<u8>` serialization of this struct cannot fail in practice;
-    // unwrap_or only so a future field that COULD fail to serialize
-    // degrades to an empty object (parsed back as defaults by `read`)
-    // rather than panicking a scheduled task on its way out the door.
-    let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    serve::store_dir::write_always(&path_for(db), json)
+/// A change to the sidecar under its lock: two ships (or a ship and a failure record) never overwrite each other.
+fn update(db: &Path, change: impl FnOnce(&mut ShipState)) -> std::io::Result<()> {
+    serve::store_dir::update_json::<ShipState, ()>(&path_for(db), change)
 }
 
 #[cfg(test)]

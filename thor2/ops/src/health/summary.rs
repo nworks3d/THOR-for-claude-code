@@ -160,9 +160,15 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // that very call, so he sees each one. The last 30 days, newest first, five shown.
     lines.extend(owner_asked_lines(db, serve::time::now_unix()));
 
-    // What the person said no to is their choice, never a problem.
+    // What the person said no to is their choice, never a problem; a record that cannot be read is.
+    if crate::choices::is_damaged(db) {
+        lines.push(
+            "  PROBLEM: the file that records what you said no to is damaged, so THOR treats every one of those as a no until it is fixed. Next step: ask your assistant to look at install-choices.json beside your memory."
+                .to_string(),
+        );
+    }
     for choice in [crate::choices::Choice::GitHooks, crate::choices::Choice::ReplyRules] {
-        if crate::choices::is_off(db, choice) {
+        if !crate::choices::is_damaged(db) && crate::choices::is_off(db, choice) {
             lines.push(format!(
                 "  NOTE: you chose no for {}, so it is off. Nothing is wrong; to switch it on again, ask your assistant.",
                 choice.words()

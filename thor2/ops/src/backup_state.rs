@@ -79,11 +79,6 @@ fn repo_name(repo: &Path) -> String {
     repo.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
-fn write_state(db: &Path, state: &BackupState) -> std::io::Result<()> {
-    let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    serve::store_dir::write(&path_for(db), json)
-}
-
 /// Record a failed attempt before a remote was chosen. See `record_failure_for`.
 pub fn record_failure_at(db: &Path, repo: &Path, reason: &str, now: u64) -> std::io::Result<()> {
     record_failure_for(db, repo, "", "", reason, now)
@@ -99,21 +94,18 @@ pub fn record_failure_for(
     reason: &str,
     now: u64,
 ) -> std::io::Result<()> {
-    let before = read(db);
-    let since = before.as_ref().map(|s| s.failing_since_unix).filter(|t| *t > 0).unwrap_or(now);
-    let last_ok_unix = before.map(|s| s.last_ok_unix).unwrap_or(0);
-    write_state(
-        db,
-        &BackupState {
+    serve::store_dir::update_json::<BackupState, ()>(&path_for(db), |state| {
+        let since = Some(state.failing_since_unix).filter(|t| *t > 0).unwrap_or(now);
+        *state = BackupState {
             repo: repo_name(repo),
             failing_since_unix: since,
             last_attempt_unix: now,
             last_error: crate::text::one_line_reason(reason),
             remote: remote.to_string(),
             address: address.to_string(),
-            last_ok_unix,
-        },
-    )
+            last_ok_unix: state.last_ok_unix,
+        };
+    })
 }
 
 /// A success ends the run of failures. What stays is the proof of where the
@@ -121,11 +113,10 @@ pub fn record_failure_for(
 ///
 /// `pushed` is false for a run that did nothing because the last copy is still
 /// fresh: the attempt went well, but the time of the last copy must not move.
-pub fn record_success_for(db: &Path, repo: &Path, remote: &str, address: &str, now: u64, pushed: bool) {
-    let last_ok_unix = if pushed { now } else { read(db).map(|s| s.last_ok_unix).unwrap_or(0) };
-    let _ = write_state(
-        db,
-        &BackupState {
+pub fn record_success_for(db: &Path, repo: &Path, remote: &str, address: &str, now: u64, pushed: bool) -> std::io::Result<()> {
+    serve::store_dir::update_json::<BackupState, ()>(&path_for(db), |state| {
+        let last_ok_unix = if pushed { now } else { state.last_ok_unix };
+        *state = BackupState {
             repo: repo_name(repo),
             failing_since_unix: 0,
             last_attempt_unix: now,
@@ -133,8 +124,8 @@ pub fn record_success_for(db: &Path, repo: &Path, remote: &str, address: &str, n
             remote: remote.to_string(),
             address: address.to_string(),
             last_ok_unix,
-        },
-    );
+        };
+    })
 }
 
 /// Seconds still to wait before the next attempt, when the last attempt failed
@@ -185,7 +176,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
         record_failure_at(&db, Path::new("acme-backup"), "x", 1_000_000).unwrap();
-        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/share/acme-backup", 1_000_500, true);
+        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/share/acme-backup", 1_000_500, true).unwrap();
         let s = read(&db).unwrap();
         assert!(!s.is_failing());
         assert_eq!(s.remote, "nas");
@@ -198,8 +189,8 @@ mod tests {
     fn a_run_that_pushed_nothing_does_not_move_the_time_of_the_last_copy() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
-        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 1_000, true);
-        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 5_000, false);
+        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 1_000, true).unwrap();
+        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 5_000, false).unwrap();
         assert_eq!(read(&db).unwrap().last_ok_unix, 1_000);
     }
 
@@ -207,7 +198,7 @@ mod tests {
     fn a_failure_keeps_the_time_of_the_last_success() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
-        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 1_000, true);
+        record_success_for(&db, Path::new("acme-backup"), "nas", "//nas/x", 1_000, true).unwrap();
         record_failure_for(&db, Path::new("acme-backup"), "nas", "//nas/x", "share is gone", 2_000).unwrap();
         let s = read(&db).unwrap();
         assert!(s.is_failing());

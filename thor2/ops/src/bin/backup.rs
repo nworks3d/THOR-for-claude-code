@@ -8,11 +8,8 @@
 //! (`ops::backup_state`) so the next session starts do not retry for an hour
 //! and `doctor` can say the off-site copy is stale.
 //!
-//! Why the subdirectory has a default that is NOT "thor": a 2.0 store is a
-//! different hash chain over the same memory, and 1.0's backup already owns
-//! `thor/events.jsonl` in the same repository. Sharing that file would replace
-//! the fallback with a log that does not continue it. So 2.0 writes to `thor2/`
-//! and both chains survive side by side for as long as they need to.
+//! The subdirectory defaults to `thor2` (`ops::backup_state::BACKUP_SUBDIR`), so the segments
+//! of this store's hash chain never share a file with another chain in the same repository.
 
 use clap::Parser;
 use std::path::PathBuf;
@@ -43,12 +40,6 @@ struct Cli {
     /// Rebuild a store from an exported log instead of backing one up: point it
     /// at the `thor2` folder of this repo (it reads every events-NNNN.jsonl in
     /// order). An old single `events.jsonl` still works.
-    ///
-    /// WHY THIS FLAG EXISTS. `thor_core::backup::restore_jsonl` was written,
-    /// tested and reachable from nowhere: 2.0 could write a backup every session
-    /// and had no way on earth to read one back. A backup you cannot restore is
-    /// a promise, not a fallback - while documenting the
-    /// restore steps and discovering there were none.
     ///
     /// Restores only into a store that does not exist yet or is empty, and
     /// verifies every replayed hash against the recorded one, so a log that was
@@ -142,12 +133,9 @@ fn main() -> ExitCode {
     }
 
     // A backup is a write and a declaration, so it fails loudly (CONTRACT R5).
-    // THE SECOND LANE TRAVELS WITH THE FIRST. the hourly
-    // backup carried the event log and nothing else, so the library - the
-    // owner's recipes, books, training log - existed in exactly one file on
-    // one machine. Written before the export below, so both land in the same
-    // commit; a debounced run that commits nothing simply leaves a fresh file
-    // for the next one.
+    // The personal library (recipes, books, a training log) travels with the event log: it is
+    // written before the export below, so both land in the same commit, and a debounced run that
+    // commits nothing leaves a fresh file for the next one.
     let now = ops::backup_state::now_unix();
     // After a failed attempt, wait before trying again instead of paying the
     // same failure at every session start. Exit 0: the hook behaved; `doctor`
@@ -196,15 +184,11 @@ fn main() -> ExitCode {
         (String::new(), String::new())
     } else {
         match backup::resolve_target(&repo, cli.remote.as_deref()) {
-            Ok(target) => {
-                let address = backup::remote_url(&repo, &target.remote).unwrap_or_default();
-                (target.remote, address)
-            }
-            Err(e) => {
-                let _ = ops::backup_state::record_failure_at(&cli.db, &repo, &e.to_string(), now);
-                eprintln!("backup failed: {e}");
-                return ExitCode::FAILURE;
-            }
+            Ok(target) => match backup::remote_url(&repo, &target.remote) {
+                Some(address) => (target.remote, address),
+                None => return failed(&cli, &repo, "", "", &format!("the address of remote {} could not be read", target.remote), now),
+            },
+            Err(e) => return failed(&cli, &repo, "", "", &e.to_string(), now),
         }
     };
     let requested = (!local_only).then_some(remote_name.as_str());
@@ -212,7 +196,9 @@ fn main() -> ExitCode {
         Ok(line) => {
             // "backup is Nh old... skipping" sent nothing: the time of the last copy stays.
             let pushed = !line.starts_with("backup is ");
-            ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), pushed);
+            if let Err(e) = ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), pushed) {
+                eprintln!("WARNING: the backup went well, but its state could not be saved ({e}); doctor may name the copy as old");
+            }
             if local_only {
                 println!("{line}");
             } else {
@@ -228,10 +214,15 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(e) => {
-            let _ = ops::backup_state::record_failure_for(&cli.db, &repo, &remote_name, &address, &e.to_string(), now);
-            eprintln!("backup failed: {e}");
-            ExitCode::FAILURE
-        }
+        Err(e) => failed(&cli, &repo, &remote_name, &address, &e.to_string(), now),
     }
+}
+
+/// Say that the backup failed and remember why (`ops::backup_state`), so the next starts wait and doctor names it.
+fn failed(cli: &Cli, repo: &std::path::Path, remote: &str, address: &str, reason: &str, now: u64) -> ExitCode {
+    if let Err(e) = ops::backup_state::record_failure_for(&cli.db, repo, remote, address, reason, now) {
+        eprintln!("WARNING: the failure could not be saved either ({e}); the next start tries again at once");
+    }
+    eprintln!("backup failed: {reason}");
+    ExitCode::FAILURE
 }

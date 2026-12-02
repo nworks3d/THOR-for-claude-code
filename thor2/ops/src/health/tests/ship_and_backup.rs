@@ -250,7 +250,8 @@ fn backup_line_names_the_nas_target_and_age_after_a_good_backup() {
         "//nas/share/acme-backup",
         at,
         true,
-    );
+    )
+    .unwrap();
     let line = backup_line_at(&db, at + 3 * 3600).expect("a good backup must be visible");
     assert!(line.starts_with("backup: last copy went to acme-backup (remote nas: //nas/share/acme-backup), 3h ago"), "{line}");
     let lines = report(&db, None, None, None, None, None, false, None);
@@ -268,13 +269,13 @@ fn backup_line_says_a_copy_that_stays_on_this_computer_does_not_survive_a_dead_d
     let repo = std::path::Path::new("C:/x/backup-repo");
 
     // A local copy: no remote on record.
-    crate::backup_state::record_success_for(&db, repo, "", "", at, true);
+    crate::backup_state::record_success_for(&db, repo, "", "", at, true).unwrap();
     let local = backup_line_at(&db, at + 3 * 3600).expect("a local backup must be visible");
     assert_eq!(local, "backup: last copy went to backup-repo on this computer only, 3h ago - a copy that stays here does not survive a dead disk");
     assert_eq!(local.lines().count(), 1, "{local}");
 
     // A copy that goes to another place says nothing of the kind.
-    crate::backup_state::record_success_for(&db, repo, "nas", "//nas/share/backup-repo", at, true);
+    crate::backup_state::record_success_for(&db, repo, "nas", "//nas/share/backup-repo", at, true).unwrap();
     let remote = backup_line_at(&db, at + 3 * 3600).unwrap();
     assert!(!remote.contains("this computer") && !remote.contains("dead disk"), "{remote}");
 
