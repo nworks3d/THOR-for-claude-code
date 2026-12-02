@@ -170,6 +170,7 @@ pub mod sweep;
 pub mod teeth;
 pub mod test_signal;
 pub mod thor_bugs;
+pub mod thor_changes;
 pub mod time;
 pub mod stop_budget;
 pub mod transcript_cursor;

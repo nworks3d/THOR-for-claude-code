@@ -224,6 +224,49 @@ pub fn has_mistakes_line(text: &str) -> bool {
     text.lines().any(|l| l.trim_start().trim_start_matches(['*', '-', '#', ' ']).starts_with("MISTAKES:"))
 }
 
+/// What one `THOR-CHANGE:` line of an evaluation report says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThorChangeLine {
+    /// `THOR-CHANGE: none`: the writer saw nothing to change in THOR.
+    None,
+    /// A line that does not have exactly three non-empty fields; holds the
+    /// line as written (trimmed).
+    Malformed(String),
+    /// A change: what to change, what happened (with evidence), what it fixes.
+    Ok { change: String, happened: String, fixes: String },
+}
+
+/// The marker a THOR change line starts with.
+pub const THOR_CHANGE_MARKER: &str = "THOR-CHANGE:";
+
+/// The format of a THOR change line, as every instruction and refusal quotes it.
+pub const THOR_CHANGE_FORMAT: &str = "THOR-CHANGE: <change> | <what happened, with evidence> | <what it fixes>";
+
+/// An example line in that format, quoted by the refusal and by the routine.
+pub const THOR_CHANGE_EXAMPLE: &str = "THOR-CHANGE: name the open evaluation id in the Stop hold | three held turns in a row named no id and the agent guessed one | the report is filed under the right id the first time";
+
+/// Every line of `text` that starts with `THOR-CHANGE:` (leading white space
+/// and a list marker are allowed, as for `MISTAKES:`), read: `none`, a change
+/// with its three fields, or a malformed line.
+pub fn thor_change_lines(text: &str) -> Vec<ThorChangeLine> {
+    text.lines()
+        .filter_map(|l| l.trim_start().trim_start_matches(['*', '-', '#', ' ', '`']).trim_end().strip_prefix(THOR_CHANGE_MARKER).map(|rest| (l, rest)))
+        .map(|(line, rest)| {
+            let rest = rest.trim().trim_matches(['`', '*']).trim();
+            if rest.eq_ignore_ascii_case("none") {
+                return ThorChangeLine::None;
+            }
+            let fields: Vec<&str> = rest.split('|').map(str::trim).collect();
+            match fields.as_slice() {
+                [change, happened, fixes] if !change.is_empty() && !happened.is_empty() && !fixes.is_empty() => {
+                    ThorChangeLine::Ok { change: change.to_string(), happened: happened.to_string(), fixes: fixes.to_string() }
+                }
+                _ => ThorChangeLine::Malformed(line.trim().to_string()),
+            }
+        })
+        .collect()
+}
+
 /// The command that prints what the owner said in `project`
 /// (`serve said --project '<project>'`), in the same shell-neutral form as
 /// `retest_command_with`.
@@ -233,9 +276,16 @@ pub fn said_command_with(program: &Path, db: Option<&Path>, project: &str) -> St
 
 /// `said_command_with` for the `serve` next to the running program.
 pub fn said_command_for(db: Option<&Path>, project: &str) -> String {
+    serve_command_for(db, &format!("said --project '{project}'"))
+}
+
+/// A `serve` command line for the store `db`, in the same shell-neutral form as
+/// `retest_command_with`: the `serve` next to the running program (or plain
+/// `serve`), `--db <store>`, then `tail`.
+pub fn serve_command_for(db: Option<&Path>, tail: &str) -> String {
     let name = format!("serve{}", std::env::consts::EXE_SUFFIX);
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name))).filter(|p| p.is_file());
-    said_command_with(&beside.unwrap_or_else(|| PathBuf::from(name)), db, project)
+    format!("{} {tail}", retest_prefix(&beside.unwrap_or_else(|| PathBuf::from(name)), db))
 }
 
 /// The `allowed-tools` entry that pre-approves `said_command_with` for any

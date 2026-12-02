@@ -51,3 +51,68 @@ fn the_test_signal_line_is_printed_for_a_project_and_named_in_the_routine() {
     let gaps = routine_gaps(SHIPPED_ROUTINE, &lines);
     assert!(gaps.is_empty(), "the routine must name the test signal: {gaps:?}");
 }
+
+#[test]
+fn the_thor_changes_line_is_named_in_the_routine() {
+    let (dir, db) = store_with_an_open_candidate();
+    let checkout = dir.path().join("clone");
+    std::fs::create_dir_all(checkout.join("thor2/core")).unwrap();
+    std::fs::write(checkout.join("thor2/core/Cargo.toml"), "[package]
+name = \"thor-core\"
+").unwrap();
+    // The maintainer name is the owner's override here; the working copy test lives in serve.
+    serve::thor_changes::set_maintainer_override(&db, Some("clone")).unwrap();
+    let report = |id: &str, project: &str, text: &str| {
+        let mut store = EventStore::new(&db).unwrap();
+        let item = model::item::Item {
+            id: id.to_string(),
+            kind: model::item::Kind::Report,
+            text: format!(
+                "{}1 to 2; renderer 1; it cannot be edited ===
+facts
+
+{}
+{text}
+",
+                model::gate::MACHINE_SECTION_PREFIX,
+                model::gate::AGENT_SECTION_BEGIN
+            ),
+            bindings: vec![],
+            severity: None,
+            project: Some(project.to_string()),
+            tags: vec![model::store::EVALUATION_REPORT_TAG.to_string()],
+            expires: None,
+            key: None,
+            falsifier: None,
+            check: None,
+        };
+        // Written raw: THOR's own token is not for tests.
+        let body = model::store::canonical_body(&item).unwrap();
+        let actor = model::store::EVAL_MACHINE_ACTOR;
+        store.append_event("s", "s", actor, thor_core::event_store::EventKind::FactCreated, id, None, &body).unwrap();
+    };
+    report("eval-other-2026-11-01", "other", "THOR-CHANGE: a b c d | e f | g h");
+    let lines = eval_report(&db, Some(dir.path()), false, Some("clone"));
+    assert!(lines.iter().any(|l| l.starts_with("THOR changes open:")), "{lines:?}");
+    assert!(routine_gaps(SHIPPED_ROUTINE, &lines).is_empty(), "the routine must name the line: {:?}", routine_gaps(SHIPPED_ROUTINE, &lines));
+    let other = eval_report(&db, Some(dir.path()), false, Some("other"));
+    assert!(!other.iter().any(|l| l.starts_with("THOR changes open:")), "a project that does not maintain THOR sees none: {other:?}");
+}
+
+#[test]
+fn the_installed_routine_names_the_three_outcomes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let routine = ops::install::render_eval_command(dir.path(), &db);
+    let plain = routine.split_whitespace().collect::<Vec<_>>().join(" ");
+    for part in [
+        "What would you change about THOR, from what happened in this project?",
+        "**Fixed now**",
+        "**A THOR-CHANGE line**",
+        "**One-off**",
+        model::store::THOR_CHANGE_FORMAT,
+        "`THOR-CHANGE: none`",
+    ] {
+        assert!(plain.contains(part), "the installed routine must hold {part:?}");
+    }
+}

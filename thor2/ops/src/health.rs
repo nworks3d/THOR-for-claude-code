@@ -4816,7 +4816,16 @@ pub fn report(
     // Silent unless a THOR bug candidate is waiting (`serve::thor_bugs`); the
     // full report also says the mode once a candidate or a mode exists.
     lines.extend(serve::thor_bugs::doctor_line(db));
+    lines.extend(thor_changes_line(db, checkout_project));
     lines
+}
+
+/// The THOR-CHANGE points other projects asked for, for a project that
+/// maintains THOR (`serve::thor_changes`); silent for every other project and
+/// when none is open.
+pub fn thor_changes_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {
+    let store = EventStore::open_existing(db).ok()?;
+    serve::thor_changes::doctor_line(&store, db, checkout_project?)
 }
 
 /// THE TEST SIGNAL (part G): whether the evaluation has to run the
@@ -4867,6 +4876,7 @@ pub fn eval_report(
     lines.extend(test_signal_line(db, checkout_project));
     lines.extend(contradiction_line(db, checkouts));
     lines.extend(serve::thor_bugs::open_line(db));
+    lines.extend(thor_changes_line(db, checkout_project));
     lines.extend(stale_left_alone_line(db));
     lines
 }

@@ -399,3 +399,26 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
         assert!(text.contains("whole message"), "{name} must name the owner's own words");
     }
 }
+
+/// The routine, the short evaluation line and the filing refusal all name the
+/// THOR-CHANGE line, and the routine and the refusal quote the same format and
+/// the same example.
+#[test]
+fn the_routine_and_the_filing_message_quote_the_same_format() {
+    let routine = routine();
+    let short = read("serve/src/eval_session.rs");
+    let filing = read("model/src/store/filing.rs");
+    assert!(routine.contains(model::store::THOR_CHANGE_FORMAT), "the routine must quote the format");
+    assert!(routine.contains(model::store::THOR_CHANGE_EXAMPLE), "the routine must quote the example the refusal quotes");
+    assert!(routine.contains("`THOR-CHANGE: none`"), "the routine must name the line for nothing to change");
+    assert!(routine.contains("What would you change about THOR, from what happened in this project?"), "the routine asks the question");
+    assert!(short.contains("model::store::THOR_CHANGE_FORMAT"), "the short evaluation line must quote the format");
+    assert!(
+        filing.contains("{THOR_CHANGE_FORMAT}") && filing.contains("{THOR_CHANGE_EXAMPLE}") && filing.contains("THOR-CHANGE: none"),
+        "the filing refusal must quote the format, the example and the line for nothing"
+    );
+    assert!(
+        !routine.contains("name the one missing thing as \"a THOR code change\""),
+        "the old way of reporting a THOR code change is replaced by the THOR-CHANGE line"
+    );
+}
