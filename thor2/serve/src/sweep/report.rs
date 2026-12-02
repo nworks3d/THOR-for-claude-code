@@ -62,6 +62,7 @@ pub(crate) fn build_report(store: &EventStore, state: &State) -> Report {
         rows: state.calls.rows,
         reply_rows: state.replies.rows,
         recording_off: false,
+        state_error: None,
         covered: Covered::default(),
         took_ms: 0,
     }
@@ -152,7 +153,11 @@ pub fn detail_lines(report: &Report) -> Vec<String> {
             "sweep: no data - recording of real calls and replies is switched off, so there is nothing to try the rules against. Switch it on with: install --set-recording on --db <your memory>".to_string(),
         ];
     }
-    let mut out = vec![format!(
+    let mut out = Vec::new();
+    if let Some(why) = &report.state_error {
+        out.push(format!("sweep: this run's work was not kept ({why}); the lines below are the last saved state"));
+    }
+    out.push(format!(
         "sweep: {} real call(s) and {} real reply(ies) in the corpus; tried {} call(s) and {} reply(ies) this run in {} ms{}",
         report.rows,
         report.reply_rows,
@@ -160,7 +165,7 @@ pub fn detail_lines(report: &Report) -> Vec<String> {
         report.covered.replies_replayed,
         report.took_ms,
         if report.covered.complete { "" } else { "; the time ran out, the next run carries on" }
-    )];
+    ));
     let shown: Vec<&RuleLine> = report.calls.iter().collect();
     if shown.is_empty() {
         out.push("rules: none would refuse a real call of the last 30 days".to_string());
@@ -189,7 +194,7 @@ pub fn report_json(report: &Report) -> Value {
     };
     serde_json::json!({
         "rows": report.rows, "reply_rows": report.reply_rows, "complete": report.covered.complete,
-        "recording_off": report.recording_off,
+        "recording_off": report.recording_off, "state_error": report.state_error,
         "took_ms": report.took_ms as u64, "rules": lines(&report.calls), "answers": lines(&report.answers),
     })
 }
