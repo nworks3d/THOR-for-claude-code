@@ -1,49 +1,43 @@
 //! `install --tidy --plan` and `install --tidy-undo`: loose files go into one
 //! folder per subject, each with its own memory, and can be put back.
 //!
-//! Every program runs with HOME, USERPROFILE and LOCALAPPDATA pointed at a
-//! throwaway sandbox, so no real file of the machine is ever opened. All file
-//! names and contents are invented.
+//! Every program runs in the shared sandbox (`common/sandbox.rs`), so no real file of the
+//! machine is ever opened. All file names and contents are invented.
 
 mod common;
-use common::InHome;
+#[path = "common/layout.rs"]
+mod layout;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use thor_core::event_store::EventStore;
 
-struct Sandbox {
-    home: tempfile::TempDir,
+/// A sandbox with a desktop, a documents folder and an empty memory.
+struct Tidy {
+    sandbox: Sandbox,
 }
 
-impl Sandbox {
+impl Tidy {
     fn new() -> Self {
-        let s = Self { home: tempfile::tempdir().unwrap() };
+        let s = Self { sandbox: Sandbox::new() };
         std::fs::create_dir_all(s.path("Desktop")).unwrap();
         std::fs::create_dir_all(s.path("Documents")).unwrap();
         let db = s.db();
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_initstore"));
-        cmd.arg("--db").arg(&db);
-        s.apply(&mut cmd);
-        assert!(cmd.output().unwrap().status.success());
+        let out = s.sandbox.command(env!("CARGO_BIN_EXE_initstore")).arg("--db").arg(&db).output().unwrap();
+        assert!(out.status.success());
         s
     }
 
     fn path(&self, rel: &str) -> PathBuf {
-        self.home.path().join(rel)
+        self.sandbox.home().join(rel)
     }
 
     fn db(&self) -> PathBuf {
-        self.path("localappdata").join("thor2").join("thor.db")
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.home.path());
-        cmd.in_home(self.home.path());
-        cmd.env("LOCALAPPDATA", self.path("localappdata"));
-        cmd.env("GIT_CONFIG_GLOBAL", self.path(".gitconfig"));
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
+        self.sandbox.db()
     }
 
     fn file(&self, rel: &str, body: &str) -> PathBuf {
@@ -54,10 +48,7 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-        cmd.arg("--db").arg(self.db()).args(args);
-        self.apply(&mut cmd);
-        cmd.output().unwrap()
+        self.sandbox.command(env!("CARGO_BIN_EXE_install")).arg("--db").arg(self.db()).args(args).output().unwrap()
     }
 
     /// Write the plan file and run `--tidy` on it.
@@ -78,7 +69,7 @@ fn s(p: &Path) -> String {
 
 #[test]
 fn files_are_moved_into_a_folder_with_its_own_memory() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let cv = sb.file("Documents/cv.docx", "cv");
     let letter = sb.file("Desktop/letter.txt", "letter");
     let folder = sb.path("Documents/Cv en werk zoeken");
@@ -99,7 +90,7 @@ fn files_are_moved_into_a_folder_with_its_own_memory() {
 
 #[test]
 fn a_taken_name_gets_a_number_and_nothing_is_overwritten() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let folder = sb.path("Documents/Trip");
     sb.file("Documents/Trip/plan.txt", "old");
     let new1 = sb.file("Desktop/plan.txt", "new one");
@@ -114,18 +105,18 @@ fn a_taken_name_gets_a_number_and_nothing_is_overwritten() {
 
 #[test]
 fn broad_and_program_folders_are_refused_and_the_next_entry_still_runs() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let f1 = sb.file("Desktop/a.txt", "a");
     let f2 = sb.file("Desktop/b.txt", "b");
     let good = sb.path("Documents/Garden");
     let out = sb.tidy(serde_json::json!([
-        { "folder": s(sb.home.path()), "files": [s(&f1)] },
+        { "folder": s(sb.sandbox.home()), "files": [s(&f1)] },
         { "folder": s(&sb.path("Desktop")), "files": [s(&f1)] },
         { "folder": s(&sb.path("Documents")), "files": [s(&f1)] },
         { "folder": s(&sb.path("Downloads")), "files": [s(&f1)] },
         { "folder": s(&sb.path("AppData/Local/Thing")), "files": [s(&f1)] },
         { "folder": s(&sb.path("Program Files/Thing")), "files": [s(&f1)] },
-        { "folder": s(&sb.home.path().parent().unwrap().join("outside-home")), "files": [s(&f1)] },
+        { "folder": s(&sb.sandbox.home().parent().unwrap().join("outside-home")), "files": [s(&f1)] },
         { "folder": s(&good), "files": [s(&f2)] },
     ]));
     assert!(out.status.success(), "{}", text(&out));
@@ -140,7 +131,7 @@ fn broad_and_program_folders_are_refused_and_the_next_entry_still_runs() {
 
 #[test]
 fn files_that_are_gone_outside_home_or_in_a_repository_are_left_alone() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let repo_file = sb.file("dev/site/index.html", "<html>");
     std::fs::create_dir_all(sb.path("dev/site/.git")).unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -160,7 +151,7 @@ fn files_that_are_gone_outside_home_or_in_a_repository_are_left_alone() {
 
 #[test]
 fn a_folder_inside_a_repository_is_refused() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     std::fs::create_dir_all(sb.path("dev/site/.git")).unwrap();
     let f = sb.file("Desktop/a.txt", "a");
     let out = sb.tidy(serde_json::json!([{ "folder": s(&sb.path("dev/site/docs")), "files": [s(&f)] }]));
@@ -170,7 +161,7 @@ fn a_folder_inside_a_repository_is_refused() {
 
 #[test]
 fn undo_puts_everything_back_without_overwriting() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let cv = sb.file("Documents/cv.docx", "cv");
     let letter = sb.file("Desktop/letter.txt", "letter");
     let folder = sb.path("Documents/Work");
@@ -195,7 +186,7 @@ fn undo_puts_everything_back_without_overwriting() {
 
 #[test]
 fn a_second_run_of_the_same_plan_is_safe() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let cv = sb.file("Documents/cv.docx", "cv");
     let folder = sb.path("Documents/Work");
     let plan = serde_json::json!([{ "folder": s(&folder), "files": [s(&cv)] }]);
@@ -222,7 +213,7 @@ fn a_second_run_of_the_same_plan_is_safe() {
 
 #[test]
 fn a_broken_plan_changes_nothing() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let file = sb.file("plan.json", "{ not json");
     let out = sb.run(&["--tidy", "--plan", file.to_str().unwrap()]);
     assert!(!out.status.success());
@@ -231,7 +222,7 @@ fn a_broken_plan_changes_nothing() {
 
 #[test]
 fn a_file_in_the_desktop_apps_scratch_workspace_is_moved_out_but_never_a_folder_made_there() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let scratch = "AppData/Roaming/Claude/scratch-workspaces/u1/u2/scratch-2026-03-01-abc123";
     let cv = sb.file(&format!("{scratch}/cv-draft.docx"), "cv");
     let other_appdata = sb.file("AppData/Local/Thing/state.db", "db");
@@ -254,7 +245,7 @@ fn a_file_in_the_desktop_apps_scratch_workspace_is_moved_out_but_never_a_folder_
 /// moved out too, while other files under Temp stay where they are.
 #[test]
 fn a_file_in_a_claude_scratchpad_under_temp_is_moved_out_and_other_temp_files_stay() {
-    let sb = Sandbox::new();
+    let sb = Tidy::new();
     let pad = "AppData/Local/Temp/claude/C--Users-x-AppData-Roaming-Claude-scratch-workspaces-u1/s1/scratchpad";
     let letter = sb.file(&format!("{pad}/motivation-letter.md"), "letter");
     let other_temp = sb.file("AppData/Local/Temp/installer.log", "log");

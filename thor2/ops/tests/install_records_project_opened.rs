@@ -13,71 +13,40 @@
 //! filed under a freshly-installed project was refused as an unknown
 //! collection.
 //!
-//! Mirrors `install_project_index.rs`'s own sandbox - read its header for why
-//! HOME/USERPROFILE/LOCALAPPDATA/GIT_CONFIG_GLOBAL/GIT_CONFIG_NOSYSTEM are all
-//! pinned to a throwaway directory, and why `--no-mcp` is passed throughout.
+//! Every program runs in the shared sandbox (`common/sandbox.rs`), and `--no-mcp` is passed
+//! throughout.
 
 mod common;
-use common::InHome;
+#[path = "common/git.rs"]
+mod git;
+#[path = "common/layout.rs"]
+mod layout;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use sandbox::Sandbox;
+use std::path::Path;
+use std::process::Output;
 use thor_core::event_store::EventStore;
-
-/// A throwaway per-user environment for one test - see
-/// `install_project_index.rs`'s identical helper for the full reasoning.
-struct Sandbox {
-    home: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
-    }
-
-    fn local_app_data(&self) -> PathBuf {
-        self.home.path().join("localappdata")
-    }
-
-    fn db(&self) -> PathBuf {
-        self.local_app_data().join("thor2").join("thor.db")
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.home.path());
-        cmd.in_home(self.home.path());
-        cmd.env("LOCALAPPDATA", self.local_app_data());
-        cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    }
-}
-
-fn git(repo: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(repo).args(args).output().expect("git must be on PATH");
-    assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-}
 
 /// A throwaway git repository with one committed file - same shape
 /// `install_project_index.rs`'s own `git_repo_with_a_file` builds. Its hooks
 /// point at an empty folder right after `git init`, so the machine's own
 /// shared git hooks never act on it.
-fn git_repo_with_a_file(dir: &Path) {
-    git(dir, &["init", "--quiet"]);
+fn git_repo_with_a_file(sandbox: &Sandbox, dir: &Path) {
+    sandbox.git_ok(dir, &["init", "--quiet"]);
     let hooks = dir.parent().unwrap().join("no-hooks");
     std::fs::create_dir_all(&hooks).unwrap();
-    git(dir, &["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(dir, &["config", "user.email", "test@example.invalid"]);
-    git(dir, &["config", "user.name", "install cli tests"]);
+    sandbox.git_ok(dir, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    sandbox.git_ok(dir, &["config", "user.email", "test@example.invalid"]);
+    sandbox.git_ok(dir, &["config", "user.name", "install cli tests"]);
     std::fs::write(dir.join("main.rs"), "fn main() { println!(\"a findable fixture sentence\"); }\n").unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "--quiet", "-m", "initial"]);
+    sandbox.git_ok(dir, &["add", "-A"]);
+    sandbox.git_ok(dir, &["commit", "--quiet", "-m", "initial"]);
 }
 
 fn run_install(repo: &Path, sandbox: &Sandbox, extra_args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    cmd.current_dir(repo).arg("--no-mcp").args(extra_args);
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(repo).arg("--no-mcp").args(extra_args).output().unwrap()
 }
 
 fn stdout_of(out: &Output) -> String {
@@ -96,8 +65,8 @@ async fn a_successful_install_records_the_project_and_a_remember_under_it_passes
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("demo-shop");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let out = run_install(&repo, &sandbox, &[]);
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -159,8 +128,8 @@ fn a_repository_with_no_commit_gets_no_record() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("no-commit-yet");
     std::fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "--quiet"]); // a repository, but with no commit: no HEAD to read
     let sandbox = Sandbox::new();
+    sandbox.git_ok(&repo, &["init", "--quiet"]); // a repository, but with no commit: no HEAD to read
 
     let out = run_install(&repo, &sandbox, &[]);
     assert!(out.status.success(), "a folder naming a project that cannot be read must not fail the whole install: stderr {}", String::from_utf8_lossy(&out.stderr));
@@ -186,9 +155,9 @@ fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("late-start");
     std::fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "--quiet"]); // no commit yet: nothing to read
     let sandbox = Sandbox::new();
-    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("late-start.db");
+    sandbox.git_ok(&repo, &["init", "--quiet"]); // no commit yet: nothing to read
+    let index_db = sandbox.db().with_file_name("codeindex").join("late-start.db");
 
     let first = run_install(&repo, &sandbox, &[]);
     assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
@@ -197,7 +166,7 @@ fn a_first_read_that_failed_is_tried_again_by_the_next_install() {
     assert!(!index_db.exists(), "a failed read must not leave an empty index behind: {}", index_db.display());
 
     // The first commit is made; the next install reads the code, not "already read".
-    git_repo_with_a_file(&repo);
+    git_repo_with_a_file(&sandbox, &repo);
     let second = run_install(&repo, &sandbox, &[]);
     assert!(second.status.success(), "stderr: {}", String::from_utf8_lossy(&second.stderr));
     let said = stdout_of(&second);
@@ -212,9 +181,9 @@ fn an_empty_index_an_older_install_left_behind_is_read_again() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("demo-shop");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
-    let index_dir = sandbox.local_app_data().join("thor2").join("codeindex");
+    git_repo_with_a_file(&sandbox, &repo);
+    let index_dir = sandbox.db().with_file_name("codeindex");
     std::fs::create_dir_all(&index_dir).unwrap();
     // What the old failed read left: a real index file that never got its commit.
     drop(codeindex::Store::open(&index_dir.join("demo-shop.db")).unwrap());
@@ -236,8 +205,8 @@ fn a_second_install_run_does_not_duplicate_the_record() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("demo-shop");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let first = run_install(&repo, &sandbox, &[]);
     assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
@@ -279,12 +248,12 @@ fn an_already_read_sidecar_with_no_record_gets_recorded_on_the_next_install() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("demo-shop");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let first = run_install(&repo, &sandbox, &[]);
     assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
-    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("demo-shop.db");
+    let index_db = sandbox.db().with_file_name("codeindex").join("demo-shop.db");
     assert!(index_db.exists(), "the first run must have built the sidecar");
 
     let db = sandbox.db();

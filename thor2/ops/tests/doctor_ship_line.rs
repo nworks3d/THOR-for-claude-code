@@ -6,19 +6,18 @@
 //! proof that the same binary's version line survives the trip from
 //! function to stdout).
 
+mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::Sandbox;
 use std::path::Path;
-use std::process::Command;
 use thor_core::event_store::{EventKind, EventStore};
 
-fn run_doctor(db: &Path) -> String {
-    // No scheduled-task query: this machine's own tasks must not change a
-    // fixture's report (a file that does not exist reads as no tasks).
-    let out = Command::new(env!("CARGO_BIN_EXE_doctor"))
-        .arg("--db")
-        .arg(db)
-        .env("THOR_SCHTASKS_XML", db.with_file_name("no-tasks.xml"))
-        .output()
-        .unwrap();
+/// Run `doctor` in the sandbox: its scheduled-task file is absent (no tasks), so this machine's
+/// own tasks never change a fixture's report.
+fn run_doctor(sandbox: &Sandbox, db: &Path) -> String {
+    let out = sandbox.command(env!("CARGO_BIN_EXE_doctor")).arg("--db").arg(db).output().unwrap();
     assert!(
         out.status.success(),
         "doctor without --gate always exits 0: status {:?}, stderr {}",
@@ -29,7 +28,7 @@ fn run_doctor(db: &Path) -> String {
 }
 
 fn now_unix() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    u64::try_from(thor_core::time::now_unix()).expect("the clock is after 1970")
 }
 
 /// THE "SAYS NOTHING" CASE, spelled out in the task this closes: a machine
@@ -38,11 +37,11 @@ fn now_unix() -> u64 {
 ///   ship at all (the NAS receiver itself, a laptop, a cloud sandbox).
 #[test]
 fn doctor_says_nothing_about_ship_when_none_was_ever_configured() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let db = sandbox.home().join("thor.db");
     EventStore::new(&db).unwrap();
 
-    let stdout = run_doctor(&db);
+    let stdout = run_doctor(&sandbox, &db);
     assert!(
         !stdout.lines().any(|l| l.starts_with("ship:")),
         "a store that never shipped must print no ship line at all:\n{stdout}"
@@ -51,12 +50,12 @@ fn doctor_says_nothing_about_ship_when_none_was_ever_configured() {
 
 #[test]
 fn doctor_names_a_fresh_ship_briefly() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let db = sandbox.home().join("thor.db");
     EventStore::new(&db).unwrap();
     ops::ship_state::record_success_at(&db, 5, now_unix()).unwrap();
 
-    let stdout = run_doctor(&db);
+    let stdout = run_doctor(&sandbox, &db);
     let line = stdout.lines().find(|l| l.starts_with("ship:"));
     assert!(line.is_some(), "a recorded ship must produce a line:\n{stdout}");
     let line = line.unwrap();
@@ -72,8 +71,8 @@ fn doctor_names_a_fresh_ship_briefly() {
 /// is to let the owner tell that apart from a broken task.
 #[test]
 fn doctor_names_waiting_changes_past_the_ceiling_without_calling_it_a_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let db = sandbox.home().join("thor.db");
     let mut store = EventStore::new(&db).unwrap();
     store.append_event("s", "l", "act", EventKind::FactCreated, "e1", None, "body").unwrap();
     store.append_event("s", "l", "act", EventKind::FactCreated, "e2", None, "body").unwrap();
@@ -82,7 +81,7 @@ fn doctor_names_waiting_changes_past_the_ceiling_without_calling_it_a_failure() 
     // Covered only seq 0 - both events above are still waiting.
     ops::ship_state::record_success_at(&db, 0, four_weeks_ago).unwrap();
 
-    let stdout = run_doctor(&db);
+    let stdout = run_doctor(&sandbox, &db);
     let line = stdout.lines().find(|l| l.starts_with("ship:"));
     assert!(line.is_some(), "a recorded (if stale) ship must still produce a line:\n{stdout}");
     let line = line.unwrap();
@@ -98,8 +97,8 @@ fn doctor_names_waiting_changes_past_the_ceiling_without_calling_it_a_failure() 
 /// back to exactly the STALE wording `doctor` has always printed.
 #[test]
 fn doctor_falls_back_to_stale_wording_for_an_old_two_field_sidecar() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let db = sandbox.home().join("thor.db");
     EventStore::new(&db).unwrap();
     let four_weeks_ago = now_unix() - 28 * 24 * 3600;
     std::fs::write(
@@ -108,7 +107,7 @@ fn doctor_falls_back_to_stale_wording_for_an_old_two_field_sidecar() {
     )
     .unwrap();
 
-    let stdout = run_doctor(&db);
+    let stdout = run_doctor(&sandbox, &db);
     let line = stdout.lines().find(|l| l.starts_with("ship:"));
     assert!(line.is_some(), "an old sidecar must still produce a line:\n{stdout}");
     let line = line.unwrap();
@@ -125,14 +124,14 @@ fn doctor_falls_back_to_stale_wording_for_an_old_two_field_sidecar() {
 /// would print).
 #[test]
 fn doctor_alarms_on_a_failed_attempt() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
+    let sandbox = Sandbox::new();
+    let db = sandbox.home().join("thor.db");
     EventStore::new(&db).unwrap();
     let now = now_unix();
     ops::ship_state::record_success_at(&db, 5, now - 5 * 3600).unwrap();
     ops::ship_state::record_failure_at(&db, "receiver rejected the shared secret (401)", now).unwrap();
 
-    let stdout = run_doctor(&db);
+    let stdout = run_doctor(&sandbox, &db);
     let line = stdout.lines().find(|l| l.starts_with("ship:"));
     assert!(line.is_some(), "a failed attempt must still produce a line:\n{stdout}");
     let line = line.unwrap();

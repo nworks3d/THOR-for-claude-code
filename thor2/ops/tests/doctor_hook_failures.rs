@@ -19,7 +19,6 @@ fn doctor_output(home: &std::path::Path) -> String {
         .arg("--db")
         .arg(&db)
         .in_home(home)
-        .env("HOME", home)
         .output()
         .unwrap();
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));

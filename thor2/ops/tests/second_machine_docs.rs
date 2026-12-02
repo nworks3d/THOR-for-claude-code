@@ -3,8 +3,12 @@
 //! words: an option the page names must exist in the program's own help, and
 //! the one-line download scripts must say where the environment variables go.
 
+mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -16,7 +20,7 @@ fn read(relative: &str) -> String {
 }
 
 fn help(exe: &str, args: &[&str]) -> String {
-    let out = Command::new(exe).args(args).arg("--help").output().unwrap();
+    let out = Sandbox::new().command(exe).args(args).arg("--help").output().unwrap();
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
@@ -78,15 +82,4 @@ fn the_readme_section_holds_a_first_timers_hand_for_both_systems() {
     }
     // The pages say it plainly: other projects are not in the copy at all.
     assert!(section.contains("not in the copy's file at all"));
-}
-
-#[test]
-fn the_pages_use_plain_typography() {
-    for page in ["README.md", "AGENTS.md", "CHANGELOG.md", "docs/WHAT-THOR-DOES.md", "thor2/README.md", "install.ps1", "install.sh"] {
-        let text = read(page);
-        let section: String = if page == "README.md" { readme_section() } else { text };
-        for glyph in ['\u{2014}', '\u{2013}', '\u{2212}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2026}'] {
-            assert!(!section.contains(glyph), "{page} contains U+{:04X}", glyph as u32);
-        }
-    }
 }

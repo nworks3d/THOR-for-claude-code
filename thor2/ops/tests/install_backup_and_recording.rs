@@ -41,12 +41,7 @@ impl Fx {
             .args(args)
             .arg("--db")
             .arg(self.db())
-            .env("HOME", self.home.path())
             .in_home(self.home.path())
-            .env("LOCALAPPDATA", self.home.path().join("localappdata"))
-            // No identity anywhere: the install must cope on its own.
-            .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap()
     }
@@ -66,21 +61,14 @@ impl Fx {
             })
             .unwrap_or_default()
     }
+    /// What `git -C dir args` printed, trimmed; a failing call prints nothing.
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git").arg("-C").arg(dir).args(args).in_home(self.home.path()).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
     fn backup_hooks(&self) -> Vec<String> {
         self.commands("SessionStart").into_iter().filter(|c| c.contains("backup")).collect()
     }
-}
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", dir.join("no-such-gitconfig"))
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 fn said(out: &Output) -> String {
@@ -113,8 +101,8 @@ fn local_makes_a_git_folder_wires_one_session_start_hook_and_proves_it_with_a_fi
 
     let repo = fx.local_repo();
     assert!(repo.join(".git").exists(), "the local default is a git folder beside the memory");
-    assert_eq!(git(&repo, &["remote"]), "", "local means no remote: nothing leaves this machine");
-    assert_eq!(git(&repo, &["rev-list", "--count", "HEAD"]), "1", "the first copy is committed");
+    assert_eq!(fx.git(&repo, &["remote"]), "", "local means no remote: nothing leaves this machine");
+    assert_eq!(fx.git(&repo, &["rev-list", "--count", "HEAD"]), "1", "the first copy is committed");
     assert!(repo.join("thor2").join("events-0001.jsonl").exists() || repo.join("thor2").read_dir().is_ok());
 
     let hooks = fx.backup_hooks();
@@ -184,9 +172,9 @@ fn a_named_folder_becomes_the_nas_remote_and_the_branch_is_pushed_once() {
 
     assert!(place.join("HEAD").exists(), "an empty bare repository was created there, as AGENTS.md describes");
     let repo = fx.local_repo();
-    assert_eq!(git(&repo, &["remote"]), "nas");
-    assert!(git(&repo, &["remote", "get-url", "nas"]).replace('\\', "/").ends_with("nas-share/thor-backup.git"));
-    assert!(!git(&place, &["rev-parse", "--verify", "main"]).is_empty(), "the branch reached the place");
+    assert_eq!(fx.git(&repo, &["remote"]), "nas");
+    assert!(fx.git(&repo, &["remote", "get-url", "nas"]).replace('\\', "/").ends_with("nas-share/thor-backup.git"));
+    assert!(!fx.git(&place, &["rev-parse", "--verify", "main"]).is_empty(), "the branch reached the place");
     assert_eq!(fx.backup_hooks().len(), 1);
     assert!(said(&out).contains("first copy"), "{}", said(&out));
 }
@@ -198,7 +186,7 @@ fn switching_from_a_place_back_to_local_drops_the_remote() {
     assert!(fx.install(&["--set-backup", &place.display().to_string()]).status.success());
     let out = fx.install(&["--set-backup", "local"]);
     assert!(out.status.success(), "{}", said(&out));
-    assert_eq!(git(&fx.local_repo(), &["remote"]), "", "local means nothing leaves this machine");
+    assert_eq!(fx.git(&fx.local_repo(), &["remote"]), "", "local means nothing leaves this machine");
     assert_eq!(fx.backup_hooks().len(), 1, "still one hook");
 }
 

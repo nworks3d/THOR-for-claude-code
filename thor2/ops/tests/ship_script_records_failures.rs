@@ -5,6 +5,9 @@
 
 #![cfg(windows)]
 
+mod common;
+use common::InHome;
+
 use std::path::PathBuf;
 
 fn script() -> PathBuf {
@@ -19,6 +22,7 @@ fn run(sync: &std::path::Path, db: &std::path::Path) -> std::process::ExitStatus
         .arg("-Store")
         .arg(db)
         .args(["-To", "http://127.0.0.1:9"])
+        .in_home(db.parent().expect("the store sits in a folder"))
         .status()
         .unwrap()
 }
@@ -28,7 +32,7 @@ fn a_missing_program_is_recorded_as_a_failed_attempt_and_doctor_names_it() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sync = dir.path().join("gone").join("sync.exe");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let now = u64::try_from(thor_core::time::now_unix()).expect("the clock is after 1970");
     ops::ship_state::record_success_at(&db, 5, now - 3 * 3600).unwrap();
 
     let status = run(&sync, &db);

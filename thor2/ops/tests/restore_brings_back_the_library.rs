@@ -3,25 +3,25 @@
 //! dead disk asks for). The log, the library and the rulebook all come back,
 //! and a second restore never replaces a library that is already there.
 
-use std::path::Path;
-use std::process::Command;
+mod common;
+#[path = "common/git.rs"]
+mod git;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::Sandbox;
 use thor_core::event_store::{EventKind, EventStore};
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
-fn backup(args: &[&std::ffi::OsStr]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_backup")).args(args).output().unwrap();
+fn backup(sandbox: &Sandbox, args: &[&std::ffi::OsStr]) -> (bool, String, String) {
+    let out = sandbox.command(env!("CARGO_BIN_EXE_backup")).args(args).output().unwrap();
     (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string())
 }
 
 #[test]
 fn a_restore_brings_back_the_log_the_library_and_the_reply_rulebook() {
-    let dir = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     // The memory: three events, a library with two entries, a reply rulebook.
-    let home = dir.path().join("home");
+    let home = sandbox.home().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let db = home.join("thor.db");
     let mut store = EventStore::new(&db).unwrap();
@@ -39,21 +39,21 @@ fn a_restore_brings_back_the_log_the_library_and_the_reply_rulebook() {
     std::fs::write(serve::respond::default_rulebook_path(&db), rulebook).unwrap();
 
     // A local backup repository (no remote: the copy stays on this machine).
-    let repo = dir.path().join("backup-repo");
+    let repo = sandbox.home().join("backup-repo");
     std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-b", "main"]);
-    git(&repo, &["config", "user.email", "test@example.invalid"]);
-    git(&repo, &["config", "user.name", "Test"]);
-    let (ok, out, err) = backup(&["--db".as_ref(), db.as_os_str(), "--repo".as_ref(), repo.as_os_str(), "--force".as_ref()]);
+    sandbox.git_ok(&repo, &["init", "-b", "main"]);
+    sandbox.git_ok(&repo, &["config", "user.email", "test@example.invalid"]);
+    sandbox.git_ok(&repo, &["config", "user.name", "Test"]);
+    let (ok, out, err) = backup(&sandbox, &["--db".as_ref(), db.as_os_str(), "--repo".as_ref(), repo.as_os_str(), "--force".as_ref()]);
     assert!(ok, "the backup runs: {out} {err}");
     assert!(repo.join("thor2").join("library.jsonl").is_file(), "the backup carries the library: {out}");
 
     // The disk is gone: restore into an empty folder.
-    let fresh = dir.path().join("fresh");
+    let fresh = sandbox.home().join("fresh");
     std::fs::create_dir_all(&fresh).unwrap();
     let new_db = fresh.join("thor.db");
     let from = repo.join("thor2");
-    let (ok, out, err) = backup(&["--db".as_ref(), new_db.as_os_str(), "--restore-from".as_ref(), from.as_os_str()]);
+    let (ok, out, err) = backup(&sandbox, &["--db".as_ref(), new_db.as_os_str(), "--restore-from".as_ref(), from.as_os_str()]);
     assert!(ok, "the restore runs: {out} {err}");
     assert!(out.contains("restored 3 events"), "{out}");
     assert!(out.contains("library: restored 4 line(s)"), "two shelves and two entries: {out}");

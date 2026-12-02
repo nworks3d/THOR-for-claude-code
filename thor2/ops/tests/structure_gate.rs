@@ -59,7 +59,13 @@ fn rust_sources() -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(&workspace(), &["rs"], &mut out);
     out.sort();
+    assert!(out.iter().any(|p| p.ends_with("ops/tests/structure_gate.rs")), "the walker found no Rust sources under {}", workspace().display());
     out
+}
+
+/// The text of a file the gate reads; a file that cannot be read is a failure, never an empty file.
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
 /// The text files of the repository: what git tracks, else every such file on disk.
@@ -82,6 +88,7 @@ fn text_files() -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     walk(&repo_root(), &extensions, &mut out);
+    assert!(!out.is_empty(), "the walker found no text files under {}", repo_root().display());
     out
 }
 
@@ -193,9 +200,8 @@ fn refuse(check: &str, fix: &str, findings: &[Finding]) {
     if findings.is_empty() {
         return;
     }
-    let list: Vec<String> = findings.iter().take(40).map(|f| format!("  {}:{}: {}", f.file, f.line, f.what)).collect();
-    let more = if findings.len() > 40 { format!("\n  ... and {} more", findings.len() - 40) } else { String::new() };
-    panic!("structure gate, {check}: {} finding(s).\nFix: {fix}\n{}{more}", findings.len(), list.join("\n"));
+    let list: Vec<String> = findings.iter().map(|f| format!("  {}:{}: {}", f.file, f.line, f.what)).collect();
+    panic!("structure gate, {check}: {} finding(s).\nFix: {fix}\n{}", findings.len(), list.join("\n"));
 }
 
 fn without_code_spans(text: &str) -> String {
@@ -204,11 +210,13 @@ fn without_code_spans(text: &str) -> String {
 }
 
 /// The history stories a comment must not tell: a date, a "since <year>", an audit label,
-/// a defect label, "used to", a numbered label such as (4.8) and a step number.
+/// a defect label, "used to", a numbered label such as (4.8), a step number, a count of
+/// rewrites, a build brief, a "Before," or "The first version" opening, a release number
+/// told as a story ("printed 2.5.0") and an owner's ruling quoted as the reason.
 fn history_in_comment(text: &str) -> Option<&'static str> {
     static PATTERNS: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
-        let sources: [(&str, &str); 7] = [
+        let sources: [(&str, &str); 14] = [
             (r"(?:^|[^\w-])20\d\d-[01]\d-[0-3]\d(?:$|[^\w-])", "a date"),
             (r"\b(?:Until|Since|until|since) 20\d\d", "a \"since <year>\" story"),
             (r"audit of|\baudit \d", "an audit label"),
@@ -216,6 +224,13 @@ fn history_in_comment(text: &str) -> Option<&'static str> {
             (r"(?i)\bused to\b", "\"used to\""),
             (r"\(\d{1,2}\.\d{1,2}\)", "a numbered label"),
             (r"(?i)\bstep \d+\b", "a step number"),
+            (r"\bREWRIT(?:E|TEN)\b", "a count of rewrites"),
+            (r"(?i)\brewritten (?:once|twice|\w+ times)\b", "a count of rewrites"),
+            (r"(?i)\bbuild brief\b", "a build brief"),
+            (r"\bBefore,|\bOPTION\d", "a \"before\" story"),
+            (r"(?i)\bthe first version\b", "a \"first version\" story"),
+            (r"(?i)\b(?:printed|printing|reported|reporting|introduced in|added in|since|until) v?\d+\.\d+\.\d+", "a version-number story"),
+            (r"\(the owner'?s (?:ruling|decision|call|go)\)", "an owner's ruling as the reason"),
         ];
         sources.iter().map(|(pattern, what)| (Regex::new(pattern).expect("a valid pattern"), *what)).collect()
     });
@@ -283,29 +298,57 @@ fn long_file_findings(file: &str, source: &str, allowances: &[(&str, &str)]) -> 
     vec![Finding { file: file.to_string(), line: 1, what: format!("{lines} lines, the limit is {MAX_FILE_LINES}") }]
 }
 
-/// Every crate-relative Rust path (a crate folder, then `src`, `tests` or `examples`) that a comment of
-/// a Rust file, or any line of a Markdown file, names and that `exists` does not know. A string
-/// literal is no comment, so a fixture path in test code is never looked at. `allowances` holds
-/// (file, mention) pairs for deliberate examples.
-fn dangling_path_findings(file: &str, source: &str, exists: &dyn Fn(&str) -> bool, allowances: &[(&str, &str)]) -> Vec<Finding> {
+/// The places a source file can be named from: a crate-relative path, or a bare file name.
+struct SourceFiles {
+    paths: std::collections::HashSet<String>,
+    names: std::collections::HashSet<String>,
+}
+
+impl SourceFiles {
+    fn of(files: &[PathBuf]) -> Self {
+        let paths = files.iter().filter_map(|p| p.strip_prefix(workspace()).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+        let names = files.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        Self { paths, names }
+    }
+}
+
+/// Every Rust file a comment of a Rust file, or any line of a Markdown file, names and that
+/// `known` does not have: a crate-relative path (a crate folder, then `src`, `tests` or
+/// `examples`) anywhere, and in a Rust comment also a bare file name ending in `.rs`. A string literal is no
+/// comment, so a fixture path in test code is never looked at. `allowances` holds (file,
+/// mention) pairs for deliberate examples.
+fn dangling_path_findings(file: &str, source: &str, known: &SourceFiles, allowances: &[(&str, &str)]) -> Vec<Finding> {
     static PATH: OnceLock<Regex> = OnceLock::new();
+    static BARE: OnceLock<Regex> = OnceLock::new();
     let path = PATH.get_or_init(|| {
         Regex::new(r"(?:^|[^A-Za-z0-9_/]|thor2/)((?:core|codeindex|library|model|serve|mcp|ops)/(?:src|tests|examples)/[A-Za-z0-9_/\-]*\.rs)\b")
             .expect("a valid pattern")
     });
-    let lines: Vec<(usize, String)> = if file.ends_with(".rs") {
+    let bare = BARE.get_or_init(|| Regex::new(r"(?:^|[^A-Za-z0-9_/.\-])([A-Za-z][A-Za-z0-9_]*\.rs)\b").expect("a valid pattern"));
+    let in_rust = file.ends_with(".rs");
+    let lines: Vec<(usize, String)> = if in_rust {
         line_comments(source)
     } else {
         source.lines().enumerate().map(|(at, line)| (at + 1, line.to_string())).collect()
     };
     let mut out = Vec::new();
     for (line, text) in lines {
+        let allowed = |mention: &str| allowances.iter().any(|(f, m)| file.ends_with(f) && *m == mention);
+        let mut missing = Vec::new();
         for found in path.captures_iter(&text) {
-            let mention = &found[1];
-            let allowed = allowances.iter().any(|(f, m)| file.ends_with(f) && *m == mention);
-            if !allowed && !exists(mention) {
-                out.push(Finding { file: file.to_string(), line, what: format!("names {mention}, which does not exist") });
+            if !known.paths.contains(&found[1]) {
+                missing.push(found[1].to_string());
             }
+        }
+        if in_rust {
+            for found in bare.captures_iter(&text) {
+                if !known.names.contains(&found[1]) {
+                    missing.push(found[1].to_string());
+                }
+            }
+        }
+        for mention in missing.into_iter().filter(|m| !allowed(m)) {
+            out.push(Finding { file: file.to_string(), line, what: format!("names {mention}, which does not exist") });
         }
     }
     out
@@ -349,7 +392,7 @@ fn architecture_findings(map: &str, workspace: &Path) -> Vec<Finding> {
 fn no_comment_tells_the_history_of_the_code() {
     let mut findings = Vec::new();
     for path in rust_sources().iter().filter(|p| !is_the_gate(p)) {
-        findings.extend(history_findings(&shown(path), &std::fs::read_to_string(path).unwrap_or_default()));
+        findings.extend(history_findings(&shown(path), &read(path)));
     }
     refuse(
         "history comments",
@@ -362,9 +405,7 @@ fn no_comment_tells_the_history_of_the_code() {
 fn no_tracked_text_file_holds_a_forbidden_typographic_character() {
     let mut findings = Vec::new();
     for path in text_files().iter().filter(|p| !is_the_gate(p)) {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            findings.extend(glyph_findings(&shown(path), &text));
-        }
+        findings.extend(glyph_findings(&shown(path), &read(path)));
     }
     refuse("typography", "use a hyphen, straight quotes and three dots; in code write an escape such as \\u{2014}", &findings);
 }
@@ -373,7 +414,7 @@ fn no_tracked_text_file_holds_a_forbidden_typographic_character() {
 fn no_comment_carries_an_unfinished_work_marker() {
     let mut findings = Vec::new();
     for path in rust_sources().iter().filter(|p| !is_the_gate(p)) {
-        findings.extend(unfinished_findings(&shown(path), &std::fs::read_to_string(path).unwrap_or_default()));
+        findings.extend(unfinished_findings(&shown(path), &read(path)));
     }
     refuse("unfinished work", "fix it, or do not ship it", &findings);
 }
@@ -382,7 +423,7 @@ fn no_comment_carries_an_unfinished_work_marker() {
 fn the_shared_helpers_are_the_only_home_of_what_they_own() {
     let mut findings = Vec::new();
     for path in rust_sources().iter().filter(|p| !is_the_gate(p)) {
-        findings.extend(duplicate_findings(&shown(path), &std::fs::read_to_string(path).unwrap_or_default()));
+        findings.extend(duplicate_findings(&shown(path), &read(path)));
     }
     refuse("duplicated helper", "call the shared helper named in ARCHITECTURE.md instead of writing a copy", &findings);
 }
@@ -399,7 +440,7 @@ fn every_helper_the_architecture_map_names_exists() {
 fn no_rust_file_is_longer_than_800_lines() {
     let mut findings = Vec::new();
     for path in rust_sources() {
-        let source = std::fs::read_to_string(&path).unwrap_or_default();
+        let source = read(&path);
         findings.extend(long_file_findings(&shown(&path), &source, LONG_FILE_ALLOWANCES));
     }
     refuse("file length", "split it by responsibility into files of at most 800 lines", &findings);
@@ -410,11 +451,10 @@ fn no_rust_file_is_longer_than_800_lines() {
 
 #[test]
 fn no_comment_or_document_names_a_source_file_that_does_not_exist() {
-    let exists = |rel: &str| workspace().join(rel).is_file();
+    let known = SourceFiles::of(&rust_sources());
     let mut findings = Vec::new();
     for path in text_files().iter().filter(|p| p.extension().is_some_and(|e| e == "rs" || e == "md")) {
-        let source = std::fs::read_to_string(path).unwrap_or_default();
-        findings.extend(dangling_path_findings(&shown(path), &source, &exists, EXAMPLE_PATHS));
+        findings.extend(dangling_path_findings(&shown(path), &read(path), &known, EXAMPLE_PATHS));
     }
     refuse("dangling file mention", "name the file where the thing lives now, or drop the path", &findings);
 }
@@ -437,11 +477,18 @@ mod each_check_bites {
             "// the old code used to retry",
             "// the rule (4.8) says",
             "//! since step 14 the record is written twice",
+            "// REWRITTEN FOUR TIMES: the guard",
+            "// the SEVENTH REWRITE of the guard",
+            "// from the build brief of the filing",
+            "// Before, the hook read the file twice",
+            "// The first version of the hook failed open",
+            "// the build printed 2.5.0 here",
+            "// 4.6 (the owner's ruling) says so",
         ];
         for story in stories {
             assert_eq!(bad(history_findings("x.rs", &format!("fn a() {{}}\n{story}\n"))), 1, "{story}");
         }
-        for fine in ["// the memory file is read once", "// a `2026-03-02T10:00:30Z` timestamp", "// is used to build a path", "// the first step runs"] {
+        for fine in ["// the memory file is read once", "// a `2026-03-02T10:00:30Z` timestamp", "// is used to build a path", "// the first step runs", "// rewrite the text and run it again", "// the printed text is 2.5 cm wide", "// before the first read, the file is empty", "// the version 2.5.0 is a fixture value"] {
             let found = history_findings("x.rs", &format!("{fine}\n"));
             assert!(found.len() <= usize::from(fine.contains("used to")), "{fine}: {}", found.len());
         }
@@ -491,9 +538,15 @@ mod each_check_bites {
         assert_eq!(long_file_findings("thor2/a/src/y.rs", &over, &allowed).len(), 1);
     }
 
+    fn known(paths: &[&str]) -> SourceFiles {
+        let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+        let names = paths.iter().filter_map(|p| p.rsplit('/').next()).map(str::to_string).collect();
+        SourceFiles { paths: paths.into_iter().collect(), names }
+    }
+
     #[test]
     fn a_comment_naming_a_missing_file_is_found_and_a_string_is_not() {
-        let exists = |rel: &str| rel == "serve/src/real.rs";
+        let exists = known(&["serve/src/real.rs"]);
         let comment = "fn a() {}\n// see serve/src/gone.rs for the rest\n";
         let found = dangling_path_findings("x.rs", comment, &exists, &[]);
         assert_eq!((found.len(), found[0].line), (1, 2));
@@ -503,6 +556,19 @@ mod each_check_bites {
         assert_eq!(dangling_path_findings("a.md", "no path, only src/gone.rs\n", &exists, &[]).len(), 0);
         let allowed = [("a.md", "mcp/tests/gone.rs")];
         assert_eq!(dangling_path_findings("docs/a.md", "Read `mcp/tests/gone.rs` first.\n", &exists, &allowed).len(), 0);
+    }
+
+    #[test]
+    fn a_bare_file_name_in_a_comment_must_name_a_file_that_exists() {
+        let exists = known(&["serve/src/real.rs"]);
+        let found = dangling_path_findings("x.rs", "fn a() {}\n// the helper in gone_helper.rs does it\n", &exists, &[]);
+        assert_eq!((found.len(), found[0].line), (1, 2));
+        assert!(found[0].what.contains("gone_helper.rs"), "{}", found[0].what);
+        assert_eq!(dangling_path_findings("x.rs", "/// see `real.rs`\n", &exists, &[]).len(), 0, "a file that exists");
+        assert_eq!(dangling_path_findings("x.rs", "let p = \"gone_helper.rs\";\n", &exists, &[]).len(), 0, "a string is no comment");
+        assert_eq!(dangling_path_findings("a.md", "see gone_helper.rs\n", &exists, &[]).len(), 0, "prose in a document may name any file");
+        let allowed = [("x.rs", "gone_helper.rs")];
+        assert_eq!(dangling_path_findings("dir/x.rs", "// gone_helper.rs\n", &exists, &allowed).len(), 0);
     }
 
     #[test]

@@ -67,11 +67,7 @@ impl Fx {
         let mut command = Command::new(exe);
         command
             .current_dir(self.home.path())
-            .env("HOME", self.home.path())
             .in_home(self.home.path())
-            .env("LOCALAPPDATA", self.home.path().join("localappdata"))
-            .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("THOR_COPY_FROM")
             .env_remove("THOR_COPY_SCOPES")
             .env_remove("THOR_COPY_GLOBAL")

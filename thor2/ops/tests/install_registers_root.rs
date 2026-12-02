@@ -10,83 +10,53 @@
 //! (a trailing `"root"` key on the project's record, written by the
 //! installer only) and moves it only when the registered folder is gone.
 //!
-//! Every spawned `install` runs with HOME, USERPROFILE and LOCALAPPDATA
-//! pointed at a throwaway sandbox, plus GIT_CONFIG_GLOBAL/GIT_CONFIG_NOSYSTEM,
-//! exactly like `install_project_index.rs` (read its header for why). Every
-//! fixture repository gets `core.hooksPath` pointed at an empty folder right
+//! Every spawned `install` and every git call runs in the shared sandbox
+//! (`common/sandbox.rs`). Every fixture repository gets `core.hooksPath` pointed at an empty folder right
 //! after `git init` (and every clone is made with it), so the machine's own
 //! shared git hooks never act on a throwaway repository.
 
 mod common;
-use common::InHome;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use thor_core::event_store::{EventKind, EventStore};
 
-struct Sandbox {
-    home: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
-    }
-
-    fn local_app_data(&self) -> PathBuf {
-        self.home.path().join("localappdata")
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.home.path());
-        cmd.in_home(self.home.path());
-        cmd.env("LOCALAPPDATA", self.local_app_data());
-        cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    }
-}
-
-/// An empty folder for `core.hooksPath`.
 fn no_hooks(base: &Path) -> PathBuf {
     let hooks = base.join("no-hooks");
     std::fs::create_dir_all(&hooks).unwrap();
     hooks
 }
 
-fn git(repo: &Path, hooks: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-c")
-        .arg(format!("core.hooksPath={}", hooks.display()))
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .expect("git must be on PATH");
+fn git(sandbox: &Sandbox, repo: &Path, hooks: &Path, args: &[&str]) {
+    let out = sandbox.command("git").arg("-c").arg(format!("core.hooksPath={}", hooks.display())).arg("-C").arg(repo).args(args).output().expect("git must be on PATH");
     assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
 }
 
 /// A real checkout with one commit. `marker` is committed as the checkout's
 /// `.thor-project` when given.
-fn checkout(dir: &Path, hooks: &Path, marker: Option<&str>, notes: &str) {
+fn checkout(sandbox: &Sandbox, dir: &Path, hooks: &Path, marker: Option<&str>, notes: &str) {
     std::fs::create_dir_all(dir).unwrap();
-    git(dir, hooks, &["init", "--quiet"]);
-    git(dir, hooks, &["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(dir, hooks, &["config", "user.email", "fixture@example.invalid"]);
-    git(dir, hooks, &["config", "user.name", "install register tests"]);
+    git(sandbox, dir, hooks, &["init", "--quiet"]);
+    git(sandbox, dir, hooks, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    git(sandbox, dir, hooks, &["config", "user.email", "fixture@example.invalid"]);
+    git(sandbox, dir, hooks, &["config", "user.name", "install register tests"]);
     if let Some(key) = marker {
         std::fs::write(dir.join(".thor-project"), format!("{key}\n")).unwrap();
     }
     std::fs::write(dir.join("NOTES.md"), notes).unwrap();
     std::fs::write(dir.join("main.rs"), "fn main() { println!(\"a findable fixture sentence\"); }\n").unwrap();
-    git(dir, hooks, &["add", "-A"]);
-    git(dir, hooks, &["commit", "--quiet", "-m", "initial"]);
+    git(sandbox, dir, hooks, &["add", "-A"]);
+    git(sandbox, dir, hooks, &["commit", "--quiet", "-m", "initial"]);
 }
 
 /// A clone of `from` at `to`, made with the hooks switched off and kept off.
-fn clone(from: &Path, to: &Path, hooks: &Path) {
+fn clone(sandbox: &Sandbox, from: &Path, to: &Path, hooks: &Path) {
     let parent = to.parent().unwrap();
-    git(parent, hooks, &["clone", "--quiet", &from.display().to_string(), &to.display().to_string()]);
-    git(to, hooks, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    git(sandbox, parent, hooks, &["clone", "--quiet", &from.display().to_string(), &to.display().to_string()]);
+    git(sandbox, to, hooks, &["config", "core.hooksPath", &hooks.display().to_string()]);
 }
 
 fn slash(p: &Path) -> String {
@@ -94,10 +64,7 @@ fn slash(p: &Path) -> String {
 }
 
 fn install_in(dir: &Path, sandbox: &Sandbox, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    cmd.current_dir(dir).args(args);
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(dir).args(args).output().unwrap()
 }
 
 fn register(dir: &Path, sandbox: &Sandbox, db: &Path) -> Output {
@@ -128,11 +95,11 @@ fn registered(db: &Path, key: &str) -> Option<String> {
 #[test]
 fn registers_the_checkout_and_a_second_run_writes_nothing() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
 
     let first = register(&beta, &sandbox, &db);
     assert!(first.status.success(), "{}", text(&first));
@@ -151,14 +118,14 @@ fn registers_the_checkout_and_a_second_run_writes_nothing() {
 #[test]
 fn a_live_second_copy_is_refused() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let copy = base.path().join("beta-copy");
-    clone(&beta, &copy, &hooks);
+    clone(&sandbox, &beta, &copy, &hooks);
     std::fs::write(copy.join("NOTES.md"), "keep me\n").unwrap();
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     assert!(register(&beta, &sandbox, &db).status.success());
     let events = event_count(&db);
 
@@ -182,13 +149,13 @@ fn a_live_second_copy_is_refused() {
 #[test]
 fn a_changed_marker_in_an_existing_old_folder_is_refused() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let copy = base.path().join("beta-copy");
-    clone(&beta, &copy, &hooks);
+    clone(&sandbox, &beta, &copy, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     assert!(register(&beta, &sandbox, &db).status.success());
     std::fs::write(beta.join(".thor-project"), "other\n").unwrap();
     let events = event_count(&db);
@@ -215,11 +182,11 @@ fn a_changed_marker_in_an_existing_old_folder_is_refused() {
 #[test]
 fn a_move_is_accepted_only_when_the_old_path_is_gone() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     assert!(register(&beta, &sandbox, &db).status.success());
 
     let moved = base.path().join("beta-moved");
@@ -254,13 +221,13 @@ fn a_move_is_accepted_only_when_the_old_path_is_gone() {
 #[tokio::test]
 async fn an_mcp_revise_or_retract_never_changes_the_registration() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let demo = base.path().join("demo");
-    checkout(&demo, &hooks, Some("demo"), "intro only\n");
+    checkout(&sandbox, &demo, &hooks, Some("demo"), "intro only\n");
     let copy = base.path().join("copy");
-    clone(&demo, &copy, &hooks);
+    clone(&sandbox, &demo, &copy, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     assert!(register(&demo, &sandbox, &db).status.success());
     let events = event_count(&db);
 
@@ -293,10 +260,10 @@ async fn an_mcp_revise_or_retract_never_changes_the_registration() {
 #[test]
 fn register_root_without_db_is_refused_and_writes_nothing() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
-    let sandbox = Sandbox::new();
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
 
     let out = install_in(&beta, &sandbox, &["--register-root"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
@@ -307,7 +274,7 @@ fn register_root_without_db_is_refused_and_writes_nothing() {
     );
     assert!(text(&out).contains(&expected), "{}", text(&out));
     assert!(text(&out).contains("which may not be the memory your assistant uses"), "{}", text(&out));
-    assert!(!sandbox.local_app_data().exists(), "the default data folder must not be created");
+    assert!(!sandbox.home().join("localappdata").exists(), "the default data folder must not be created");
     assert!(!beta.join("thor.db").exists());
 }
 
@@ -317,9 +284,10 @@ fn register_root_without_db_is_refused_and_writes_nothing() {
 #[test]
 fn a_record_tombstoned_before_this_build_registers_under_its_own_record() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let db = fresh_store(base.path());
     {
         let mut store = EventStore::new(&db).unwrap();
@@ -336,7 +304,6 @@ fn a_record_tombstoned_before_this_build_registers_under_its_own_record() {
             .append_mutate_checked("mcp", "mcp", "mcp", EventKind::FactRetracted, "project-beta-opened-by-install", None, &tomb)
             .unwrap();
     }
-    let sandbox = Sandbox::new();
 
     let out = register(&beta, &sandbox, &db);
     assert!(out.status.success(), "{}", text(&out));
@@ -356,12 +323,12 @@ fn a_record_tombstoned_before_this_build_registers_under_its_own_record() {
 #[test]
 fn a_per_project_install_from_a_clone_is_refused_before_anything_is_written() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let real = base.path().join("demo-real");
-    checkout(&real, &hooks, None, "intro only\n");
+    checkout(&sandbox, &real, &hooks, None, "intro only\n");
     let db = base.path().join("store").join("thor.db");
     let db_arg = db.display().to_string();
-    let sandbox = Sandbox::new();
 
     let first = install_in(&real, &sandbox, &["--no-mcp", "--db", &db_arg, "--project", "demo"]);
     assert!(first.status.success(), "{}", text(&first));
@@ -375,7 +342,7 @@ fn a_per_project_install_from_a_clone_is_refused_before_anything_is_written() {
     assert_eq!(event_count(&db), events, "a rerun from the registered checkout writes nothing");
 
     let copy = base.path().join("copy");
-    clone(&real, &copy, &hooks);
+    clone(&sandbox, &real, &copy, &hooks);
     let index = db.parent().unwrap().join("codeindex").join("demo.db");
     let index_before = std::fs::metadata(&index).unwrap().modified().unwrap();
     let other = Sandbox::new();
@@ -391,7 +358,7 @@ fn a_per_project_install_from_a_clone_is_refused_before_anything_is_written() {
         text(&refused)
     );
     assert!(!copy.join(".thor-project").exists(), "no marker may be written in the copy");
-    assert!(!other.home.path().join(".claude").exists(), "no settings may be written");
+    assert!(!other.home().join(".claude").exists(), "no settings may be written");
     assert_eq!(std::fs::metadata(&index).unwrap().modified().unwrap(), index_before, "no index may be built");
     assert_eq!(event_count(&db), events, "the record is unchanged");
     assert_eq!(registered(&db, "demo"), Some(slash(&real)));
@@ -403,10 +370,7 @@ fn a_per_project_install_from_a_clone_is_refused_before_anything_is_written() {
 // without `--per-machine` must stay exactly what it was.
 
 fn install_as(machine: &str, dir: &Path, sandbox: &Sandbox, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    cmd.current_dir(dir).args(args).env("THOR_MACHINE_ID", machine);
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(dir).args(args).env("THOR_MACHINE_ID", machine).output().unwrap()
 }
 
 fn registrations(db: &Path, key: &str) -> Vec<model::store::RootRegistration> {
@@ -424,13 +388,13 @@ fn root_for(db: &Path, key: &str, machine: &str) -> Option<String> {
 #[test]
 fn one_machine_refusal_text_is_unchanged_and_writes_no_machine_id() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let copy = base.path().join("beta-copy");
-    clone(&beta, &copy, &hooks);
+    clone(&sandbox, &beta, &copy, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     let db_arg = db.display().to_string();
     assert!(install_as("pc", &beta, &sandbox, &["--register-root", "--db", &db_arg]).status.success());
     assert!(registrations(&db, "beta").iter().all(|r| r.machine.is_none()), "no flag, no machine id");
@@ -453,15 +417,15 @@ fn one_machine_refusal_text_is_unchanged_and_writes_no_machine_id() {
 #[test]
 fn each_machine_resolves_its_own_working_copy() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let pc = base.path().join("pc").join("beta");
     std::fs::create_dir_all(pc.parent().unwrap()).unwrap();
-    checkout(&pc, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &pc, &hooks, Some("beta"), "intro only\n");
     let laptop = base.path().join("laptop").join("beta");
     std::fs::create_dir_all(laptop.parent().unwrap()).unwrap();
-    clone(&pc, &laptop, &hooks);
+    clone(&sandbox, &pc, &laptop, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     let db_arg = db.display().to_string();
 
     assert!(install_as("pc/user", &pc, &sandbox, &["--register-root", "--db", &db_arg]).status.success());
@@ -492,13 +456,13 @@ fn each_machine_resolves_its_own_working_copy() {
 #[test]
 fn a_second_checkout_on_the_same_machine_is_still_refused() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let beta = base.path().join("beta");
-    checkout(&beta, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &beta, &hooks, Some("beta"), "intro only\n");
     let copy = base.path().join("beta-copy");
-    clone(&beta, &copy, &hooks);
+    clone(&sandbox, &beta, &copy, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     let db_arg = db.display().to_string();
     assert!(install_as("laptop/user", &beta, &sandbox, &["--register-root", "--per-machine", "--db", &db_arg]).status.success());
     let events = event_count(&db);
@@ -517,15 +481,15 @@ fn a_second_checkout_on_the_same_machine_is_still_refused() {
 #[test]
 fn a_copy_asks_the_main_machine_to_record_its_checkout() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let pc = base.path().join("pc").join("beta");
     std::fs::create_dir_all(pc.parent().unwrap()).unwrap();
-    checkout(&pc, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &pc, &hooks, Some("beta"), "intro only\n");
     let laptop = base.path().join("laptop").join("beta");
     std::fs::create_dir_all(laptop.parent().unwrap()).unwrap();
-    clone(&pc, &laptop, &hooks);
+    clone(&sandbox, &pc, &laptop, &hooks);
     let db = fresh_store(base.path());
-    let sandbox = Sandbox::new();
     let db_arg = db.display().to_string();
     assert!(install_as("pc/user", &pc, &sandbox, &["--register-root", "--db", &db_arg]).status.success());
     let events = event_count(&db);
@@ -556,13 +520,13 @@ fn a_copy_asks_the_main_machine_to_record_its_checkout() {
 #[test]
 fn per_machine_on_a_marked_copy_asks_the_main_machine_without_a_flag() {
     let base = tempfile::tempdir().unwrap();
+    let sandbox = Sandbox::new();
     let hooks = no_hooks(base.path());
     let laptop = base.path().join("laptop").join("beta");
     std::fs::create_dir_all(laptop.parent().unwrap()).unwrap();
-    checkout(&laptop, &hooks, Some("beta"), "intro only\n");
+    checkout(&sandbox, &laptop, &hooks, Some("beta"), "intro only\n");
     let db = fresh_store(base.path());
     std::fs::write(thor_core::copy_mode::marker_path(&db), "{}").unwrap();
-    let sandbox = Sandbox::new();
     let db_arg = db.display().to_string();
     let events = event_count(&db);
 

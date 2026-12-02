@@ -24,11 +24,7 @@ fn install_refuses_a_serve_program_that_cannot_be_started_and_writes_nothing() {
         .arg(&dead)
         .arg("--settings")
         .arg(&settings)
-        .env("HOME", home.path())
         .in_home(home.path())
-        .env("LOCALAPPDATA", home.path().join("localappdata"))
-        .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);

@@ -17,9 +17,7 @@ fn run_doctor(db: &Path, home: &Path) -> String {
         .arg("--db")
         .arg(db)
         .in_home(home)
-        .env("HOME", home)
         // This fixture's own scheduled tasks; the machine's are never read.
-        .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))
         .output()
         .unwrap();
     String::from_utf8(out.stdout).unwrap()

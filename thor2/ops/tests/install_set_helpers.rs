@@ -55,11 +55,7 @@ impl Fx {
             .args(args)
             .arg("--db")
             .arg(self.db())
-            .env("HOME", self.home.path())
             .in_home(self.home.path())
-            .env("LOCALAPPDATA", self.home.path().join("localappdata"))
-            .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap()
     }
@@ -181,6 +177,7 @@ fn the_switch_refuses_a_word_it_does_not_know_and_a_missing_memory() {
     let missing = Command::new(env!("CARGO_BIN_EXE_install"))
         .args(["--set-helpers", "on", "--db"])
         .arg(fx.home.path().join("no-such.db"))
+        .in_home(fx.home.path())
         .output()
         .unwrap();
     assert!(!missing.status.success());

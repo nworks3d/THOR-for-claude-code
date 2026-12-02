@@ -3,7 +3,12 @@
 //! (`ops::questionnaire`) into the lookup item the seeded setup note points at
 //! and into the page in AGENTS.md. These tests are that agreement.
 
+mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
 use ops::questionnaire::{self, questions, BEGIN_MARKER, END_MARKER};
+use sandbox::Sandbox;
 use serve::plan::{Detection, Plan};
 use std::path::{Path, PathBuf};
 
@@ -298,7 +303,7 @@ fn the_changelog_item_is_asked_once_per_code_project_with_its_reasons_and_never_
 /// installer, or the list promises something the install cannot do.
 #[test]
 fn every_install_flag_the_list_names_exists_in_the_installer() {
-    let help = std::process::Command::new(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
+    let help = Sandbox::new().command(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout).to_string();
     let text = questionnaire::lookup_text(None);
     let mut named = 0;

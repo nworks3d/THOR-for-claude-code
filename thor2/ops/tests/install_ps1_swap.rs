@@ -22,10 +22,14 @@
 
 #![cfg(windows)]
 
+mod common;
+use common::InHome;
+
 use std::ffi::OsStr;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const ASSET: &str = "thor2-windows-x86_64.zip";
 const PROGRAMS: [&str; 4] = ["doctor.exe", "install.exe", "mcp.exe", "serve.exe"];
@@ -69,8 +73,16 @@ fn require_machine_is_ready() {
     );
 }
 
-fn powershell(command: &str, envs: &[(&str, &OsStr)]) -> Output {
+/// The home folder every PowerShell of a test runs in: the script never reaches the real one.
+fn user_home(root: &Path) -> PathBuf {
+    let home = root.join("user-home");
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
+fn powershell(root: &Path, command: &str, envs: &[(&str, &OsStr)]) -> Output {
     let mut cmd = Command::new("powershell");
+    cmd.in_home(user_home(root));
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
     for (key, value) in envs {
         cmd.env(key, value);
@@ -93,7 +105,7 @@ fn build_release(root: &Path, marker: &str) -> PathBuf {
     let release = root.join("release");
     std::fs::create_dir_all(&release).unwrap();
     let zip = release.join(ASSET);
-    let out = powershell(PACK, &[("THOR_TEST_FILES", files.as_os_str()), ("THOR_TEST_ZIP", zip.as_os_str())]);
+    let out = powershell(root, PACK, &[("THOR_TEST_FILES", files.as_os_str()), ("THOR_TEST_ZIP", zip.as_os_str())]);
     assert!(out.status.success(), "could not build the test release: {}", text(&out));
     release
 }
@@ -105,7 +117,7 @@ fn build_broken_release(root: &Path) -> PathBuf {
     std::fs::create_dir_all(&release).unwrap();
     let zip = release.join(ASSET);
     std::fs::write(&zip, "this is not a zip file").unwrap();
-    let out = powershell(CHECKSUM_ONLY, &[("THOR_TEST_ZIP", zip.as_os_str())]);
+    let out = powershell(root, CHECKSUM_ONLY, &[("THOR_TEST_ZIP", zip.as_os_str())]);
     assert!(out.status.success(), "could not write the checksum: {}", text(&out));
     release
 }
@@ -122,6 +134,7 @@ fn run_install(root: &Path, home: &Path, release: &Path) -> (bool, String) {
     let url = file_url(release);
     let script = script();
     let out = powershell(
+        root,
         RUN,
         &[
             ("THOR_TEST_SCRIPT", script.as_os_str()),
@@ -193,13 +206,51 @@ impl Drop for Guard {
     }
 }
 
-fn started(mut command: Command) -> Guard {
-    let mut child = thor_core::process::without_console_window(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()))
+/// Start `command`, which must print one line as soon as it runs, and return once that line has
+/// been seen: only then is the process really running (its working folder is taken).
+fn started_printing(mut command: Command) -> Guard {
+    let mut child = thor_core::process::without_console_window(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()))
         .spawn()
         .expect("start the stand-in process");
-    std::thread::sleep(Duration::from_millis(700));
-    assert!(child.try_wait().unwrap().is_none(), "the stand-in process ended at once, so it is not running");
-    Guard(child)
+    let output = child.stdout.take().expect("the stand-in's output is piped");
+    let (first_line, seen) = std::sync::mpsc::channel();
+    // The reader stays on the pipe until the process ends, so the process never writes into a closed pipe.
+    std::thread::spawn(move || {
+        let mut lines = BufReader::new(output).lines();
+        if let Some(Ok(line)) = lines.next() {
+            let _ = first_line.send(line);
+        }
+        for _ in lines {}
+    });
+    let guard = Guard(child);
+    seen.recv_timeout(Duration::from_secs(30)).expect("the stand-in process printed nothing, so it is not running");
+    guard
+}
+
+/// Start the stand-in program at `at` and return once Windows holds the file: a program that
+/// runs cannot be opened for writing, so only then is it really in use.
+fn started_in_use(mut command: Command, at: &Path) -> Guard {
+    let child = thor_core::process::without_console_window(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()))
+        .spawn()
+        .expect("start the stand-in program");
+    let mut guard = Guard(child);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while std::fs::OpenOptions::new().write(true).open(at).is_ok() {
+        assert!(guard.is_running(), "the stand-in program ended at once, so it is not running");
+        assert!(Instant::now() < deadline, "{} is still not in use 30 seconds after it was started", at.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    guard
+}
+
+/// Wait until `file` can be opened for writing again, which is when the program that ran from it
+/// has really let go of it.
+fn wait_until_free(file: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while std::fs::OpenOptions::new().write(true).open(file).is_err() {
+        assert!(Instant::now() < deadline, "{} is still held 30 seconds after its holder was stopped", file.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// A program of the earlier install that is running: a copy of a Windows tool
@@ -209,15 +260,15 @@ fn start_running_program(at: &Path) -> Guard {
     std::fs::copy(Path::new(&system).join("System32").join("PING.EXE"), at).expect("copy the stand-in program");
     let mut command = Command::new(at);
     command.args(["-n", "120", "127.0.0.1"]);
-    started(command)
+    started_in_use(command, at)
 }
 
 /// Something that works IN the folder (its working folder is there), as a window
 /// or a terminal open in it would.
 fn start_working_in(folder: &Path) -> Guard {
     let mut command = Command::new("powershell");
-    command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 120"]).current_dir(folder);
-    started(command)
+    command.args(["-NoProfile", "-NonInteractive", "-Command", "Write-Output running; Start-Sleep -Seconds 120"]).current_dir(folder);
+    started_printing(command)
 }
 
 /// Something that holds `file` open without sharing it: it can still be read, but it
@@ -291,7 +342,7 @@ fn a_program_in_use_is_replaced_and_the_old_one_is_kept_aside_until_a_later_run(
 
     // The program stops; a later run deletes its old file.
     drop(running);
-    std::thread::sleep(Duration::from_millis(600));
+    wait_until_free(&home.join(&aside[0]));
     let (ok, said) = run_install(root.path(), &home, &release);
     assert!(ok, "the third run failed:\n{said}");
     assert!(asides_of(&home, "mcp.exe").is_empty(), "a later run must delete the old file once the program has stopped: {:?}", names_in(&home));
@@ -323,7 +374,7 @@ fn a_failure_halfway_puts_every_file_back_and_says_so() {
 
     // Once the file is free, the same command goes through.
     drop(holder);
-    std::thread::sleep(Duration::from_millis(600));
+    wait_until_free(&home.join("serve.exe"));
     let (ok, said) = run_install(root.path(), &home, &release);
     assert!(ok, "the update still fails after the file was freed:\n{said}");
     for name in PROGRAMS {
@@ -358,6 +409,7 @@ fn a_folder_that_is_a_link_to_another_folder_is_updated_through_the_link() {
     let home = root.path().join("where").join("thor2");
     earlier_install(&real);
     let made = powershell(
+        root.path(),
         "New-Item -ItemType Junction -Path $env:THOR_TEST_LINK -Target $env:THOR_TEST_TARGET | Out-Null",
         &[("THOR_TEST_LINK", home.as_os_str()), ("THOR_TEST_TARGET", real.as_os_str())],
     );

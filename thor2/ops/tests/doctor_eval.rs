@@ -5,9 +5,13 @@
 //! second, divergent computation would show up here as a line that is not in
 //! the full report.
 
+mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::Sandbox;
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Command;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
@@ -76,13 +80,14 @@ fn fixture(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     store.append_event("session-1", "l", "hook", EventKind::ItemServed, "pinned-heavy", None, "{}").unwrap();
     drop(store);
 
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let now = u64::try_from(thor_core::time::now_unix()).expect("the clock is after 1970");
     ops::ship_state::record_success_at(&db, 0, now).unwrap();
     (db, checkouts)
 }
 
-fn run(db: &Path, checkouts: &Path, extra: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_doctor"))
+fn run(sandbox: &Sandbox, db: &Path, checkouts: &Path, extra: &[&str]) -> std::process::Output {
+    sandbox
+        .command(env!("CARGO_BIN_EXE_doctor"))
         .arg("--db")
         .arg(db)
         .arg("--checkouts")
@@ -122,11 +127,11 @@ const EVAL_BLOCKS: &[&str] = &[
 
 #[test]
 fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let (db, checkouts) = fixture(dir.path());
+    let sandbox = Sandbox::new();
+    let (db, checkouts) = fixture(sandbox.home());
 
-    let full = lines(&run(&db, &checkouts, &[]));
-    let eval = lines(&run(&db, &checkouts, &["--eval"]));
+    let full = lines(&run(&sandbox, &db, &checkouts, &[]));
+    let eval = lines(&run(&sandbox, &db, &checkouts, &["--eval"]));
 
     // Exactly the expected blocks, and none of the others.
     for line in eval.iter().filter(|l| !l.starts_with(' ')) {
@@ -165,11 +170,11 @@ fn eval_prints_only_the_lines_the_routine_asks_for_and_each_is_the_full_reports_
 /// very line the plain doctor prints, whole.
 #[test]
 fn eval_runs_the_same_chain_check_as_the_plain_doctor() {
-    let dir = tempfile::tempdir().unwrap();
-    let (db, checkouts) = fixture(dir.path());
+    let sandbox = Sandbox::new();
+    let (db, checkouts) = fixture(sandbox.home());
 
-    let eval = lines(&run(&db, &checkouts, &["--eval"]));
-    let full = lines(&run(&db, &checkouts, &[]));
+    let eval = lines(&run(&sandbox, &db, &checkouts, &["--eval"]));
+    let full = lines(&run(&sandbox, &db, &checkouts, &[]));
     let line = eval.iter().find(|l| l.starts_with("memory store:")).unwrap_or_else(|| panic!("--eval has no chain line:\n{}", eval.join("\n")));
     assert!(line.contains("chain intact"), "{line}");
     assert!(full.contains(line), "the very line the full report prints: {line}");
@@ -179,15 +184,15 @@ fn eval_runs_the_same_chain_check_as_the_plain_doctor() {
         let store = EventStore::open_existing(&db).unwrap();
         store.conn().execute("UPDATE event SET body = 'tampered' WHERE seq = 1", []).unwrap();
     }
-    let eval = lines(&run(&db, &checkouts, &["--eval"]));
+    let eval = lines(&run(&sandbox, &db, &checkouts, &["--eval"]));
     assert!(eval.iter().any(|l| l.starts_with("memory store:") && l.contains("CHAIN BROKEN")), "{}", eval.join("\n"));
 }
 
 #[test]
 fn eval_cannot_be_combined_with_gate() {
-    let dir = tempfile::tempdir().unwrap();
-    let (db, checkouts) = fixture(dir.path());
-    let out = run(&db, &checkouts, &["--eval", "--gate"]);
+    let sandbox = Sandbox::new();
+    let (db, checkouts) = fixture(sandbox.home());
+    let out = run(&sandbox, &db, &checkouts, &["--eval", "--gate"]);
     assert!(!out.status.success(), "--eval with --gate must be refused");
 }
 
@@ -197,11 +202,11 @@ fn eval_cannot_be_combined_with_gate() {
 /// order, and they are silent when nothing is wrong.
 #[test]
 fn eval_prints_the_installation_lines_the_full_report_prints() {
-    let dir = tempfile::tempdir().unwrap();
-    let (db, checkouts) = fixture(dir.path());
+    let sandbox = Sandbox::new();
+    let (db, checkouts) = fixture(sandbox.home());
     // A folder like the installed one: doctor with a "serve" and an "mcp" beside it
     // that print no build id (an older program), which doctor names as skew.
-    let bin = dir.path().join("bin");
+    let bin = sandbox.home().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let suffix = std::env::consts::EXE_SUFFIX;
     let doctor = bin.join(format!("doctor{suffix}"));
@@ -209,7 +214,7 @@ fn eval_prints_the_installation_lines_the_full_report_prints() {
     std::fs::copy(env!("CARGO_BIN_EXE_doctor"), bin.join(format!("serve{suffix}"))).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_doctor"), bin.join(format!("mcp{suffix}"))).unwrap();
     let run_here = |extra: &[&str]| {
-        Command::new(&doctor).arg("--db").arg(&db).arg("--checkouts").arg(&checkouts).args(extra).output().unwrap()
+        sandbox.command(&doctor).arg("--db").arg(&db).arg("--checkouts").arg(&checkouts).args(extra).output().unwrap()
     };
     let eval = lines(&run_here(&["--eval"]));
     let full = lines(&run_here(&[]));

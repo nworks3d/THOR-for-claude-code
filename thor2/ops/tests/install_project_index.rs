@@ -11,78 +11,39 @@
 //! since a project is already named after its own folder) ended up with a
 //! memory that could never answer `search_code`, with no error anywhere.
 //!
-//! Every test spawns the real `install.exe` with HOME, USERPROFILE and
-//! LOCALAPPDATA pointed at a throwaway sandbox directory, plus
-//! GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM, so the one git call this
-//! binary makes with `--global` (wiring `core.hooksPath`, see
-//! `ops::githooks::wire_hooks_path`) can never reach a real machine's own
-//! git configuration - never the machine actually running this suite,
-//! never the one running any other. `--no-mcp` is passed throughout: these
-//! tests are about the project marker and the code index, not the tool
-//! server registration `install_tool_server.rs`'s own tests already cover.
+//! Every test spawns the real `install.exe` in the shared sandbox
+//! (`common/sandbox.rs`): a throwaway home folder, with a git configuration of its own, so
+//! the one git call this binary makes with `--global` (wiring `core.hooksPath`, see
+//! `ops::githooks::wire_hooks_path`) can never reach a real machine's own git
+//! configuration. `--no-mcp` is passed throughout: these tests are about the project
+//! marker and the code index, not the tool server registration.
 
 mod common;
-use common::InHome;
+#[path = "common/git.rs"]
+mod git;
+#[path = "common/layout.rs"]
+mod layout;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-/// A throwaway per-user environment for one test: HOME/USERPROFILE/
-/// LOCALAPPDATA all inside one temp directory nothing else on the machine
-/// reads. `install` resolves its store, its settings.json and its code
-/// index root from exactly these three variables (see `ops::install::
-/// default_data_dir` and `default_settings_path`), so pointing them here is
-/// what keeps a test run from ever touching a real machine's own THOR store
-/// or `~/.claude`.
-struct Sandbox {
-    home: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
-    }
-
-    fn local_app_data(&self) -> PathBuf {
-        self.home.path().join("localappdata")
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.home.path());
-        cmd.in_home(self.home.path());
-        cmd.env("LOCALAPPDATA", self.local_app_data());
-        // Belt and braces beyond HOME/USERPROFILE: these two guarantee
-        // `git config --global core.hooksPath ...` (the installer's one
-        // `--global` write) reads and writes ONLY this sandbox's throwaway
-        // file, never a real `.gitconfig`, however git on this machine
-        // would otherwise have resolved the global config path.
-        cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    }
-}
-
-fn git(repo: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(repo).args(args).output().expect("git must be on PATH");
-    assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-}
+use sandbox::Sandbox;
+use std::path::Path;
+use std::process::Output;
 
 /// A throwaway git repository with one committed file, so
 /// `codeindex::build_full` has a HEAD and a tree to read - the same shape
 /// `serve/tests/status_and_search_code_cli.rs` builds for the same reason.
-fn git_repo_with_a_file(dir: &Path) {
-    git(dir, &["init", "--quiet"]);
-    git(dir, &["config", "user.email", "test@example.invalid"]);
-    git(dir, &["config", "user.name", "install cli tests"]);
+fn git_repo_with_a_file(sandbox: &Sandbox, dir: &Path) {
+    sandbox.git_ok(dir, &["init", "--quiet"]);
+    sandbox.git_ok(dir, &["config", "user.email", "test@example.invalid"]);
+    sandbox.git_ok(dir, &["config", "user.name", "install cli tests"]);
     std::fs::write(dir.join("main.rs"), "fn main() { println!(\"a findable fixture sentence\"); }\n").unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "--quiet", "-m", "initial"]);
+    sandbox.git_ok(dir, &["add", "-A"]);
+    sandbox.git_ok(dir, &["commit", "--quiet", "-m", "initial"]);
 }
 
 fn run_install(repo: &Path, sandbox: &Sandbox, extra_args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    cmd.current_dir(repo).arg("--no-mcp").args(extra_args);
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(repo).arg("--no-mcp").args(extra_args).output().unwrap()
 }
 
 fn stdout_of(out: &Output) -> String {
@@ -99,8 +60,8 @@ fn no_project_flag_indexes_under_the_folder_name_and_writes_no_marker() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("sample-project");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let out = run_install(&repo, &sandbox, &[]);
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -112,7 +73,7 @@ fn no_project_flag_indexes_under_the_folder_name_and_writes_no_marker() {
 
     assert!(!repo.join(".thor-project").exists(), "no --project must write no marker file");
 
-    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("sample-project.db");
+    let index_db = sandbox.db().with_file_name("codeindex").join("sample-project.db");
     assert!(
         index_db.exists(),
         "the code must be indexed under the folder-derived name at {}",
@@ -129,8 +90,8 @@ fn the_project_flag_still_writes_the_marker_and_indexes_under_it() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("sample-project");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let out = run_install(&repo, &sandbox, &["--project", "custom-name"]);
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -142,13 +103,13 @@ fn the_project_flag_still_writes_the_marker_and_indexes_under_it() {
     assert!(marker.exists(), "--project must still write the marker");
     assert_eq!(std::fs::read_to_string(&marker).unwrap().trim(), "custom-name");
 
-    let index_db = sandbox.local_app_data().join("thor2").join("codeindex").join("custom-name.db");
+    let index_db = sandbox.db().with_file_name("codeindex").join("custom-name.db");
     assert!(
         index_db.exists(),
         "the code must be indexed under the name --project gave, not the folder's own: {}",
         index_db.display()
     );
-    let folder_named_db = sandbox.local_app_data().join("thor2").join("codeindex").join("sample-project.db");
+    let folder_named_db = sandbox.db().with_file_name("codeindex").join("sample-project.db");
     assert!(!folder_named_db.exists(), "the folder's own name must not also get an index");
 }
 
@@ -176,7 +137,7 @@ fn outside_any_git_repository_nothing_is_indexed_and_the_installer_says_so() {
         "leaving --project off outside any git repository must say plainly that nothing was read, not stay silent:\n{stdout}"
     );
 
-    let codeindex_dir = sandbox.local_app_data().join("thor2").join("codeindex");
+    let codeindex_dir = sandbox.db().with_file_name("codeindex");
     assert!(
         !codeindex_dir.exists(),
         "nothing must be indexed when no project could be named: {}",
@@ -194,8 +155,8 @@ fn the_project_flag_still_refuses_to_rescope_an_existing_marker() {
     let base = tempfile::tempdir().unwrap();
     let repo = base.path().join("sample-project");
     std::fs::create_dir(&repo).unwrap();
-    git_repo_with_a_file(&repo);
     let sandbox = Sandbox::new();
+    git_repo_with_a_file(&sandbox, &repo);
 
     let first = run_install(&repo, &sandbox, &["--project", "first-key"]);
     assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
