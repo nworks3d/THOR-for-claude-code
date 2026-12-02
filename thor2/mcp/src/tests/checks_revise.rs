@@ -114,7 +114,7 @@ async fn revise_with_an_empty_check_kind_on_an_item_with_no_check_stays_cleared(
     // task report for the populated-check case, which ground 9 refuses
     // unconditionally today - the same way it already refuses clearing
     // ANY other populated optional field (severity/project/tags/
-    // expires/key/falsifier all show the identical shape in gate.rs).
+    // expires/key/falsifier all show the identical shape in `model/src/gate/revise.rs`).
     let srv = server();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("check-clear-noop-1"))).await.starts_with("stored"));
 
@@ -286,7 +286,7 @@ async fn revise_replaces_a_single_literal_check_with_an_absent_all_set() {
     // The "replace wholesale" branch, proven for the set form: swapping
     // a Check::Absent for a Check::AbsentAll is an ordinary correction,
     // not a drop (mirrors `a_revise_that_changes_the_check_form_is_
-    // accepted` in gate.rs, one layer down).
+    // accepted` in `model/src/gate/tests/check_shape.rs`, one layer down).
     let srv = server_knowing(&["docs-fixture"]);
     let _checkout = registered_checkout(&srv, "docs-fixture", &[("docs/STYLE.md", "# Style\n")]);
     let mut args = base_remember("check-upgrade-to-set-1");
@@ -431,7 +431,7 @@ async fn revise_replaces_an_absent_all_check_with_a_forbidden_one() {
     // that is new here: FROM a check that carries a path TO one that
     // carries none at all - mirrors `revise_replaces_a_single_literal_
     // check_with_an_absent_all_set` above, and the same swap
-    // `gate.rs`'s own `a_revise_that_swaps_a_path_carrying_check_for_a_
+    // `model/src/gate/tests/check_shape.rs`'s own `a_revise_that_swaps_a_path_carrying_check_for_a_
     // path_less_forbidden_one_is_accepted` proves one layer down; this
     // is the same property proven through the real MCP tool surface.
     let srv = server_knowing(&["docs-fixture"]);

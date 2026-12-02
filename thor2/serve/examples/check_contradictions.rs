@@ -456,7 +456,7 @@ mod tests {
     // `model::gate::opposing_literals` (GROUND 29), which carries the full
     // test matrix (same literal, different literals, AbsentAll sets, both-
     // positive, PathExists/Forbidden never participating, case sensitivity)
-    // at its own definition in `model/src/gate.rs`. Re-asserting that whole
+    // at its own definition in `model/src/gate/opposition.rs`. Re-asserting that whole
     // matrix here would test the identical code twice rather than this
     // file's own wiring - see this file's own doc comment on `direct_
     // opposition` for why the definition moved there.

@@ -54,7 +54,7 @@ impl MigrationReport {
 
 /// Classify a refusal's `problem` text into a stable, private-data-free
 /// ground label. Every arm matches on the FIXED template wording
-/// `model::gate::declare`/`check_target_binding` write (see model/src/gate.rs),
+/// `model::gate::declare`/`check_target_binding` write (see model/src/gate/target_binding.rs),
 /// never on the value interpolated into it - a target refusal's `problem`
 /// embeds the actual (possibly private) path/host/route value, and that value
 /// must never end up in a count label, a log line, or this migration's report.

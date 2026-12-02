@@ -48,7 +48,7 @@ retracted = gone; kept `kind` in (`rule`, `orientation`) (the kinds
 |---|------|-------|-------------|
 | 1a | Live rules + orientations | 1917 (1127 + 790) | as above |
 | 1b | with a Host target | 60 (35 distinct values; 27 are a dotted non-email name or IP) | binding kind `host` |
-| 1c | with a tool-name Command target | 56 (36 distinct tools) | Command value starting `mcp__` or one of `model::shell::TOOL_NAMES` (shell.rs:2579) |
+| 1c | with a tool-name Command target | 56 (36 distinct tools) | Command value starting `mcp__` or one of `model::shell::TOOL_NAMES` (shell/calls.rs) |
 | 1d | with either | 111 | union of 1b and 1c |
 | 1e | with a non-tool Command target | 409 (358 distinct values) | for the git push question |
 | 2a | Shell calls in the last 30 days | 60,703 | `Bash` + `PowerShell` rows, `t` within 30 days |
@@ -146,7 +146,7 @@ New module `thor2/serve/src/script_routes.rs`, registered in
 `PASS_THROUGH`, `SCRIPT_EXTENSIONS`, `POWERSHELL_VALUE_FLAGS` from
 route_probe.rs:129-217 into the new module and make `route_probe` import them
 (one implementation, the test `model/tests/single_normalization.rs` style).
-Input is `model::shell::call_segments(tool, command)` (shell.rs:173), already
+Input is `model::shell::call_segments(tool, command)` (shell/segment.rs), already
 what the probe uses. Differences the hook needs:
 
 - Keep only paths ending in a script extension (the probe also keeps any first
@@ -280,7 +280,7 @@ missed note is not worth holding a report. Shape, copied from the sweep item
   reaches the example script (`target_matches`). A tag, a reason or a line in the
   report settles nothing. This is "settled only by that real call".
 - Cost: a new field in the machine section means a bump of
-  `MACHINE_RENDERER_REV` (gate.rs:1718, now 12), which makes an older running
+  `MACHINE_RENDERER_REV` (gate/machine_section.rs, now 12), which makes an older running
   tool server refuse to file an evaluation until Claude Code restarts (the
   "tool server is an older build" rule in AGENTS.md). Plan one bump for the
   whole change.

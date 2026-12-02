@@ -335,7 +335,7 @@ struct BindingRow {
 /// Mirrors that type's own (default, externally-tagged) wire shape exactly:
 /// `"always"` (a bare string), `{"moment":"<action>"}`, or
 /// `{"target":{"kind":"<kind>","value":"<value>"}}` - pinned against the real
-/// shape by `model`'s own round-trip tests (`model/src/item.rs`) and by this
+/// shape by `model`'s own round-trip tests (`model/src/item/tests.rs`) and by this
 /// module's `item_binding_rows_match_the_real_wire_shape` test below. A body
 /// with no `bindings` array, or one that does not parse at all, yields no
 /// rows rather than an error - this is a read path, not a write path, same as
@@ -3807,7 +3807,7 @@ mod item_binding_tests {
     /// A raw item body in the exact wire shape `model::item::Item` writes
     /// (this crate cannot depend on `model` to build one directly - see
     /// `extract_binding_rows`'s own doc comment). Pinned against the real
-    /// shape by `model/src/item.rs`'s own round-trip tests and by
+    /// shape by `model/src/item/tests.rs`'s own round-trip tests and by
     /// `extract_binding_rows_reads_the_real_wire_shape` below.
     fn body_with_bindings(bindings_json: &str) -> String {
         format!(

@@ -115,7 +115,7 @@
 //! SHARED VS LOCAL - class 4 (`env-template`), class 5 (`route-like`) and
 //! the bare-word half of class 6 (`not-a-path` when there is no separator at
 //! all) are the exact three shapes `model::anchor_shape::unmatchable` owns
-//! for the write gate's own ground 16 (see `model/src/gate.rs`, `model/src/
+//! for the write gate's own ground 16 (see `model/src/gate/target_binding.rs`, `model/src/
 //! anchor_shape.rs`) - `classify`/`is_not_a_path` below call that one shared
 //! function for those three decisions now, rather than keeping a second copy
 //! of the same lexical rule (this workspace has a test that fails when a
