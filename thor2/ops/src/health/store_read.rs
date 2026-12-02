@@ -1,0 +1,405 @@
+use super::*;
+
+/// How long a memory file that another program holds is tried again before it is
+/// called a problem: a backup, a scanner or another THOR program has it for a
+/// moment, and a check that cried PROBLEM at that moment taught people to ignore it.
+pub const STORE_LOCK_PATIENCE: Duration = Duration::from_secs(2);
+
+pub(crate) const STORE_LOCK_STEP: Duration = Duration::from_millis(100);
+
+/// Why the memory file could not be read, in words that tell the three apart: a drive or
+/// network place that does not answer and a file another program holds are no damage, and
+/// the advice for them is not the advice for a file that is damaged or gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreTrouble {
+    /// The drive or network place the file is on does not answer.
+    Unreachable(String),
+    /// Another program seems to be holding the file, and it stayed so for `STORE_LOCK_PATIENCE`.
+    InUse(String),
+    /// Anything else: not there, not a memory file, damaged.
+    Other(String),
+}
+
+impl std::fmt::Display for StoreTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreTrouble::Unreachable(why) => write!(f, "could not be reached just now: {why}"),
+            StoreTrouble::InUse(why) => write!(f, "could not be opened just now, another program seems to be holding it: {why}"),
+            StoreTrouble::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Whether an error says that the file is held by another program for the moment (SQLite's
+/// "database is locked", Windows' sharing violation, and the "unable to open database file"
+/// SQLite answers with when a sharing violation stops it). Such an error is tried again.
+pub(crate) fn looks_like_a_held_file(error_text: &str) -> bool {
+    let text = error_text.to_lowercase();
+    ["locked", "busy", "unable to open database file", "being used by another process", "os error 32", "os error 33"].iter().any(|sign| text.contains(sign))
+}
+
+/// The place `db` lives on: the drive (`Z:\`) or the network share (`\\nas\share\`) it is
+/// under. `None` for a path that names none (a relative path, or a plain Unix path).
+pub(crate) fn place_of(db: &Path) -> Option<PathBuf> {
+    let root = db.ancestors().last()?;
+    let names_a_place = root.components().any(|part| matches!(part, std::path::Component::Prefix(_)));
+    names_a_place.then(|| root.to_path_buf())
+}
+
+/// Whether the drive or network place `db` is on does not answer at all: an unplugged drive,
+/// a share that is switched off, a computer that is asleep.
+pub(crate) fn place_is_missing(db: &Path) -> bool {
+    place_of(db).is_some_and(|place| !place.exists())
+}
+
+/// A failed read: what to say, and whether it failed the way a file held for a moment fails.
+pub(crate) struct ReadFailure {
+    pub(crate) why: String,
+    pub(crate) held: bool,
+}
+
+/// Try `attempt` again, up to `patience` in total, while it fails the way a file held for a
+/// moment fails. Any other failure, and the last of the held ones, is the answer.
+pub(crate) fn retry_while_held<T>(patience: Duration, step: Duration, mut attempt: impl FnMut() -> Result<T, ReadFailure>) -> Result<T, StoreTrouble> {
+    let started = Instant::now();
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(failure) if failure.held => {
+                if started.elapsed() >= patience {
+                    return Err(StoreTrouble::InUse(failure.why));
+                }
+                std::thread::sleep(step);
+            }
+            Err(failure) => return Err(StoreTrouble::Other(failure.why)),
+        }
+    }
+}
+
+// ------------------------------------------------ one reading of the log per report
+//
+// A full doctor would otherwise read the whole event log seven times - the short version, the
+// chain line, the split items, the gate, the teeth, the refusal outcomes and the falsifier count
+// each open the memory and ask for every event - and on a long log each reading takes seconds. The log is only ever
+// appended to, so one reading is as good as seven as long as nothing was appended in between.
+
+thread_local! {
+    /// The reading the lines of one report share (`share_one_reading_of_the_log`). Per thread, so
+    /// two reports running side by side - the tests do - never see each other's.
+    static LOG_READING: std::cell::RefCell<LogReading> = std::cell::RefCell::new(LogReading::default());
+    /// How often this thread really read the whole log: what the tests count.
+    #[cfg(test)]
+    pub(crate) static WHOLE_LOG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Default)]
+pub(crate) struct LogReading {
+    /// Reports being put together on this thread. At 0 nothing is shared: every line reads the log itself.
+    pub(crate) open: usize,
+    /// The newest reading: the memory file it came from, the log's newest sequence number when it
+    /// was read, and every event.
+    pub(crate) latest: Option<(PathBuf, i64, Arc<Vec<Event>>)>,
+}
+
+/// Held while one report, or one whole doctor run, is put together: every line that needs the
+/// whole event log shares ONE reading of it. Dropped, the reading is forgotten. Holding it
+/// changes nothing a line prints. It belongs to the thread that took it (the reading lives in a
+/// thread-local), so it cannot be sent to another one.
+#[must_use = "the log is read once only while this is held"]
+pub struct OneReadingOfTheLog {
+    /// What makes it belong to one thread.
+    pub(crate) _thread: std::marker::PhantomData<*const ()>,
+    /// The lines of a report ask the same refusals whether a session judged its own: one answer each.
+    pub(crate) _proofs: serve::attest::SelfProofsKept,
+}
+
+/// Start sharing one reading of the event log on this thread, until the returned guard is dropped.
+/// `report`, `eval_report` and `plain_summary_with` hold one for themselves; doctor holds one
+/// around all three, so the short version and the report share a reading as well.
+pub fn share_one_reading_of_the_log() -> OneReadingOfTheLog {
+    LOG_READING.with(|r| r.borrow_mut().open += 1);
+    OneReadingOfTheLog { _thread: std::marker::PhantomData, _proofs: serve::attest::keep_self_proofs() }
+}
+
+impl Drop for OneReadingOfTheLog {
+    fn drop(&mut self) {
+        LOG_READING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.open -= 1;
+            if r.open == 0 {
+                r.latest = None;
+            }
+        });
+    }
+}
+
+/// Every event of the log of `store`, which is the memory at `db`.
+///
+/// Outside a report this is `get_all_events`. Inside one, the first ask reads
+/// the log and the later ones get that same reading while the log's newest sequence number has
+/// not moved. An event is only ever appended (`EventStore::cache_fingerprint` is built on that),
+/// so a log that grew meanwhile is read again: no line is ever handed a log older than the one on
+/// disk. The number is taken BEFORE the reading, so an append between the two only costs a second
+/// reading, never a stale one.
+pub(crate) fn all_events(store: &EventStore, db: &Path) -> Result<Arc<Vec<Event>>, String> {
+    if LOG_READING.with(|r| r.borrow().open == 0) {
+        return read_the_whole_log(store).map(Arc::new);
+    }
+    let newest = store.cache_fingerprint().map_err(|e| e.to_string())?;
+    let shared = LOG_READING.with(|r| match &r.borrow().latest {
+        Some((path, seq, events)) if path == db && *seq == newest => Some(events.clone()),
+        _ => None,
+    });
+    if let Some(events) = shared {
+        return Ok(events);
+    }
+    let events = Arc::new(read_the_whole_log(store)?);
+    LOG_READING.with(|r| r.borrow_mut().latest = Some((db.to_path_buf(), newest, events.clone())));
+    Ok(events)
+}
+
+pub(crate) fn read_the_whole_log(store: &EventStore) -> Result<Vec<Event>, String> {
+    #[cfg(test)]
+    WHOLE_LOG_READS.with(|n| n.set(n.get() + 1));
+    store.get_all_events().map_err(|e| e.to_string())
+}
+
+/// Open `db` and read every event, or say why that could not be done (no "memory
+/// store: " prefix - the caller adds whatever prefix fits it). The one place that decides
+/// what "the store is not available" means: shared by `store_line` (which turns a failure
+/// here into the first health line), `plain_summary` and `gate_verdict` (which fails OPEN on
+/// exactly the same cases - missing, or present but unreadable).
+///
+/// A file another program holds is tried again for `STORE_LOCK_PATIENCE` first, and a
+/// file on a drive or network place that does not answer is not "not found" but "could
+/// not be reached just now": nothing is damaged in either case.
+pub(crate) fn open_and_read(db: &Path) -> Result<Arc<Vec<Event>>, StoreTrouble> {
+    open_and_read_with(db, STORE_LOCK_PATIENCE, STORE_LOCK_STEP)
+}
+
+pub(crate) fn open_and_read_with(db: &Path, patience: Duration, step: Duration) -> Result<Arc<Vec<Event>>, StoreTrouble> {
+    if !db.exists() {
+        return Err(if place_is_missing(db) {
+            StoreTrouble::Unreachable(format!("{} is on a drive or network place that does not answer", db.display()))
+        } else {
+            StoreTrouble::Other(format!("not found at {}", db.display()))
+        });
+    }
+    retry_while_held(patience, step, || {
+        let store = EventStore::open_existing(db).map_err(|e| ReadFailure {
+            why: format!("found at {}, but could not be opened ({e})", db.display()),
+            held: looks_like_a_held_file(&format!("{e:#}")),
+        })?;
+        all_events(&store, db).map_err(|e| ReadFailure {
+            why: format!("found at {} but could not be read ({e})", db.display()),
+            held: looks_like_a_held_file(&e),
+        })
+    })
+}
+
+/// Whether the event log's hash chain, and the independent differential
+/// fold, both hold. The one place that decides "is the chain broken",
+/// shared by `store_line`'s prose and `gate_verdict`'s pass/fail check, so
+/// the two can never disagree about what counts as intact.
+pub(crate) fn chain_intact(events: &[Event]) -> bool {
+    verify_chain_integrity(events).is_ok() && DifferentialAuditor::verify_consistency(events).is_ok()
+}
+
+/// Component 1+2: does the store exist, how many events, is the chain
+/// (hash continuity + the independent differential fold) intact.
+pub fn store_line(db: &Path) -> String {
+    let events = match open_and_read(db) {
+        Ok(e) => e,
+        Err(msg) => return format!("memory store: {msg}"),
+    };
+    if chain_intact(&events) {
+        format!("memory store: {} events, chain intact", events.len())
+    } else {
+        let reason = verify_chain_integrity(&events)
+            .err()
+            .or_else(|| DifferentialAuditor::verify_consistency(&events).err())
+            .unwrap_or_else(|| "unknown".to_string());
+        format!("memory store: {} events, CHAIN BROKEN ({reason})", events.len())
+    }
+}
+
+/// The ids of the items that have more than one current version (a split item).
+/// Every live read skips such an item, so a split rule fires nowhere, and an
+/// older memory can hold some.
+pub fn split_item_ids(events: &[Event]) -> Vec<String> {
+    let mut ids: Vec<String> =
+        thor_core::cas::compute_head_sets(events).into_iter().filter(|(_, set)| set.heads.len() > 1).map(|(id, _)| id).collect();
+    ids.sort();
+    ids
+}
+
+/// What a split item means and the one next step, naming at most ten ids.
+pub(crate) fn split_items_words(ids: &[String]) -> String {
+    let shown: Vec<String> = ids.iter().take(10).map(|id| format!("'{id}'")).collect();
+    let more = if ids.len() > 10 { format!(" and {} more", ids.len() - 10) } else { String::new() };
+    format!(
+        "{} note(s) exist in two versions at once, so THOR skips them and a rule among them does not fire: {}{more}. Next step: ask your assistant to settle them (read each one's `history`, then `resolve` keeping the right version).",
+        ids.len(),
+        shown.join(", ")
+    )
+}
+
+/// The long report's line for split items; silent when there are none.
+pub fn split_items_line(db: &Path) -> Option<String> {
+    let events = open_and_read(db).ok()?;
+    let ids = split_item_ids(&events);
+    (!ids.is_empty()).then(|| format!("split items: {}", split_items_words(&ids)))
+}
+
+/// Component 3: is a code index configured, and if so, at which commit
+/// (plus how far the working copy has drifted from it).
+pub fn code_index_line(index_db: Option<&Path>, repo: Option<&Path>) -> String {
+    match (index_db, repo) {
+        (Some(index_db), Some(repo)) => {
+            if !index_db.exists() {
+                return format!("code index: not found at {}", index_db.display());
+            }
+            match serve::lookup::code_index_status(index_db, repo) {
+                Ok(p) => match p.current_commit {
+                    // The same COMMIT is not the same FILES. This line said
+                    // "matches the working copy" while four files sat
+                    // uncommitted - a rosier answer than the truth, and a
+                    // line number out of the index is wrong for exactly those
+                    // four files. Checked now, and said out loud.
+                    Ok(current)
+                        if current == p.indexed_commit
+                            && p.uncommitted_changed.unwrap_or(0) == 0 =>
+                    {
+                        format!("code index: at commit {}, matches the working copy", short(&p.indexed_commit))
+                    }
+                    Ok(current) if current == p.indexed_commit => format!(
+                        "code index: at commit {}, but {} file(s) in the working copy are \
+                         uncommitted - their line numbers are stale",
+                        short(&p.indexed_commit),
+                        p.uncommitted_changed
+                            .map(|n| n.to_string())
+                            .unwrap_or_else(|| "an unknown number of".to_string())
+                    ),
+                    Ok(current) => format!(
+                        "code index: at commit {}, working copy is at {} ({} file(s) differ)",
+                        short(&p.indexed_commit),
+                        short(&current),
+                        p.files_differ.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".to_string())
+                    ),
+                    Err(e) => format!(
+                        "code index: at commit {}, but the repository could not be read ({e})",
+                        short(&p.indexed_commit)
+                    ),
+                },
+                Err(e) => format!("code index: could not be checked ({e})"),
+            }
+        }
+        (None, None) => "code index: not checked (name one with --index-db and --repo to check it)".to_string(),
+        _ => "code index: not checked (pass both --index-db and --repo to check one)".to_string(),
+    }
+}
+
+/// Component 4: is a replica configured, and does it run level with us.
+pub fn replica_line(db: &Path, replica: Option<(&str, &str)>) -> String {
+    let Some((base, token)) = replica else {
+        return "replica: not checked (name a copy with --to to check it)".to_string();
+    };
+    let store = match EventStore::open_existing(db) {
+        Ok(s) => s,
+        Err(e) => return format!("replica: configured at {base}, but the local store could not be opened ({e})"),
+    };
+    let (local_seq, _) = match store.contiguous_tip() {
+        Ok(t) => t,
+        Err(e) => return format!("replica: configured at {base}, but the local tip could not be read ({e})"),
+    };
+    match crate::transport::remote_cursor(base, token) {
+        Ok(remote) => {
+            let lag = local_seq - remote.contiguous_seq;
+            if lag == 0 {
+                format!("replica: {base}, in sync ({local_seq} events on both sides)")
+            } else if lag > 0 {
+                format!("replica: {base}, BEHIND by {lag} event(s) ({} of {local_seq})", remote.contiguous_seq)
+            } else {
+                format!("replica: {base}, AHEAD of us by {} event(s) - not a plain replica of this store", -lag)
+            }
+        }
+        Err(e) => format!("replica: {base}, UNREACHABLE ({e})"),
+    }
+}
+
+/// The write-ahead log's own sidecar path: SQLite spells it `<db>-wal`,
+/// literally appended to the whole file name (never `.with_extension`, which
+/// would replace `.db` instead of extending it).
+pub(crate) fn wal_sidecar_path(db: &Path) -> std::path::PathBuf {
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-wal");
+    std::path::PathBuf::from(name)
+}
+
+/// The `-wal` sidecar's raw size in bytes, `None` when it does not exist.
+/// Nothing but a `stat` - see `wal_line_from_size`'s doc comment for why
+/// `report` has to call this before it opens any connection to `db`, rather
+/// than leaving `wal_line_from_size` to read the file for itself.
+pub(crate) fn wal_raw_size(db: &Path) -> Option<u64> {
+    std::fs::metadata(wal_sidecar_path(db)).ok().map(|m| m.len())
+}
+
+/// Whether the write-ahead log has grown past anything a landing checkpoint
+/// would ever leave behind, given an ALREADY-MEASURED `wal_size` - `None`
+/// when there was nothing to measure or it has not grown past the bar, so
+/// this stays silent for the ordinary case of a WAL that grows and shrinks
+/// all the time by design.
+///
+/// WHY THIS TAKES `wal_size` AS A PARAMETER INSTEAD OF READING THE FILE
+/// ITSELF. Why: measured directly by a black-box
+/// verification: a 500 MB `-wal` beside a copy of the store produced no wal
+/// line at all, and the file was gone afterwards. The cause was ordering -
+/// `report` must call this function BEFORE `store_line` opens
+/// and closes the report's own connection to `db`: when that connection
+/// is the only one on the store (exactly the single-session case a new user
+/// is in, on their very first `doctor` run), SQLite is free to checkpoint
+/// and shrink the WAL back down to the `journal_size_limit` cap the moment
+/// the connection closes (see `EventStore::new`/`open_existing`) - and it
+/// discards a `-wal` file with an invalid header the moment a connection
+/// opens at all, which is what a hand-built fixture (or any WAL left by a
+/// different process) looks like to it. Either way, by the time the old code
+/// read `std::fs::metadata` for itself, the evidence it meant to report on
+/// was already gone. `report` now takes this measurement as the very first
+/// thing it does, before `store_line` or anything else touches `db`, and
+/// hands the result in here - the emitted line still lands in the same
+/// position in the report as before, only the MEASUREMENT moved earlier.
+///
+/// BOTH CONDITIONS below, on purpose - bigger than the store AND at least 64
+/// MB. The size comparison alone would flag a brand new, still-tiny store
+/// the moment its WAL is merely bigger than an almost-empty database file: a
+/// comparison that is honest about the RATIO and dishonest about the
+/// STAKES. The 64 MB floor is what keeps silence the right answer for
+/// exactly that case, so a fresh small store never nags.
+pub(crate) fn wal_line_from_size(wal_size: Option<u64>, db: &Path) -> Option<String> {
+    const MB: u64 = 1024 * 1024;
+    const WAL_FLOOR_BYTES: u64 = 64 * MB;
+    let wal_size = wal_size?;
+    if wal_size < WAL_FLOOR_BYTES {
+        return None;
+    }
+    let db_size = std::fs::metadata(db).ok()?.len();
+    if wal_size <= db_size {
+        return None;
+    }
+    Some(format!(
+        "wal: the write-ahead log is {:.1} MB, bigger than the {:.1} MB store itself - a checkpoint is not \
+         landing; a long-running reader or a repair loop is holding it open",
+        wal_size as f64 / MB as f64,
+        db_size as f64 / MB as f64
+    ))
+}
+
+/// Same computation as `wal_line_from_size`, but measures the WAL itself
+/// first - for a standalone caller that is not `report` and has not already
+/// taken that measurement before opening a connection of its own. `report`
+/// must NOT use this: see `wal_line_from_size`'s doc comment for why the
+/// measurement has to happen before any connection to `db` is opened, which
+/// this function has no way to guarantee on a caller's behalf.
+pub fn wal_line(db: &Path) -> Option<String> {
+    wal_line_from_size(wal_raw_size(db), db)
+}
