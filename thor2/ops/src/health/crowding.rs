@@ -112,7 +112,7 @@ pub(crate) fn project_crowding_text(
         for binding in &li.item.bindings {
             match binding {
                 model::item::Binding::Target { kind: model::item::TargetKind::Path, value } => {
-                    if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                    if model::checkout::is_absolute_path(value) {
                         continue;
                     }
                     if base.join(value.replace('\\', "/")).exists() {
@@ -254,7 +254,7 @@ pub(crate) fn global_crowding_lines(
         for binding in &li.item.bindings {
             match binding {
                 model::item::Binding::Target { kind: model::item::TargetKind::Path, value } => {
-                    if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                    if model::checkout::is_absolute_path(value) {
                         continue;
                     }
                     anchors.entry((false, value.clone())).or_default().insert(li.id.clone());

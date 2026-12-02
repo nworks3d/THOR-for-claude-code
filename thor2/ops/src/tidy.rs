@@ -98,7 +98,11 @@ fn move_with(
     if rename(from, to).is_ok() {
         return Ok(());
     }
-    std::fs::copy(from, to)?;
+    if let Err(e) = std::fs::copy(from, to) {
+        // A copy that stopped halfway leaves a part of the file behind: take it back.
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
     let same = std::fs::metadata(from)?.len() == std::fs::metadata(to)?.len();
     if !same {
         let _ = std::fs::remove_file(to);
@@ -260,6 +264,7 @@ pub fn tidy(db: &Path, plan_text: &str, home: &Path) -> Result<Vec<String>, Stri
         };
         let mut moved = 0usize;
         let mut skipped = Vec::new();
+        let mut log_failed = false;
         for f in &entry.files {
             let file = PathBuf::from(f);
             if let Some(why) = refuse_file(home, &file, &folder) {
@@ -273,6 +278,12 @@ pub fn tidy(db: &Path, plan_text: &str, home: &Path) -> Result<Vec<String>, Stri
                 Ok(()) => {
                     moved += 1;
                     log.moves.push(Move { from: file.display().to_string(), to: dest.display().to_string() });
+                    // Written down at once: a file that moved without a record cannot be put back.
+                    if let Err(e) = save_log(&log_path, &log) {
+                        skipped.push(format!("! {f} was moved, but the undo log could not be saved ({e}); it is now at {}. Nothing more was moved.", dest.display()));
+                        log_failed = true;
+                        break;
+                    }
                 }
                 Err(e) => skipped.push(format!("  - left {f}: could not move it ({e})")),
             }
@@ -281,8 +292,8 @@ pub fn tidy(db: &Path, plan_text: &str, home: &Path) -> Result<Vec<String>, Stri
         ready_folders.push(entry.folder.clone());
         lines.push(format!("{verb} {} ({memory}): moved {moved} file(s) into it", entry.folder));
         lines.extend(skipped);
-        if !log.moves.is_empty() {
-            save_log(&log_path, &log)?;
+        if log_failed {
+            break;
         }
     }
     if log.moves.is_empty() {
@@ -299,16 +310,20 @@ pub fn tidy(db: &Path, plan_text: &str, home: &Path) -> Result<Vec<String>, Stri
     // refused. A plan whose folders were all refused (a drive root, the home
     // folder, Documents...) or that names none writes nothing.
     if !ready_folders.is_empty() {
-        if let Ok(mut store) = thor_core::event_store::EventStore::open_existing(db) {
-            if model::store::show(&store, model::store::ORDER_NOTE_ID).is_ok() {
+        match thor_core::event_store::EventStore::open_existing(db) {
+            Ok(mut store) if model::store::show(&store, model::store::ORDER_NOTE_ID).is_ok() => {
                 let body = serde_json::json!({
                     "folders": ready_folders,
                     "moved": log.moves.len(),
                     "refused": refused,
                     "undo_log": if log.moves.is_empty() { String::new() } else { log_path.display().to_string() },
                 });
-                let _ = model::store::record_order_evidence(&mut store, "tidy", body);
+                if let Err(e) = model::store::record_order_evidence(&mut store, "tidy", body) {
+                    lines.push(format!("! the tidy-up was done, but THOR could not write it down ({e}); the end of the turn may ask for it again"));
+                }
             }
+            Ok(_) => {}
+            Err(e) => lines.push(format!("! the tidy-up was done, but the memory could not be opened to write it down ({e})")),
         }
     }
     Ok(lines)

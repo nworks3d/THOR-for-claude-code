@@ -28,21 +28,9 @@ pub fn pinned_line(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "pinned: store unreadable, not checked".to_string();
     };
-    let Ok(events) = store.event_kinds() else {
+    let Ok((served, judged)) = super::judgement::served_and_judged(&store) else {
         return "pinned: log unreadable, not checked".to_string();
     };
-    let mut served: std::collections::HashMap<String, usize> = Default::default();
-    let mut judged: std::collections::HashSet<String> = Default::default();
-    for (kind, id) in events {
-        match kind {
-            thor_core::event_store::EventKind::ItemServed => *served.entry(id).or_default() += 1,
-            thor_core::event_store::EventKind::ItemMarkedUseful
-            | thor_core::event_store::EventKind::ItemMarkedNoise => {
-                judged.insert(id);
-            }
-            _ => {}
-        }
-    }
     let live = live_items_of(&store, db);
     let pinned: Vec<_> = live
         .iter()

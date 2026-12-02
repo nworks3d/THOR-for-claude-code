@@ -17,21 +17,15 @@ use super::*;
 /// So this does the one thing that demonstrably moved the other number:
 /// count it where someone will see it. Proof coverage sat at 3 of 3004
 /// until a line here said so out loud, and it is 246 a day later.
-pub fn unjudged_line(db: &Path) -> String {
-    // The same number the judgement debt starts at (it was 40 until
-    // A count of servings here, of sessions there, but one
-    // threshold for "served enough that someone should have judged it".
-    const HEAVY: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
-    let Ok(store) = open_store(db) else {
-        return "unjudged: store unreadable, not checked".to_string();
-    };
-    let Ok(events) = store.event_kinds() else {
-        return "unjudged: the log could not be read, not checked".to_string();
-    };
+/// How often each item was served, and which items got a verdict (useful or noise), folded from
+/// the log in one pass.
+pub(crate) fn served_and_judged(
+    store: &thor_core::event_store::EventStore,
+) -> anyhow::Result<(std::collections::HashMap<String, usize>, std::collections::HashSet<String>)> {
     use thor_core::event_store::EventKind;
     let mut served: std::collections::HashMap<String, usize> = Default::default();
     let mut judged: std::collections::HashSet<String> = Default::default();
-    for (kind, id) in events {
+    for (kind, id) in store.event_kinds()? {
         match kind {
             EventKind::ItemServed => *served.entry(id).or_default() += 1,
             EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise => {
@@ -40,6 +34,19 @@ pub fn unjudged_line(db: &Path) -> String {
             _ => {}
         }
     }
+    Ok((served, judged))
+}
+
+pub fn unjudged_line(db: &Path) -> String {
+    // The same number the judgement debt starts at: one threshold for "served enough that
+    // someone should have judged it", counted here in servings and there in sessions.
+    const HEAVY: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
+    let Ok(store) = open_store(db) else {
+        return "unjudged: store unreadable, not checked".to_string();
+    };
+    let Ok((served, judged)) = served_and_judged(&store) else {
+        return "unjudged: the log could not be read, not checked".to_string();
+    };
     // Pinned items are excluded here for the same reason the Stop-time ask
     // excludes them: "did it belong where it fired" is already answered by
     // the owner having pinned it. Counting them would make this line
@@ -352,18 +359,12 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                     ));
                 }
             }
-            // THE MOST RECENTLY ACTIVE SESSION'S OWN ACCRUAL, since the fifth
-            // rewrite (`serve::usefulness`'s own "evaluation
-            // debt" section): `doctor` has no session of its own to measure
-            // "how long has THIS session worked here" the way a real Stop
-            // can, but the sidecar now carries every session's own accrued
-            // total (`ProjectEvalState::sessions`), so the most recently
-            // active one - by `last_event_unix` - is the closest cold read
-            // gets to an honest answer, named explicitly as an
-            // approximation rather than silently guessed at. Silent when the
-            // sidecar holds no session yet for this project (a fresh
-            // sidecar, or one written before this field existed) - there is
-            // nothing to name, not an error.
+            // THE MOST RECENTLY ACTIVE SESSION'S OWN ACCRUAL. `doctor` has no session of its own to
+            // measure "how long has THIS session worked here" the way a real Stop can, but the sidecar
+            // carries every session's accrued total (`ProjectEvalState::sessions`), so the session
+            // most recently active (by `last_event_unix`) is the closest a cold read gets, named
+            // explicitly as an approximation. Silent when the sidecar holds no session for this
+            // project yet: there is nothing to name.
             if let Some((session_id, work)) = serve::usefulness::most_recently_active_session(&state) {
                 let accrued_minutes = work.accrued_secs / 60;
                 let threshold = serve::usefulness::EVAL_FIRST_WORK_MINUTES;
@@ -374,13 +375,9 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                     0 => "already due".to_string(),
                     remaining => format!("due after {remaining} more minute(s) of accrued work"),
                 };
-                // THE REPEAT'S OWN RISK (sixth rewrite - see
-                // `serve::usefulness`'s own "the repeat's own risk" doc
-                // comment): named here too, alongside the accrued minutes, so
-                // a cold read of `doctor` sees exactly what a live Stop would
-                // gate a repeat on - the untested-edit count since the last
-                // test or build run, and whether a context summary has
-                // happened since this session's own last reset.
+                // The untested-edit count since the last test or build run, and whether a context
+                // summary has happened since this session's last reset, are named next to the
+                // accrued minutes so a cold read shows the state the session is in.
                 let week_clause = if covered { " once the week is up" } else { "" };
                 let summary_clause =
                     if work.compacted_since_anchor { "a context summary has happened" } else { "no context summary yet" };

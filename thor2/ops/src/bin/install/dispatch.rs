@@ -154,15 +154,6 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
         }
     }
 
-    // ~/.claude may not exist yet on a machine where Claude Code has never run.
-    // install_hooks writes the file, so its parent has to be there first;
-    // best-effort, because install_hooks reports the real error if it is not.
-    if let Some(parent) = settings.parent() {
-        if !parent.as_os_str().is_empty() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-    }
-
     // A hook pointing at a binary that is not there fails OPEN: the agent
     // carries on and the memory simply never speaks again. Nothing reports
     // that afterwards, and THIS is the only moment it is still visible - so it
@@ -198,6 +189,15 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
         if let Some(refusal) = other_memory_refusal(&settings, &db, cli.move_to_this_store) {
             eprintln!("{refusal}");
             return ExitCode::FAILURE;
+        }
+    }
+
+    // ~/.claude may not exist yet on a machine where Claude Code has never run, and
+    // install_hooks writes the file in it. Made only after every refusal above, so
+    // "Nothing was changed" stays true; install_hooks reports the real error if this fails.
+    if let Some(parent) = settings.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("! could not make the folder {}: {e}", parent.display());
         }
     }
 
@@ -252,13 +252,18 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
             if let Some(home) = serve::claude_dirs::home_dir() {
-                let _ = serve::inventory::snapshot_loose_now(&db, &home);
+                if let Err(e) = serve::inventory::snapshot_loose_now(&db, &home) {
+                    println!("  ! could not note the loose files that exist now ({e}); the tidy step may ask about files that vanished later");
+                }
             }
         }
         Ok(StoreOutcome::AlreadyThere) => {
             // A starting note an earlier run could not store is tried again. Only
             // those: a memory that was complete is never seeded again.
-            let owed = ops::install::seeding_owed(&db);
+            let owed = ops::install::seeding_owed(&db).unwrap_or_else(|e| {
+                println!("  ! {e}");
+                Vec::new()
+            });
             if owed.is_empty() {
                 println!("= your memory was already there; nothing in it was touched");
             } else {

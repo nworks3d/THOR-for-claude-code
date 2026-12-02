@@ -58,25 +58,33 @@ pub(crate) fn starting_notes(claude_json: Option<&Path>, paths: &crate::question
 pub(crate) const SEED_PENDING_SUFFIX: &str = ".seed-pending.json";
 
 pub(crate) fn seed_pending_path(db: &Path) -> PathBuf {
-    let mut name = db.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(SEED_PENDING_SUFFIX);
-    db.with_file_name(name)
+    thor_core::sidecar::named_after(db, SEED_PENDING_SUFFIX)
 }
 
 /// The ids of the starting notes still owed to this memory: the ones an earlier
-/// run could not store. Empty when nothing is owed.
-pub fn seeding_owed(db: &Path) -> Vec<String> {
-    fs::read_to_string(seed_pending_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// run could not store. Empty when nothing is owed; an `Err` when the list is
+/// there but cannot be read, because then nobody knows what is owed.
+pub fn seeding_owed(db: &Path) -> anyhow::Result<Vec<String>> {
+    let path = seed_pending_path(db);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(anyhow::anyhow!("the list of starting notes still owed ({}) could not be read: {e}", path.display())),
+    };
+    serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("the list of starting notes still owed ({}) is damaged: {e}", path.display()))
 }
 
 /// Write down which starting notes are still owed, or remove the file when none is.
-pub(crate) fn note_what_is_owed(db: &Path, owed: &[String]) {
+pub(crate) fn note_what_is_owed(db: &Path, owed: &[String]) -> anyhow::Result<()> {
     let path = seed_pending_path(db);
     if owed.is_empty() {
-        let _ = fs::remove_file(&path);
-    } else if let Ok(text) = serde_json::to_string(owed) {
-        let _ = serve::store_dir::write(&path, text);
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
     }
+    serve::store_dir::write(&path, serde_json::to_string(owed)?)?;
+    Ok(())
 }
 
 /// Store the starting notes (all of them, or only those in `only`) and remember
@@ -99,8 +107,11 @@ pub(crate) fn seed_items(
         Ok(store) => store,
         Err(e) => {
             // Nothing could be stored: all of it is owed.
-            note_what_is_owed(db, &wanted.iter().map(|item| item.id.clone()).collect::<Vec<_>>());
-            return Err(e.into());
+            let all = wanted.iter().map(|item| item.id.clone()).collect::<Vec<_>>();
+            return Err(match note_what_is_owed(db, &all) {
+                Ok(()) => e.into(),
+                Err(list) => anyhow::anyhow!("{e}; and the list of starting notes still owed could not be written either: {list}"),
+            });
         }
     };
     let mut out = Vec::new();
@@ -119,7 +130,7 @@ pub(crate) fn seed_items(
     // What is still not in is what stays owed. (An id this version does not know,
     // on a list a newer one wrote, is not owed by this version and drops off.)
     let owed: Vec<String> = out.iter().filter(|s| !s.stored).map(|s| s.id.clone()).collect();
-    note_what_is_owed(db, &owed);
+    note_what_is_owed(db, &owed)?;
     Ok(out)
 }
 
@@ -131,7 +142,7 @@ pub fn retry_owed_seeding(
     claude_json: Option<&Path>,
     paths: &crate::questionnaire::Paths,
 ) -> anyhow::Result<Vec<SeededItem>> {
-    let owed = seeding_owed(db);
+    let owed = seeding_owed(db)?;
     if owed.is_empty() {
         return Ok(Vec::new());
     }

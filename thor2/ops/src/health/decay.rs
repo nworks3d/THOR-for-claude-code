@@ -162,7 +162,7 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
             {
                 // An absolute path is somewhere else on this machine, not in
                 // the checkout, so it is not this line's business.
-                if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                if model::checkout::is_absolute_path(value) {
                     continue;
                 }
                 let relative = value.replace('\\', "/");

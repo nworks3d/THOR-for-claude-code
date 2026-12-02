@@ -18,6 +18,11 @@ pub(crate) fn switch_db(db: Option<PathBuf>, flag: &str, word: &str) -> Result<P
         eprintln!("name the memory to set this for: install {flag} {word} --db <your memory>");
         return Err(ExitCode::from(2));
     };
+    require_memory(db)
+}
+
+/// The memory file must really be there: a switch on a wrong path must change nothing.
+pub(crate) fn require_memory(db: PathBuf) -> Result<PathBuf, ExitCode> {
     if !db.is_file() {
         eprintln!(
             "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
@@ -233,25 +238,14 @@ pub(crate) fn set_reply_rules_only(db: Option<PathBuf>, word: &str) -> ExitCode 
 /// that are about helpers) and nothing else.
 pub(crate) fn set_helpers_only(db: Option<PathBuf>, word: &str) -> ExitCode {
     use ops::install::{set_helpers, HelperChange};
-    let on = match word {
-        "on" => true,
-        "off" => false,
-        other => {
-            eprintln!("helper-agent mode is 'on' or 'off', not '{other}'. Example: install --set-helpers on --db <your memory>");
-            return ExitCode::from(2);
-        }
+    let on = match on_off(word, "helper-agent mode", "--set-helpers") {
+        Ok(on) => on,
+        Err(code) => return code,
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-helpers {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-helpers", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     let changes = match set_helpers(&db, on) {
         Ok(changes) => changes,
         Err(e) => {
@@ -353,25 +347,14 @@ pub(crate) fn print_changelog_question(db: &Path, key: &str, here: &Path) {
 pub(crate) fn set_changelog_flow_only(db: Option<PathBuf>, word: &str) -> ExitCode {
     use ops::install::{set_changelog_flow, FlowNoteChange};
     use serve::changelog_flow::Change;
-    let on = match word {
-        "on" => true,
-        "off" => false,
-        other => {
-            eprintln!("the changelog flow is 'on' or 'off', not '{other}'. Example: install --set-changelog-flow on --db <your memory>");
-            return ExitCode::from(2);
-        }
+    let on = match on_off(word, "the changelog flow", "--set-changelog-flow") {
+        Ok(on) => on,
+        Err(code) => return code,
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-changelog-flow {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-changelog-flow", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     serve::project::load_known_scopes(&db);
     let Some(top) = serve::project::git_root(&here) else {

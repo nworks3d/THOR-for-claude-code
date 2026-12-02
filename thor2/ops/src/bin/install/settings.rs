@@ -6,17 +6,10 @@ use super::*;
 /// refusal changes nothing.
 pub(crate) fn set_work_folders_only(db: Option<PathBuf>, temp: Option<&str>, tools: Option<&str>) -> ExitCode {
     use serve::work_folders::{check_folder, path, set_temp_folder, set_tools_folder};
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-temp-folder <full path of the folder> --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-temp-folder", "<folder or off>") {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     // None = switch off, Some = the checked folder.
     let mut chosen: Vec<(&str, Option<String>)> = Vec::new();
     for (flag, value) in [("--set-temp-folder", temp), ("--set-tools-folder", tools)] {
@@ -104,17 +97,10 @@ pub(crate) fn set_language_only(db: Option<PathBuf>, word: &str) -> ExitCode {
         );
         return ExitCode::from(2);
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-language {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-language", &word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     match serve::plan::set_reply_language(&db, code) {
         Ok(()) => {
             match code.and_then(serve::respond::language_name) {
@@ -139,25 +125,14 @@ pub(crate) fn set_language_only(db: Option<PathBuf>, word: &str) -> ExitCode {
 
 /// `install --set-recording on|off`: write the switch and nothing else.
 pub(crate) fn set_recording_only(db: Option<PathBuf>, word: &str) -> ExitCode {
-    let on = match word {
-        "on" => true,
-        "off" => false,
-        other => {
-            eprintln!("recording is 'on' or 'off', not '{other}'. Example: install --set-recording off --db <your memory>");
-            return ExitCode::from(2);
-        }
+    let on = match on_off(word, "recording", "--set-recording") {
+        Ok(on) => on,
+        Err(code) => return code,
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-recording {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-recording", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     match serve::plan::set_recording(&db, on) {
         Ok(()) if on => {
             println!("recording switched on for {}: real tool calls and replies are kept again, on this machine only, redacted, for 30 days", db.display());
@@ -185,17 +160,10 @@ pub(crate) fn set_backup_only(db: Option<PathBuf>, settings: Option<PathBuf>, wo
         eprintln!("say where the backup goes: install --set-backup local (on this machine), a folder or address, or off. Example: install --set-backup local --db <your memory>");
         return ExitCode::from(2);
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to back up: install --set-backup {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-backup", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     let Some(settings) = settings.or_else(default_settings_path) else {
         eprintln!("could not find your home directory to place settings.json - name it with --settings");
         return ExitCode::FAILURE;
@@ -294,25 +262,14 @@ pub(crate) fn set_backup_only(db: Option<PathBuf>, settings: Option<PathBuf>, wo
 
 /// `install --set-weekly-check on|off`: write the switch and nothing else.
 pub(crate) fn set_weekly_check_only(db: Option<PathBuf>, word: &str) -> ExitCode {
-    let on = match word {
-        "on" => true,
-        "off" => false,
-        other => {
-            eprintln!("the weekly check is 'on' or 'off', not '{other}'. Example: install --set-weekly-check off --db <your memory>");
-            return ExitCode::from(2);
-        }
+    let on = match on_off(word, "the weekly check", "--set-weekly-check") {
+        Ok(on) => on,
+        Err(code) => return code,
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set this for: install --set-weekly-check {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-weekly-check", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name).              Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     match serve::plan::set_weekly_check(&db, on) {
         Ok(()) => {
             println!("weekly check set to '{word}' for {}", db.display());
@@ -331,18 +288,10 @@ pub(crate) fn set_plan_only(db: Option<PathBuf>, word: &str) -> ExitCode {
         eprintln!("the plan is 'max' or 'small' (Pro and anything smaller), not '{word}'. Example: install --set-plan small --db <your memory>");
         return ExitCode::from(2);
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set the plan for: install --set-plan {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-plan", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). \
-             Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     // Told by the user: `confirmed` when Claude Code's file had a tier to
     // confirm, `asked` when it had none.
     let found = default_user_mcp_path().map(|p| serve::plan::detect_in(&p));
@@ -373,18 +322,10 @@ pub(crate) fn set_mode_only(db: Option<PathBuf>, word: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some(db) = db else {
-        eprintln!("name the memory to set the mode for: install --set-mode {word} --db <your memory>");
-        return ExitCode::from(2);
+    let db = match switch_db(db, "--set-mode", word) {
+        Ok(db) => db,
+        Err(code) => return code,
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks name). \
-             Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
     let written = match mode {
         Some(mode) => serve::thor_bugs::write_mode(&db, mode),
         None => serve::thor_bugs::write_bug_reports_off(&db),

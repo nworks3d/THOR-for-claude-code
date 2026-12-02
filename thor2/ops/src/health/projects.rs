@@ -313,10 +313,10 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     for ((project, _path), checks) in &by_file {
         let Some(base) = roots.get(project) else { continue };
         let decided = |o: model::check::Outcome| matches!(o, model::check::Outcome::Holds | model::check::Outcome::Fails);
-        for i in 0..checks.len() {
-            for j in (i + 1)..checks.len() {
-                let outcome_a = model::check::run(&checks[i], base);
-                let outcome_b = model::check::run(&checks[j], base);
+        // Each check is run once, however many pairs it is in.
+        let outcomes: Vec<model::check::Outcome> = checks.iter().map(|check| model::check::run(check, base)).collect();
+        for (i, &outcome_a) in outcomes.iter().enumerate() {
+            for &outcome_b in &outcomes[i + 1..] {
                 if decided(outcome_a) && decided(outcome_b) && outcome_a != outcome_b {
                     disagreeing += 1;
                 }

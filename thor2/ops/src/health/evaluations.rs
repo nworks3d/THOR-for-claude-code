@@ -83,14 +83,25 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
 /// evaluation - a code constant, named on every doctor run so a flip can
 /// never go unseen.
 pub fn cadence_line(db: &Path) -> String {
-    if !serve::plan::weekly_check_on(db) {
-        return format!("{} - switched off in the first-session questions", serve::usefulness::cadence_clause(serve::usefulness::EvalCadence::Off));
+    let cadence = cadence_of(db);
+    if cadence == serve::usefulness::EvalCadence::Off {
+        return format!("{} - switched off in the first-session questions", serve::usefulness::cadence_clause(cadence));
     }
-    let (cadence, how) = match serve::plan::read(db) {
-        Some((plan, source)) => (serve::usefulness::cadence_for(plan), format!("plan {} ({})", plan.word(), source.word())),
-        None => (serve::usefulness::cadence_for(serve::plan::Plan::Small), "no plan on record, so the cheap weekly rhythm".to_string()),
+    let how = match serve::plan::read(db) {
+        Some((plan, source)) => format!("plan {} ({})", plan.word(), source.word()),
+        None => "no plan on record, so the cheap weekly rhythm".to_string(),
     };
     format!("{} - {how}", serve::usefulness::cadence_clause(cadence))
+}
+
+/// The rule that decides when a project owes its evaluation: off, or the one of the plan on
+/// record (the cheap weekly one without a plan).
+fn cadence_of(db: &Path) -> serve::usefulness::EvalCadence {
+    if !serve::plan::weekly_check_on(db) {
+        return serve::usefulness::EvalCadence::Off;
+    }
+    let plan = serve::plan::read(db).map(|(plan, _)| plan).unwrap_or(serve::plan::Plan::Small);
+    serve::usefulness::cadence_for(plan)
 }
 
 /// `cadence_line`, and for the checkout's project the reason it is on the daily
@@ -98,15 +109,7 @@ pub fn cadence_line(db: &Path) -> String {
 pub fn cadence_line_for(db: &Path, project: Option<&str>) -> String {
     let line = cadence_line(db);
     let Ok(store) = open_store(db) else { return line };
-    let cadence = if serve::plan::weekly_check_on(db) {
-        match serve::plan::read(db) {
-            Some((plan, _)) => serve::usefulness::cadence_for(plan),
-            None => serve::usefulness::cadence_for(serve::plan::Plan::Small),
-        }
-    } else {
-        serve::usefulness::EvalCadence::Off
-    };
-    match serve::usefulness::rot_clause(&store, cadence, project) {
+    match serve::usefulness::rot_clause(&store, cadence_of(db), project) {
         Some(clause) => format!("{line}{clause}"),
         None => line,
     }

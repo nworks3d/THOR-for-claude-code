@@ -107,14 +107,10 @@ pub(crate) fn register_only(db: Option<PathBuf>, per_machine: bool, ask_main: bo
         );
         return ExitCode::from(2);
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks \
-             name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
+    let db = match require_memory(db) {
+        Ok(db) => db,
+        Err(code) => return code,
+    };
     let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     serve::project::load_known_scopes(&db);
     let existing = serve::project::git_root(&here)

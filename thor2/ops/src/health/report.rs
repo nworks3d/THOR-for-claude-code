@@ -247,10 +247,11 @@ pub enum GateVerdict {
     Failing,
 }
 
-/// Decide `--gate`'s verdict, reusing exactly the computations the plain-
-/// language lines above already do - never a second evaluation of what they
-/// evaluate. This function is the one place that decides which finding is
-/// gate-worthy; `doctor` only turns its answer into an exit code.
+/// Decide `--gate`'s verdict with the same functions (`decay_check`, `chain_intact`) the
+/// plain-language lines above use, so the verdict and the printed lines cannot disagree.
+/// It runs them once more after the report (the decay scan is read twice with `--gate`).
+/// This function is the one place that decides which finding is gate-worthy; `doctor` only
+/// turns its answer into an exit code.
 ///
 /// FAILS the gate (`Failing`):
 ///
