@@ -89,21 +89,12 @@ pub fn record_held_hook_faults_at(db: &Path) -> usize {
     }
 }
 
-/// The lines of `file` that hold `needle`, as `fs::read_to_string(file)` followed
-/// by `str::lines` would find them, read in one streaming pass instead of
-/// holding the whole file: `None` when the file cannot be read or is not valid
-/// UTF-8 anywhere (as `read_to_string` then fails), so a caller skips the file
-/// exactly as before. The cheap byte search comes first; only a line that holds
-/// the needle is turned into a `String`.
-#[cfg(test)]
-pub(crate) fn lines_containing(file: &Path, needle: &[u8]) -> Option<Vec<String>> {
-    lines_containing_from(file, needle, 0).map(|(found, _)| found.into_iter().map(|(_, line)| line).collect())
-}
-
-/// `lines_containing`, each line with the byte position it starts at, from byte `start` (the start of a line), also answering
+/// The lines of `file` that hold `needle`, each with the byte position it starts at, from byte `start` (the start of a line), also answering
 /// where the last COMPLETE line ends: a last line without its newline may still
-/// be growing, so the next read starts at its front.
-fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<(u64, String)>, u64)> {
+/// be growing, so the next read starts at its front. A line that is not valid UTF-8
+/// is read with its bad bytes replaced; it never ends the read. `None` when the file
+/// cannot be opened or read.
+pub(crate) fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<(u64, String)>, u64)> {
     use std::io::{Seek, SeekFrom};
     let mut handle = std::fs::File::open(file).ok()?;
     if start > 0 {
@@ -123,11 +114,10 @@ fn lines_containing_from(file: &Path, needle: &[u8], start: u64) -> Option<(Vec<
         if raw.last() == Some(&b'\n') {
             end = at + raw.len() as u64;
         }
-        let text = std::str::from_utf8(&raw).ok()?;
-        let line = text.strip_suffix('\n').unwrap_or(text);
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if finder.find(line.as_bytes()).is_some() {
-            found.push((at, line.to_string()));
+        let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if finder.find(line).is_some() {
+            found.push((at, String::from_utf8_lossy(line).into_owned()));
         }
         at += raw.len() as u64;
     }

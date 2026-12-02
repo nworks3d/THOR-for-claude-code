@@ -69,7 +69,12 @@ pub(crate) fn machine_pass_until(
         // point says so, naming every carrying session with its date.
         let carried_by = model::store::carriers_of(store, project, blocker.subject(), i64::MAX);
         let text = point_text(store, project, blocker, rules, reached_all, &carried_by);
-        let _ = model::store::write_machine_point(store, eval_machine(), &session, project, blocker, &text);
+        // A point that could not be written is not live, so it is not listed as one; the next
+        // start writes it again.
+        if let Err(e) = model::store::write_machine_point(store, eval_machine(), &session, project, blocker, &text) {
+            eprintln!("THOR: the open point of '{project}' could not be written: {e:?}");
+            continue;
+        }
         machine.points.push(MachinePoint {
             id: model::store::machine_point_id(project, blocker),
             blocker: MachineBlocker::of(blocker),

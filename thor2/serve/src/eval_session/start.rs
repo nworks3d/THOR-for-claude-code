@@ -252,7 +252,7 @@ pub fn try_begin_until(
             now,
             model::store::EVALUATION_OPEN_HOURS * 60,
         );
-        let at_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+        let at_seq = store.log_tip().map_err(|_| StartRefused::Store)?;
         let superseded = model::store::FrozenSuperseded { by_session: session_id.to_string(), at_seq, idle_minutes };
         // A record that cannot be written leaves the other one open: no fresh
         // start beside it.

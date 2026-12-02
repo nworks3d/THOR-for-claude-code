@@ -36,7 +36,7 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
     // hold, so this Stop says so and does not hold; the next turn's first
     // Stop records a mark.
     let mark = read_turn_marks(db_path).remove(session_id);
-    let tip = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let tip = store.log_tip().ok()?;
     let progressed = mark.as_ref().is_some_and(|m| session_did_something_since(&store, session_id, m.at_seq));
     let holds = mark.as_ref().map_or(0, |m| m.holds);
     let may_hold = progressed && holds < REHOLD_MAX;

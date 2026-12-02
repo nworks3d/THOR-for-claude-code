@@ -159,11 +159,11 @@ fn the_cursor_moves_forward_only_and_per_project() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     assert_eq!(cursor_of(&db, "Demo App"), None);
-    advance_cursor(&db, "Demo App", 5_000);
-    advance_cursor(&db, "Demo App", 3_000);
+    advance_cursor(&db, "Demo App", 5_000).unwrap();
+    advance_cursor(&db, "Demo App", 3_000).unwrap();
     assert_eq!(cursor_of(&db, "demo-app"), Some(5_000), "spelling does not make a second project");
     assert_eq!(cursor_of(&db, "other"), None);
-    advance_cursor(&db, "Demo App", 0);
+    advance_cursor(&db, "Demo App", 0).unwrap();
     assert_eq!(cursor_of(&db, "Demo App"), Some(5_000));
 }
 
@@ -428,10 +428,9 @@ fn a_time_box_that_runs_out_freezes_nothing_and_the_next_call_finishes_the_same_
     let whole = freeze(&db, Some(&root), "demo", now).unwrap().expect("a list");
     assert!(!progress_path(&db, "demo").exists(), "a finished read leaves no progress behind");
     assert_eq!(whole.total, 50);
-    TIME_BOX_OVERRIDE.with(|c| c.set(Some(Duration::ZERO)));
     let mut pending = 0;
     let got = loop {
-        match freeze(&db, Some(&root), "demo", now) {
+        match freeze_within(&db, Some(&root), "demo", now, Duration::ZERO) {
             Err(Pending) => {
                 pending += 1;
                 assert!(progress_path(&db, "demo").is_file(), "the progress is saved");
@@ -440,7 +439,6 @@ fn a_time_box_that_runs_out_freezes_nothing_and_the_next_call_finishes_the_same_
             Ok(frozen) => break frozen.expect("a list"),
         }
     };
-    TIME_BOX_OVERRIDE.with(|c| c.set(None));
     assert!(pending > 1, "{pending}");
     assert_eq!(got, whole);
     assert!(!progress_path(&db, "demo").exists(), "progress is removed once the list is whole");

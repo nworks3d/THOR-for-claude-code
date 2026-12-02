@@ -185,30 +185,32 @@ pub(crate) fn self_proof_of(store: &EventStore, event: &Event) -> Option<String>
     own.then(|| format!("{OWN_CHECK_WHY}: session {session} set this rule's check at log seq {}", setter.seq))
 }
 
-/// The write that set the check in force just before log seq `seq` on
-/// `events` (one item's own log): the last create or revise before `seq`
-/// whose check differs from the one before it. `None` when no check was in
-/// force then.
-fn check_setter_before(events: &[Event], seq: i64) -> Option<&Event> {
-    let mut logged: Option<Option<Check>> = None;
-    let mut setter: Option<&Event> = None;
-    for e in events.iter().filter(|e| e.seq < seq) {
+/// The last write on `events` (one item's own log) that changed the item's check, with the check
+/// it left in force: a create or revise whose check differs from the one before it. `None` when
+/// the item was never written or was retracted last.
+fn last_check_change<'a>(events: &[&'a Event]) -> Option<(&'a Event, Option<Check>)> {
+    let mut change: Option<(&'a Event, Option<Check>)> = None;
+    for &e in events {
         match e.kind {
             EventKind::FactCreated | EventKind::FactRevised => {
                 let Ok(item) = model::store::parse_body(&e.body) else { continue };
-                if logged.as_ref() != Some(&item.check) {
-                    setter = item.check.is_some().then_some(e);
-                    logged = Some(item.check);
+                if change.as_ref().map(|(_, check)| check) != Some(&item.check) {
+                    change = Some((e, item.check));
                 }
             }
-            EventKind::FactRetracted => {
-                logged = None;
-                setter = None;
-            }
+            EventKind::FactRetracted => change = None,
             _ => {}
         }
     }
-    setter
+    change
+}
+
+/// The write that set the check in force just before log seq `seq` on
+/// `events`: the last create or revise before `seq` whose check differs from
+/// the one before it. `None` when no check was in force then.
+fn check_setter_before(events: &[Event], seq: i64) -> Option<&Event> {
+    let before: Vec<&Event> = events.iter().filter(|e| e.seq < seq).collect();
+    last_check_change(&before).filter(|(_, check)| check.is_some()).map(|(e, _)| e)
 }
 
 /// Verify and record every refusal of `session` that has no recorded verdict
@@ -220,12 +222,11 @@ pub fn record_refusal_verifications(store: &mut EventStore, session: &str) -> us
 
 /// `record_refusal_verifications` against the transcripts under `root`.
 pub fn record_refusal_verifications_in(store: &mut EventStore, session: &str, root: Option<&Path>) -> usize {
-    let Ok(refusals) = store.events_of_kinds(&[EventKind::GateRefused], 0) else { return 0 };
-    let mine: Vec<Event> = refusals.into_iter().filter(|e| e.session_id == session).collect();
+    let Ok(mine) = store.events_of_kinds_in_session(&[EventKind::GateRefused], session) else { return 0 };
     if mine.is_empty() {
         return 0;
     }
-    let Ok(stood_aside) = store.events_of_kinds(&[EventKind::GateStoodAside], 0) else { return 0 };
+    let Ok(stood_aside) = store.events_of_kinds_in_session(&[EventKind::GateStoodAside], session) else { return 0 };
     let done = model::store::recorded_refusal_verdicts(&stood_aside);
     let mut recorded = 0;
     for event in mine.iter().filter(|e| !done.contains_key(&e.seq)) {
@@ -249,28 +250,10 @@ pub fn record_refusal_verifications_in(store: &mut EventStore, session: &str, ro
 /// The seq from which `item`'s current check has stood unchanged on `events`
 /// (the item's own log), or `i64::MAX` when the log does not hold that check.
 pub fn check_since(events: &[Event], check: Option<&Check>) -> i64 {
-    let mut logged: Option<Option<Check>> = None;
-    let mut since = i64::MAX;
-    for e in events {
-        match e.kind {
-            EventKind::FactCreated | EventKind::FactRevised => {
-                let Ok(item) = model::store::parse_body(&e.body) else { continue };
-                if logged.as_ref() != Some(&item.check) {
-                    since = e.seq;
-                    logged = Some(item.check);
-                }
-            }
-            EventKind::FactRetracted => {
-                logged = None;
-                since = i64::MAX;
-            }
-            _ => {}
-        }
-    }
-    if logged.as_ref().map(|c| c.as_ref()) == Some(check) {
-        since
-    } else {
-        i64::MAX
+    let all: Vec<&Event> = events.iter().collect();
+    match last_check_change(&all) {
+        Some((e, standing)) if standing.as_ref() == check => e.seq,
+        _ => i64::MAX,
     }
 }
 

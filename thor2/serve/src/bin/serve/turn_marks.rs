@@ -41,19 +41,12 @@ pub(crate) fn read_turn_marks(db: &Path) -> std::collections::BTreeMap<String, T
     std::fs::read_to_string(turn_marks_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// Keeps `mark` as the session's entry; false when the file could not be updated.
 pub(crate) fn write_turn_mark(db: &Path, session_id: &str, mark: TurnMark) -> bool {
-    let path = turn_marks_path(db);
-    let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
-    // A file that cannot be read right now is kept as it is; one that does not parse is set aside.
-    let Some(existing) = serve::store_dir::read_json_for_update::<std::collections::BTreeMap<String, TurnMark>>(&path) else {
-        return false;
-    };
-    let mut all = existing.unwrap_or_default();
-    all.insert(session_id.to_string(), mark);
-    match serde_json::to_string(&all) {
-        Ok(text) => serve::store_dir::write(&turn_marks_path(db), text).is_ok(),
-        Err(_) => false,
-    }
+    serve::store_dir::update_json(&turn_marks_path(db), |all: &mut std::collections::BTreeMap<String, TurnMark>| {
+        all.insert(session_id.to_string(), mark);
+    })
+    .is_ok()
 }
 
 /// The marks in the turn mark's `announced` list for the no-project line (said
@@ -117,9 +110,7 @@ pub(crate) fn said_key(line: &str) -> String {
 
 /// Says `line` to the session ONCE: `Some(line)` the first time, `None` on every
 /// later Stop until the line itself changes (a new report id, a new install
-/// time). Field test 14, C5: the same "report is on file but does not count"
-/// line went out on 14 Stops in two hours. Remembered in the session's turn
-/// mark, beside the void notices.
+/// time). Remembered in the session's turn mark, beside the void notices.
 pub(crate) fn said_once(db_path: &Path, session_id: &str, line: String) -> Option<String> {
     let key = said_key(&line);
     said_once_keyed(db_path, session_id, &key, line)
@@ -149,7 +140,7 @@ pub(crate) fn said_once_keyed(db_path: &Path, session_id: &str, key: &str, line:
 /// was already announced to the session stays announced).
 pub(crate) fn record_turn_mark(db: &Path, session_id: &str) {
     let Ok(store) = serve::store_dir::open_existing(db) else { return };
-    let at_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let Ok(at_seq) = store.log_tip() else { return };
     let announced = read_turn_marks(db).remove(session_id).map(|m| m.announced).unwrap_or_default();
     write_turn_mark(db, session_id, TurnMark { at_seq, holds: 0, announced });
 }

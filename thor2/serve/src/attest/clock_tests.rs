@@ -131,7 +131,7 @@ fn a_first_turn_that_only_read_files_is_told_from_the_others() {
     assert!(!first_turn_only_read_in(&lines(&second_prompt)), "only the first turn is protected");
     let no_calls = [typed("what is 2+2")];
     assert!(!first_turn_only_read_in(&lines(&no_calls)), "no reads, nothing to protect");
-    assert!(!first_turn_only_read_in(&[]));
+    assert!(!first_turn_only_read_in(Vec::<&str>::new()));
     let compacted = [
         serde_json::json!({"type": "user", "isCompactSummary": true, "message": {"role": "user", "content": "summary"}}).to_string(),
         typed("go"),
@@ -147,7 +147,7 @@ fn a_first_turn_that_only_read_files_is_told_from_the_others() {
         .to_string(),
     ];
     assert!(first_turn_only_read_in(&lines(&helper_ran_a_command)), "a helper's own lines are not this session's turn");
-    assert!(!first_turn_only_read_in(&["not json".to_string(), typed("go")]), "no calls, no claim");
+    assert!(!first_turn_only_read_in(["not json".to_string(), typed("go")]), "no calls, no claim");
 }
 
 #[test]

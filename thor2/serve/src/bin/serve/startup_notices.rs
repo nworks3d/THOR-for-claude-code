@@ -12,46 +12,9 @@ pub(crate) fn current_project_from_cwd() -> Option<String> {
 
 // --------------------------------------------------------------------- hook
 
-/// Everything the hook channel does that could possibly fail, collapsed to
-/// "nothing to say" on any of it: a bad payload, a missing/corrupt store, or
-/// nothing matching. Never panics by design, but see `cmd_hook` for the
-/// belt-and-braces around a panic anyway.
-///
-/// This is the ONE real production delivery boundary for surfaces 1, 2 and
-/// 3 (CONTRACT.md: "elke levering aan oppervlak 1, 2 of 3 legt vast dat het
-/// item gevuurd heeft") - every branch below that returns a block also
-/// records delivery for exactly the ids shown, via the same
-/// `deliver::record_delivery` call. `check`/`why`/`Prompt`/`SessionStart`
-/// (the human-facing preview commands) call the identical selection
-/// functions but never this one, so a dry run never inflates "how often did
-/// this actually fire".
-/// What a hook run produces. THREE shapes, because the Response Guard's own
-/// two verdicts each speak a different language from the injection surfaces,
-/// and from each other: the surfaces hand the model `additionalContext`, a
-/// BLOCK hands it a `decision`, and a WARN hands the
-/// OWNER a top-level `systemMessage` and the model an `additionalContext`,
-/// both carrying the same text, never a `decision` - see `Warn`'s own doc
-/// comment below for what Claude Code's own hooks documentation confirms
-/// about this shape, and the one question it still leaves open.
-/// One line for the owner when this project's memory has quietly rotted,
-/// or nothing at all.
-///
-/// Counts two things against the checkout this session started in: anchors
-/// that resolve to no file (those facts fire NOWHERE) and checks that now
-/// come out FALSE. Both accumulate while nobody is writing, which is
-/// exactly when no gate is watching.
-///
-/// Debounced to once a day through a stamp file beside the store, for the
-/// same reason the backup hook debounces: a line that appears every single
-/// session stops being read by the third one.
-///
-/// SILENT ON EVERY FAILURE, per R5's read-and-inject policy: no checkout, no
-/// git root, an unreadable stamp, a check that cannot run - all of it means
-/// no notice, never a guess and never an error on this channel.
 /// The binary named `name` sitting next to this one, with the platform's own
-/// executable suffix. Mirrors `ops::install`'s own `sibling` helper: nothing
-/// in this deployment is ever on PATH, so a message that names a bare
-/// command someone could type is not actually runnable without this.
+/// executable suffix: nothing in this deployment is on PATH, so a message that names a bare
+/// command someone could type is not runnable without it.
 pub(crate) fn sibling(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
@@ -84,12 +47,25 @@ pub(crate) fn not_started_in_a_stale_session(stale_line: &str) -> String {
     format!("[THOR] No evaluation was started in this session. {stale_line}")
 }
 
+/// One line for the owner when this project's memory has quietly rotted,
+/// or nothing at all.
+///
+/// Counts two things against the checkout this session started in: anchors
+/// that resolve to no file (those facts fire NOWHERE) and checks that now
+/// come out FALSE. Both accumulate while nobody is writing, which is
+/// exactly when no gate is watching.
+///
+/// The scan runs once a day, however it ends: a stamp file beside the store is written after
+/// it, so a healthy project is not scanned at every session start either.
+///
+/// Silent on every failure: no checkout, no git root, an unreadable stamp, a check that cannot
+/// run - all of it means no notice, never a guess and never an error on this channel.
 pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) -> Option<String> {
     let cwd = cwd?;
     let root = project::git_root(cwd).or_else(|| project::plain_root(cwd))?;
     let project = project::resolve_project(&root)?;
 
-    let stamp = db.with_file_name("decay-notice.stamp");
+    let stamp = thor_core::sidecar::beside(db, "decay-notice.stamp");
     let today = time::now_iso8601().get(..10)?.to_string();
     if std::fs::read_to_string(&stamp).ok().map(|s| s.trim().to_string()) == Some(today.clone()) {
         return None;
@@ -121,7 +97,7 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
                 value,
             } = binding
             {
-                if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                if model::checkout::is_absolute_path(value) {
                     continue;
                 }
                 if !root.join(value.replace('\\', "/")).exists() {
@@ -163,27 +139,17 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
             let _ = serve::store_dir::write(&stale_path, text);
         }
     }
+    // This scan is the only thing that looks at EVERY fact of a project, including the ones whose
+    // file nobody touched. The findings go into `absent_guard`'s staleness sidecar, which
+    // `serve::stale_guard` reads at Stop and asks about one at a time. Only FAILING proofs go in:
+    // a dead anchor means a fact fires nowhere, which is not evidence that it is wrong, and some
+    // of them are dead on purpose.
+    let stamped = serve::store_dir::write(&stamp, &today);
     if dead == 0 && failing == 0 {
         return None;
     }
-
-    // WHY THIS WRITES INTO THE SAME SIDECAR THE FILE GUARD USES. Until now
-    // this scan was a dead end: it is the only thing that looks at EVERY
-    // fact of a project, including the ones whose file nobody touched, and
-    // all it did was print a count. The two Stop-time guards that actually
-    // make somebody act only ever saw what was written during the turn. So
-    // the mechanism that finds the rot could not ask, and the mechanisms
-    // that ask could not see it - which is exactly why a session only ever
-    // worked on staleness when the owner brought it up himself.
-    //
-    // Handing the findings to `absent_guard`'s staleness sidecar closes that
-    // without inventing a second loop: `serve::stale_guard` already reads it
-    // at Stop, already asks about one at a time, and already treats an item
-    // as settled once it has been revised or retracted. Only FAILING proofs
-    // go in - a dead anchor means a fact fires nowhere, which is bad but is
-    // not evidence that it is wrong, and some of them are dead on purpose.
-
-    let _ = serve::store_dir::write(&stamp, &today);
+    // A stamp that cannot be written would repeat this notice at every start.
+    stamped.ok()?;
     let doctor = sibling("doctor").unwrap_or_else(|| PathBuf::from("doctor"));
     let checkouts = root.parent().unwrap_or(&root);
     Some(format!(

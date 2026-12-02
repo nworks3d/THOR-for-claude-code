@@ -35,11 +35,10 @@ pub(crate) fn is_thor_tool(name: &str) -> bool {
 /// tools are not deferred leaves no trace until it is used, so such a session
 /// is not asked before then.
 pub fn session_has_connector(files: &[PathBuf]) -> bool {
-    use std::io::{BufRead, BufReader};
+    use std::io::BufReader;
     for file in files {
         let Ok(handle) = std::fs::File::open(file) else { continue };
-        for line in BufReader::new(handle).lines() {
-            let Ok(line) = line else { break };
+        for line in attest::text_lines(BufReader::new(handle)) {
             if !line.contains("mcp__") && !line.contains(QUEUED_PREFIX) {
                 continue;
             }
@@ -99,13 +98,12 @@ pub enum Filing {
 /// The THOR write calls of the session's transcripts, in order, one per tool
 /// use id: (id, tool name as the transcript spells it, input).
 pub(crate) fn thor_write_calls(files: &[PathBuf]) -> Vec<(String, String, Value)> {
-    use std::io::{BufRead, BufReader};
+    use std::io::BufReader;
     let mut seen: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
     for file in files {
         let Ok(handle) = std::fs::File::open(file) else { continue };
-        for line in BufReader::new(handle).lines() {
-            let Ok(line) = line else { break };
+        for line in attest::text_lines(BufReader::new(handle)) {
             if !line.contains("\"tool_use\"") || !line.contains("mcp__") {
                 continue;
             }

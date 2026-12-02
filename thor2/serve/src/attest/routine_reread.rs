@@ -63,7 +63,8 @@ fn fold_path(path: &str) -> String {
 /// (`name:<its name>`).
 fn routine_reads(transcript: &Path) -> Vec<(String, i64)> {
     let mut out = Vec::new();
-    for line in tail_lines(transcript) {
+    let tail = tail_lines(transcript);
+    for line in tail.lines() {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         let Some(at) = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::eval_filing::unix_of_timestamp) else {
             continue;

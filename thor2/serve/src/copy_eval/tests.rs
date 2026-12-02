@@ -190,3 +190,26 @@ fn a_session_shows_the_connector_by_its_calls_its_queued_replies_or_its_tool_lis
     );
     assert!(session_has_connector(&files), "a replica's own reply");
 }
+
+/// Puts a line that is not valid UTF-8 in front of a transcript.
+fn put_bad_line_first(file: &Path) {
+    let mut bytes = b"{\"bad\": \"\xff\xfe\"}\n".to_vec();
+    bytes.extend(std::fs::read(file).unwrap());
+    std::fs::write(file, bytes).unwrap();
+}
+
+#[test]
+fn a_line_that_is_not_utf8_does_not_hide_the_calls_behind_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write_filing(dir.path(), "Judged two notes.", "cap-1");
+    let files = attest::session_transcripts(dir.path(), SESSION);
+    put_bad_line_first(&files[0]);
+    let Filing::Found(att) = find_filing(&files, SESSION, Some("demo")) else { panic!("the filing behind a bad line is not found") };
+    assert_eq!(att.capture_id, "cap-1");
+
+    let other = tempfile::tempdir().unwrap();
+    let called = json!({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__thor__mark", "input": {"id": "x"}}]}});
+    let files = lines_to_transcript(other.path(), &[called]);
+    put_bad_line_first(&files[0]);
+    assert!(session_has_connector(&files), "a THOR call behind a bad line still shows the connector");
+}

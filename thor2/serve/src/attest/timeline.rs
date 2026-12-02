@@ -80,25 +80,37 @@ pub fn main_transcript_of(named: Option<&Path>, root: Option<&Path>, session: &s
     session_transcripts(root?, session).into_iter().find(|p| own(p))
 }
 
-/// The last `TRANSCRIPT_TAIL_BYTES` of `file`, as whole lines.
-pub(crate) fn tail_lines(file: &Path) -> Vec<String> {
+/// The whole lines of the last `TRANSCRIPT_TAIL_BYTES` of a file, held as the bytes read: a line
+/// is turned into text when it is looked at, so no copy of the tail is made per line.
+pub(crate) struct Tail(Vec<u8>);
+
+impl Tail {
+    /// The lines, a line that is not valid UTF-8 read with its bad bytes replaced.
+    pub(crate) fn lines(&self) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+        self.0.split(|b| *b == b'\n').filter(|line| !line.is_empty()).map(|line| String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)))
+    }
+}
+
+/// The last `TRANSCRIPT_TAIL_BYTES` of `file`, from the start of a whole line. Empty when the
+/// file cannot be read.
+pub(crate) fn tail_lines(file: &Path) -> Tail {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut handle) = std::fs::File::open(file) else { return Vec::new() };
+    let Ok(mut handle) = std::fs::File::open(file) else { return Tail(Vec::new()) };
     let len = handle.metadata().map(|m| m.len()).unwrap_or(0);
     let cut = len > TRANSCRIPT_TAIL_BYTES;
     if cut && handle.seek(SeekFrom::Start(len - TRANSCRIPT_TAIL_BYTES)).is_err() {
-        return Vec::new();
+        return Tail(Vec::new());
     }
     let mut bytes = Vec::new();
     if handle.take(TRANSCRIPT_TAIL_BYTES).read_to_end(&mut bytes).is_err() {
-        return Vec::new();
+        return Tail(Vec::new());
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    if cut && !lines.is_empty() {
-        lines.remove(0);
+    if cut {
+        // The first line is cut by the start of the read.
+        let first_whole = bytes.iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| at + 1);
+        bytes.drain(..first_whole);
     }
-    lines
+    Tail(bytes)
 }
 
 /// A search narrows the file to this many bytes before it reads on from there.
@@ -272,7 +284,7 @@ fn timeline_of(root: &Path, session: &str, since_unix: Option<i64>, whole: bool)
         };
         match from {
             Some(start) => for_each_line_from(&file, start, &mut take),
-            None => tail_lines(&file).iter().for_each(|line| take(line)),
+            None => tail_lines(&file).lines().for_each(|line| take(&line)),
         }
     }
     raw.sort_by_key(|(unix, _, _)| *unix);
@@ -349,13 +361,14 @@ pub fn first_turn_only_read(root: &Path, session: &str) -> bool {
     if std::fs::metadata(&main).map_or(true, |m| m.len() > TRANSCRIPT_TAIL_BYTES) {
         return false;
     }
-    first_turn_only_read_in(&tail_lines(&main))
+    first_turn_only_read_in(tail_lines(&main).lines())
 }
 
 /// `first_turn_only_read` over the lines of the main transcript.
-pub(crate) fn first_turn_only_read_in(lines: &[String]) -> bool {
+pub(crate) fn first_turn_only_read_in<L: AsRef<str>>(lines: impl IntoIterator<Item = L>) -> bool {
     let (mut prompts, mut calls) = (0, 0);
     for line in lines {
+        let line = line.as_ref();
         let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
         if entry.get("isSidechain").and_then(|v| v.as_bool()) == Some(true) {
             continue;
