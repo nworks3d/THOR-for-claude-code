@@ -492,7 +492,7 @@ fn evaluation_start_reserved_says_pick_another_id_and_that_lands() {
 fn replica_evaluation_filing_is_queued_with_a_note_on_its_proof_and_still_files_on_the_main_machine() {
     let fx = Fx::new(&["demo"]);
     let inbox = fx.dir().join("inbox.jsonl");
-    let report = json!({"id": "eval-demo-1", "kind": "report", "project": "demo", "tags": ["evaluation-report"], "text": "An evaluation of demo."});
+    let report = json!({"id": "eval-demo-1", "kind": "report", "project": "demo", "tags": ["evaluation-report"], "text": "An evaluation of demo.\nTHOR-CHANGE: none"});
     let mut replica = Replica::start(&fx.db, &inbox);
     let reply = replica.call("remember", report.clone());
     assert!(reply.starts_with("queued for the main machine") && reply.contains("copy-attestation"), "{reply}");
@@ -550,7 +550,7 @@ fn machine_point_reserved_says_it_closes_itself_and_it_holds_nothing_of_the_agen
     // The way on for the agent is to leave it: the point holds no filing
     let mut s = session(&fx);
     let mut filer = s.mcp();
-    let reply = s.call(&mut filer, "remember", report_args("eval-demo-1", "demo", "An evaluation of demo."), "toolu_mp_filing");
+    let reply = s.call(&mut filer, "remember", report_args("eval-demo-1", "demo", "An evaluation of demo.\nTHOR-CHANGE: none"), "toolu_mp_filing");
     assert!(landed(&reply), "a rule held by THOR's own point holds no filing: {reply}");
 }
 
@@ -566,7 +566,7 @@ fn evaluation_still_deciding_says_end_the_turn_once_and_then_it_lands() {
     }
     let mut s = session(&fx);
     let mut mcp = s.mcp();
-    let report = report_args("eval-demo-1", "demo", "An evaluation of demo.");
+    let report = report_args("eval-demo-1", "demo", "An evaluation of demo.\nTHOR-CHANGE: none");
     let reply = s.call(&mut mcp, "remember", report.clone(), "toolu_deciding_1");
     assert!(reply.starts_with("REFUSED:") && reply.contains("THOR is still deciding the old rules - end this turn once and the start note will list what is yours to do"), "{reply}");
     assert_eq!(events_of(&fx.db, "eval-demo-1").len(), 0, "nothing written");
@@ -601,7 +601,7 @@ fn listed(fx: &Fx, id: &str) {
 }
 
 fn demo_report() -> serde_json::Value {
-    report_args("eval-demo-1", "demo", "An evaluation of demo.")
+    report_args("eval-demo-1", "demo", "An evaluation of demo.\nTHOR-CHANGE: none")
 }
 
 #[test]

@@ -25,7 +25,7 @@ use model::item::{Binding, Item, Kind};
 use thor_core::event_store::EventStore;
 
 const REPORT: &str = "eval-demo-2026-09-28";
-const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.";
+const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.\nTHOR-CHANGE: none";
 const NOTE: &str = "pinned-by-script";
 
 fn pinned_note(s: &Session) {

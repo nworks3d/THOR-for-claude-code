@@ -248,7 +248,7 @@ fn eval_report_args(id: &str, project: &str) -> serde_json::Value {
         "eval-3" => "Wednesday audit of the open list, and a note on what still waits.",
         _ => "A new evaluation of this project, with everything settled today.",
     };
-    serde_json::json!({"id": id, "kind": "report", "project": project, "tags": ["evaluation-report"], "text": text})
+    serde_json::json!({"id": id, "kind": "report", "project": project, "tags": ["evaluation-report"], "text": format!("{text}\nTHOR-CHANGE: none")})
 }
 
 // ------------------------------------------------------------------ B1

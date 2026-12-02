@@ -319,6 +319,19 @@ struct Cli {
     )]
     set_tools_folder: Option<String>,
 
+    /// Set ONLY the project that maintains THOR itself, and nothing else. A
+    /// project whose working copy holds THOR's own source needs no setup; this
+    /// names one that does not (a project of its own that works on a THOR
+    /// fork, say). Give its name, or `off` to remove the name. That project's
+    /// sessions are then told about the THOR changes the evaluations of other
+    /// projects asked for. Needs --db.
+    #[arg(
+        long = "set-maintainer-project",
+        value_name = "NAME|off",
+        conflicts_with_all = ["project", "settings", "mcp_json", "no_mcp", "serve_exe", "mcp_exe", "code_index_root", "register_root", "set_mode", "set_plan", "set_weekly_check", "set_backup", "set_recording", "set_language", "set_helpers", "set_temp_folder", "set_tools_folder", "topic", "copy_from"]
+    )]
+    set_maintainer_project: Option<String>,
+
     /// Put the person's loose files in order: carry out a plan (--plan) of
     /// `[{"folder": "<absolute path>", "files": ["<absolute path>", ...]}]`.
     /// Each folder is made if needed and given its own memory exactly as
@@ -1005,6 +1018,29 @@ fn set_work_folders_only(db: Option<PathBuf>, temp: Option<&str>, tools: Option<
     ExitCode::SUCCESS
 }
 
+/// `install --set-maintainer-project <name>|off`: name the project that maintains
+/// THOR (or remove the name) and change nothing else.
+fn set_maintainer_project_only(db: Option<PathBuf>, word: &str) -> ExitCode {
+    let Some(db) = db.filter(|d| d.is_file()) else {
+        eprintln!("REFUSED: name the memory to set this for: install --set-maintainer-project <project name> --db <your memory>. Nothing was changed.");
+        return ExitCode::FAILURE;
+    };
+    let word = word.trim();
+    let name = (!word.eq_ignore_ascii_case("off")).then_some(word).filter(|w| !w.is_empty());
+    if let Err(e) = serve::thor_changes::set_maintainer_override(&db, name) {
+        eprintln!("could not write the maintainer project: {e}. Nothing was changed.");
+        return ExitCode::FAILURE;
+    }
+    match name {
+        Some(name) => {
+            println!("+ '{name}' now counts as a project that maintains THOR. Its sessions are told about the THOR changes other projects' evaluations asked for, and can list them with `serve --db <your memory> thor-changes`.");
+            println!("  To remove it again: install --set-maintainer-project off --db \"{}\"", db.display());
+        }
+        None => println!("+ the named maintainer project is removed. A project whose working copy holds THOR's own source still counts without a name."),
+    }
+    ExitCode::SUCCESS
+}
+
 /// `install --set-language <code>|off`: write the owner's chosen reply language
 /// (or remove it) and nothing else.
 fn set_language_only(db: Option<PathBuf>, word: &str) -> ExitCode {
@@ -1657,7 +1693,7 @@ fn uninstall_main(cli: &Cli) -> ExitCode {
 /// The switch a run of the installer is, for the one neutral line a changed setting file gets
 /// (`serve::mode_files`): `install --set-language` and its kin, else plain `install`.
 fn switch_of(cli: &Cli) -> String {
-    let switches: [(&str, bool); 15] = [
+    let switches: [(&str, bool); 16] = [
         ("--set-mode", cli.set_mode.is_some()),
         ("--set-plan", cli.set_plan.is_some()),
         ("--set-weekly-check", cli.set_weekly_check.is_some()),
@@ -1672,6 +1708,7 @@ fn switch_of(cli: &Cli) -> String {
         ("--set-temp-folder", cli.set_temp_folder.is_some()),
         ("--set-tools-folder", cli.set_tools_folder.is_some()),
         ("--set-backup", cli.set_backup.is_some()),
+        ("--set-maintainer-project", cli.set_maintainer_project.is_some()),
         ("--uninstall", cli.uninstall),
     ];
     switches.iter().find(|(_, on)| *on).map(|(name, _)| format!("install {name}")).unwrap_or_else(|| "install".to_string())
@@ -1739,6 +1776,9 @@ fn run(cli: Cli) -> ExitCode {
     }
     if cli.set_temp_folder.is_some() || cli.set_tools_folder.is_some() {
         return set_work_folders_only(cli.db, cli.set_temp_folder.as_deref(), cli.set_tools_folder.as_deref());
+    }
+    if let Some(word) = cli.set_maintainer_project.as_deref() {
+        return set_maintainer_project_only(cli.db, word);
     }
     if let Some(word) = cli.set_backup.as_deref() {
         return set_backup_only(cli.db, cli.settings.clone(), word);

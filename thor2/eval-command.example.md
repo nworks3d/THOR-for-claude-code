@@ -984,11 +984,48 @@ missing). A point that cannot be done here goes under "not settled" in your
 remarks, and step 2 of the next evaluation picks it up.
 
 When the fix for a friction point lives in THOR's own code or tool texts, not
-in the memory, the outcome is "cannot here": name the one missing thing as "a
-THOR code change", describe the change in one sentence, and write it in the
-report so the next review picks it up. And a rule that fired in the wrong place
+in the memory, you cannot make it here: write it as a `THOR-CHANGE:` line (the
+question and the format are below). And a rule that fired in the wrong place
 but is not on your frozen judgement list is friction (anchor) here, never a
 `mark` (step 2).
+
+**The question every evaluation answers: "What would you change about THOR,
+from what happened in this project?"** WHAT IT MEANS: the people who maintain
+THOR read the evaluation reports of every project and pull out the changes to
+THOR that really fix something. They can only do that if each session says,
+in one fixed form, what it would change and why. Think of every point of
+friction above, every refusal you hit and every place THOR cost you time, and
+every answer gets exactly one of three outcomes:
+
+1. **Fixed now**: you changed it yourself, in the memory. Write what changed
+   (the rule ids, or the file) and how you know it holds.
+2. **A THOR-CHANGE line**: the fix is in THOR's own code or texts, so it is not
+   yours to make here. Write ONE line per change, at the start of a line, in
+   the report's own text, with exactly three parts separated by `|`:
+   `THOR-CHANGE: <change> | <what happened, with evidence> | <what it fixes>`.
+   For example: `THOR-CHANGE: name the open evaluation id in the Stop hold |
+   three held turns in a row named no id and the agent guessed one | the
+   report is filed under the right id the first time`. With nothing to change, write `THOR-CHANGE: none`. Keep it on one
+   line, never a list of wishes: one change per line, the evidence in the
+   second part (a call, a refusal text, an id), the third part saying what
+   gets better.
+3. **One-off**: it will not come back. Say which circumstance caused it and why
+   that circumstance is gone. If the same point was in the previous report,
+   one-off is no longer available: it is outcome 1 or 2.
+
+WHAT TO DO: write the outcome under item 7 of the report for each answer, and
+put the `THOR-CHANGE:` lines (or `THOR-CHANGE: none`) in the report's own text.
+WHEN IT IS DONE: the report holds at least one `THOR-CHANGE:` line, every one
+with three parts. THOR refuses a report without it, and one with a line that
+has fewer or more than three parts, and tells you the format; it checks that
+the line is there, not that it is true, so write only what happened. EXAMPLE:
+"item 7: the refusal of my filing named no id (rule found: none): THOR-CHANGE:
+name the open evaluation id in the Stop hold | three held turns in a row named
+no id, see eval-demo-2026-11-01 | the report is filed under the right id the
+first time. The anchor-full revise: fixed now, folded into
+`anchor-full-fold-first` (step 5)". The maintainers list the lines of every
+project together, so the same change asked for by three projects is one point
+with a count.
 
 This step has a third outcome: **one-off**, when it will not come back and you
 say which circumstance caused it and why that circumstance is gone. If the
@@ -996,8 +1033,10 @@ same point was in the previous report, one-off is no longer available. Writing
 "it will come back" and moving on is no outcome but proof that you still owe
 one.
 
-Step 7 is done once every point of friction carries one of those three
-outcomes, with the id of the rule found or "none" beside it. For example:
+Step 7 is done once every point of friction carries one of those outcomes
+(fixed now, a `THOR-CHANGE:` line or one-off), with the id of the rule found or
+"none" beside it, and the report holds its `THOR-CHANGE:` line or `THOR-CHANGE:
+none`. For example:
 "a revise was refused because the anchor was full; rule found: none; done -
 folded into `anchor-full-fold-first` (step 5)".
 
@@ -1111,10 +1150,12 @@ maintenance that THOR's rules let you decide yourself.
 6. what the gate did - including every false block, every rule the REFUSAL
    OUTCOMES line names with its outcome, the THOR health numbers with the hook
    events and sessions it names, and every refusal of your own write actions;
-7. the friction, per point with its outcome - done (what changed), cannot here
-   (what you tried, what is missing, and the question to the owner if there is
-   one) or one-off (why) - and the id of the rule that should have prevented
-   it, or "none";
+7. the friction, per point with its outcome - fixed now (what changed), a
+   `THOR-CHANGE:` line (one per change to THOR, three parts separated by `|`, or
+   `THOR-CHANGE: none`; the report must hold at least one), cannot here (what
+   you tried, what is missing, and the question to the owner if there is one) or
+   one-off (why) - and the id of the rule that should have prevented it, or
+   "none";
 8. what you checked, with the result, and what could not be done here, with
    the reason.
 
@@ -1196,6 +1237,20 @@ session is still unanswered, do what it says after the evaluation, not inside
 it. DONE WHEN: the line is quoted under THOR health. EXAMPLE: THOR health in the
 report: "THOR bug candidates: 1 new (a hook launch failure); the owner's other
 session was offered it".
+
+`THOR changes open:` (for example "THOR changes open: 2 point(s) from other
+projects, 1 new since last listed; list them with `serve thor-changes`") - WHAT
+IT MEANS: this project maintains THOR itself (its working copy holds THOR's
+source, or the owner named it), and the evaluations of other projects asked for
+changes to THOR through their `THOR-CHANGE:` lines; each point is the same
+change asked for by one or more reports. The line is printed only for such a
+project and only while a point is open. It holds nothing and is not a reason to
+withhold the report. WHAT TO DO: nothing here; quote the line under THOR
+health. To work through the points, run the list command it names, act on a
+point only when the owner asks for it, and mark it done with `--done <id> --note
+"<what was done>"` once it is. DONE WHEN: the line is quoted under THOR health.
+EXAMPLE: THOR health in the report: "THOR changes open: 2 points, 1 new; not
+worked on in this session".
 
 `stale rules left alone:` (for example "stale rules left alone: 1 rule(s) could not
 prove themselves, were held in 2 conversations and are not held again until they

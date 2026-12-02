@@ -190,6 +190,10 @@ pub struct FilingContext {
     /// rules it holds (`Frozen::machine`). A rule held by one is settled for
     /// this evaluation and holds no filing.
     pub blockers: Vec<MachinePoint>,
+    /// Whether the report must carry a `THOR-CHANGE:` line. Set by the caller
+    /// that knows whether the evaluation has anything to do; `new` leaves it
+    /// off.
+    pub thor_change_required: bool,
 }
 
 impl FilingContext {
@@ -201,7 +205,15 @@ impl FilingContext {
             return None;
         }
         let blockers = start.frozen.machine.as_ref().map(|m| m.points.clone()).unwrap_or_default();
-        Some(FilingContext { inflight: inflight.to_string(), start, blockers })
+        Some(FilingContext { inflight: inflight.to_string(), start, blockers, thor_change_required: false })
+    }
+}
+
+impl FilingContext {
+    /// This context with the `THOR-CHANGE:` line required (or not).
+    pub fn requiring_thor_change(mut self, required: bool) -> Self {
+        self.thor_change_required = required;
+        self
     }
 }
 
@@ -753,6 +765,24 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
                     .to_string(),
             );
         }
+    }
+
+    // THOR-CHANGE LINES: every one must have its three fields, and a report of
+    // an evaluation with something to do carries at least one (`none` counts).
+    // THOR checks that the line is there, not that it is true.
+    let agent_text = gate::agent_section(&item.text);
+    let change_lines = thor_change_lines(agent_text);
+    for line in &change_lines {
+        if let ThorChangeLine::Malformed(text) = line {
+            missing.push(format!(
+                "the line `{text}` does not have three fields. Write it as `{THOR_CHANGE_FORMAT}`, all three parts filled and separated by `|`, for example `{THOR_CHANGE_EXAMPLE}`"
+            ));
+        }
+    }
+    if ctx.thor_change_required && change_lines.is_empty() {
+        missing.push(format!(
+            "the report's own text holds no line that starts with `THOR-CHANGE:`. Add one line per change to THOR that this project's own work called for, as `{THOR_CHANGE_FORMAT}`; with nothing to change, write `THOR-CHANGE: none`. THOR checks that the line is there, not that it is true"
+        ));
     }
 
     // WRITES OF THE FILING TURN: stamped as this session's own THOR calls,

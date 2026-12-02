@@ -8,6 +8,7 @@ mod write_gate;
 mod lifecycle_and_filing;
 mod crowding_and_frozen;
 mod machine_section;
+mod thor_change;
 mod settlement;
 mod actors_and_trial_record;
 mod old_stock_and_rereads;

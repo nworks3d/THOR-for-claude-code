@@ -461,23 +461,33 @@ pub fn shared_extras(db: &std::path::Path, f: &ExtrasFor) -> SharedExtras {
     }
 }
 
-/// The two extra lines that depend on the project: the registration notice
+/// The extra lines that depend on the project: the registration notice
 /// (for seven days after its working copy was registered or moved, at most once
-/// a day per project; `project::registration_notice`) and the open points.
-/// Neither reaches a headless session.
+/// a day per project; `project::registration_notice`), the open points, and,
+/// for a project that maintains THOR, the THOR-CHANGE points other projects
+/// asked for (`thor_changes::session_line`). None reaches a headless session.
 fn project_extras(
     store: &thor_core::event_store::EventStore,
     db: &std::path::Path,
     project: Option<&str>,
     f: &ExtrasFor,
-) -> (Option<String>, Option<String>) {
+) -> ProjectExtras {
     let now = crate::time::now_unix();
     let registration = crate::project::registration_notice(store, project, now)
         .filter(|_| !f.headless && crate::notices::due(db, project.unwrap_or(""), "registration", now, f.record));
     let open_points = (!f.subagent && !f.headless)
         .then(|| open_points_session_start_note(store, project, &|p| crate::notices::due(db, p, "open-points", now, f.record)))
         .flatten();
-    (registration, open_points)
+    let thor_changes =
+        (!f.subagent && !f.headless).then(|| project.and_then(|p| crate::thor_changes::session_line(store, db, p))).flatten();
+    ProjectExtras { registration, open_points, thor_changes }
+}
+
+/// What `project_extras` builds.
+struct ProjectExtras {
+    registration: Option<String>,
+    open_points: Option<String>,
+    thor_changes: Option<String>,
 }
 
 /// Every line a session start carries besides the standing rules, in the order
@@ -492,12 +502,11 @@ pub fn start_extras(
     project: Option<&str>,
     f: &ExtrasFor,
 ) -> Vec<String> {
-    let (registration, open_points) = project_extras(store, db, project, f);
-    assemble_extras(shared_extras(db, f), registration, open_points)
+    assemble_extras(shared_extras(db, f), project_extras(store, db, project, f))
 }
 
-fn assemble_extras(shared: SharedExtras, registration: Option<String>, open_points: Option<String>) -> Vec<String> {
-    [shared.copy_line, shared.reminder, registration, open_points, shared.missing_program, shared.replica_down, shared.ship_problem, shared.backup_problem]
+fn assemble_extras(shared: SharedExtras, project: ProjectExtras) -> Vec<String> {
+    [shared.copy_line, shared.reminder, project.registration, project.open_points, project.thor_changes, shared.missing_program, shared.replica_down, shared.ship_problem, shared.backup_problem]
         .into_iter()
         .flatten()
         .chain(shared.work_folders)

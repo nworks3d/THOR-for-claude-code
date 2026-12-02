@@ -1511,7 +1511,9 @@ fn filing_context(
         serve::eval_session::void(store, &start, &outside);
         return Err(sentence(model::store::changed_behind_refusal(&outside)));
     }
-    Ok(model::store::FilingContext::new(inflight, start))
+    // A report of an evaluation with something to do must carry a `THOR-CHANGE:` line.
+    let required = !serve::eval_session::nothing_to_do(&start.frozen);
+    Ok(model::store::FilingContext::new(inflight, start).map(|ctx| ctx.requiring_thor_change(required)))
 }
 
 /// A SIDE-DOOR WRITE TO A FROZEN ITEM IS REFUSED ON THE SPOT.
@@ -6976,7 +6978,7 @@ mod tests {
             .unwrap();
         let report = |id: &str| RememberArgs {
             tags: vec![model::store::EVALUATION_REPORT_TAG.to_string()],
-            text: format!("evaluation {id} of test-project"),
+            text: format!("evaluation {id} of test-project\nTHOR-CHANGE: none"),
             ..blank_report(id)
         };
 

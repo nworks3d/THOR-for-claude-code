@@ -197,6 +197,29 @@ enum Command {
         #[arg(long)]
         projects_dir: Option<PathBuf>,
     },
+    /// The THOR changes the evaluation reports of every project asked for,
+    /// one block per point, most reports first (`THOR-CHANGE:` lines of
+    /// the agent part of each live report, the same wish from several projects
+    /// is one point). `--done <id> --note "<what was done>"` marks a point done
+    /// (a later line that matches it is hidden and counted in the footer);
+    /// `--undo-done <id>` takes the mark off. Read-only except for those marks.
+    ThorChanges {
+        /// Only the points this project wrote.
+        #[arg(long)]
+        project: Option<String>,
+        /// Also list the points marked done.
+        #[arg(long)]
+        all: bool,
+        /// Mark this point done; needs --note.
+        #[arg(long, requires = "note", conflicts_with = "undo_done")]
+        done: Option<String>,
+        /// What was done about the point.
+        #[arg(long)]
+        note: Option<String>,
+        /// Take the done mark off this point.
+        #[arg(long)]
+        undo_done: Option<String>,
+    },
     /// One scope, opened: every item filed under it, one line each, complete
     /// and in date order. The step after `catalog` - and the same answer the
     /// agent's `lookup` gives when it is called with a scope and no query.
@@ -527,6 +550,9 @@ fn main() {
         }
         Command::Inventory { json, projects_dir, home, digest } => cmd_inventory(&cli.db, json, projects_dir, home, digest),
         Command::Said { project, projects_dir } => cmd_said(&cli.db, &project, projects_dir),
+        Command::ThorChanges { project, all, done, note, undo_done } => {
+            cmd_thor_changes(&cli.db, project.as_deref(), all, done.as_deref().zip(note.as_deref()), undo_done.as_deref())
+        }
         Command::Scope { name } => {
             let store = open_store_or_die(&cli.db);
             print!("{}", lookup::render_scope(&name, &lookup::in_scope(&store, &name)));
@@ -2673,7 +2699,7 @@ fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &str, no_reco
                     }
                     match serve::eval_session::try_start(db_path, &mut store, &session_id, p, "command") {
                         Ok(started) => Some(match started.fresh {
-                            true => serve::eval_session::start_note(&started.start),
+                            true => serve::thor_changes::with_start_note_part(serve::eval_session::start_note(&started.start), &store, db_path, p),
                             false => serve::eval_session::continue_note(&started.start, true),
                         }),
                         // One project runs one evaluation at a time.
@@ -3893,7 +3919,7 @@ fn skill_call_answer(
         match serve::eval_session::try_start(db_path, store, session_id, project, "skill") {
             Ok(started) => {
                 return match started.fresh {
-                    true => serve::eval_session::start_note(&started.start),
+                    true => serve::thor_changes::with_start_note_part(serve::eval_session::start_note(&started.start), store, db_path, project),
                     false => serve::eval_session::continue_note(&started.start, true),
                 };
             }
@@ -4579,7 +4605,10 @@ fn eval_stop_ask(
                 let build_info = build_info.map(|line| format!("{line}\n\n")).unwrap_or_default();
                 let reason = format!("{build_info}{}{reason}", routine_changed_lines(session_id));
                 return EvalStop::Ask(match started {
-                    Some(started) => serve::eval_session::ask_with_note(&reason, &started.start),
+                    Some(started) => {
+                        let ask = serve::eval_session::ask_with_note(&reason, &started.start);
+                        serve::thor_changes::with_start_note_part(ask, store, db_path, &project)
+                    }
                     None => reason,
                 });
             }
@@ -8110,6 +8139,24 @@ fn cmd_said(db_path: &Path, project: &str, projects_dir: Option<PathBuf>) {
             eprintln!("{e}");
             std::process::exit(1);
         }
+    }
+}
+
+/// `serve thor-changes`: list the THOR change points, or mark one done or not.
+fn cmd_thor_changes(db_path: &Path, project: Option<&str>, all: bool, done: Option<(&str, &str)>, undo: Option<&str>) {
+    let store = open_store_or_die(db_path);
+    let marked = match (done, undo) {
+        (Some((id, note)), _) => Some(serve::thor_changes::mark_done(&store, db_path, id, note, time::now_unix()).map(|()| format!("{id} is marked done."))),
+        (None, Some(id)) => Some(serve::thor_changes::undo_done(db_path, id).map(|()| format!("{id} is open again."))),
+        (None, None) => None,
+    };
+    match marked {
+        Some(Ok(line)) => println!("{line}"),
+        Some(Err(why)) => {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
+        None => print!("{}", serve::thor_changes::listing(&store, db_path, project, all)),
     }
 }
 

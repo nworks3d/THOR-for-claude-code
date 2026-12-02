@@ -149,7 +149,7 @@ fn every_write_reply_names_its_event_seq() {
 // ----------------------------------------------------------------
 
 const REPORT: &str = "eval-demo-2026-09-28";
-const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.";
+const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.\nTHOR-CHANGE: none";
 
 /// A light rule of demo, decided by THOR's trial (a note), that fired
 /// `times` times in `session` - owed a verdict at the next start once it

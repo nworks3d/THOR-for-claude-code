@@ -1762,10 +1762,19 @@ pub fn short_evaluation_line(frozen: &Frozen) -> Option<String> {
             said.command
         ));
     }
+    steps.push(format!(
+        "Ask yourself: what would you change about THOR, from what happened in this project? Every answer is fixed now \
+         (what changed), a line `{}` in the report (one line per change to THOR; example: `{}`), or one-off (which \
+         circumstance, and why it is gone). With nothing to change, write `THOR-CHANGE: none`; the report is refused \
+         without one of these lines.",
+        model::store::THOR_CHANGE_FORMAT,
+        model::store::THOR_CHANGE_EXAMPLE
+    ));
     steps.push("End the turn once, so THOR can check your calls; the report is refused before that.".to_string());
     steps.push(format!(
         "File the report: mcp__thor__remember(id: \"{report_id}\", kind: \"report\", project: \"{project}\", \
-         tags: [\"evaluation-report\"], text: \"<your summary in plain words: what you judged, re-read or stored>\")."
+         tags: [\"evaluation-report\"], text: \"<your summary in plain words: what you judged, re-read or stored, and \
+         the THOR-CHANGE line>\")."
     ));
     let numbered: Vec<String> = steps.iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect();
     Some(format!(
@@ -3403,6 +3412,28 @@ mod tests {
             assert!(!text.contains("THIS EVALUATION IS SHORT"));
         }
         assert!(!short_evaluation(&started.start.frozen), "an empty evaluation is the other short path");
+    }
+
+    /// The short path asks the question the routine asks, with the format and
+    /// the example the filing refusal quotes.
+    #[test]
+    fn the_short_evaluation_line_asks_the_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut store) = store_with_events(dir.path(), 3);
+        let started = start(&db, &mut store, "sess", "Acme Demo", "stop-ask").unwrap();
+        let mut judged = started.start.frozen.clone();
+        judged.judgement.push("some-rule".to_string());
+        let line = short_evaluation_line(&judged).expect("a short evaluation");
+        for part in [
+            "what would you change about THOR, from what happened in this project?",
+            model::store::THOR_CHANGE_FORMAT,
+            model::store::THOR_CHANGE_EXAMPLE,
+            "THOR-CHANGE: none",
+            "one-off",
+        ] {
+            assert!(line.contains(part), "missing {part:?} in {line}");
+        }
+        assert!(nothing_to_do_line(&started.start.frozen).is_some_and(|l| !l.contains("THOR-CHANGE")), "the nothing-to-do path asks nothing");
     }
 
     /// a second evaluation of a project on the same day
