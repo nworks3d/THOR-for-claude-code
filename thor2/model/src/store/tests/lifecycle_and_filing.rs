@@ -337,9 +337,8 @@ fn archiving_refuses_a_reason_that_would_pollute_search() {
     ));
 }
 
-/// Why:
-/// one subject lived at three addresses at once, and nothing at write time
-/// ever said so. A register is reached ONLY by its key, and `by_key`
+/// Why: one subject can live at several addresses at once, and nothing at
+/// write time says so. A register is reached ONLY by its key, and `by_key`
 /// answers with the first match - so a second register whose key differs
 /// by a capital or a hyphen is a whole collection that exists and can
 /// never be asked for.
@@ -418,7 +417,7 @@ fn revise_is_never_refused_by_the_near_duplicate_check() {
     assert_eq!(back.text, a.text, "the revise must have gone through with the now-duplicate text");
 }
 
-/// Why: `find_near_duplicate` now reads the
+/// Why: `find_near_duplicate` reads the
 /// `head_state` projection (`live_items_from_projection`) instead of
 /// folding the whole log (`live_items_from_fold`) on every `declare`
 /// call. This pins that the fast path names exactly the same live

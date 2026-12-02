@@ -197,10 +197,10 @@ pub(super) fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Re
         // is no case where two projects each legitimately need their own copy
         // of the same key.
         //
-        // Why: food knowledge lived in
-        // three places at once ("eten", "BBQ ideetjes", and no scope), and
-        // nothing at write time ever said so. This is that guard, on the one
-        // field where a second spelling costs a whole collection.
+        // Why: one subject can end up under several spellings of its key (and
+        // under no scope at all), and nothing at write time says so. This
+        // guard catches the second spelling, on the one field where it costs a
+        // whole collection.
         if let (Some(existing_key), Some(new_key)) = (&existing.key, &item.key) {
             if normalize_for_comparison(existing_key) == normalize_for_comparison(new_key) {
                 return Ok(Some((id, Collision::Key)));
@@ -212,14 +212,12 @@ pub(super) fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Re
         // and each needs its own, because a fact serves the project it is
         // scoped to and no other.
         //
-        // Why: and it is the exact opposite of what this
-        // function is for. Comparing across every project meant the second
-        // project could not have the rule at all, and the only shape that
-        // satisfied both was ONE GLOBAL fact - which then fires in every
-        // project on the machine, asserting something true of two of them and
-        // false everywhere else. with a licence rule: it
-        // was global, so it fired on a GPLv3 repository claiming that
-        // repository was non-commercial.
+        // Why: comparing across every project would keep the second project
+        // from having the rule at all, and the only shape that satisfies both
+        // is ONE GLOBAL fact - which then fires in every project on the
+        // machine, asserting something true of two of them and false
+        // everywhere else (a global licence rule would claim that a GPLv3
+        // repository is non-commercial).
         //
         // Global against scoped is still compared, and must be: a global item
         // already fires inside every project, so a scoped copy of it really is
@@ -321,7 +319,7 @@ pub(super) fn find_opposing_check(store: &EventStore, item: &Item) -> anyhow::Re
 /// is it appended to the log as a `fact_created` event whose body is its
 /// canonical JSON. Nothing is written when either check refuses.
 ///
-/// Why: Storing a second near-identical copy of a fact
+/// Why: storing a second near-identical copy of a fact
 /// is not prevented only by an instruction in a tool description telling
 /// the caller to search first - a convention, not a mechanism, and it has
 /// been observed failing in practice: a caller told a rule already existed

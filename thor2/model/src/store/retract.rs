@@ -11,7 +11,7 @@ use super::*;
 /// to fire - a different act, so it gets its own door, the same way `retract`
 /// does.
 ///
-/// Why: A store fills up with items anchored to things
+/// Why: a store fills up with items anchored to things
 /// that stopped existing: the one-off script that produced a measurement, the
 /// experiment directory, the log file. The knowledge in them is often still
 /// true and worth finding. But they are counted as live rules, they answer
@@ -27,14 +27,11 @@ use super::*;
 /// `root` is the checkout a check's own path is resolved against, and it is
 /// what lets this tell live protection from dead weight.
 ///
-/// Why: Retiring version 1 deleted the
-/// tree 120 items were anchored to. 53 archived cleanly; the other 67 carried a
-/// check, and the refusal below turned them away - so they stayed live, firing
-/// nowhere, counted as decay forever. Their checks inspect files that no longer
-/// exist: they cannot block anything, so refusing to archive them protected
-/// nothing and cost the only cleanup that was ever going to happen.
+/// Why: a check that inspects a file which no longer exists cannot block
+/// anything, so refusing to archive its item protects nothing and leaves the
+/// item live, firing nowhere and counted as decay forever.
 ///
-/// So the refusal now asks whether the check still has something to look AT.
+/// So the refusal asks whether the check still has something to look AT.
 /// A `Forbidden` check names no file and reaches every write, so it is always
 /// live protection and always refused. Any other check whose own path still
 /// resolves inside `root` is refused exactly as before. Only a check pointing

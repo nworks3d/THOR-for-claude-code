@@ -644,9 +644,9 @@ fn bound_to(id: &str, nth: usize, moment: intent::Action, severity: Option<Sever
     item
 }
 
-/// Why: and CONTRACT R1 named it long before anything
-/// implemented it: an item every one of whose bindings is already full of
-/// heavier rivals is stored, fires nowhere, and nothing says so. Severity
+/// Why: an item every one of whose bindings is already full of heavier
+/// rivals would be stored, fire nowhere, and nothing would say so (CONTRACT
+/// R1 names this case). Severity
 /// is compared before closeness, so no future moment can lift it in - it
 /// is not unlucky, it is unreachable.
 #[test]
@@ -711,10 +711,9 @@ fn one_free_binding_is_enough_to_be_storable() {
     declare(&mut store, "s", "l", "t", &light).expect("the free target binding must save it");
 }
 
-/// Why: and it is one this file caused itself. For a
-/// few hours a rule here made a Dir-bound rival compete with
-/// a Path-bound item, on the belief that a file touch offers the parent
-/// directory as a second target. It does not: `ServeInput::add_file` adds
+/// Why: a Dir-bound rival must not compete with a Path-bound item. The
+/// opposite belief rests on a file touch offering the parent directory as a
+/// second target, and it does not: `ServeInput::add_file` adds
 /// one target, a Path, and `normalize::target_matches` refuses a kind
 /// mismatch, so that pool is never assembled anywhere. (The false sentence
 /// itself is not repeated here; `serve/tests/
@@ -817,11 +816,10 @@ fn a_pinned_item_is_never_refused_for_crowding() {
     declare(&mut store, "s", "l", "t", &another).expect("a pin never competes for a place");
 }
 
-/// Why: a big hygiene pass left a displaced fact behind
-/// because the write gate only ever NOTED a full pool of equals, never
-/// refused it - an agent could ignore the note and move on. A Path
-/// binding's sitting rivals are countable exactly the way
-/// `full_reliable_anchor` requires, so this is now provable, not a guess -
+/// Why: a gate that only NOTES a full pool of equals, and never refuses it,
+/// lets an agent ignore the note and move on. A Path binding's sitting
+/// rivals are countable exactly the way `full_reliable_anchor` requires, so
+/// a refusal is provable, not a guess -
 /// see that function's own doc comment for why a Moment binding still
 /// only gets the note (`a_full_pool_of_equals_is_a_note_and_never_a_refusal`
 /// above proves that half is unchanged).
@@ -971,12 +969,12 @@ fn command_bound(id: &str, nth: usize, command: &str) -> Item {
     item
 }
 
-/// Why: a full command anchor
-/// (`node tools/push.mjs`, four facts) was dodged by binding the new rule
-/// to the narrower `node tools/push.mjs 10.0.0.5`. The gate counted
-/// rivals as path strings, so the broad anchor was no rival; at runtime
-/// (`shell::reaches_any`) the broad anchor reaches every call the narrow
-/// one is meant for, so the new rule was crowded out the moment it landed.
+/// Why: a full command anchor (`node tools/push.mjs`, four facts) could be
+/// dodged by binding the new rule to the narrower `node tools/push.mjs
+/// 10.0.0.5`. Counting rivals as path strings would make the broad anchor no
+/// rival; at runtime (`shell::reaches_any`) the broad anchor reaches every
+/// call the narrow one is meant for, so the new rule would be crowded out the
+/// moment it lands.
 #[test]
 fn a_narrower_command_anchor_under_a_full_broader_one_is_refused() {
     let mut store = EventStore::in_memory().unwrap();

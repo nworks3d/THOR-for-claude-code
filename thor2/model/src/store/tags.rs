@@ -71,14 +71,11 @@ pub const ARCHIVE_REASON_LIMIT: usize = 120;
 /// Marks an anchor that points at something DELIBERATELY absent, so it must
 /// never be read as decay.
 ///
-/// Why: and it was found the hard way. A
-/// sweep archived six rules anchored at `firmware/src/secrets.h` - a file
-/// that is gitignored and is SUPPOSED not to exist in a checkout. The anchor
-/// was never stale: it was there precisely so the rules fire the moment
-/// anybody creates or touches that file. One of the six said so in its own
-/// text, in capitals. Prose could not stop the sweep, because a sweep reads
-/// paths and not sentences, and that rule was scoped to a project the sweep
-/// was not even running in.
+/// Why: an anchor on a file that is gitignored, and so is SUPPOSED not to
+/// exist in a checkout (`firmware/src/secrets.h`, say), is not stale: it is
+/// there so the rules fire the moment anybody creates or touches that file.
+/// Prose cannot stop a sweep from archiving such a rule, because a sweep reads
+/// paths and not sentences.
 ///
 /// So the distinction has to be something a machine can see. An item carrying
 /// this tag is skipped by the decay count and refused by `archive`.
@@ -103,14 +100,12 @@ pub const NO_LITERAL_TAG: &str = "no-literal";
 
 /// The same answer, with the reason it was given: `no-literal:<why>`.
 ///
-/// Why: found in a session review. The tag
-/// above is an exit from the gate, and it was the only exit here that cost
-/// nothing. `archive` demands a reason. `retract` demands a reason. Every Rule
-/// demands a falsifier. But "there is nothing a guard could catch here" was a
-/// bare word, taken on the writer's say-so, and after it nothing in the system
-/// ever asked again. An exit that is cheaper to take than the work it excuses
-/// is the exit that gets taken: the review found a rule about a command tagged
-/// rather than checked, and the tag ended the conversation.
+/// Why: the tag above is an exit from the gate, and it would be the only exit
+/// here that costs nothing. `archive` demands a reason. `retract` demands a
+/// reason. Every Rule demands a falsifier. But "there is nothing a guard could
+/// catch here" as a bare word is taken on the writer's say-so, and after it
+/// nothing in the system ever asks again. An exit that is cheaper to take than
+/// the work it excuses is the exit that gets taken.
 ///
 /// Nothing can verify the reason, and that is not the point. No machine can
 /// tell an honest "nothing to catch" from a lazy one - if one could, this
