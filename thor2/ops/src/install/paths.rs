@@ -1,11 +1,5 @@
 use super::*;
 
-/// THOR's installer, as the actor its own writes carry - the only writer the
-/// store lets touch a project record (`model::store::fence`).
-pub(crate) fn installer() -> SystemActor {
-    SystemActor::new(INSTALLER_ACTOR)
-}
-
 /// The per-user directory this installer puts a store in when it was not told
 /// where to put one: `LOCALAPPDATA` / `XDG_DATA_HOME` / `HOME/.local/share`,
 /// then `thor2`. Same resolution order as `serve::semantic_paths`, so a

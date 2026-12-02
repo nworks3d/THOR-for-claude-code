@@ -3,7 +3,7 @@
 //!
 //! Why: `install` (no `--project`) reads a
 //! repository's code under its resolved project name (`build_project_index`
-//! in `../src/bin/install.rs`), but until `ops::install::record_project_opened`
+//! in `../src/bin/install/register.rs`), but until `ops::install::record_project_opened`
 //! existed, nothing ever told the MAIN store that name was open. The write
 //! gate's own collection check (`mcp::refuse_a_new_collection`, in
 //! `mcp/src/collections.rs`) passes a project only when a `.thor-project` marker
@@ -229,7 +229,7 @@ fn an_empty_index_an_older_install_left_behind_is_read_again() {
 }
 
 /// THE IDEMPOTENCY PROOF AT THE CLI LEVEL (the unit-level proof lives beside
-/// `record_project_opened` itself in `../src/install.rs`): running the real
+/// `record_project_opened` itself in `../src/install/registration.rs`): running the real
 /// binary twice over the same repository must not duplicate the record.
 #[test]
 fn a_second_install_run_does_not_duplicate_the_record() {
@@ -267,7 +267,7 @@ fn a_second_install_run_does_not_duplicate_the_record() {
 /// its record some other way) but the main store holds no record naming the
 /// project open. This is what an owner sees after upgrading THOR and
 /// re-running `install` over a repository it had already indexed: the
-/// already-read branch (`Ok(Some(None))` in `../src/bin/install.rs`) must not just
+/// already-read branch (`Ok(Some(None))` in `../src/bin/install/dispatch.rs`) must not just
 /// print its one line and stop, so the gap never closed on its own. Proven
 /// here by running install once to build the sidecar for real, then removing
 /// only the main store - the sidecar lives at an entirely different path

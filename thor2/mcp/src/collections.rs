@@ -147,7 +147,7 @@ pub(crate) fn refuse_a_new_collection(
     //
     // The hint must not send the owner to `install
     // --project {wanted}`, back when the plain command indexed nothing at all
-    // without that flag. `install` (see `ops/src/bin/install.rs`) now reads a
+    // without that flag. `install` (see `ops/src/bin/install/register.rs`) now reads a
     // checkout's code under its own resolved name whether or not `--project`
     // is given, and records that name in this very store
     // (`ops::install::record_project_opened`) the moment the read succeeds -

@@ -1,6 +1,6 @@
 //! CLI-level proof for the installer's project scoping and code indexing,
-//! run against the REAL compiled `install` binary - see `bin/install.rs`'s
-//! own doc comment for the full story.
+//! run against the REAL compiled `install` binary - see the doc comment of
+//! `bin/install.rs` for the full story.
 //!
 //! Why: in a sandboxed
 //! first run that followed the setup page literally: running `install`

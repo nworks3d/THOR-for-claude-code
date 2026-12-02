@@ -21,6 +21,12 @@ use thor_core::event_store::EventStore;
 /// print it too (neither can depend on this crate).
 pub use model::store::register_command_for;
 
+/// THOR's installer, as the actor its own writes carry - the only writer the
+/// store lets touch a project record (`model::store::fence`).
+fn installer() -> SystemActor {
+    SystemActor::new(INSTALLER_ACTOR)
+}
+
 mod contract_notes;
 mod eval_command;
 mod hooks;

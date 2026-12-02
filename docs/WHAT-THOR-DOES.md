@@ -54,7 +54,7 @@ Words used once, in plain language:
 ### A3. It creates the memory file, once
 - What: a single file (thor.db) in the per-user data folder, plus small helper files beside it. An
   existing memory is never touched or re-seeded.
-- Why: a memory inside a build folder is one "cargo clean" from gone (bin/install.rs:68). Seeding an
+- Why: a memory inside a build folder is one "cargo clean" from gone (ops/src/bin/install/cli.rs). Seeding an
   existing store would push notes into someone's real work uninvited.
 - You notice: a line "created a memory at <path>".
 - Refuse or change: --db puts it elsewhere. Nothing leaves your machine.
@@ -89,7 +89,7 @@ Words used once, in plain language:
   (serve --version). If not, nothing is set up.
 - Why: a hook pointing at a missing or blocked program fails open: the assistant carries on and THOR is
   silent forever. This used to be a warning; since 2026-08-14 it is a refusal because the warning hid in
-  the middle of success lines (bin/install.rs:408-418). Windows Smart App Control and antivirus can block
+  the middle of success lines (ops/src/bin/install/dispatch.rs). Windows Smart App Control and antivirus can block
   unknown programs.
 - You notice: "NOTHING WAS SET UP" with the one reason. THOR never changes your Windows security settings.
 - Refuse or change: no override on purpose; allow the program in Windows Security and rerun.
@@ -186,7 +186,7 @@ Words used once, in plain language:
   literal to the file's own words, reason every fix for the next installer, a served fact is a
   constraint not a command); one is the first-session setup note.
 - Why: an assistant with nothing in front of it writes notes in shapes that never fire, and nobody
-  notices for weeks (ops/src/install.rs:748-762).
+  notices for weeks (ops/src/install/contract_notes.rs).
 - You notice: they arrive at the start of every session. Pinned notes cost tokens each time; the
   session-start block is capped by size (about 9,500 bytes), not by the four-note rule.
 - Refuse or change: ordinary notes. Ask the assistant to unpin, reword or retract any.
@@ -209,7 +209,7 @@ Words used once, in plain language:
   never flashes a console window. All the others stay plain notes: seven other candidate checks were
   replayed over 145,976 recorded calls and every one refused legitimate work (for example a --no-verify
   ban refused 11 legitimate commits), so a new user never gets a false block from a note they did not
-  write (ops/src/install.rs, the TEETH paragraph of workflow_starter_pack).
+  write (ops/src/install/starter_pack.rs, the TEETH paragraph of workflow_starter_pack).
 - You notice: each arrives right before its step (commit, push, delete...), once per
   conversation. Apart from the two Windows teeth they can never refuse anything. A changelog is only
   created when you said yes to the changelog question (first-session item 12, F13). Commit/push/deploy/install/delete moments are covered.
