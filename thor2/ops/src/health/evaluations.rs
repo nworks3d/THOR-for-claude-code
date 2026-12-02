@@ -227,7 +227,10 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
 pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bool) -> Option<String> {
     let project = checkout_project?;
     let store = EventStore::open_existing(db).ok()?;
-    let batch = model::store::evaluation_teeth_batch(&store, Some(project));
+    let batch = match model::store::evaluation_teeth_batch(&store, Some(project)) {
+        Ok(batch) => batch,
+        Err(error) => return Some(format!("evaluation batch: could not be checked: {error}")),
+    };
     if batch.owed_now.is_empty() && batch.owed_later.is_empty() {
         return None;
     }

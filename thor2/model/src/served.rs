@@ -39,17 +39,13 @@ pub struct ItemServed {
     /// file path for a file-triggered serve, the literal `"session start"`
     /// for the Always block at `SessionStart`, or `None` for every other
     /// surface (a prompt-triggered serve, or a body this crate did not write
-    /// itself). - `#[serde(default)]` so an event written
-    /// before this field existed still deserializes, as `None` rather than a
-    /// parse failure (see `served_round_trips_without_a_trigger` below).
+    /// itself). `#[serde(default)]` so a body without the key still
+    /// deserializes, as `None` rather than a parse failure (see
+    /// `served_round_trips_without_a_trigger` below).
     ///
-    /// Why: `serve::usefulness::judgement_debt_named`
-    /// named an item's binding, but never WHERE among the places that
-    /// binding reaches it had actually been firing - and an evaluation's own
-    /// question is "did it belong where it fired".
-    /// acme-shop eval 1 skipped two owed items outright because it could
-    /// not see where they fired; eval 2 skipped three more from the same
-    /// gap in a different session of the same project.
+    /// Why: an item's binding names the places it can reach, but not WHERE
+    /// among them it fired - and an evaluation's own question is "did it
+    /// belong where it fired".
     #[serde(default)]
     pub trigger: Option<String>,
 }
@@ -64,29 +60,25 @@ pub const SERVED_WINDOW_DAYS: i64 = 30;
 /// `window_days` days up to and including `now` (an ISO-8601 UTC timestamp,
 /// `served_at`'s own shape - e.g. "2026-09-12T00:00:00Z").
 ///
-/// Fails open to 0 on anything that does not parse the way this crate's own
-/// writer produces it - a broken log, a hand-edited body, a `now` that is not
-/// this exact shape. Safe to fail open here: the only thing this number ever
-/// feeds is the WORDING of an advisory note, never a refusal, and 0 is the
-/// same answer this note already gives for "never served" - see
-/// `serve::usefulness`'s own folds for the identical fail-open reasoning
-/// against the same log.
-pub fn served_count(store: &EventStore, item_id: &str, now: &str, window_days: i64) -> usize {
-    let Some(now_secs) = unix_from_iso8601(now) else { return 0 };
+/// A `now` that is not that shape, or a log that cannot be read, is an error:
+/// a count of 0 would read as "never served". A stored body that does not
+/// parse is not a serving and is skipped.
+pub fn served_count(store: &EventStore, item_id: &str, now: &str, window_days: i64) -> anyhow::Result<usize> {
+    let now_secs = unix_from_iso8601(now).ok_or_else(|| anyhow::anyhow!("served_count: {now:?} is not a YYYY-MM-DDTHH:MM:SSZ time"))?;
     let threshold = now_secs - window_days * 86_400;
-    let Ok(events) = store.get_events_by_entity(item_id) else { return 0 };
-    events
+    let events = store.get_events_by_entity(item_id)?;
+    Ok(events
         .iter()
         .filter(|e| e.kind == EventKind::ItemServed)
         .filter_map(|e| serde_json::from_str::<ItemServed>(&e.body).ok())
         .filter_map(|body| unix_from_iso8601(&body.served_at))
         .filter(|&secs| secs >= threshold)
-        .count()
+        .count())
 }
 
 /// The `trigger` of the newest `item_served` event on record for `item_id` -
 /// the place an evaluation must judge "did it belong there" against (see
-/// `ItemServed::trigger`'s own doc comment for the defect this closes).
+/// `ItemServed::trigger`).
 /// `None` when the item has never fired, when its newest serving predates
 /// this field (an old body still parses, per `#[serde(default)]`, just with
 /// `trigger: None`), or when that serving simply carried no trigger of its
@@ -97,9 +89,9 @@ pub fn served_count(store: &EventStore, item_id: &str, now: &str, window_days: i
 /// parses as an `ItemServed`, found by walking from the end rather than
 /// sorting a whole copy of the list.
 ///
-/// Fails open to `None` on a broken log, the same reasoning `served_count`
-/// above already gives: the only thing this ever feeds is the wording of an
-/// advisory line, never a refusal.
+/// An unreadable log reads as `None`: the only caller is the wording of an
+/// advisory line in the judgement list, never a refusal. (`served_count`, which
+/// feeds a refusal note, reports the error instead.)
 pub fn last_trigger(store: &EventStore, item_id: &str) -> Option<String> {
     let events = store.get_events_by_entity(item_id).ok()?;
     events
@@ -134,12 +126,10 @@ mod tests {
         assert_eq!(body, back);
     }
 
-    /// Why: a body written before `trigger` existed - no
-    /// such key in its JSON at all, not merely a `null` - must still
-    /// deserialize, as `None`, rather than fail to parse. Every reader on
-    /// this boundary (`served_count`, `last_trigger`) fails open to a
-    /// default on a body that does not parse, so a body that FAILS to parse
-    /// here would silently read as "never served" instead of "served, no
+    /// A body without the `trigger` key at all (not merely a `null`) must still
+    /// deserialize, as `None`: a body that failed to parse would be skipped by
+    /// `served_count` and `last_trigger` and read as "never served" instead of
+    /// "served, no trigger recorded" - two different facts.
     /// trigger recorded" - two different facts.
     #[test]
     fn served_round_trips_without_a_trigger() {
@@ -181,14 +171,14 @@ mod tests {
     #[test]
     fn served_count_is_zero_for_an_item_never_served() {
         let store = EventStore::in_memory().unwrap();
-        assert_eq!(served_count(&store, "never-served", "2026-09-12T00:00:00Z", SERVED_WINDOW_DAYS), 0);
+        assert_eq!(served_count(&store, "never-served", "2026-09-12T00:00:00Z", SERVED_WINDOW_DAYS).unwrap(), 0);
     }
 
     #[test]
     fn served_count_ignores_a_different_items_servings() {
         let mut store = EventStore::in_memory().unwrap();
         record_served(&mut store, "other", "2026-09-10T00:00:00Z");
-        assert_eq!(served_count(&store, "mine", "2026-09-12T00:00:00Z", SERVED_WINDOW_DAYS), 0);
+        assert_eq!(served_count(&store, "mine", "2026-09-12T00:00:00Z", SERVED_WINDOW_DAYS).unwrap(), 0);
     }
 
     #[test]
@@ -198,7 +188,13 @@ mod tests {
         record_served(&mut store, "i1", "2026-08-01T00:00:00Z"); // 42 days back: outside
         record_served(&mut store, "i1", "2026-08-20T00:00:00Z"); // 23 days back: inside
         record_served(&mut store, "i1", "2026-09-10T00:00:00Z"); // 2 days back: inside
-        assert_eq!(served_count(&store, "i1", now, SERVED_WINDOW_DAYS), 2);
+        assert_eq!(served_count(&store, "i1", now, SERVED_WINDOW_DAYS).unwrap(), 2);
+    }
+
+    #[test]
+    fn served_count_refuses_a_now_that_is_not_a_timestamp() {
+        let store = EventStore::in_memory().unwrap();
+        assert!(served_count(&store, "i1", "yesterday", SERVED_WINDOW_DAYS).is_err());
     }
 
     #[test]

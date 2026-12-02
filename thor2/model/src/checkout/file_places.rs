@@ -101,7 +101,8 @@ pub fn absolute_path_check_without_project(item: &Item) -> Option<&str> {
 
 /// The folder a file check of `item` is tried in: the registered working copy
 /// of its project, or - for a no-project rule with an absolute path - the
-/// store's own folder (the path overrides it).
+/// store's own folder (the path overrides it; an in-memory store has no
+/// folder, so the temp folder stands in - an absolute path never reads it).
 pub fn check_root(store: &EventStore, item: &Item) -> Result<PathBuf, RootProblem> {
     if absolute_path_check_without_project(item).is_some() {
         return Ok(store.path().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(std::env::temp_dir));
@@ -111,7 +112,7 @@ pub fn check_root(store: &EventStore, item: &Item) -> Result<PathBuf, RootProble
 
 /// What holds `item` from being decided right now, judged at READ time the
 /// same way `serve::teeth::retest` judges it, so a reader never demands a
-/// retest whose answer is "blocked" (F9):
+/// retest whose answer is "blocked":
 /// - `NoWorkingCopy` - a file check of a project whose registered working
 ///   copy cannot be used (`registered_checkout` fails: none registered, the
 ///   folder gone, not a checkout top, a linked worktree, or resolving to

@@ -407,6 +407,8 @@ fn a_kept_global_binding_and_a_project_item_get_no_note() {
     assert_eq!(global_write_crowded_in_projects(&store, &global, Some(&global)), None);
     let scoped = scoped_command_item("scoped", 8, "ssh fixture-host", Some("alpha"));
     assert_eq!(global_write_crowded_in_projects(&store, &scoped, None), None);
-    // Moving a project item to global IS asked.
-    assert!(global_write_crowded_in_projects(&store, &global, Some(&scoped)).is_some());
+    // Moving a project item to global IS asked, and the note names the project and its occupants.
+    let note = global_write_crowded_in_projects(&store, &global, Some(&scoped)).expect("a note for the move to global");
+    assert!(note.contains("in project 'alpha'"), "{note}");
+    assert!(note.contains(&format!("({} occupant(s))", crate::item::MAX_ITEMS)), "{note}");
 }

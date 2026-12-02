@@ -80,8 +80,8 @@ pub(super) fn full_reliable_anchor(candidates: &[(String, Item)], item: &Item, b
         }
         let named = rivals
             .iter()
-            // Each occupant's severity AND whether it carries a check (step
-            // 26, field test 2): a description gives way before a guard.
+            // Each occupant's severity AND whether it carries a check: a description
+            // gives way before a guard.
             .map(|(id, other)| format!("'{id}' ({}, {}): {}", severity_word(other.severity), check_word(other.check.as_ref()), other.text))
             .collect::<Vec<_>>()
             .join("; ");
@@ -129,7 +129,8 @@ pub(super) fn severity_word(severity: Option<crate::item::Severity>) -> &'static
 /// The live facts sitting on `binding` for `item`, when that place is already
 /// full - `item::MAX_ITEMS` or more of them, the count `capacity` refuses a new
 /// claimant by (`full_reliable_anchor`) - as (id, text); `None` while it has
-/// room. A Path, Dir or Command target only: the places a write is refused for.
+/// room (also when the log cannot be read: the write gate itself, `capacity`, reads with `?`
+/// and refuses). A Path, Dir or Command target only: the places a write is refused for.
 pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) -> Option<Vec<(String, String)>> {
     if !matches!(
         binding,
@@ -137,7 +138,7 @@ pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) 
     ) {
         return None;
     }
-    let candidates = if store.heads_projection_current() { live_items_from_projection(store) } else { live_items_from_fold(store) }.ok()?;
+    let candidates = all_live_items(store).ok()?;
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
     (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.text.clone())).collect())
@@ -153,7 +154,7 @@ pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> O
     ) {
         return None;
     }
-    let candidates = if store.heads_projection_current() { live_items_from_projection(store) } else { live_items_from_fold(store) }.ok()?;
+    let candidates = all_live_items(store).ok()?;
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
     (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.clone())).collect())
@@ -197,8 +198,7 @@ pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previou
     if bindings.is_empty() {
         return None;
     }
-    let candidates =
-        if store.heads_projection_current() { live_items_from_projection(store) } else { live_items_from_fold(store) }.ok()?;
+    let candidates = all_live_items(store).ok()?;
     let projects: std::collections::BTreeSet<&str> = candidates
         .iter()
         .filter_map(|(_, other)| other.project.as_deref())
@@ -284,7 +284,7 @@ impl FullPlace {
             .map(|(id, other)| {
                 // The trial's own verdict, never `settlement`: settlement reads
                 // the full-place blocker, which reads this - a loop.
-                let refusing = matches!(current_verdict(store, &id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired);
+                let refusing = check_can_refuse(store, &id);
                 Occupant { text: other.text.clone(), severity: other.severity, check: other.check.clone(), refusing, id }
             })
             .collect();
@@ -375,11 +375,18 @@ pub(super) fn place_occupants<'a>(
     pool_rivals(candidates, &probe, &Binding::Target { kind, value: value.to_string() })
 }
 
+/// Whether the rule `id` has a check that can refuse a wrong change: the trial's own verdict
+/// (a rule, wired or proven), never `settlement`, which reads the full-place blocker that reads
+/// this.
+pub(super) fn check_can_refuse(store: &EventStore, id: &str) -> bool {
+    matches!(current_verdict(store, id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired)
+}
+
 /// Whether a rule holds its place against any tidying: its check can refuse
 /// (the trial's own verdict, as `FullPlace::of` reads it) and it is at least
 /// costly - heavier than the informing text around it.
 pub(super) fn holds_its_place(store: &EventStore, id: &str, item: &Item) -> bool {
-    matches!(current_verdict(store, id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired)
+    check_can_refuse(store, id)
         && crate::item::severity_rank(item.severity) <= crate::item::severity_rank(Some(crate::item::Severity::Costly))
 }
 
@@ -399,9 +406,9 @@ pub(super) fn place_has_an_honest_exit(store: &EventStore, occupants: &[&(String
 /// place, `pool_rivals`), and it is listed only when honest work can settle it
 /// (`place_has_an_honest_exit`). Two anchors with the same occupants are one
 /// place. Pure: reads the log, writes nothing.
-pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace> {
+pub fn outranked_places(store: &EventStore, project: &str) -> anyhow::Result<Vec<OutrankedPlace>> {
     let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
-    let candidates = all_live_items(store);
+    let candidates = all_live_items(store)?;
     let mut anchors: Vec<(crate::item::TargetKind, String)> = Vec::new();
     for (_, item) in candidates.iter().filter(|(_, i)| i.kind.can_fire() && project_applies_to(i.project.as_deref(), Some(project))) {
         for binding in &item.bindings {
@@ -442,7 +449,7 @@ pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace
         let mut ordered: Vec<(bool, u8, &str)> = rivals
             .iter()
             .map(|(id, item)| {
-                let refusing = matches!(current_verdict(store, id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired);
+                let refusing = check_can_refuse(store, id);
                 (!refusing, crate::item::severity_rank(item.severity), id.as_str())
             })
             .collect();
@@ -462,7 +469,7 @@ pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace
         places.insert(0, standing);
     }
     places.truncate(EVALUATION_OUTRANKED_LIST);
-    places
+    Ok(places)
 }
 
 /// The crowded places of `start`'s frozen list that are STILL crowded, each as
@@ -470,12 +477,13 @@ pub fn outranked_places(store: &EventStore, project: &str) -> Vec<OutrankedPlace
 /// A place settles only by work on the occupants (a fold, a move, a retract:
 /// the count drops to what a block shows); a place that lost its honest exit
 /// since the start is no longer owed. Writes to the frozen occupants are
-/// judged by the same door check as every frozen item (`frozen_ids`).
+/// judged by the same door check as every frozen item (`frozen_ids`). The filing gate reads the
+/// log first and refuses on one it cannot read, so an unreadable log never reads as "settled" there.
 pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) -> Vec<(String, Vec<String>)> {
     if start.frozen.outranked.is_empty() {
         return Vec::new();
     }
-    let candidates = all_live_items(store);
+    let candidates = live_items_for_listing(store);
     let project = start.frozen.project.as_str();
     let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
     start

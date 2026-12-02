@@ -2,23 +2,19 @@
 //! real file or directory - decided purely from its own characters, never by
 //! touching the filesystem.
 //!
-//! `serve/examples/stale_anchors.rs`'s read-only census already sorts a
-//! NON-RESOLVING anchor into one of seven classes for a human report (`unc`,
+//! `serve/examples/stale_anchors.rs`'s read-only census sorts a NON-RESOLVING
+//! anchor into one of seven classes for a human report (`unc`,
 //! `posix-absolute`, `windows-absolute`, `env-template`, `route-like`,
 //! `not-a-path`, `relative-missing`), decided the identical lexical way -
 //! never by normalising, never by touching the filesystem. This module owns
 //! the narrower WRITE-TIME question `gate::check_target_binding` asks of
 //! every Path/Dir Target value, whether it would ever resolve or not: can
 //! this value, by its own shape, ever match a real file at all? `unmatchable`
-//! is the one place that decision is made, so a census tool and a write gate
-//! can never silently disagree about it - the same "exactly one definition"
-//! doctrine `model/tests/single_can_fire_definition.rs` and `model/tests/
-//! single_normalization.rs` already enforce elsewhere in this crate for
-//! `Kind::can_fire` and `normalize::normalize_target`. `serve/examples/
-//! stale_anchors.rs` cannot be edited from here (out of this change's scope
-//! - see the task report this module was built for); it still carries its
-//!   own independent copy of the same env-template/route-like/extension
-//!   primitives today, and should be pointed at this module instead.
+//! is the one place that decision is made, and the census calls it too, so a
+//! census tool and a write gate can never disagree about it - the same
+//! "exactly one definition" doctrine `model/tests/single_can_fire_definition.rs`
+//! and `model/tests/single_normalization.rs` enforce for `Kind::can_fire` and
+//! `normalize::normalize_target`.
 //!
 //! Three shapes only - a deliberate SUBSET of the census's seven classes,
 //! exactly the ones a write-time refusal needs:
@@ -125,12 +121,12 @@ fn is_route_like(v: &str) -> bool {
 /// The handful of top-level directories that exist on every unix-shaped
 /// machine, Git Bash on Windows included.
 ///
-/// Why: while repairing a real rule: "do
-/// not write intermediate files to /tmp" could not be anchored at `/tmp` at
-/// all, because the route heuristic reads a single leading slash with nothing
-/// after it as a web route and refuses it as a place. `/tmp` is not a route on
-/// any machine this runs on; neither are the others below. A closed list, not
-/// a guess: anything outside it keeps the old reading.
+/// Why: a rule such as "do not write intermediate files to /tmp" could not be
+/// anchored at `/tmp` at all, because the route heuristic reads a single
+/// leading slash with nothing after it as a web route and refuses it as a
+/// place. `/tmp` is not a route on any machine this runs on; neither are the
+/// others below. A closed list, not a guess: anything outside it keeps the
+/// route reading.
 ///
 /// `pub(crate)` for a second caller: `gate::check_path` reuses this SAME
 /// closed list to refuse a `Check::Contains`/`Absent`/`AbsentAll`/
@@ -340,12 +336,10 @@ mod tests {
         assert_eq!(unmatchable("gate.rs"), None);
     }
 
-    // ------------------------------------------------------- known gaps
+    // ------------------------------------------------------- boundary cases
     //
-    // Documented, not celebrated: these pin the exact boundary described in
-    // `unmatchable`'s own doc comment, so a future change to this function
-    // has to notice it is moving that boundary, not drift into it by
-    // accident.
+    // These pin the exact boundary described in `unmatchable`'s own doc
+    // comment, so a change to that function has to move the boundary on purpose.
 
     #[test]
     fn a_single_segment_posix_absolute_path_outside_the_known_roots_is_still_a_route() {
@@ -359,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn a_multi_segment_web_route_is_a_known_gap_not_caught() {
+    fn a_multi_segment_web_route_reads_as_a_path() {
         // "/admin/orders/:id" is a real web route, but it has a further
         // separator after the leading slash, so it reads exactly like a
         // multi-segment POSIX-absolute path and is NOT refused.
@@ -367,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_extensionless_real_filename_is_a_known_tradeoff_refused_as_a_bare_word() {
+    fn a_bare_extensionless_filename_is_refused_as_a_bare_word() {
         // LICENSE/Makefile/Dockerfile are real, common, extensionless
         // filenames - indistinguishable here from a genuinely non-path bare
         // word with no directory qualifier. Shape 3 is exactly as
@@ -378,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ticker_list_with_separators_is_a_known_gap_not_caught() {
+    fn a_ticker_list_with_separators_reads_as_a_path() {
         // A slash-joined list of stock tickers has a path separator, so it
         // fails the BareWord test even though it is not a path either -
         // the one stale_anchors.rs "not-a-path" shape this module does not

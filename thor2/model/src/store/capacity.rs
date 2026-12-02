@@ -516,7 +516,7 @@ pub fn capacity_for_revise(
     // already stands on every binding it keeps, the log's servings answer
     // both estimates the same way: shown, so not crowded out.
     if let Capacity::DeadOnArrival(_) = &cap {
-        let served = crate::served::served_count(store, &updated.id, now, crate::served::SERVED_WINDOW_DAYS);
+        let served = crate::served::served_count(store, &updated.id, now, crate::served::SERVED_WINDOW_DAYS)?;
         if served == 0 {
             return Ok(cap);
         }
@@ -555,7 +555,7 @@ pub fn capacity_for_revise(
     let Some((_, binding, _)) = crowded_binding_note(&candidates, updated, &bindings) else {
         return Ok(cap);
     };
-    let served = crate::served::served_count(store, &updated.id, now, crate::served::SERVED_WINDOW_DAYS);
+    let served = crate::served::served_count(store, &updated.id, now, crate::served::SERVED_WINDOW_DAYS)?;
     if served == 0 {
         return Ok(cap);
     }

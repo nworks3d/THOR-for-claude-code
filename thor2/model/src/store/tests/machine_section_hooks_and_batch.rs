@@ -312,7 +312,7 @@ fn frozen_batch_never_grows_when_a_member_is_settled() {
 
     let owed: Vec<String> = evaluation_frozen_batch_owed(&store, &start).into_iter().map(|(id, _)| id).collect();
     assert_eq!(owed, ids[1..8].to_vec(), "seven left, and nobody new");
-    let live: Vec<String> = evaluation_teeth_batch(&store, Some("fb")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let live: Vec<String> = evaluation_teeth_batch(&store, Some("fb")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(live.contains(&ids[8]), "the live batch pulls the ninth in: {live:?}");
 
     let err = file_in(&mut store, &eval_report("eval-fb-1", "fb"), &start).unwrap_err().to_string();
@@ -456,7 +456,7 @@ fn a_filing_is_held_to_one_batch_and_the_rest_stays_owed() {
         settle_by_naming_the_trigger(&mut store, id);
     }
     assert_eq!(filing_refusal(&mut store, "eval-w-1", "w"), None, "a fully settled pool must let the report through");
-    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("w")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("w")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(owed.is_empty(), "nothing has fired since the new report: {owed:?}");
 }
 
@@ -475,7 +475,7 @@ fn settling_a_batch_member_pulls_the_next_owed_rule_in() {
     let ids = unsettled_fired_rules(&mut store, "s", 10);
     settle_by_naming_the_trigger(&mut store, &ids[0]);
 
-    let batch = evaluation_teeth_batch(&store, Some("s"));
+    let batch = evaluation_teeth_batch(&store, Some("s")).unwrap();
     assert_eq!(batch.settled, vec![ids[0].clone()]);
     let owed: Vec<&str> = batch.owed_now.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(owed, ids[1..=EVALUATION_TEETH_BATCH].iter().map(String::as_str).collect::<Vec<_>>());
@@ -513,7 +513,7 @@ fn the_next_filing_asks_first_for_what_the_last_one_left() {
     for id in fresh_ids.iter().map(String::as_str).chain(["z-newer"]) {
         serve_n(&mut store, id, "hook", 1);
     }
-    let batch = evaluation_teeth_batch(&store, Some("rot"));
+    let batch = evaluation_teeth_batch(&store, Some("rot")).unwrap();
     let owed: Vec<&str> = batch.owed_now.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(owed, vec!["v-00", "v-01", "v-02", "z-newer"], "oldest write first, the newer one waits behind");
     assert!(batch.settled.is_empty(), "rules settled before the previous report take no place: {:?}", batch.settled);
@@ -538,7 +538,7 @@ fn rules_settled_before_the_previous_report_take_no_place_in_the_batch() {
     for i in 0..EVALUATION_TEETH_BATCH {
         serve_n(&mut store, &format!("old-{i}"), "hook", 3);
     }
-    let batch = evaluation_teeth_batch(&store, Some("k"));
+    let batch = evaluation_teeth_batch(&store, Some("k")).unwrap();
     let owed: Vec<String> = batch.owed_now.into_iter().map(|(id, _)| id).collect();
     assert_eq!(owed, ids);
     assert!(batch.settled.is_empty(), "{:?}", batch.settled);

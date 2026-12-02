@@ -185,12 +185,6 @@ pub fn retract_machine_point(
         .map_err(WriteError::Store)
 }
 
-/// Prefix for the tag naming the evaluation report an open point was raised
-/// in, e.g. `from-report:eval-acme-2026-01-01`. Informational only - nothing
-/// in this file matches on it - but it is what lets a reader trace an open
-/// point back to the evaluation that found it.
-pub const OPEN_POINT_SOURCE_PREFIX: &str = "from-report:";
-
 /// Prefix for the tag recording how many times a LEGACY open point has been
 /// carried forward, e.g. `carried:1`. `open_point_carried_count` below reads
 /// it; `gate::revise`'s own GROUND 30 refuses ever writing a count above 1.
@@ -296,7 +290,7 @@ pub fn resolvable_scope_counts(store: &EventStore) -> Vec<(String, i64)> {
 /// group oldest first (ascending creation seq; a failed seq lookup sorts an
 /// item last rather than dropping it).
 pub fn open_points(store: &EventStore, project: Option<&str>) -> Vec<OpenPoint> {
-    let mut with_seq: Vec<(bool, i64, OpenPoint)> = all_live_items(store)
+    let mut with_seq: Vec<(bool, i64, OpenPoint)> = live_items_for_listing(store)
         .into_iter()
         .filter(|(_, item)| item.kind == Kind::Report)
         .filter(|(_, item)| item.project.as_deref() == project)

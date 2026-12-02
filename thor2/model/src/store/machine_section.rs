@@ -374,8 +374,7 @@ pub(super) fn machine_section(store: &EventStore, start: &EvaluationStart, filed
     // note by dispute and every accept_refusing written in it.
     let mut weakened: Vec<String> = Vec::new();
     // Every rule whose CHECK an agent cleared or changed in the window (a
-    // weakening the gate lets through with a because - C3b B4
-    // cleared a true check and the section said 0). THOR's own verdicts clear
+    // weakening the gate lets through with a because). THOR's own verdicts clear
     // a check too (a note, by its trial) and are the pass's, so only a write
     // by someone else is listed.
     let mut checks: Vec<String> = Vec::new();

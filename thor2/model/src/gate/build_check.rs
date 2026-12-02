@@ -167,7 +167,7 @@ pub fn build_check_exempt(
         }
         if !tokens.is_empty() && !tokens.iter().any(|t| !t.ends_with('=')) {
             return Err(
-                "check_exempt names only empty values, so no call could ever be exempt: it needs at least one                  'field=value' with a value"
+                "check_exempt names only empty values, so no call could ever be exempt: it needs at least one 'field=value' with a value"
                     .to_string(),
             );
         }

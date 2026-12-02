@@ -69,7 +69,7 @@ pub(crate) fn settle_pin_exceptions(
         return Err(owner_pin_refusal(&updated.id, reason, &hint));
     }
     for _ in 0..3 {
-        match model::store::pin_block(store, updated) {
+        match model::store::pin_block(store, updated).map_err(|e| format!("REFUSED: the pin rules could not be checked: {e}"))? {
             None => return Ok(()),
             Some(PinBlock::PlaceBound(refusal)) => {
                 if reason.chars().count() < 20 {

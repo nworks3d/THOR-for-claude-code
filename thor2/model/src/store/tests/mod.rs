@@ -23,6 +23,7 @@ mod trial_record;
 mod trial_record_sources;
 mod old_stock;
 mod rereads;
+mod read_failures;
 
 pub(super) fn sample() -> Item {
     Item {
@@ -282,7 +283,7 @@ pub(super) fn mark_verified(store: &mut EventStore, id: &str, session: &str, att
 /// here is the live batch, every rule on it handed to the agent - what
 /// the pass writes when none of them can be decided without one.
 pub(super) fn record_start(store: &mut EventStore, session: &str, project: &str) -> EvaluationStart {
-    let batch = evaluation_teeth_batch(store, Some(project));
+    let batch = evaluation_teeth_batch(store, Some(project)).unwrap();
     let items = batch
         .owed_now
         .iter()

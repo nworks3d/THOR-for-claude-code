@@ -82,7 +82,7 @@ pub struct TrialCorpus {
     pub stopped_forcing: Vec<StoppedForcing>,
 }
 
-/// The writer's disputes (K22), kept for the owner to read.
+/// The writer's disputes, kept for the owner to read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialDisputes {
     pub legitimate_calls: Vec<String>,
@@ -100,7 +100,7 @@ pub struct TrialHistory {
     pub removed_with_because: Option<String>,
 }
 
-/// Why a note keeps a check it could not try or could not hang yet (K20).
+/// Why a note keeps a check it could not try or could not hang yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PendingWhy {
@@ -559,8 +559,8 @@ pub(super) fn a4_cutoff_in(events: &[Event]) -> Option<i64> {
 /// The cutoff a retest judges old stock by when none is recorded yet: the
 /// last event of the log right now - what `record_a4_cutoff` records when
 /// the first old-stock verdict is written.
-pub fn prospective_a4_cutoff(store: &EventStore) -> i64 {
-    store.get_next_seq().map(|next| next - 1).unwrap_or(0)
+pub fn prospective_a4_cutoff(store: &EventStore) -> anyhow::Result<i64> {
+    Ok(store.log_tip()?)
 }
 
 /// Record the A4 cutoff, once: `cutoff` is the point the retest judged by
@@ -578,7 +578,7 @@ pub fn record_a4_cutoff(store: &mut EventStore, actor: SystemActor, cutoff: i64)
     if let Some(recorded) = a4_cutoff(store) {
         return Ok(recorded);
     }
-    let last = store.get_next_seq().map_err(|e| WriteError::Store(e.into()))? - 1;
+    let last = store.log_tip().map_err(|e| WriteError::Store(e.into()))?;
     if !(0..=last).contains(&cutoff) {
         return Err(WriteError::Refused(Refusal {
             problem: format!("an A4 cutoff at log seq {cutoff} lies outside the log (its last event is seq {last})"),

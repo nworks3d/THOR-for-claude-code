@@ -144,23 +144,13 @@ pub fn split_scopes(scopes: &[(String, i64)]) -> Vec<Vec<(String, i64)>> {
 }
 
 /// Marker file names, in the order they are tried. `.thor-project` is this
-/// build's own name; `.thor` is 1.0's, and it is honoured because it is the
-/// one that actually exists on disk.
+/// build's own name; `.thor` is the older name and is still honoured because
+/// existing folders carry it.
 ///
-/// Why: found by auditing the migration.
-/// 2.0 invented a new marker name and nothing ever wrote it: a filesystem
-/// walk finds five `.thor` markers and zero `.thor-project`. So resolution
-/// always fell through to the git-root basename. For four of the five repos
-/// the basename happens to equal the key, which is why this stayed hidden.
-/// For the fifth the directory is spelled with a space where the key has a
-/// hyphen, so `applies_to` compared two different strings and 110 fireable
-/// items - 92 rules and 18 orientations, one of them irreversible - could
-/// never be selected in their own checkout. Reproduced live: asking that
-/// repo what governs one of its own files answered "no item governs this".
-///
-/// Harmless until the moment surface started scoping by project earlier the
-/// same day, exactly like the `project: "global"` case. A correct filter over
-/// an identity nobody translated deletes whatever the identity names.
+/// Why both: with only the new name nothing would ever be found, resolution
+/// would fall to the git-root basename, and a folder whose name differs from
+/// the project key (a space where the key has a hyphen) would never select its
+/// own items.
 ///
 /// Public so `ops::health`'s own `--checkouts` inference (walking ancestors
 /// for "is this directory a repo" - a THOR marker or a `.git` entry) can ask

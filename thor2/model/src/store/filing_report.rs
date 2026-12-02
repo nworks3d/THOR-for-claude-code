@@ -51,6 +51,11 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     if let Some(void) = &start.frozen.void {
         return Some(changed_behind_refusal(void));
     }
+    // A log that cannot be read cannot show what is still owed: the report is refused, never let
+    // through as "nothing owed". The lists below read the same log and stay quiet on a read error.
+    if let Err(error) = all_live_items(store) {
+        return Some(unreadable_log_refusal(&error));
+    }
     let written = frozen_writes_in_window(store, start, None);
     if let Some(outside) = written.outside.first() {
         return Some(changed_behind_refusal(outside));
@@ -312,6 +317,15 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     })
 }
 
+/// What a filing is told when the log cannot be read: what is still owed cannot be checked, so
+/// nothing is filed.
+fn unreadable_log_refusal(error: &dyn std::fmt::Display) -> Refusal {
+    Refusal {
+        problem: format!("this evaluation report cannot be filed: the log cannot be read ({error}), so what is still owed cannot be checked"),
+        fix: "nothing to settle in the report: the store itself needs attention - run doctor, then file again".to_string(),
+    }
+}
+
 /// The filing gate's answer for `item` under `ctx`, exactly as a filing would
 /// get it (`check_evaluation_report_filing`), without writing anything. For
 /// the Stop-time validator, which recomputes it on the log
@@ -366,7 +380,7 @@ pub(super) fn filed_evaluation_report(
         return Err(refusal);
     }
     let Some(ctx) = ctx else { return Ok(None) };
-    let filed_seq = store.get_next_seq().map(|next| next - 1).unwrap_or(ctx.start.frozen.started_seq);
+    let filed_seq = store.log_tip().map_err(|e| unreadable_log_refusal(&e))?;
     let machine = render_machine_section(store, &ctx.start, filed_seq);
     let mut filed = item.clone();
     filed.text = format!("{machine}\n\n{}\n{own_text}", gate::AGENT_SECTION_BEGIN);

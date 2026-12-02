@@ -215,13 +215,13 @@ pub fn project_root_id(key: &str) -> String {
 ///
 /// - `project-<key>-opened-by-install` and `project-<key>-root-by-install`:
 ///   only `installer`. Retracting the project record would otherwise
-///   tombstone it, and no registration could ever land again (D2).
+///   tombstone it, and no registration could ever land again.
 /// - `evaluation-start-*`: only `eval-machine`.
-/// - `open-no-working-copy-*` and `open-working-tree-differs-*` (THOR's own
+/// - the ids that start with a `MACHINE_POINT_PREFIXES` entry (THOR's own
 ///   open points, `machine_point_id`): only `eval-machine` - it writes one
 ///   when a blocker holds a rule and closes it when the blocker lifts.
 /// - `teeth-a4-cutoff` (`A4_CUTOFF_ID`): only `retest` - THOR's record of the
-///   one point before which a contains check counts as old stock (Q24).
+///   one point before which a contains check counts as old stock.
 pub fn reserved_id_owner(entity_id: &str) -> Option<&'static str> {
     let project_record = entity_id.starts_with("project-")
         && (entity_id.ends_with("-opened-by-install") || entity_id.ends_with("-root-by-install"));
@@ -242,7 +242,7 @@ pub fn reserved_id_owner(entity_id: &str) -> Option<&'static str> {
 
 /// The command a reader runs, from inside a checkout, to register it as its
 /// project's working copy - always with `--db`, so it registers into the
-/// memory the printing process has open and never into a default one (F7).
+/// memory the printing process has open and never into a default one.
 ///
 /// Lives here rather than in `ops` because `serve` and `mcp` print it too, and
 /// neither can depend on `ops` (it depends on both of them);
@@ -312,8 +312,10 @@ pub(super) fn reserved_id_refusal(store: &EventStore, entity_id: &str, owner: &s
     } else if is_machine_point_id(entity_id) {
         Refusal {
             problem: format!("this open point is THOR's own ('{entity_id}'); it closes itself when its subject settles"),
-            fix: "leave it alone - settle the rules it names, or do what its own text says, and the next evaluation start closes it. Give your own item an id that does not begin with 'open-no-working-copy-' or 'open-working-tree-differs-'"
-                .to_string(),
+            fix: format!(
+                "leave it alone - settle the rules it names, or do what its own text says, and the next evaluation start closes it. Give your own item an id that does not begin with {}",
+                MACHINE_POINT_PREFIXES.iter().map(|prefix| format!("'{prefix}'")).collect::<Vec<_>>().join(", ")
+            ),
         }
     } else {
         Refusal {

@@ -44,7 +44,7 @@ pub const UNKNOWN_DIR: &str = "-";
 /// What `words` (a simple command as typed; `head` is the same with shell
 /// syntax taken off the front) does to the folder in dialect `d`. Only a
 /// command the shell runs itself moves it: the words taken off in front of
-/// the head may only be reserved words, assignments, `command` and
+/// the head may only be reserved words, assignments, `time`, `command` and
 /// `builtin`, and the name must be typed as the shell's own - never with a
 /// folder in front of it.
 pub(crate) fn cd_effect(words: &[String], head: &[String], d: Dialect) -> CdEffect {
@@ -52,7 +52,7 @@ pub(crate) fn cd_effect(words: &[String], head: &[String], d: Dialect) -> CdEffe
     let (prefix, typed) = words.split_at(skipped);
     let Some(name) = typed.first() else { return CdEffect::None };
     let in_this_shell =
-        |w: &String| RESERVED.contains(&w.as_str()) || is_assignment(w) || matches!(w.as_str(), "command" | "builtin");
+        |w: &String| RESERVED.contains(&w.as_str()) || is_assignment(w) || matches!(w.as_str(), "time" | "command" | "builtin");
     if !prefix.iter().all(in_this_shell) {
         return CdEffect::None;
     }
@@ -265,11 +265,13 @@ fn ps_location(args: &[String], cmd: PsLocation) -> CdEffect {
     }
 }
 
-/// A directory text that starts from nowhere of its own: a Unix or Windows
-/// absolute path, a network path, the home folder or a variable.
+/// A directory text that starts from nowhere of its own: an absolute path
+/// (`crate::checkout::is_absolute_path`), plus what a shell reads as one before
+/// the folder is known: a leading backslash, `C:foo` (the drive's own folder),
+/// the home folder or a variable.
 fn is_absolute_text(p: &str) -> bool {
     let b = p.as_bytes();
-    p.starts_with('/')
+    crate::checkout::is_absolute_path(p)
         || p.starts_with('\\')
         || p.starts_with('~')
         || p.starts_with('$')

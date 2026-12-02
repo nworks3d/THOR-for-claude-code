@@ -32,7 +32,7 @@ fn fill_pinned_block(srv: &ThorMcpServer, room: usize) {
     let mut store = srv.store.lock().unwrap();
     let mut n = 0;
     loop {
-        let used = model::store::standing_block_use(&store, &["some-project".to_string()], false, 1).first().map_or(0, |b| b.used);
+        let used = model::store::standing_block_use(&store, &["some-project".to_string()], false, 1).unwrap().first().map_or(0, |b| b.used);
         let used = used.max(model::item::standing_head_bytes());
         if model::item::STANDING_BLOCK_LIMIT_BYTES - used < room {
             return;
@@ -109,7 +109,7 @@ async fn a_place_bound_pin_with_a_reason_is_written_and_kept_in_the_history() {
     assert!(item.bindings.contains(&Binding::Always) && model::store::is_place_reason_pin(&item), "{item:?}");
     let history = model::store::history(&store, "place-3").unwrap();
     assert!(history.iter().any(|r| r.because.as_deref() == Some(reason)), "the reason is in the history");
-    let (place, overflow) = model::store::pin_exceptions(&store);
+    let (place, overflow) = model::store::pin_exceptions(&store).unwrap();
     assert_eq!(place, vec![("place-3".to_string(), Some("some-project".to_string()))]);
     assert!(overflow.is_empty());
 }
@@ -170,11 +170,11 @@ async fn the_owners_checked_go_writes_an_overflow_pin_and_an_unchecked_quote_doe
     assert!(model::store::is_overflow_pin(&item) && item.bindings.contains(&Binding::Always), "{item:?}");
     // Not counted in the block's bytes, named as an overflow pin (the hook delivers it at the
     // first prompt: see the serve hook test).
-    let use_of = model::store::standing_block_use(&store, &["some-project".to_string()], false, 100);
+    let use_of = model::store::standing_block_use(&store, &["some-project".to_string()], false, 100).unwrap();
     let block = use_of.first().expect("the block");
     assert!(!block.largest.iter().any(|(id, _)| id == "overflow-1"), "not in the block: {block:?}");
     assert!(block.overflow.iter().any(|(id, _)| id == "overflow-1"), "{block:?}");
-    let (_, overflow) = model::store::pin_exceptions(&store);
+    let (_, overflow) = model::store::pin_exceptions(&store).unwrap();
     assert_eq!(overflow.len(), 1);
 }
 

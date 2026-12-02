@@ -120,7 +120,7 @@ fn eval_report(id: &str) -> Item {
 fn three_answers(db: &Path, session: &str, cwd: &Path) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
     let stop = named(&stop_reason(db, session, cwd));
     let mut store = EventStore::open_existing(db).unwrap();
-    let batch: BTreeSet<String> = model::store::evaluation_teeth_batch(&store, Some("p"))
+    let batch: BTreeSet<String> = model::store::evaluation_teeth_batch(&store, Some("p")).unwrap()
         .owed_now
         .into_iter()
         .map(|(id, _)| id)

@@ -36,6 +36,17 @@ pub(super) fn start_of_event(event: &Event) -> Option<EvaluationStart> {
     Some(EvaluationStart { id: event.entity_id.clone(), seq: event.seq, frozen: frozen_of(&event.body)?, batch_seq: None })
 }
 
+
+/// The one current head of the start record `id` as read in `events`. The
+/// closing writes pass it as the parent of their revise, so a writer that got in
+/// between the read and the write turns the call into a conflict instead of a
+/// second batch or close stacked silently on top.
+fn single_head(events: &[Event], id: &str) -> Result<String, WriteError> {
+    let heads = thor_core::cas::compute_head_sets(events);
+    let set = heads.get(id).filter(|set| set.heads.len() == 1);
+    set.and_then(|set| set.heads.iter().next().cloned())
+        .ok_or_else(|| WriteError::Store(anyhow::anyhow!("'{id}' has no single current head on this log")))
+}
 /// Every start record in `events` (created and revised events of start
 /// records, in log order), each with the lists its record holds NOW: a later
 /// `fact_revised` by `eval-machine` on the same record - the batch record, or
@@ -72,9 +83,11 @@ pub(super) fn starts_in(events: &[Event]) -> Vec<EvaluationStart> {
 /// (`evaluation_judgement_list`, attested verdicts only) and the project's
 /// open points. N is the log's tip. The batch, the A4 list and the machine's
 /// decisions are not in it: THOR's machine pass writes them after the start
-/// record is on the log (`record_evaluation_batch`). Pure: nothing is written.
+/// record is on the log (`record_evaluation_batch`). Pure: nothing is written. `None` when the
+/// log cannot be read: no evaluation starts on a log nobody can read.
 pub fn frozen_now(store: &EventStore, session: &str, project: &str, started_by: &str, started_unix: i64) -> Option<Frozen> {
-    let started_seq = store.get_next_seq().ok()? - 1;
+    let started_seq = store.log_tip().ok()?;
+    let outranked = outranked_places(store, project).ok()?;
     let judged = evaluation_judgement_candidates(store, Some(project), session, started_seq);
     Some(Frozen {
         session: session.to_string(),
@@ -100,7 +113,7 @@ pub fn frozen_now(store: &EventStore, session: &str, project: &str, started_by: 
         void: None,
         superseded: None,
         fired: BTreeMap::new(),
-        outranked: outranked_places(store, project),
+        outranked,
         report_id: String::new(),
         said: None,
     })
@@ -205,6 +218,7 @@ pub fn record_evaluation_batch(
     }
     let name = fence(store, actor.into(), &start.id)?;
     let events = store.get_events_by_entity(&start.id).map_err(|e| WriteError::Store(e.into()))?;
+    let head = single_head(&events, &start.id)?;
     let current = starts_in(&events).into_iter().next();
     let Some(current) = current else {
         return Err(WriteError::Store(anyhow::anyhow!("'{}' is not an evaluation start record on this log", start.id)));
@@ -231,7 +245,7 @@ pub fn record_evaluation_batch(
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
     let event = store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, None, &body)
+        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
         .map_err(WriteError::Store)?;
     Ok(EvaluationStart { id: current.id, seq: current.seq, frozen, batch_seq: Some(event.seq) })
 }
@@ -256,6 +270,7 @@ pub fn record_evaluation_void(
     }
     let name = fence(store, actor.into(), &start.id)?;
     let events = store.get_events_by_entity(&start.id).map_err(|e| WriteError::Store(e.into()))?;
+    let head = single_head(&events, &start.id)?;
     let Some(current) = starts_in(&events).into_iter().next() else {
         return Err(WriteError::Store(anyhow::anyhow!("'{}' is not an evaluation start record on this log", start.id)));
     };
@@ -269,7 +284,7 @@ pub fn record_evaluation_void(
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
     store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, None, &body)
+        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
         .map_err(WriteError::Store)?;
     Ok(EvaluationStart { frozen, ..current })
 }
@@ -295,6 +310,7 @@ pub fn record_evaluation_superseded(
     }
     let name = fence(store, actor.into(), &start.id)?;
     let events = store.get_events_by_entity(&start.id).map_err(|e| WriteError::Store(e.into()))?;
+    let head = single_head(&events, &start.id)?;
     let Some(current) = starts_in(&events).into_iter().next() else {
         return Err(WriteError::Store(anyhow::anyhow!("'{}' is not an evaluation start record on this log", start.id)));
     };
@@ -308,7 +324,7 @@ pub fn record_evaluation_superseded(
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
     store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, None, &body)
+        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
         .map_err(WriteError::Store)?;
     Ok(EvaluationStart { frozen, ..current })
 }

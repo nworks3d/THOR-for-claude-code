@@ -98,7 +98,10 @@ fn old_stock_candidate(store: &EventStore, id: &str, head: &Item) -> Option<OldC
     if !matches!(head.check, Some(Check::Contains { .. })) || gate::unnamed_literals(head).is_empty() {
         return None;
     }
-    let cutoff = model::store::a4_cutoff(store).unwrap_or_else(|| model::store::prospective_a4_cutoff(store));
+    let cutoff = match model::store::a4_cutoff(store) {
+        Some(recorded) => recorded,
+        None => model::store::prospective_a4_cutoff(store).ok()?,
+    };
     let events = store.get_events_by_entity(id).ok()?;
     model::store::old_contains_stock(&events, cutoff)
 }

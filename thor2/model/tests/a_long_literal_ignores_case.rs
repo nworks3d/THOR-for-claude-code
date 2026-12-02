@@ -25,7 +25,8 @@ fn boundaries_still_hold_in_any_case() {
     assert!(!literal_at_boundary("git push --Force-With-Lease", "--force"), "a longer word is no match");
     assert!(!literal_at_boundary("SSHKEY.mjs", "ssh"));
     assert!(trigger_in("Run /THOR-probe now", "/thor*"));
-    assert!(!trigger_in("build/THOROUGH", "/thor*") || trigger_in("build/thorough", "/thor*"));
+    // The stated price of a prefix trigger that starts with a slash: a path part counts as a name.
+    assert!(trigger_in("build/THOROUGH", "/thor*"));
 }
 
 #[test]

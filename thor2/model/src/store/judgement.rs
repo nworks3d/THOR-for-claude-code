@@ -47,8 +47,8 @@ pub struct EvaluationJudgement {
 
 /// The judgement list of an evaluation of `project` by `session` starting at
 /// log position `started_seq` - what its start record freezes
-/// (`Frozen::judgement`). FAILS OPEN to an empty list on an unreadable log,
-/// the same stance `all_live_items` takes.
+/// (`Frozen::judgement`). An unreadable log gives an empty list; `frozen_now`
+/// reads the log first and starts nothing on one.
 ///
 /// THE SET, computed from the log alone: an item belongs to it when, counting
 /// only events at or before `started_seq`, it had fired in
@@ -109,7 +109,7 @@ pub fn evaluation_judgement_candidates(
 ) -> JudgementCandidates {
     let Ok(events) = store.firings_and_verdicts() else { return JudgementCandidates::default() };
     let attested = attested_write_seqs(store);
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     // THE OTHER SESSIONS OF THE PROJECT (`project_sessions_of`): an owed item
     // that fired in one of them since its last verdict is reachable by this
     // evaluation even when this session never saw it fire. (No lower bound
@@ -291,7 +291,7 @@ pub fn time_after_seq(store: &EventStore, seq: i64) -> Option<i64> {
 /// at it, dated by the nearest serving before it). FAILS OPEN to an empty list
 /// on an unreadable log.
 pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started_unix: i64, started_seq: i64) -> Vec<String> {
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     let candidates: Vec<(&String, &Item)> = live
         .iter()
         .filter(|(_, it)| it.kind.can_fire() && it.bindings.iter().any(|b| matches!(b, Binding::Always)))
@@ -525,7 +525,7 @@ pub struct EvaluationReread {
 pub fn evaluation_reread_owed(store: &EventStore, start: &EvaluationStart) -> EvaluationReread {
     let session = start.frozen.session.as_str();
     let started_seq = start.frozen.started_seq;
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
     let reads = store.get_events_by_entity(&note_read_entity(session)).map(|e| note_reads_in(&e)).unwrap_or_default();
     let read_since_start = |id: &str| reads.iter().any(|r| r.id == id && r.at >= start.frozen.started_unix);
@@ -618,8 +618,8 @@ pub(super) fn skip_seqs(store: &EventStore, project: Option<&str>, until_seq: i6
 
 /// The set one evaluation must settle, split by state. `report_tags` are the
 /// tags of the report being filed - only its `not-judgeable` entries are
-/// read. FAILS OPEN to an empty result on an unreadable log, the same stance
-/// `all_live_items` takes.
+/// read. An unreadable log gives an empty result; the filing gate reads the log first and
+/// refuses on one (`check_evaluation_report_filing`).
 ///
 /// THE LIST is the one the evaluation's start record froze
 /// (`Frozen::judgement`): what fired in the evaluating session before it
@@ -652,7 +652,7 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
     let session = start.frozen.session.as_str();
     let started_seq = start.frozen.started_seq;
     let list = start.frozen.judgement.clone();
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
     let mut result = EvaluationJudgement::default();
     for id in list {
@@ -736,7 +736,7 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
 /// doctor's batch preview; whether a report COUNTS as the project's
 /// evaluation is the Stop-time validator's answer
 pub fn newest_evaluation_report_seq(store: &EventStore, project: Option<&str>) -> i64 {
-    all_live_items(store)
+    live_items_for_listing(store)
         .into_iter()
         .filter(|(_, item)| item.kind == Kind::Report)
         .filter(|(_, item)| item.project.as_deref() == project)

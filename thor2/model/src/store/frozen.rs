@@ -127,8 +127,8 @@ pub struct MachinePoint {
     #[serde(default)]
     pub rules: Vec<String>,
     /// Every VALID evaluation that filed while this subject was held by an
-    /// open point, as the validator recorded them up to this start (
-    /// B5). Not empty: the point is in the OWNER QUEUE - the owner decides.
+    /// open point, as the validator recorded them up to this start. Not empty:
+    /// the point is in the OWNER QUEUE - the owner decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_by: Vec<Carrier>,
 }
@@ -495,7 +495,7 @@ pub(super) fn project_sessions_of<'a>(
 pub fn other_session_firings(store: &EventStore, session: &str, project: &str, ids: &[String], until_seq: i64) -> BTreeMap<String, Firings> {
     let mut out: BTreeMap<String, Firings> = BTreeMap::new();
     let Ok(all) = store.firings_and_verdicts() else { return out };
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     let own: HashSet<&str> = live.iter().filter(|(_, it)| it.project.as_deref() == Some(project)).map(|(id, _)| id.as_str()).collect();
     let project_sessions = project_sessions_of(&all, &own, until_seq);
     let attested = attested_write_seqs(store);

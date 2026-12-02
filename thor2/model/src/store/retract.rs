@@ -353,7 +353,7 @@ pub(super) fn retract_gated<'a>(
 /// project); with none it cannot run now, so it never blocks anything.
 pub(super) fn check_bites_now(store: &EventStore, id: &str, item: &Item) -> bool {
     let Some(check) = item.check.as_ref() else { return false };
-    if !item.kind.can_fire() || !matches!(current_verdict(store, id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired) {
+    if !item.kind.can_fire() || !check_can_refuse(store, id) {
         return false;
     }
     if !crate::checkout::is_file_check(check) {

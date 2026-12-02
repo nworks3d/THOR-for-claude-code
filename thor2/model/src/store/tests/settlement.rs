@@ -118,7 +118,7 @@ fn lowering_severity_never_takes_a_rule_out_of_rot() {
     light.severity = None;
     legacy_revise(&mut store, &light);
     assert!(settlement(&store, "owed-heavy", None).is_owed());
-    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("ls")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("ls")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(owed.contains(&"owed-heavy".to_string()) && owed.contains(&"noted-heavy".to_string()), "{owed:?}");
 }
 

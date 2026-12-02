@@ -135,7 +135,7 @@ pub struct DisputeItem {
 /// check is no dispute any more and is not listed.
 pub fn unverified_disputes(store: &EventStore, project: &str, since: i64, carried: &[String]) -> Vec<DisputeItem> {
     let mut found: Vec<(Option<usize>, i64, DisputeItem)> = Vec::new();
-    for (id, item) in all_live_items(store) {
+    for (id, item) in live_items_for_listing(store) {
         if !item.kind.can_fire() || !project_applies_to(item.project.as_deref(), Some(project)) {
             continue;
         }

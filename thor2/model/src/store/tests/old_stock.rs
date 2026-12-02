@@ -234,14 +234,14 @@ fn the_a4_cutoff_is_recorded_once_and_never_moves() {
     assert_eq!(a4_cutoff(&store), None, "nothing is recorded until the retest records it");
     raw_write(&mut store, &old_contains_rule("a"));
     raw_write(&mut store, &old_contains_rule("b"));
-    let last = prospective_a4_cutoff(&store);
+    let last = prospective_a4_cutoff(&store).unwrap();
     assert_eq!(last, 2);
     assert_eq!(record_a4_cutoff(&mut store, retest_actor(), last).unwrap(), 2);
     assert_eq!(a4_cutoff(&store), Some(2));
 
     // Later writes, a second recording, and a raw later record on the id.
     raw_write(&mut store, &old_contains_rule("c"));
-    let now = prospective_a4_cutoff(&store);
+    let now = prospective_a4_cutoff(&store).unwrap();
     assert_eq!(record_a4_cutoff(&mut store, retest_actor(), now).unwrap(), 2);
     let later = serde_json::json!({ "cutoff_seq": 99, "why": "moved" }).to_string();
     store.append_event("x", "x", RETEST_ACTOR, EventKind::GateStoodAside, A4_CUTOFF_ID, None, &later).unwrap();
@@ -287,7 +287,7 @@ fn old_contains_stock_reads_the_whole_log() {
     let mut tagged = rule.clone();
     tagged.tags.push("gotcha".to_string());
     raw_write(&mut store, &tagged);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     let mut tagged_after = tagged.clone();
     tagged_after.falsifier = Some("A reworded falsifier changes nothing tried.".to_string());
     raw_write(&mut store, &tagged_after);
@@ -306,14 +306,14 @@ fn old_contains_stock_reads_the_whole_log() {
     // Anchors and check alike.
     let mut store = EventStore::in_memory().unwrap();
     raw_write(&mut store, &rule);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     let mut rebound = rule.clone();
     rebound.bindings.push(Binding::Always);
     raw_write(&mut store, &rebound);
     assert_eq!(stock(&store, "old", cutoff), None, "a pin changes the anchors");
     let mut store = EventStore::in_memory().unwrap();
     raw_write(&mut store, &rule);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     let mut moved = rule.clone();
     moved.check = Some(Check::Contains { path: "NOTES.md".to_string(), literal: "keep me too".to_string() });
     raw_write(&mut store, &moved);
@@ -324,7 +324,7 @@ fn old_contains_stock_reads_the_whole_log() {
     let mut bare = rule.clone();
     bare.check = None;
     raw_write(&mut store, &bare);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     raw_write(&mut store, &rule);
     assert_eq!(stock(&store, "old", cutoff), None, "a check attached after the cutoff is never old stock");
     raw_write(&mut store, &old_contains_rule("young"));
@@ -333,7 +333,7 @@ fn old_contains_stock_reads_the_whole_log() {
     // Retracted after the cutoff.
     let mut store = EventStore::in_memory().unwrap();
     raw_write(&mut store, &rule);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     retract(&mut store, "s", "l", "a", "old", "gone", None).unwrap();
     assert_eq!(stock(&store, "old", cutoff), None);
 }
@@ -353,7 +353,7 @@ fn no_other_check_kind_is_old_contains_stock() {
         let mut rule = old_contains_rule("old");
         rule.check = Some(check.clone());
         raw_write(&mut store, &rule);
-        let cutoff = prospective_a4_cutoff(&store);
+        let cutoff = prospective_a4_cutoff(&store).unwrap();
         assert_eq!(old_contains_stock(&store.get_events_by_entity("old").unwrap(), cutoff), None, "{check:?}");
     }
 }
@@ -373,7 +373,7 @@ fn a_record_carrying_the_old_stock_mark_is_refused_from_every_writer_but_the_ret
     let mut store = EventStore::in_memory().unwrap();
     let rule = old_contains_rule("old");
     raw_write(&mut store, &rule);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     let mark = old_contains_stock(&store.get_events_by_entity("old").unwrap(), cutoff).unwrap();
     let record = old_stock_record(&rule, mark.clone());
     let before = store.get_all_events().unwrap().len();
@@ -406,7 +406,7 @@ fn the_old_stock_mark_counts_only_while_the_log_bears_it_out() {
     let mut store = EventStore::in_memory().unwrap();
     let rule = old_contains_rule("old");
     raw_write(&mut store, &rule);
-    let cutoff = prospective_a4_cutoff(&store);
+    let cutoff = prospective_a4_cutoff(&store).unwrap();
     let mark = old_contains_stock(&store.get_events_by_entity("old").unwrap(), cutoff).unwrap();
     let record = old_stock_record(&rule, mark);
 

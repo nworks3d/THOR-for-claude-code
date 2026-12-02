@@ -3,9 +3,10 @@
 //! footer (see `FINDINGS-1.0.md` F1; `model/tests/no_footer_calls.rs`
 //! enforces this by grepping this crate's own source).
 //!
-//! Two failure policies, as the workspace design note requires: this module
-//! is the "write and declare" side, so every error type here is surfaced to
-//! the caller, never swallowed.
+//! Two failure policies, as the workspace design note requires. This module is the "write and
+//! declare" side: a refusal or an error reaches the caller, and a gate that cannot read the log
+//! refuses (`all_live_items` returns the error). The few read-only listings that decide no write
+//! (`live_items_for_listing`) show nothing for a log they cannot read.
 
 use crate::gate::{self, Refusal};
 use crate::item::{Binding, Check, Item, Kind, Severity};

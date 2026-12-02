@@ -66,8 +66,8 @@ pub enum WriteDoor {
     /// Recorded as an attested THOR call of ANOTHER session. Never a
     /// side door: it voids nothing, and an item it changed on an evaluation's
     /// lists counts as settled by that session (credited to it in the machine
-    /// section). Field case two sessions evaluated one project at
-    /// once, and the first one's attested edits voided the other's evaluation.
+    /// section). Two sessions evaluating one project at the same time must not
+    /// void each other.
     OtherSession { session: String, agent_id: Option<String> },
     /// Stamped as a THOR call of another session and not verified yet: the
     /// evaluating session's next Stop checks it against that session's
@@ -115,7 +115,7 @@ pub fn write_door(event: &Event, verdicts: &HashMap<i64, WriteVerdict>, session:
     WriteDoor::Pending
 }
 
-/// The kinds of event that change an item: the ones D10 counts as a write to
+/// The kinds of event that change an item: the ones counted as a write to
 /// a frozen item. A verdict (`mark`) is not one - it is judged on its own.
 pub(super) fn changes_an_item(kind: EventKind) -> bool {
     moves_the_head(kind) || kind == EventKind::FactReprojected

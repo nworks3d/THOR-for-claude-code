@@ -180,7 +180,7 @@ fn q24_apply_refuses_when_the_cutoff_was_recorded_in_between() {
     let r = fx.retest("old");
     let judged = mark_of(&r).unwrap().cutoff;
     fx.legacy(&plain(&["unrelated"]));
-    let later = model::store::prospective_a4_cutoff(&fx.store);
+    let later = model::store::prospective_a4_cutoff(&fx.store).unwrap();
     assert!(later > judged);
     model::store::record_a4_cutoff(&mut fx.store, retest_actor(), later).unwrap();
     let before = fx.store.get_all_events().unwrap().len();

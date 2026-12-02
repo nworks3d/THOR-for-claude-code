@@ -6,23 +6,20 @@ use super::*;
 /// sorted contract: nothing below needs that order, and sorting here would
 /// only be paid for and thrown away).
 ///
-/// FAILS OPEN: an unreadable log reads back as "no live items" rather than
-/// an error. Deliberately, and differently from `declare`'s other store-
-/// level checks (`find_near_duplicate`/`find_opposing_check`/`capacity`,
-/// all of which propagate a read failure as `WriteError::Store` and refuse
-/// the write): every condition built on this helper exists to stop a report
-/// from being filed while real work sits undone, and a store this cannot
-/// even read is not evidence that the work is undone - refusing on that
-/// account would trade a maintenance question for a permanently wedged
-/// project no evaluation could ever again be filed for. See this section's
-/// own top-of-file doc comment.
-pub(super) fn all_live_items(store: &EventStore) -> Vec<(String, Item)> {
-    let read = if store.heads_projection_current() {
+/// An unreadable log is an error: a gate that cannot see the live items must
+/// refuse, because "no pins" or "no rivals" would let a write through.
+pub(super) fn all_live_items(store: &EventStore) -> anyhow::Result<Vec<(String, Item)>> {
+    if store.heads_projection_current() {
         live_items_from_projection(store)
     } else {
         live_items_from_fold(store)
-    };
-    read.unwrap_or_default()
+    }
+}
+
+/// `all_live_items` for a read-only listing that decides no write: an unreadable log lists
+/// nothing. A gate never calls this.
+pub(super) fn live_items_for_listing(store: &EventStore) -> Vec<(String, Item)> {
+    all_live_items(store).unwrap_or_default()
 }
 
 /// Mirrors `serve::project::applies_to` exactly (an item with no project of
@@ -105,8 +102,7 @@ pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]
 /// `ItemMarkedNoise` resets the count to zero only when its recorded
 /// verification says it was made through an attested THOR call,
 /// `attested_write_seqs` - D9; from any audience - a verdict is about the
-/// item, not the audience). Fails open to an empty map, the same stance
-/// `all_live_items` takes and for the same reason.
+/// item, not the audience). An unreadable log gives an empty map: a count for a listing.
 pub(super) fn served_since_last_verdict_local(store: &EventStore) -> HashMap<String, usize> {
     let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
     let attested = attested_write_seqs(store);
@@ -137,7 +133,7 @@ pub(super) fn served_since_last_verdict_local(store: &EventStore) -> HashMap<Str
 /// stays owed elsewhere.
 pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> Vec<String> {
     let served = served_since_last_verdict_local(store);
-    let live = all_live_items(store);
+    let live = live_items_for_listing(store);
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
     let mut owed: Vec<String> = served
         .into_iter()
