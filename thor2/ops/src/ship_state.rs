@@ -18,7 +18,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One completed, error-free ship: when, and where the receiver stood
 /// immediately afterwards. Also carries the MOST RECENT ATTEMPT, success or
@@ -87,7 +86,7 @@ pub fn read(db: &Path) -> Option<ShipState> {
 /// Also clears any failure recorded by `record_failure` - a recovered ship
 /// must stop alarming, not keep naming a reason that no longer applies.
 pub fn record_success(db: &Path, receiver_seq: i64) -> std::io::Result<()> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = crate::backup_state::now_unix();
     record_success_at(db, receiver_seq, now)
 }
 
@@ -117,7 +116,7 @@ pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> s
 /// as a machine that has never shipped at all) rather than losing the
 /// failure it exists to record.
 pub fn record_failure(db: &Path, reason: &str) -> std::io::Result<()> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = crate::backup_state::now_unix();
     record_failure_at(db, reason, now)
 }
 
@@ -126,15 +125,8 @@ pub fn record_failure(db: &Path, reason: &str) -> std::io::Result<()> {
 pub fn record_failure_at(db: &Path, reason: &str, attempted_unix: u64) -> std::io::Result<()> {
     let mut state = read(db).unwrap_or_default();
     state.last_attempt_unix = Some(attempted_unix);
-    state.last_attempt_error = Some(one_line(reason));
+    state.last_attempt_error = Some(crate::text::one_line(reason));
     write(db, &state)
-}
-
-/// Collapse `reason` to one line - the sidecar promises `ship_line`'s reader
-/// "a one-line reason", not however many lines an underlying error (an
-/// `anyhow` chain, in practice) happened to carry.
-fn one_line(reason: &str) -> String {
-    reason.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn write(db: &Path, state: &ShipState) -> std::io::Result<()> {

@@ -132,24 +132,8 @@ pub fn remove_backup_hook(settings: &Path, db: &Path) -> anyhow::Result<usize> {
     Ok(removed)
 }
 
-fn git_command(dir: Option<&Path>) -> Command {
-    let mut command = Command::new("git");
-    thor_core::process::without_console_window(&mut command);
-    if let Some(dir) = dir {
-        command.arg("-C").arg(dir);
-    }
-    command
-}
-
-/// Run git and return what it printed, or git's own reason for failing.
 fn git(dir: Option<&Path>, args: &[&str]) -> anyhow::Result<String> {
-    let out = git_command(dir).args(args).output().map_err(|e| anyhow::anyhow!("git could not be started ({e}); git is needed, and the install command installs it"))?;
-    if !out.status.success() {
-        let reason = String::from_utf8_lossy(&out.stderr);
-        let reason = reason.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given");
-        anyhow::bail!("git {} failed: {}", args.first().copied().unwrap_or(""), reason.trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    crate::git_run::run(dir, args, None)
 }
 
 /// Whether a place is an address rather than a path on this computer

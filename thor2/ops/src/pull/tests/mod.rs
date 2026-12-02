@@ -1,4 +1,5 @@
 use super::*;
+use std::process::Command;
 use model::item::{Binding, Item, Kind};
 use thor_core::backup::export_segments;
 use thor_core::event_store::EventKind;
@@ -127,7 +128,7 @@ fn ids_in(db: &Path) -> Vec<String> {
 fn bytes_of_copy(db: &Path) -> Vec<u8> {
     let mut all = Vec::new();
     for suffix in ["", "-wal", "-shm"] {
-        all.extend(std::fs::read(side(db, suffix)).unwrap_or_default());
+        all.extend(std::fs::read(named_after(db, suffix)).unwrap_or_default());
     }
     all
 }

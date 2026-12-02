@@ -82,24 +82,12 @@ pub trait GitHooksPath {
 /// The real thing: the `git` program, started without a window.
 pub struct RealGit;
 
-fn git_command() -> std::process::Command {
-    let mut command = std::process::Command::new("git");
-    thor_core::process::without_console_window(&mut command);
-    command
-}
-
 impl GitHooksPath for RealGit {
     fn current(&self) -> Option<String> {
-        git_command()
-            .args(["config", "--global", "--get", "core.hooksPath"])
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-            .filter(|s| !s.is_empty())
+        crate::githooks::global_hooks_path()
     }
     fn unset(&self) -> bool {
-        git_command().args(["config", "--global", "--unset", "core.hooksPath"]).status().is_ok_and(|s| s.success())
+        crate::githooks::git_command().args(["config", "--global", "--unset", "core.hooksPath"]).status().is_ok_and(|s| s.success())
     }
 }
 

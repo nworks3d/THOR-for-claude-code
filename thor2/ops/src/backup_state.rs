@@ -15,14 +15,13 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The folder in the backup repository that holds the event-log segments.
+pub const BACKUP_SUBDIR: &str = "thor2";
 
 /// After a failed attempt the backup does not try again for this long, unless
 /// it is forced. A failure is not a reason to slow every session start.
 pub const BACKOFF_SECS: u64 = 3600;
-
-/// The longest failure reason kept, as one line.
-const REASON_MAX_CHARS: usize = 300;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct BackupState {
@@ -71,8 +70,9 @@ pub fn read(db: &Path) -> Option<BackupState> {
     serde_json::from_str(&text).ok()
 }
 
+/// The current time as the unsigned Unix seconds this state file keeps.
 pub fn now_unix() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    thor_core::time::now_unix().max(0) as u64
 }
 
 fn repo_name(repo: &Path) -> String {
@@ -108,7 +108,7 @@ pub fn record_failure_for(
             repo: repo_name(repo),
             failing_since_unix: since,
             last_attempt_unix: now,
-            last_error: one_line(reason),
+            last_error: crate::text::one_line_reason(reason),
             remote: remote.to_string(),
             address: address.to_string(),
             last_ok_unix,
@@ -144,15 +144,6 @@ pub fn backoff_left_at(db: &Path, now: u64) -> Option<u64> {
     let state = read(db).filter(BackupState::is_failing)?;
     let waited = now.saturating_sub(state.last_attempt_unix);
     (waited < BACKOFF_SECS).then(|| BACKOFF_SECS - waited)
-}
-
-fn one_line(reason: &str) -> String {
-    let joined = reason.split_whitespace().collect::<Vec<_>>().join(" ");
-    if joined.chars().count() <= REASON_MAX_CHARS {
-        return joined;
-    }
-    let cut: String = joined.chars().take(REASON_MAX_CHARS).collect();
-    format!("{cut}...")
 }
 
 #[cfg(test)]
@@ -233,6 +224,6 @@ mod tests {
         record_failure_at(&db, Path::new("acme-backup"), &reason, 5).unwrap();
         let s = read(&db).unwrap();
         assert!(!s.last_error.contains('\n'));
-        assert!(s.last_error.chars().count() <= REASON_MAX_CHARS + 3);
+        assert!(s.last_error.chars().count() <= crate::text::REASON_MAX_CHARS + 3);
     }
 }

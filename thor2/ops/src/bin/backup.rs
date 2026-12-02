@@ -56,7 +56,7 @@ struct Cli {
     #[arg(long = "restore-from")]
     restore_from: Option<PathBuf>,
     /// Directory inside the repo to write into. One plain name, no slashes.
-    #[arg(long, default_value = "thor2")]
+    #[arg(long, default_value = ops::backup_state::BACKUP_SUBDIR)]
     subdir: String,
     /// Back up even if the last one was recent. Without this, a run inside the
     /// debounce window prints why it did nothing and exits 0 - that is a hook

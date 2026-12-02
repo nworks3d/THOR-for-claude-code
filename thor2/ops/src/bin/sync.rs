@@ -220,21 +220,12 @@ where
     }
 }
 
-/// Collapse `reason` to one line - the same job `ops::ship_state`'s own
-/// private `one_line` does for its sidecar, reimplemented here rather than
-/// exposed from there: an `anyhow` chain's `{e}` can carry embedded
-/// newlines, and this function's whole contract is "at most one line".
-#[cfg(feature = "semantic")]
-fn one_line(reason: &str) -> String {
-    reason.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// An error with every cause in its chain ("reading model file X: The system
 /// cannot find the file specified"), on one line - the top message alone hid
 /// WHY a scheduled refresh skipped.
 #[cfg(feature = "semantic")]
 fn error_chain_line(error: &anyhow::Error) -> String {
-    one_line(&format!("{error:#}"))
+    ops::text::one_line(&format!("{error:#}"))
 }
 
 fn main() -> ExitCode {

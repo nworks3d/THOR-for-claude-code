@@ -408,10 +408,11 @@ pub fn install_git_hooks(
                 serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Replaced
             }
-            Err(_) => {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 serve::store_dir::write_always(&path, &wanted)?;
                 HookOutcome::Added
             }
+            Err(e) => return Err(e),
         };
 
         // On unix a hook git cannot execute is a hook that does not run. On
@@ -451,11 +452,29 @@ pub fn decide_hooks_path(current: Option<&str>, ours: &str) -> HooksPathOutcome 
     }
 }
 
+/// The `git` program, started without a console window.
+pub(crate) fn git_command() -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    thor_core::process::without_console_window(&mut command);
+    command
+}
+
+/// git's global `core.hooksPath`, `None` when it is not set (or git cannot be run).
+pub(crate) fn global_hooks_path() -> Option<String> {
+    git_command()
+        .args(["config", "--global", "--get", "core.hooksPath"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|path| !path.is_empty())
+}
+
 /// Whether a `git` program can be started at all. Someone who only keeps
 /// notes about a topic may never have installed it, and the installer must
 /// then say that plainly instead of reporting a failed git command.
 pub fn git_available() -> bool {
-    std::process::Command::new("git")
+    git_command()
         .arg("--version")
         .output()
         .map(|out| out.status.success())
@@ -472,16 +491,10 @@ pub fn git_available() -> bool {
 pub fn wire_hooks_path(dir: &Path) -> std::io::Result<HooksPathOutcome> {
     let ours = dir.to_string_lossy().replace('\\', "/");
 
-    let current = std::process::Command::new("git")
-        .args(["config", "--global", "--get", "core.hooksPath"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string());
-
+    let current = global_hooks_path();
     let outcome = decide_hooks_path(current.as_deref(), &ours);
     if outcome == HooksPathOutcome::Set {
-        let status = std::process::Command::new("git")
+        let status = git_command()
             .args(["config", "--global", "core.hooksPath", &ours])
             .status()?;
         if !status.success() {

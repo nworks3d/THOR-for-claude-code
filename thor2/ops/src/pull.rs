@@ -34,11 +34,11 @@
 use anyhow::{bail, Context, Result};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use thor_core::backup::segment_files;
 use thor_core::copy_mode::{self, Marker, Selection};
 use thor_core::event_store::{EventStore, IngestOutcome, ShippedEvent};
+use thor_core::sidecar::named_after;
 
 
 
@@ -83,15 +83,9 @@ pub enum PullOutcome {
     Updated { from_tip: i64, to_tip: i64, applied: usize },
 }
 
-fn side(db: &Path, suffix: &str) -> PathBuf {
-    let mut name = db.as_os_str().to_owned();
-    name.push(suffix);
-    PathBuf::from(name)
-}
-
 fn remove_store_files(db: &Path) {
     for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(side(db, suffix));
+        let _ = std::fs::remove_file(named_after(db, suffix));
     }
 }
 
@@ -102,46 +96,7 @@ fn rebuild_step(db: &Path) -> String {
 }
 
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
-    let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    thor_core::process::without_console_window(&mut command);
-    let mut child = command.spawn().map_err(|e| anyhow::anyhow!("git could not be started ({e})"))?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait()? {
-            Some(status) if status.success() => {
-                let mut out = String::new();
-                if let Some(mut o) = child.stdout.take() {
-                    let _ = o.read_to_string(&mut out);
-                }
-                return Ok(out.trim().to_string());
-            }
-            Some(_) => {
-                let mut why = String::new();
-                if let Some(mut err) = child.stderr.take() {
-                    let _ = err.read_to_string(&mut why);
-                }
-                // The first "fatal:" line says what went wrong; the lines after it are advice.
-                let first_fatal = why.lines().find_map(|l| l.trim().strip_prefix("fatal:").map(|r| r.trim().to_string()));
-                let why = first_fatal
-                    .unwrap_or_else(|| why.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given").trim().to_string());
-                bail!("git {} failed: {why}", args.first().copied().unwrap_or(""));
-            }
-            None if started.elapsed() > GIT_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                bail!("git {} took longer than {} seconds", args.first().copied().unwrap_or(""), GIT_TIMEOUT.as_secs());
-            }
-            None => std::thread::sleep(Duration::from_millis(50)),
-        }
-    }
+    crate::git_run::run(Some(repo), args, Some(GIT_TIMEOUT))
 }
 
 /// The seq on the last line of a segment, read from its tail.
@@ -235,14 +190,7 @@ fn pull_whole(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker: 
     }
 
     // Stage: a private copy of the store file, or a fresh store.
-    let staged = side(db, ".pulling");
-    if let Ok(meta) = std::fs::metadata(&staged) {
-        let age = meta.modified().ok().and_then(|m| m.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(u64::MAX);
-        if age < STAGE_FRESH_SECS {
-            bail!("another pull is still running (a staged copy is {age} seconds old)");
-        }
-    }
-    remove_store_files(&staged);
+    let (staged, _claim) = begin_stage(db)?;
     let result = stage_and_swap(db, &staged, &segments, tip, &tip_hash, rebuild);
     remove_store_files(&staged);
     if result.is_ok() {
@@ -252,6 +200,57 @@ fn pull_whole(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, marker: 
         marker.source_commit = source.commit.clone();
     }
     result
+}
+
+/// What one pull holds while it works on the staged copy: a claim file made exclusively, so two
+/// pulls that start at the same moment cannot both stage. It is removed when the pull ends.
+struct StageClaim(PathBuf);
+
+impl Drop for StageClaim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// How many seconds ago `path` was last written, `u64::MAX` when that cannot be told.
+fn age_secs(path: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(meta.modified().ok().and_then(|m| m.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(u64::MAX))
+}
+
+/// Claim the staged copy of `db` and clear the way for a new one. Refused while another pull
+/// holds the claim or left a staged copy younger than `STAGE_FRESH_SECS`; what a pull that died
+/// left behind is removed.
+fn begin_stage(db: &Path) -> Result<(PathBuf, StageClaim)> {
+    let staged = named_after(db, ".pulling");
+    let claim_path = named_after(db, ".pulling.claim");
+    let claim = loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&claim_path) {
+            Ok(_) => break StageClaim(claim_path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => match age_secs(&claim_path) {
+                Some(age) if age < STAGE_FRESH_SECS => bail!("another pull is still running (its claim is {age} seconds old)"),
+                // A claim left by a pull that died; the next round claims it afresh.
+                _ => {
+                    let _ = std::fs::remove_file(&claim_path);
+                }
+            },
+            Err(e) => return Err(e).context("the claim on the staged copy could not be made"),
+        }
+    };
+    if let Some(age) = age_secs(&staged).filter(|age| *age < STAGE_FRESH_SECS) {
+        bail!("another pull is still running (a staged copy is {age} seconds old)");
+    }
+    remove_store_files(&staged);
+    Ok((staged, claim))
+}
+
+/// Refuse to swap in a staged copy that left a write-ahead log behind: it would belong to the wrong file.
+fn ensure_wal_merged(staged: &Path) -> Result<()> {
+    let wal = named_after(staged, "-wal");
+    if std::fs::metadata(&wal).map(|m| m.len() > 0).unwrap_or(false) {
+        bail!("the staged copy left an unmerged write-ahead log; keeping the old copy");
+    }
+    Ok(())
 }
 
 /// What a pull reads the source from.
@@ -299,7 +298,7 @@ fn remove_tree(path: &Path) {
 
 /// The scratch folder a pull clones an address into, beside the copy.
 fn scratch_path(db: &Path) -> PathBuf {
-    side(db, ".source")
+    named_after(db, ".source")
 }
 
 /// Find the source of a SELECTIVE pull. A git clone is pulled (as for a whole
@@ -439,14 +438,7 @@ fn pull_selective(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, mark
         return Ok(PullOutcome::UpToDate { tip: old_tip });
     }
 
-    let staged = side(db, ".pulling");
-    if let Ok(meta) = std::fs::metadata(&staged) {
-        let age = meta.modified().ok().and_then(|m| m.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(u64::MAX);
-        if age < STAGE_FRESH_SECS {
-            bail!("another pull is still running (a staged copy is {age} seconds old)");
-        }
-    }
-    remove_store_files(&staged);
+    let (staged, _claim) = begin_stage(db)?;
     let built = build_selective(&staged, &segments, selection);
     let result = built.and_then(|(applied, new_tip, new_hash)| {
         let current = if db.is_file() { Some(copy_tip(db)?) } else { None };
@@ -454,10 +446,7 @@ fn pull_selective(db: &Path, repo: &Path, subdir: &str, opts: &PullOptions, mark
             // Nothing the selection holds has changed: the copy stays as it is.
             return Ok(PullOutcome::UpToDate { tip: old_tip });
         }
-        let wal = side(&staged, "-wal");
-        if std::fs::metadata(&wal).map(|m| m.len() > 0).unwrap_or(false) {
-            bail!("the staged copy left an unmerged write-ahead log; keeping the old copy");
-        }
+        ensure_wal_merged(&staged)?;
         swap_in(db, &staged)?;
         Ok(PullOutcome::Updated { from_tip: old_tip, to_tip: new_tip, applied })
     });
@@ -570,10 +559,7 @@ fn stage_and_swap(db: &Path, staged: &Path, segments: &[PathBuf], tip: i64, tip_
     }
     // The staged store is closed above, which folds its log into the file; a
     // companion left behind would belong to the wrong file after the swap.
-    let wal = side(staged, "-wal");
-    if std::fs::metadata(&wal).map(|m| m.len() > 0).unwrap_or(false) {
-        bail!("the staged copy left an unmerged write-ahead log; keeping the old copy");
-    }
+    ensure_wal_merged(staged)?;
     swap_in(db, staged)?;
     Ok(PullOutcome::Updated { from_tip: tip, to_tip: last_seq, applied })
 }
@@ -582,23 +568,23 @@ fn stage_and_swap(db: &Path, staged: &Path, segments: &[PathBuf], tip: i64, tip_
 fn swap_in(db: &Path, staged: &Path) -> Result<()> {
     if !db.exists() {
         std::fs::rename(staged, db).context("the new copy could not be put in place")?;
-        let _ = std::fs::remove_file(side(staged, "-wal"));
-        let _ = std::fs::remove_file(side(staged, "-shm"));
+        let _ = std::fs::remove_file(named_after(staged, "-wal"));
+        let _ = std::fs::remove_file(named_after(staged, "-shm"));
         return Ok(());
     }
     // A write-ahead log beside the live copy may hold data its file does not.
-    if std::fs::metadata(side(db, "-wal")).map(|m| m.len() > 0).unwrap_or(false) {
+    if std::fs::metadata(named_after(db, "-wal")).map(|m| m.len() > 0).unwrap_or(false) {
         bail!("the current copy has a write-ahead log beside it; leaving it alone");
     }
-    let old = side(db, ".old");
+    let old = named_after(db, ".old");
     let _ = std::fs::remove_file(&old);
     std::fs::rename(db, &old).context("the current copy is in use; keeping it")?;
     if let Err(e) = std::fs::rename(staged, db) {
         let _ = std::fs::rename(&old, db);
         bail!("the new copy could not be put in place ({e}); the old copy is back");
     }
-    let _ = std::fs::remove_file(side(db, "-wal"));
-    let _ = std::fs::remove_file(side(db, "-shm"));
+    let _ = std::fs::remove_file(named_after(db, "-wal"));
+    let _ = std::fs::remove_file(named_after(db, "-shm"));
     let _ = std::fs::remove_file(&old);
     Ok(())
 }
@@ -642,7 +628,7 @@ fn install_rulebook(db: &Path, backup_dir: &Path) {
         if existing == wanted {
             return;
         }
-        let _ = serve::store_dir::write_always(&side(&dest, ".bak"), existing);
+        let _ = serve::store_dir::write_always(&named_after(&dest, ".bak"), existing);
     }
     let _ = serve::store_dir::write_always(&dest, wanted);
 }
@@ -653,10 +639,6 @@ pub fn safe_directory_fix(error_text: &str) -> Option<String> {
     let after = error_text.split("dubious ownership in repository at").nth(1)?;
     let path = after.split('\'').nth(1).filter(|p| !p.is_empty())?;
     Some(format!("git config --global --add safe.directory \"{path}\""))
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect()
 }
 
 /// A scope must name a project. The words that mean "no project" are the
@@ -687,7 +669,7 @@ pub fn pull(db: &Path, opts: &PullOptions) -> Result<PullOutcome> {
         .clone()
         .or_else(|| marker.repo.clone().map(PathBuf::from))
         .context("no backup clone named: give --repo once, or put \"repo\" in the copy's marker")?;
-    let subdir = opts.subdir.clone().or_else(|| marker.subdir.clone()).unwrap_or_else(|| "thor2".to_string());
+    let subdir = opts.subdir.clone().or_else(|| marker.subdir.clone()).unwrap_or_else(|| crate::backup_state::BACKUP_SUBDIR.to_string());
     // Marked BEFORE the store exists, so no hook ever sees an unmarked copy.
     marker.repo = Some(repo.display().to_string());
     marker.subdir = Some(subdir.clone());
@@ -710,7 +692,10 @@ pub fn pull(db: &Path, opts: &PullOptions) -> Result<PullOutcome> {
 
     let selection = marker.selection();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pull_inner(db, &repo, &subdir, opts, &mut marker, &selection)))
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the pull panicked")));
+        .unwrap_or_else(|payload| {
+            let said = payload.downcast_ref::<&str>().map(|m| m.to_string()).or_else(|| payload.downcast_ref::<String>().cloned());
+            Err(anyhow::anyhow!("the pull panicked{}", said.map(|m| format!(" ({m})")).unwrap_or_default()))
+        });
     match &outcome {
         Ok(result) => {
             marker.last_error.clear();
@@ -723,8 +708,11 @@ pub fn pull(db: &Path, opts: &PullOptions) -> Result<PullOutcome> {
                 PullOutcome::UpToDate { tip } => marker.tip_seq = *tip,
             }
         }
-        Err(e) => marker.last_error = one_line(&format!("{e:#}")),
+        Err(e) => marker.last_error = crate::text::one_line_reason(&format!("{e:#}")),
     }
-    let _ = copy_mode::write_marker(db, &marker);
-    outcome
+    match (copy_mode::write_marker(db, &marker), outcome) {
+        (Ok(()), outcome) => outcome,
+        (Err(e), Ok(_)) => Err(anyhow::anyhow!("the pull finished, but the copy marker could not be written ({e}); a pull repeated now is safe")),
+        (Err(e), Err(pull_error)) => Err(pull_error.context(format!("the copy marker could not be written either ({e})"))),
+    }
 }

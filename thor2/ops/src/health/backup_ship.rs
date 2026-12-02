@@ -102,7 +102,7 @@ pub(crate) fn backup_line_at(db: &Path, now: u64) -> Option<String> {
 /// attempt writes the sidecar that makes it meaningful.
 pub fn ship_line(db: &Path) -> Option<String> {
     let state = crate::ship_state::read(db)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let now = crate::backup_state::now_unix();
     let age_hours = now.saturating_sub(state.completed_unix) / 3600;
     let stale_text = || {
         format!(
