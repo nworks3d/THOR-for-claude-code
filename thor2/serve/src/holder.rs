@@ -1,16 +1,13 @@
 //! ONE HOLDER PER PROJECT.
 //!
-//! The owner's never two sessions in the same
-//! repository owe judgement at once. Field case that day, in one business project: two
-//! sessions in one checkout were both held for the same project's judgement
-//! debt and evaluation, and both did the same work - one of them voided the
-//! other's evaluation, the other judged items the first had just judged.
+//! Two sessions in the same repository must not both owe judgement at once: both held for the
+//! same judgement debt and evaluation do the same work, one voiding the other's evaluation, the
+//! other judging items the first just judged.
 //!
-//! Already ran one EVALUATION per project. This extends the same rule
-//! to every Stop hold that is DEBT about the project rather than about the
-//! session's own writes: the judgement debt ("N item(s) have fired
-//! repeatedly"), the rule upkeep (teeth) question and the evaluation ask. Per
-//! project, the HOLDER is:
+//! One evaluation runs per project. The same rule covers every Stop hold that is DEBT about the
+//! project rather than about the session's own writes: the judgement debt ("N item(s) have fired
+//! repeatedly"), the rule upkeep (teeth) question and the evaluation ask. Per project, the
+//! HOLDER is:
 //!
 //! 1. the session that runs the project's open evaluation (the one-evaluation-per-project rule,
 //!    read from the log), else
@@ -71,16 +68,10 @@ fn path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, HOLDERS_FILE)
 }
 
-/// Every lease on file, by project. An unreadable sidecar reads as none:
-/// the next ask then simply takes the lease.
+/// Every lease on file, by project. An unreadable sidecar reads as none: the next ask then
+/// takes the lease (`claim` sets a damaged file aside first, `store_dir::read_json_for_update`).
 pub fn leases(db: &Path) -> BTreeMap<String, Lease> {
     std::fs::read_to_string(path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn write(db: &Path, all: &BTreeMap<String, Lease>) {
-    if let Ok(text) = serde_json::to_string(all) {
-        let _ = crate::store_dir::write(&path(db), text);
-    }
 }
 
 /// Who holds `project`'s debt for `session` at `now_unix` - see this
@@ -101,29 +92,23 @@ pub fn holder_of(store: &EventStore, db: &Path, project: &str, session: &str, no
     Holder::Me
 }
 
-/// `session` is held for `project`'s debt now: it holds the lease (taken
-/// over from a quiet holder when need be). Best effort, like every sidecar.
+/// `session` is held for `project`'s debt now: it holds the lease (taken over from a quiet holder
+/// when need be). Read and rewritten under the file's lock, so two sessions doing this at the same
+/// moment never lose an entry. Best effort, like every sidecar.
 pub fn claim(db: &Path, project: &str, session: &str, now_unix: i64) {
-    // Read and rewritten under the file's lock: two sessions doing this at
-    // the same moment each wrote the file from its own reading, and one entry was lost.
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path(db)));
-    let mut all = leases(db);
-    let since = all.get(project).filter(|l| l.session == session).map_or(now_unix, |l| l.since_unix);
-    all.insert(project.to_string(), Lease { session: session.to_string(), since_unix: since, held_unix: now_unix });
-    write(db, &all);
+    let _ = crate::store_dir::update_json(&path(db), |all: &mut BTreeMap<String, Lease>| {
+        let since = all.get(project).filter(|l| l.session == session).map_or(now_unix, |l| l.since_unix);
+        all.insert(project.to_string(), Lease { session: session.to_string(), since_unix: since, held_unix: now_unix });
+    });
 }
 
-/// A Stop of `session` that held it for no project's debt: every lease it
-/// holds is released, so the next session asked holds. Writes only when it
-/// held one.
+/// A Stop of `session` that held it for no project's debt: every lease it holds is released, so
+/// the next session asked holds. Writes only when it held one.
 pub fn release(db: &Path, session: &str) {
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path(db)));
-    let mut all = leases(db);
-    let before = all.len();
-    all.retain(|_, lease| lease.session != session);
-    if all.len() != before {
-        write(db, &all);
+    if !leases(db).values().any(|lease| lease.session == session) {
+        return;
     }
+    let _ = crate::store_dir::update_json(&path(db), |all: &mut BTreeMap<String, Lease>| all.retain(|_, lease| lease.session != session));
 }
 
 /// The one non-blocking line a session that is not held gets, naming the
