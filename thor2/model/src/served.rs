@@ -110,77 +110,10 @@ pub fn last_trigger(store: &EventStore, item_id: &str) -> Option<String> {
         .and_then(|body| body.trigger)
 }
 
-/// Days since the Unix epoch -> (year, month, day), proleptic Gregorian,
-/// inverted: Howard Hinnant's `days_from_civil`.
-/// http://howardhinnant.github.io/date_algorithms.html
-///
-/// `serve::time` already carries `civil_from_days`, the OPPOSITE direction
-/// (seconds -> stamp, for writing `served_at` itself), with no chrono
-/// dependency for the same reason given there: one conversion does not earn
-/// a new dependency. This is the other direction - stamp -> seconds, needed
-/// here to compare two of them - and `model` cannot reach `serve`'s copy
-/// without depending on `serve` (see this file's own top comment), so it is
-/// a second, independent copy of the same well-known algorithm rather than a
-/// shared one neither crate is allowed to own.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400; // [0, 399]
-    let mp = if m > 2 { m as i64 - 3 } else { m as i64 + 9 }; // [0, 11]
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1; // [0, 365]
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // [0, 146096]
-    era * 146_097 + doe - 719_468
-}
-
-/// Parse the one shape `served_at` (and every `now` this module is ever
-/// handed) is written in - `YYYY-MM-DDTHH:MM:SSZ`, exactly 20 bytes, always
-/// UTC - into seconds since the Unix epoch. `None` on anything else: a
-/// fail-open read, never a panic, for a body this crate did not necessarily
-/// write itself - see `served_count`'s own doc comment for why 0 is the safe
-/// fallback everywhere a `None` here ends up.
-pub(crate) fn unix_from_iso8601(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    if b.len() != 20
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || b[10] != b'T'
-        || b[13] != b':'
-        || b[16] != b':'
-        || b[19] != b'Z'
-    {
-        return None;
-    }
-    let year: i64 = s.get(0..4)?.parse().ok()?;
-    let month: u32 = s.get(5..7)?.parse().ok()?;
-    let day: u32 = s.get(8..10)?.parse().ok()?;
-    let hour: i64 = s.get(11..13)?.parse().ok()?;
-    let min: i64 = s.get(14..16)?.parse().ok()?;
-    let sec: i64 = s.get(17..19)?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 59 {
-        return None;
-    }
-    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + min * 60 + sec)
-}
-
-/// The current time in `served_at`'s own shape (`YYYY-MM-DDTHH:MM:SSZ`, UTC),
-/// for a reader in this crate that needs a `now` for `served_count` - the
-/// write gate's measured capacity answer (`store::capacity_for_revise`) has no
-/// caller to thread one in. `civil_from_days` is the inverse of
-/// `days_from_civil` above (Howard Hinnant's algorithm, same source).
-pub fn now_iso8601() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
-}
+// The one shared parser and clock live in `thor_core::time`; `served_at`
+// is written and read in that exact `YYYY-MM-DDTHH:MM:SSZ` shape.
+pub(crate) use thor_core::time::unix_from_iso8601;
+pub use thor_core::time::now_iso8601;
 
 #[cfg(test)]
 mod tests {
@@ -214,10 +147,7 @@ mod tests {
         assert_eq!(back, ItemServed { served_at: "2026-08-02T12:00:00Z".to_string(), trigger: None });
     }
 
-    /// Known values, cross-checked against `serve::time::iso8601_from_unix`'s
-    /// own test fixture (`serve/src/time.rs`) - same instants, opposite
-    /// direction, so a mistake in either crate's copy of the algorithm would
-    /// show up as a disagreement between the two test suites.
+    /// Known instants, the same fixture `thor_core::time` formats from.
     #[test]
     fn unix_from_iso8601_matches_known_timestamps() {
         assert_eq!(unix_from_iso8601("1970-01-01T00:00:00Z"), Some(0));

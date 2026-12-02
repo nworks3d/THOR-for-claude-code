@@ -343,6 +343,31 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
     }
 }
 
+
+/// A locked read-modify-write of one JSON state file: takes the file's lock, reads it
+/// (`read_json_for_update`; a missing or set-aside file starts from `T::default()`), applies
+/// `change`, writes the result in one piece and returns what `change` returned. Errors, naming
+/// the file, when the file cannot be read right now or the lock was not taken; `change` has not
+/// run then, and the file is left as it was. A write failure is an error too. While the folder is
+/// held (`hold`) the change is computed but nothing is written.
+pub fn update_json<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    let _lock = lock(&lock_path_of(path));
+    if writes_skipped() {
+        return Err(skipped_for_want_of_the_lock());
+    }
+    let Some(read) = read_json_for_update::<T>(path) else {
+        let message = format!("{} cannot be read right now: update skipped", path.display());
+        return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, message));
+    };
+    let mut state = read.unwrap_or_default();
+    let result = change(&mut state);
+    let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
+    write(path, bytes)?;
+    Ok(result)
+}
 /// Move a state file that cannot be parsed out of the way, as `<name>.corrupt`. Nothing is
 /// touched while the directory is held (a measurement run changes nothing beside the store).
 fn set_aside(path: &Path) {
@@ -681,5 +706,62 @@ mod tests {
         assert!(hold_for(&db, false).is_none());
         let _h = hold_for(&db, true).expect("no_record holds");
         assert!(is_held(&dir.path().join("state.json")));
+    }
+
+    #[derive(Default, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+    struct Counter {
+        n: u32,
+    }
+
+    #[test]
+    fn update_json_starts_from_default_when_the_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.json");
+        let seen = update_json::<Counter, u32>(&path, |c| {
+            c.n += 1;
+            c.n
+        })
+        .unwrap();
+        assert_eq!(seen, 1);
+        assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 1 })));
+    }
+
+    #[test]
+    fn update_json_keeps_and_changes_existing_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.json");
+        std::fs::write(&path, r#"{"n":41}"#).unwrap();
+        update_json::<Counter, ()>(&path, |c| c.n += 1).unwrap();
+        assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 42 })));
+    }
+
+    #[test]
+    fn update_json_sets_a_damaged_file_aside_and_still_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.json");
+        std::fs::write(&path, "{\"n\": 4").unwrap();
+        update_json::<Counter, ()>(&path, |c| c.n += 1).unwrap();
+        assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 1 })));
+        assert!(dir.path().join("counter.json.corrupt").exists());
+    }
+
+    #[test]
+    fn update_json_loses_no_update_across_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.json");
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..50 {
+                        update_json::<Counter, ()>(&path, |c| c.n += 1).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 100 })));
     }
 }

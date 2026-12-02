@@ -38,8 +38,7 @@ checks that every path and name below exists.
 - `model/src/shell/entry.rs`: `segments` - read a shell or PowerShell command into the simple commands it runs, nested ones included. Do not hand-roll a command scanner.
 - `model/src/secrets.rs`: `find` - recognise a real secret token in a text.
 - `serve/src/deliver.rs`: `redact_secrets` - blank the secrets of a text before it is stored.
-- `serve/src/store_dir.rs`: `write`, `write_always`, `write_durable`, `lock`, `lock_path_of`, `read_json_for_update` - the state files beside the memory: write them, lock a read-modify-write, and read one that may be damaged.
-- `serve/src/time.rs`: `now_unix`, `iso8601_from_unix` - the clock and its text form.
+- `serve/src/store_dir.rs`: `write`, `write_always`, `write_durable`, `lock`, `lock_path_of`, `read_json_for_update`, `update_json` - the state files beside the memory: write them, lock a read-modify-write (`update_json` does the whole locked update of one JSON file), and read one that may be damaged.
 - `serve/src/trace.rs`: `point` - the one stderr tracer (`THOR_HOOK_TRACE`); add a point, not a second tracer.
 - `serve/src/failing_run.rs`: `read_state`, `still_tried`, `quoted_reason`, `date` - what the session-start and doctor lines about a failing scheduled run share.
 - `mcp/src/secret.rs`: `refuse_a_secret` - the first step of every writing tool; refuses a call that carries a real secret.
@@ -70,6 +69,8 @@ shared between files is `pub(crate)`. The public API is re-exported from `mod.rs
 - `core/src/backup/export.rs`: the log as JSONL segments.
 - `core/src/backup/restore.rs`: replaying a backup into an empty store.
 - `core/src/backup/tests/`: the unit tests, one file per behaviour.
+- `core/src/time.rs`: `now_unix`, `iso8601_from_unix`, `unix_from_iso8601` - the clock and its text form; `serve::time` and `model::served` re-export it.
+- `core/src/event_store/reads.rs`: `log_tip` - the log's highest seq (0 when empty), with the read error kept; never compute it as `get_next_seq() - 1`.
 
 ## The codeindex and library crates, file by file
 

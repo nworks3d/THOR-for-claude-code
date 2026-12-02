@@ -179,8 +179,9 @@ impl EventStore {
         *self.session_reads.borrow_mut() = Some(SessionReads::default());
     }
 
-    /// The log's highest seq (0 when empty) - the staleness mark of the memo.
-    fn log_tip(&self) -> SqlResult<i64> {
+    /// The log's highest seq (0 when empty): the staleness mark of the memo,
+    /// and the read error stays visible to the caller.
+    pub fn log_tip(&self) -> SqlResult<i64> {
         self.conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM event", [], |row| row.get(0))
     }
 

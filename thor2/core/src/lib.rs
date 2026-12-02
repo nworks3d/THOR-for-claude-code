@@ -12,6 +12,7 @@ pub mod json_config;
 pub mod file_write;
 pub mod process;
 pub mod sidecar;
+pub mod time;
 
 /// True when `arg` is either spelling of the version flag. THE GAP THIS
 /// CLOSES: by grepping every binary in the workspace for

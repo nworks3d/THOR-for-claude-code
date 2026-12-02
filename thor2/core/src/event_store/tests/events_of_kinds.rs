@@ -20,3 +20,13 @@ fn events_of_kinds_reads_only_the_named_kinds_after_the_seq() {
     assert!(store.events_of_kinds(&[], 0).unwrap().is_empty());
     assert!(store.events_of_kinds(&[EventKind::FactRetracted], 0).unwrap().is_empty());
 }
+
+/// The tip is the highest seq in the log: 0 when empty, then one per append.
+#[test]
+fn log_tip_is_zero_when_empty_and_follows_the_appends() {
+    let mut store = EventStore::in_memory().unwrap();
+    assert_eq!(store.log_tip().unwrap(), 0);
+    store.append_event("s", "l", "hook", EventKind::ItemServed, "a", None, "{}").unwrap();
+    store.append_event("s", "l", "hook", EventKind::ItemServed, "b", None, "{}").unwrap();
+    assert_eq!(store.log_tip().unwrap(), 2);
+}
