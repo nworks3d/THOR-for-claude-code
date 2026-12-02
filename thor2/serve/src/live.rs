@@ -4,7 +4,7 @@
 //!
 //! Fails open on anything wrong with one entity (a diverged head, a body
 //! that does not parse) by skipping that entity - reading never crashes and
-//! never blocks (R5). This is the read half of the boundary; the write half
+//! never blocks. This is the read half of the boundary; the write half
 //! (model::store::declare/revise) is the one required to be loud.
 
 use crate::input::ServeInput;
@@ -24,48 +24,26 @@ pub struct LiveItem {
 /// than one head) or a body that fails to parse is skipped, never reported as
 /// an error - this is a read path, not a write path.
 ///
-/// Why: This is called on EVERY tool call (the
-/// PreToolUse hook in serve/src/bin/serve.rs) and on every session start, and
-/// it must not call `store.get_all_events()` - the WHOLE event log, tens of
-/// thousands of events - and fold it with `compute_head_sets` from scratch on
-/// every single call. That full-log fold was the diagnosed cost of the
-/// moment-of-action hook
-/// a projection table instead of folding the log). The store already
-/// maintains that same fold incrementally as it writes, in the `head_state`
-/// table (see `core/src/event_store/schema.rs`), kept current in the SAME
-/// transaction as every append. This now reads THAT projection
-/// (`live_items_from_projection`) instead of refolding the log, and falls
-/// back to the exact old fold (`live_items_from_fold`) whenever the
-/// projection is not current - a bypass writer (restore, a pre-M2 binary)
-/// leaves `head_state` stale until the next append rebuilds it wholesale - so
-/// correctness never depends on the projection being up to date, only speed
-/// does.
+/// This runs on EVERY tool call and every session start, so it reads the `head_state`
+/// projection (kept current in the same transaction as every append, see
+/// `core/src/event_store/schema.rs`) instead of folding the whole event log. The whole-log fold
+/// (`live_items_from_fold`) answers whenever the projection is not current (a writer that
+/// bypassed it leaves it stale until the next append) or cannot be read, so correctness never
+/// depends on the projection, only speed does.
 pub fn live_items(store: &EventStore) -> Vec<LiveItem> {
     if store.heads_projection_current() {
-        live_items_from_projection(store)
-    } else {
-        live_items_from_fold(store)
+        // One row per current head, ordered by entity id; an entity with more than one row is
+        // diverged and `rows_to_live_items` drops it, exactly as the fold does.
+        if let Ok(rows) = store.projected_head_events() {
+            return rows_to_live_items(rows);
+        }
     }
+    live_items_from_fold(store)
 }
 
-/// The fast path (see `live_items`): read the current heads straight out of
-/// the `head_state` projection instead of folding the whole log. One row per
-/// current head, already ordered by entity id then rev hash (a `head_state`
-/// primary-key-order scan), so an entity with more than one row for its id is
-/// diverged - `head_count` is that entity's total row count, so this drops it
-/// with the exact same `!= 1` rule the fold uses, without ever having to look
-/// at the other head's body. Ordering matches `live_items_from_fold`'s sorted
-/// entity ids because both are ascending over the same id space.
-fn live_items_from_projection(store: &EventStore) -> Vec<LiveItem> {
-    let Ok(rows) = store.projected_head_events() else { return Vec::new() };
-    rows_to_live_items(rows)
-}
-
-/// Turn `projected_head_events`/`projected_head_events_for`-shaped rows into
-/// `LiveItem`s - the one filter every projection-backed reader in this file
-/// shares (a diverged or retracted row is dropped, never guessed at, and an
-/// unparsable body is skipped rather than treated as an error, same as every
-/// other reader on this boundary).
+/// Turn `projected_head_events`/`projected_head_events_for`-shaped rows into `LiveItem`s - the
+/// one filter every projection-backed reader in this file shares (a diverged or retracted row is
+/// dropped, never guessed at, and an unparsable body is skipped rather than treated as an error).
 fn rows_to_live_items(rows: Vec<(Event, i64, Option<String>)>) -> Vec<LiveItem> {
     let mut out = Vec::new();
     for (event, head_count, _project) in rows {
@@ -81,9 +59,7 @@ fn rows_to_live_items(rows: Vec<(Event, i64, Option<String>)>) -> Vec<LiveItem> 
     out
 }
 
-/// The always-correct path (see `live_items`): the original whole-log fold.
-/// Used only when the `head_state` projection is not current, so a stale or
-/// bypassed projection can never change which items are reported live.
+/// The always-correct path (see `live_items`): the whole-log fold.
 fn live_items_from_fold(store: &EventStore) -> Vec<LiveItem> {
     let Ok(events) = store.get_all_events() else { return Vec::new() };
     let heads = compute_head_sets(&events);
@@ -109,44 +85,38 @@ fn live_items_from_fold(store: &EventStore) -> Vec<LiveItem> {
     out
 }
 
-/// The wire string one `TargetKind` serialises to. `model::item::TargetKind`
-/// derives `Serialize` with `#[serde(rename_all = "snake_case")]`; reading
-/// that back through `serde_json` (rather than re-typing the mapping by
-/// hand) guarantees this can never drift from whatever `model` actually
-/// wrote into a stored item's body - the exact string
-/// `thor_core::event_store`'s `item_binding.target_kind` column holds.
+/// The wire string one `TargetKind` serialises to: the value of the
+/// `item_binding.target_kind` column. The match is exhaustive, so a new kind cannot be forgotten
+/// here, and a test holds it equal to the serde name `model` writes into a stored body.
 fn target_kind_wire(kind: TargetKind) -> String {
-    match serde_json::to_value(kind) {
-        Ok(serde_json::Value::String(s)) => s,
-        _ => String::new(),
+    match kind {
+        TargetKind::Path => "path",
+        TargetKind::Dir => "dir",
+        TargetKind::Symbol => "symbol",
+        TargetKind::Command => "command",
+        TargetKind::Project => "project",
+        TargetKind::Route => "route",
+        TargetKind::Host => "host",
     }
+    .to_string()
 }
 
-/// The narrowed candidate pool for one `ServeInput`, read through the
-/// binding projection instead of parsing every live item - `None` whenever
-/// the projection is not current, so the caller always has a safe,
-/// unconditional fallback (`candidates_for` below), exactly like
-/// `live_items`'s own relationship with `heads_projection_current`.
+/// The narrowed candidate pool for one `ServeInput`, read through the binding projection instead
+/// of parsing every live item - `None` whenever the projection is not current, so the caller
+/// always has a safe, unconditional fallback (`candidates_for`), exactly like `live_items`.
 ///
-/// Why: `live_items` already reads
-/// `head_state` instead of folding the whole log, but it still PARSES every
-/// one of the store's ~3800 live items into a full `Item` on every call -
-/// the head fold was never the remaining cost on the moment-of-action hook,
-/// the JSON parse was. A moment call only ever needs the items whose binding
-/// could possibly match a specific action or a specific `TargetKind`; this
-/// narrows to exactly that set FIRST via `item_binding` (maintained by
-/// `core` alongside `head_state`, see `thor_core::event_store`'s own doc
-/// comment on that table) and only then parses the result.
+/// `live_items` reads `head_state` instead of folding the log, but still parses every live item
+/// into a full `Item`; the JSON parse is the remaining cost on the moment-of-action hook. A moment
+/// call needs only the items whose binding could match a specific action or `TargetKind`, so this
+/// narrows to that set FIRST via `item_binding` (maintained by `core` alongside `head_state`) and
+/// only then parses the result.
 ///
-/// The narrowing can only ever OVER-include, never drop a true match: a
-/// moment narrows by an EXACT action-string match (the same equality
-/// `rank::binding_matches` uses for `Binding::Moment`, so this loses
-/// nothing); a target narrows by `TargetKind` ONLY, never by value - the
-/// exact value/normalisation comparison (`rank::target_matches`) still runs
-/// unmodified on the fully parsed candidates this returns, exactly as it
-/// would over the full list. Selection semantics are therefore IDENTICAL to
-/// running `rank::select` over `live_items`'s full output; only how many
-/// items get parsed to reach that answer changes.
+/// The narrowing can only ever OVER-include, never drop a true match: a moment narrows by an
+/// EXACT action-string match (the equality `rank::binding_matches` uses for `Binding::Moment`); a
+/// target narrows by `TargetKind` ONLY, never by value - the exact value/normalisation comparison
+/// (`rank::target_matches`) still runs on the fully parsed candidates this returns. Selection is
+/// therefore IDENTICAL to running `rank::select` over `live_items`'s full output; only how many
+/// items get parsed changes.
 fn candidates_from_projection(
     store: &EventStore,
     moments: &[String],
@@ -160,10 +130,9 @@ fn candidates_from_projection(
     Some(rows_to_live_items(rows))
 }
 
-/// Surface 2/3's candidate pool for one `ServeInput`: narrowed through the
-/// binding projection when it is current (see `candidates_from_projection`),
-/// or every live item when it is not - correctness never depends on which
-/// path ran, only speed does.
+/// The candidate pool for one `ServeInput`: narrowed through the binding projection when it is
+/// current (see `candidates_from_projection`), or every live item when it is not - correctness
+/// never depends on which path ran, only speed does.
 pub fn candidates_for(store: &EventStore, input: &ServeInput) -> Vec<LiveItem> {
     let (moments, target_kinds) = candidate_pool_key(input);
     candidates_from_projection(store, &moments, &target_kinds).unwrap_or_else(|| live_items(store))
@@ -177,20 +146,15 @@ pub fn candidates_for(store: &EventStore, input: &ServeInput) -> Vec<LiveItem> {
 pub fn candidate_pool_key(input: &ServeInput) -> (Vec<String>, Vec<String>) {
     let moments: Vec<String> = input.moments.iter().map(|a| a.as_str().to_string()).collect();
     let mut target_kinds: Vec<String> = input.targets.iter().map(|(k, _)| target_kind_wire(*k)).collect();
-    // A FILE TOUCH MUST ALSO FETCH THE DIRECTORY RULES ABOVE IT. Since
-    // A Dir anchor reaches the files inside it
-    // (`normalize::target_matches`), but this narrowing asks the projection
-    // only for the kinds the input literally carries - a Path - so every
-    // directory rule was dropped before `rank::select` could match it, and
-    // the fix above looked like it did nothing. Found by probing a real rule
-    // anchored at /tmp that stayed silent for /tmp/data.json.
+    // A file touch must also fetch the directory rules above it: a Dir anchor reaches the files
+    // inside it (`normalize::target_matches`), but the narrowing asks the projection only for the
+    // kinds the input literally carries, a Path.
     if target_kinds.iter().any(|k| k == &target_kind_wire(model::item::TargetKind::Path)) {
         target_kinds.push(target_kind_wire(model::item::TargetKind::Dir));
     }
-    // A SCRIPT THAT HOLDS A HOST must also fetch the rules bound to that host,
-    // or a call that names no host on its command line never makes them
-    // candidates and the look-through silently does nothing. (A bound tool name
-    // needs nothing extra: a shell call always carries a Command target.)
+    // A script that holds a host must also fetch the rules bound to that host: a call that names
+    // no host on its command line would never make them candidates. (A bound tool name needs
+    // nothing extra: a shell call always carries a Command target.)
     if input.routes.iter().any(|r| !r.hosts.is_empty()) {
         target_kinds.push(target_kind_wire(model::item::TargetKind::Host));
     }
@@ -239,6 +203,14 @@ mod tests {
                 None
             },
             check: None,
+        }
+    }
+
+    #[test]
+    fn the_target_kind_wire_names_are_the_serde_names_model_writes() {
+        use TargetKind::*;
+        for kind in [Path, Dir, Symbol, Command, Project, Route, Host] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), serde_json::Value::String(target_kind_wire(kind)));
         }
     }
 
@@ -381,7 +353,7 @@ mod tests {
             .unwrap();
 
         assert!(db.heads_projection_current(), "no bypass writes here: projection must be current");
-        let fast = live_items_from_projection(&db);
+        let fast = live_items(&db);
         let slow = live_items_from_fold(&db);
         let fast_ids: Vec<&str> = fast.iter().map(|li| li.id.as_str()).collect();
         let slow_ids: Vec<&str> = slow.iter().map(|li| li.id.as_str()).collect();
