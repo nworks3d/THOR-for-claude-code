@@ -2939,11 +2939,32 @@ pub fn stored_item(item: &Item, trial: &Trial) -> Option<Item> {
 // ------------------------------------------------------ matcher revision
 
 /// The sources that decide whether a call is refused: how a command is read
-/// (`model::shell`), which rules reach a call (`rank`), and how the guard
+/// (`model::shell`, every file of `model/src/shell/`), which rules reach a call (`rank`), and how the guard
 /// answers (`guard_verdict`). A trial verdict is only as good as the matcher
 /// that made it, so the verdict records a hash of these.
-const MATCHER_SOURCES: [&str; 3] =
-    [include_str!("../../model/src/shell.rs"), include_str!("rank.rs"), include_str!("guard_verdict.rs")];
+const MATCHER_SOURCES: [&str; 21] = [
+    include_str!("../../model/src/shell.rs"),
+    include_str!("../../model/src/shell/anchors.rs"),
+    include_str!("../../model/src/shell/calls.rs"),
+    include_str!("../../model/src/shell/cd_effect.rs"),
+    include_str!("../../model/src/shell/collect.rs"),
+    include_str!("../../model/src/shell/entry.rs"),
+    include_str!("../../model/src/shell/env.rs"),
+    include_str!("../../model/src/shell/groups.rs"),
+    include_str!("../../model/src/shell/head.rs"),
+    include_str!("../../model/src/shell/input_fields.rs"),
+    include_str!("../../model/src/shell/literals.rs"),
+    include_str!("../../model/src/shell/scan_constructs.rs"),
+    include_str!("../../model/src/shell/scan_ends.rs"),
+    include_str!("../../model/src/shell/scan_loop.rs"),
+    include_str!("../../model/src/shell/scanner.rs"),
+    include_str!("../../model/src/shell/search_patterns.rs"),
+    include_str!("../../model/src/shell/segment.rs"),
+    include_str!("../../model/src/shell/sites.rs"),
+    include_str!("../../model/src/shell/wrapped.rs"),
+    include_str!("rank.rs"),
+    include_str!("guard_verdict.rs"),
+];
 
 /// `source` without its blank lines, full-line comments and the indentation
 /// and line endings around the rest: a comment or a reformat is no change of
