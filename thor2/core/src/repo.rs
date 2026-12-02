@@ -3,7 +3,7 @@
 //! belongs to a layer NOT ported here. Storage needs exactly two things from
 //! it, both copied unchanged from the 1.0 source:
 //! - `FactType`, the return type of footer::fact_type (used by
-//!   event_store.rs's tests via crate::repo::FactType::Gotcha);
+//!   event_store's tests via crate::repo::FactType::Gotcha);
 //! - `owner_project`, the birth-project derivation folded by
 //!   cas::compute_projects and mirrored by event_store::apply_projection_delta.
 //!   Everything else in the 1.0 repo.rs (tracked_files, chunk_text, project_key,

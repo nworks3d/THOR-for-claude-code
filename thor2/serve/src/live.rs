@@ -32,7 +32,7 @@ pub struct LiveItem {
 /// moment-of-action hook
 /// a projection table instead of folding the log). The store already
 /// maintains that same fold incrementally as it writes, in the `head_state`
-/// table (see `core/src/event_store.rs`), kept current in the SAME
+/// table (see `core/src/event_store/schema.rs`), kept current in the SAME
 /// transaction as every append. This now reads THAT projection
 /// (`live_items_from_projection`) instead of refolding the log, and falls
 /// back to the exact old fold (`live_items_from_fold`) whenever the

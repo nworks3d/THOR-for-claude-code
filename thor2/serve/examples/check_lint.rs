@@ -27,7 +27,7 @@
 //! constructor `stale_anchors`/`dead_anchors`/`check_census` and the
 //! inspection commands (doctor, fsck, status) all use, precisely because it
 //! does no schema work and no FTS heal on open (see that constructor's own
-//! doc comment in `core/src/event_store.rs`). Every store read after that
+//! doc comment in `core/src/event_store/open.rs`). Every store read after that
 //! (`serve::live::live_items`) is a SELECT-only reader too. Every filesystem
 //! read below is also read-only: this never writes a byte to any checkout,
 //! and every file read is bounded by `model::check::MAX_CHECK_FILE_BYTES`

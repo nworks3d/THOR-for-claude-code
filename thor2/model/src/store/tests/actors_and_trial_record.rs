@@ -226,7 +226,7 @@ fn system_actor_is_built_only_in_the_named_modules() {
 }
 
 /// Every production call site of core's raw append functions outside
-/// this module, their definitions in `core/src/event_store.rs`, and the
+/// this module, their definitions in `core/src/event_store/`, and the
 /// hook's own recorders (`serve/src/deliver.rs`). A new call site fails
 /// `every_raw_append_call_site_is_listed` until someone has looked at it
 /// and added it here, with the reason it may write around the fence.
@@ -242,10 +242,10 @@ const REVIEWED_RAW_APPENDS: &[(&str, usize)] = &[
 
 fn raw_append_sites(root: &Path) -> std::collections::BTreeMap<String, usize> {
     let needles = [".append_event(", ".append_resolve(", ".append_resolve_stamped(", ".append_mutate_checked(", ".append_created_unique("];
-    let excluded = ["core/src/event_store.rs", "serve/src/deliver.rs"];
+    let excluded = ["serve/src/deliver.rs"];
     let mut out = std::collections::BTreeMap::new();
     for (rel, text) in member_files(root) {
-        if rel.contains("/tests/") || excluded.contains(&rel.as_str()) || rel.starts_with(STORE_FOLDER) {
+        if rel.contains("/tests/") || excluded.contains(&rel.as_str()) || rel.starts_with("core/src/event_store/") || rel.starts_with(STORE_FOLDER) {
             continue;
         }
         let production = without_test_modules(&text);

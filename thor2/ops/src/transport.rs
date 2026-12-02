@@ -6,7 +6,7 @@
 //! (this module's `run_receiver`) never accepts anything that does not
 //! continue its own chain; a gap, a fork, or a tampered payload is refused
 //! with a reason and writes nothing (`EventStore::ingest_batch` already
-//! guarantees the batch is atomic - see core/src/event_store.rs). The shipper
+//! guarantees the batch is atomic - see core/src/event_store/ingest.rs). The shipper
 //! (`push_once`) asks the receiver where it stands (`remote_cursor`) and
 //! sends only the events after that point.
 //!

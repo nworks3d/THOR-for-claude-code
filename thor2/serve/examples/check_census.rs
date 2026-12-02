@@ -13,7 +13,7 @@
 //! constructor `stale_anchors` (this crate's other read-only census) and the
 //! inspection commands (doctor, fsck, status) use, precisely because it does
 //! no schema work and no FTS heal on open - see that constructor's own doc
-//! comment in `core/src/event_store.rs`. Every store read after that
+//! comment in `core/src/event_store/open.rs`. Every store read after that
 //! (`serve::live::live_items`) is a SELECT-only reader too.
 //!
 //! CHECK_CENSUS_ROOT must point at the filesystem root a check's own

@@ -12,7 +12,7 @@
 //! it opens: it opens through `EventStore::open_existing`, the same
 //! constructor the inspection commands (doctor, fsck, status) use precisely
 //! because it does no schema work and no FTS heal on open (see that
-//! constructor's own doc comment in `core/src/event_store.rs`) - the closest
+//! constructor's own doc comment in `core/src/event_store/open.rs`) - the closest
 //! thing this crate exposes to a read-only open. Every store read after that
 //! (`serve::live::live_items`) is a SELECT-only reader too.
 //!
