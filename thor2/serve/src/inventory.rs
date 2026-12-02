@@ -110,9 +110,7 @@ pub struct Inventory {
     pub snapshot_unreadable: bool,
 }
 
-// ------------------------------------------------------------------ places
-
-// Two different questions are asked of a path, and they are kept apart on purpose:
+// How a path is compared. Two different questions are asked of a path, and they are kept apart on purpose:
 //
 // 1. IDENTITY of a whole path: is this folder the home folder, is this file inside
 //    that target, is this the path the snapshot named. That follows the system:
@@ -127,8 +125,8 @@ pub struct Inventory {
 //    transcript can come from another machine, so they are matched
 //    case-insensitively on EVERY system. That is `pattern_form`.
 //
-// Mixing the two (lower-casing only on Windows and then matching lower-case
-// names) is what broke the Linux build of 2.6.12.
+// Mixing the two (lower-casing only on Windows and then matching lower-case names) breaks the
+// Linux build, so each question has its own function.
 
 #[cfg(test)]
 mod tests;

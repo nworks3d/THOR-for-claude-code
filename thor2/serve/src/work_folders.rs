@@ -42,8 +42,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-// ----------------------------------------------------------------- settings
-
 mod settings;
 mod temp;
 mod tools;

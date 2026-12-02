@@ -335,5 +335,3 @@ pub fn routine_gaps(routine: &str, lines: &[String]) -> Vec<String> {
     }
     gaps
 }
-
-// ------------------------------------------------------------------- the book

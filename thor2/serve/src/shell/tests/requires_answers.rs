@@ -162,5 +162,3 @@ fn the_absolute_path_answer_needs_no_naming_in_the_rules_text() {
     let unnamed = model::gate::unnamed_literals(&items[0].item);
     assert_eq!(unnamed, vec!["scratchpad".to_string()]);
 }
-
-// ------------------------------------------------ a requires exemption (exempt_call)

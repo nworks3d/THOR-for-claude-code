@@ -126,5 +126,3 @@ fn a_grep_tool_call_is_not_a_read_only_shell_call() {
     input.add_target(TargetKind::Path, "src/lib.rs");
     assert_eq!(ids(select(&facts, &input)), vec!["anchored"]);
 }
-
-// ------------------------------------------- a command anchors like a file

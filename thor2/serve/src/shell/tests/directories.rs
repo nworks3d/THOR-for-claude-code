@@ -314,5 +314,3 @@ fn a_deep_directory_stack_never_crashes_the_reader() {
     let cmd = format!("{}docker exec acme-prod node -e 1", "pushd /x; ".repeat(300_000));
     assert!(fb(&["docker exec"], PROD, &cmd).1);
 }
-
-// ------------------------------------------------ PowerShell paren groups

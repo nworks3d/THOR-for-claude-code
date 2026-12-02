@@ -292,5 +292,3 @@ pub(crate) fn classify(home: &Path, dir: &Path) -> (bool, Option<String>) {
     }
     (false, Some("no project".to_string()))
 }
-
-// ------------------------------------------------------------ the loose-file snapshot

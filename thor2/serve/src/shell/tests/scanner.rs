@@ -169,5 +169,3 @@ fn a_call_of_many_heredocs_is_read_in_one_pass() {
     let bound = std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 5 });
     assert!(started.elapsed() < bound, "took {:?}", started.elapsed());
 }
-
-// ------------------------------------------------------------ the folder

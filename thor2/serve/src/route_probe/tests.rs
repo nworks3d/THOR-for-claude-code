@@ -1,6 +1,13 @@
 use super::*;
 use serde_json::json;
 
+/// The rules of `store` with a route in `calls` that their bindings never reach, most calls first
+/// (no time limit).
+fn probe(store: &EventStore, calls: &[CallRow]) -> Vec<RouteGap> {
+    probe_within(store, calls, None).0
+}
+
+
 #[test]
 fn the_host_search_ignores_case_in_the_line_and_in_the_words() {
     let search = any_of(&["Staging.Example.Test".to_string(), "deploy.PS1".to_string()]);
