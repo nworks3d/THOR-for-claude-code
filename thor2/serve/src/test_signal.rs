@@ -74,8 +74,19 @@ fn command_of(row: &CallRow) -> Option<&str> {
     }
 }
 
-fn runner_in(command: &str) -> Option<&'static str> {
-    EVAL_TEST_RUNNER_COMMANDS.iter().copied().find(|runner| command.contains(runner))
+/// The runner a command RUNS: one of its simple commands starts with it (after `cd x &&`, an
+/// `env` or `time` prefix). Text that only mentions a runner (`echo "cargo test"`, `grep 'npm test'
+/// notes`) is no run. A Python module run counts after any interpreter.
+fn runner_in(command: &str, dialect: crate::shell::Dialect) -> Option<&'static str> {
+    crate::shell::segments(command, dialect).iter().find_map(|segment| {
+        let head = segment.head.join(" ");
+        EVAL_TEST_RUNNER_COMMANDS.iter().copied().find(|runner| {
+            // `py -m pytest` and `python3 -m unittest`: a Python module run, whatever the interpreter.
+            let module = runner.rsplit_once("-m ").map_or(*runner, |(_, module)| module);
+            let as_module = !module.contains(' ') && head.contains(&format!("-m {module}"));
+            head.starts_with(runner) || as_module
+        })
+    })
 }
 
 /// The file a command's output was sent to (`> out.txt`, `>> out.txt`, `2> out.txt`, `&> out.txt`,
@@ -103,6 +114,21 @@ fn output_file_of(command: &str) -> Option<String> {
     found
 }
 
+/// How much of the end of an output file is read: the verdict of a run is at its end, and a
+/// log of a long run can be gigabytes.
+const OUTPUT_TAIL_BYTES: u64 = 200_000;
+
+/// The last `OUTPUT_TAIL_BYTES` of a file as text (bad bytes replaced).
+fn read_tail(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(OUTPUT_TAIL_BYTES))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(OUTPUT_TAIL_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// How long an output file must have been left alone before its result is believed: a run
 /// that is still writing shows the first crate's "ok" long before its last one fails.
 const OUTPUT_SETTLED_SECS: u64 = 10;
@@ -120,8 +146,7 @@ fn result_from_output_file(row: &CallRow, command: &str) -> Option<bool> {
     if modified_unix + 60 < row.t || modified.elapsed().map_or(true, |age| age.as_secs() < OUTPUT_SETTLED_SECS) {
         return None;
     }
-    let bytes = std::fs::read(&path).ok()?;
-    let tail = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(200_000)..]).into_owned();
+    let tail = read_tail(&path)?;
     let failed = tail.contains("test result: FAILED")
         || tail.contains("error: could not compile")
         || tail.contains("error: test failed")
@@ -168,7 +193,7 @@ pub fn signal_of<'a>(rows: impl Iterator<Item = &'a CallRow>) -> TestSignal {
     let mut last_run: Option<LastRun> = None;
     let mut changes_since = 0usize;
     for row in rows {
-        if let Some(runner) = command_of(row).and_then(runner_in) {
+        if let Some(runner) = command_of(row).and_then(|command| runner_in(command, crate::shell::dialect_for(&row.tool))) {
             // A run started in the background answers only that it started; when its output went
             // to a file that is there now, the result is read from that file.
             let ok = row.ok.or_else(|| command_of(row).and_then(|command| result_from_output_file(row, command)));
@@ -426,5 +451,16 @@ mod tests {
         let empty = tempfile::tempdir().unwrap();
         let none = read(&empty.path().join("thor.db"), "fxp", NOW);
         assert_eq!(none, TestSignal { last_run: None, changes_since: 0 }, "no corpus, no signal");
+    }
+
+    #[test]
+    fn text_that_only_mentions_a_runner_is_no_run() {
+        use crate::shell::Dialect;
+        for command in ["echo \"cargo test\"", "grep 'npm test' notes.md", "cat docs/cargo-test.md | head"] {
+            assert_eq!(runner_in(command, Dialect::Sh), None, "{command}");
+        }
+        for command in ["cd server && cargo test -p serve", "time npm test", "RUST_LOG=x cargo test"] {
+            assert!(runner_in(command, Dialect::Sh).is_some(), "{command}");
+        }
     }
 }
