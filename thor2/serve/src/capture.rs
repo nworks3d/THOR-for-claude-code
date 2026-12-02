@@ -315,6 +315,34 @@ pub fn phrase_begins_a_sentence(haystack_lower: &str, phrase: &str) -> bool {
     })
 }
 
+/// The sentences of `text`, in order, trimmed, with the quotes and list markers in front of each
+/// removed. A sentence ends at a line break or at a `.`, `!` or `?` followed by white space (the
+/// boundaries `phrase_begins_a_sentence` starts a sentence at); its closing mark stays.
+pub fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |piece: &str| {
+        let trimmed = piece.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{2018}' | '-' | '*' | '\u{2022}'));
+        let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+        let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
+        let body = if numbered { &trimmed[digits + 1..] } else { trimmed };
+        let body = body.trim();
+        if !body.is_empty() {
+            out.push(body.to_string());
+        }
+    };
+    let mut start = 0usize;
+    for (i, c) in text.char_indices() {
+        let after = i + c.len_utf8();
+        let ends_a_sentence = matches!(c, '.' | '!' | '?') && text[after..].chars().next().is_some_and(char::is_whitespace);
+        if c == '\n' || ends_a_sentence {
+            push(&text[start..after]);
+            start = after;
+        }
+    }
+    push(&text[start..]);
+    out
+}
+
 /// What a capture decision settled on: the tier, the quoted trigger text,
 /// which rule or source decided it, and whether it was a `style-` rule (C4,
 /// SPEC-ENFORCEMENT.md 2.4 - only ever set by the fallback rulebook; the

@@ -436,6 +436,23 @@ fn with_warnings(
     format!("{success}\n{}", notes.join("\n"))
 }
 
+/// The reply of a write of a Report with the line that proposes storing its owner agreements as
+/// notes (`serve::report_decisions`). The write has happened; the line only informs.
+fn with_report_proposal(
+    reply: String,
+    store: &thor_core::event_store::EventStore,
+    session_id: Option<&str>,
+    written: &model::item::Item,
+    before: Option<&model::item::Item>,
+) -> String {
+    let Some(db) = store.path() else { return reply };
+    match serve::report_decisions::proposal_line(&db, session_id, written, before) {
+        Some(line) => format!("{reply}
+{line}"),
+        None => reply,
+    }
+}
+
 /// The moments that, in helper-agent mode, only a helper agent runs: the main
 /// session judges and writes the briefs but never pushes or deploys itself.
 const HELPER_ONLY_MOMENTS: [&str; 2] = ["push", "deploy"];
@@ -3530,7 +3547,7 @@ impl ThorMcpServer {
             ) {
                 Ok(event) => {
                     let files = registered_root(s, &item);
-                    Ok(with_warnings(
+                    let reply = with_warnings(
                         format!(
                             "stored '{}' ({:?}, event seq {}){}",
                             item.id,
@@ -3544,7 +3561,8 @@ impl ThorMcpServer {
                         Some(s),
                         notes,
                         &corpus,
-                    ))
+                    );
+                    Ok(with_report_proposal(reply, s, session.session_id.as_deref(), &item, None))
                 }
                 Err(e) => Err(with_scope_menu(format!("REFUSED: {e}"), s)),
             }
@@ -3789,7 +3807,8 @@ impl ThorMcpServer {
                     // receipt a remember gives.
                     success.push_str(&evaluation_receipt(s, &written, ctx.as_ref(), event.seq));
                     let files = registered_root(s, &written);
-                    Ok(with_warnings(success, &written, Some(&existing), files.as_deref(), Some(s), notes, &corpus))
+                    let reply = with_warnings(success, &written, Some(&existing), files.as_deref(), Some(s), notes, &corpus);
+                    Ok(with_report_proposal(reply, s, session.session_id.as_deref(), &written, Some(&existing)))
                 }
                 Err(e) => Err(with_scope_menu(format!("REFUSED: {e}"), s)),
             }
@@ -11926,6 +11945,30 @@ mod tests {
         }
         let srv = ThorMcpServer::new(EventStore::new(&db_path).unwrap()).with_root(dir.path().to_path_buf());
         (dir, db_path, srv)
+    }
+
+    #[tokio::test]
+    async fn remember_of_a_report_with_a_decision_still_writes_and_replies_with_the_proposal() {
+        let (_dir, _db, srv) = unpin_fixture();
+        let mut args = blank_report("mobile-vikings-notes");
+        args.project = Some("some-project".to_string());
+        args.text = "Mobile Vikings sends one invoice a month. From now on the invoice is paid by hand.".to_string();
+        let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
+        assert!(reply.starts_with("stored 'mobile-vikings-notes'"), "{reply}");
+        assert!(reply.contains("[THOR] This Report holds 1 sentence(s)"), "{reply}");
+        assert!(reply.contains("From now on the invoice is paid by hand."), "{reply}");
+        assert!(reply.contains("project:\"some-project\""), "{reply}");
+        assert!(model::store::show(&srv.store.lock().unwrap(), "mobile-vikings-notes").is_ok());
+    }
+
+    #[tokio::test]
+    async fn remember_of_a_rule_gets_no_proposal() {
+        let (_dir, _db, srv) = unpin_fixture();
+        let mut args = base_remember("pay-by-hand");
+        args.text = "From now on never force-push to main".to_string();
+        let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
+        assert!(reply.starts_with("stored 'pay-by-hand'"), "{reply}");
+        assert!(!reply.contains("[THOR] This Report"), "{reply}");
     }
 
     /// A serving dated `at`, so the writes after it are dated the same.

@@ -149,6 +149,7 @@ pub mod plan;
 pub mod project;
 pub mod prompt;
 pub mod prompt_record;
+pub mod report_decisions;
 pub mod prove;
 pub mod rank;
 pub mod read_only;
