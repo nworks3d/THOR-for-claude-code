@@ -1,5 +1,5 @@
-//! The query side of R3: fold every `ItemServed` event in the log into, per
-//! item id, how many times it fired and when it last fired. This is what
+//! The query side of delivery: fold every `ItemServed` event in the log into, per item id, how
+//! many times it fired and when it last fired. This is what
 //! makes "declared but never delivered" answerable (see `audit.rs`), and it
 //! is a plain fold over already-hashed fields - no sidecar, nothing to fall
 //! out of sync with the log it reads.
@@ -16,12 +16,16 @@ pub struct ServingStats {
     pub last_served_at: Option<String>,
 }
 
-/// Fold every `ItemServed` event into per-entity counts and last-fired time.
-/// Fails open like every reader here: a broken log yields an empty map
-/// rather than an error, since this backs `audit`, a diagnostic surface, not
-/// a write path.
+/// Fold every `ItemServed` event into per-entity counts and last-fired time. Fails open: a
+/// broken log yields an empty map, since this backs diagnostic surfaces, not a write path. A
+/// caller that must not read "nothing was ever served" off a broken log uses `try_serving_stats`.
 pub fn serving_stats(store: &EventStore) -> HashMap<String, ServingStats> {
-    let Ok(events) = store.get_all_events() else { return HashMap::new() };
+    try_serving_stats(store).unwrap_or_default()
+}
+
+/// `serving_stats`, with a log that cannot be read as an error.
+pub fn try_serving_stats(store: &EventStore) -> anyhow::Result<HashMap<String, ServingStats>> {
+    let events = store.get_all_events()?;
     let mut out: HashMap<String, ServingStats> = HashMap::new();
     for event in events {
         if event.kind != EventKind::ItemServed {
@@ -37,7 +41,7 @@ pub fn serving_stats(store: &EventStore) -> HashMap<String, ServingStats> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

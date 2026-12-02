@@ -1,13 +1,10 @@
-//! The status command's data (CONTRACT gap 3): what the tool knows right
-//! now about the fact store, in numbers a person can read without opening
-//! source - how many live items exist per kind, how many of the fireable
-//! ones (`Kind::can_fire`) were declared but never delivered, and how many
-//! have decayed out of the injection surfaces (`crate::decay`). The code
-//! index's own commit/drift numbers are a separate concern (see
-//! `lookup::code_index_status`, confined to that module) - this one is
-//! purely about the fact store `audit`/`live_items` already read.
+//! The status command's data: what the tool knows right now about the fact store, in numbers a
+//! person can read without opening source - how many live items exist per kind, how many of the
+//! fireable ones (`Kind::can_fire`) were declared but never delivered, and how many have decayed
+//! out of the injection surfaces (`crate::decay`). The code index's own commit/drift numbers are
+//! a separate concern (`lookup::code_index_status`); this one is purely about the fact store.
 
-use crate::audit::audit_rows;
+use crate::audit::{audit_rows_with, never_delivered_in};
 use crate::decay::DecayContext;
 use crate::live::live_items;
 use model::item::Kind;
@@ -26,28 +23,15 @@ pub struct KindCount {
     pub count: usize,
 }
 
-/// The "served repeatedly, never marked useful" reading (CONTRACT gap 3,
-/// same defect class as `crate::decay`'s own doc comment): a plain `count`
-/// is not the whole truth, because the AND it comes from has two halves and
-/// only one of them is ever actually deciding anything in real use.
-///
-/// Why: `count` is `times_served >= STALE_AFTER_SERVINGS
-/// AND NOT ever_marked_useful`. Marking is documented elsewhere in this
-/// workspace as effectively dead in real use (`crate::decay`'s own doc
-/// comment: "Marks of usefulness recorded in a full day of real work: ZERO.
-/// Not few. None."). When that holds, `NOT ever_marked_useful` is true of
-/// EVERY fireable item, so it filters nothing - the AND collapses to
-/// `times_served >= STALE_AFTER_SERVINGS` alone, while the printed label
-/// still reads as if "never marked" were telling a reader something about
-/// THESE items specifically. A `count` of 0 in that state looks identical to
-/// a `count` of 0 in a store where marking genuinely discriminates (some
-/// items marked, these just were not among them) - and only the second case
-/// is actually a clean bill of health. This type keeps that difference
-/// visible instead of folding it into a bare number.
+/// The "served repeatedly, never marked useful" reading. A plain `count` is not the whole truth:
+/// it is `times_served >= STALE_AFTER_SERVINGS AND NOT ever_marked_useful`, and when no item was
+/// ever marked useful anywhere (`crate::decay`: marking is rare in real use) `NOT
+/// ever_marked_useful` is true of EVERY fireable item and filters nothing. A `count` of 0 then
+/// looks identical to a `count` of 0 in a store where marking does discriminate, and only the
+/// second is a clean bill of health. This type keeps that difference visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServedNeverMarked {
-    /// Exactly what the old bare `usize` counted, unchanged: fireable items
-    /// served at least `decay::STALE_AFTER_SERVINGS` times and never marked
+    /// Fireable items served at least `decay::STALE_AFTER_SERVINGS` times and never marked
     /// useful. See `store_status` for the computation.
     pub count: usize,
     /// True when at least one fireable item ANYWHERE in the store has ever
@@ -60,11 +44,8 @@ pub struct ServedNeverMarked {
 }
 
 impl fmt::Display for ServedNeverMarked {
-    /// Plain digits when marking has discriminated at least once among the
-    /// fireable population - the sentence in `serve/src/bin/serve.rs` that
-    /// embeds this value reads exactly as it did before this type existed.
-    /// Otherwise the count is followed by the reason a reader must not take
-    /// it as reassurance: see this type's own doc comment.
+    /// Plain digits when marking has discriminated at least once among the fireable population;
+    /// otherwise the count is followed by the reason a reader must not take it as reassurance.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.count)?;
         if !self.marking_ever_happened {
@@ -89,45 +70,18 @@ pub struct StoreStatus {
     /// same count `serve audit`'s own "declared, never delivered" line
     /// reports, exposed here as a number rather than a table.
     pub declared_never_fired: usize,
+    /// Why the delivery log could not be read, when it could not: `declared_never_fired` is then
+    /// 0 because nothing is known, not because everything was delivered.
+    pub delivery_log_error: Option<String>,
     /// Of the fireable items, how many are currently decayed (called noise
     /// at least `decay::NOISE_MARKS_BEFORE_STALE` times since the last mark
     /// of usefulness) -
     /// excluded from every injection surface right now, but still fully
     /// live and still fully findable via `lookup::search`.
     pub decayed: usize,
-    /// Served at least `decay::STALE_AFTER_SERVINGS` times and never marked
-    /// useful. A number to LOOK AT, never a filter - see `crate::decay` for
-    /// the day that rule was falsified in production. Carries more than a
-    /// bare count - see `ServedNeverMarked`'s own doc comment for why a 0
-    /// here must never be printed without saying whether marking has ever
-    /// happened at all in this store.
-    ///
-    /// KNOWN CONSUMER BUG, NOT FIXABLE FROM HERE: `mcp/src/tools_read.rs`'s
-    /// `status` tool (its `format!` call building the summary string, at
-    /// the time of writing around line 734) never reads this field at all -
-    /// it prints `st.decayed` a second time under THIS field's label,
-    /// left behind by commit 38c53cb ("status stops calling it decayed,
-    /// because nothing decays any more"): that commit relabelled the text
-    /// in both `serve/src/bin/serve.rs` and `mcp/src/tools_read.rs` from "decayed
-    /// (served, never marked useful)" to "served repeatedly, never marked
-    /// useful", while both still read `st.decayed` for the value (correct
-    /// AT THAT COMMIT, since `decayed` was still servings-based then). The
-    /// very next commit, 8f3656d, rewrote `decayed` to mean something else
-    /// entirely (called noise `NOISE_MARKS_BEFORE_STALE`+ times, never
-    /// marked useful - see `crate::decay`) and introduced THIS field to
-    /// carry the old servings-based meaning; it fixed
-    /// `serve/src/bin/serve.rs` to read the new field and print `decayed`
-    /// under its own new "retired as noise" label, but never touched
-    /// `mcp/src/tools_read.rs`'s `status` tool at all. So today the MCP surface
-    /// prints `decayed` (a noise-judgement count) under the label that
-    /// belongs to `served_never_marked` (a serving-count), and never prints
-    /// `served_never_marked` under any label at all. A store with heavy
-    /// real serving traffic and no noise judgements yet reads a perfectly
-    /// credible-looking "0" there for entirely the wrong reason. Fixing
-    /// this needs a change in `mcp/src/tools_read.rs`, outside this file's
-    /// boundary - see the `serve/src/bin/serve.rs` lines right after the
-    /// commit above (the two separate, correctly-wired `println!` calls)
-    /// for the shape the MCP tool's `format!` call would need to match.
+    /// Served at least `decay::STALE_AFTER_SERVINGS` times and never marked useful. A number to
+    /// LOOK AT, never a filter. A 0 must not be read as a clean bill of health without
+    /// `ServedNeverMarked::marking_ever_happened`.
     pub served_never_marked: ServedNeverMarked,
     /// Of the fireable items, how many carry no `falsifier` at all - a `Rule`
     /// or `Orientation` written before the field existed (every item this
@@ -145,10 +99,10 @@ pub struct StoreStatus {
 
 /// Fold `live_items` into per-kind counts, plus the audit crate's own
 /// never-fired count, the decay count, and how many fireable items still
-/// have no falsifier. Fails open like every other reader on this boundary: a
-/// broken log yields all-zero counts rather than an error (`live_items`,
-/// `audit_rows` and `DecayContext::load` already degrade this way; this just
-/// folds their output).
+/// have no falsifier. Fails open like every other reader on this boundary: a broken log yields
+/// zero counts rather than an error (`live_items` and `DecayContext::load` degrade this way),
+/// except that an unreadable DELIVERY log is named in `delivery_log_error` instead of reading as
+/// "every item was never delivered".
 pub fn store_status(store: &EventStore) -> StoreStatus {
     let items = live_items(store);
     let mut counts: Vec<KindCount> = ALL_KINDS.iter().map(|&kind| KindCount { kind, count: 0 }).collect();
@@ -157,8 +111,12 @@ pub fn store_status(store: &EventStore) -> StoreStatus {
             row.count += 1;
         }
     }
-    let rows = audit_rows(store);
-    let declared_never_fired = rows.iter().filter(|r| r.stats.times_served == 0).count();
+    let (stats, delivery_log_error) = match crate::serving::try_serving_stats(store) {
+        Ok(stats) => (stats, None),
+        Err(e) => (Default::default(), Some(e.to_string())),
+    };
+    let rows = audit_rows_with(store, &stats);
+    let declared_never_fired = if delivery_log_error.is_some() { 0 } else { never_delivered_in(&rows).count() };
     let decay = DecayContext::load(store);
     let decayed = rows.iter().filter(|r| decay.is_stale(&r.item)).count();
     let served_never_marked_count = rows
@@ -180,6 +138,7 @@ pub fn store_status(store: &EventStore) -> StoreStatus {
         counts,
         fireable_total: rows.len(),
         declared_never_fired,
+        delivery_log_error,
         decayed,
         served_never_marked,
         missing_falsifier,

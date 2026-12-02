@@ -1,8 +1,7 @@
-//! The `audit` query: every live item whose `Kind::can_fire()` is true
-//! (`Rule`/`Orientation` today - see `model::item::Kind::can_fire`, the ONE
-//! definition of which kinds can ever reach a gate), with how often it fired
-//! and when it last fired. "Declared but never delivered" is exactly the rows
-//! with `times_served == 0` - a query over the log, not a separate ledger.
+//! The `audit` query: every live item whose `Kind::can_fire()` is true (`Rule`/`Orientation`
+//! today - `model::item::Kind::can_fire` is the one definition of which kinds can reach a gate),
+//! with how often it fired and when it last fired. "Declared but never delivered" is exactly the
+//! rows with `times_served == 0` - a query over the log, not a separate ledger.
 
 use crate::live::live_items;
 use crate::serving::{serving_stats, ServingStats};
@@ -19,7 +18,11 @@ pub struct AuditRow {
 /// (zeroed when it was never served). Sorted by id for a stable, diffable
 /// report.
 pub fn audit_rows(store: &EventStore) -> Vec<AuditRow> {
-    let stats = serving_stats(store);
+    audit_rows_with(store, &serving_stats(store))
+}
+
+/// `audit_rows` over serving stats the caller already has (or read with `try_serving_stats`).
+pub fn audit_rows_with(store: &EventStore, stats: &std::collections::HashMap<String, ServingStats>) -> Vec<AuditRow> {
     let mut rows: Vec<AuditRow> = live_items(store)
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
@@ -33,14 +36,15 @@ pub fn audit_rows(store: &EventStore) -> Vec<AuditRow> {
     rows
 }
 
-/// Just the ids never delivered - "wel gedeclareerd, nooit geleverd" as a
-/// direct query rather than something read off the full report by eye.
+/// The rows never delivered: declared, never served.
+pub fn never_delivered_in(rows: &[AuditRow]) -> impl Iterator<Item = &AuditRow> {
+    rows.iter().filter(|r| r.stats.times_served == 0)
+}
+
+/// Just the ids never delivered, as a direct query rather than something read off the full report
+/// by eye.
 pub fn never_delivered(store: &EventStore) -> Vec<String> {
-    audit_rows(store)
-        .into_iter()
-        .filter(|r| r.stats.times_served == 0)
-        .map(|r| r.id)
-        .collect()
+    never_delivered_in(&audit_rows(store)).map(|r| r.id.clone()).collect()
 }
 
 #[cfg(test)]
