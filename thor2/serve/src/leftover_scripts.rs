@@ -91,6 +91,8 @@ struct SessionRecord {
 
 type Book = BTreeMap<String, SessionRecord>;
 
+/// The notes as they are, for reading. Every change goes through `store_dir::update_json`, which
+/// sets a damaged file aside instead of writing over what it held.
 fn read_book(db: &Path) -> Book {
     std::fs::read_to_string(book_path(db))
         .ok()
@@ -98,19 +100,6 @@ fn read_book(db: &Path) -> Book {
         .unwrap_or_default()
 }
 
-fn write_book(db: &Path, book: &Book) {
-    if let Ok(text) = serde_json::to_string(book) {
-        let _ = store_dir::write(&book_path(db), text);
-    }
-}
-
-/// The lock file beside the note file.
-const LOCK_FILE: &str = "leftover-scripts.lock";
-
-/// The note file's lock (`store_dir::lock`).
-fn lock_book(db: &Path) -> store_dir::FileLock {
-    store_dir::lock(&thor_core::sidecar::beside(db, LOCK_FILE))
-}
 
 // ------------------------------------------------------------ comparing paths
 
@@ -208,8 +197,11 @@ pub fn record_write_with(
         return;
     }
 
-    let _lock = lock_book(db);
-    let mut book = read_book(db);
+    let _ = store_dir::update_json(&book_path(db), |book: &mut Book| note_in(book, session_id, agent, absolute_text, now));
+}
+
+/// Put one written script into the notes of `session_id`.
+fn note_in(book: &mut Book, session_id: &str, agent: Option<&str>, absolute_text: String, now: i64) {
     // What nothing will read again goes in the same write: old sessions, and the subagents
     // that were last heard of longer ago than the notes are kept.
     book.retain(|_, record| now - record.at < KEEP_SECS);
@@ -237,7 +229,6 @@ pub fn record_write_with(
         }
     }
     record.writers.retain(|file, _| known.contains(file));
-    write_book(db, &book);
 }
 
 // -------------------------------------------------------------------- the hold
@@ -337,11 +328,10 @@ pub fn hold_reason_with(db: &Path, session_id: &str, now: i64, agent_activity: &
     }
     // Mark them under the lock, on a fresh read: a subagent's tool call may have
     // changed the note file since it was read above.
-    let _lock = lock_book(db);
-    let mut book = read_book(db);
-    let record = book.get_mut(session_id)?;
-    record.held.extend(due.iter().cloned());
-    write_book(db, &book);
+    store_dir::update_json(&book_path(db), |book: &mut Book| {
+        book.get_mut(session_id).map(|record| record.held.extend(due.iter().cloned()))
+    })
+    .ok()??;
     Some(message(&due, &tools.display().to_string()))
 }
 
