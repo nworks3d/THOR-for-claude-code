@@ -97,11 +97,14 @@ fn waiting_since(db: &Path) -> Option<i64> {
 /// that was quiet for the idle window. A conversation with no stake
 /// (`RANK_NONE`) is never held while a conversation with a stake owns the step
 /// and is active, and while none has yet; but if no conversation with a stake
-/// has been active for 30 minutes, the next one that asks owns it with that
+/// has been active for the idle window (`EVALUATION_IDLE_MINUTES`), the next one that asks owns it with that
 /// rank, so nothing stays undone for ever. `record` false (a read-only run)
 /// writes nothing.
 pub fn claim_or_defer(store: &EventStore, db: &Path, session: &str, now_unix: i64, record: bool, rank: u8) -> Owns {
     let window = model::store::EVALUATION_IDLE_MINUTES;
+    // Check and write under one lock, so two conversations that ask at the same moment never
+    // both come away owning the step.
+    let _lock = record.then(|| crate::store_dir::lock(&crate::store_dir::lock_path_of(&owner_path(db))));
     let current = owner_on_file(db);
     let others = current.as_ref().filter(|o| o.session != session);
     if let Some(owner) = others {
@@ -355,13 +358,17 @@ pub fn plain(text: &str) -> String {
     squash(&text.chars().filter(|c| !is_double_quote(*c)).collect::<String>())
 }
 
+/// Quote characters looked at in one message: the pairs grow with the square of this.
+const MAX_QUOTE_MARKS: usize = 24;
+
 /// Every stretch of `text` between two double-quote characters (not only
 /// neighbouring ones), in `plain` form. A message that itself holds quote
 /// characters ("nee, laat \"Reizen\" maar staan") is quoted whole by the stretch
 /// from the first to the last quote character. A one-character quote counts.
-/// At most 24 quote characters are looked at.
+/// At most `MAX_QUOTE_MARKS` quote characters are looked at.
 pub fn quote_candidates(text: &str) -> Vec<String> {
-    let marks: Vec<(usize, usize)> = text.char_indices().filter(|(_, c)| is_double_quote(*c)).map(|(i, c)| (i, c.len_utf8())).take(24).collect();
+    let marks: Vec<(usize, usize)> =
+        text.char_indices().filter(|(_, c)| is_double_quote(*c)).map(|(i, c)| (i, c.len_utf8())).take(MAX_QUOTE_MARKS).collect();
     let mut out: Vec<String> = Vec::new();
     for (a, &(start, len)) in marks.iter().enumerate() {
         for &(end, _) in &marks[a + 1..] {
@@ -400,13 +407,15 @@ pub enum Verdict {
 /// Judge the session. `evidence` is the log's `order_evidence`, `answer` the
 /// text of the Report `order-earlier-work-answer` when one is on file.
 pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str>) -> Verdict {
-    let proposal = timeline.iter().position(|e| matches!(e, Entry::Proposal { .. }));
-    let Some(p) = proposal else {
+    let proposal = timeline.iter().enumerate().find_map(|(i, e)| match e {
+        Entry::Proposal { at, items } => Some((i, *at, *items)),
+        _ => None,
+    });
+    let Some((p, proposal_at, items)) = proposal else {
         return Verdict::Owed("No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
              settles this by itself; otherwise write the numbered proposal of THE TIDY STEP in the person's language, as a numbered list \
              (a line starting with 1.) in the message right after the inventory call, then wait for their answer".to_string());
     };
-    let Entry::Proposal { items, .. } = timeline[p] else { unreachable!() };
     let after: Vec<(i64, &str)> = timeline[p + 1..]
         .iter()
         .filter_map(|e| match e {
@@ -420,10 +429,6 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     // is not lost: when THOR's tidy record came before any message that is not a
     // question, the last message of the person before that record is the answer.
     // A tidy with no message of the person before it answers nothing.
-    let proposal_at = match timeline[p] {
-        Entry::Proposal { at, .. } => at,
-        _ => 0,
-    };
     let is_question = |t: &str| t.trim().ends_with('?');
     let first_tidy = evidence.iter().filter(|e| e.kind == "tidy" && e.at >= proposal_at).map(|e| e.at).min();
     let first_real: Option<(i64, &str)> = after.iter().find(|(_, t)| !is_question(t)).copied();
@@ -523,6 +528,26 @@ mod tests {
 
     fn person(at: i64, text: &str) -> Entry {
         Entry::Person { at, text: text.to_string() }
+    }
+
+    #[test]
+    fn conversations_that_ask_at_the_same_moment_do_not_both_own_the_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let now = 1_800_000_000;
+        let owners: usize = (0..6)
+            .map(|n| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    let store = EventStore::in_memory().unwrap();
+                    claim_or_defer(&store, &db, &format!("session-{n}"), now, true, RANK_PROPOSED) == Owns::Me
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|t| usize::from(t.join().unwrap()))
+            .sum();
+        assert_eq!(owners, 1, "exactly one conversation owns the step");
     }
 
     #[test]
