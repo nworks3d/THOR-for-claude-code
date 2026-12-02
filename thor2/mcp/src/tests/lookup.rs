@@ -318,7 +318,7 @@ async fn an_unknown_scope_names_itself_and_points_back_at_the_catalogue() {
 /// match), then calls it twice and asserts the two answers agree - the
 /// regression guard this workspace's own convention prefers when a
 /// direct load-count is not practical to assert (see
-/// `serve/src/lookup.rs`'s `search_best_effort_cached_reuses_the_same_
+/// `serve/src/lookup/semantic_search_tests.rs`'s `search_best_effort_cached_reuses_the_same_
 /// cache_slot_across_two_calls` for why a genuine "loaded exactly once"
 /// counter needs a real ONNX model this test suite deliberately does not
 /// ship, feature build or not).

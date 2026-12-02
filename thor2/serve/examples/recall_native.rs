@@ -59,7 +59,7 @@ use thor_core::event_store::EventStore;
 
 /// Compared against an `expires` value; an item past it is not served by lookup.
 const TODAY: &str = "2026-08-03";
-/// The live `MAX_SEMANTIC_EXTRA` cap in lookup.rs - matched here for faithfulness.
+/// The live `MAX_SEMANTIC_EXTRA` cap in lookup/ranking.rs - matched here for faithfulness.
 const CAP: usize = 10;
 /// Fact-vector cosine at/above which two facts count as the same answer.
 const DUP: f32 = 0.92;
@@ -318,7 +318,7 @@ fn main() -> anyhow::Result<()> {
         100.0 * n_vec as f64 / items.len().max(1) as f64,
         vs.model_id()
     );
-    // id -> lowercased TEXT ONLY (not tags - matches lookup.rs's own
+    // id -> lowercased TEXT ONLY (not tags - matches lookup/meaning.rs's own
     // `texts` construction exactly, see that function's doc comment on why
     // tags are excluded), for the BM25 leg of `rank_literal_and_extras`
     // (already-lowercased is fine: BM25 tokenizes case-insensitively anyway).
