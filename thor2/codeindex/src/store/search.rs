@@ -29,23 +29,23 @@ pub(crate) const EXCERPT_CONTEXT: usize = 3;
 /// `EXCERPT_CONTEXT` either side, merging runs that overlap. Returns the
 /// excerpt and its own absolute 1-based start and end line.
 ///
-/// A chunk that somehow contains no matching line (only possible if the SQL
-/// and this comparison ever disagree) falls back to the first window rather
-/// than returning nothing - an empty excerpt would read as "found it, but it
-/// is blank", which is worse than a slightly wrong one.
+/// A match is the one the SQL makes: the query as a substring of the chunk
+/// text, ASCII case folded, so a query that spans two lines is found too. The
+/// chunk only reaches this function because the SQL matched it, so no match
+/// here means the two definitions drifted apart; that is caught by a debug
+/// assertion, and the first window is returned rather than nothing (an empty
+/// excerpt would read as "found it, but it is blank").
 pub(crate) fn excerpt_around_match(chunk_text: &str, chunk_start_line: i64, query: &str) -> (String, i64, i64) {
-    let needle = query.to_lowercase();
     let lines: Vec<&str> = chunk_text.lines().collect();
     if lines.is_empty() {
         return (String::new(), chunk_start_line, chunk_start_line);
     }
 
-    let matching: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.to_lowercase().contains(&needle))
-        .map(|(i, _)| i)
-        .collect();
+    let matching = matching_lines(chunk_text, query);
+    debug_assert!(
+        !matching.is_empty() || query.is_empty(),
+        "the SQL matched this chunk but the excerpt found no match for {query:?}"
+    );
 
     let keep: Vec<usize> = if matching.is_empty() {
         (0..lines.len().min(EXCERPT_CONTEXT * 2 + 1)).collect()
@@ -80,6 +80,29 @@ pub(crate) fn excerpt_around_match(chunk_text: &str, chunk_start_line: i64, quer
     }
 
     (out, chunk_start_line + first as i64, chunk_start_line + last as i64)
+}
+
+/// The indexes of the lines of `chunk_text` that any occurrence of `query`
+/// touches, found the way the SQL `LIKE` finds it: a substring of the whole
+/// text, ASCII case folded.
+fn matching_lines(chunk_text: &str, query: &str) -> Vec<usize> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let haystack = chunk_text.to_ascii_lowercase();
+    let needle = query.to_ascii_lowercase();
+    let mut line_starts = Vec::new();
+    let mut offset = 0;
+    for segment in chunk_text.split_inclusive('\n') {
+        line_starts.push(offset);
+        offset += segment.len();
+    }
+    let line_of = |byte: usize| line_starts.partition_point(|start| *start <= byte) - 1;
+    let mut touched = std::collections::BTreeSet::new();
+    for (at, found) in haystack.match_indices(&needle) {
+        touched.extend(line_of(at)..=line_of(at + found.len() - 1));
+    }
+    touched.into_iter().collect()
 }
 
 /// Everything `search` answers with: the hits, AND where they came from.

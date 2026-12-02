@@ -20,3 +20,15 @@ fn a_folder_without_git_says_to_start_one() {
     let none = CodeIndexError::NotAGitRepo(std::path::PathBuf::from("/tmp/plain"));
     assert!(none.to_string().contains("git init"), "{none}");
 }
+
+/// A git that cannot be started says nothing about the folder: it must not be
+/// reported as "not a repository".
+#[test]
+fn a_git_that_cannot_start_is_unavailable_not_no_repository() {
+    let mut missing = std::process::Command::new("no-such-program-for-the-git-verdict-test");
+    let verdict = crate::gitutil::verdict_from(&mut missing, std::path::Path::new("."));
+    assert!(
+        matches!(verdict, crate::gitutil::GitVerdict::Unavailable(ref e) if e.message.contains("could not start")),
+        "a git that cannot start must be Unavailable"
+    );
+}

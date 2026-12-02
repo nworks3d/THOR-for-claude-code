@@ -12,6 +12,13 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
+use thor_core::process::{output_within, Finished};
+
+/// How long one git command may take. The refresh after a commit runs in a git
+/// hook, and a git that hangs (a stalled network share) must not hold the
+/// commit for ever. No command here reads more than one repository.
+const GIT_LIMIT: Duration = Duration::from_secs(60);
 
 /// Every program this crate starts is started here, and nowhere else (a test
 /// holds that). A tool server or a hook runs without a console of its own, and
@@ -56,10 +63,20 @@ fn run_git_bytes(repo_root: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     full_args.push(&root_str);
     full_args.extend_from_slice(args);
 
-    let output = command("git").args(&full_args).output().map_err(|e| GitError {
-        command: describe(args),
-        message: format!("could not start the git process: {e}"),
-    })?;
+    let mut git = command("git");
+    git.args(&full_args);
+    let output = match output_within(&mut git, None, GIT_LIMIT) {
+        Ok(Finished::Done(output)) => output,
+        Ok(Finished::TimedOut) => {
+            return Err(GitError {
+                command: describe(args),
+                message: format!("git took longer than {} seconds and was stopped", GIT_LIMIT.as_secs()),
+            })
+        }
+        Err(e) => {
+            return Err(GitError { command: describe(args), message: format!("could not start the git process: {e}") })
+        }
+    };
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -78,37 +95,36 @@ fn run_git(repo_root: &Path, args: &[&str]) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&bytes).trim().to_string())
 }
 
-/// True when `path` is inside a git working tree. This is the gate every
-/// entry point calls first: a directory that fails this must be refused with
-/// a named error, never silently treated as an empty repository.
-pub fn is_git_repo(path: &Path) -> bool {
-    matches!(git_verdict(path), GitVerdict::Repo)
-}
-
-/// What git says about a folder, in the three answers that mean different
-/// things to whoever has to fix it.
+/// What git says about a folder, in the answers that mean different things to
+/// whoever has to fix it. Every entry point asks first: a directory that is not
+/// a repository is refused with a named error, never treated as an empty one.
 ///
-/// Why: on a project living on the
-/// owner's NAS share: git refused the repository with "detected dubious
-/// ownership" (the share is owned by another SID), the check above only saw
-/// "not a success", and the tool reported "is not inside a git repository" -
-/// about a folder holding a perfectly good repository with its whole history.
-/// A wrong diagnosis costs more than no diagnosis: the honest next step is
-/// one config line, and nothing said so.
+/// A repository on a network share can be refused by git ("detected dubious
+/// ownership") although it is a good repository; reporting that as "not a
+/// repository" sends people looking for the wrong thing, and the real next step
+/// is one config line.
 pub enum GitVerdict {
     Repo,
     NoRepo,
     /// A repository git will not read as this user, with git's own words.
     Refused(String),
+    /// git could not be asked (not installed, did not start, ran too long): the
+    /// folder is neither confirmed nor ruled out.
+    Unavailable(GitError),
 }
 
 pub fn git_verdict(path: &Path) -> GitVerdict {
-    let out = command("git")
-        .args(["-C", &path.to_string_lossy(), "rev-parse", "--is-inside-work-tree"])
-        .output();
-    match out {
-        Ok(o) if o.status.success() => GitVerdict::Repo,
-        Ok(o) => {
+    verdict_from(&mut command("git"), path)
+}
+
+/// `git_verdict` with the command to ask supplied, so a git that cannot start can be tried.
+pub(crate) fn verdict_from(git: &mut Command, path: &Path) -> GitVerdict {
+    let args = ["-C", &path.to_string_lossy(), "rev-parse", "--is-inside-work-tree"];
+    git.args(args);
+    let described = describe(&args);
+    match output_within(git, None, GIT_LIMIT) {
+        Ok(Finished::Done(o)) if o.status.success() => GitVerdict::Repo,
+        Ok(Finished::Done(o)) => {
             let said = String::from_utf8_lossy(&o.stderr).trim().to_string();
             if said.contains("dubious ownership") || said.contains("safe.directory") {
                 GitVerdict::Refused(said)
@@ -116,7 +132,14 @@ pub fn git_verdict(path: &Path) -> GitVerdict {
                 GitVerdict::NoRepo
             }
         }
-        Err(_) => GitVerdict::NoRepo,
+        Ok(Finished::TimedOut) => GitVerdict::Unavailable(GitError {
+            command: described,
+            message: format!("git took longer than {} seconds and was stopped", GIT_LIMIT.as_secs()),
+        }),
+        Err(e) => GitVerdict::Unavailable(GitError {
+            command: described,
+            message: format!("could not start the git process: {e}"),
+        }),
     }
 }
 

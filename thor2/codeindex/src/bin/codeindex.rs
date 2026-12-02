@@ -22,7 +22,7 @@ fn usage() -> String {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--version" || a == "-V") {
+    if args.iter().any(|a| thor_core::is_version_flag(a)) {
         println!("codeindex {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }

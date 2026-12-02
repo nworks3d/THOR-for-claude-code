@@ -52,10 +52,16 @@ fn same_place(a: &str, b: &str) -> bool {
 pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexError> {
     let indexed_commit = store.indexed_commit()?.ok_or(CodeIndexError::NotIndexed)?;
 
-    if !gitutil::is_git_repo(path) {
+    let not_confirmed = match gitutil::git_verdict(path) {
+        gitutil::GitVerdict::Repo => None,
+        gitutil::GitVerdict::NoRepo => Some(format!("{} is not inside a git repository", path.display())),
+        gitutil::GitVerdict::Refused(said) => Some(format!("git refuses to read {} as you: {said}", path.display())),
+        gitutil::GitVerdict::Unavailable(e) => Some(e.to_string()),
+    };
+    if let Some(why) = not_confirmed {
         return Ok(Provenance {
             indexed_commit,
-            current_commit: Err(format!("{} is not inside a git repository", path.display())),
+            current_commit: Err(why),
             files_differ: None,
             uncommitted_changed: None,
             other_checkout: None,

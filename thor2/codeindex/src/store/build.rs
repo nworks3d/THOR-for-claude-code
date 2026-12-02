@@ -45,19 +45,24 @@ pub struct BuildStats {
     pub chunks_written: usize,
 }
 
+/// Refuse a folder git does not confirm as a working tree, saying which of the
+/// three reasons applies.
+fn require_repo(path: &Path) -> Result<(), CodeIndexError> {
+    match gitutil::git_verdict(path) {
+        gitutil::GitVerdict::Repo => Ok(()),
+        gitutil::GitVerdict::NoRepo => Err(CodeIndexError::NotAGitRepo(path.to_path_buf())),
+        gitutil::GitVerdict::Refused(said) => Err(CodeIndexError::GitRefusesRepo { path: path.to_path_buf(), said }),
+        gitutil::GitVerdict::Unavailable(e) => Err(CodeIndexError::Git(e)),
+    }
+}
+
 /// Build the index from scratch at the repository's current HEAD. Every
 /// existing file/chunk row is discarded first, so the result never carries
 /// forward a row a later refresh should have removed. `path` may be any
 /// directory inside the working tree; the actual root git reports is what
 /// gets stored.
 pub fn build_full(store: &mut Store, path: &Path) -> Result<BuildStats, CodeIndexError> {
-    match gitutil::git_verdict(path) {
-        gitutil::GitVerdict::Repo => {}
-        gitutil::GitVerdict::NoRepo => return Err(CodeIndexError::NotAGitRepo(path.to_path_buf())),
-        gitutil::GitVerdict::Refused(said) => {
-            return Err(CodeIndexError::GitRefusesRepo { path: path.to_path_buf(), said })
-        }
-    }
+    require_repo(path)?;
     let root = gitutil::repo_root(path)?;
     let commit = gitutil::head_commit(&root)?;
     let entries = gitutil::list_tree(&root, &commit)?;
@@ -105,13 +110,7 @@ pub struct RefreshStats {
 /// previously indexed commit and the new one (requirement 3: a refresh never
 /// needs a full reindex). Errors with `NotIndexed` if `build_full` never ran.
 pub fn refresh(store: &mut Store, path: &Path) -> Result<RefreshStats, CodeIndexError> {
-    match gitutil::git_verdict(path) {
-        gitutil::GitVerdict::Repo => {}
-        gitutil::GitVerdict::NoRepo => return Err(CodeIndexError::NotAGitRepo(path.to_path_buf())),
-        gitutil::GitVerdict::Refused(said) => {
-            return Err(CodeIndexError::GitRefusesRepo { path: path.to_path_buf(), said })
-        }
-    }
+    require_repo(path)?;
     let root = gitutil::repo_root(path)?;
     let previous_commit = store.indexed_commit()?.ok_or(CodeIndexError::NotIndexed)?;
     let new_commit = gitutil::head_commit(&root)?;

@@ -152,10 +152,6 @@ impl Store {
     pub fn file_count(&self) -> Result<i64, CodeIndexError> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM file", [], |r| r.get(0))?)
     }
-
-    pub fn chunk_count(&self) -> Result<i64, CodeIndexError> {
-        Ok(self.conn.query_row("SELECT COUNT(*) FROM chunk", [], |r| r.get(0))?)
-    }
 }
 
 mod build;

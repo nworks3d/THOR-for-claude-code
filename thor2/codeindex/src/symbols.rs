@@ -2,19 +2,14 @@
 //! "who calls this" and "what does this file define" are answerable without
 //! reading every file.
 //!
-//! Ported from 1.0's `thor/src/symbols.rs`, which measured well enough to be
-//! worth keeping, with two deliberate changes:
+//! Two properties:
 //!
-//!  1. No sidecar. 1.0 kept a separate `thor-symbols.db` next to the store and
-//!     needed a `thor symbols` command to rebuild it when the two drifted
-//!     apart - a rebuild nobody remembers to run is exactly the kind of
-//!     convention CONTRACT R7 forbids. Here the symbol rows live in the same
-//!     database as the chunks they came from and are written in the same
-//!     transaction, so they cannot lag behind the index they describe.
-//!  2. No footer strip. 1.0 had to call `footer::strip` first because a stored
-//!     chunk carried a prose metadata footer. 2.0's chunks are plain source
-//!     text (FINDINGS-1.0.md F1 is precisely about why that footer had to go),
-//!     so the extractor reads the text as it is.
+//!  1. No sidecar. The symbol rows live in the same database as the chunks they
+//!     came from and are written in the same transaction, so they cannot lag
+//!     behind the index they describe (a separate file would need a rebuild
+//!     nobody remembers to run, which CONTRACT R7 forbids).
+//!  2. No footer strip. Chunks are plain source text with no metadata
+//!     footer, so the extractor reads the text as it is.
 //!
 //! What this is NOT: a compiler, a parser, or a resolver. It matches on line
 //! shapes, resolves by bare name, and knows nothing about scopes, imports or
@@ -118,8 +113,8 @@ fn defs_on_line(line: &str) -> Vec<(String, DefShape)> {
     }
     for kw in ["const ", "let ", "var "] {
         let Some(rest) = l.strip_prefix(kw) else { continue };
-        // `let mut f = ...` binds f, not "mut". 1.0 recorded the keyword as a
-        // name, so every Rust file's outline was full of "mut".
+        // `let mut f = ...` binds f, not "mut"; the keyword is never recorded
+        // as a name.
         let rest = rest.trim_start().strip_prefix("mut ").unwrap_or(rest.trim_start()).trim_start();
         // destructuring: collect every identifier up to the closing bracket
         if let Some(open) = rest.strip_prefix('[').or_else(|| rest.strip_prefix('{')) {
@@ -355,10 +350,9 @@ fn sites(
     Ok(rows)
 }
 
-/// Where a name is defined and where it is used. Answers both of 1.0's
-/// `where_used` and `impact` questions with one query, because they were the
-/// same query with two framings - what breaks if you change X is exactly the
-/// list of places that mention X.
+/// Where a name is defined and where it is used. One query answers both
+/// "where is this used" and "what breaks if I change it", because they are the
+/// same list: the places that mention the name.
 ///
 /// Resolution is by bare name and nothing else (see the module docs): two
 /// unrelated functions sharing a name come back together, so every site is
@@ -458,11 +452,10 @@ mod tests {
         assert!(names.contains(&"more"), "a real call must still register: {names:?}");
     }
 
-    /// Multibyte text in a comment or a string must never split a codepoint.
-    /// The defect this guards against, and it is the one that matters most
-    /// here: an UNDERCOUNT. 1.0 kept only the first line a name appeared on
-    /// per chunk, so a function called three times in one chunk was reported
-    /// as called once - a list that looks complete and is not.
+    /// Guards against an UNDERCOUNT, the defect that matters most here: keeping
+    /// only the first line a name appears on per chunk would report a function
+    /// called three times in one chunk as called once - a list that looks
+    /// complete and is not.
     #[test]
     fn every_call_site_is_recorded_not_just_the_first_in_a_chunk() {
         let text = "let a = helper(1);\nlet b = helper(2);\nlet c = helper(3);\n";
@@ -503,6 +496,7 @@ mod tests {
         assert_eq!(n, 1, "a line is the unit of a site, so one line is one row");
     }
 
+    /// Multibyte text in a comment or a string must never split a codepoint.
     #[test]
     fn a_line_with_multibyte_text_does_not_panic() {
         let text = "// stuurt op 30 graden, meet in Ohm\nlet total = compute(waarde);\n";
