@@ -11,7 +11,7 @@
 //! the same lazy-agent behaviour this whole project exists to catch,
 //! regardless of who reads the lie. So the exemption lives on
 //! `owner_reading_only`, one optional field per rule (see
-//! `serve/src/respond.rs`'s own "reader scope" doc comment, above
+//! `serve/src/respond/verdict.rs`'s own "reader scope" doc comment, above
 //! `evaluate_opt_in`, for the field and its default): a rule marked `true` is
 //! skipped for a subagent payload; a rule that declares nothing - every rule
 //! shipped before this field existed - keeps applying to everyone, subagent

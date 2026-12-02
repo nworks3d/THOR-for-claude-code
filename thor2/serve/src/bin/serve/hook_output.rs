@@ -46,7 +46,7 @@ pub(crate) enum HookOutput {
     /// way to reach the owner at all (a rulebook rule could already carry
     /// `"tier":"warn"` and `respond::guard_verdict` would already compute the
     /// text, but nothing ever read `GuardVerdict::warn_reason` - see
-    /// `respond.rs`'s own "WARN TIER" section for the state this left off
+    /// `respond/opt_in.rs`'s own "WARN TIER" section for the state this left off
     /// at, and `hook_once`'s `Stop` arm below for where this is now built).
     ///
     /// `cmd_hook` renders this as a top-level `systemMessage` ONLY: a line

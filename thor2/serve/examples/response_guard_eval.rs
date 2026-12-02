@@ -121,7 +121,7 @@ fn main() {
     // calls.
     //
     // A FOURTH argument, `is_subagent`, was for the
-    // `owner_reading_only` per-rule field (see `respond.rs`'s own "reader
+    // `owner_reading_only` per-rule field (see `respond/verdict.rs`'s own "reader
     // scope" section). Hardcoded to `false` here, not threaded from any case
     // field: this corpus has no notion of an agent_id (every case is a bare
     // reply/prompt pair, never a hook payload), so it measures the rulebook

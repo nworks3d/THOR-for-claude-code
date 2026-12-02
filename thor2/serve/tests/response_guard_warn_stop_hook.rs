@@ -111,7 +111,7 @@ fn fresh_store(dir: &Path) -> std::path::PathBuf {
 // `owner_reading_only: true` because this rule is squarely about the SHAPE
 // of a reply for the owner's own reading (a tone he finds too directive) -
 // see `a_pending_warn_never_reaches_a_subagents_stop` below, and
-// `serve/src/respond.rs`'s own "reader scope" doc comment (above
+// `serve/src/respond/verdict.rs`'s own "reader scope" doc comment (above
 // `evaluate_opt_in`) for the field this fixture exists to prove against the
 // real compiled binary.
 const WARN_ONLY_RULEBOOK: &str = r#"[
@@ -261,7 +261,7 @@ fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
 /// Why: switching `hook_once` from `respond::block_reason`
 /// to `respond::guard_verdict` silently changes behaviour for the ordinary,
 /// untiered rule shape every rulebook shipped before this task actually uses
-/// (`respond.rs`'s own `an_unknown_or_missing_tier_defaults_to_block` proves
+/// (`respond/tests/basics.rs`'s own `an_unknown_or_missing_tier_defaults_to_block` proves
 /// the pure default; this proves the WIRING still reaches it).
 #[test]
 fn a_rule_with_no_tier_still_blocks_exactly_as_today() {

@@ -67,6 +67,21 @@ fn read_serve_bin() -> String {
     files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
+/// The text of the trial's code: `serve/src/teeth.rs` and the files beside it in
+/// `serve/src/teeth/` (its tests folder left out), joined in path order.
+fn read_teeth() -> String {
+    let mut files = vec![thor2().join("serve/src/teeth.rs")];
+    let mut beside: Vec<PathBuf> = std::fs::read_dir(thor2().join("serve/src/teeth"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    beside.sort();
+    files.extend(beside);
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// The evaluation routine with one space for every run of whitespace, so a
 /// line break in the prose never hides a phrase.
 fn routine() -> String {
@@ -96,7 +111,7 @@ fn struct_body<'a>(source: &'a str, name: &str) -> &'a str {
 #[test]
 fn agents_md_names_the_three_outcomes_by_the_words_the_trial_writes() {
     let section = agents_teeth_section();
-    let teeth = read("serve/src/teeth.rs");
+    let teeth = read_teeth();
     for (outcome, label) in [("**RULE**", "teeth: wired, not proven"), ("**RULE**", "teeth: proven guard"), ("**NOTE**", "teeth: note")] {
         assert!(section.contains(outcome), "AGENTS.md must name the outcome {outcome}");
         assert!(section.contains(&format!("`{label}`")), "AGENTS.md must quote the label '{label}'");

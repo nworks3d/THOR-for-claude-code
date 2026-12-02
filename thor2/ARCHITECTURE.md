@@ -294,6 +294,57 @@ Each file starts with `use super::*;`, and an item shared between files is `pub(
 - `serve/src/absent_guard/staleness.rs`: the records of a rule whose check could not run, and the readers of them.
 - `serve/src/absent_guard/tests/`: the unit tests, one file per guard.
 
+## The serve crate: attest, respond, teeth and write_guard, file by file
+
+Each of these four modules is a file that holds the module docs, the imports every
+child shares, the `mod` declarations and the `pub use` re-exports that keep the
+public path (`serve::attest::...`) the same. Each child starts with `use super::*;`,
+and an item shared between children is `pub(crate)`.
+
+- `serve/src/attest.rs` (children in `serve/src/attest/`): was this refusal or this write a real tool call of this session, answered from its transcript.
+  - `attest/transcript.rs`: which files belong to a session, and finding a tool call and its result by id.
+  - `attest/refusals.rs`: the verdict of a refusal, self proof, and which refusals count as field evidence.
+  - `attest/writes.rs`: the marker a write carries, checking one write call, and recording the verdicts.
+  - `attest/hook_faults.rs`: hook faults and note reads found in a transcript, recorded once.
+  - `attest/timeline.rs`: the session timeline, the work clock cross-check and the transcript files they read.
+  - `attest/routine_reread.rs`: whether the evaluation routine file changed after the session read it.
+  - `attest/owner_words.rs`: the owner's typed messages and the text that counts as his.
+  - `attest/fixture.rs`: transcript fixtures other crates' tests use to make a refusal count.
+  - `attest/tests.rs`, `write_tests.rs`, `clock_tests.rs`, `step_26_tests.rs`: the unit tests.
+- `serve/src/respond.rs` (children in `serve/src/respond/`): the response guard that watches the assistant's replies.
+  - `respond/rulebook.rs`: a rule, the rulebook beside the store, parsing and the text a rule reads.
+  - `respond/turn.rs`: the owner's last prompt and the commands and reads of the turn, from a transcript.
+  - `respond/matching.rs`: matching a plain rule against a reply and the reason a block gives.
+  - `respond/opt_in.rs`: the opt-in rules: fields, tiers, parsing, and the escapes by position and pattern.
+  - `respond/evidence.rs`: checked evidence, a claimed check must name a real commit or line.
+  - `respond/reported_speech.rs`: another party's words and negated claims.
+  - `respond/language.rs`: the reply language checks and the language the owner chose.
+  - `respond/lists.rs`: the list exemption and the first-session list.
+  - `respond/verdict.rs`: the reader scope, the reminders, evaluating the opt-in rules and the guard verdict.
+  - `respond/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
+- `serve/src/teeth.rs` (children in `serve/src/teeth/`): the trial of a rule, is it a rule with a tooth or a note.
+  - `teeth/pipeline.rs`: trying a call through the hook's own pipeline.
+  - `teeth/forms.rs`: the calls built from a check and trying them.
+  - `teeth/replay.rs`: replaying a check over the real calls in the log.
+  - `teeth/derivation.rs`: teeth derived from a rule's own text.
+  - `teeth/outcome.rs`: the trial history and the types a trial answers with.
+  - `teeth/work.rs`: the state of one trial, its small helpers and the entry point `trial`.
+  - `teeth/work_forcing.rs`, `work_decide.rs`, `work_steps.rs`: the three parts of the trial's `impl Work`: forcing teeth, the decision, and the smaller steps.
+  - `teeth/matcher.rs`: the matcher revision a verdict is recorded under and comparing two verdicts.
+  - `teeth/retest.rs`: trying a stored rule again and applying the result.
+  - `teeth/at_write.rs`: the trial at the write gate and the refused-write record.
+  - `teeth/fixture.rs`: the helper other crates' tests use to settle a rule.
+  - `teeth/tests/`: the unit tests, one file per outcome; `mod.rs` holds the fixtures more than one file uses.
+- `serve/src/write_guard.rs` (children in `serve/src/write_guard/`): the files only Claude Code and THOR write. The file keeps the entry points `refusal` and `writes_protected`.
+  - `write_guard/protected.rs`: what is protected, the other spellings of a path and when a path names one.
+  - `write_guard/tokenizer.rs`: reading a shell command into segments and words.
+  - `write_guard/command.rs`: judging a whole command: substitutions, heredocs and script blocks.
+  - `write_guard/listing.rs`: commands that feed a listing or a shell into a remover, and copies onto a protected path.
+  - `write_guard/segment.rs`: judging one simple command.
+  - `write_guard/tools.rs`: .NET and PowerShell method calls, sed scripts and the version control tool.
+  - `write_guard/forms.rs`, `write_guard/interp.rs`: the pure path and interpreter helpers.
+  - `write_guard/tests/`: the unit tests; `mod.rs` holds the fixtures more than one file uses.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,

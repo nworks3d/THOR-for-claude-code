@@ -264,7 +264,7 @@ not the memory) is NOT gated off wholesale.** It runs on every `Stop`,
 subagent or not: `is_subagent` is passed INTO `respond::guard_verdict` as a
 parameter instead of skipping the call, and each rule in the rulebook
 carries its own optional `owner_reading_only` field deciding whether THAT
-rule is exempt for a subagent payload (`serve/src/respond.rs`'s own "reader
+rule is exempt for a subagent payload (`serve/src/respond/verdict.rs`'s own "reader
 scope" doc comment, above `evaluate_opt_in`). A rule marked `true` is about
 the SHAPE of a reply for the owner's own reading - length, a summary first,
 a tone he finds too directive - and is skipped for a subagent; every other
@@ -280,7 +280,7 @@ setup, the evaluation ask, crowding and the stale-rule check), which stay
 silent for a subagent by default; that is deliberate, not an
 inconsistency: for those asks, going quiet for a subagent is the
 settled behaviour, but for a rulebook rule, going quiet by default is
-exactly the failure this field exists to prevent (see `respond.rs`'s own
+exactly the failure this field exists to prevent (see `respond/verdict.rs`'s own
 "THE DEFAULT MATTERS" reasoning). Measured 2026-09-09 on 25 real agent
 reports: the all-or-nothing guard this field replaced would have refused
 15 of them on style rules alone (length, no plain-language summary), while

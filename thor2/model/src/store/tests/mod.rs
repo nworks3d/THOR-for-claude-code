@@ -494,6 +494,11 @@ pub(super) fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether `rel` is one of `modules`: a file, or a folder written with a trailing slash.
+pub(super) fn in_modules(rel: &str, modules: &[&str]) -> bool {
+    modules.iter().any(|m| rel == *m || (m.ends_with('/') && rel.starts_with(m)))
+}
+
 /// Every `.rs` file under the members of `root`, with its path relative
 /// to `root` in forward slashes, and its text.
 pub(super) fn member_files(root: &Path) -> Vec<(String, String)> {
@@ -516,7 +521,7 @@ pub(super) fn member_files(root: &Path) -> Vec<(String, String)> {
 /// `#[cfg(all(test, ...))]` attribute on a `mod name {`, up to the first
 /// line that is exactly `}` (rustfmt closes a top-level module there). A
 /// module file whose first line of code is `#![cfg(test)]` (a test module
-/// kept in a file of its own, like `serve/src/teeth/tests.rs`) is test
+/// kept in a file of its own, like `serve/src/teeth/tests/mod.rs`) is test
 /// code as a whole; the attribute anywhere else changes nothing.
 pub(super) fn without_test_modules(text: &str) -> String {
     let first_code = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));

@@ -186,9 +186,10 @@ const STORE_FOLDER: &str = "model/src/store/";
 const SYSTEM_ACTOR_MODULES: &[&str] = &[
     "ops/src/install.rs",
     "serve/src/teeth.rs",
+    "serve/src/teeth/",
     "serve/src/eval_session.rs",
     "serve/src/eval_filing.rs",
-    "serve/src/attest.rs",
+    "serve/src/attest/",
 ];
 
 /// Every file under `root` that builds a `SystemActor` (or renames the
@@ -198,7 +199,7 @@ const SYSTEM_ACTOR_MODULES: &[&str] = &[
 fn system_actor_offenders(root: &Path) -> Vec<String> {
     member_files(root)
         .into_iter()
-        .filter(|(rel, _)| !SYSTEM_ACTOR_MODULES.contains(&rel.as_str()) && !rel.starts_with(STORE_FOLDER))
+        .filter(|(rel, _)| !in_modules(rel, SYSTEM_ACTOR_MODULES) && !rel.starts_with(STORE_FOLDER))
         .filter(|(_, text)| text.contains("SystemActor::new(") || text.contains("SystemActor as "))
         .map(|(rel, _)| rel)
         .collect()

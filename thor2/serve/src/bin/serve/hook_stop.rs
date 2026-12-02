@@ -146,7 +146,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // subagent: `is_subagent` is PASSED INTO it instead, and each rule in
     // the rulebook carries its own optional `owner_reading_only` field
     // deciding whether THAT rule is exempt for a subagent payload - see
-    // `respond.rs`'s own "READER SCOPE" doc comment, right above
+    // `respond/verdict.rs`'s own "READER SCOPE" doc comment, right above
     // `evaluate_opt_in`, for the field, its default, and the
     // measurement (15 of 25 real agent reports refused on style rules
     // alone, zero on the honesty rules) that decided it.

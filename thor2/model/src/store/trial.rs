@@ -242,7 +242,7 @@ pub struct TrialRecord {
 
 impl TrialRecord {
     /// Seal a new record. Called only by THOR's own trial
-    /// (`serve/src/teeth.rs`); a grep test fails on any other caller.
+    /// (`serve/src/teeth/`); a grep test fails on any other caller.
     pub fn seal(fields: TrialFields) -> Self {
         Self { fields }
     }

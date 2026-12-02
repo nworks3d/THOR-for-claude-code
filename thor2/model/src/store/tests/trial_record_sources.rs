@@ -3,7 +3,7 @@ use super::*;
 // ------------------------------------ the record's two fences (X6)
 
 /// The one module allowed to seal a new trial record: THOR's own trial.
-const TRIAL_RECORD_BUILDERS: &[&str] = &["serve/src/teeth.rs"];
+const TRIAL_RECORD_BUILDERS: &[&str] = &["serve/src/teeth.rs", "serve/src/teeth/"];
 
 /// `text` with its test modules blanked and its comment lines dropped: a
 /// comment builds and reads nothing.
@@ -34,7 +34,7 @@ fn builds_a_trial_record(line: &str) -> bool {
 fn trial_record_builders(root: &Path) -> Vec<String> {
     member_files(root)
         .into_iter()
-        .filter(|(rel, _)| !rel.contains("/tests/") && !TRIAL_RECORD_BUILDERS.contains(&rel.as_str()))
+        .filter(|(rel, _)| !rel.contains("/tests/") && !in_modules(rel, TRIAL_RECORD_BUILDERS))
         .filter(|(_, text)| production_lines(text).iter().any(|line| builds_a_trial_record(line)))
         .map(|(rel, _)| rel)
         .collect()
