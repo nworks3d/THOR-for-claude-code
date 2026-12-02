@@ -225,6 +225,15 @@ enum Command {
         #[arg(long)]
         undo_done: Option<String>,
     },
+    /// Finish the machine pass of an open evaluation whose Stop ran out of time. Started by the
+    /// Stop itself, detached and without a window (`serve::eval_worker`); never typed by a person.
+    #[command(hide = true)]
+    DecideEvaluation {
+        #[arg(long)]
+        session: String,
+        #[arg(long)]
+        project: String,
+    },
     /// One scope, opened: every item filed under it, one line each, complete
     /// and in date order. The step after `catalog` - and the same answer the
     /// agent's `lookup` gives when it is called with a scope and no query.
@@ -554,6 +563,10 @@ fn main() {
             print!("{}", lookup::render_catalog(&lookup::catalog(&store)));
         }
         Command::Inventory { json, projects_dir, home, digest } => cmd_inventory(&cli.db, json, projects_dir, home, digest),
+        Command::DecideEvaluation { session, project } => {
+            project::load_known_scopes(&cli.db);
+            serve::eval_worker::run(&cli.db, &session, &project);
+        }
         Command::Said { project, projects_dir } => cmd_said(&cli.db, &project, projects_dir),
         Command::ThorChanges { project, all, done, note, undo_done } => {
             cmd_thor_changes(&cli.db, project.as_deref(), all, done.as_deref().zip(note.as_deref()), undo_done.as_deref())

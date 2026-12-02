@@ -2455,3 +2455,68 @@ fn a_deliberate_cut_with_a_way_to_the_whole_note_raises_no_bug_candidate() {
     assert!(way_to_the_rest_is_missing("cut, and no word of where the rest is", whole, BUSY_ID, ["a"].into_iter()), "no pointer");
     assert!(way_to_the_rest_is_missing(&pointer, whole, BUSY_ID, ["a", "missing"].into_iter()), "an id the whole note lacks");
 }
+
+thread_local! {
+    /// How many workers the fake spawner was asked to start in this test.
+    static SPAWNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_the_spawn(_db: &Path, _session: &str, _project: &str) -> bool {
+    SPAWNED.with(|n| n.set(n.get() + 1));
+    true
+}
+
+/// A pass that costs more than one Stop's box is not started over at every Stop: the Stop that
+/// gives up hands it to a worker, the Stops meanwhile do not repeat it, and the first Stop after
+/// the worker finished shows the start note with its lists.
+#[test]
+fn a_pass_longer_than_one_box_is_finished_by_a_worker_and_the_next_stop_shows_the_lists() {
+    let mut fx = Fx::new();
+    fx.legacy(&rule("slow-rule", "Keep the changelog under 80 lines.", vec![Binding::Moment(intent::Action::Commit)], None, Some("delta")));
+    fx.quiet_others(S4, "delta");
+    let cut = begin(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap().start;
+    assert!(!cut.frozen.decided());
+    crate::eval_worker::SPAWNER.with(|s| s.set(Some(count_the_spawn)));
+    SPAWNED.with(|n| n.set(0));
+
+    // Stop 1: the pass does not answer within the box (its thread is held until the caller gave up).
+    let (release, hold) = std::sync::mpsc::channel();
+    let (finished, done) = std::sync::mpsc::channel();
+    let late = decide_by_gated(&mut fx.store, cut.clone(), Instant::now(), Some((hold, finished)));
+    assert!(!late.frozen.decided());
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(60)).expect("the late pass finished");
+    assert_eq!(SPAWNED.with(|n| n.get()), 1, "the pass was handed to a worker");
+    assert!(crate::eval_worker::alive(&fx.db, S4, "delta"));
+    assert!(!open_evaluation(&fx.store, S4, "delta").unwrap().frozen.decided(), "the abandoned pass wrote nothing");
+
+    // Stop 2, while the worker runs: the pass is not repeated (its thread is never started).
+    let (release, hold) = std::sync::mpsc::channel();
+    let (finished, _done) = std::sync::mpsc::channel();
+    let waiting = decide_by_gated(&mut fx.store, cut.clone(), Instant::now() + Duration::from_secs(30), Some((hold, finished)));
+    assert!(!waiting.frozen.decided());
+    assert!(release.send(()).is_err(), "no second pass thread was started");
+    assert_eq!(SPAWNED.with(|n| n.get()), 1, "and no second worker");
+
+    // The worker finishes the pass and takes its marker away.
+    assert!(crate::eval_worker::run(&fx.db, S4, "delta"));
+    assert!(!crate::eval_worker::alive(&fx.db, S4, "delta"));
+
+    // Stop 3: the evaluation is decided and the note carries its lists.
+    let shown = try_start(&fx.db, &mut fx.store, S4, "delta", "stop-ask").unwrap();
+    assert!(!shown.fresh && shown.start.frozen.decided());
+    let note = start_note(&shown.start);
+    assert!(!note.contains(model::store::STILL_DECIDING), "{note}");
+    assert_eq!(outcome_of(&shown.start, "slow-rule"), MachineOutcome::Note);
+    crate::eval_worker::SPAWNER.with(|s| s.set(None));
+}
+
+/// A marker left by a worker that died holds nothing for ever: the next Stop runs the pass again.
+#[test]
+fn a_dead_workers_marker_goes_stale() {
+    let fx = Fx::new();
+    let old = crate::time::now_unix() - crate::eval_worker::MARKER_STALE_SECS - 1;
+    let text = format!("{{\"session\":\"{S5}\",\"project\":\"p\",\"started_unix\":{old}}}");
+    std::fs::write(thor_core::sidecar::beside(&fx.db, crate::eval_worker::MARKER_FILE), text).unwrap();
+    assert!(!crate::eval_worker::alive(&fx.db, S5, "p"));
+}

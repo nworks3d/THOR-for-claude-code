@@ -427,6 +427,11 @@ pub(crate) type PassGate = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Send
 pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, end: Instant, pass_gate: Option<PassGate>) -> EvaluationStart {
     let Some(db) = store.path().filter(|_| !start.frozen.decided()) else { return start };
     let (session, project) = (start.frozen.session.clone(), start.frozen.project.clone());
+    // A worker is already deciding this evaluation: repeating the pass here would only cost the
+    // Stop its box again. The start is as it was; the Stop after the worker finished shows it.
+    if crate::eval_worker::alive(&db, &session, &project) {
+        return open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(start);
+    }
     let kept = start.clone();
     let given_up = std::sync::Arc::new(std::sync::Mutex::new(false));
     let gate = given_up.clone();
@@ -450,6 +455,9 @@ pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, en
         // verdicts and shows the note. A record that landed before the flag was set is read back.
         None => {
             *given_up.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            // The thread dies with this program, so what it did not finish goes to a program
+            // that outlives the Stop.
+            crate::eval_worker::hand_over(&db, &session, &project);
             open_evaluation(store, &session, &project).filter(|s| s.frozen.decided()).unwrap_or(kept)
         }
     }
@@ -457,10 +465,17 @@ pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, en
 
 /// `decide`, with the rule loop and the sweep held to `end`.
 fn decide_until_end(store: &mut EventStore, start: EvaluationStart, end: Instant) -> EvaluationStart {
+    decide_until_end_within(store, start, end, pass_box())
+}
+
+/// `decide_until_end`, with the rule loop kept to `loop_box` (and to the sweep reserve before
+/// `end`): a Stop uses the pass box, the worker that finishes a pass a Stop gave up
+/// (`eval_worker`) a longer one.
+pub(crate) fn decide_until_end_within(store: &mut EventStore, start: EvaluationStart, end: Instant, loop_box: Duration) -> EvaluationStart {
     HARD_END.with(|c| c.set(Some(end)));
     let loop_end = end.checked_sub(Duration::from_secs(SWEEP_RESERVE_SECS)).unwrap_or(end);
-    let pass_end = loop_end.min(Instant::now() + pass_box());
-    let decided = decide_until(store, start, pass_box().as_secs(), &mut |_| Instant::now() >= pass_end);
+    let pass_end = loop_end.min(Instant::now() + loop_box);
+    let decided = decide_until(store, start, loop_box.as_secs(), &mut |_| Instant::now() >= pass_end);
     HARD_END.with(|c| c.set(None));
     decided
 }
@@ -1160,9 +1175,11 @@ fn machine_pass_until(
     let db = store.path();
     let session = start.frozen.session.clone();
     let corpus = Corpus::load(store);
+    crate::trace::point("pass: corpus loaded");
     let mut compared = db.as_deref().map(teeth::read_matcher_tried).unwrap_or_default();
     let compared_before = compared.len();
     let order = candidates(store, project, start, &compared);
+    crate::trace::point("pass: candidates listed");
     let mut machine = MachinePass { box_secs, ..MachinePass::default() };
     for (place, candidate) in order.iter().enumerate() {
         if stop(place) {
@@ -1175,6 +1192,7 @@ fn machine_pass_until(
         }
     }
     machine.not_reached = machine.not_reached_ids.len();
+    crate::trace::point("pass: rules tried");
     if let (Some(db), true) = (db.as_deref(), compared.len() != compared_before) {
         teeth::write_matcher_tried(db, &compared);
     }
@@ -1256,6 +1274,7 @@ fn machine_pass_until(
         .map(|previous| previous.disputes_later_ids)
         .unwrap_or_default();
     let disputes = model::store::unverified_disputes(store, project, start.frozen.prev_report_seq, &carried);
+    crate::trace::point("pass: disputes read");
     machine.disputes_later_ids = disputes.iter().skip(model::store::EVALUATION_DISPUTE_LIST).map(|d| d.id.clone()).collect();
     machine.disputes = disputes.into_iter().take(model::store::EVALUATION_DISPUTE_LIST).collect();
 
@@ -1269,6 +1288,7 @@ fn machine_pass_until(
         start.frozen.started_seq,
         crate::claude_dirs::projects_dir().as_deref(),
     );
+    crate::trace::point("pass: transcript faults read");
     machine.signals = Some(model::store::signals_so_far_of(
         store,
         Some(project),
@@ -1277,6 +1297,7 @@ fn machine_pass_until(
         &host_wide,
     ));
 
+    crate::trace::point("pass: signals computed");
     // THE FALSE-BLOCK SWEEP (`crate::sweep`): the rules that would refuse real
     // calls of the last 30 days that ran fine, from a short incremental pass
     // over the record of real calls (what it does not reach, the next start,
@@ -1294,6 +1315,7 @@ fn machine_pass_until(
         }
     }
 
+    crate::trace::point("pass: sweep done");
     // WHAT A RULE LET THROUGH ON THE OWNER'S OWN WORDS (`crate::owner_asked`) since the previous
     // report, every project's: the list is the owner's protection, so the first evaluation
     // after one shows it, the newest first.
@@ -1304,6 +1326,7 @@ fn machine_pass_until(
         signals.owner_asked = passes.iter().take(model::store::OWNER_ASKED_LISTED).map(crate::owner_asked::line).collect();
     }
 
+    crate::trace::point("pass: owner asked read");
     let of = |outcome: MachineOutcome| -> Vec<String> {
         machine.items.iter().filter(|i| i.outcome == outcome).map(|i| i.id.clone()).collect()
     };

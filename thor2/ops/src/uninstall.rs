@@ -497,6 +497,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "eval-ask-cache.json",
     "eval-command-names.txt",
     "eval-debt-state.json",
+    "eval-pass-worker.json",
     "eval-rot-cache.json",
     "eval-routine-written.json",
     "eval-turn-marks.json",

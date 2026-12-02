@@ -117,6 +117,7 @@ pub mod deliver;
 pub mod embed;
 pub mod eval_filing;
 pub mod eval_session;
+pub mod eval_worker;
 pub mod evidence;
 pub mod guard_verdict;
 pub mod holder;
