@@ -128,7 +128,7 @@ fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
 #[test]
 fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
     let section = agents_teeth_section();
-    let seeds = read("ops/src/install.rs");
+    let seeds = read("ops/src/install/contract_notes.rs");
     let note = read("serve/src/eval_session.rs");
     let hook = read("serve/src/bin/serve.rs");
     assert!(section.contains("A `no-literal:` tag answers nothing"), "AGENTS.md must say a reason answers nothing");
@@ -151,7 +151,7 @@ fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
 #[test]
 fn a_glyph_named_by_its_code_point_is_named_for_the_gate() {
     let section = agents_teeth_section();
-    let seeds = read("ops/src/install.rs");
+    let seeds = read("ops/src/install/contract_notes.rs");
     assert!(section.contains("`U+2014` in the text for an em dash"), "AGENTS.md must say how to name a glyph");
     assert!(seeds.contains("(U+2014 for a glyph)"), "the seeded note must say how to name a glyph");
     assert!(model::gate::literal_is_named("Never write an em dash (U+2014) into any file.", "\u{2014}"));

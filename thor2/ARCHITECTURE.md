@@ -79,6 +79,67 @@ starts with `use super::*;`, and an item shared between files is `pub(crate)`.
 - `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 - `mcp/tests/common/mod.rs`, `mcp/tests/evaluation_support/mod.rs`, `mcp/tests/two_tracks_support/mod.rs`: the fixtures the integration tests share (the session and its hooks, the evaluation fixtures, the two-tracks helpers); each large behaviour is split over a pair of test files that mount them.
 
+## The ops crate, file by file
+
+Each parent file below (`health.rs`, `install.rs`, `githooks.rs`, `pull.rs`,
+`transport.rs`, `uninstall.rs`) holds its imports, its module declarations and
+its re-exports, so the public paths (`ops::health::...`, `ops::install::...`)
+are unchanged. A file in its folder starts with `use super::*;`, and an item
+shared between files is `pub(crate)`.
+
+`ops/src/health.rs` (the health check; one plain line per component):
+
+- `ops/src/health/summary.rs`: the version line, the short plain summary, the state files set aside, the search-by-meaning line and the work-folder notes.
+- `ops/src/health/hook_failures.rs`: the scan of hooks that could not start and the line it becomes, plus the Stop upkeep line.
+- `ops/src/health/store_read.rs`: reading the memory file (held-file patience, the shared reading of the log), the store, code index and replica lines, and the write-ahead file line.
+- `ops/src/health/program_versions.rs`: tool servers older than the installed programs, programs built from different sources, and the program lines.
+- `ops/src/health/backup_ship.rs`: the backup and ship lines and the scheduled-task checks.
+- `ops/src/health/maintenance_lines.rs`: the drain refusals, stale left-alone, owner-asked and falsifier lines.
+- `ops/src/health/proof.rs`: the proof line (which rules can really refuse).
+- `ops/src/health/checkouts.rs`: finding the working copies root and its line.
+- `ops/src/health/decay.rs`: the decay check (anchors that no longer exist) and its line.
+- `ops/src/health/judgement.rs`: the unjudged line and the judgement debt line.
+- `ops/src/health/evaluations.rs`: the evaluation, cadence, work clock, owner queue, batch, open points and answer guard lines.
+- `ops/src/health/projects.rs`: the semantic line, split scopes, orphan projects, working copies, standing-rule overflow and contradictions.
+- `ops/src/health/teeth.rs`: the teeth line and what it counts (refusals apart, rules taken off the track, rewords after a refusal).
+- `ops/src/health/pinned.rs`: the pinned line, the pinned block and the pin exceptions.
+- `ops/src/health/gate.rs`: the gate line, the refusal outcomes and the false-block sweep.
+- `ops/src/health/crowding.rs`: the crowding probes and lines.
+- `ops/src/health/note_hygiene.rs`: dead moment bindings, secrets in notes, command anchors that never fired and the volume lines.
+- `ops/src/health/report.rs`: the whole report, the evaluation form of it, the routine-gap note and the gate verdict.
+- `ops/src/health/tests/`: the unit tests, one file per area beside the code above; `mod.rs` holds the fixtures more than one file uses.
+
+`ops/src/install.rs` (the installer library):
+
+- `ops/src/install/paths.rs`: where the data folder, the settings file and the tool-server file are by default.
+- `ops/src/install/store_and_rulebook.rs`: creating the store and seeding the reply rulebook.
+- `ops/src/install/eval_command.rs`: the `/thor-eval` command: rendering, seeding, its record and the copy kept aside.
+- `ops/src/install/hooks.rs`: the four hook entries: building, recognising, repointing and writing them in Claude Code's settings.
+- `ops/src/install/contract_notes.rs`: the starting notes (`working_contract`) and the setup note.
+- `ops/src/install/starter_pack.rs`: the work-habit starter pack and its changelog flow notes.
+- `ops/src/install/note_switches.rs`: the switches that store or retract the changelog, helper and starter notes.
+- `ops/src/install/seeding.rs`: seeding the notes into a new store and retrying a seeding that was cut off.
+- `ops/src/install/tool_server.rs`: registering the tool server in `~/.claude.json`.
+- `ops/src/install/project_marker.rs`: the project marker file and the record that a project was opened.
+- `ops/src/install/registration.rs`: registering a checkout as a project's working copy, and its refusals.
+- `ops/src/install/tests/`: the unit tests, one file per area.
+
+`ops/src/bin/install.rs` is the `install` program: its `main` and the module declarations.
+
+- `ops/src/bin/install/cli.rs`: the command line (`Cli`) and the environment readers.
+- `ops/src/bin/install/copy_and_hooks.rs`: the second-machine copy install and the machine-wide git hooks.
+- `ops/src/bin/install/switches.rs`: the on and off commands for connections, git hooks, reply rules, helpers, starter rules and the changelog flow.
+- `ops/src/bin/install/settings.rs`: the commands for work folders, language, recording, backup, weekly check, plan and mode.
+- `ops/src/bin/install/register.rs`: reading a project's code, registering a checkout and the closing lines.
+- `ops/src/bin/install/commands.rs`: the tidy and uninstall commands and the switch a run records.
+- `ops/src/bin/install/dispatch.rs`: `run`, which reads the command line and does the whole setup.
+- `ops/src/bin/install/tests/`: the unit tests.
+
+The other split files keep their code in the parent file and move only the tests:
+
+- `ops/src/githooks/tests/`, `ops/src/pull/tests/`, `ops/src/transport/tests/`, `ops/src/uninstall/tests/`: the unit tests of the file of the same name, one file per area.
+- `ops/tests/release_smoke.rs`: the fresh-install smoke test; `ops/tests/release_smoke/support.rs` holds the harness and `install_steps.rs`, `mcp_steps.rs` and `topic_steps.rs` hold its steps.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,

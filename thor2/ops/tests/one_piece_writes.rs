@@ -209,12 +209,13 @@ fn function(source: &str, name: &str) -> String {
 
 #[test]
 fn the_functions_that_replace_a_whole_file_hold_no_bare_write_any_more() {
-    let guarded: [(&str, &[&str]); 7] = [
+    let guarded: [(&str, &[&str]); 11] = [
         ("src/githooks.rs", &["install_git_hooks"]),
-        (
-            "src/install.rs",
-            &["seed_response_rulebook", "seed_eval_command", "write_eval_routine_record", "backup_once", "install_hooks_as", "install_tool_server", "write_project_marker"],
-        ),
+        ("src/install/store_and_rulebook.rs", &["seed_response_rulebook"]),
+        ("src/install/eval_command.rs", &["seed_eval_command", "write_eval_routine_record"]),
+        ("src/install/hooks.rs", &["backup_once", "install_hooks_as"]),
+        ("src/install/tool_server.rs", &["install_tool_server"]),
+        ("src/install/project_marker.rs", &["write_project_marker"]),
         ("src/uninstall.rs", &["remove_hooks", "remove_thor_tool_server"]),
         ("src/backup_setup.rs", &["remove_backup_hook"]),
         ("src/pull.rs", &["carry_rulebook", "restore_rulebook", "install_rulebook"]),

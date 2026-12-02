@@ -185,8 +185,8 @@ fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
     }
     // And the function the page names for the starting notes is still there.
     let agents = read("AGENTS.md");
-    assert!(agents.contains("the function `working_contract` in thor2/ops/src/install.rs"), "the page lost its pointer to the starting notes");
-    assert!(read("thor2/ops/src/install.rs").contains("pub fn working_contract()"), "the function the page names is gone");
+    assert!(agents.contains("the function `working_contract` in thor2/ops/src/install/contract_notes.rs"), "the page lost its pointer to the starting notes");
+    assert!(read("thor2/ops/src/install/contract_notes.rs").contains("pub fn working_contract()"), "the function the page names is gone");
 }
 
 /// 4.6 (the owner's ruling): an update over a running install is done by renaming the

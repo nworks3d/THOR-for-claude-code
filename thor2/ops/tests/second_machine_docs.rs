@@ -55,7 +55,7 @@ fn the_pages_and_the_scripts_agree_on_the_environment_variables() {
         for script in ["install.ps1", "install.sh"] {
             assert!(read(script).contains(name), "{script} never says where {name} goes");
         }
-        let installer = read("thor2/ops/src/bin/install.rs");
+        let installer = ["copy_and_hooks.rs", "dispatch.rs"].map(|file| read(&format!("thor2/ops/src/bin/install/{file}"))).join("\n");
         assert!(installer.contains(name), "the installer does not read {name}");
     }
 }
