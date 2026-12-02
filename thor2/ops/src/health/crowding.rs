@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn crowding_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "crowding: store unreadable, not checked".to_string();
     };
     let Some(root) = checkouts else {

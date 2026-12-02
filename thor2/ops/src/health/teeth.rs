@@ -24,7 +24,7 @@ use super::*;
 ///
 /// Tags are never read here: a label is only a readable copy of a record.
 pub fn teeth_line(db: &Path, full: bool) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "teeth: store unreadable, not checked".to_string();
     };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
@@ -32,7 +32,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let Ok(events) = all_events(&store, db) else {
         return "teeth: log unreadable, not checked".to_string();
     };
-    let live = serve::live::live_items(&store);
+    let live = live_items_of(&store, db);
     // How often each item has fired since its own last verdict - the fold
     // `judgement_debt_line` reads too, so "fires often" means one thing.
     let fired = serve::usefulness::served_since_last_verdict(&store);

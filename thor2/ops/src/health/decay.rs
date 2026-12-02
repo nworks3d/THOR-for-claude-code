@@ -111,7 +111,7 @@ pub(crate) fn first_seq(store: &EventStore, id: &str) -> i64 {
 /// `None`, so its own output is unchanged by this function existing:
 /// every project's rot, exactly as before this was split out.
 pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>) -> DecayCheck {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return DecayCheck::StoreUnreadable;
     };
     let Some(root) = checkouts else {
@@ -128,7 +128,7 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
     // dead against the nested repository alone).
     let scanned = scanned_roots(root);
 
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let (mut dead, mut failing, mut judged) = (Vec::new(), Vec::new(), 0usize);
     for li in items.iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.as_deref() else { continue };

@@ -132,7 +132,7 @@ pub fn ship_line(db: &Path) -> Option<String> {
     // effort: a store that cannot be opened here falls back to the plain
     // age, the same text this line printed before it could compare at all.
     let waiting = state.covered_seq.and_then(|covered| {
-        let store = EventStore::open_existing(db).ok()?;
+        let store = open_store(db).ok()?;
         let (local_seq, _) = store.contiguous_tip().ok()?;
         Some(local_seq.saturating_sub(covered).max(0))
     });

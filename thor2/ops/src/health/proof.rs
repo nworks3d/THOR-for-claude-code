@@ -12,11 +12,11 @@ use super::*;
 /// while proof coverage sat at 2 items out of 2999.
 /// A capability nothing is wired into looks exactly like one that works.
 pub fn proof_line(db: &Path, full: bool) -> String {
-    let store = match EventStore::open_existing(db) {
+    let store = match open_store(db) {
         Ok(s) => s,
         Err(_) => return "provable rules: memory store not available - nothing to count".to_string(),
     };
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let fireable: Vec<_> = items
         .iter()
         .filter(|i| matches!(i.item.kind, model::item::Kind::Rule | model::item::Kind::Orientation))

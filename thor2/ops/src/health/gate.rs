@@ -21,7 +21,7 @@ pub(crate) const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_AC
 /// this session. That is the useful frame: "this memory has refused 40
 /// writes" is the sentence that says whether 2.0 works.
 pub fn gate_line(db: &Path) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "gate: store unreadable, not checked".to_string();
     };
     let Ok(events) = all_events(&store, db) else {
@@ -120,10 +120,16 @@ pub fn refusal_outcomes_line(db: &Path, full: bool) -> Vec<String> {
 pub(crate) fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String> {
     use model::refusal_outcome::{fates, rate_words, Fate, OUTCOME_WINDOW_DAYS};
     use thor_core::event_store::EventKind;
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("refusal outcomes", &why)],
+    };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
     store.cache_session_reads();
-    let Ok(events) = all_events(&store, db) else { return Vec::new() };
+    let events = match all_events(&store, db) {
+        Ok(events) => events,
+        Err(why) => return vec![not_checked("refusal outcomes", &why)],
+    };
     let refused: std::collections::BTreeSet<&str> = events
         .iter()
         .filter(|e| e.kind == EventKind::GateRefused && e.actor == model::store::ASSISTANT_DELIVERY_ACTOR)
@@ -239,7 +245,10 @@ pub(crate) const DOCTOR_SWEEP_SECS: u64 = 8;
 /// store with nothing to report has no line. The sweep is incremental: this
 /// is a short, bounded pass of it.
 pub fn false_block_sweep_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("false-block sweep", &why)],
+    };
     let report = serve::sweep::run(db, &store, &serve::sweep::Opts::new(std::time::Duration::from_secs(DOCTOR_SWEEP_SECS)));
     // The route probe is not part of doctor: its findings are too noisy for a
     // report that runs at every evaluation. `serve sweep` still prints it.

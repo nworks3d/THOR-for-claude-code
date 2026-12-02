@@ -49,72 +49,66 @@ pub(crate) fn copy_install(cli: &Cli, source: String) -> ExitCode {
     }
 }
 
-/// The git helpers: write them beside the memory and tell git to use them
-/// Only when we
-/// know where the indexes live - without an index root there is nothing for a
-/// refresh to update, and wiring a machine-wide git setting for nothing is
-/// exactly the kind of surprise this installer must not spring. Someone who
-/// only keeps notes about a topic may never have installed git, and does not
-/// need it: say so, instead of reporting a failed git command.
-pub(crate) fn wire_git_hooks(db: &Path, serve_exe: &Path, code_index_root: Option<&Path>) {
+/// What `wire_git_hooks` found to do.
+#[derive(Debug, PartialEq)]
+pub(crate) enum GitHooksWired {
+    /// The helpers are in place and git uses them.
+    Done,
+    /// Nothing was wired, for a reason that is no fault of the installer (said in the line already printed).
+    NotWired,
+}
+
+/// The git helpers: write them beside the memory and tell git to use them.
+/// Only when we know where the indexes live - without an index root there is
+/// nothing for a refresh to update, and wiring a machine-wide git setting for
+/// nothing is a surprise this installer must not spring. Someone who only keeps
+/// notes about a topic may never have installed git, and does not need it: say
+/// so, instead of reporting a failed git command. A step that fails is an `Err`
+/// naming the step, so a caller that was asked to wire them can exit non-zero.
+pub(crate) fn wire_git_hooks(db: &Path, serve_exe: &Path, code_index_root: Option<&Path>) -> Result<GitHooksWired, String> {
     if !githooks::git_available() {
         println!("= git is not installed on this computer. That is fine: it is only needed to keep programming projects searchable, not for topic folders.");
-    } else if let Some(root) = code_index_root {
-        let hooks_dir = db.parent().map(|d| d.join("githooks"));
-        let codeindex_exe = serve_exe.with_file_name(if cfg!(windows) {
-            "codeindex.exe"
-        } else {
-            "codeindex"
-        });
-
-        match (hooks_dir, codeindex_exe.exists()) {
-            (Some(hooks_dir), true) => {
-                let exe = codeindex_exe.display().to_string().replace('\\', "/");
-                let index_root = root.display().to_string().replace('\\', "/");
-                match githooks::install_git_hooks(&hooks_dir, &exe, &index_root) {
-                    Ok(results) => {
-                        let added = results.iter().filter(|(_, o)| *o != HookOutcome::AlreadyPresent).count();
-                        // The media gate lives in the pre-commit helper: say so
-                        // whenever that one was written or changed.
-                        let gate_is_new = results
-                            .iter()
-                            .any(|(event, outcome)| event == "pre-commit" && *outcome != HookOutcome::AlreadyPresent);
-                        let say_gate = || {
-                            println!("+ git now also stops a commit that adds a video file or a file above 25 MB, in every repository");
-                            println!("  its message says what to do instead; the README section \"The media gate\" tells how to allow one file or change the limit");
-                        };
-                        if added == 0 {
-                            println!("= the helpers for programming projects were already in {}", hooks_dir.display());
-                        } else {
-                            println!("+ wrote {added} small helper(s) for programming projects (git) to {}", hooks_dir.display());
-                        }
-                        match githooks::wire_hooks_path(&hooks_dir) {
-                            Ok(githooks::HooksPathOutcome::Set) => {
-                                println!("+ told git to use them, so THOR can keep a programming project searchable after a commit, a merge or pull, a rebase and a branch switch");
-                                println!("  your own git hooks keep working: each helper hands control back to them");
-                                say_gate();
-                            }
-                            Ok(githooks::HooksPathOutcome::AlreadyOurs) => {
-                                println!("= git was already told to use them");
-                                if gate_is_new {
-                                    say_gate();
-                                }
-                            }
-                            Ok(githooks::HooksPathOutcome::Foreign(theirs)) => {
-                                println!("! git is already set up to use {theirs}, so that was left alone.");
-                                println!("  Searching the code of a programming project will not update by itself until that is sorted out. Topic folders are not affected.");
-                            }
-                            Err(e) => println!("! could not tell git about the helpers: {e}"),
-                        }
-                    }
-                    Err(e) => println!("! could not write the git helpers: {e}"),
-                }
+        return Ok(GitHooksWired::NotWired);
+    }
+    let Some(root) = code_index_root else { return Ok(GitHooksWired::NotWired) };
+    let hooks_dir = db.parent().map(|d| d.join("githooks")).ok_or("could not work out where to keep the git helpers")?;
+    let codeindex_exe = serve_exe.with_file_name(if cfg!(windows) { "codeindex.exe" } else { "codeindex" });
+    if !codeindex_exe.exists() {
+        return Err(format!("the program that reads code (codeindex) is not next to {}", serve_exe.display()));
+    }
+    let exe = codeindex_exe.display().to_string().replace('\\', "/");
+    let index_root = root.display().to_string().replace('\\', "/");
+    let results = githooks::install_git_hooks(&hooks_dir, &exe, &index_root).map_err(|e| format!("could not write the git helpers: {e}"))?;
+    let added = results.iter().filter(|(_, o)| *o != HookOutcome::AlreadyPresent).count();
+    // The media gate lives in the pre-commit helper: say so whenever that one was written or changed.
+    let gate_is_new = results.iter().any(|(event, outcome)| event == "pre-commit" && *outcome != HookOutcome::AlreadyPresent);
+    let say_gate = || {
+        println!("+ git now also stops a commit that adds a video file or a file above 25 MB, in every repository");
+        println!("  its message says what to do instead; the README section \"The media gate\" tells how to allow one file or change the limit");
+    };
+    if added == 0 {
+        println!("= the helpers for programming projects were already in {}", hooks_dir.display());
+    } else {
+        println!("+ wrote {added} small helper(s) for programming projects (git) to {}", hooks_dir.display());
+    }
+    match githooks::wire_hooks_path(&hooks_dir).map_err(|e| format!("could not tell git about the helpers: {e}"))? {
+        githooks::HooksPathOutcome::Set => {
+            println!("+ told git to use them, so THOR can keep a programming project searchable after a commit, a merge or pull, a rebase and a branch switch");
+            println!("  your own git hooks keep working: each helper hands control back to them");
+            say_gate();
+            Ok(GitHooksWired::Done)
+        }
+        githooks::HooksPathOutcome::AlreadyOurs => {
+            println!("= git was already told to use them");
+            if gate_is_new {
+                say_gate();
             }
-            (_, false) => println!(
-                "! the program that reads code (codeindex) is not next to {} - skipped the git helpers",
-                serve_exe.display()
-            ),
-            (None, _) => println!("! could not work out where to keep the git helpers - skipped"),
+            Ok(GitHooksWired::Done)
+        }
+        githooks::HooksPathOutcome::Foreign(theirs) => {
+            println!("! git is already set up to use {theirs}, so that was left alone.");
+            println!("  Searching the code of a programming project will not update by itself until that is sorted out. Topic folders are not affected.");
+            Ok(GitHooksWired::NotWired)
         }
     }
 }

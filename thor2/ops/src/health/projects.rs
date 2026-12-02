@@ -23,7 +23,10 @@ pub fn semantic_line(model_dir: Option<&Path>) -> String {
 /// items the assistant can move count: THOR's own records (evaluation starts,
 /// its open points) are left out, so a spelling only they use is no note.
 pub fn split_scope_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("split project names", &why)],
+    };
     split_scope_words(&model::store::movable_scope_counts(&store))
 }
 
@@ -64,10 +67,10 @@ pub(crate) fn split_scope_words(scopes: &[(String, i64)]) -> Vec<String> {
 /// exactly like a rule that never matched. This turns that class from
 /// silent into a line anyone can read.
 pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "project keys: store unreadable, not checked".to_string();
     };
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let held: Vec<String> = items
         .iter()
         .filter(|li| li.item.kind.can_fire())
@@ -124,13 +127,13 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
 /// nobody ever sees is one nobody can correct, so every registration is
 /// listed here, and at the session start for seven days after it is made.
 pub fn working_copy_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return vec!["working copies: store unreadable, not checked".to_string()];
     };
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let mut registered: std::collections::BTreeSet<String> = Default::default();
     let mut owners: std::collections::BTreeMap<String, usize> = Default::default();
-    for li in &items {
+    for li in items.iter() {
         let key = li
             .id
             .strip_prefix("project-")
@@ -199,10 +202,13 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
 /// render_for_project`, which runs the hook's own selection, ranking and
 /// fitting), never a second implementation, so it reports what a real start hides.
 pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("standing rules overflow", &why)],
+    };
     let machine = model::machine::current_machine_id();
     let mut projects: std::collections::BTreeSet<String> = Default::default();
-    for li in serve::live::live_items(&store) {
+    for li in live_items_of(&store, db).iter() {
         let key = li
             .id
             .strip_prefix("project-")
@@ -283,18 +289,21 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check_contradictions.rs`'s own phase-1 report for the full count this was
 /// built from (357 checked items, 323 naming a file, 265 same-file pairs).
 pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("contradictions", &why)),
+    };
     let root = checkouts?;
 
     let roots = checkout_roots(&store, root);
 
     let mut by_file: std::collections::BTreeMap<(String, String), Vec<model::item::Check>> = Default::default();
-    for li in serve::live::live_items(&store) {
+    for li in live_items_of(&store, db).iter() {
         if !li.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry a check (gate::declare ground 12)
         }
-        let Some(project) = li.item.project else { continue };
-        let Some(check) = li.item.check else { continue };
+        let Some(project) = li.item.project.clone() else { continue };
+        let Some(check) = li.item.check.clone() else { continue };
         let Some(path) = model::check::named_path(&check) else { continue };
         let path = model::normalize::normalize_target(path);
         by_file.entry((project, path)).or_default().push(check);

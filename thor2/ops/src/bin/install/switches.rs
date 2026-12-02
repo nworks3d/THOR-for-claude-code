@@ -140,8 +140,17 @@ pub(crate) fn set_git_hooks_only(db: Option<PathBuf>, serve_exe: Option<PathBuf>
             eprintln!("the record of your earlier no could not be cleared: {e}. Nothing was changed.");
             return ExitCode::FAILURE;
         }
-        wire_git_hooks(&db, &serve_exe, root.as_deref());
-        return ExitCode::SUCCESS;
+        return match wire_git_hooks(&db, &serve_exe, root.as_deref()) {
+            Ok(GitHooksWired::Done) => ExitCode::SUCCESS,
+            Ok(GitHooksWired::NotWired) => {
+                eprintln!("THE HELPERS WERE NOT WIRED (see the line above): your earlier no is cleared, but git does not use THOR's helpers yet.");
+                ExitCode::FAILURE
+            }
+            Err(why) => {
+                eprintln!("THE HELPERS WERE NOT WIRED: {why}. Your earlier no is cleared, but git does not use THOR's helpers yet.");
+                ExitCode::FAILURE
+            }
+        };
     }
     let git = ops::uninstall::RealGit;
     let current = <ops::uninstall::RealGit as ops::uninstall::GitHooksPath>::current(&git);

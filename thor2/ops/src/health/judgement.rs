@@ -22,7 +22,7 @@ pub fn unjudged_line(db: &Path) -> String {
     // A count of servings here, of sessions there, but one
     // threshold for "served enough that someone should have judged it".
     const HEAVY: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "unjudged: store unreadable, not checked".to_string();
     };
     let Ok(events) = store.event_kinds() else {
@@ -44,10 +44,10 @@ pub fn unjudged_line(db: &Path) -> String {
     // excludes them: "did it belong where it fired" is already answered by
     // the owner having pinned it. Counting them would make this line
     // disagree with the mechanism it exists to report on.
-    let pinned: std::collections::HashSet<String> = serve::live::live_items(&store)
-        .into_iter()
+    let pinned: std::collections::HashSet<String> = live_items_of(&store, db)
+        .iter()
         .filter(|li| li.item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always)))
-        .map(|li| li.id)
+        .map(|li| li.id.clone())
         .collect();
     // ONLY WHAT IS STILL LIVE, the same rule the Stop-time ask already
     // applies. These counts are folded from event kinds, which keep every
@@ -56,7 +56,7 @@ pub fn unjudged_line(db: &Path) -> String {
     // judgement that were all retracted, and marking one of them
     // moved the number: a debt payable with the dead is not a debt.
     let alive: std::collections::HashSet<String> =
-        serve::live::live_items(&store).into_iter().map(|li| li.id).collect();
+        live_items_of(&store, db).iter().map(|li| li.id.clone()).collect();
     let owed = |id: &String| alive.contains(id) && !judged.contains(id) && !pinned.contains(id);
     let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(id)).count();
     let total_unjudged = served.keys().filter(|id| owed(id)).count();
@@ -231,7 +231,10 @@ pub(crate) fn other_actors_sentence(counts: &std::collections::HashMap<String, u
 /// would be exactly the vanishing act this whole mechanism exists to
 /// prevent.
 pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("unjudged debt", &why)),
+    };
     let (total, in_project) = serve::usefulness::judgement_debt_counts(&store, checkout_project);
     let other_actors = serve::usefulness::served_to_other_actors(&store);
     // D9: a verdict counts toward the debt only once a Stop has

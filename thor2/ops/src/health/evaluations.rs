@@ -37,7 +37,10 @@ pub(crate) fn report_problem_lines(store: &EventStore, project: &str) -> Vec<Str
 /// for a project with no report and no record at all.
 pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
     let project = project?;
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("evaluations", &why)),
+    };
     let mut valid: Vec<model::store::EvaluationValidation> = model::store::evaluation_validations(&store)
         .into_iter()
         .map(|(_, v)| v)
@@ -94,7 +97,7 @@ pub fn cadence_line(db: &Path) -> String {
 /// rhythm when it is (`serve::usefulness::rot_clause`).
 pub fn cadence_line_for(db: &Path, project: Option<&str>) -> String {
     let line = cadence_line(db);
-    let Ok(store) = EventStore::open_existing(db) else { return line };
+    let Ok(store) = open_store(db) else { return line };
     let cadence = if serve::plan::weekly_check_on(db) {
         match serve::plan::read(db) {
             Some((plan, _)) => serve::usefulness::cadence_for(plan),
@@ -134,7 +137,10 @@ pub fn work_clock_line(db: &Path, project: Option<&str>) -> Option<String> {
 pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>) -> Option<String> {
     let project = project?;
     let root = root?;
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("work clock", &why)),
+    };
     let state = serve::usefulness::project_eval_state(db, Some(project));
     let now = serve::time::now_unix();
     let filed = serve::eval_filing::newest_valid_evaluation(&store, Some(project))
@@ -179,11 +185,14 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
 /// budget the line opens with the same banner the owner's session start
 /// shows. Nothing is refused over it. Silent when no point waits on him.
 pub fn owner_queue_line(db: &Path) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
-    let mut projects: Vec<String> = serve::live::live_items(&store)
-        .into_iter()
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("owner queue", &why)),
+    };
+    let mut projects: Vec<String> = live_items_of(&store, db)
+        .iter()
         .filter(|li| model::store::is_machine_point(&store, &li.id))
-        .filter_map(|li| li.item.project)
+        .filter_map(|li| li.item.project.clone())
         .collect();
     projects.sort();
     projects.dedup();
@@ -226,7 +235,10 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
 /// outside a project (no report can be filed there) and when no rule is owed.
 pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bool) -> Option<String> {
     let project = checkout_project?;
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("evaluation batch", &why)),
+    };
     let batch = model::store::evaluation_teeth_batch(&store, Some(project));
     if batch.owed_now.is_empty() && batch.owed_later.is_empty() {
         return None;
@@ -263,12 +275,16 @@ pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bo
 /// holds no filing, so each is listed here for the owner to decide about.
 /// Silent when the store holds none.
 pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("open points", &why)),
+    };
     let mut machine: Vec<String> = Vec::new();
     let mut legacy: Vec<String> = Vec::new();
-    let mut points: Vec<serve::live::LiveItem> = serve::live::live_items(&store)
-        .into_iter()
+    let mut points: Vec<serve::live::LiveItem> = live_items_of(&store, db)
+        .iter()
         .filter(|li| li.item.kind == model::item::Kind::Report && li.item.tags.iter().any(|t| t == model::store::OPEN_POINT_TAG))
+        .cloned()
         .collect();
     points.sort_by(|a, b| a.id.cmp(&b.id));
     for li in points {
@@ -317,7 +333,10 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
 /// anywhere - and the tag settles nothing either way. Silent when every
 /// named entry exists (or no rule carries the tag).
 pub fn answer_guard_line(db: &Path) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("answer guard", &why)),
+    };
     let rulebook = serve::respond::default_rulebook_path(db);
     let entries: Option<std::collections::HashSet<String>> = std::fs::read_to_string(&rulebook).ok().and_then(|text| {
         let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -330,7 +349,7 @@ pub fn answer_guard_line(db: &Path) -> Option<String> {
         )
     });
     let mut missing: Vec<String> = Vec::new();
-    let mut live = serve::live::live_items(&store);
+    let mut live = live_items_of(&store, db).to_vec();
     live.sort_by(|a, b| a.id.cmp(&b.id));
     for li in live.iter().filter(|li| li.item.kind.can_fire()) {
         for entry in li.item.tags.iter().filter_map(|t| t.strip_prefix(model::store::ANSWER_GUARD_TAG_PREFIX)) {

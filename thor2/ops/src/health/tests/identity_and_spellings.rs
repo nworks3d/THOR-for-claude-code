@@ -15,7 +15,8 @@ fn the_stop_upkeep_line_is_silent_until_a_stop_runs_out_of_time() {
 
 fn settings_with_hook_db(dir: &Path, db: &Path) -> std::path::PathBuf {
     let command = format!("\"C:/thor2/serve.exe\" --db \"{}\" hook", db.display());
-    let settings = serde_json::json!({ "hooks": { "PreToolUse": [ { "hooks": [ { "type": "command", "command": command } ] } ] } });
+    let entry = serde_json::json!([ { "hooks": [ { "type": "command", "command": command } ] } ]);
+    let settings = serde_json::json!({ "hooks": { "SessionStart": entry, "PreToolUse": entry, "UserPromptSubmit": entry, "Stop": entry } });
     let path = dir.join("settings.json");
     std::fs::write(&path, settings.to_string()).unwrap();
     path
@@ -29,10 +30,10 @@ fn a_hook_naming_the_short_path_matches_the_physical_path_given_to_doctor() {
     std::fs::create_dir_all(physical.parent().unwrap()).unwrap();
     std::fs::write(&physical, b"x").unwrap();
     let settings = settings_with_hook_db(local.path(), &short);
-    assert!(hooks_name_this_memory_in(&settings, &physical, local.path()), "same file, two spellings");
-    assert!(hooks_name_this_memory_in(&settings, &short, local.path()));
+    assert!(events_without_a_hook_in(&settings, &physical, local.path()).is_empty(), "same file, two spellings");
+    assert!(events_without_a_hook_in(&settings, &short, local.path()).is_empty());
     let other = local.path().join("elsewhere").join("thor.db");
-    assert!(!hooks_name_this_memory_in(&settings, &other, local.path()), "a different memory still does not match");
+    assert!(!events_without_a_hook_in(&settings, &other, local.path()).is_empty(), "a different memory still does not match");
 }
 
 #[test]
@@ -43,7 +44,7 @@ fn a_hook_naming_the_physical_path_matches_the_short_path() {
     std::fs::create_dir_all(physical.parent().unwrap()).unwrap();
     std::fs::write(&physical, b"x").unwrap();
     let settings = settings_with_hook_db(local.path(), &physical);
-    assert!(hooks_name_this_memory_in(&settings, &short, local.path()));
+    assert!(events_without_a_hook_in(&settings, &short, local.path()).is_empty());
 }
 
 #[test]
@@ -54,12 +55,13 @@ fn an_exec_form_hook_counts_as_connected() {
         "type": "command", "command": "C:/thor2/serve.exe",
         "args": ["--db", db.display().to_string(), "hook"], "onFailure": "continue"
     });
-    let settings = serde_json::json!({ "hooks": { "PreToolUse": [ { "hooks": [ hook ] } ] } });
+    let entry = serde_json::json!([ { "hooks": [ hook ] } ]);
+    let settings = serde_json::json!({ "hooks": { "SessionStart": entry, "PreToolUse": entry, "UserPromptSubmit": entry, "Stop": entry } });
     let path = local.path().join("settings.json");
     std::fs::write(&path, settings.to_string()).unwrap();
-    assert!(hooks_name_this_memory_in(&path, &db, local.path()));
+    assert!(events_without_a_hook_in(&path, &db, local.path()).is_empty());
     let other = local.path().join("elsewhere").join("thor.db");
-    assert!(!hooks_name_this_memory_in(&path, &other, local.path()), "another memory still does not match");
+    assert!(!events_without_a_hook_in(&path, &other, local.path()).is_empty(), "another memory still does not match");
 }
 
 // ------------------------------------------------------------ identity
@@ -184,4 +186,21 @@ fn the_two_spellings_note_counts_only_items_the_assistant_can_move() {
         "{}",
         lines[0]
     );
+}
+
+/// One connected moment is not a connected THOR: all four must name the memory, and the
+/// short summary says which are missing.
+#[test]
+fn one_hook_alone_is_only_partly_connected_and_the_summary_names_what_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    crate::install::ensure_store(&db).unwrap();
+    let command = format!("\"C:\\thor2\\serve.exe\" --db \"{}\" hook", db.display());
+    let settings = dir.path().join("settings.json");
+    let entry = serde_json::json!([ { "hooks": [ { "type": "command", "command": command } ] } ]);
+    std::fs::write(&settings, serde_json::json!({ "hooks": { "SessionStart": entry } }).to_string()).unwrap();
+    assert_eq!(events_without_a_hook(&settings, &db), vec!["PreToolUse", "UserPromptSubmit", "Stop"]);
+    let lines = plain_summary_with(&db, dir.path(), Some(&settings), None, &SummaryInputs::default()).join("\n");
+    assert!(!lines.contains("OK: THOR is connected"), "{lines}");
+    assert!(lines.contains("only partly connected") && lines.contains("PreToolUse, UserPromptSubmit, Stop"), "{lines}");
 }

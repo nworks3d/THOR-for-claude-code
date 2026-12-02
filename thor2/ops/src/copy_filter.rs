@@ -28,7 +28,7 @@
 //! never breaks. Where a hash is cited (a revision's parent, a resolve) it is
 //! translated to the copy's own hash.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use thor_core::cas::{parse_reproject_body, parse_resolve_body};
 use thor_core::copy_mode::Selection;
@@ -120,15 +120,20 @@ fn replace_hashes(body: &str, translated: &HashMap<String, String>) -> String {
     if let Some(list) = value.get_mut("discarded").and_then(|d| d.as_array_mut()) {
         list.iter_mut().for_each(swap);
     }
-    serde_json::to_string(&value).unwrap_or_else(|_| body.to_string())
+    value.to_string()
 }
 
-fn without_trigger(body: &str) -> String {
-    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(body) else { return body.to_string() };
+/// A served record without the text of the session it happened in. A body that
+/// is not a JSON object cannot be cleaned, so it is refused rather than copied.
+fn without_trigger(body: &str, seq: i64) -> Result<String> {
+    let mut value = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .with_context(|| format!("the served record at seq {seq} is not readable, so it cannot be cleaned of session text; nothing was copied"))?;
     if let Some(object) = value.as_object_mut() {
         object.remove("trigger");
     }
-    serde_json::to_string(&value).unwrap_or_else(|_| body.to_string())
+    Ok(value.to_string())
 }
 
 impl Rewriter {
@@ -146,7 +151,7 @@ impl Rewriter {
         };
         let body = match kind {
             EventKind::GateRefused | EventKind::GateStoodAside => return Ok(None),
-            EventKind::ItemServed => without_trigger(&event.body),
+            EventKind::ItemServed => without_trigger(&event.body, event.seq)?,
             EventKind::FactResolved if parse_resolve_body(&event.body).is_some() => replace_hashes(&event.body, &self.translated),
             _ => event.body.clone(),
         };
@@ -314,5 +319,17 @@ mod tests {
         let c = classes(&[created, revised.clone()]);
         let mut w = Rewriter::new(c.keep(&pick(&["alpha"], false)));
         assert!(w.rewrite(&revised).is_err());
+    }
+
+    /// A served record whose body does not parse could still hold session text:
+    /// the copy refuses it instead of passing it on unchanged.
+    #[test]
+    fn a_served_record_that_cannot_be_read_is_refused_not_copied() {
+        let created = event(1, "fact_created", "a", &item_body("a", Some("alpha")));
+        let broken = event(2, "item_served", "a", r#"{"trigger":"CANARY command"#);
+        let c = classes(std::slice::from_ref(&created));
+        let mut w = Rewriter::new(c.keep(&pick(&["alpha"], false)));
+        w.rewrite(&created).unwrap();
+        assert!(w.rewrite(&broken).is_err());
     }
 }

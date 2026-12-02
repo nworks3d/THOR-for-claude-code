@@ -25,7 +25,7 @@ use super::*;
 /// still the point: a large share of what this memory says comes from the
 /// part of it nothing routinely re-reads.
 pub fn pinned_line(db: &Path) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "pinned: store unreadable, not checked".to_string();
     };
     let Ok(events) = store.event_kinds() else {
@@ -43,7 +43,7 @@ pub fn pinned_line(db: &Path) -> String {
             _ => {}
         }
     }
-    let live = serve::live::live_items(&store);
+    let live = live_items_of(&store, db);
     let pinned: Vec<_> = live
         .iter()
         .filter(|li| li.item.kind.can_fire())
@@ -81,8 +81,11 @@ pub(crate) const PINNED_BLOCK_LARGEST: usize = 3;
 /// refuses it. One line per project that owns a pinned note, plus one for the block of the
 /// global pinned notes alone. Shows only; silent when nothing is pinned.
 pub fn pinned_block_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
-    let mut projects: Vec<String> = serve::live::live_items(&store)
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("pinned block", &why)],
+    };
+    let mut projects: Vec<String> = live_items_of(&store, db)
         .iter()
         .filter(|li| li.item.kind.can_fire() && li.item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always)))
         .filter_map(|li| li.item.project.clone())
@@ -113,7 +116,10 @@ pub fn pinned_block_lines(db: &Path) -> Vec<String> {
 /// kept with a reason ("must hold in every conversation"), and every overflow pin (written on the
 /// owner's own go). The reasons are in each note's history. Silent when there are none.
 pub fn pin_exception_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("pin exceptions", &why)],
+    };
     let (place, overflow) = model::store::pin_exceptions(&store);
     let named = |list: &[(String, Option<String>)]| {
         list.iter().map(|(id, project)| format!("{id} [{}]", project.as_deref().unwrap_or("global"))).collect::<Vec<_>>().join(", ")

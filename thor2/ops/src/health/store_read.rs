@@ -78,10 +78,10 @@ pub(crate) fn retry_while_held<T>(patience: Duration, step: Duration, mut attemp
 
 // ------------------------------------------------ one reading of the log per report
 //
-// A full doctor would otherwise read the whole event log seven times - the short version, the
-// chain line, the split items, the gate, the teeth, the refusal outcomes and the falsifier count
-// each open the memory and ask for every event - and on a long log each reading takes seconds. The log is only ever
-// appended to, so one reading is as good as seven as long as nothing was appended in between.
+// A full doctor would otherwise open the memory file about forty-five times, fold its live items
+// about twenty-five times and read the whole event log once for each line that needs it, and on a
+// long log each of those takes seconds. The log is only ever appended to, so one open handle, one
+// fold and one reading serve every line as long as nothing was appended in between.
 
 thread_local! {
     /// The reading the lines of one report share (`share_one_reading_of_the_log`). Per thread, so
@@ -99,6 +99,11 @@ pub(crate) struct LogReading {
     /// The newest reading: the memory file it came from, the log's newest sequence number when it
     /// was read, and every event.
     pub(crate) latest: Option<(PathBuf, i64, Arc<Vec<Event>>)>,
+    /// The memory file's one open handle for the lines of a report.
+    pub(crate) store: Option<(PathBuf, Rc<EventStore>)>,
+    /// The live items folded from the log: the memory file, the log's newest sequence number
+    /// when they were folded, and the items.
+    pub(crate) items: Option<(PathBuf, i64, Rc<Vec<serve::live::LiveItem>>)>,
 }
 
 /// Held while one report, or one whole doctor run, is put together: every line that needs the
@@ -128,9 +133,58 @@ impl Drop for OneReadingOfTheLog {
             r.open -= 1;
             if r.open == 0 {
                 r.latest = None;
+                r.store = None;
+                r.items = None;
             }
         });
     }
+}
+
+/// The memory file at `db`, opened for reading: inside a report the lines share one handle, outside
+/// one every call opens its own. The error is the reason, ready for a "not checked" line.
+pub(crate) fn open_store(db: &Path) -> Result<Rc<EventStore>, String> {
+    let shared = LOG_READING.with(|r| match &r.borrow().store {
+        Some((path, store)) if path == db => Some(store.clone()),
+        _ => None,
+    });
+    if let Some(store) = shared {
+        return Ok(store);
+    }
+    let store = Rc::new(EventStore::open_existing(db).map_err(|e| format!("{e:#}"))?);
+    LOG_READING.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.open > 0 {
+            r.store = Some((db.to_path_buf(), store.clone()));
+        }
+    });
+    Ok(store)
+}
+
+/// The live items of `store`, which is the memory at `db`: inside a report the first ask folds
+/// them and the later ones get that fold while the log's newest sequence number has not moved.
+pub(crate) fn live_items_of(store: &EventStore, db: &Path) -> Rc<Vec<serve::live::LiveItem>> {
+    let Ok(tip) = store.log_tip() else { return Rc::new(serve::live::live_items(store)) };
+    let shared = LOG_READING.with(|r| match &r.borrow().items {
+        Some((path, seq, items)) if path == db && *seq == tip => Some(items.clone()),
+        _ => None,
+    });
+    if let Some(items) = shared {
+        return items;
+    }
+    let items = Rc::new(serve::live::live_items(store));
+    LOG_READING.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.open > 0 {
+            r.items = Some((db.to_path_buf(), tip, items.clone()));
+        }
+    });
+    items
+}
+
+/// The line for a check that could not run because the memory could not be read: never an empty
+/// result, which would read as "nothing found".
+pub(crate) fn not_checked(label: &str, why: &str) -> String {
+    format!("{label}: could not be checked, the memory could not be read ({why})")
 }
 
 /// Every event of the log of `store`, which is the memory at `db`.
@@ -145,7 +199,7 @@ pub(crate) fn all_events(store: &EventStore, db: &Path) -> Result<Arc<Vec<Event>
     if LOG_READING.with(|r| r.borrow().open == 0) {
         return read_the_whole_log(store).map(Arc::new);
     }
-    let newest = store.cache_fingerprint().map_err(|e| e.to_string())?;
+    let newest = store.log_tip().map_err(|e| e.to_string())?;
     let shared = LOG_READING.with(|r| match &r.borrow().latest {
         Some((path, seq, events)) if path == db && *seq == newest => Some(events.clone()),
         _ => None,
@@ -186,9 +240,9 @@ pub(crate) fn open_and_read_with(db: &Path, patience: Duration, step: Duration) 
         });
     }
     retry_while_held(patience, step, || {
-        let store = EventStore::open_existing(db).map_err(|e| ReadFailure {
+        let store = open_store(db).map_err(|e| ReadFailure {
             why: format!("found at {}, but could not be opened ({e})", db.display()),
-            held: looks_like_a_held_file(&format!("{e:#}")),
+            held: looks_like_a_held_file(&e),
         })?;
         all_events(&store, db).map_err(|e| ReadFailure {
             why: format!("found at {} but could not be read ({e})", db.display()),
@@ -260,37 +314,7 @@ pub fn code_index_line(index_db: Option<&Path>, repo: Option<&Path>) -> String {
                 return format!("code index: not found at {}", index_db.display());
             }
             match serve::lookup::code_index_status(index_db, repo) {
-                Ok(p) => match p.current_commit {
-                    // The same COMMIT is not the same FILES. This line said
-                    // "matches the working copy" while four files sat
-                    // uncommitted - a rosier answer than the truth, and a
-                    // line number out of the index is wrong for exactly those
-                    // four files. Checked now, and said out loud.
-                    Ok(current)
-                        if current == p.indexed_commit
-                            && p.uncommitted_changed.unwrap_or(0) == 0 =>
-                    {
-                        format!("code index: at commit {}, matches the working copy", short(&p.indexed_commit))
-                    }
-                    Ok(current) if current == p.indexed_commit => format!(
-                        "code index: at commit {}, but {} file(s) in the working copy are \
-                         uncommitted - their line numbers are stale",
-                        short(&p.indexed_commit),
-                        p.uncommitted_changed
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "an unknown number of".to_string())
-                    ),
-                    Ok(current) => format!(
-                        "code index: at commit {}, working copy is at {} ({} file(s) differ)",
-                        short(&p.indexed_commit),
-                        short(&current),
-                        p.files_differ.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".to_string())
-                    ),
-                    Err(e) => format!(
-                        "code index: at commit {}, but the repository could not be read ({e})",
-                        short(&p.indexed_commit)
-                    ),
-                },
+                Ok(p) => code_index_words(&p),
                 Err(e) => format!("code index: could not be checked ({e})"),
             }
         }
@@ -299,12 +323,36 @@ pub fn code_index_line(index_db: Option<&Path>, repo: Option<&Path>) -> String {
     }
 }
 
+/// What the code index's status says, in one line. The same COMMIT is not the same FILES, so
+/// uncommitted changes are named, and a number that could not be measured is said so, never
+/// read as "no drift".
+pub(crate) fn code_index_words(p: &serve::lookup::CodeProvenance) -> String {
+    let indexed = short(&p.indexed_commit);
+    let mut line = match (&p.current_commit, p.uncommitted_changed) {
+        (Err(e), _) => format!("code index: at commit {indexed}, but the repository could not be read ({e})"),
+        (Ok(current), changed) if *current == p.indexed_commit => match changed {
+            Some(0) => format!("code index: at commit {indexed}, matches the working copy"),
+            Some(n) => format!("code index: at commit {indexed}, but {n} file(s) in the working copy are uncommitted - their line numbers are stale"),
+            None => format!("code index: at commit {indexed}, but the working copy could not be checked for uncommitted changes"),
+        },
+        (Ok(current), _) => {
+            let differ = p.files_differ.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".to_string());
+            format!("code index: at commit {indexed}, working copy is at {} ({differ} file(s) differ)", short(current))
+        }
+    };
+    if let Some(note) = serve::lookup::other_checkout_line(p) {
+        line.push_str(" - ");
+        line.push_str(&note);
+    }
+    line
+}
+
 /// Component 4: is a replica configured, and does it run level with us.
 pub fn replica_line(db: &Path, replica: Option<(&str, &str)>) -> String {
     let Some((base, token)) = replica else {
         return "replica: not checked (name a copy with --to to check it)".to_string();
     };
-    let store = match EventStore::open_existing(db) {
+    let store = match open_store(db) {
         Ok(s) => s,
         Err(e) => return format!("replica: configured at {base}, but the local store could not be opened ({e})"),
     };

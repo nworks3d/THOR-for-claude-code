@@ -53,18 +53,16 @@ pub fn launch_problem(serve_exe: &Path) -> Option<String> {
 /// have spoken again, which is this project's own worst failure class.
 pub fn standard_hooks(serve_exe: &str, db: &str) -> Vec<HookSpec> {
     let command = format!("\"{serve_exe}\" --db \"{db}\" hook");
-    vec![
-        HookSpec { event: "SessionStart", matcher: None, command: command.clone() },
-        HookSpec { event: "PreToolUse", matcher: Some("*"), command: command.clone() },
-        HookSpec { event: "UserPromptSubmit", matcher: None, command: command.clone() },
-        // Surface 5, the Response Guard. The `hook` command branches on the
-        // payload's own `hook_event_name`, so the Stop hook runs the SAME
-        // command - it is the payload, not the command line, that tells them
-        // apart. Leaving this one out is exactly the regression that let a
-        // whole session of untidy replies through (see serve::respond).
-        HookSpec { event: "Stop", matcher: None, command },
-    ]
+    CONNECTION_EVENTS
+        .iter()
+        .map(|&event| HookSpec { event, matcher: (event == "PreToolUse").then_some("*"), command: command.clone() })
+        .collect()
 }
+
+/// The four Claude Code events THOR connects to, all calling the same command: the `hook`
+/// command tells them apart by the payload's own `hook_event_name`. `Stop` carries the
+/// Response Guard; leaving it out lets untidy replies through, and `doctor` checks all four.
+pub const CONNECTION_EVENTS: [&str; 4] = ["SessionStart", "PreToolUse", "UserPromptSubmit", "Stop"];
 
 /// What happened to one hook on this run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

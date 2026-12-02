@@ -478,7 +478,9 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
     if ops::choices::is_off(&db, ops::choices::Choice::GitHooks) {
         println!("{}", ops::choices::respected_line(ops::choices::Choice::GitHooks));
     } else {
-        wire_git_hooks(&db, &serve_exe, code_index_root.as_deref());
+        if let Err(why) = wire_git_hooks(&db, &serve_exe, code_index_root.as_deref()) {
+            println!("! {why} - skipped the git helpers");
+        }
     }
 
     // 4. The tool server: what lets the agent write back.

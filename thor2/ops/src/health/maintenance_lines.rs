@@ -41,7 +41,7 @@ pub fn stale_left_alone_line(db: &Path) -> Option<String> {
 /// The lines of the short summary about calls a rule let through on the owner's own words in
 /// the last 30 days: the five newest, then how many more. None when there are none.
 pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let Ok(store) = open_store(db) else { return Vec::new() };
     let mut recent: Vec<_> = serve::owner_asked::passes(&store, 0, i64::MAX)
         .into_iter()
         // Each record carries its own time.
@@ -56,7 +56,7 @@ pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
 }
 
 pub fn falsifier_line(db: &Path) -> String {
-    let store = match EventStore::open_existing(db) {
+    let store = match open_store(db) {
         Ok(s) => s,
         Err(_) => return "falsifiers: memory store not available - nothing to count".to_string(),
     };

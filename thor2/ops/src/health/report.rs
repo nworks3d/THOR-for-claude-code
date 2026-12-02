@@ -105,7 +105,10 @@ pub fn report(
 /// maintains THOR (`serve::thor_changes`); silent for every other project and
 /// when none is open.
 pub fn thor_changes_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("THOR changes", &why)),
+    };
     serve::thor_changes::doctor_line(&store, db, checkout_project?)
 }
 
