@@ -108,9 +108,10 @@ fn classify_refusal(refusal: &Refusal) -> &'static str {
 /// idempotency guard a rerun relies on. Deliberately broader than "has a
 /// live head": even a diverged or retracted entity counts as "already
 /// touched", because writing another `fact_created` on top of it would still
-/// be the double-write this function exists to prevent.
-fn already_migrated(store: &EventStore, id: &str) -> bool {
-    store.get_events_by_entity(id).map(|events| !events.is_empty()).unwrap_or(false)
+/// be the double-write this function exists to prevent. A log that cannot be read is an error,
+/// never "not there yet": that answer would write the item a second time.
+fn already_migrated(store: &EventStore, id: &str) -> anyhow::Result<bool> {
+    Ok(!store.get_events_by_entity(id)?.is_empty())
 }
 
 /// Migrate one non-blank JSONL line. Never calls the gate for an id that is
@@ -137,9 +138,16 @@ fn migrate_one(
     // nothing here ever reached (and the store refuses one with no record).
     // Dropped on import; the item is undecided until THOR tries it.
     item.tags.retain(|t| !t.starts_with(model::store::TEETH_TAG_PREFIX));
-    if already_migrated(store, &item.id) {
-        report.already_present += 1;
-        return;
+    match already_migrated(store, &item.id) {
+        Ok(true) => {
+            report.already_present += 1;
+            return;
+        }
+        Ok(false) => {}
+        Err(e) => {
+            report.hard_errors.push(format!("{}: the log could not be read ({e})", item.id));
+            return;
+        }
     }
     match store::declare(store, session_id, lineage_id, actor, &item) {
         Ok(_) => report.written += 1,

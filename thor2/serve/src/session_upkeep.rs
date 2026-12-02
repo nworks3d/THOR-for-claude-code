@@ -129,11 +129,21 @@ fn remove_stale_temp_files(db: &Path) -> usize {
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let old = || entry.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > TEMP_STALE);
-        if name.starts_with('.') && name.ends_with(".tmp") && entry.path().is_file() && old() && std::fs::remove_file(entry.path()).is_ok() {
+        if is_temp_name(&name) && entry.path().is_file() && old() && std::fs::remove_file(entry.path()).is_ok() {
             removed += 1;
         }
     }
     removed
+}
+
+/// Whether `name` has exactly the shape `store_dir::write` gives its temporary files:
+/// `.<name>.<pid>.<n>.tmp`, with a number for the pid and for n.
+fn is_temp_name(name: &str) -> bool {
+    let Some(inner) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp")) else { return false };
+    let mut parts = inner.rsplitn(3, '.');
+    let is_number = |part: Option<&str>| part.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let (counter, pid, stem) = (parts.next(), parts.next(), parts.next());
+    is_number(counter) && is_number(pid) && stem.is_some_and(|s| !s.is_empty())
 }
 
 /// The sessions named in the state files.
@@ -300,5 +310,13 @@ mod tests {
         touch(&db, "s2", 5_000_000);
         assert_eq!(prune_if_due(&db, 5_000_000), 0);
         assert_eq!(std::fs::read_to_string(dir.path().join("session-watermark.json")).unwrap(), "not json at all");
+    }
+
+    #[test]
+    fn only_the_exact_shape_of_a_temporary_file_is_one() {
+        assert!(is_temp_name(".thor-mode.json.4242.7.tmp"));
+        for other in [".notes.tmp", "thor-mode.json.4242.7.tmp", ".draft.v2.tmp", ".x.4242.tmp", "..1.2.tmp", ".a.b.2.tmp"] {
+            assert!(!is_temp_name(other), "{other}");
+        }
     }
 }
