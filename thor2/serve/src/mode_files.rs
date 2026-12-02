@@ -56,11 +56,11 @@ pub struct Seen {
 }
 
 fn seen_path(db: &Path) -> PathBuf {
-    db.with_file_name(SEEN_FILE)
+    thor_core::sidecar::beside(db, SEEN_FILE)
 }
 
 fn pending_path(db: &Path) -> PathBuf {
-    db.with_file_name(PENDING_FILE)
+    thor_core::sidecar::beside(db, PENDING_FILE)
 }
 
 /// Is this file name in the memory's folder one of the watched ones?
@@ -142,10 +142,30 @@ pub fn snapshot(db: &Path) -> BTreeMap<String, Seen> {
     out
 }
 
-/// What the last session start saw, `None` when it never ran (or the record cannot be read).
-fn read_seen(db: &Path) -> Option<BTreeMap<String, Seen>> {
-    let text = std::fs::read_to_string(seen_path(db)).ok()?;
-    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+/// What the record of the last session start holds.
+enum Record {
+    /// No session start ever recorded anything.
+    Never,
+    /// The record is there but cannot be read: whatever was edited since is unknown.
+    Damaged,
+    Seen(BTreeMap<String, Seen>),
+}
+
+/// The one line said when the record cannot be read: without it the next record would be taken
+/// from the files as they are now, and an edit made while the record was damaged would be
+/// accepted without a word.
+const DAMAGED_LINE: &str = "[THOR] The record of the setting files (mode-files-seen.json) could not be read, so a change made since the last session start cannot be named; it is started again from the files as they are now. If you did not expect this, look at the guard and mode files before you trust them.";
+
+fn read_seen(db: &Path) -> Record {
+    let text = match std::fs::read_to_string(seen_path(db)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Record::Never,
+        Err(_) => return Record::Damaged,
+    };
+    match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+        Ok(seen) => Record::Seen(seen),
+        Err(_) => Record::Damaged,
+    }
 }
 
 /// What Stops saw that differed from the last session start, newest last.
@@ -271,18 +291,24 @@ fn lines_between(
 /// The lines for what changed since the last session start, without moving the record (doctor).
 pub fn changed_lines(db: &Path) -> Vec<String> {
     match read_seen(db) {
-        Some(before) => lines_between(&before, &snapshot(db), &read_pending(db), &read_installer(db)),
-        None => Vec::new(),
+        Record::Seen(before) => lines_between(&before, &snapshot(db), &read_pending(db), &read_installer(db)),
+        Record::Damaged => vec![DAMAGED_LINE.to_string()],
+        Record::Never => Vec::new(),
     }
 }
 
 /// EVERY STOP: remember what differs from the last session start right now, so that a change put
 /// back before the next session start is still named there. A few small files; quiet and best effort.
 pub fn note_at_stop(db: &Path) {
-    let Some(before) = read_seen(db) else { return };
+    let Record::Seen(before) = read_seen(db) else { return };
     let now = snapshot(db);
-    let mut pending = read_pending(db);
-    let mut changed = false;
+    // Under the lock of the pending file, so a session start that clears it never swallows a
+    // change a Stop adds at the same moment.
+    let _ = crate::store_dir::update_json(&pending_path(db), |pending: &mut Vec<(String, Option<Seen>)>| note_into(pending, &before, &now));
+}
+
+/// Add to `pending` every watched file that differs between `before` and `now` and is not there yet.
+fn note_into(pending: &mut Vec<(String, Option<Seen>)>, before: &BTreeMap<String, Seen>, now: &BTreeMap<String, Seen>) {
     for name in before.keys().chain(now.keys()).collect::<std::collections::BTreeSet<_>>() {
         if before.get(name).map(|b| &b.sha256) == now.get(name).map(|n| &n.sha256) {
             continue;
@@ -291,16 +317,10 @@ pub fn note_at_stop(db: &Path) {
         let known = pending.iter().any(|(n, s)| n == name && s.as_ref().map(|s| &s.sha256) == state.as_ref().map(|s| &s.sha256));
         if !known {
             pending.push((name.clone(), state));
-            changed = true;
         }
     }
-    if changed {
-        let skip = pending.len().saturating_sub(MAX_PENDING);
-        pending.drain(..skip);
-        if let Ok(text) = serde_json::to_string(&pending) {
-            let _ = crate::store_dir::write(&pending_path(db), text);
-        }
-    }
+    let skip = pending.len().saturating_sub(MAX_PENDING);
+    pending.drain(..skip);
 }
 
 /// THE SESSION START: the lines for what changed since the last session start, and, when this
@@ -309,14 +329,15 @@ pub fn note_at_stop(db: &Path) {
 pub fn session_start_lines(db: &Path, record: bool) -> Vec<String> {
     let now = snapshot(db);
     let lines = match read_seen(db) {
-        Some(before) => lines_between(&before, &now, &read_pending(db), &read_installer(db)),
-        None => Vec::new(),
+        Record::Seen(before) => lines_between(&before, &now, &read_pending(db), &read_installer(db)),
+        Record::Damaged => vec![DAMAGED_LINE.to_string()],
+        Record::Never => Vec::new(),
     };
     if record {
         if let Ok(text) = serde_json::to_string(&now) {
             let _ = crate::store_dir::write(&seen_path(db), text);
         }
-        let _ = std::fs::remove_file(pending_path(db));
+        let _ = crate::store_dir::update_json(&pending_path(db), |pending: &mut Vec<(String, Option<Seen>)>| pending.clear());
     }
     lines
 }
@@ -336,7 +357,7 @@ const REMOVED: &str = "removed";
 pub const INSTALLER_FILE: &str = "mode-files-installer.json";
 
 fn installer_path(db: &Path) -> PathBuf {
-    db.with_file_name(INSTALLER_FILE)
+    thor_core::sidecar::beside(db, INSTALLER_FILE)
 }
 
 fn read_installer(db: &Path) -> BTreeMap<String, InstallerWrote> {
@@ -355,21 +376,14 @@ fn read_installer(db: &Path) -> BTreeMap<String, InstallerWrote> {
 /// installer wrote counts as the installer's.
 pub fn record_installer_change(db: &Path, switch: &str, before: &BTreeMap<String, Seen>) {
     let after = snapshot(db);
-    let mut recorded = read_installer(db);
-    let mut changed = false;
-    for name in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
-        let (was, is) = (before.get(name).map(|s| s.sha256.as_str()), after.get(name).map(|s| s.sha256.as_str()));
-        if was == is {
-            continue;
+    let _ = crate::store_dir::update_json(&installer_path(db), |recorded: &mut BTreeMap<String, InstallerWrote>| {
+        for name in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
+            let (was, is) = (before.get(name).map(|s| s.sha256.as_str()), after.get(name).map(|s| s.sha256.as_str()));
+            if was != is {
+                recorded.insert(name.clone(), InstallerWrote { sha256: is.unwrap_or(REMOVED).to_string(), switch: switch.to_string() });
+            }
         }
-        recorded.insert(name.clone(), InstallerWrote { sha256: is.unwrap_or(REMOVED).to_string(), switch: switch.to_string() });
-        changed = true;
-    }
-    if changed {
-        if let Ok(text) = serde_json::to_string(&recorded) {
-            let _ = crate::store_dir::write(&installer_path(db), text);
-        }
-    }
+    });
 }
 
 #[cfg(test)]
@@ -574,6 +588,19 @@ mod tests {
         // A file that did not change between the Stops leaves nothing.
         note_at_stop(&db);
         assert!(changed_lines(&db).is_empty());
+    }
+
+    #[test]
+    fn a_damaged_record_is_said_not_taken_for_a_first_start() {
+        let (dir, db) = fixture();
+        std::fs::write(dir.path().join("thor-mode.json"), r#"{"mode":"release"}"#).unwrap();
+        assert!(session_start_lines(&db, true).is_empty());
+        std::fs::write(dir.path().join(SEEN_FILE), "{ not json").unwrap();
+        std::fs::write(dir.path().join("thor-mode.json"), r#"{"mode":"off"}"#).unwrap();
+        let lines = session_start_lines(&db, true);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("could not be read"), "{lines:?}");
+        assert!(session_start_lines(&db, true).is_empty(), "the record is whole again");
     }
 
     #[test]
