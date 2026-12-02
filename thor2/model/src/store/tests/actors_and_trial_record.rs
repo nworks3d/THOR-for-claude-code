@@ -188,8 +188,13 @@ const SYSTEM_ACTOR_MODULES: &[&str] = &[
     "serve/src/teeth.rs",
     "serve/src/eval_session.rs",
     "serve/src/eval_filing.rs",
-    "serve/src/attest.rs",
+    "serve/src/attest/",
 ];
+
+/// Whether `rel` is one of `modules`: a file, or a folder written with a trailing slash.
+fn in_modules(rel: &str, modules: &[&str]) -> bool {
+    modules.iter().any(|m| rel == *m || (m.ends_with('/') && rel.starts_with(m)))
+}
 
 /// Every file under `root` that builds a `SystemActor` (or renames the
 /// type, which is how a grep would be walked around) outside the allowed
@@ -198,7 +203,7 @@ const SYSTEM_ACTOR_MODULES: &[&str] = &[
 fn system_actor_offenders(root: &Path) -> Vec<String> {
     member_files(root)
         .into_iter()
-        .filter(|(rel, _)| !SYSTEM_ACTOR_MODULES.contains(&rel.as_str()) && !rel.starts_with(STORE_FOLDER))
+        .filter(|(rel, _)| !in_modules(rel, SYSTEM_ACTOR_MODULES) && !rel.starts_with(STORE_FOLDER))
         .filter(|(_, text)| text.contains("SystemActor::new(") || text.contains("SystemActor as "))
         .map(|(rel, _)| rel)
         .collect()
@@ -770,7 +775,7 @@ fn builds_a_trial_record(line: &str) -> bool {
 fn trial_record_builders(root: &Path) -> Vec<String> {
     member_files(root)
         .into_iter()
-        .filter(|(rel, _)| !rel.contains("/tests/") && !TRIAL_RECORD_BUILDERS.contains(&rel.as_str()))
+        .filter(|(rel, _)| !rel.contains("/tests/") && !in_modules(rel, TRIAL_RECORD_BUILDERS))
         .filter(|(_, text)| production_lines(text).iter().any(|line| builds_a_trial_record(line)))
         .map(|(rel, _)| rel)
         .collect()
