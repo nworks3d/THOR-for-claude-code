@@ -117,14 +117,10 @@ pub(crate) fn refusal_of(text: &str) -> (Vec<String>, bool) {
 /// Read `file` from `from` (at most `max_bytes` of it when it is read for the
 /// first time) into calls. Only complete lines are consumed: a line still
 /// being written is left for the next read.
-pub fn read_slice(
-    file: &Path,
-    from: u64,
-    max_bytes: u64,
-    deadline: Option<Instant>,
-    ctx: &FileCtx,
-    start_project: Option<String>,
-) -> std::io::Result<Slice> {
+/// Open a transcript at `from` (from the start when the file got shorter), reading at most the
+/// last `max_bytes` of it on a first read. Returns the reader and the offset it stands at; when
+/// the start is cut into the middle of a line, that partial line is skipped.
+pub(crate) fn open_at(file: &Path, from: u64, max_bytes: u64) -> std::io::Result<(std::io::BufReader<std::fs::File>, u64)> {
     let mut handle = std::fs::File::open(file)?;
     let len = handle.metadata()?.len();
     let mut start = if from > len { 0 } else { from };
@@ -134,14 +130,24 @@ pub fn read_slice(
         skip_partial = true;
     }
     handle.seek(SeekFrom::Start(start))?;
-    let mut reader = std::io::BufReader::with_capacity(256 * 1024, handle);
-    let mut consumed = start;
-    let mut buf: Vec<u8> = Vec::new();
+    let mut reader = std::io::BufReader::with_capacity(READ_BUFFER_BYTES, handle);
+    let mut at = start;
     if skip_partial {
-        let n = reader.read_until(b'\n', &mut buf)?;
-        consumed += n as u64;
-        buf.clear();
+        at += reader.read_until(b'\n', &mut Vec::new())? as u64;
     }
+    Ok((reader, at))
+}
+
+pub fn read_slice(
+    file: &Path,
+    from: u64,
+    max_bytes: u64,
+    deadline: Option<Instant>,
+    ctx: &FileCtx,
+    start_project: Option<String>,
+) -> std::io::Result<Slice> {
+    let (mut reader, mut consumed) = open_at(file, from, max_bytes)?;
+    let mut buf: Vec<u8> = Vec::new();
     let mut slice = Slice { project: start_project, complete: true, ..Default::default() };
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut folders: HashMap<String, Option<String>> = HashMap::new();
@@ -158,7 +164,7 @@ pub fn read_slice(
         lines += 1;
         // The time ran out: this line was read but not used, so it is not
         // consumed - the next read starts at it.
-        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(LINES_PER_CLOCK_CHECK) && deadline.is_some_and(|d| Instant::now() >= d) {
             slice.complete = false;
             break;
         }
