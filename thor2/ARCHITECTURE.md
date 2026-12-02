@@ -78,6 +78,58 @@ starts with `use super::*;`, and an item shared between files is `pub(crate)`.
 - `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
 - `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 
+## The event store and the backup, file by file
+
+`core/src/event_store/mod.rs` holds the imports every file shares, the `EventStore`
+struct and the module declarations; each file starts with `use super::*;` and an item
+shared between files is `pub(crate)`. The public API is re-exported from `mod.rs`.
+
+- `core/src/event_store/event.rs`: `Event`, `ShippedEvent`, `EventKind`, the conflict types and `IngestOutcome`.
+- `core/src/event_store/canonical.rs`: the canonical text of an event and its hash.
+- `core/src/event_store/rows.rs`: the column list, the row-to-event reader, the binding rows read out of an item body, the seq and hash helpers and `insert_event`.
+- `core/src/event_store/open.rs`: `new`, `open_existing`, `open_read_only`, `in_memory`, and the WAL size cap.
+- `core/src/event_store/schema.rs`: the schema, the heads projection upkeep, the item-binding projection and the full-text index sync.
+- `core/src/event_store/heads.rs`: the reads and checks of the heads projection (`projected_*`, `kept_heads_fingerprint`, `verify_heads_projection`).
+- `core/src/event_store/append.rs`: `append_event`, `append_resolve*`, `append_mutate_checked`, `append_created_unique`, `append_created_unless_live`.
+- `core/src/event_store/reads.rs`: the reads of the log: by uuid, entity, kind, session and seq, the per-session memo, the verdict and firing reads.
+- `core/src/event_store/ingest.rs`: `truncated_copy`, `ingest_batch`, `heal_fts_in_full` and the raw connection accessors.
+- `core/src/event_store/fts.rs`: `verify_fts_projection`, `verify_fts_integrity`, `rebuild_fts`.
+- `core/src/event_store/tests/`: the unit tests, one file per behaviour.
+- `core/src/backup/mod.rs`: the size limits and `Sizes`; the files below do the work.
+- `core/src/backup/git.rs`: starting git (`command`, the run limits, `run_git`), the failure text and the media-gate exemption.
+- `core/src/backup/target.rs`: where a backup goes: the remotes, the upstream, `resolve_target` and the commit-age reads.
+- `core/src/backup/run.rs`: `backup_to_repo`, `backup_to_remote`, `backup_to_repo_sized` and the push of unpushable commits.
+- `core/src/backup/lock.rs`: the run lock that keeps two backups apart.
+- `core/src/backup/export.rs`: the log as JSONL segments.
+- `core/src/backup/restore.rs`: replaying a backup into an empty store.
+- `core/src/backup/tests/`: the unit tests, one file per behaviour.
+
+## The code index and the library, file by file
+
+- `codeindex/src/store/mod.rs`: `CodeIndexError`, the `Store` and its open and write methods.
+- `codeindex/src/store/build.rs`: `build_full`, `refresh` and the per-file reread.
+- `codeindex/src/store/provenance.rs`: the commit and checkout an index was read at, and `human_status`.
+- `codeindex/src/store/search.rs`: `search` and the excerpt around a match.
+- `codeindex/src/store/tests/`: the unit tests, one file per behaviour.
+- `library/src/lib.rs`: the crate docs, the limits, the `Library` struct and the module declarations.
+- `library/src/types.rs`: `Refusal`, `Shelf`, `Entry`, `Reached`, `Found` and `default_path`.
+- `library/src/shelves.rs`: opening the library, listing and creating shelves, the label counts.
+- `library/src/entries.rs`: adding, reading, retiring, revising and moving an entry, the near-duplicate check.
+- `library/src/search.rs`: `search` and the word helpers it uses.
+- `library/src/health.rs`: the health lines of the library.
+- `library/src/transfer.rs`: export to and import from JSONL.
+- `library/src/render.rs`: the text of a listing, a shelf, an entry and a search answer.
+- `library/src/tests/`: the unit tests, one file per behaviour.
+
+## The model store: the files that were split
+
+- `model/src/store/filing.rs`: the live-item reads, `FilingContext` and the refusal texts of an evaluation filing.
+- `model/src/store/frozen_writes.rs`: the writes frozen by an open evaluation: `write_door`, `FrozenWrites` and who is credited.
+- `model/src/store/filing_report.rs`: `check_evaluation_report_filing` and the typed-header and filed-report reads.
+- `model/src/store/machine_facts.rs`: the facts the machine section of a report states: summary, log-at-a-seq, hook faults and health.
+- `model/src/store/false_blocks.rs`: the false-block sweep: refusal outcomes, the ranking and the lines it prints.
+- `model/src/store/tests/`: the store tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,
