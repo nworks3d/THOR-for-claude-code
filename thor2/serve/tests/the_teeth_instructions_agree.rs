@@ -249,7 +249,7 @@ fn agents_md_gives_the_numbers_the_evaluation_really_uses() {
 
 #[test]
 fn neither_sends_an_agent_to_a_bulk_relabel() {
-    let refusal = read("model/src/store/filing.rs");
+    let refusal = read("model/src/store/filing_report.rs");
     let start = refusal.find("fn check_evaluation_report_filing").expect("the filing gate exists");
     let end = start + refusal[start..].find("\n}\n").expect("the function ends");
     assert!(
@@ -407,7 +407,7 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
 fn the_routine_and_the_filing_message_quote_the_same_format() {
     let routine = routine();
     let short = read("serve/src/eval_session.rs");
-    let filing = read("model/src/store/filing.rs");
+    let filing = read("model/src/store/filing_report.rs");
     assert!(routine.contains(model::store::THOR_CHANGE_FORMAT), "the routine must quote the format");
     assert!(routine.contains(model::store::THOR_CHANGE_EXAMPLE), "the routine must quote the example the refusal quotes");
     assert!(routine.contains("`THOR-CHANGE: none`"), "the routine must name the line for nothing to change");
