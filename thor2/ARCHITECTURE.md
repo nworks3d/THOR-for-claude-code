@@ -35,7 +35,7 @@ checks that every path and name below exists.
 - `core/src/event_store.rs`: `kept_heads_fingerprint` - the key a list derived from the live items is kept under; `None` means work it out and keep nothing.
 - `core/src/json_config.rs`: `strip_bom` - read a JSON file that may start with a byte-order mark.
 - `model/src/claude_dirs.rs`: `home_dir`, `config_dir_var`, `settings_file`, `state_file`, `projects_dir`, `eval_command_file` - where Claude Code keeps its files. The only place the home folder and `CLAUDE_CONFIG_DIR` are read.
-- `model/src/shell.rs`: `segments` - read a shell or PowerShell command into the simple commands it runs, nested ones included. Do not hand-roll a command scanner.
+- `model/src/shell/entry.rs`: `segments` - read a shell or PowerShell command into the simple commands it runs, nested ones included. Do not hand-roll a command scanner.
 - `model/src/secrets.rs`: `find` - recognise a real secret token in a text.
 - `serve/src/deliver.rs`: `redact_secrets` - blank the secrets of a text before it is stored.
 - `serve/src/store_dir.rs`: `write`, `write_always`, `write_durable`, `lock`, `lock_path_of`, `read_json_for_update` - the state files beside the memory: write them, lock a read-modify-write, and read one that may be damaged.
@@ -139,6 +139,58 @@ The other split files keep their code in the parent file and move only the tests
 
 - `ops/src/githooks/tests/`, `ops/src/pull/tests/`, `ops/src/transport/tests/`, `ops/src/uninstall/tests/`: the unit tests of the file of the same name, one file per area.
 - `ops/tests/release_smoke.rs`: the fresh-install smoke test; `ops/tests/release_smoke/support.rs` holds the harness and `install_steps.rs`, `mcp_steps.rs` and `topic_steps.rs` hold its steps.
+
+## The model crate: gate, shell, check, checkout and item
+
+Each of these five files is a hub that holds the module docs, the imports its
+parts share, the module declarations and the re-exports that keep every public
+path as it was. A part starts with `use super::*;`, and an item shared between
+parts is `pub(crate)`.
+
+- `model/src/gate.rs`: the write gate's docs, the module list and the re-exports of `model::gate`.
+- `model/src/gate/refusal.rs`: the `Refusal` type and `MAX_TEXT_CHARS`.
+- `model/src/gate/target_binding.rs`: the shape of a binding: bare role names, hosts, paths, routes, moments, unbound and project-only items.
+- `model/src/gate/check_shape.rs`: the shape of a check: literal lists, the `requires` trigger and its answers.
+- `model/src/gate/source_refs.rs`: a text that names a source file or a line number, and `candidate_literal`.
+- `model/src/gate/teeth_text.rs`: what a text and a reason say about their own teeth: `teeth_triggers`, `reason_names_its_subject`, the last-sentence cut.
+- `model/src/gate/shape.rs`: the secret ground, `shape_problems` and how several problems become one refusal.
+- `model/src/gate/declare.rs`: `declare`, `declare_carried`, `declare_inner` and the teeth-answer grounds.
+- `model/src/gate/machine_section.rs`: the machine section of an evaluation report: its markers, revisions and the ground that keeps it unedited.
+- `model/src/gate/revise.rs`: `revise`, `retract` and the refusal of a dropped field.
+- `model/src/gate/weakening.rs`: `ClearedFields`, `Weakening`, `weakenings`, `revise_weakening`, `revise_refusals`, the widened weakenings and the owner-rule loosening.
+- `model/src/gate/opposition.rs`: two checks that contradict each other: `opposing_literals`, `check_opposition`.
+- `model/src/gate/build_check.rs`: `build_check` and `build_check_exempt`, the flat arguments turned into one `Check`.
+- `model/src/gate/warnings.rs`: `Warning` and the observations that never block a write.
+- `model/src/gate/naming.rs`: a check names its literals in the text: `check_names_its_literals`, `a4_ground`, `shorter_literal`.
+- `model/src/gate/candidates.rs`: the literals a text offers as teeth: `teeth_candidates`, `aside_tokens`, `Candidate`, `TWO_TRACK_GROUND_CODES`.
+- `model/src/gate/tests/`: the gate's unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
+- `model/src/shell.rs`: the command reader's docs, the module list and the re-exports of `model::shell`.
+- `model/src/shell/segment.rs`: `Dialect`, `Segment`, `Redirect`, `Masked`, the limits and `call_segments`.
+- `model/src/shell/entry.rs`: `segments`, `tool_segment` and `tool_segment_with_fields`.
+- `model/src/shell/cd_effect.rs`: how `cd`, `pushd`, `popd`, the PowerShell location commands and `git -C` change the folder a command runs in.
+- `model/src/shell/groups.rs`: the folder stack and the brace, loop and `if` groups the reader keeps while it walks a command.
+- `model/src/shell/collect.rs`: `collect`, which turns the scanned commands into segments, and the compound openers.
+- `model/src/shell/head.rs`: which words are the program: wrappers, assignments, `skip_wrapper`, `head_and_program`.
+- `model/src/shell/search_patterns.rs`: the patterns a grep-like command searches for, so they are not read as calls.
+- `model/src/shell/wrapped.rs`: masked readings and the commands inside `bash -c`, `docker exec` and `ssh`.
+- `model/src/shell/scanner.rs`: `Raw`, `Pending`, `Scanner`, `Memo` and the scanner's character methods.
+- `model/src/shell/scan_ends.rs`: the scanner methods that find where a nested construct closes.
+- `model/src/shell/scan_constructs.rs`: the scanner methods for quotes, substitutions, arithmetic, here-strings and heredocs.
+- `model/src/shell/scan_loop.rs`: the scanner's `run` and `scan`.
+- `model/src/shell/anchors.rs`: whether an anchor reaches a segment: `anchor_reaches`, `reaches_any`, `ReachIndex`.
+- `model/src/shell/calls.rs`: `reaches_call`, `names_a_tool`, `bounds_a_loop` and the help, dry-run and what-if calls that do nothing.
+- `model/src/shell/env.rs`: `env_before` and `expand_vars`, the variables set earlier in a command.
+- `model/src/shell/literals.rs`: finding a literal in a text at a word boundary, with its case rules and flag clusters.
+- `model/src/shell/input_fields.rs`: the `key=value` fields of a tool call, `exempt_call` and the absolute-path answer.
+- `model/src/shell/sites.rs`: where a literal or a trigger sits in a segment: `literal_site`, `literal_in`, `trigger_in`.
+- `model/src/check.rs`: the check runner, `run` and `run_absolute`, with its bounded file reads; `model/src/check/tests.rs` holds its unit tests.
+- `model/src/checkout.rs`: the project and working-copy resolver's docs, the module list and the re-exports of `model::checkout`.
+- `model/src/checkout/project.rs`: which project a folder is in: marker files, `resolve_project`, scope matching.
+- `model/src/checkout/roots.rs`: git roots, plain roots, too-broad folders, linked worktrees, `registered_checkout`, `validate_checkout`.
+- `model/src/checkout/git_read.rs`: remote URLs in their one normal form and the small git reads (`git`, `head_commit`, `in_blob`, `default_branch`).
+- `model/src/checkout/file_places.rs`: the places a file-check rule is anchored at: `crowded_file_anchor`, `full_file_place`, `check_root`, `read_time_blocker`.
+- `model/src/checkout/tests/`: the unit tests, one file per behaviour.
+- `model/src/item.rs`: the item kinds, bindings, checks and the standing-block limits; `model/src/item/tests.rs` holds its unit tests.
 
 ## How code is written here
 

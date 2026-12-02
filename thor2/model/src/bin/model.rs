@@ -314,8 +314,8 @@ mod tests {
     use model::item::Check;
 
     // `build_check`'s own pure-logic test set (every accepted/refused
-    // argument combination) now lives once, canonically, in `model/src/
-    // gate.rs`'s own `tests` module, beside the function itself - this file
+    // argument combination) now lives once, canonically, in `model/src/gate/
+    // tests/build_check.rs`, beside the function's other gate tests - this file
     // does not duplicate that same test set. What stays here is what only this CLI can
     // prove: the clap flag wiring below, and the end-to-end store round trip
     // further down.

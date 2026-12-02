@@ -395,7 +395,7 @@ pub(crate) fn plan_revise(existing: &Item, args: &ReviseArgs) -> Result<RevisePl
     // here into a legitimate drop, without touching `revise`
     // itself or its own unconditional protection for every field
     // NOT named - see `model::gate::ClearedFields` for why this is
-    // sound and `model/src/gate.rs`'s own `cleared_fields` tests.
+    // sound and `model/src/gate/tests/moments_and_cleared.rs`'s `cleared_fields` tests.
     let cleared = model::gate::ClearedFields {
         severity: severity_cleared,
         project: project_cleared,

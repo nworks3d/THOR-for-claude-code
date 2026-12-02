@@ -419,7 +419,7 @@ Words used once, in plain language:
   week in 3 of 3 cases. A global note naming guard.rs was handed to unrelated projects (the owner's store held 421 global
   rules; 27 were anchored at a source file).
 - You notice: the refusal says how far over you are and offers the cheapest cut (reworded after about
-  17 rewrites in one day, gate.rs:1145-1154).
+  17 rewrites in one day, model/src/gate/shape.rs).
 - Refuse or change: no; long reasoning goes into a separate Report.
 
 ### B7. A check's literal must be named in the rule's own text

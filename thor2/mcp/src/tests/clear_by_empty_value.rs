@@ -61,12 +61,12 @@ async fn revise_clearing_check_kind_while_also_giving_check_path_is_refused_and_
 /// crate's own INSTRUCTIONS and every one of these fields' `ReviseArgs`
 /// doc comments promise. The fix is `model::gate::ClearedFields`: ground
 /// 9 itself is untouched (still unconditional, still proven by
-/// `gate.rs`'s own `a_revise_that_drops_the_check_is_refused` test,
+/// `model/src/gate/tests/check_shape.rs`'s own `a_revise_that_drops_the_check_is_refused` test,
 /// unchanged) - this crate's `revise` handler now tells it, per field,
 /// which drops were asked for, so a deliberate clear succeeds while an
 /// unnamed one is still refused exactly as before (see `clearing_one_
 /// field_does_not_excuse_an_unnamed_field_from_also_vanishing` in
-/// `gate.rs` for that other half, proven at the gate layer).
+/// `model/src/gate/tests/moments_and_cleared.rs` for that other half, proven at the gate layer).
 #[tokio::test]
 async fn revise_clearing_a_populated_check_succeeds() {
     let srv = server();
@@ -118,7 +118,7 @@ async fn revise_clearing_a_populated_check_succeeds() {
 //
 // Why: through THIS real
 // tool surface, not `model::gate::revise_weakening` in isolation - the
-// gate-level tests in `model/src/gate.rs` already prove the classifier
+// gate-level tests in `model/src/gate/tests/weakening.rs` already prove the classifier
 // itself; these prove the MCP layer actually wires `because` through to
 // it, and that a successful weakening reply names what happened rather
 // than reading exactly like any other "revised" reply.
@@ -190,7 +190,7 @@ async fn revise_clearing_a_populated_forbidden_check_succeeds() {
 // deliberate clear was refused exactly like `check`'s above - the crate's
 // own INSTRUCTIONS constant, and every one of these fields' own
 // `ReviseArgs` doc comments, promise "omit keeps, empty string clears",
-// but ground 9 in `model/src/gate.rs` compared `existing`/`updated`
+// but ground 9 in `model/src/gate/revise.rs` compared `existing`/`updated`
 // unconditionally, with no channel for "the caller asked for this" to
 // reach it. `model::gate::ClearedFields` is the fix (see `check`'s test
 // above for the full explanation) - each test below now proves the
@@ -516,7 +516,7 @@ async fn revise_clearing_a_populated_falsifier_succeeds() {
 /// field without also setting its `ClearedFields` flag. That other half
 /// (a field named cleared never excuses a DIFFERENT, unnamed field from
 /// also vanishing) is proved directly against `model::gate::revise` and
-/// `ClearedFields::baseline` in `gate.rs`'s own `cleared_fields` tests -
+/// `ClearedFields::baseline` in `model/src/gate/tests/moments_and_cleared.rs`'s `cleared_fields` tests -
 /// see `clearing_one_field_does_not_excuse_an_unnamed_field_from_also_
 /// vanishing` there. This test instead pins the ordinary, most likely
 /// accidental-drop shape AT THIS CRATE'S OWN BOUNDARY: a bindings-drop
