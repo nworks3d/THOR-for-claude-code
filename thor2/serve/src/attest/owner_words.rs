@@ -106,22 +106,35 @@ pub fn owner_text(line: &str) -> Option<String> {
             return None;
         }
     }
-    let text = match v.get("message").and_then(|m| m.get("content")) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(blocks)) => {
-            if blocks.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")) {
-                return None;
-            }
+    let content = v.get("message").and_then(|m| m.get("content"));
+    if has_tool_result(content) {
+        return None;
+    }
+    owner_own_text(&content_text(content)?)
+}
+
+/// The text of a message's `content`: the string itself, or the text blocks of an array joined
+/// by newlines. `None` for any other shape.
+pub(crate) fn content_text(content: Option<&Value>) -> Option<String> {
+    match content? {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(blocks) => Some(
             blocks
                 .iter()
                 .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
                 .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
                 .collect::<Vec<_>>()
-                .join("\n")
-        }
-        _ => return None,
-    };
-    owner_own_text(&text)
+                .join("\n"),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether a message's `content` holds a tool result (the line is a call's answer, not typing).
+pub(crate) fn has_tool_result(content: Option<&Value>) -> bool {
+    content
+        .and_then(|c| c.as_array())
+        .is_some_and(|blocks| blocks.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")))
 }
 
 /// A message the owner typed while a turn was running: Claude Code saves it as an `attachment`
@@ -143,17 +156,7 @@ fn queued_owner_text(v: &Value) -> Option<String> {
     if a.get("origin").and_then(|o| o.get("kind")).and_then(|k| k.as_str()) != Some("human") {
         return None;
     }
-    let text = match a.get("prompt") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(blocks)) => blocks
-            .iter()
-            .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
-            .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => return None,
-    };
-    owner_own_text(&text)
+    owner_own_text(&content_text(a.get("prompt"))?)
 }
 
 /// The owner's own lines of a message text, or `None` when the text is a harness injection (a Stop

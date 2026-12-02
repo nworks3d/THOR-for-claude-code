@@ -28,14 +28,7 @@ pub fn routine_reread_lines(command_file: &Path, transcript: &Path) -> Vec<Strin
     let reads = routine_reads(transcript);
     let mut out = Vec::new();
     for file in files {
-        let Some(changed) = std::fs::metadata(&file)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-        else {
-            continue;
-        };
+        let Some(changed) = modified_unix(&file) else { continue };
         let folded = fold_path(&file.to_string_lossy());
         let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
         let last = reads.iter().filter(|(key, _)| *key == folded || *key == format!("name:{stem}")).map(|(_, at)| *at).max();
@@ -94,13 +87,7 @@ fn routine_reads(transcript: &Path) -> Vec<(String, i64)> {
                 }
             }
             Some("user") => {
-                let text = match content {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(Value::Array(blocks)) => {
-                        blocks.iter().filter_map(|b| b.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join("\n")
-                    }
-                    _ => continue,
-                };
+                let Some(text) = content_text(content) else { continue };
                 if let Some(rest) = text.split("<command-name>").nth(1) {
                     let name = rest.split("</command-name>").next().unwrap_or("").trim().trim_start_matches('/');
                     if !name.is_empty() {

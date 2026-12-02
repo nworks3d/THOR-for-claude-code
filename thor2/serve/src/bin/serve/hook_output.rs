@@ -68,6 +68,13 @@ pub(crate) enum HookOutput {
     Warn { text: String },
 }
 
+impl HookOutput {
+    /// A block: `{"decision":"block","reason":...}`.
+    pub(crate) fn block(reason: impl Into<String>) -> HookOutput {
+        HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason.into() }))
+    }
+}
+
 /// The JSON `cmd_hook` writes to stdout for one `HookOutput` - split out of
 /// `cmd_hook` itself so a test can inspect the exact value a payload
 /// produces without going through the real process, which calls

@@ -55,16 +55,11 @@ struct LineTimes {
 /// Stop hook's block leaves.
 fn is_typed_prompt(line: &str) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
-    let text = match v.get("message").and_then(|m| m.get("content")) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(blocks)) => {
-            if blocks.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")) {
-                return false;
-            }
-            blocks.iter().filter_map(|b| b.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join("\n")
-        }
-        _ => return false,
-    };
+    let content = v.get("message").and_then(|m| m.get("content"));
+    if has_tool_result(content) {
+        return false;
+    }
+    let Some(text) = content_text(content) else { return false };
     let text = text.trim_start();
     !text.is_empty() && !text.starts_with("Stop hook feedback") && !text.starts_with("[Request interrupted")
 }
@@ -233,9 +228,7 @@ const TIMELINE_SINCE_MARGIN_SECS: i64 = 3600;
 
 /// Whether `file` was last written before `unix`. `false` when that cannot be told.
 fn written_before(file: &Path, unix: i64) -> bool {
-    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
-    let secs = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
-    secs.is_some_and(|secs| secs < unix)
+    modified_unix(file).is_some_and(|secs| secs < unix)
 }
 
 /// `session_timeline`, for a reader that only counts what happened after `since_unix` (the

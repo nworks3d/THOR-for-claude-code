@@ -97,8 +97,7 @@ fn written_within(files: Vec<PathBuf>, window: std::time::Duration) -> Vec<PathB
     files
         .into_iter()
         .filter(|file| {
-            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
-            age.is_none_or(|age| age <= window)
+            modified_unix(file).is_none_or(|at| crate::time::now_unix() - at <= window.as_secs() as i64)
         })
         .collect()
 }

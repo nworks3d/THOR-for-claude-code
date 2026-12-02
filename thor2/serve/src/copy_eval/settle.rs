@@ -15,10 +15,14 @@ pub struct Pending {
 
 /// Where the drain keeps `Pending`: beside the store.
 pub fn pending_path(db: &Path) -> PathBuf {
-    let mut name = db.file_name().unwrap_or_else(|| std::ffi::OsStr::new("thor.db")).to_os_string();
-    name.push(".copy-evals.json");
-    db.with_file_name(name)
+    thor_core::sidecar::named_after(db, ".copy-evals.json")
 }
+
+/// How many settled captures `Pending` remembers, newest last.
+const DONE_KEPT: usize = 500;
+
+/// The session a report is filed under when no attestation names a real one.
+const UNATTESTED_SESSION: &str = "copy-session";
 
 impl Pending {
     pub fn read(db: &Path) -> Self {
@@ -169,7 +173,7 @@ pub fn settle(store: &mut EventStore, pending: &mut Pending, now: i64) -> Settle
                 continue;
             }
         };
-        let session = attestation.as_ref().map(|a| a.session.clone()).filter(|s| attest::is_uuid_shaped(s)).unwrap_or_else(|| "copy-session".to_string());
+        let session = attestation.as_ref().map(|a| a.session.clone()).filter(|s| attest::is_uuid_shaped(s)).unwrap_or_else(|| UNATTESTED_SESSION.to_string());
         let lines = machine_lines(attestation.as_ref(), &verdict);
         let filed_at = attestation.as_ref().map(|a| a.attested_at.clone()).filter(|_| verdict.is_ok());
         let filing = model::store::CopyFiling { session: &session, report: &item, machine_lines: &lines, filed_at: filed_at.as_deref(), verdict: verdict.clone() };
@@ -201,7 +205,7 @@ pub fn settle(store: &mut EventStore, pending: &mut Pending, now: i64) -> Settle
     for (_, att) in &pending.attests {
         out.lines.push(format!("HELD attestation for report '{}' (capture {}): its report has not arrived yet", att.report, att.capture_id));
     }
-    let keep = pending.done.len().saturating_sub(500);
+    let keep = pending.done.len().saturating_sub(DONE_KEPT);
     pending.done.drain(..keep);
     out
 }

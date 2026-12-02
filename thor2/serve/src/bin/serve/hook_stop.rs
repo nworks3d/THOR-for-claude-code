@@ -273,7 +273,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
         match owed {
             Some(Rehold::Hold(reason)) => {
                 let parts: Vec<String> = resumed_note.clone().into_iter().chain(guard_text.clone()).chain(std::iter::once(reason)).collect();
-                return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": parts.join("\n\n") })));
+                return Some(HookOutput::block(parts.join("\n\n")));
             }
             Some(Rehold::Say(line)) => {
                 let parts: Vec<String> = resumed_note.clone().into_iter().chain(guard_text.clone()).chain(std::iter::once(line)).collect();
@@ -362,10 +362,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
                 true => reason,
                 false => with_eval_ask(db_path, &session_id, stop_root.as_deref(), stop_project.as_deref(), drift_note, no_record, reason),
             };
-            return Some(HookOutput::Decision(serde_json::json!({
-                "decision": "block",
-                "reason": with_resumed(text),
-            })));
+            return Some(HookOutput::block(with_resumed(text)));
         }
         verdict.warn_reason
     };
@@ -376,7 +373,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             Some(warning) => format!("{note}\n\n{warning}"),
             None => note,
         };
-        return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+        return Some(HookOutput::block(reason));
     }
 
     // A MEMORY FILE THAT CANNOT BE WRITTEN (read-only file or folder, full disk)
@@ -421,7 +418,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     let hold = |reason: String| {
         let text =
             with_eval_ask(db_path, &session_id, stop_root.as_deref(), stop_project.as_deref(), drift_note, no_record, reason);
-        Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": text })))
+        Some(HookOutput::block(text))
     };
     // COPY MODE: every debt below is settled by a write to the log (a `remember`,
     // `revise`, `retract` or `mark`), which this machine can only queue. Holding the
@@ -642,7 +639,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     if !is_subagent && budget.allow(db_path, "evaluation ask", true) {
         match stop_eval_decision(db_path, &session_id, stop_root.as_deref(), stop_project.as_deref(), drift_note.is_none(), no_record) {
             EvalStop::Ask(reason) => {
-                return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+                return Some(HookOutput::block(reason));
             }
             EvalStop::Elsewhere(line) => elsewhere_note = Some(line),
             EvalStop::Quiet => {}

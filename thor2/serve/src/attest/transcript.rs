@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// When `path` was last written, in unix milliseconds; `None` when that cannot be read.
+pub fn modified_unix_ms(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    Some(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+}
+
+/// `modified_unix_ms` in unix seconds.
+pub fn modified_unix(path: &Path) -> Option<i64> {
+    modified_unix_ms(path).map(|ms| ms / 1000)
+}
+
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
 /// hexadecimal digits. Only such a session can have a transcript, and only
 /// such an id is ever built into a path.

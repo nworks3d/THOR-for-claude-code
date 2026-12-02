@@ -95,6 +95,10 @@ pub enum Filing {
     Found(Box<CopyAttestation>),
 }
 
+/// How many of the session's other queued writes an attestation names: enough to show what the
+/// session did besides the report, without growing the proof of a long session.
+const COVERED_LISTED: usize = 40;
+
 /// The THOR write calls of the session's transcripts, in order, one per tool
 /// use id: (id, tool name as the transcript spells it, input).
 pub(crate) fn thor_write_calls(files: &[PathBuf]) -> Vec<(String, String, Value)> {
@@ -175,7 +179,7 @@ pub fn find_filing(files: &[PathBuf], session: &str, project: Option<&str>) -> F
     let covered = queued
         .iter()
         .filter(|w| w.tool_use_id != filing.tool_use_id)
-        .take(40)
+        .take(COVERED_LISTED)
         .map(|w| Covered {
             tool: w.tool.clone(),
             id: w.input.get("id").and_then(Value::as_str).unwrap_or_default().to_string(),

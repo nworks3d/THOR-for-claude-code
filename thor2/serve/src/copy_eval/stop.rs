@@ -27,6 +27,9 @@ pub struct Ask {
     pub gave_up: bool,
 }
 
+/// How long an ask made by another session of the project keeps this session from asking too.
+const OTHER_SESSION_ASK_SECS: i64 = 1800;
+
 pub fn state_path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, "copy-eval.json")
 }
@@ -174,7 +177,10 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
     );
     let suppress_secs = suppress_after_send_secs(crate::usefulness::cadence_in(db));
     for project in candidates {
-        let recently = |a: &Ask| a.sent_unix.is_some_and(|t| now - t < suppress_secs) || (a.sent_unix.is_none() && a.session != session && now - a.asked_unix < 1800);
+        let recently = |a: &Ask| {
+            a.sent_unix.is_some_and(|t| now - t < suppress_secs)
+                || (a.sent_unix.is_none() && a.session != session && now - a.asked_unix < OTHER_SESSION_ASK_SECS)
+        };
         if state.asks.get(&project).is_some_and(recently) {
             continue;
         }
