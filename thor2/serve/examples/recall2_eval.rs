@@ -35,7 +35,7 @@ use thor_core::event_store::EventStore;
 
 /// Compared against an `expires` value; an item past it is not served by lookup.
 const TODAY: &str = "2026-08-03";
-/// The live `MAX_SEMANTIC_EXTRA` cap in lookup.rs - matched here for faithfulness.
+/// The live `MAX_SEMANTIC_EXTRA` cap in lookup/ranking.rs - matched here for faithfulness.
 const CAP: usize = 10;
 /// The floors swept. 0.45 is the live default (`MIN_SIMILARITY`).
 const FLOORS: [f32; 6] = [0.30, 0.35, 0.40, 0.45, 0.50, 0.55];

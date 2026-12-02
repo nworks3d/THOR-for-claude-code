@@ -266,12 +266,12 @@ for rules whose check can refuse or whose severity is costly or worse
 (`sweep::can_refuse`, sweep.rs; `severity_rank`), because for the others a
 missed note is not worth holding a report. Shape, copied from the sweep item
 (`d.`):
-- Fill: `eval_session.rs:1140` next to `crate::sweep::for_evaluation`, a
+- Fill: `eval_session/machine_pass.rs` next to `crate::sweep::for_evaluation`, a
   `crate::route_probe::for_evaluation(store, SWEEP_BOX_SECS)` with the same
   time box, frozen into `SignalsSoFar` (model/src/store.rs:8812 area) as a new
   `route_gaps: Vec<RouteGapHit>` (serde default, like `sweep`), capped like
   `EVALUATION_DISPUTE_LIST` (8) with a `route_gaps_more` count.
-- Render: a new `route_section` after `sweep_section` (eval_session.rs:2022)
+- Render: a new `route_section` after `sweep_section` (eval_session/note_sections.rs)
   as item `g.`, in the same four-part voice the file demands: what it means,
   the exact call, when it is done, an example. The call is the preflighted
   `revise`.
@@ -317,7 +317,7 @@ loader, corpus.rs:415).
 
 - A script path (or its folder) with more than 4 Path/Dir-bound facts already
   appears as a crowded place: `outranked_places` (store.rs:3651), listed in
-  the evaluation by `crowded_section` (eval_session.rs:2059), at most
+  the evaluation by `crowded_section` (eval_session/note_sections.rs), at most
   `EVALUATION_OUTRANKED_LIST` = 3 (store.rs:4188). No change.
 - Route-inherited facts are bound to a host or tool, so they never count toward
   the script place, and they are held to 2 per block (4.4). They cannot make a

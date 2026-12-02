@@ -9,8 +9,8 @@
 //! for the names that only mean anything if a similarity score is involved -
 //! the `fastembed` crate itself, `Embedder`, `VectorStore`, and `cosine` -
 //! and fails if any of them turns up anywhere but the three files that are
-//! allowed to know meaning search exists at all: `lookup.rs` (the surface
-//! itself), `embed.rs` and `vectors.rs` (its own machinery). Mirrors the grep
+//! allowed to know meaning search exists at all: `lookup.rs` and the files under
+//! `lookup/` (the surface itself), `embed.rs` and `vectors.rs` (its own machinery). Mirrors the grep
 //! style `codeindex_is_lookup_only.rs` already uses for the code index's own
 //! "reachable only via lookup" guarantee, and runs unconditionally (plain
 //! text search over source files), so it holds in a build with or without
@@ -42,8 +42,9 @@ fn a_similarity_score_never_reaches_an_injection_surface() {
 
     let mut offenders = Vec::new();
     for file in &files {
-        if file.file_name().is_some_and(|n| ALLOWED_FILES.contains(&n.to_str().unwrap_or(""))) {
-            continue; // the three files allowed to know meaning search exists
+        let in_lookup = file.strip_prefix(&serve_src).is_ok_and(|relative| relative.starts_with("lookup"));
+        if in_lookup || file.file_name().is_some_and(|n| ALLOWED_FILES.contains(&n.to_str().unwrap_or(""))) {
+            continue; // the files allowed to know meaning search exists
         }
         let text = std::fs::read_to_string(file).unwrap();
         for needle in NEEDLES {
@@ -56,7 +57,7 @@ fn a_similarity_score_never_reaches_an_injection_surface() {
 
     assert!(
         offenders.is_empty(),
-        "a similarity score's own machinery must be reachable only through lookup.rs/embed.rs/vectors.rs - \
+        "a similarity score's own machinery must be reachable only through lookup.rs (and lookup/)/embed.rs/vectors.rs - \
          found it named outside them in: {offenders:?}"
     );
 }

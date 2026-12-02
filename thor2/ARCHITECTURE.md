@@ -345,6 +345,52 @@ and an item shared between children is `pub(crate)`.
   - `write_guard/forms.rs`, `write_guard/interp.rs`: the pure path and interpreter helpers.
   - `write_guard/tests/`: the unit tests; `mod.rs` holds the fixtures more than one file uses.
 
+## The serve crate: evaluation session, filing, usefulness and lookup, file by file
+
+`serve/src/eval_session.rs`, `serve/src/eval_filing.rs`, `serve/src/usefulness.rs`
+and `serve/src/lookup.rs` each hold the module docs, the shared imports, the
+module declarations and the `pub use` lines that keep the public paths
+(`serve::eval_session::...`) as they were. Each file below starts with
+`use super::*;`, and an item shared between files is `pub(crate)`. Unit tests sit
+in files of their own (first line `#![cfg(test)]`), one file per behaviour.
+
+- `serve/src/eval_session/commands.rs`: the evaluation command names, the owner's extra names, the retired handover sidecar, and the readers of a prompt or tool call that starts an evaluation.
+- `serve/src/eval_session/start.rs`: `open_evaluation`, the time boxes, `start`, `try_begin`, `decide` and `resume` - how an evaluation starts and how its pass is bounded.
+- `serve/src/eval_session/candidates.rs`: the rules the machine pass looks at, the call each one hands to the agent, and `try_one`, which decides one rule.
+- `serve/src/eval_session/points.rs`: the open points the machine writes for what only the owner can lift, and the refresh of the old full-place points.
+- `serve/src/eval_session/machine_pass.rs`: `machine_pass`, its time-boxed body and the sweep it freezes.
+- `serve/src/eval_session/fired.rs`: where an item fired (the prompt excerpts and the per-item fired lines).
+- `serve/src/eval_session/note_budget.rs`: the start note's size budget, the caps per list, the fit-to-budget loop and the short-evaluation lines.
+- `serve/src/eval_session/note_sections.rs`: `render_note` and one function per section of the start note.
+- `serve/src/eval_session/ask.rs`: the start note as handed out, the ask that carries it, `short_ask`, `continue_note` and `void`.
+- `serve/src/eval_session/tests.rs`: the command, start, note and filing-id tests; `pass_tests.rs` holds the fixtures of the machine pass tests and `pass_tests/` one file per behaviour.
+- `serve/src/eval_filing/transcript.rs`: what the validator reads from a session transcript (format drift, the filing call, the start note shown).
+- `serve/src/eval_filing/validate.rs`: `validate`, `check` and `judge`, the verdict on one filed report, and the report THOR files itself for an empty evaluation.
+- `serve/src/eval_filing/machine_filed.rs`: the judgement of a report THOR filed itself, the verdict shares and the carry of open points.
+- `serve/src/eval_filing/records.rs`: recording a validation, the live evaluation reports and which of them count.
+- `serve/src/eval_filing/skew.rs`: the tool server build notes, the checker version and the restart the session is told to make.
+- `serve/src/eval_filing/rot.rs`: what an evaluation left open and the rot that keeps a project on the daily rhythm.
+- `serve/src/eval_filing/fixture.rs`: the test support other crates use to file an evaluation that counts.
+- `serve/src/eval_filing/tests.rs`: the fixtures of the validator tests; `tests/` holds one file per behaviour.
+- `serve/src/usefulness/marks.rs`: the useful and noise folds over the log, and the noise tally since the last useful mark.
+- `serve/src/usefulness/judgement_debt.rs`: judgement debt - what was served and still owes a verdict, and the counts and names of it.
+- `serve/src/usefulness/eval_cadence.rs`: the evaluation debt rules - the cadence, the rot clause, the weekly floor and when a project is due.
+- `serve/src/usefulness/eval_clock.rs`: the project clock, the Stop decision, the minutes a session worked and the plain-words date helpers.
+- `serve/src/usefulness/session_work.rs`: the hook events a session's work is counted from and how the work accrues and resets.
+- `serve/src/usefulness/eval_state.rs`: the evaluation debt sidecar - its state types, the locked read and every writer.
+- `serve/src/usefulness/` also holds the unit tests of those parts, one `*_tests.rs` file each.
+- `serve/src/lookup/search.rs`: `LookupHit`, `search` and `search_with_expired`, the plain text search.
+- `serve/src/lookup/literal.rs`: the literal leg - stem and id matching and `literal_leg`.
+- `serve/src/lookup/catalog.rs`: the scope catalog, the scope menu and the scope filters.
+- `serve/src/lookup/filters.rs`: the kind and scope filters of a lookup, the evaluation reports left out, and the kind name parsing.
+- `serve/src/lookup/by_key.rs`: the door that serves a Lookup item by its key.
+- `serve/src/lookup/ranking.rs`: the meaning-search ranking: BM25, the fused scores and `rank_literal_and_extras` (feature `semantic`).
+- `serve/src/lookup/meaning.rs`: `search_best_effort`, its cached form and the meaning setup.
+- `serve/src/lookup/explain.rs`: `explain_best_effort` and the answer types that say why a hit came.
+- `serve/src/lookup/code_lookup.rs`: the code-index answers: `search_code`, `where_used`, `outline` and the provenance lines.
+- `serve/src/lookup/` also holds the unit tests of those parts, one `*tests.rs` file each.
+- `serve/tests/evaluation_debt_stop_hook/`: the end-to-end tests of the evaluation debt Stop hook; `main.rs` declares the files and `fixtures.rs` holds the sandbox and payload helpers.
+
 ## How code is written here
 
 - A comment says what the code does and why, in the present tense. Never a date,

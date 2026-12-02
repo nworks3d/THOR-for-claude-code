@@ -8,7 +8,8 @@
 //!
 //! This greps every `.rs` file under `serve/src` (library and binary alike)
 //! for the crate name `codeindex` and fails if it turns up anywhere but
-//! `serve/src/lookup.rs` - mirroring the grep style already used by
+//! `serve/src/lookup.rs` or a file under `serve/src/lookup/` (the files that
+//! module is split into) - mirroring the grep style already used by
 //! `model/tests/single_can_fire_definition.rs` and `model/tests/
 //! single_normalization.rs` for this workspace's other "exactly one place"
 //! guarantees. A future change that wires code search into an injection
@@ -39,8 +40,9 @@ fn codeindex_is_named_only_in_lookup_rs() {
     let needle = "codeindex";
     let mut offenders = Vec::new();
     for file in &files {
-        if file.file_name().is_some_and(|n| n == "lookup.rs") {
-            continue; // the one allowed door
+        let relative = file.strip_prefix(&serve_src).unwrap();
+        if relative == Path::new("lookup.rs") || relative.starts_with("lookup") {
+            continue; // the one allowed door and the files it is split into
         }
         let text = std::fs::read_to_string(file).unwrap();
         let count = text.matches(needle).count();
@@ -52,6 +54,6 @@ fn codeindex_is_named_only_in_lookup_rs() {
     assert!(
         offenders.is_empty(),
         "the code index must be reachable only through serve::lookup (surface 4) - found the name \
-         'codeindex' outside lookup.rs in: {offenders:?}"
+         'codeindex' outside lookup.rs and lookup/ in: {offenders:?}"
     );
 }

@@ -304,7 +304,7 @@ fn main() -> anyhow::Result<()> {
         // passing an empty query and an empty text map: an empty query
         // tokenizes to zero terms, so the BM25 leg contributes 0 to every
         // candidate uniformly and the fused score collapses to a positive
-        // scaling of cosine alone - see lookup.rs's own test module doc
+        // scaling of cosine alone - see lookup/rank_literal_and_extras_tests.rs's own module doc
         // comment for the same trick). Called with an impossible floor/zero
         // cap so it returns literal order only (no extras - see this file's
         // own doc comment on why extras are out of scope here).
@@ -323,7 +323,7 @@ fn main() -> anyhow::Result<()> {
         arm_c.record(&lit_c, &q.gold);
 
         // Arm B: BM25 fused, swept lambda (this file's own from-scratch BM25,
-        // kept independent of lookup.rs's copy on purpose - see Arm D below).
+        // kept independent of lookup/ranking.rs's copy on purpose - see Arm D below).
         for &lambda in &lambdas_b {
             let lit_b = rank_bm25_fused(&literal_ids, &pool_docs, &query_tokens, &qvec, &vectors, lambda);
             arm_b.get_mut(&format!("{lambda}")).unwrap().record(&lit_b, &q.gold);
@@ -334,7 +334,7 @@ fn main() -> anyhow::Result<()> {
         // confirms it agrees with this file's own independent Arm B
         // lambda=2.5 reimplementation. Two separate BM25 implementations
         // landing on the exact same ranking for every query is the honest
-        // evidence that lookup.rs's shipped copy is not a divergent one.
+        // evidence that lookup/ranking.rs's shipped copy is not a divergent one.
         let real_texts: HashMap<String, String> =
             idx.iter().map(|&i| (ids[i].clone(), hits[i].item.text.clone())).collect();
         let (lit_d, _) = rank_literal_and_extras(&q.query, &qvec, &literal_ids, &[], &Embeddings { vectors: &vectors, texts: &real_texts }, &ExtraFloor { min_similarity: f32::INFINITY, max_extra: 0 });

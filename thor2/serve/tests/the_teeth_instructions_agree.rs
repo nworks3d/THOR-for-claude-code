@@ -29,6 +29,22 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(thor2().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// The text of the evaluation session module: `serve/src/eval_session.rs` and
+/// every file directly beside it in `serve/src/eval_session/`, its unit tests
+/// included but not the separate `pass_tests` group, joined in path order.
+fn read_eval_session() -> String {
+    let mut files = vec![thor2().join("serve/src/eval_session.rs")];
+    let mut beside: Vec<PathBuf> = std::fs::read_dir(thor2().join("serve/src/eval_session"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rs") && path.file_stem().is_some_and(|s| s != "pass_tests"))
+        .collect();
+    beside.sort();
+    files.extend(beside);
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// The text of every file of the store module (`model/src/store/`, its tests
 /// included), joined in path order.
 fn read_store() -> String {
@@ -163,7 +179,7 @@ fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
 fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
     let section = agents_teeth_section();
     let seeds = read("ops/src/install/contract_notes.rs");
-    let note = read("serve/src/eval_session.rs");
+    let note = read_eval_session();
     let hook = read_serve_bin();
     assert!(section.contains("A `no-literal:` tag answers nothing"), "AGENTS.md must say a reason answers nothing");
     assert!(seeds.contains("A no-literal tag answers nothing."), "the seeded note must say a reason answers nothing");
@@ -241,7 +257,7 @@ fn the_routine_names_the_real_arguments_and_the_start_notes_call() {
     }
     assert!(routine.contains("mcp__thor__revise(id: \"<id>\", ...)"), "the routine must give the call a batch rule gets");
     assert!(
-        read("serve/src/eval_session.rs").contains("mcp__thor__revise(id: \\\"{id}\\\", <the change its line names>"),
+        read_eval_session().contains("mcp__thor__revise(id: \\\"{id}\\\", <the change its line names>"),
         "the start note must print that call"
     );
 }
@@ -310,7 +326,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     let routine = routine();
     assert!(routine.contains("each one needs `because`") && routine.contains("at least twenty characters"), "the routine must say so");
     assert!(routine.contains("**The disputes to verify**"), "the routine must describe the dispute list");
-    let note = read("serve/src/eval_session.rs");
+    let note = read_eval_session();
     for phrase in ["c. DISPUTES TO VERIFY", "WHAT THIS MEANS:", "WHEN AN ITEM IS DONE:", "EXAMPLE:", "WHAT TO DO"] {
         assert!(note.contains(phrase), "the start note must carry '{phrase}'");
     }
@@ -327,7 +343,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
 #[test]
 fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     let routine = routine();
-    let note = read("serve/src/eval_session.rs");
+    let note = read_eval_session();
     let model = read_store();
     for (phrase, why) in [
         ("A DEMOTION in the batch", "the demotion bullet"),
@@ -392,8 +408,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
     }
     // The start note and the filing refusal name the two calls and refuse the unpin.
     // Rust source spells a long string over several lines with a trailing backslash.
-    let joined = |rel: &str| squash(read(rel).replace("\\\n", ""));
-    let note = joined("serve/src/eval_session.rs");
+    let note = squash(read_eval_session().replace("\\\n", ""));
     assert!(
         note.contains("1b. PINNED NOTES TO RE-READ") && note.contains("do not unpin it, and do not mark it noise"),
         "the start note must say it"
@@ -440,7 +455,7 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
 #[test]
 fn the_routine_and_the_filing_message_quote_the_same_format() {
     let routine = routine();
-    let short = read("serve/src/eval_session.rs");
+    let short = read_eval_session();
     let filing = read("model/src/store/filing_report.rs");
     assert!(routine.contains(model::store::THOR_CHANGE_FORMAT), "the routine must quote the format");
     assert!(routine.contains(model::store::THOR_CHANGE_EXAMPLE), "the routine must quote the example the refusal quotes");

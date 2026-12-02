@@ -108,7 +108,7 @@ pub(crate) fn render_explain_block(
                 Some(eh) if eh.literal => out.push_str(&format!("  {} literal\n", hit.id)),
                 Some(eh) => out.push_str(&format!("  {} meaning {:.3}\n", hit.id, eh.similarity.unwrap_or(0.0))),
                 // Cannot happen while explain_best_effort and search_best_effort
-                // agree on ids (see this file's own test module and lookup.rs's
+                // agree on ids (see this file's own test module and lookup/semantic_search_tests.rs's
                 // explain_path_and_plain_search_best_effort_agree_on_ids_and_order)
                 // - skipped rather than panicking if that ever stops holding.
                 None => {}
