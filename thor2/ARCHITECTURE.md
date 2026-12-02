@@ -42,8 +42,41 @@ checks that every path and name below exists.
 - `serve/src/time.rs`: `now_unix`, `iso8601_from_unix` - the clock and its text form.
 - `serve/src/trace.rs`: `point` - the one stderr tracer (`THOR_HOOK_TRACE`); add a point, not a second tracer.
 - `serve/src/failing_run.rs`: `read_state`, `still_tried`, `quoted_reason`, `date` - what the session-start and doctor lines about a failing scheduled run share.
-- `mcp/src/lib.rs`: `refuse_a_secret` - the first step of every writing tool; refuses a call that carries a real secret.
+- `mcp/src/secret.rs`: `refuse_a_secret` - the first step of every writing tool; refuses a call that carries a real secret.
 - `ops/tests/common/mod.rs`: `InHome` - run a program in a test's own home folder with `CLAUDE_CONFIG_DIR` removed.
+
+## The mcp crate, file by file
+
+`mcp/src/lib.rs` holds the crate docs, the imports every file shares, the module
+declarations and the re-exports that keep the public API in one place. Each file
+starts with `use super::*;`, and an item shared between files is `pub(crate)`.
+
+- `mcp/src/server.rs`: the `ThorMcpServer` struct, its constructors and `with_*` builders, the capture and read-only-copy helpers, and `tool_router()`, which joins the tool routers below.
+- `mcp/src/handler.rs`: the server instructions text and the `ServerHandler` impl.
+- `mcp/src/run.rs`: `run`, `run_in` and `run_http`, the ways the server is started.
+- `mcp/src/tools_declare.rs`: the `remember` and `revise` tools.
+- `mcp/src/tools_standing.rs`: the `pin`, `unpin`, `retract` and `resolve` tools.
+- `mcp/src/tools_mark.rs`: the `mark` tool.
+- `mcp/src/tools_read.rs`: the `get`, `lookup`, `history` and `status` tools.
+- `mcp/src/tools_library.rs`: the `library` and `shelve` tools of the second lane.
+- `mcp/src/tools_code.rs`: the `where_used`, `outline` and `search_code` tools.
+- `mcp/src/args.rs`: the argument struct of every tool.
+- `mcp/src/arg_shapes.rs`: the readers that turn a loosely shaped argument (targets, string lists, `always`) into the typed one, with the shape named when it is wrong.
+- `mcp/src/secret.rs`: `RawArgs`, the secret scan of a call, and the `refuse_a_secret!` macro.
+- `mcp/src/stamp.rs`: the `Stamp` a write call carries and the identity constants of its writes.
+- `mcp/src/failed_call.rs`: the failed-call flag and `is_refusal_text`, so a refusal reaches the client as an error.
+- `mcp/src/capture.rs`: what a replica says instead of writing, `CapturedOutcome`, and `apply_captured`, which replays a captured call at the main machine.
+- `mcp/src/checker.rs`: the check that a filed evaluation report would be counted, and the notes of when the server started and which build it is.
+- `mcp/src/collections.rs`: the refusal of a write that would open a collection nobody named, and the scope menu it offers.
+- `mcp/src/shelf.rs`: the library refusals (a long entry, an unknown shelf, a new shelf only the owner may name).
+- `mcp/src/refusals.rs`: the other refusals of a write (reserved tags, a dispute without a reason, a loosening resolve, a check that holds only in a worktree).
+- `mcp/src/filing.rs`: the trial of a write, its receipt, the filing context and the refusal text of the gate.
+- `mcp/src/pins.rs`: the owner's-message refusals for a pin and the writes that change a pin or a binding.
+- `mcp/src/revise_plan.rs`: how a revise call becomes the item it writes (the edit modes, the clear flags, the bindings).
+- `mcp/src/warnings.rs`: the notes appended to a successful write and the check suggested for a rule.
+- `mcp/src/render.rs`: the text of an answer: the lookup list and its size cap, the history lines, and the code-answer drift line.
+- `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
+- `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
 
 ## How code is written here
 

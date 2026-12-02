@@ -155,27 +155,3 @@ pub(crate) fn write_binding_change(
         Err(e) => Err(format!("REFUSED: {e}")),
     }
 }
-
-
-// The four flat MCP check fields (check_kind/check_path/check_literal/
-// check_literals) are turned into `model::item::Check` by
-// `model::gate::build_check` - the one shared home this crate and
-// `model/src/bin/model.rs`'s CLI both call, so the two tools can never
-// disagree about which combinations are valid. check_literals (the absent_all set
-// form) goes through that same function too, never a second copy of its
-// argument-shape rules. On `revise`, the "omit everything keeps the
-// existing check" and "check_kind '' clears it" rules stay handled ONE LEVEL
-// UP, in `revise` itself, exactly the way
-// `severity`/`project`/`expires`/`key`/`falsifier` handle their own
-// "omit keeps, empty string clears" convention outside any shared parser -
-// `gate::build_check` never sees either case.
-//
-// check_literal (singular) and check_literals (plural) are two SEPARATE
-// fields rather than one field carrying a delimiter, and this is why a set
-// never needed a delimiter design at all: an MCP tool argument is already a
-// typed JSON value, so "a set of literals" is simply a JSON array - no
-// syntax for an agent to get right, and no punctuation character (these
-// literals are themselves punctuation, e.g. an em dash or an ellipsis) can
-// ever collide with a separator that does not exist. See `gate::build_check`'s
-// own doc comment for the full reasoning, including the CLI side's
-// equivalent (a repeatable `--check-literals` flag, for the same reason).

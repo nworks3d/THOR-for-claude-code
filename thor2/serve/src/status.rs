@@ -102,13 +102,13 @@ pub struct StoreStatus {
     /// here must never be printed without saying whether marking has ever
     /// happened at all in this store.
     ///
-    /// KNOWN CONSUMER BUG, NOT FIXABLE FROM HERE: `mcp/src/lib.rs`'s
+    /// KNOWN CONSUMER BUG, NOT FIXABLE FROM HERE: `mcp/src/tools_read.rs`'s
     /// `status` tool (its `format!` call building the summary string, at
     /// the time of writing around line 734) never reads this field at all -
     /// it prints `st.decayed` a second time under THIS field's label,
     /// left behind by commit 38c53cb ("status stops calling it decayed,
     /// because nothing decays any more"): that commit relabelled the text
-    /// in both `serve/src/bin/serve.rs` and `mcp/src/lib.rs` from "decayed
+    /// in both `serve/src/bin/serve.rs` and `mcp/src/tools_read.rs` from "decayed
     /// (served, never marked useful)" to "served repeatedly, never marked
     /// useful", while both still read `st.decayed` for the value (correct
     /// AT THAT COMMIT, since `decayed` was still servings-based then). The
@@ -118,13 +118,13 @@ pub struct StoreStatus {
     /// carry the old servings-based meaning; it fixed
     /// `serve/src/bin/serve.rs` to read the new field and print `decayed`
     /// under its own new "retired as noise" label, but never touched
-    /// `mcp/src/lib.rs`'s `status` tool at all. So today the MCP surface
+    /// `mcp/src/tools_read.rs`'s `status` tool at all. So today the MCP surface
     /// prints `decayed` (a noise-judgement count) under the label that
     /// belongs to `served_never_marked` (a serving-count), and never prints
     /// `served_never_marked` under any label at all. A store with heavy
     /// real serving traffic and no noise judgements yet reads a perfectly
     /// credible-looking "0" there for entirely the wrong reason. Fixing
-    /// this needs a change in `mcp/src/lib.rs`, outside this file's
+    /// this needs a change in `mcp/src/tools_read.rs`, outside this file's
     /// boundary - see the `serve/src/bin/serve.rs` lines right after the
     /// commit above (the two separate, correctly-wired `println!` calls)
     /// for the shape the MCP tool's `format!` call would need to match.

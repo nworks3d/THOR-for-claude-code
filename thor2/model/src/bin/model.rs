@@ -156,7 +156,7 @@ fn parse_target_arg(s: &str) -> Result<Binding, String> {
 // The four flat `--check-kind`/`--check-path`/`--check-literal`/
 // `--check-literals` flags are turned into `model::item::Check` by
 // `model::gate::build_check` - the one shared home this CLI and
-// `mcp/src/lib.rs`'s tools both call, right beside `check_check` and
+// `mcp/src/tools_declare.rs`'s tools both call, right beside `check_check` and
 // `parse_moment` there (see `parse_moment_arg` above, which already calls
 // `gate::parse_moment` rather than re-deciding the action vocabulary here).
 // It is shared by the two binaries, not copied into each; `--check-literals`

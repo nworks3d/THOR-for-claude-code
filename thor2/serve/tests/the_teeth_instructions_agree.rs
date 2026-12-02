@@ -104,7 +104,7 @@ fn agents_md_names_the_three_outcomes_by_the_words_the_trial_writes() {
 #[test]
 fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
     let section = agents_teeth_section();
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for args in ["RememberArgs", "ReviseArgs"] {
         let body = struct_body(&mcp, args);
         for field in ["legitimate_calls", "may_change", "accept_refusing"] {
@@ -200,7 +200,7 @@ fn the_routine_describes_the_judgement_list_and_the_skip_the_gate_accepts() {
 #[test]
 fn the_routine_names_the_real_arguments_and_the_start_notes_call() {
     let routine = routine();
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for field in ["legitimate_calls", "may_change", "accept_refusing"] {
         assert!(routine.contains(&format!("`{field}`")), "the routine must name {field}");
         assert!(struct_body(&mcp, "ReviseArgs").contains(&format!("pub {field}: Vec<String>")), "revise must take {field}");
@@ -264,7 +264,7 @@ fn neither_sends_an_agent_to_a_bulk_relabel() {
 /// the door enforces.
 #[test]
 fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/args.rs");
     for args in ["RememberArgs", "ReviseArgs"] {
         assert!(struct_body(&mcp, args).contains("pub because: Option<String>"), "{args} must take because");
     }
@@ -374,7 +374,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
     assert!(routine.contains("at least 5 and at most 15"), "the routine must give the bounds of the list");
     assert!(docs.contains("at least 5 and at most 15"), "the docs must give the bounds of the list");
     // `mark`'s own description names the place and the pinned refusal.
-    let mcp = read("mcp/src/lib.rs");
+    let mcp = read("mcp/src/tools_mark.rs");
     assert!(
         mcp.contains("A verdict is about a PLACE") && mcp.contains("a noise mark is refused with nothing written"),
         "mark's description must say it"
@@ -392,7 +392,7 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
     let agents = squash(std::fs::read_to_string(repo.join("AGENTS.md")).expect("AGENTS.md"));
     let docs = squash(std::fs::read_to_string(repo.join("docs/WHAT-THOR-DOES.md")).expect("docs"));
     let routine = routine();
-    let mcp = squash(read("mcp/src/lib.rs"));
+    let mcp = squash(read("mcp/src/tools_standing.rs"));
     for (name, text) in [("AGENTS.md", &agents), ("docs/WHAT-THOR-DOES.md", &docs), ("the routine", &routine), ("the unpin tool's description", &mcp)] {
         assert!(text.contains("last 90 days") && text.contains("last 30 days"), "{name} must give the 90 and 30 days");
         assert!(text.contains("at least 20 characters"), "{name} must give the length of the reason");

@@ -29,11 +29,29 @@ fn read(path: &str) -> String {
         .unwrap_or_else(|e| panic!("cannot read {path}: {e}"))
 }
 
+/// The text of every `.rs` file under this crate's `src`, joined in path order.
+fn read_mcp_sources() -> String {
+    fn collect(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    collect(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    files.sort();
+    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// Both doors must reach the meaning-aware entry point. A door that calls
 /// only `lookup::search` answers a natural question with silence.
 #[test]
 fn the_agent_door_reaches_the_same_search_as_the_terminal_door() {
-    let mcp = read("src/lib.rs");
+    let mcp = read_mcp_sources();
     let cli = read("../serve/src/bin/serve.rs");
 
     assert!(
@@ -60,7 +78,7 @@ fn the_agent_door_reaches_the_same_search_as_the_terminal_door() {
 /// that lets a caller keep the load cached across calls.
 #[test]
 fn the_literal_search_survives_only_as_the_no_model_fallback() {
-    let mcp = read("src/lib.rs");
+    let mcp = read_mcp_sources();
     let plain = mcp.matches("serve::lookup::search(").count();
     let best = mcp.matches("serve::lookup::search_best_effort(").count()
         + mcp.matches("serve::lookup::search_best_effort_cached(").count();

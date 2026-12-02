@@ -385,7 +385,7 @@ Words used once, in plain language:
 - What: a write that would open a new collection is refused unless the owner named it; the assistant
   must repeat the owner's exact word (new_collection_named_by_owner). Library shelves work the same.
 - Why: twice in two days (store of the owner) a personal register was filed under a name nobody chose,
-  and a reminder in a tool description did not change that; a gate did (mcp/src/lib.rs:538-550).
+  and a reminder in a tool description did not change that; a gate did (mcp/src/collections.rs, refuse_a_new_collection).
 - You notice: the assistant asks "what should the new one be called?" instead of filing it.
 - Refuse or change: you can name it; you cannot make the assistant skip the question.
 

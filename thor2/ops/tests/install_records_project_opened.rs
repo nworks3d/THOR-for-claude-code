@@ -6,7 +6,7 @@
 //! in `../src/bin/install.rs`), but until `ops::install::record_project_opened`
 //! existed, nothing ever told the MAIN store that name was open. The write
 //! gate's own collection check (`mcp::refuse_a_new_collection`, in
-//! `mcp/src/lib.rs`) passes a project only when a `.thor-project` marker
+//! `mcp/src/collections.rs`) passes a project only when a `.thor-project` marker
 //! names it (which plain `install` never writes) or the scope catalogue
 //! (`serve::lookup::catalog`) already lists it - and the code index is a
 //! sidecar that catalogue never reads. So the very first well-formed note

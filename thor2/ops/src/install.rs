@@ -2824,7 +2824,7 @@ fn write_registration(
 /// Why: `build_project_index` (above) reads a project's
 /// code into its own sidecar, under project name `key`, but never told the
 /// MAIN store that name was open. The write gate's own collection check
-/// (`mcp::refuse_a_new_collection`, `mcp/src/lib.rs`) passes a project only
+/// (`mcp::refuse_a_new_collection`, `mcp/src/collections.rs`) passes a project only
 /// when a `.thor-project` marker names it or the scope catalogue
 /// (`serve::lookup::catalog`, built from LIVE items in the main store)
 /// already lists it - and the code index is a sidecar that catalogue never

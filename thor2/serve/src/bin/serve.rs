@@ -5368,13 +5368,13 @@ fn turn_violation_stop_check(
 // ---------------------------------------------------- the Remember moment
 
 /// This memory's own "write a fact" tool names - mirror `mcp::Mcp::remember`
-/// and `mcp::Mcp::revise` (`mcp/src/lib.rs`), the two `#[tool]` methods that
+/// and `mcp::Mcp::revise` (`mcp/src/tools_declare.rs`), the two `#[tool]` methods that
 /// call `model::store::declare`/`model::store::revise`. Named constants,
 /// never inline literals, because the crate dependency between the two only
 /// runs ONE way (mcp depends on serve, never the reverse - `mcp/Cargo.toml`),
 /// so the compiler has no way to catch either string drifting out of sync
 /// with the method it names; a rename of either `#[tool]` fn in
-/// `mcp/src/lib.rs` must be echoed here by hand.
+/// `mcp/src/tools_declare.rs` must be echoed here by hand.
 const MCP_REMEMBER_TOOL: &str = "remember"; // mirrors mcp::Mcp::remember
 const MCP_REVISE_TOOL: &str = "revise"; // mirrors mcp::Mcp::revise
 

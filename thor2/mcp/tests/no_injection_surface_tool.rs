@@ -87,8 +87,10 @@ fn no_tool_names_an_injection_surface_entry_point() {
 /// a scope, a kind, or a field.
 #[test]
 fn the_tool_set_is_exactly_the_closed_list() {
-    let lib_rs = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("lib.rs");
-    let text = std::fs::read_to_string(&lib_rs).unwrap();
+    let mut files = Vec::new();
+    collect_rs_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    files.sort();
+    let text = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect::<Vec<_>>().join("\n");
     let mut tool_fns: Vec<&str> = Vec::new();
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {

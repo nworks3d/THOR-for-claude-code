@@ -30,29 +30,35 @@ const WRITING_TOOLS: &[&str] =
 const READING_TOOLS: &[&str] =
     &["lookup", "get", "history", "status", "search_code", "where_used", "outline", "library"];
 
-/// The body of each `async fn <tool>` in this crate's lib.rs, keyed by name.
+/// The body of each `async fn <tool>` in this crate's tool files, keyed by name.
 fn tool_bodies() -> std::collections::BTreeMap<String, String> {
-    let lib_rs = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("lib.rs");
-    let text = std::fs::read_to_string(&lib_rs).unwrap();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut bodies = std::collections::BTreeMap::new();
-    let mut current: Option<(String, String)> = None;
-    for line in text.lines() {
-        if let Some(at) = line.find("    async fn ") {
-            let rest = &line[at + "    async fn ".len()..];
-            let name = rest.split(['(', ' ']).next().unwrap_or_default().to_string();
-            if let Some((prev, body)) = current.take() {
-                bodies.insert(prev, body);
-            }
-            current = Some((name, String::new()));
+    for entry in std::fs::read_dir(&src).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("tools_") || !name.ends_with(".rs") {
             continue;
         }
-        if let Some((_, body)) = current.as_mut() {
-            body.push_str(line);
-            body.push('\n');
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let mut current: Option<(String, String)> = None;
+        for line in text.lines() {
+            let declaration = line.strip_prefix("    ").map(|rest| rest.strip_prefix("pub(crate) ").unwrap_or(rest));
+            if let Some(rest) = declaration.and_then(|d| d.strip_prefix("async fn ")) {
+                let name = rest.split(['(', ' ']).next().unwrap_or_default().to_string();
+                if let Some((prev, body)) = current.take() {
+                    bodies.insert(prev, body);
+                }
+                current = Some((name, String::new()));
+                continue;
+            }
+            if let Some((_, body)) = current.as_mut() {
+                body.push_str(line);
+                body.push('\n');
+            }
         }
-    }
-    if let Some((prev, body)) = current {
-        bodies.insert(prev, body);
+        if let Some((prev, body)) = current {
+            bodies.insert(prev, body);
+        }
     }
     bodies
 }
@@ -154,8 +160,8 @@ fn a_tool_this_build_does_not_know_is_reported_as_unreplayable() {
 /// agent is told it was saved, and the drain then reports an unknown tool.
 #[test]
 fn every_captured_tool_can_be_replayed_by_the_authority() {
-    let lib_rs = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("lib.rs");
-    let text = std::fs::read_to_string(&lib_rs).unwrap();
+    let capture_rs = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("capture.rs");
+    let text = std::fs::read_to_string(&capture_rs).unwrap();
     let (_, replay) = text.split_once("pub async fn apply_captured").expect("apply_captured must exist");
     let mut missing = Vec::new();
     for tool in WRITING_TOOLS {
