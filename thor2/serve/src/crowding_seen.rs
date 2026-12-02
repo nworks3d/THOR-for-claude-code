@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 
 const FILE: &str = "crowding-debt-state.json";
 
+/// An unchanged entry is rewritten (its `at` refreshed) only when it is this old.
+const REFRESH_SECONDS: i64 = 24 * 3600;
+
 /// A session is forgotten after this many seconds without a Stop.
 pub const KEEP_SECONDS: i64 = 30 * 24 * 3600;
 
@@ -55,23 +58,20 @@ pub fn load(db: &Path, session: &str) -> Option<Seen> {
     read_all(db).remove(session)
 }
 
-/// Record this session's progress and drop the sessions not seen for 30 days.
-/// Nothing is written when the entry is unchanged and was refreshed within the
-/// day.
+/// Record this session's progress and drop the sessions not seen for 30 days, under the file's
+/// lock. Nothing is written when the entry is unchanged and was refreshed within the day.
 pub fn save(db: &Path, session: &str, mut seen: Seen, now: i64) {
-    let mut all = read_all(db);
-    if let Some(old) = all.get(session) {
-        let same = old.seq == seen.seq && old.pending == seen.pending && old.elsewhere == seen.elsewhere && old.elsewhere_for == seen.elsewhere_for;
-        if same && now - old.at < 24 * 3600 {
-            return;
+    let _ = crate::store_dir::update_json(&path(db), |all: &mut BTreeMap<String, Seen>| {
+        if let Some(old) = all.get(session) {
+            let same = old.seq == seen.seq && old.pending == seen.pending && old.elsewhere == seen.elsewhere && old.elsewhere_for == seen.elsewhere_for;
+            if same && now - old.at < REFRESH_SECONDS {
+                return;
+            }
         }
-    }
-    seen.at = now;
-    all.insert(session.to_string(), seen);
-    all.retain(|_, s| now - s.at <= KEEP_SECONDS);
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(&path(db), text);
-    }
+        seen.at = now;
+        all.insert(session.to_string(), seen);
+        all.retain(|_, s| now - s.at <= KEEP_SECONDS);
+    });
 }
 
 #[cfg(test)]

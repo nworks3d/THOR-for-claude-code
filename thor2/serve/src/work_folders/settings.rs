@@ -62,11 +62,17 @@ pub fn settings(db: &Path) -> Settings {
     }
 }
 
+/// Change the file under its lock, so two writers (`install` and a hand-run
+/// setter) never lose each other's key. A malformed file stays an error: the
+/// owner may have edited it by hand.
 pub(crate) fn update(db: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<()> {
+    let file = path(db);
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
     let mut object = read_object_strict(db)?;
     change(&mut object);
     let text = serde_json::to_string_pretty(&Value::Object(object)).unwrap_or_else(|_| "{}".to_string());
-    crate::store_dir::write_durable(&path(db), format!("{text}\n"))
+    crate::store_dir::write_durable(&file, format!("{text}
+"))
 }
 
 /// Name the temp-until-live folder, or take it away (`None`). Naming it also
