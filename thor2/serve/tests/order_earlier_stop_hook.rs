@@ -7,6 +7,11 @@
 //! invented (a person called Ann and her CV); every program runs with HOME and
 //! USERPROFILE pointed at a throwaway folder.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::store::{ORDER_ANSWER_ID, ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -77,7 +82,7 @@ impl Fixture {
     }
 
     fn hook(&self, payload: &serde_json::Value) -> serde_json::Value {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         self.env(&mut cmd);
         let mut child = cmd.spawn().unwrap();
@@ -260,7 +265,7 @@ fn nothing_to_order_found_by_serve_inventory_settles_it() {
     // is moved out of the way first, it is the session being held.)
     let kept = std::fs::read(f.transcript()).unwrap();
     std::fs::remove_file(f.transcript()).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(f.db()).arg("inventory");
     f.env(&mut cmd);
     let out = cmd.output().unwrap();
@@ -277,7 +282,7 @@ fn nothing_to_order_found_by_serve_inventory_settles_it() {
     g.write_transcript(&welcome_answered());
     let empty = g.root.path().join("empty-projects");
     std::fs::create_dir_all(&empty).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(g.db()).arg("inventory").arg("--projects-dir").arg(&empty);
     g.env(&mut cmd);
     assert!(cmd.output().unwrap().status.success());
@@ -299,7 +304,7 @@ fn something_to_order_does_not_settle_it() {
         *l = v.to_string();
     }
     f.write_transcript(&lines);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(f.db()).arg("inventory");
     f.env(&mut cmd);
     let out = cmd.output().unwrap();

@@ -7,9 +7,14 @@
 //! in the `git log` part satisfied it. A different command on the same line
 //! is not an answer.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn fixture(dir: &Path) -> PathBuf {
     let db = dir.join("thor.db");
@@ -43,7 +48,7 @@ fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": {"command": command},
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

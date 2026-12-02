@@ -4,12 +4,16 @@
 //! be reported plainly and exit non-zero - `mark` is a human-facing, "write
 //! and declare" command (R5), unlike `hook`'s silent telemetry.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use serve::input::ServeInput;
 use serve::{decay, deliver};
-use std::process::Command;
 use thor_core::event_store::EventStore;
 
 fn moment_rule(id: &str) -> Item {
@@ -59,7 +63,7 @@ fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
         assert!(served.all.iter().any(|r| r.id == "cli-mark-1"), "fixture sanity: it applies before the mark");
     }
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("mark")
@@ -85,7 +89,7 @@ fn the_mark_cli_reports_a_real_error_plainly_and_exits_non_zero() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("no").join("such").join("dir").join("store.db");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("mark")

@@ -9,8 +9,12 @@
 //! `a_comment_never_claims_what_the_code_does_not_do.rs` uses, plus the
 //! built binary itself, so the name is checked where a user meets it.
 
+mod common;
+#[path = "common/backfill_bin.rs"]
+mod backfill_bin;
+use backfill_bin::backfill_command;
+
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const BIN: &str = "backfill_teeth";
 
@@ -37,7 +41,7 @@ fn the_release_bundle_ships_the_backfill() {
 
 #[test]
 fn the_binary_names_itself_the_way_it_is_built() {
-    let out = Command::new(env!("CARGO_BIN_EXE_backfill_teeth"))
+    let out = backfill_command()
         .arg("--version")
         .output()
         .expect("the backfill binary must run");

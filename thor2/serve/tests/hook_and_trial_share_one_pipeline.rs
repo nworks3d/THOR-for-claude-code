@@ -1,14 +1,14 @@
 //! The hook and a rule's trial run one decision pipeline
-//! (`serve::guard_verdict`), and moving the hook's decisions there changed
-//! nothing the hook says.
+//! (`serve::guard_verdict`), and the hook says what its golden files record.
 //!
-//! THE ORACLE IS THE BUILD BEFORE THE MOVE, never the code under test. Each
-//! `tests/data/hook_golden/<fixture>.<case>.golden` file holds the exit code
-//! and stdout that the `serve.exe` built BEFORE the move printed for that case
-//! (`tests/data/hook_golden/fixtures.rs` says how they were made and builds
-//! the same stores and payloads again). Comparing the moved pipeline with
-//! itself would prove nothing: a behaviour change would move both sides at
-//! once.
+//! Each `tests/data/hook_golden/<fixture>.<case>.golden` file holds the exit
+//! code and stdout the hook prints for that case: a regression record. The
+//! files are edited by hand, on purpose, when the hook's output changes
+//! deliberately, so the diff shows which case changed; they are never
+//! regenerated from the build under test, because a comparison of the code
+//! with output it wrote itself would move both sides at once.
+//! `tests/data/hook_golden/fixtures.rs` builds the stores and payloads of the
+//! cases.
 //!
 //! Three things are held here:
 //! - the compiled `serve hook --no-record` prints exactly the golden output
@@ -21,20 +21,19 @@
 //! - the comparison itself can fail: one byte changed in one golden file (in
 //!   a temporary copy) makes it name exactly that case.
 //!
-//! EDITED ON PURPOSE, by hand, when the door landed (`serve::shell`): four
-//! golden files say what the hook now says, each for a change the door was
-//! built to make. `forbidden-command.bash-wrapped` (`bash -c "git push --force
-//! ..."`) and `forbidden-command.bash-after-cd` (`cd sub && git push --force
-//! ...`) are refused now - a command tooth reaches every segment of a call,
-//! nested ones included - with the same refusal as the bare
+//! Four golden files record what the shell reader (`serve::shell`) decides.
+//! `forbidden-command.bash-wrapped` (`bash -c "git push --force ..."`) and
+//! `forbidden-command.bash-after-cd` (`cd sub && git push --force ...`) are
+//! refused - a command tooth reaches every segment of a call, nested ones
+//! included - with the same refusal as the bare
 //! `forbidden-command.bash-force-push`. `forbidden-command.bash-force-with-lease`
-//! is no longer refused (`--force` matches only on token boundaries, never
-//! inside `--force-with-lease`) and is served like
-//! `forbidden-command.bash-plain-push`. `requires-plain.bash-pip-help` (`pip
-//! install --help`) is a pure help call, never refused by a requires check,
-//! and is served like `requires-plain.bash-pip-no-deps`. Every other golden
-//! file is byte for byte what the build before the move printed.
+//! is not refused (`--force` matches only on token boundaries, never inside
+//! `--force-with-lease`) and is served like `forbidden-command.bash-plain-push`.
+//! `requires-plain.bash-pip-help` (`pip install --help`) is a pure help call,
+//! never refused by a requires check, and is served like
+//! `requires-plain.bash-pip-no-deps`.
 
+mod common;
 #[path = "data/hook_golden/fixtures.rs"]
 mod fixtures;
 
@@ -69,6 +68,7 @@ fn differential(golden: &Path) -> Vec<String> {
     for fixture in fixtures::build_all(base.path()) {
         for case in &fixture.cases {
             let name = case.file_name();
+            assert_eq!(case.fixture, fixture.name, "{name}: a case runs against the fixture it names");
             assert!(cases.insert(name.clone()), "two cases share the golden file name {name}");
             let (code, stdout, stderr) = fixtures::run_hook(serve_exe(), &fixture.db, &payloads, case);
             if !stderr.is_empty() {
@@ -89,11 +89,11 @@ fn differential(golden: &Path) -> Vec<String> {
 }
 
 #[test]
-fn the_hook_prints_exactly_what_the_build_before_the_move_printed() {
+fn the_hook_prints_exactly_what_the_golden_files_record() {
     let problems = differential(&golden_dir());
     assert!(
         problems.is_empty(),
-        "the hook no longer says what it said before its decisions moved into serve::guard_verdict. \
+        "the hook no longer says what its golden files record. \
          If a change of behaviour is intended, edit the one golden file it changes by hand, on purpose, \
          never by regenerating them all from the build under test:\n{}",
         problems.join("\n")
@@ -173,8 +173,8 @@ fn pre_tool_decides_exactly_what_the_hook_printed() {
     assert!(refused > 0 && let_through > 0, "both sides must be exercised: {refused} refused, {let_through} let through");
 }
 
-/// The red side of the oracle: a comparison that still passes with a golden
-/// file changed would be comparing the pipeline with itself.
+/// The control of the comparison: one that still passes with a golden file
+/// changed would be comparing the pipeline with itself.
 #[test]
 fn one_changed_golden_byte_is_named() {
     let copy = tempfile::tempdir().unwrap();

@@ -9,9 +9,14 @@
 //!
 //! Fixtures are public-bound: neutral names only.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
@@ -34,7 +39,7 @@ impl Fx {
         self.dir.path().join("thor.db")
     }
     fn hook(&self, payload: serde_json::Value) -> String {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
         let mut child = cmd.spawn().expect("spawn serve");

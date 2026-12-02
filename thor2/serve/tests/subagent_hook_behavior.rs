@@ -1,29 +1,28 @@
-//! from `subagent_session_start_suppression.rs`: that file
-//! tested a `SessionStart` subagent GATE that was removed from
-//! `serve/src/bin/serve.rs` as dead code. Claude Code's own hooks
-//! documentation, verified after that gate was written, confirms
-//! `SessionStart` fires ONLY in the main session - it never fires inside a
-//! Task-tool subagent at all, so a subagent check on that arm could never
-//! execute (see `INJECTION-FRAMING.md`'s own addendum, and
-//! `payload_is_from_a_subagent`'s doc comment in `serve/payload.rs`, which now gates
-//! Lane C's capture guard instead - the three surfaces that actually DO fire
-//! inside a subagent; see `serve/tests/capture_guard_subagent_gate.rs`).
+//! What a hook does in the main session and inside a subagent.
 //!
-//! What remains here are the two tests that describe behavior that is still
-//! real and unrelated to that removed gate:
+//! `SessionStart` fires ONLY in the main session (Claude Code's hooks
+//! documentation); it never fires inside a Task-tool subagent, so the
+//! `SessionStart` arm has no subagent check. The surfaces that do fire inside a
+//! subagent are gated by `payload_is_from_a_subagent` in
+//! `serve/src/bin/serve/payload.rs` (see `capture_guard_subagent_gate.rs`).
 //!
-//! - the owner's own main session still gets its standing-rules block on
-//!   `SessionStart` (this was always true and remains true with no gate on
-//!   that arm at all);
-//! - a subagent's own moment-of-action (`PreToolUse`) surface still fires
-//!   normally - `render::FRAMING_LINE`
-//!   file's rename) is what makes that surface safe to read as background
-//!   rather than an order, and this test keeps proving it.
+//! Two behaviours are pinned here:
+//!
+//! - the owner's own main session gets its standing-rules block on
+//!   `SessionStart`;
+//! - a subagent's own moment-of-action (`PreToolUse`) surface fires normally:
+//!   `render::FRAMING_LINE` is what makes that surface safe to read as
+//!   background rather than an order.
+
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn always_rule(id: &str) -> Item {
@@ -62,7 +61,7 @@ fn moment_rule(id: &str, action: intent::Action) -> Item {
 }
 
 fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db_path)
         .arg("hook")

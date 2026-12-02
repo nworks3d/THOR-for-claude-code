@@ -23,29 +23,12 @@
 //! own stance on test fixtures (see `capture_guard_self_adjudicate.rs`'s own
 //! doc comment).
 
-use std::io::Write;
-use std::path::Path;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
 
-/// Run `serve --db <db> hook` with `payload` on stdin, return its stdout.
-/// Same discipline every sibling Stop-hook test file in this directory holds
-/// this binary to: always exit 0, never write to stderr.
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
+use std::path::Path;
 
 fn stop_payload(last_assistant_message: &str, transcript_path: Option<&Path>) -> String {
     let mut v = serde_json::json!({

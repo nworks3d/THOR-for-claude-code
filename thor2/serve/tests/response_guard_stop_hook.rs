@@ -7,8 +7,11 @@
 //! Every case drives the actual compiled binary the hook fires, with a real
 //! rulebook file beside a real (empty) store, exactly as production does.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+
 
 const RULEBOOK: &str = r#"[
   {"id":"no-plain-language-tldr",
@@ -23,21 +26,6 @@ const RULEBOOK: &str = r#"[
 ]"#;
 
 /// Run `serve --db <db> hook` with `payload` on stdin, return its stdout.
-fn run_hook(db: &std::path::Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
-}
-
 /// A store the hook can open, plus the rulebook beside it.
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();

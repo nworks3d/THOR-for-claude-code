@@ -4,14 +4,19 @@
 //! never gets one, nothing is offered before an install wrote a mode, and
 //! the test-environment wording appears only in test mode.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::store::{HookFault, ATTESTER_ACTOR};
 use serve::bug_report::Mode;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn run_hook(db_path: &std::path::Path, payload: serde_json::Value) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db_path)
         .arg("hook")

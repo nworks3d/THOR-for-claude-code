@@ -7,9 +7,14 @@
 //! id out of it and wrote no `gate_refused` event at all: doctor never counted
 //! the refusal and the transcript check could never verify it.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn declare_rule(store: &mut thor_core::event_store::EventStore, id: &str, required: &str) {
     let item = model::item::Item {
@@ -45,7 +50,7 @@ fn run_agent(db: &Path, cwd: &Path, prompt: &str) -> String {
         "tool_use_id": "toolu_demo_1",
         "tool_input": {"description": "demo", "prompt": prompt},
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

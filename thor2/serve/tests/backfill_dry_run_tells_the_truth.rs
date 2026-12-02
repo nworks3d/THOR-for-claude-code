@@ -10,9 +10,13 @@
 //! what it decided, writes only a rule or a note verdict, and leaves a rule it
 //! cannot try (blocked) untouched.
 
+mod common;
+#[path = "common/backfill_bin.rs"]
+mod backfill_bin;
+use backfill_bin::backfill_command;
+
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::path::Path;
-use std::process::Command;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn legacy(store: &mut EventStore, item: &Item) {
@@ -37,7 +41,7 @@ fn heavy(id: &str, text: &str, bindings: Vec<Binding>, check: Option<Check>) -> 
 }
 
 fn backfill(db: &Path, apply: bool) -> (bool, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_backfill_teeth"));
+    let mut cmd = backfill_command();
     cmd.arg("--db").arg(db);
     if apply {
         cmd.arg("--apply");
@@ -125,7 +129,7 @@ fn a_root_named_on_the_command_line_is_refused() {
     let mut store = EventStore::new(&db).unwrap();
     legacy(&mut store, &heavy("r", "probe rule about a costly deploy mistake", vec![Binding::Moment(intent::Action::Deploy)], None));
     drop(store);
-    let out = Command::new(env!("CARGO_BIN_EXE_backfill_teeth"))
+    let out = backfill_command()
         .arg("--db")
         .arg(&db)
         .arg("--root")

@@ -7,9 +7,14 @@
 //! ("het model meldde geen toegang te hebben") and claimed nothing itself. A
 //! real "I cannot", in either language, still has to be held.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The owner's own `claim-no-access-without-checking` shape, with the new
 /// field set.
@@ -29,7 +34,7 @@ fn run_hook(db: &Path, message: &str) -> String {
         "stop_hook_active": false,
         "last_assistant_message": message,
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

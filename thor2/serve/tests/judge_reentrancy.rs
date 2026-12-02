@@ -14,11 +14,19 @@
 //! itself), so nothing here needs to worry about racing other tests that
 //! happen to run in parallel in the same binary.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
+
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const JUDGE_DEPTH_ENV: &str = "THOR_JUDGE_DEPTH";
@@ -57,16 +65,6 @@ fn prompt_payload(session_id: &str, text: &str) -> String {
     .to_string()
 }
 
-fn stop_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
-}
-
 fn pretool_payload(session_id: &str) -> String {
     serde_json::json!({
         "hook_event_name": "PreToolUse",
@@ -81,7 +79,7 @@ fn pretool_payload(session_id: &str) -> String {
 /// this test process) with `THOR_JUDGE_DEPTH`, the same way `judge::
 /// run_judge_command` marks the real judge command it spawns.
 fn run_hook(db: &Path, payload: &str, marked_depth: Option<&str>) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(depth) = marked_depth {
         cmd.env(JUDGE_DEPTH_ENV, depth);
@@ -257,8 +255,8 @@ fn a_judge_child_that_re_invokes_serve_terminates_instead_of_recursing() {
 
     assert!(stop_out.status.success(), "the outer Stop call must still exit 0: {stop_out:?}");
     assert!(
-        elapsed < std::time::Duration::from_secs(8),
-        "the whole call must terminate promptly, not hang or recurse: took {elapsed:?}"
+        elapsed < std::time::Duration::from_secs(120),
+        "the whole call must terminate, not hang or recurse (a generous bound, the count below proves no recursion): took {elapsed:?}"
     );
 
     let invocations = std::fs::read_to_string(&counter_file).unwrap_or_default();

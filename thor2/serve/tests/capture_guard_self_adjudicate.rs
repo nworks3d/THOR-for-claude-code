@@ -1,4 +1,4 @@
-//! `CaptureMode::SelfAdjudicate` (OPTION4-IMPLEMENTATION.md), end to end
+//! `CaptureMode::SelfAdjudicate`, end to end
 //! through the real compiled `serve hook` binary - the same pattern
 //! `capture_guard_hook.rs`/`capture_guard_subagent_gate.rs` already use for
 //! the judge path and the subagent gate. The pure decision logic
@@ -12,30 +12,22 @@
 //! copied from a real session, per this workspace's own stance on test
 //! fixtures.
 
-use std::io::Write;
-use std::path::Path;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
+use prompt_payload::prompt_payload;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
 
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
+use std::path::Path;
 
 /// A fresh store, NOTHING else configured: no `guard-capture-mode.json`, no
 /// `guard-judge-config.json`, no `guard-capture-rulebook.json`. This is the
-/// exact undeployed-default shape (OPTION4-IMPLEMENTATION.md): self mode by
+/// exact undeployed-default shape: self mode by
 /// inference, narrow trigger set by compiled-in default
 /// (`capture::NARROW_TRIGGER_DEFAULT`).
 fn bare_fixture() -> tempfile::TempDir {
@@ -43,26 +35,6 @@ fn bare_fixture() -> tempfile::TempDir {
     let db = dir.path().join("thor.db");
     thor_core::event_store::EventStore::new(&db).unwrap();
     dir
-}
-
-fn prompt_payload(session_id: &str, cwd: &Path, text: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "prompt": text,
-    })
-    .to_string()
-}
-
-fn stop_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
 }
 
 fn pretool_write_payload(session_id: &str, cwd: &Path, file_path: &str) -> String {

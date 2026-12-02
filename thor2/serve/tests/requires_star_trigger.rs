@@ -9,9 +9,14 @@
 //! character AFTER it that hides it, a deliberate token boundary. The star is
 //! the one way to ask for a name that continues: "/thor*".
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn star_rule(when: &str) -> Item {
     Item {
@@ -51,7 +56,7 @@ fn hook(db: &Path, cwd: &Path, command: &str) -> String {
     });
     let file = db.with_file_name("payload.json");
     std::fs::write(&file, payload.to_string()).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

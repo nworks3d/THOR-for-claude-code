@@ -6,10 +6,15 @@
 //! evidence (the person's answer plus THOR's own tidy record).
 //! Isolated: HOME and USERPROFILE point at a throwaway folder.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const A: &str = "aaaaaaaa-2222-3333-4444-555555555555";
@@ -64,7 +69,7 @@ impl Fx {
         }
     }
     fn stop(&self, session: &str) -> serde_json::Value {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.root.path()).env("USERPROFILE", self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT");
         let mut child = cmd.spawn().unwrap();
@@ -269,7 +274,7 @@ fn an_owner_time_in_the_future_does_not_delay_the_take_over() {
 }
 
 fn stop_retry(f: &Fx, session: &str) -> serde_json::Value {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(f.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", f.root.path()).env("USERPROFILE", f.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT");
     let mut child = cmd.spawn().unwrap();

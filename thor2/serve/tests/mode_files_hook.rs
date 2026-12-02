@@ -2,12 +2,17 @@
 //! compiled `serve hook`: the first session start records, a later edit is named at the next session
 //! start (once), and a headless session neither prints it nor moves the record.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn start(db: &Path, cwd: &Path, session: &str, entrypoint: Option<&str>) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
     if let Some(e) = entrypoint {
         cmd.env("CLAUDE_CODE_ENTRYPOINT", e);
@@ -69,7 +74,7 @@ fn a_guard_switched_off_and_on_again_inside_one_session_is_still_named() {
     assert!(!start(&db, &work, "s1", None).contains("setting file"));
     // Off, a turn ends (a Stop looks), on again.
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(&db).arg("hook").current_dir(&work).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": work.to_string_lossy(), "stop_hook_active": false, "last_assistant_message": "" });
@@ -89,7 +94,7 @@ fn an_attended_sdk_session_moves_the_record_like_any_session_a_person_reads() {
     start(&db, &work, "s1", None);
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
     // Marked attended by Claude Code: it says it and moves the record.
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(&db).arg("hook").current_dir(&work).env("CLAUDE_CODE_ENTRYPOINT", "sdk-cli").env("CLAUDE_CODE_SESSION_ATTENDED", "1");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "s2", "cwd": work.to_string_lossy() });

@@ -1,9 +1,13 @@
-//! Every program printed `2.5.0`, so two builds of one release could not be
-//! told apart: a tool server older than the hook's checker looked identical to
-//! the current one. `--version` now carries a build id, a hash of the sources
-//! the build came from, and doctor compares the ids of the installed programs.
+//! Two builds of one release must be told apart: a tool server older than the
+//! hook's checker must not look identical to the current one. `--version`
+//! carries a build id, a hash of the sources the build came from, and doctor
+//! compares the ids of the installed programs.
 
-use std::process::Command;
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 
 fn is_build_id(id: &str) -> bool {
     id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit())
@@ -11,7 +15,7 @@ fn is_build_id(id: &str) -> bool {
 
 #[test]
 fn serve_version_prints_the_version_and_the_build_id() {
-    let out = Command::new(env!("CARGO_BIN_EXE_serve")).arg("--version").output().unwrap();
+    let out = serve_command().arg("--version").output().unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert_eq!(stdout.trim(), serve::version_line("serve"));

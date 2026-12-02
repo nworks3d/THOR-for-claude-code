@@ -5,10 +5,15 @@
 //! `stop_hook_active`. The transcripts are found under the home folder the
 //! hook runs with (`USERPROFILE`, else `HOME`), by the session id alone.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use serde_json::json;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
@@ -23,7 +28,7 @@ fn run_stop(db: &Path, home: &Path, session: &str, active: bool) {
         "cwd": home.to_string_lossy(),
     })
     .to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -99,7 +104,7 @@ fn a_hook_refusal_carries_the_payloads_tool_use_id() {
         "cwd": home.path().to_string_lossy(),
     })
     .to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&db)
         .arg("hook")

@@ -65,7 +65,7 @@ fn falls_back_to_the_generic_note_when_no_eval_file_exists() {
     assert!(!reason.contains("no evaluation routine is installed"), "{reason}");
 }
 
-/// Case named in the build brief: a store where BOTH the evaluation and the
+/// Case: a store where BOTH the evaluation and the
 /// judgement debt are due shows the evaluation first - since an evaluation
 /// settles the judgement debt anyway. Every owed item is served under the
 /// real session here, on purpose - unlike every other test in this file -
@@ -94,7 +94,7 @@ fn both_debts_due_shows_the_evaluation_first() {
     assert!(!reason.contains("Judge ALL"), "the judgement debt's own per-item text must not also appear: {reason}");
 }
 
-/// Case named in the build brief: "blocks on the Stop of a new turn again
+/// Case: "blocks on the Stop of a new turn again
 /// and again while no report exists" - three separate, fresh turns (each
 /// its own `stop_hook_active: false` payload) with no report ever filed
 /// must ALL block, each naming one more ask than the last - the
@@ -123,7 +123,7 @@ fn blocks_on_the_stop_of_a_new_turn_again_and_again_while_no_report_exists() {
     }
 }
 
-/// Case named in the build brief: "does not block twice in the same turn
+/// Case: "does not block twice in the same turn
 /// (stop_hook_active)". The first Stop of a turn blocks; a RETRY of that
 /// same turn (`stop_hook_active: true`, `retry_stop_payload`) must not -
 /// this debt adds no loop-safety mechanism of its own, it relies entirely
@@ -314,7 +314,7 @@ fn one_project_runs_one_evaluation_and_a_quiet_one_is_taken_over() {
     assert_eq!(s1_start.frozen.void, None, "superseded, never voided");
 }
 
-/// Case named in the build brief: "the ask counter increments per blocked
+/// Case: "the ask counter increments per blocked
 /// turn and resets when a report is seen" - proven end to end: three fresh
 /// turns each name the next count on the sidecar itself, then a filed
 /// report resets `asked_count`/`first_asked_since_report` back to

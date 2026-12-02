@@ -7,31 +7,21 @@
 //! script is simulated by writing the file directly, between the turn start
 //! (`UserPromptSubmit`) and the turn end (`Stop`).
 
-use std::io::Write as _;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use hook::run_hook;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 const RULE: &str = "keep-pa6-off-the-materials-page";
 const FILE: &str = "site/materialen.html";
 const CLEAN: &str = "<h1>Materials</h1>\n<p>PLA and PETG</p>\n";
 const BROKEN: &str = "<h1>Materials</h1>\n<p>PLA and PETG</p>\n<p>PA6 nylon</p>\n";
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
 
 /// A checkout folder holding the page, and a store with one rule: the page
 /// never names PA6 (`absent_all`, bound to the page itself).
@@ -288,16 +278,6 @@ fn a_contains_fact_whose_text_is_removed_in_the_turn_is_never_held_by_this_guard
     std::fs::write(dir.path().join("absent-guard-stale.json"), sidecar.to_string()).unwrap();
     let reason = blocked(&run_hook(&db, &stop("s1", &work))).expect("the stale-rule guard still asks about it");
     assert!(reason.contains("could not prove themselves") && reason.contains("page-quotes-pla-and-petg"), "{reason}");
-}
-
-fn git(work: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .current_dir(work)
-        .output()
-        .expect("run git");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 #[test]

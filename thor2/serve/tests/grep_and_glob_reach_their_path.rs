@@ -7,9 +7,14 @@
 //! Write and Edit carry; Grep and Glob name theirs in `path`, so a search in a
 //! file or folder the memory has a warning about went by without it.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn orientation(id: &str, text: &str, binding: model::item::Binding) -> model::item::Item {
     model::item::Item {
@@ -78,7 +83,7 @@ fn run_hook(db: &Path, cwd: &Path, tool: &str, input: serde_json::Value) -> Stri
         "tool_name": tool,
         "tool_input": input,
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

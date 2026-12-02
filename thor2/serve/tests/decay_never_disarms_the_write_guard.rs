@@ -1,7 +1,5 @@
 //! Whether two `mark noise` verdicts against a blocking rule, with no useful
-//! mark recorded since, can get a forbidden write through -
-//! as a hypothesis from a comparison with another memory
-//! server's own rule, "an agent cannot write its own success story". THOR's
+//! mark recorded since, can get a forbidden write through. THOR's
 //! `mark` tool is callable by the very agent a block just refused,
 //! `serve::mark::record_noise` is that call's write half, and
 //! `decay::is_stale` (see `serve/src/decay.rs`) retires an item from every
@@ -12,7 +10,7 @@
 //! AFTER that retirement, two `mark noise` calls plus the write the rule
 //! exists to stop would be all it took to get it through.
 //!
-//! PROVEN NOT SO, end to end, through the real compiled `serve hook` binary -
+//! It cannot, proven end to end, through the real compiled `serve hook` binary -
 //! the same process Claude Code itself spawns for a PreToolUse call. The
 //! guard reads its candidates straight off `live::candidates_for`/
 //! `live::live_items`/`live::always_candidates`, never through
@@ -32,26 +30,15 @@
 //!   static (source-level) half of this same proof, which never depends on
 //!   running anything.
 
-use std::io::Write as _;
-use std::path::Path;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
 
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
+use std::path::Path;
 
 fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str, new_string: &str) -> String {
     serde_json::json!({
@@ -69,7 +56,7 @@ fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str
 }
 
 fn run_why(db: &Path, cwd: &Path, file: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(db)
         .arg("why")

@@ -2,23 +2,18 @@
 //! the working folders and the PreToolUse payloads the golden hook outputs in
 //! this folder were recorded from.
 //!
-//! HOW THE GOLDEN FILES WERE MADE. The `serve.exe` built from the tree BEFORE
-//! the PreToolUse decisions moved into `serve::guard_verdict` was run as
-//! `serve --db <store> hook --no-record < <payload file>` over every case
-//! below, on stores and folders this module built, and each run's exit code
-//! and stdout were saved as `<fixture>.<case>.golden` through [`golden_text`].
-//! Those files are the oracle: the test runs today's binary over the same
-//! cases and compares byte for byte. A comparison of the moved code with
-//! itself would prove nothing, so the files are never regenerated from the
-//! build under test. A change in what the hook says is a deliberate edit of
+//! THE GOLDEN FILES. `serve --db <store> hook --no-record < <payload file>` is
+//! run over every case below, on stores and folders this module builds, and
+//! each run's exit code and stdout are saved as `<fixture>.<case>.golden`
+//! through [`golden_text`]. The test runs the compiled binary over the same
+//! cases and compares byte for byte. The files are never regenerated from the
+//! build under test: a change in what the hook says is a deliberate edit of
 //! the one golden file it changes, visible in the diff.
 //!
 //! Everything here is plain ASCII with neutral names, and nothing depends on
 //! the clock or on the machine: the only machine-specific text in an output is
 //! the temporary folder and the binary's own path, and [`normalize`] replaces
 //! both with a fixed word before anything is compared or saved.
-
-#![allow(dead_code)]
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -684,7 +679,9 @@ pub fn run_hook(exe: &Path, db: &Path, payloads: &Path, case: &Case) -> (i32, St
     let payload_file = payloads.join(format!("{}.{}.json", case.fixture, case.name));
     std::fs::write(&payload_file, case.payload.to_string()).unwrap();
     let stdin = std::fs::File::open(&payload_file).unwrap();
-    let out = Command::new(exe)
+    let mut command = Command::new(exe);
+    crate::common::apply_sandbox(&mut command);
+    let out = command
         .arg("--db")
         .arg(db)
         .arg("hook")

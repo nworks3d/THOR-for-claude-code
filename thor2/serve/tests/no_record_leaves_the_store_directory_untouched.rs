@@ -10,14 +10,19 @@
 //! bent the very state (evaluation accrual, watermarks, guard markers) that
 //! maintenance reads.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn run_hook(db: &Path, payload: &serde_json::Value, no_record: bool) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook");
     if no_record {
         cmd.arg("--no-record");

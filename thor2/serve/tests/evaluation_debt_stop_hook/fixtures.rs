@@ -32,6 +32,7 @@ impl Sandbox {
     }
 
     pub(crate) fn apply(&self, cmd: &mut Command) {
+        common::apply_sandbox(cmd);
         cmd.env("HOME", self.home.path());
         cmd.env("USERPROFILE", self.home.path());
         // The Stop starts the evaluation itself: these tests read what that Stop says.
@@ -153,9 +154,9 @@ pub(crate) fn subagent_stop_payload(session_id: &str, cwd: &Path) -> String {
 }
 
 /// A `PreToolUse` payload from inside a subagent - the identical `agent_id`
-/// signal as `subagent_stop_payload` above, on the event type the fifth
-/// rewrite's own accrual (`usefulness::record_hook_event`) runs on
-/// unconditionally, subagent or not (see that function's own doc comment).
+/// signal as `subagent_stop_payload` above, on the event type the work
+/// accrual (`usefulness::record_hook_event`) runs on unconditionally,
+/// subagent or not (see that function's own doc comment).
 pub(crate) fn subagent_pretooluse_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
         "hook_event_name": "PreToolUse",
@@ -224,32 +225,15 @@ pub(crate) fn declare_owed_items(store: &mut EventStore, n: usize, project: Opti
 }
 
 /// Seed this (project, session) pair's own accrued-work sidecar entry
-/// directly, with `minutes` worth of work already accrued - the fifth
-/// rewrite's own fixture lever (`serve::usefulness`'s own
-/// "evaluation debt" section), replacing the retired `serve_marker_in_
-/// session`/`serve_marker_in_session_minutes_ago` (which drove the OLD
-/// mechanism, a wall-clock timestamp on an `item_served` event) now that
-/// "how long has this session worked here" comes from hook-event accrual
-/// (`serve::usefulness::SessionWorkState`/`record_hook_event`) instead.
+/// directly, with `minutes` worth of work already accrued: how long a
+/// session has worked here comes from hook-event accrual
+/// (`serve::usefulness::SessionWorkState`/`record_hook_event`).
 ///
 /// THE ANCHOR IS BUILT FROM THE LITERAL "now" this process reads right now,
-/// `minutes` in the past - safe (seventh rewrite,
-/// `serve::usefulness`'s own "evaluation debt" section) in a way it was not
-/// before: `accrue_session_work` (unlike a plain `last_evaluation_seen`
-/// comparison) re-derives its own answer from a FRESH wall-clock read
-/// inside the real hook subprocess, so a seed built from literal "now"
-/// minus `minutes` could land on a DIFFERENT UTC calendar day
-/// than the subprocess's own "now" whenever a test happened to run within
-/// `minutes` of real UTC midnight - measured directly: this test suite
-/// failed exactly this way when run at 00:25 UTC, seeding "90 minutes ago"
-/// one calendar day before the subprocess's own clock read moments later,
-/// which `session_work_reset_needed` would read as a new-day reset,
-/// silently zeroing the very accrual the test meant to prove. That rule is
-/// gone: `session_work_reset_needed` no longer reads a calendar day at all,
-/// only whether there is an anchor yet and whether a newer report was seen,
-/// so there is no boundary left here to dodge and the elaborate "pin at
-/// noon UTC" workaround is not needed along with
-/// it.
+/// `minutes` in the past. That is safe because `accrue_session_work`
+/// re-derives its own answer from a FRESH wall-clock read inside the real
+/// hook subprocess and `session_work_reset_needed` reads no calendar day:
+/// only whether there is an anchor yet and whether a newer report was seen.
 ///
 /// A seed `last_event_unix` that lands slightly in the FUTURE relative to
 /// the real subprocess's own clock (a few milliseconds of test overhead) is
@@ -266,11 +250,9 @@ pub(crate) fn seed_session_work(db: &Path, project: Option<&str>, session_id: &s
 }
 
 /// The identical fixture as `seed_session_work` above, plus the two risk
-/// counters the sixth rewrite added to `SessionWorkState` - see
-/// `serve::usefulness`'s own "the repeat's own risk" doc comment. Needed by
-/// every test proving a REPEAT ask actually fires: accrued time alone is no
-/// longer enough, so `seed_session_work`'s own all-default risk (0, false)
-/// would silently stay silent for any of those.
+/// counters of `SessionWorkState` (`edits_since_test`, `compacted_since_anchor`).
+/// Tests that need a non-default risk seed it here; `seed_session_work`'s own
+/// all-default risk is (0, false).
 pub(crate) fn seed_session_work_with_risk(db: &Path, project: Option<&str>, session_id: &str, minutes: i64, edits_since_test: u32, compacted_since_anchor: bool) {
     seed_session_work_bare(db, project, session_id, minutes, edits_since_test, compacted_since_anchor);
     if let Some(project) = project {
@@ -325,9 +307,7 @@ pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_i
 
 /// Seed the sidecar as though THOR started tracking this project
 /// `hours_ago` hours before the real "now" - drives the sidecar-backed
-/// `tracking_since` field (retired from the predicate itself, still
-/// written - see `usefulness`'s own "evaluation debt" section, fourth
-/// rewrite) through the exact same production write `bin/serve.rs`'s Stop
+/// `tracking_since` field (not read by the predicate, still written) through the exact same production write `bin/serve.rs`'s Stop
 /// arm itself uses (`usefulness::update_eval_debt_state`). Kept only for
 /// the "no project at all" tests below, which care about whether the
 /// sidecar is touched AT ALL by a no-project Stop, never about which
@@ -357,15 +337,11 @@ pub(crate) const EVALUATOR: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
 
 /// An instant `usefulness::eval_report_covers` will always agree still
 /// covers, relative to the real "now" - regardless of what wall-clock hour
-/// the test suite happens to run at. Replaces the retired
-/// `start_of_today_utc` (seventh rewrite the UTC calendar day
-/// it measured against is gone).
+/// the test suite happens to run at.
 ///
-/// FOUR HOURS, NOT ONE - MEASURED WHY. Several tests in this file seed this
-/// alongside `seed_session_work_with_risk(..., serve::usefulness::
-/// EVAL_REPEAT_WORK_MINUTES + 1, ...)`, whose own anchor lands
-/// `EVAL_REPEAT_WORK_MINUTES + 1` (181) minutes - about three hours - before
-/// "now". `session_work_reset_needed` resets the accrual the instant a
+/// FOUR HOURS, NOT ONE. Several tests in this file seed this alongside
+/// `seed_session_work_with_risk` with about three hours of accrual, whose
+/// anchor lands about three hours before "now". `session_work_reset_needed` resets the accrual the instant a
 /// report is seen AFTER that anchor (`last_evaluation_seen` strictly later
 /// than `anchor_unix`), so an offset shorter than the accrual it is paired
 /// with silently zeroes the very accrual the test means to prove: measured
@@ -373,7 +349,7 @@ pub(crate) const EVALUATOR: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
 /// and turned a "fires" test into a false silence with no visible error
 /// beyond the eventual assertion failure. Four hours clears the longest
 /// accrual this file seeds with room to spare, while staying comfortably
-/// inside the 16-hour window.
+/// inside `usefulness::EVAL_REPORT_COVERS_HOURS`.
 pub(crate) fn recently_covered() -> i64 {
     serve::time::now_unix() - 4 * 3600
 }

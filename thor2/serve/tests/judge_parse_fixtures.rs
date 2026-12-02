@@ -261,13 +261,6 @@ fn every_ambiguous_and_garbage_fixture_yields_no_verdict_and_never_blocks() {
         checked += 1;
         let actual = parse_judge_output(f.raw);
         assert_eq!(actual, None, "[{}] \"{}\" must yield no verdict, got {:?}", f.class, f.label, actual);
-        assert!(
-            !matches!(actual, Some(JudgeVerdict::Block(_))),
-            "[{}] \"{}\" must never produce a Block, got {:?}",
-            f.class,
-            f.label,
-            actual
-        );
     }
     assert!(checked >= 8, "expected a real fixture set for the ambiguous/garbage classes, only found {checked}");
 }

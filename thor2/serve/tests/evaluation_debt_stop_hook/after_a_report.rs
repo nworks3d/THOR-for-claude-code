@@ -1,9 +1,8 @@
 use super::*;
 
-/// A report seen today, with accrued work since it well past `EVAL_FIRST_
-/// WORK_MINUTES` but nowhere near `EVAL_REPEAT_WORK_MINUTES`, must stay
-/// silent - the first threshold simply does not apply any more once today's
-/// report already exists.
+/// A report seen recently, with accrued work since it well past
+/// `EVAL_FIRST_WORK_MINUTES`, stays silent: a covering report silences the
+/// debt however much work follows it.
 #[test]
 fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
     let dir = tempfile::tempdir().unwrap();
@@ -48,9 +47,8 @@ fn a_report_seen_today_with_three_hours_and_a_risk_no_longer_fires_a_repeat() {
     assert!(out.trim().is_empty(), "no repeat ask after a few hours, whatever the risk: {out}");
 }
 
-/// THE CENTRAL CASE THE SIXTH REWRITE EXISTS FOR (owner's decision,
-/// The identical fixture as the test just above, MINUS any
-/// risk, must now stay silent - end to end, through the real hook binary.
+/// THE CENTRAL CASE: the identical fixture as the test just above, with no
+/// risk at all, stays silent - end to end, through the real hook binary.
 #[test]
 fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
@@ -68,7 +66,7 @@ fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
     assert!(out.trim().is_empty(), "three hours accrued with no code change and no summary must stay silent: {out}");
 }
 
-/// Case named in the build brief: subagent edits count toward the risk
+/// Case: subagent edits count toward the risk
 /// counter, but a subagent Stop never blocks - proven with the SAME
 /// three-hours-plus-a-report fixture the "fires" test above uses, so a
 /// version of the code that forgot the risk gate entirely would be caught
@@ -120,7 +118,7 @@ fn subagent_untested_edits_count_toward_the_risk_counter_but_a_subagent_stop_nev
     );
 }
 
-/// Case named in the build brief: a new evaluation-report Report for the
+/// Case: a new evaluation-report Report for the
 /// project silences it - the whole point of this debt: filing the report is
 /// what tells THOR the evaluation happened. Uses the REAL production
 /// detection path (a report declared in the store, read back through a real

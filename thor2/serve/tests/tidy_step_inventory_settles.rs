@@ -6,10 +6,15 @@
 //! file keeps the hold. Isolated: HOME and USERPROFILE point at a throwaway
 //! folder.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -82,7 +87,7 @@ fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, Path
 }
 
 fn run(root: &std::path::Path, db: &std::path::Path, args: &[&str], stdin: Option<String>) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).args(args).env("HOME", root).env("USERPROFILE", root).env_remove("CLAUDE_CODE_ENTRYPOINT");
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();

@@ -2,12 +2,20 @@
 //! releases every hold that only a write can settle, with one plain line that
 //! says why; the hold comes back when the file can be written again.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
+
 use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn run_hook(db: &Path, payload: &str, home: &Path) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -22,16 +30,6 @@ fn run_hook(db: &Path, payload: &str, home: &Path) -> String {
     let out = child.wait_with_output().expect("wait serve");
     assert!(out.status.success(), "the hook must always exit 0");
     String::from_utf8(out.stdout).unwrap()
-}
-
-fn stop_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
 }
 
 fn declare_setup_note(store: &mut thor_core::event_store::EventStore) {
@@ -59,6 +57,23 @@ fn set_read_only(path: &Path, on: bool) {
     std::fs::set_permissions(path, perms).unwrap();
 }
 
+/// Makes the file read-only for as long as it lives and writable again when it
+/// drops, so a failing assert in between never leaves the temp folder undeletable.
+struct ReadOnly<'a>(&'a Path);
+
+impl<'a> ReadOnly<'a> {
+    fn new(path: &'a Path) -> Self {
+        set_read_only(path, true);
+        ReadOnly(path)
+    }
+}
+
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        set_read_only(self.0, false);
+    }
+}
+
 #[test]
 fn a_store_that_cannot_be_written_releases_the_setup_hold_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
@@ -73,9 +88,10 @@ fn a_store_that_cannot_be_written_releases_the_setup_hold_and_says_why() {
     let held = run_hook(&db, &stop_payload("s1"), &home);
     assert!(held.contains("\"block\""), "fixture: the setup hold stands while the file works: {held}");
 
-    set_read_only(&db, true);
-    let released = run_hook(&db, &stop_payload("s2"), &home);
-    set_read_only(&db, false);
+    let released = {
+        let _read_only = ReadOnly::new(&db);
+        run_hook(&db, &stop_payload("s2"), &home)
+    };
     assert!(!released.contains("\"block\""), "nothing that needs a write may hold the turn: {released}");
     assert!(released.contains("cannot save anything right now") && released.contains("read-only"), "one plain line says why: {released}");
 
@@ -94,8 +110,9 @@ fn the_release_line_follows_the_chosen_language() {
     declare_setup_note(&mut store);
     drop(store);
     serve::plan::set_reply_language(&db, Some("nl")).unwrap();
-    set_read_only(&db, true);
-    let released = run_hook(&db, &stop_payload("s2"), &home);
-    set_read_only(&db, false);
+    let released = {
+        let _read_only = ReadOnly::new(&db);
+        run_hook(&db, &stop_payload("s2"), &home)
+    };
     assert!(released.contains("kan nu niets bewaren"), "{released}");
 }

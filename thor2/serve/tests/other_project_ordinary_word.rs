@@ -4,10 +4,15 @@
 //! "to travel": "ik wil reizen naar Spanje" is about a holiday, not about the
 //! folder. Typed the way the folder is spelled, it still is.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn rule_for(project: &str) -> Item {
@@ -83,7 +88,7 @@ fn prompt(f: &Fixture, cwd: &Path, text: &str) -> String {
         "cwd": cwd.to_str().unwrap(),
         "session_id": "other-project-ordinary-word",
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&f.db)
         .arg("hook")

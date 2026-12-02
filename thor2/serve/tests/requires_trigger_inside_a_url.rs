@@ -10,9 +10,14 @@
 //! separate word and so always found it. Both now use one matcher, and a path
 //! separator counts as the boundary it is.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 
@@ -47,7 +52,7 @@ fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": {"command": command},
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

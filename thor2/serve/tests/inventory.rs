@@ -4,8 +4,12 @@
 //! kitchen renovation. Nothing is read from a real home folder; the program
 //! runs with `--home` and `--projects-dir` pointed at a temp folder.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -62,7 +66,7 @@ fn tool_result() -> String {
 
 fn serve(args: &[&str]) -> (String, bool) {
     let db = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_serve")).arg("--db").arg(db.path().join("thor.db")).args(args).output().unwrap();
+    let out = serve_command().arg("--db").arg(db.path().join("thor.db")).args(args).output().unwrap();
     (String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr), out.status.success())
 }
 

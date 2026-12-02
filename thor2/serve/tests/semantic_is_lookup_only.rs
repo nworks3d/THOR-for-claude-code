@@ -16,28 +16,19 @@
 //! text search over source files), so it holds in a build with or without
 //! the `semantic` feature compiled in.
 
-use std::path::{Path, PathBuf};
+#[path = "common/source_walk.rs"]
+mod source_walk;
+use source_walk::rs_files;
+
+use std::path::Path;
 
 const ALLOWED_FILES: [&str; 3] = ["lookup.rs", "embed.rs", "vectors.rs"];
 const NEEDLES: [&str; 4] = ["fastembed", "Embedder", "VectorStore", "cosine"];
 
-fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rs_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
 fn a_similarity_score_never_reaches_an_injection_surface() {
     let serve_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    collect_rs_files(&serve_src, &mut files);
+    let files = rs_files(&serve_src);
     assert!(!files.is_empty(), "expected to find serve's own source files under {}", serve_src.display());
 
     let mut offenders = Vec::new();

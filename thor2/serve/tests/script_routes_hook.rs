@@ -5,10 +5,22 @@
 //! and a call the guard refuses is refused exactly the same with or without a
 //! script that names something.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Check, Item, Kind, TargetKind};
+#[path = "common/source_walk.rs"]
+mod source_walk;
+use source_walk::rs_files;
+#[path = "common/uncommented.rs"]
+mod uncommented;
+use uncommented::without_comments;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const HOST: &str = "127.0.0.1:27182";
 const TOOL: &str = "mcp__Autodesk_Fusion__fusion_mcp_execute";
@@ -95,7 +107,7 @@ fn run_hook(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": { "command": command, "description": "run a script" },
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -202,37 +214,41 @@ fn the_guards_verdict_is_the_same_with_and_without_routes() {
     assert!(!with.contains("reached through"), "a refused call carries no route text: {with}");
 }
 
-/// A source file and, when it has a module folder of the same name beside it
-/// (`absent_guard.rs` and `absent_guard/`), every file in that folder, joined
-/// in path order.
-fn read_module(src: &Path, file: &str) -> String {
-    fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                collect(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    let root_file = src.join(file);
-    let mut files = vec![root_file.clone()];
-    collect(&root_file.with_extension(""), &mut files);
-    files.sort();
-    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
-}
-
-/// STRUCTURE: no guard reads a route. The guard modules never mention the
-/// look-through or the `routes` field of the input.
+/// STRUCTURE: no guard reads a route. Only the look-through itself (the route
+/// probe and the script reader), the input that carries the routes, the ranking
+/// that matches them, the live pool and the pre-tool hook that hands them over
+/// mention a route. Any other file of the crate, a guard module above all, that
+/// names the look-through or the `routes` field of the input fails here.
 #[test]
 fn no_guard_module_reads_a_route() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for file in ["guard_verdict.rs", "absent_guard.rs", "capture.rs", "stale_guard.rs"] {
-        let text = read_module(&src, file);
+    let allowed = [
+        "bin/serve/hook_pre_tool.rs",
+        "input.rs",
+        "lib.rs",
+        "live.rs",
+        "rank.rs",
+        "route_probe.rs",
+        "route_probe/disk.rs",
+        "route_probe/gaps.rs",
+        "route_probe/rows.rs",
+        "script_routes.rs",
+    ];
+    let files = rs_files(&src);
+    assert!(files.len() > 100, "expected to find the serve crate's source, found {} files", files.len());
+    let mut readers = Vec::new();
+    for file in &files {
+        let relative = file.strip_prefix(&src).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+        let is_a_test = relative.contains("tests") || relative.ends_with("_tests.rs");
+        if is_a_test || allowed.contains(&relative.as_str()) {
+            continue;
+        }
+        let code = without_comments(&std::fs::read_to_string(file).unwrap());
         for forbidden in ["script_routes", ".routes", "add_script_routes"] {
-            assert!(!text.contains(forbidden), "{file} must not read a route ({forbidden})");
+            if code.contains(forbidden) {
+                readers.push(format!("{relative} reads a route ({forbidden})"));
+            }
         }
     }
+    assert!(readers.is_empty(), "only the look-through and the surfaces that carry it may read a route: {readers:?}");
 }

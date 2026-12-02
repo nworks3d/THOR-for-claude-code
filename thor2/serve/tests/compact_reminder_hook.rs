@@ -9,10 +9,15 @@
 //! of the reasoning, including why the subagent check here is defense in
 //! depth rather than a live gate.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn always_rule(id: &str) -> Item {
@@ -34,7 +39,7 @@ fn always_rule(id: &str) -> Item {
 }
 
 fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db_path)
         .arg("hook")
@@ -258,7 +263,7 @@ fn a_failed_ship_is_said_at_the_session_start() {
 }
 
 fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db_path)
         .arg("hook")

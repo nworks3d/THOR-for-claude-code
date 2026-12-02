@@ -4,10 +4,15 @@
 //! a folder of no project is told to propose a folder. Nothing is said for the
 //! session's own project or for a prompt that names none.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn rule_for(project: &str) -> Item {
@@ -86,7 +91,7 @@ fn hook_raw(f: &Fixture, cwd: &Path, payload: serde_json::Value, entrypoint: &st
     if payload.get("session_id").is_none() {
         payload["session_id"] = serde_json::json!("other-project-test");
     }
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&f.db)
         .arg("hook")

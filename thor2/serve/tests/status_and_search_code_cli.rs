@@ -6,9 +6,17 @@
 //! human-facing lookups/diagnostics, not injection surfaces, so a real error
 //! is allowed to be loud (unlike `hook`).
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind};
 use model::store;
-use std::process::Command;
 use thor_core::event_store::EventStore;
 
 fn item(id: &str, kind: Kind) -> Item {
@@ -44,7 +52,7 @@ fn status_cli_reports_kind_counts_and_never_fired_with_no_code_index_named() {
         store::declare(&mut store, "s", "l", "a", &item("r2", Kind::Rule)).unwrap();
     }
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve")).arg("--db").arg(&db_path).arg("status").output().unwrap();
+    let out = serve_command().arg("--db").arg(&db_path).arg("status").output().unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("Rule"), "expected a Rule row: {stdout}");
@@ -56,17 +64,13 @@ fn status_cli_reports_kind_counts_and_never_fired_with_no_code_index_named() {
 fn status_cli_reports_the_code_indexs_commit_when_configured() {
     let repo = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new("git").arg("-C").arg(repo.path()).args(args).output().expect("git must be on PATH");
-        assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        git(repo.path(), args);
     };
     run(&["init", "--quiet"]);
-    run(&["config", "user.email", "test@example.invalid"]);
-    run(&["config", "user.name", "status cli tests"]);
     std::fs::write(repo.path().join("a.txt"), "hello from the status test fixture").unwrap();
     run(&["add", "-A"]);
     run(&["commit", "--quiet", "-m", "initial"]);
-    let commit_out = Command::new("git").arg("-C").arg(repo.path()).args(["rev-parse", "HEAD"]).output().unwrap();
-    let commit = String::from_utf8_lossy(&commit_out.stdout).trim().to_string();
+    let commit = git(repo.path(), &["rev-parse", "HEAD"]);
 
     let index_dir = tempfile::tempdir().unwrap();
     let index_db = index_dir.path().join("index.db");
@@ -79,7 +83,7 @@ fn status_cli_reports_the_code_indexs_commit_when_configured() {
     let db_path = db_dir.path().join("store.db");
     EventStore::new(&db_path).unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("status")
@@ -99,12 +103,9 @@ fn status_cli_reports_the_code_indexs_commit_when_configured() {
 fn search_code_cli_reports_a_hit_with_its_commit_and_provenance() {
     let repo = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new("git").arg("-C").arg(repo.path()).args(args).output().expect("git must be on PATH");
-        assert!(out.status.success());
+        git(repo.path(), args);
     };
     run(&["init", "--quiet"]);
-    run(&["config", "user.email", "test@example.invalid"]);
-    run(&["config", "user.name", "search code cli tests"]);
     std::fs::write(repo.path().join("greeter.txt"), "a very findable fixture sentence").unwrap();
     run(&["add", "-A"]);
     run(&["commit", "--quiet", "-m", "initial"]);
@@ -120,7 +121,7 @@ fn search_code_cli_reports_a_hit_with_its_commit_and_provenance() {
     let db_path = db_dir.path().join("store.db");
     EventStore::new(&db_path).unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("search-code")
@@ -144,7 +145,7 @@ fn search_code_cli_reports_a_hit_with_its_commit_and_provenance() {
 fn search_code_cli_reports_a_named_error_not_a_panic_for_an_unbuilt_index() {
     let repo = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        Command::new("git").arg("-C").arg(repo.path()).args(args).output().expect("git must be on PATH")
+        git(repo.path(), args);
     };
     run(&["init", "--quiet"]);
 
@@ -154,7 +155,7 @@ fn search_code_cli_reports_a_named_error_not_a_panic_for_an_unbuilt_index() {
     let db_path = db_dir.path().join("store.db");
     EventStore::new(&db_path).unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("search-code")

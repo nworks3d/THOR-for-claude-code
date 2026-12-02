@@ -6,10 +6,15 @@
 //! step must still fail open on a corrupt store, exactly like every other
 //! read on that boundary (R5).
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn rule_always_for_project(id: &str, project: &str) -> Item {
@@ -50,7 +55,7 @@ fn session_start_cli_resolves_the_project_from_the_process_working_directory() {
         store::declare(&mut store, "s", "l", "a", &rule_always_for_project("proj-rule", "sample-widget-repo")).unwrap();
     }
 
-    let out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let out = serve_command()
         .arg("--db")
         .arg(&db_path)
         .arg("session-start")
@@ -66,7 +71,7 @@ fn session_start_cli_resolves_the_project_from_the_process_working_directory() {
 }
 
 fn run_hook(db_path: &std::path::Path, cwd: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db_path)
         .arg("hook")
@@ -192,7 +197,7 @@ fn register_raw(store: &mut EventStore, key: &str, root: &str, at: &str) {
 }
 
 fn days_ago(days: i64) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let now = serve::time::now_unix();
     serve::time::iso8601_from_unix(now - days * 86_400)
 }
 

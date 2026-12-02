@@ -11,52 +11,18 @@
 //! and `echo x > file` from Bash walked straight past it - a shell write is
 //! a write.
 
-use std::io::Write as _;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
+use bash_payload::bash_payload;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::assert_not_blocked;
+
 use std::path::Path;
-use std::process::{Command, Stdio};
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
-
-fn bash_payload(session_id: &str, cwd: &Path, command: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Bash",
-        "tool_input": { "command": command, "description": "run a command" },
-    })
-    .to_string()
-}
-
-/// `out` must not be a block decision - see `absent_check_guard.rs`'s own
-/// identically-named helper for why this is not the same as "must be empty".
-fn assert_not_blocked(out: &str) {
-    if out.trim().is_empty() {
-        return;
-    }
-    let v: serde_json::Value = serde_json::from_str(out)
-        .unwrap_or_else(|e| panic!("expected valid JSON or empty output, got a parse error {e}: {out}"));
-    assert_ne!(
-        v.get("decision"),
-        Some(&serde_json::Value::String("block".to_string())),
-        "must not be a block decision: {out}"
-    );
-}
 
 // ------------------------------------------------------------ contains rule
 //
@@ -377,8 +343,8 @@ fn a_write_after_a_cd_that_did_not_take_effect_is_judged_where_it_lands() {
 /// each write below removes the guarded top file, and is judged there
 ///
 /// and `cd -x free`, has no `chdir`, and reads `<<` in `(( ... ))` as a
-/// shift). Before, the first three were judged as removing `free/CLAUDE.md`
-/// and the last three hid the `rm` in a heredoc that is not there.
+/// shift). The first three are judged as removing `free/CLAUDE.md`
+/// and the last three do not hide the `rm` in a heredoc that is not there.
 #[test]
 fn a_write_after_a_refused_cd_or_after_arithmetic_is_judged_where_it_lands() {
     let dir = tempfile::tempdir().unwrap();

@@ -8,40 +8,14 @@
 //! `hook_once`'s payload dispatch rather than in `setup_debt` itself: this
 //! debt must NEVER hold a subagent's own Stop.
 
-use std::io::Write as _;
-use std::path::Path;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
 
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
-
-/// A Stop payload with an EMPTY last assistant message, deliberately: the
-/// Response Guard has nothing to say either way, so every test below proves
-/// the setup debt on its own, not a Response Guard match riding along
-/// (mirrors `stale_guard_stop_hook.rs`'s own `stop_payload`).
-fn stop_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
-}
 
 /// The same shape, plus `agent_id` - Claude Code's own documented signal
 /// (per `payload_is_from_a_subagent`'s doc comment in `serve/payload.rs`) that a Stop

@@ -9,9 +9,18 @@
 //! opens with a banner saying how many wait on him. A subagent's session
 //! start shows neither: the open points are for the owner.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
@@ -27,11 +36,6 @@ struct Fx {
     checkout: PathBuf,
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
 /// `n` files of project fxp, each holding a line an old contains rule guards,
 /// in a registered checkout; THOR's machine pass decides them (S1's start);
 /// then an uncommitted edit removes every guarded line, so the next start
@@ -43,12 +47,7 @@ fn owner_queue_of(n: usize) -> Fx {
     let db = dir.path().join("thor.db");
     let root = dir.path().join("fxp");
     std::fs::create_dir_all(&root).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
-    git(&root, &["config", "core.hooksPath", &hooks.to_string_lossy()]);
-    git(&root, &["config", "user.email", "fixture@example.invalid"]);
-    git(&root, &["config", "user.name", "fixture"]);
     std::fs::write(root.join(serve::project::MARKER_FILE_NAME), "fxp\n").unwrap();
     for i in 0..n {
         std::fs::write(root.join(format!("notes-{i}.md")), format!("keep line {i}\nplain line\n")).unwrap();
@@ -135,7 +134,7 @@ fn session_start(fx: &Fx, agent: Option<&str>) -> String {
     }
     let home = fx.dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&fx.db)
         .arg("hook")
