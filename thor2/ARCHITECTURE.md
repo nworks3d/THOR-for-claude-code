@@ -77,6 +77,7 @@ starts with `use super::*;`, and an item shared between files is `pub(crate)`.
 - `mcp/src/render.rs`: the text of an answer: the lookup list and its size cap, the history lines, and the code-answer drift line.
 - `mcp/src/verdicts.rs`: the mark reply, what the server remembers of each verdict it wrote, and when a revise sets a verdict aside.
 - `mcp/src/tests/`: the unit tests, one file per behaviour; `mod.rs` holds the fixtures more than one file uses.
+- `mcp/tests/common/mod.rs`, `mcp/tests/evaluation_support/mod.rs`, `mcp/tests/two_tracks_support/mod.rs`: the fixtures the integration tests share (the session and its hooks, the evaluation fixtures, the two-tracks helpers); each large behaviour is split over a pair of test files that mount them.
 
 ## How code is written here
 
