@@ -254,15 +254,41 @@ pub fn parse_defender(text: &str) -> Vec<String> {
     out
 }
 
+/// How long the Defender query may take before it is given up (it runs from a hook and from `doctor`).
+#[cfg(windows)]
+const DEFENDER_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Windows Defender's detection history, read-only and without a window, only
 /// when Windows lets this user read it (it may not without administrator
 /// rights; then nothing is said). The THOR file names it shows.
 #[cfg(windows)]
 pub fn defender_names() -> Vec<String> {
     let script = "try { Get-MpThreatDetection -ErrorAction Stop | ForEach-Object { $_.Resources } } catch {}";
-    match thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() {
-        Ok(out) => parse_defender(&String::from_utf8_lossy(&out.stdout)),
-        Err(_) => Vec::new(),
+    let mut command = std::process::Command::new("powershell");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let Ok(mut child) = thor_core::process::without_console_window(&mut command).spawn() else { return Vec::new() };
+    let Some(mut stdout) = child.stdout.take() else { return Vec::new() };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut bytes);
+        let _ = sender.send(bytes);
+    });
+    match receiver.recv_timeout(DEFENDER_LIMIT) {
+        Ok(bytes) => {
+            let _ = child.wait();
+            parse_defender(&String::from_utf8_lossy(&bytes))
+        }
+        Err(_) => {
+            // A PowerShell that does not answer must not hold a hook for ever.
+            let _ = child.kill();
+            let _ = child.wait();
+            Vec::new()
+        }
     }
 }
 
