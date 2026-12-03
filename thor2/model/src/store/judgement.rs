@@ -451,6 +451,7 @@ pub struct NoteRead {
 pub fn record_note_read(store: &mut EventStore, session_id: &str, actor: SystemActor, read: &NoteRead) -> Result<Option<Event>, WriteError> {
     if actor.name() != ATTESTER_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("a note read is recorded by THOR's attester only, not by '{}'", actor.name()),
             fix: "let the Stop hook record it (serve::attest::record_note_reads)".to_string(),
         }));

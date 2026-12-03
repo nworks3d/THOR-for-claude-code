@@ -490,7 +490,7 @@ fn an_open_point_cannot_lose_its_tag_or_its_carry_by_revise() {
     declare(&mut store, "s", "l", "a", &open_point("open-h-1", "hh")).unwrap();
     let existing = show(&store, "open-h-1").unwrap();
     let mut untagged = existing.clone();
-    untagged.tags = vec!["from-report:eval-hh-1".to_string()];
+    untagged.tags = vec!["unrelated".to_string()];
     assert!(revise(&mut store, "s", "l", "a", &existing, &untagged).is_err(), "dropping the tag must be refused");
 
     let mut carried = existing.clone();

@@ -57,7 +57,8 @@ pub(crate) fn secret_ground(existing: Option<&Item>, item: &Item) -> Result<(), 
         "store WHERE the secret lives (the file or the variable name, for example 'the STRIPE_KEY variable in .env'), \
          never its value; and if this value was real, rotate it now, because the log keeps every write and the daily \
          backup copies it, so a stored secret can never be removed. This is refused with no override",
-    ))
+    )
+    .of_kind(RefusalKind::TextCarriesASecret))
 }
 
 /// `symbol_only_allowed` and `carried_bindings` are the two things about an
@@ -81,7 +82,8 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
         problems.push(Refusal::new(
             format!("{kind} with no binding can never fire"),
             "give it at least one binding: Moment(<action>), a Target, or Always",
-        ));
+        )
+        .of_kind(RefusalKind::RuleWithNoBinding));
     }
     // Ground 26: a project binding reaches only a prompt in which the owner
     // types the project's name. It never reaches a tool call, so a weighted
@@ -104,7 +106,8 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
             "bind it to the file or command it is about, or to the moment it applies at; pin it (Always) only if it \
              must show at every session start, which costs tokens in every session; or set severity house_style if a \
              prompt that names the project is enough, or write it as a Report",
-        ));
+        )
+        .of_kind(RefusalKind::WeightedItemBoundOnlyToAProject));
     }
     // Ground 20: an anchor that is ONLY a symbol is an anchor that never fires.
     //
@@ -136,7 +139,8 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
         problems.push(Refusal::new(
             format!("a {:?} has no falsifier - nothing says what observation would prove it wrong", item.kind),
             "add a falsifier: one sentence naming the observation that would make this fact false, or write it as a Report instead if it never goes stale",
-        ));
+        )
+        .of_kind(RefusalKind::RuleOrOrientationWithoutFalsifier));
     }
     // THE TEETH QUESTION IS NOT ASKED HERE (the two tracks): a heavy or concrete
     // rule is not refused for lacking a check or a `no-literal:<why>` tag. Every
@@ -155,7 +159,8 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
                 crate::store::TEETH_NOTE_TAG
             ),
             "write it through remember/revise so THOR can try the new one",
-        ));
+        )
+        .of_kind(RefusalKind::NoteCarriesACheck));
     }
     // THE FRICTION THIS REWORDING CLOSES, measured across three independent
     // sessions this refusal cost about seventeen rewrites in
@@ -205,7 +210,8 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
                     item.kind
                 ),
                 fix,
-            ));
+            )
+            .of_kind(RefusalKind::TextOverCharLimit));
         }
     }
     // GROUND 25: a NEW Moment binding to an action nothing in `serve` ever
@@ -239,20 +245,20 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
 pub(crate) fn combined(problems: Vec<Refusal>) -> Refusal {
     let count = problems.len();
     // Both halves carry every entry, and the PROBLEM half carries the original
-    // problem sentences verbatim. That is load-bearing:
-    // `serve::migrate::classify_refusal` labels a refusal by matching fixed
-    // template wording in `problem`, so hiding the sentences in `fix` would
-    // silently reclassify every multi-problem item as unrecognised. Only
+    // problem sentences verbatim. The combined refusal
+    // carries the lowest `RefusalKind` of its parts, so a caller that counts
+    // refusals by ground still counts a multi-problem item once. Only
     // `shape_problems`'s own independent grounds reach here, and none of
     // them interpolates a user-supplied value (ground 25's `{action:?}` is
-    // a closed enum's own Debug spelling, never arbitrary text), so this
-    // cannot leak a path or a host into a label.
+    // a closed enum's own Debug spelling, never arbitrary text).
     let problems_text: Vec<String> =
         problems.iter().enumerate().map(|(i, r)| format!("({}) {}", i + 1, r.problem)).collect();
     let fixes_text: Vec<String> =
         problems.iter().enumerate().map(|(i, r)| format!("({}) {}", i + 1, r.fix)).collect();
+    let first_ground = problems.iter().map(|r| r.kind).min().unwrap_or_default();
     Refusal::new(
         format!("this item has {count} problems, all fixable in one pass: {}", problems_text.join("; ")),
         fixes_text.join("; "),
     )
+    .of_kind(first_ground)
 }

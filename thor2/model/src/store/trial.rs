@@ -571,6 +571,7 @@ pub fn prospective_a4_cutoff(store: &EventStore) -> anyhow::Result<i64> {
 pub fn record_a4_cutoff(store: &mut EventStore, actor: SystemActor, cutoff: i64) -> Result<i64, WriteError> {
     if actor.name() != RETEST_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("the A4 cutoff is recorded by THOR's retest only, not by '{}'", actor.name()),
             fix: "let `serve retest --apply` record it when it first counts an old contains check".to_string(),
         }));
@@ -581,6 +582,7 @@ pub fn record_a4_cutoff(store: &mut EventStore, actor: SystemActor, cutoff: i64)
     let last = store.log_tip().map_err(|e| WriteError::Store(e.into()))?;
     if !(0..=last).contains(&cutoff) {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an A4 cutoff at log seq {cutoff} lies outside the log (its last event is seq {last})"),
             fix: "run `serve retest --apply` again: it reads the log afresh".to_string(),
         }));

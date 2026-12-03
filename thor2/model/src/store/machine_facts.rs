@@ -335,6 +335,7 @@ pub fn record_hook_fault(
 ) -> Result<Option<Event>, WriteError> {
     if actor.name() != ATTESTER_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("a hook failure is recorded by THOR's attester only, not by '{}'", actor.name()),
             fix: "let the Stop hook record it (serve::attest::record_hook_faults)".to_string(),
         }));

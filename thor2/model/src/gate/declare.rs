@@ -162,13 +162,15 @@ pub(crate) fn declare_inner(
                 item.kind
             ),
             "drop expires and revise it when it changes; only a Report may expire",
-        ));
+        )
+        .of_kind(RefusalKind::ExpiresOnAKindThatNeverExpires));
     }
     if matches!(item.kind, Kind::Report | Kind::Chunk) && !item.bindings.is_empty() {
         return Err(Refusal::new(
             format!("a {:?} carries a binding, but archive material may never reach a gate", item.kind),
             "drop the binding (Moment, Target and Always are all refused here) - archive material is found by searching, never served at a moment of action",
-        ));
+        )
+        .of_kind(RefusalKind::ArchiveKindWithABinding));
     }
     // The char limit exists so text stays readable "at the moment of
     // action" (see MAX_TEXT_CHARS's own doc comment) - which is exactly
@@ -334,7 +336,7 @@ pub(crate) fn declare_inner(
     // narrowing is exactly what lets a Grep call searching for the
     // trigger text trip the very rule watching for it, and a comment merely
     // mentioning the trigger trip it too (see `serve::absent_guard::
-    // find_requires_violation`'s own doc comment for both, reproduced as
+    // find_requires_violation_in`'s own doc comment for both, reproduced as
     // tests). The fix removed that content match entirely: reach and trigger
     // are now decided the SAME way a Command anchor already is, against the
     // real command or the tool's own name - and Always names neither. Bound
@@ -355,7 +357,7 @@ pub(crate) fn declare_inner(
     //
     // Ground 23 just above already forces every `Requires` check onto a
     // Command binding, and the serve-time guard (`serve::absent_guard::
-    // find_requires_violation`) now decides REACH entirely from those
+    // find_requires_violation_in`) now decides REACH entirely from those
     // bindings - `when` is never compared against a real call at all any
     // more (see that function's own doc comment). MEASURED on the owner's
     // own store before that fix: `zwerm-noemt-altijd-een-model` is bound to
@@ -394,7 +396,7 @@ pub(crate) fn declare_inner(
     // names none of the bindings is now read as a literal INSIDE the bound
     // command: the rule stays bound to `ssh`, and demands its answers only
     // from a call that carries the literal (`serve::absent_guard::
-    // find_requires_violation`). Such a trigger must be specific enough to
+    // find_requires_violation_in`). Such a trigger must be specific enough to
     // mean something inside a command - see `inner_trigger_is_specific` -
     // and the item still needs a Command binding for it to live in.
     // GROUND 24b: an exemption of a `requires` check is the owner's choice to
@@ -481,7 +483,8 @@ pub(crate) fn declare_inner(
         return Err(Refusal::new(
             "a Lookup has no key",
             "give it a key - a Lookup is only ever served in answer to an explicit request for that key",
-        ));
+        )
+        .of_kind(RefusalKind::LookupWithoutKey));
     }
     for binding in &item.bindings {
         // A binding the item already carried is not judged again: a revise that

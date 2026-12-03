@@ -108,6 +108,7 @@ pub fn write_machine_point(
 ) -> Result<Option<Event>, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an open point is written by THOR's eval-machine only, not by '{}'", actor.name()),
             fix: "let the evaluation start write it (serve::eval_session::machine_pass)".to_string(),
         }));
@@ -170,6 +171,7 @@ pub fn retract_machine_point(
 ) -> Result<Option<Event>, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR || !is_machine_point_id(id) {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{id}' is not an open point THOR's eval-machine may close as '{}'", actor.name()),
             fix: "let the evaluation start close it (serve::eval_session::machine_pass)".to_string(),
         }));

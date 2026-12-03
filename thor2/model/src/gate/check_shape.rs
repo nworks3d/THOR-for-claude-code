@@ -194,7 +194,7 @@ pub(crate) fn same_trigger_words(when: &str, binding: &str) -> bool {
 /// (`same_trigger_words`): then every call reaching a binding is the trigger.
 /// When it names none, the trigger is a literal INSIDE the bound command, and
 /// only a call that carries it is (see ground 24). The one definition both
-/// the write gate and `serve::absent_guard::find_requires_violation` read.
+/// the write gate and `serve::absent_guard::find_requires_violation_owned` read.
 pub fn requires_trigger_names_a_binding(when: &str, bindings: &[Binding]) -> bool {
     bindings.iter().any(|b| matches!(b, Binding::Target { kind: TargetKind::Command, value } if same_trigger_words(when, value)))
 }

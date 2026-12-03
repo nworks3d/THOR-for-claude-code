@@ -285,7 +285,8 @@ pub fn check_names_its_literals(item: &Item, file: Option<&str>) -> Result<(), R
                  guards only the path the rule is anchored to"
             ),
             format!("anchor the rule to '{path}' (a path or dir target with exactly that value), or drop the check"),
-        ));
+        )
+        .of_kind(RefusalKind::CheckLiteralNotNamedInText));
     }
     let mut problems = Vec::new();
     if let Some(Check::Requires { when, .. }) = &item.check {
@@ -340,7 +341,8 @@ pub fn check_names_its_literals(item: &Item, file: Option<&str>) -> Result<(), R
             )),
         }
     }
-    Err(Refusal::new(problems.join("; "), fix))
+    let kind = if literals.is_empty() { RefusalKind::CheckTriggerNotNamedInText } else { RefusalKind::CheckLiteralNotNamedInText };
+    Err(Refusal::new(problems.join("; "), fix).of_kind(kind))
 }
 
 /// THE A4 GROUND: a Rule or

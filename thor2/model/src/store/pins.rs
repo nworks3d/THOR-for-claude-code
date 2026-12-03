@@ -95,6 +95,7 @@ pub(super) fn place_bound_pin_refusal(candidates: &[(String, Item)], item: &Item
         return None;
     }
     Some(Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{}' is about one place (it is bound to a file, directory, command, symbol, route or host) and this write would also pin it. \
              A rule about one place binds to that place and arrives when it is needed; the session start block is for rules that hold \
@@ -170,6 +171,7 @@ pub(super) fn standing_overflow_refusal(candidates: &[(String, Item)], item: &It
         None => "the session start block (the global pinned facts)".to_string(),
     };
     Some(Refusal {
+        kind: Default::default(),
         problem: format!(
             "{whose} would be {after} bytes with this write, over the {} bytes the standing rules may take in a session start (the rest is kept for two lines that must always \
              be shown), so a standing rule would be cut from it and only named. {} pinned fact(s) stand in it, this one included; \
@@ -210,6 +212,7 @@ pub(super) fn overflow_budget_refusal(candidates: &[(String, Item)], item: &Item
         None => "the global overflow pins".to_string(),
     };
     Some(Refusal {
+        kind: Default::default(),
         problem: format!(
             "{whose} would be {after} bytes with this write, over the {limit} bytes the first prompt of a conversation may carry, so \
              an overflow pin would be cut. {} overflow pin(s) stand there, this one included.",

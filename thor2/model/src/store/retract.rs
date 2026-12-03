@@ -52,6 +52,7 @@ pub fn archive<'a>(
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: "an archive with no reason".to_string(),
             fix: "say why this item can no longer fire - six weeks later nobody can tell a \
                   deliberate archive from an accident without it"
@@ -60,12 +61,14 @@ pub fn archive<'a>(
     }
     if reason.chars().count() > ARCHIVE_REASON_LIMIT {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("the reason is {} characters", reason.chars().count()),
             fix: format!("keep it under {ARCHIVE_REASON_LIMIT}: it becomes a tag, and search matches on tags"),
         }));
     }
     if reason.contains(',') || reason.contains('\n') || reason.contains('\r') {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: "the reason contains a comma or a line break".to_string(),
             fix: "write it as one plain phrase - it becomes a single tag".to_string(),
         }));
@@ -74,6 +77,7 @@ pub fn archive<'a>(
     let existing = show(store, entity_id).map_err(|e| WriteError::Store(anyhow::anyhow!("{e}")))?;
     if !existing.kind.can_fire() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{entity_id}' is already archive material ({:?})", existing.kind),
             fix: "nothing to do - it does not claim to fire".to_string(),
         }));
@@ -88,6 +92,7 @@ pub fn archive<'a>(
         };
         if still_live {
             return Err(WriteError::Refused(Refusal {
+                kind: Default::default(),
                 problem: format!("'{entity_id}' carries a runnable check"),
                 fix: "a rule that can prove itself is the only kind that can ever block a wrong \
                       write; settle or clear the check first if archiving it is really the intent"
@@ -97,6 +102,7 @@ pub fn archive<'a>(
     }
     if existing.tags.iter().any(|t| t == DELIBERATE_ANCHOR_TAG) {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{entity_id}' anchors at something deliberately absent"),
             fix: "its anchor is not decay - it is there so the rule fires the moment that file \
                   appears or is touched; drop the deliberate-anchor tag first if that has really \
@@ -144,12 +150,14 @@ pub fn restore_deliberate_anchor<'a>(
     let existing = show(store, entity_id).map_err(|e| WriteError::Store(anyhow::anyhow!("{e}")))?;
     if existing.kind.can_fire() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{entity_id}' is not archived ({:?})", existing.kind),
             fix: "nothing to restore - it already fires".to_string(),
         }));
     }
     if !kind.can_fire() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("{kind:?} is not a kind that fires"),
             fix: "restore it as a Rule or an Orientation, or leave it archived".to_string(),
         }));
@@ -269,6 +277,7 @@ pub(super) fn retract_gated<'a>(
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: "a retraction with no reason".to_string(),
             fix: "say why this item is wrong or no longer applies - a future reader cannot tell \
                   a deliberate removal from an accident without it"
@@ -299,6 +308,7 @@ pub(super) fn retract_gated<'a>(
                     )
                 };
                 return Err(WriteError::Refused(Refusal {
+                    kind: Default::default(),
                     problem: format!(
                         "'{entity_id}' is marked {} and the reason '{reason}' says nothing about this rule - it would \
                          fit any rule in the store",
@@ -419,6 +429,7 @@ pub(super) fn retract_would_lose_a_check(store: &EventStore, id: &str, item: &It
         return None;
     }
     Some(Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{id}' carries a check that bites ({}), and retracting it would lose that check: the reason names no \
              live item whose check covers it",

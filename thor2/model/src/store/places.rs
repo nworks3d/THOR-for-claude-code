@@ -86,6 +86,7 @@ pub(super) fn full_reliable_anchor(candidates: &[(String, Item)], item: &Item, b
             .collect::<Vec<_>>()
             .join("; ");
         return Some(Refusal {
+            kind: Default::default(),
             problem: format!(
                 "{} already holds {} live fact(s) for the {} place(s) a block ever has, so this \
                  write guarantees a displacement - its own, or one of theirs: {named}",

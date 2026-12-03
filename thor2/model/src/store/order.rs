@@ -112,6 +112,7 @@ pub(super) fn guard_order_note(store: &EventStore, actor_name: &str, id: &str) -
         return Ok(());
     }
     Err(WriteError::Refused(Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{ORDER_NOTE_ID}' cannot be retracted, revised or unpinned yet: nothing THOR checked itself shows that the \
              person was offered to put their earlier work in order, and answered"

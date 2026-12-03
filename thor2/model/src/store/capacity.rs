@@ -352,6 +352,7 @@ pub fn capacity(store: &EventStore, item: &Item) -> anyhow::Result<Capacity> {
             })
             .unwrap_or_default();
         return Ok(Capacity::DeadOnArrival(Refusal {
+            kind: Default::default(),
             problem: format!(
                 "every binding on this item is already full of heavier rivals, so it can never \
                  reach a block: {worst}"

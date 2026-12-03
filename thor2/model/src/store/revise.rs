@@ -211,6 +211,7 @@ pub(super) fn teeth_tag_ground(before: Option<&Item>, updated: &Item, trial: Opt
             continue;
         }
         return Err(Refusal {
+            kind: Default::default(),
             problem: format!("'{tag}' starts with '{TEETH_TAG_PREFIX}', which only THOR's own trial writes"),
             fix: "drop it from the tags - write the rule through remember or revise, and THOR tries it and adds the \
                   one label its verdict implies"
@@ -232,6 +233,7 @@ pub(super) fn old_stock_ground(actor: Option<&str>, trial: Option<&TrialRecord>)
         return Ok(());
     }
     Err(Refusal {
+        kind: Default::default(),
         problem: format!(
             "this write carries THOR's mark that an old contains check ('{}' in {}) counts as a tooth although the \
              text does not name it - only THOR's retest writes that mark, on a rule that already exists",
