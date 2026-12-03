@@ -41,7 +41,9 @@ pub fn unjudged_line(db: &Path) -> String {
     // excludes them: "did it belong where it fired" is already answered by
     // the owner having pinned it. Counting them would make this line
     // disagree with the mechanism it exists to report on.
-    let live = live_items_of(&store, db);
+    let Ok(live) = live_items_of(&store, db) else {
+        return "unjudged: the log could not be read, not checked".to_string();
+    };
     let pinned: std::collections::HashSet<String> = live
         .iter()
         .filter(|li| li.item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always)))

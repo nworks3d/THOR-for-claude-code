@@ -79,7 +79,8 @@ pub(crate) fn refuse_a_new_collection(
         return Ok(());
     }
     let Some(wanted) = filed_under(item) else { return Ok(()) };
-    let known = serve::lookup::catalog(store);
+    let known = serve::lookup::catalog(store)
+        .map_err(|e| format!("REFUSED: the memory could not be read ({e:#}), so the project of this write cannot be checked. Nothing was written."))?;
     // Judged by the items an assistant can move: a spelling only THOR's own
     // records use, beside a real one, is not an existing project.
     let resolvable = model::store::resolvable_scope_counts(store);

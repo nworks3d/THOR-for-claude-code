@@ -555,7 +555,7 @@ fn main() -> anyhow::Result<()> {
     let mut checked: Vec<CheckedRow> = Vec::new();
     let mut unresolved: Vec<UnresolvedRow> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         let id = live.id;
         let item = live.item;
         if !item.kind.can_fire() {

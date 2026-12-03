@@ -110,7 +110,7 @@ fn tempting_chunk(id: &str) -> Item {
 /// fixed set of inputs, so growth of the store can be compared byte for
 /// byte. Empty string stands for "nothing rendered" (0 bytes).
 fn capture_three_surfaces(db: &EventStore) -> (String, String, String) {
-    let candidates = live::live_items(db);
+    let candidates = live::live_items(db).unwrap();
 
     let start_items = session_start::select(&candidates, Some("contract-project"));
     let start_block = session_start::render(&start_items).unwrap_or_default();
@@ -204,7 +204,7 @@ fn a_report_or_a_chunk_never_appears_in_an_injection_surface() {
     let body = model::store::canonical_body(&bypassed_report_with_a_real_binding).unwrap();
     db.append_event("s", "l", "a", EventKind::FactCreated, &bypassed_report_with_a_real_binding.id, None, &body).unwrap();
 
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
     let archive_ids = ["report-1", "chunk-1", "bypassed-report-1"];
 
     // Surface 1: session start.
@@ -268,7 +268,7 @@ fn a_non_technical_topic_is_findable_via_lookup_even_from_a_session_inside_a_pro
 
     // Lookup takes no project argument at all (see serve::lookup's own doc
     // comment) - the resolved project above has no bearing on it whatsoever.
-    let hits = lookup::search(&db, "thermostat");
+    let hits = lookup::search(&db, "thermostat").unwrap();
     assert_eq!(hits.len(), 1, "a non-technical topic filed globally must be findable regardless of the session's own project");
     assert_eq!(hits[0].id, "office-1");
 }
@@ -298,7 +298,7 @@ fn session_start_delivers_the_full_global_and_project_standing_rules_uncapped() 
     // A different project's standing rule must never leak in either.
     store::declare(&mut db, "s", "l", "a", &rule_always("other-project-rule", Some("some-other-project"))).unwrap();
 
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
     let items = session_start::select(&candidates, Some("widget-factory"));
     assert_eq!(items.len(), 10, "expected every global plus every widget-factory rule, none capped, none missing");
 
@@ -321,7 +321,7 @@ fn the_moment_surface_still_fires_for_a_real_action() {
 
     let mut input = ServeInput::default();
     input.add_command("git push --force origin main");
-    let served = serve::serve(&db, &input);
+    let served = serve::serve(&db, &input).unwrap();
 
     assert!(
         served.selection.shown.iter().any(|r| r.id == "push-guard"),
@@ -466,12 +466,12 @@ fn nothing_is_lost_every_item_that_passes_the_gate_is_findable_afterward() {
         ("findable-report", "widget rollout"),
         ("findable-chunk", "widget_distinctive_marker"),
     ] {
-        let hits = lookup::search(&db, term);
+        let hits = lookup::search(&db, term).unwrap();
         assert!(hits.iter().any(|h| h.id == id), "{id} must be findable via lookup::search on '{term}': {:?}", hits.iter().map(|h| &h.id).collect::<Vec<_>>());
     }
 
     // The Lookup's own door: answered only by its key, never by search.
-    let by_key = lookup::by_key(&db, "widget-release-checklist");
+    let by_key = lookup::by_key(&db, "widget-release-checklist").unwrap();
     assert_eq!(by_key.map(|h| h.id), Some("findable-lookup".to_string()), "the Lookup must be findable by its own key");
 }
 
@@ -526,11 +526,11 @@ fn code_is_findable_via_lookup_with_its_provenance_and_unreachable_by_the_three_
     store::declare(&mut db, "s", "l", "a", &code_chunk).unwrap();
 
     // Reachable via lookup (surface 4).
-    let hits = lookup::search(&db, "widget_marker_9f2a");
+    let hits = lookup::search(&db, "widget_marker_9f2a").unwrap();
     assert!(hits.iter().any(|h| h.id == "code-chunk-1"), "the code chunk must be findable via lookup::search");
 
     // Unreachable via the three injection surfaces.
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
     let start_items = session_start::select(&candidates, None);
     assert!(start_items.iter().all(|r| r.id != "code-chunk-1"), "code must never reach session start");
 

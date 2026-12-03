@@ -83,7 +83,7 @@ pub fn disk_scripts(calls: &[CallRow], needles: &[String], deadline: Option<Inst
 
 /// [`probe`] that stops at `deadline`. The second answer is how many of the
 /// calls it looked at when it stopped early, `None` when it saw them all.
-pub fn probe_within(store: &EventStore, calls: &[CallRow], deadline: Option<Instant>) -> (Vec<RouteGap>, Option<usize>) {
+pub fn probe_within(store: &EventStore, calls: &[CallRow], deadline: Option<Instant>) -> anyhow::Result<(Vec<RouteGap>, Option<usize>)> {
     probe_with(store, calls, deadline, &DiskScripts::default())
 }
 
@@ -101,10 +101,10 @@ const CALLS_PER_CLOCK_CHECK: usize = 16;
 /// [`probe_within`] with the script files read from the disk (`disk_scripts`):
 /// a script on the disk decides over what the Write record says it held, and
 /// is one the hook reaches now.
-pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instant>, disk: &DiskScripts) -> (Vec<RouteGap>, Option<usize>) {
-    let rules = rules_of(store);
+pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instant>, disk: &DiskScripts) -> anyhow::Result<(Vec<RouteGap>, Option<usize>)> {
+    let rules = rules_of(store)?;
     if rules.is_empty() {
-        return (Vec::new(), None);
+        return Ok((Vec::new(), None));
     }
     let out_of_time = |seen: usize| seen.is_multiple_of(CALLS_PER_CLOCK_CHECK) && deadline.is_some_and(|d| Instant::now() >= d);
     let needles = needles_of(&rules);
@@ -113,7 +113,7 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
     let mut written = Written::default();
     for (seen, row) in calls.iter().enumerate() {
         if out_of_time(seen) {
-            return (Vec::new(), Some(0));
+            return Ok((Vec::new(), Some(0)));
         }
         if !is_writer(&row.tool) {
             continue;
@@ -139,7 +139,7 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
     let mut roots: std::collections::HashMap<Option<String>, Option<PathBuf>> = std::collections::HashMap::new();
     for (seen, row) in calls.iter().enumerate() {
         if out_of_time(seen) {
-            return (gaps_of(store, &rules, calls, found), Some(seen));
+            return Ok((gaps_of(store, &rules, calls, found), Some(seen)));
         }
         let text = call_text(row);
         let named: Vec<bool> = needles.iter().map(|n| text.contains(n)).collect();
@@ -220,5 +220,5 @@ pub fn probe_with(store: &EventStore, calls: &[CallRow], deadline: Option<Instan
             }
         }
     }
-    (gaps_of(store, &rules, calls, found), None)
+    Ok((gaps_of(store, &rules, calls, found), None))
 }

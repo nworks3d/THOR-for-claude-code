@@ -59,7 +59,7 @@ fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
         let store_handle = EventStore::new(&db_path).unwrap();
         let mut input = ServeInput::default();
         input.add_moment(Action::Push);
-        let served = serve::serve(&store_handle, &input);
+        let served = serve::serve(&store_handle, &input).unwrap();
         assert!(served.all.iter().any(|r| r.id == "cli-mark-1"), "fixture sanity: it applies before the mark");
     }
 
@@ -77,7 +77,7 @@ fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
     let store_handle = EventStore::new(&db_path).unwrap();
     let mut input = ServeInput::default();
     input.add_moment(Action::Push);
-    let served = serve::serve(&store_handle, &input);
+    let served = serve::serve(&store_handle, &input).unwrap();
     assert!(
         served.all.iter().any(|r| r.id == "cli-mark-1"),
         "and it still applies after the mark - a mark never removes anything either"

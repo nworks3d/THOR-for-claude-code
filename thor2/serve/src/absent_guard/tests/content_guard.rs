@@ -153,7 +153,7 @@ fn a_forbidden_literal_written_to_a_different_file_is_not_blocked() {
 
     let mut input = crate::input::ServeInput::default();
     input.add_file("OTHER.md");
-    let candidates = crate::live::candidates_for(&db, &input);
+    let candidates = crate::live::candidates_for(&db, &input).unwrap();
     let ranked = crate::rank::select(&candidates, &input);
     assert!(ranked.is_empty(), "fixture sanity: an unrelated file must not even match the binding");
 

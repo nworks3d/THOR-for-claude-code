@@ -576,3 +576,46 @@ fn the_lookup_description_says_no_clear_hit_is_not_an_answer() {
         "{description}"
     );
 }
+
+/// An unreadable log is an error the caller sees, never "no matches": a guard or an assistant that
+/// reads "no matches" from a memory it could not read would go on as if nothing were stored.
+#[tokio::test]
+async fn a_lookup_says_the_memory_could_not_be_read_instead_of_no_matches() {
+    let srv = server_knowing(&["test-project"]);
+    stored(&srv, "octopus-rule", "An octopus rule that is stored before the log breaks.").await;
+    srv.store.lock().unwrap().conn_mut().execute_batch("DROP TABLE event").unwrap();
+
+    let ask = |scope: Option<&str>, query: Option<&str>, key: Option<&str>| LookupArgs {
+        scope: scope.map(str::to_string),
+        query: query.map(str::to_string),
+        key: key.map(str::to_string),
+        kind: None,
+        include_evaluations: None,
+    };
+    for (what, args) in [
+        ("a query", ask(None, Some("octopus"), None)),
+        ("a key", ask(None, None, Some("octopus-key"))),
+        ("the catalogue", ask(None, None, None)),
+        ("a scope", ask(Some("test-project"), None, None)),
+    ] {
+        let reply = srv.lookup(Parameters(args)).await;
+        assert!(reply.contains("could not be read"), "{what}: {reply}");
+        assert!(!reply.contains("no matches"), "{what}: an unreadable memory is not an empty one: {reply}");
+    }
+}
+
+/// One fold per lookup: the same slice of live items feeds the literal search and its
+/// meaning-aware companion, so the answer is what the plain search gives for the same store.
+/// (There is no counter seam on the fold, so this proves equal behaviour, not the count: that
+/// `literal_leg` takes `&[LiveItem]` and cannot fold is the type-level half of the proof.)
+#[tokio::test]
+async fn a_lookup_answers_what_one_search_over_the_same_store_answers() {
+    let srv = server_knowing(&["test-project"]);
+    stored(&srv, "walrus-rule", "A walrus rule that the lookup must find.").await;
+    let reply = srv
+        .lookup(Parameters(LookupArgs { scope: None, query: Some("walrus".to_string()), key: None, kind: None, include_evaluations: None }))
+        .await;
+    let direct = serve::lookup::search(&srv.store.lock().unwrap(), "walrus").unwrap();
+    assert_eq!(direct.len(), 1);
+    assert!(reply.contains(&direct[0].id) && reply.contains("A walrus rule that the lookup must find."), "{reply}");
+}

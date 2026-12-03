@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
     let mut hits = Vec::new();
     let mut global_fireable = 0usize;
     let mut anchored = 0usize;
-    for li in serve::live::live_items(&store).iter().filter(|li| li.item.kind.can_fire()) {
+    for li in serve::live::live_items(&store)?.iter().filter(|li| li.item.kind.can_fire()) {
         if li.item.project.is_some() {
             continue;
         }

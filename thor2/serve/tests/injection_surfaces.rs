@@ -83,7 +83,7 @@ fn tempting_report(id: &str) -> Item {
 /// render functions' own `None` - kept as `String` so `assert_eq!` compares
 /// plain bytes, not an `Option` wrapper.
 fn capture(db: &EventStore) -> (String, String, String) {
-    let candidates = live::live_items(db);
+    let candidates = live::live_items(db).unwrap();
 
     let start_items = session_start::select(&candidates, Some("thor2"));
     let start_block = session_start::render(&start_items).unwrap_or_default();
@@ -110,7 +110,7 @@ fn a_report_never_appears_on_any_injection_surface() {
     store::declare(&mut db, "s", "l", "a", &rule_moment("moment-1", Action::Push)).unwrap();
     store::declare(&mut db, "s", "l", "a", &tempting_report("report-1")).unwrap();
 
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
 
     // Surface 1: session start.
     let start_items = session_start::select(&candidates, Some("thor2"));
@@ -204,7 +204,7 @@ fn a_prompt_that_resolves_to_nothing_gets_an_empty_block() {
     )
     .unwrap();
 
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
     let input = prompt::resolve(
         "What do you think the weather will be like this weekend, in general?",
         &candidates,
@@ -241,7 +241,7 @@ fn a_heavy_note_ranks_exactly_as_the_same_rule_did() {
     let ranked = |db: &EventStore| -> Vec<(String, Option<Severity>)> {
         let mut input = ServeInput::default();
         input.add_moment(Action::Push);
-        rank::select(&live::live_items(db), &input).into_iter().map(|r| (r.id.clone(), r.item.severity)).collect()
+        rank::select(&live::live_items(db).unwrap(), &input).into_iter().map(|r| (r.id.clone(), r.item.severity)).collect()
     };
 
     let mut before = EventStore::in_memory().unwrap();
@@ -255,7 +255,7 @@ fn a_heavy_note_ranks_exactly_as_the_same_rule_did() {
     let retest = serve::teeth::retest(&after, None, "moment-1", &corpus).unwrap();
     serve::teeth::apply_as_retest(&mut after, &retest).unwrap();
 
-    let note = live::live_items(&after).into_iter().find(|li| li.id == "moment-1").unwrap();
+    let note = live::live_items(&after).unwrap().into_iter().find(|li| li.id == "moment-1").unwrap();
     assert_eq!(note.item.tags, vec!["teeth:note".to_string()], "the trial put it on the note track");
     assert!(note.item.check.is_none(), "a note carries no check");
     assert_eq!(note.item.severity, Some(Severity::Irreversible), "a note keeps its severity");

@@ -3,6 +3,12 @@
 use super::*;
 use model::store;
 
+// The functions under test return a Result (an unreadable log is an error, never an empty
+// answer); these fixtures read a log that is there, so the shim unwraps.
+fn search(store: &EventStore, query: &str) -> Vec<LookupHit> {
+    crate::lookup::search::search(store, query).unwrap()
+}
+
 fn report(id: &str, text: &str) -> Item {
     Item {
         id: id.to_string(),
@@ -33,7 +39,7 @@ fn falls_back_to_plain_search_when_no_model_is_present() {
     let vectors_path = vectors_dir.path().join("v.db");
 
     let plain = search(&db, "bbq");
-    let best_effort = search_best_effort(&db, &vectors_path, Some(empty_model_dir.path()), "bbq");
+    let best_effort = search_best_effort(&db, &vectors_path, Some(empty_model_dir.path()), "bbq").unwrap();
     assert_eq!(best_effort.iter().map(|h| &h.id).collect::<Vec<_>>(), plain.iter().map(|h| &h.id).collect::<Vec<_>>());
     assert_eq!(best_effort.len(), 1, "the fixture's own text match must still be found");
 }
@@ -65,7 +71,7 @@ fn refuses_a_vector_sidecar_with_a_mismatched_model_id() {
     }
 
     let plain = search(&db, "thermostat");
-    let best_effort = search_best_effort(&db, &vectors_path, Some(model_dir.path()), "thermostat");
+    let best_effort = search_best_effort(&db, &vectors_path, Some(model_dir.path()), "thermostat").unwrap();
     assert_eq!(
         best_effort.iter().map(|h| &h.id).collect::<Vec<_>>(),
         plain.iter().map(|h| &h.id).collect::<Vec<_>>(),
@@ -114,8 +120,8 @@ fn search_best_effort_cached_reuses_the_same_cache_slot_across_two_calls() {
 
     let plain = search(&db, "thermostat");
     let mut cache = None;
-    let first = search_best_effort_cached(&db, &vectors_path, Some(model_dir.path()), "thermostat", &mut cache);
-    let second = search_best_effort_cached(&db, &vectors_path, Some(model_dir.path()), "thermostat", &mut cache);
+    let first = search_best_effort_cached(literal_leg(&live_items(&db).unwrap(), "thermostat"), &vectors_path, Some(model_dir.path()), "thermostat", &mut cache);
+    let second = search_best_effort_cached(literal_leg(&live_items(&db).unwrap(), "thermostat"), &vectors_path, Some(model_dir.path()), "thermostat", &mut cache);
 
     assert_eq!(first.iter().map(|h| &h.id).collect::<Vec<_>>(), plain.iter().map(|h| &h.id).collect::<Vec<_>>());
     assert_eq!(
@@ -163,7 +169,7 @@ fn an_expired_report_is_held_back_from_search() {
     model::store::declare(&mut db, "s", "l", "a", &report_expiring("stale-1", "2020-01-01", "the courier rollout and why it was rolled back")).unwrap();
     model::store::declare(&mut db, "s", "l", "a", &report_expiring("fresh-1", "2099-01-01", "how the NAS replica was sized for the estimator")).unwrap();
 
-    let (hits, withheld) = search_with_expired(&db, "settled report");
+    let (hits, withheld) = search_with_expired(&db, "settled report").unwrap();
     let ids: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
     assert_eq!(ids, vec!["fresh-1"], "the expired one must not come back as current");
     assert_eq!(withheld, 1, "and the caller must be able to say how many were held back");
@@ -192,7 +198,7 @@ fn a_malformed_expiry_expires_nothing() {
     db.append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, "odd-1", None, &body)
         .unwrap();
 
-    let (hits, withheld) = search_with_expired(&db, "settled report");
+    let (hits, withheld) = search_with_expired(&db, "settled report").unwrap();
     assert_eq!(withheld, 0, "an unreadable date retires nothing");
     assert!(hits.iter().any(|h| h.id == "odd-1"));
 }
@@ -265,7 +271,7 @@ fn explain_reports_a_literal_hit_as_literal_and_a_semantic_only_hit_as_meaning()
         .unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
+    let answer = explain_best_effort(&live_items(&db).unwrap(), &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
     let literal = answer.hits.iter().find(|h| h.id == "literal-hit").expect("the literal hit must be present");
     assert!(literal.literal, "the text-matching item must be marked literal");
     assert_eq!(literal.similarity, None, "a literal hit must never carry a cosine in the explain output");
@@ -299,7 +305,7 @@ fn explain_of_a_named_id_below_the_floor_says_so_and_names_the_floor() {
         vs.upsert_batch(&[("far-away".to_string(), "h1".to_string(), vector_at_cosine(&query_vec, below_floor))]).unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("far-away"));
+    let answer = explain_best_effort(&live_items(&db).unwrap(), &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("far-away"));
     match answer.target {
         Some(ExplainedTarget::BelowFloor { similarity, floor }) => {
             assert!((similarity - below_floor).abs() < 0.01, "expected the planted cosine back: {similarity}");
@@ -359,7 +365,7 @@ fn explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_o
         vs.upsert_batch(&rows).unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("cut-target"));
+    let answer = explain_best_effort(&live_items(&db).unwrap(), &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("cut-target"));
     match answer.target {
         Some(ExplainedTarget::CutByCap { similarity, cap, outscored_by }) => {
             assert!((similarity - cut_target_cosine).abs() < 0.01, "expected the planted cosine back: {similarity}");
@@ -403,8 +409,8 @@ fn explain_path_and_plain_search_best_effort_agree_on_ids_and_order() {
         .unwrap();
     }
 
-    let plain = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY);
-    let explained = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
+    let plain = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY).unwrap();
+    let explained = explain_best_effort(&live_items(&db).unwrap(), &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
     let plain_ids: Vec<&str> = plain.iter().map(|h| h.id.as_str()).collect();
     let explained_ids: Vec<&str> = explained.hits.iter().map(|h| h.id.as_str()).collect();
     assert_eq!(explained_ids, plain_ids, "one ranking, not two");
@@ -434,6 +440,6 @@ fn search_best_effort_can_answer_from_meaning_alone_when_nothing_matches_literal
     }
 
     assert!(search(&db, EXPLAIN_QUERY).is_empty(), "the fixture must not match literally at all");
-    let hits = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY);
+    let hits = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY).unwrap();
     assert_eq!(hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), vec!["meaning-only"]);
 }

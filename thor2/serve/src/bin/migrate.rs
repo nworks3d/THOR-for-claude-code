@@ -77,7 +77,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    let represented = migrate::source_facts_represented(&store);
+    let represented = match migrate::source_facts_represented(&store) {
+        Ok(represented) => represented,
+        Err(error) => {
+            eprintln!("the memory could not be read: {error:#}");
+            std::process::exit(1);
+        }
+    };
     println!("\nsource facts represented (via source: tag): {represented}");
 
     if !report.hard_errors.is_empty() {

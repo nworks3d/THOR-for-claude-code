@@ -643,7 +643,7 @@ fn main() {
         Command::LookupKey { key } => cmd_lookup_key(&cli.db, &key),
         Command::Catalog => {
             let store = open_store_or_die(&cli.db);
-            print!("{}", lookup::render_catalog(&lookup::catalog(&store)));
+            print!("{}", lookup::render_catalog(&read_or_die(lookup::catalog(&store))));
         }
         Command::Inventory { json, projects_dir, home, digest } => cmd_inventory(&cli.db, json, projects_dir, home, digest),
         Command::DecideEvaluation { session, project } => {
@@ -656,7 +656,7 @@ fn main() {
         }
         Command::Scope { name } => {
             let store = open_store_or_die(&cli.db);
-            print!("{}", lookup::render_scope(&name, &lookup::in_scope(&store, &name)));
+            print!("{}", lookup::render_scope(&name, &read_or_die(lookup::in_scope(&store, &name))));
         }
         Command::SearchCode { index_db, repo, query, limit } => cmd_search_code(&index_db, &repo, &query, limit),
         Command::WhereUsed { index_db, repo, name, limit } => cmd_where_used(&index_db, &repo, &name, limit),
@@ -679,6 +679,18 @@ fn main() {
 }
 
 // -------------------------------------------------------- human-facing CLI
+
+/// The answer of a read of the memory, or a plain line and exit code 1: a command that cannot
+/// read the memory says so and never prints an answer built from nothing.
+fn read_or_die<T>(read: anyhow::Result<T>) -> T {
+    match read {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("[THOR] the memory could not be read: {error:#}");
+            std::process::exit(1);
+        }
+    }
+}
 
 fn open_store_or_die(db_path: &Path) -> EventStore {
  match EventStore::new(db_path) {

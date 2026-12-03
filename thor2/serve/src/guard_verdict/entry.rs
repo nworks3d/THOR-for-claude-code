@@ -55,6 +55,22 @@ pub(crate) fn judged_in(
     cwd: Option<&Path>,
     owner: Option<absent_guard::OwnerWords>,
 ) -> Judgement {
+    let mut judged = judged_by_rules(live, tool_name, tool_input, project, root, cwd, owner);
+    // No rule could be read, so none was checked: the call is not refused (only a rule whose
+    // check ran may refuse), and the caller says so (`Judgement::unreadable`).
+    judged.unreadable = live.read_failure();
+    judged
+}
+
+fn judged_by_rules(
+    live: &Live,
+    tool_name: &str,
+    tool_input: Option<&Value>,
+    project: Option<&str>,
+    root: Option<&Path>,
+    cwd: Option<&Path>,
+    owner: Option<absent_guard::OwnerWords>,
+) -> Judgement {
     let file_path = tool_input.and_then(|t| t.get("file_path")).and_then(|v| v.as_str());
     let mut judged = file_write_in(live, tool_name, file_path, tool_input, project, root, cwd);
     crate::trace::point("rules: the file write was judged");
@@ -193,7 +209,7 @@ pub(crate) fn file_write_in(
         },
         false => Pools::default(),
     };
-    Judgement { verdict, pools }
+    Judgement { verdict, pools, unreadable: None }
 }
 
 /// The command guard (see `absent_guard`'s module doc comment, "THE COMMAND
@@ -273,7 +289,7 @@ pub(crate) fn tool_in(live: &Live, tool: &str, project: Option<&str>, tool_input
         repeat: Some(RepeatKey::Command(absent_guard::attempt_key(&anchor, Some(tool)))),
         reason,
     });
-    Judgement { verdict, pools: Pools::default() }
+    Judgement { verdict, pools: Pools::default(), unreadable: None }
 }
 
 pub(crate) fn command_in(
@@ -327,6 +343,7 @@ pub(crate) fn command_in(
                 repeat: None,
             }),
             pools: Pools::default(),
+            unreadable: None,
         };
     }
 
@@ -349,10 +366,10 @@ pub(crate) fn command_in(
         },
     );
     if !live.keeps_pools() {
-        return Judgement { verdict, pools: Pools::default() };
+        return Judgement { verdict, pools: Pools::default(), unreadable: None };
     }
     let pool = CommandPool { command: command.to_string(), items: owned(items), segments: call.segments.clone() };
-    Judgement { verdict, pools: Pools { file: None, command: Some(pool) } }
+    Judgement { verdict, pools: Pools { file: None, command: Some(pool) }, unreadable: None }
 }
 
 /// The conditional guard, and the only arm that catches an OMISSION: a live

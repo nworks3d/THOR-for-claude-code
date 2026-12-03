@@ -39,7 +39,7 @@ fn main() -> anyhow::Result<()> {
     let db = PathBuf::from(std::env::var("DUP_DB").expect("set DUP_DB - point it at a COPY"));
     let store = EventStore::open_existing(&db)?;
 
-    let items: Vec<_> = serve::live::live_items(&store)
+    let items: Vec<_> = serve::live::live_items(&store)?
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
         .collect();

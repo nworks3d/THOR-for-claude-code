@@ -112,7 +112,7 @@ fn remembered(w: &World) -> PullOptions {
 
 fn ids_in(db: &Path) -> Vec<String> {
     let store = EventStore::open_read_only(db).unwrap();
-    let mut ids: Vec<String> = serve::live::live_items(&store).into_iter().map(|i| i.id).collect();
+    let mut ids: Vec<String> = serve::live::live_items(&store).unwrap().into_iter().map(|i| i.id).collect();
     ids.sort();
     ids
 }

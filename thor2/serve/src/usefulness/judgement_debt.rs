@@ -170,7 +170,7 @@ pub(crate) struct Owed {
 /// spent judging every one of them for nothing.
 pub(crate) fn owed_items(store: &EventStore) -> anyhow::Result<Vec<Owed>> {
     let served = served_since_last_verdict(store)?;
-    let live = crate::live::live_items(store);
+    let live = crate::live::live_items(store)?;
     let live_by_id: HashMap<&str, &crate::live::LiveItem> = live.iter().map(|li| (li.id.as_str(), li)).collect();
     let candidates: Vec<Owed> = served
         .into_iter()

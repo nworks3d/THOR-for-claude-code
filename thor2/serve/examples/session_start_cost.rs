@@ -134,7 +134,7 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
 
-    let candidates = live::always_candidates(&store);
+    let candidates = live::always_candidates(&store)?;
     let decay = DecayContext::load(&store);
     let items = decay::retain_live(session_start::select(&candidates, project.as_deref()), &decay);
 

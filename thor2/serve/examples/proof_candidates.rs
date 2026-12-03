@@ -50,7 +50,7 @@ fn main() -> anyhow::Result<()> {
         value.contains(':') || value.starts_with('/') || value.starts_with("\\\\")
     }
 
-    for li in serve::live::live_items(&store).iter().filter(|li| li.item.kind.can_fire()) {
+    for li in serve::live::live_items(&store)?.iter().filter(|li| li.item.kind.can_fire()) {
         if li.item.project.as_deref() != Some(project.as_str()) {
             continue;
         }

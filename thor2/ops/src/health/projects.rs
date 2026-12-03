@@ -70,7 +70,10 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
     let Ok(store) = open_store(db) else {
         return "project keys: store unreadable, not checked".to_string();
     };
-    let items = live_items_of(&store, db);
+    let items = match live_items_of(&store, db) {
+        Ok(items) => items,
+        Err(why) => return not_checked("project keys", &why),
+    };
     let held: Vec<String> = items
         .iter()
         .filter(|li| li.item.kind.can_fire())
@@ -120,7 +123,10 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
     let Ok(store) = open_store(db) else {
         return vec!["working copies: store unreadable, not checked".to_string()];
     };
-    let items = live_items_of(&store, db);
+    let items = match live_items_of(&store, db) {
+        Ok(items) => items,
+        Err(why) => return vec![not_checked("working copies", &why)],
+    };
     let mut registered: std::collections::BTreeSet<String> = Default::default();
     let mut owners: std::collections::BTreeMap<String, usize> = Default::default();
     for li in items.iter() {
@@ -195,7 +201,11 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
     };
     let machine = model::machine::current_machine_id();
     let mut projects: std::collections::BTreeSet<String> = Default::default();
-    for li in live_items_of(&store, db).iter() {
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return vec![not_checked("standing rules overflow", &why)],
+    };
+    for li in live.iter() {
         let key = project_key_of_record(&li.id);
         if let Some(key) = key {
             projects.insert(key.to_string());
@@ -205,7 +215,10 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
         }
     }
     let now = serve::time::now_unix();
-    let start = serve::session_start::DoctorStart::load(&store, db);
+    let start = match serve::session_start::DoctorStart::load(&store, db) {
+        Ok(start) => start,
+        Err(e) => return vec![not_checked("standing rules overflow", &format!("{e:#}"))],
+    };
     let mut cut: Vec<(String, Vec<String>)> = Vec::new();
     let mut registered = 0usize;
     for key in &projects {
@@ -274,7 +287,10 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     };
     let root = checkouts?;
 
-    let live = live_items_of(&store, db);
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return Some(not_checked("contradictions", &why)),
+    };
     let roots = checkout_roots(&store, &live, root);
 
     let mut by_file: std::collections::BTreeMap<(String, String), Vec<model::item::Check>> = Default::default();

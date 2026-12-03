@@ -52,7 +52,14 @@ fn main() -> ExitCode {
     };
 
     // Every live item whose project is set but normalises away.
-    let affected: Vec<(String, String)> = serve::live::live_items(&store)
+    let live = match serve::live::live_items(&store) {
+        Ok(live) => live,
+        Err(error) => {
+            eprintln!("the memory could not be read: {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let affected: Vec<(String, String)> = live
         .into_iter()
         .filter_map(|li| {
             let current = li.item.project.clone()?;

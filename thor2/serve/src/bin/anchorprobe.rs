@@ -104,7 +104,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let served = serve::serve(&store, &input);
+    let served = serve::serve(&store, &input)?;
     let shown: Vec<&str> = served.selection.shown.iter().map(|r| r.id.as_str()).collect();
 
     println!("place: file={:?} command={:?} route={:?} host={:?} project={:?}", file, command, route, host, project);
@@ -143,7 +143,7 @@ fn list_armed(db: &std::path::Path) -> anyhow::Result<()> {
         .unwrap_or_default();
 
     let mut rows: Vec<(bool, String, String, String)> = Vec::new();
-    for li in serve::live::live_items(&store) {
+    for li in serve::live::live_items(&store)? {
         let blocks = match &li.item.check {
             Some(Check::Forbidden { literals }) => literals.join(", "),
             Some(Check::Absent { path, literal }) => format!("{literal:?} appearing in {path}"),
@@ -184,7 +184,7 @@ fn list_armed(db: &std::path::Path) -> anyhow::Result<()> {
             entries.iter().filter_map(|e| e.get("id").and_then(|i| i.as_str()).map(String::from)).collect()
         })
         .unwrap_or_default();
-    for li in serve::live::live_items(&store) {
+    for li in serve::live::live_items(&store)? {
         for tag in li.item.tags.iter().filter_map(|t| t.strip_prefix("answer-guard:")) {
             let alive = rulebook_ids.iter().any(|id| id == tag);
             rows.push((

@@ -73,7 +73,10 @@ pub fn falsifier_line(db: &Path) -> String {
         Ok(s) => s,
         Err(_) => return "falsifiers: memory store not available - nothing to count".to_string(),
     };
-    let status = serve::status::store_status(&store);
+    let status = match serve::status::store_status(&store) {
+        Ok(status) => status,
+        Err(e) => return not_checked("falsifiers", &format!("{e:#}")),
+    };
     if status.fireable_total == 0 {
         return "falsifiers: no rules or orientations declared yet".to_string();
     }

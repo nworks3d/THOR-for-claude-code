@@ -8,7 +8,10 @@ pub fn crowding_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String 
         return "crowding: pass --checkouts <dir> to see how many facts never win a place".to_string();
     };
 
-    let live = live_items_of(&store, db);
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return not_checked("crowding", &why),
+    };
     let roots = checkout_roots(&store, &live, root);
     // Loaded ONCE for every probe below - see `serve::serve_with_decay`'s own
     // doc comment for the day this loop's own command anchors doubled this
@@ -20,6 +23,9 @@ pub fn crowding_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String 
     if !global.is_empty() {
         text.push('\n');
         text.push_str(&global.join("\n"));
+    }
+    if let Some(why) = &prober.failure {
+        return not_checked("crowding", why);
     }
     text
 }
@@ -48,11 +54,14 @@ pub(crate) struct Prober<'a> {
     /// (is a command, the anchor) -> the input for it, no project yet.
     pub(crate) inputs: std::collections::HashMap<(bool, String), serve::input::ServeInput>,
     pub(crate) pools: std::collections::HashMap<(Vec<String>, Vec<String>), Vec<serve::live::LiveItem>>,
+    /// Why a candidate pool could not be read, when one could not: every probe after it is
+    /// then not a real answer, so the report says "could not be checked" instead.
+    pub(crate) failure: Option<String>,
 }
 
 impl<'a> Prober<'a> {
     pub(crate) fn new(store: &'a EventStore, decay: &'a serve::decay::DecayContext) -> Self {
-        Prober { store, decay, inputs: Default::default(), pools: Default::default() }
+        Prober { store, decay, inputs: Default::default(), pools: Default::default(), failure: None }
     }
 
     /// What a command (`is_command`) or a file anchor serves in `project`.
@@ -74,10 +83,13 @@ impl<'a> Prober<'a> {
         // only global items and makes every pool look empty.
         input.project = Some(project.to_string());
         let store = self.store;
-        let pool = self
-            .pools
-            .entry(serve::live::candidate_pool_key(&input))
-            .or_insert_with(|| serve::live::candidates_for(store, &input));
+        let failure = &mut self.failure;
+        let pool = self.pools.entry(serve::live::candidate_pool_key(&input)).or_insert_with(|| {
+            serve::live::candidates_for(store, &input).unwrap_or_else(|e| {
+                failure.get_or_insert(format!("{e:#}"));
+                Vec::new()
+            })
+        });
         let served = serve::serve_from_candidates(pool, &input, self.decay);
         Probe {
             all: served.all.iter().map(|r| r.id.clone()).collect(),

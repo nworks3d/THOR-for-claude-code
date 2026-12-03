@@ -33,11 +33,12 @@ pub enum Hold {
     NeedsYourOk,
     ActionStopped,
     StoreUnwritable,
+    MemoryUnreadable,
     Neutral,
 }
 
 /// Every kind, for the test that walks them.
-pub const ALL: [Hold; 16] = [
+pub const ALL: [Hold; 17] = [
     Hold::Setup,
     Hold::Order,
     Hold::Scripts,
@@ -53,6 +54,7 @@ pub const ALL: [Hold; 16] = [
     Hold::NeedsYourOk,
     Hold::ActionStopped,
     Hold::StoreUnwritable,
+    Hold::MemoryUnreadable,
     Hold::Neutral,
 ];
 
@@ -228,6 +230,13 @@ pub fn line(hold: Hold, language: Option<&str>) -> &'static str {
             "THOR kann gerade nichts speichern: Die Gedächtnisdatei oder ihr Ordner ist schreibgeschützt, oder der Datenträger ist voll. Es wurde nichts gespeichert, daher hält THOR Ihren Assistenten nicht auf. Sobald die Datei wieder beschreibbar ist, macht THOR von selbst weiter.",
             "THOR ne peut rien enregistrer pour le moment : le fichier de mémoire ou son dossier est en lecture seule, ou le disque est plein. Rien n'a été enregistré, donc THOR ne retient pas votre assistant. Dès que le fichier est de nouveau modifiable, THOR reprend de lui-même.",
             "THOR no puede guardar nada ahora: el archivo de memoria o su carpeta es de solo lectura, o el disco está lleno. No se guardó nada, así que THOR no detiene a tu asistente. En cuanto el archivo se pueda escribir de nuevo, THOR sigue por sí mismo.",
+        ],
+        Hold::MemoryUnreadable => [
+            "THOR cannot read its memory right now, so nothing your saved notes say is being checked. Your assistant carries on and tells you plainly if this stays so. Nothing is needed from you.",
+            "THOR kan het geheugen nu niet lezen, dus niets van wat in je bewaarde notities staat wordt gecontroleerd. Je assistent gaat verder en zegt het duidelijk als dit zo blijft. Je hoeft niets te doen.",
+            "THOR kann sein Gedächtnis gerade nicht lesen, daher wird nichts von dem geprüft, was in Ihren gespeicherten Notizen steht. Ihr Assistent macht weiter und sagt es Ihnen klar, falls das so bleibt. Sie müssen nichts tun.",
+            "THOR ne peut pas lire sa mémoire pour le moment, donc rien de ce que disent vos notes enregistrées n'est vérifié. Votre assistant continue et vous le dit clairement si cela dure. Vous n'avez rien à faire.",
+            "THOR no puede leer su memoria ahora, así que no se comprueba nada de lo que dicen tus notas guardadas. Tu asistente continúa y te lo dice con claridad si esto sigue así. No necesitas hacer nada.",
         ],
         Hold::Neutral => [
             "THOR asks your assistant to finish one small thing first. Nothing is needed from you.",

@@ -4,7 +4,7 @@ use serde_json::json;
 /// The rules of `store` with a route in `calls` that their bindings never reach, most calls first
 /// (no time limit).
 fn probe(store: &EventStore, calls: &[CallRow]) -> Vec<RouteGap> {
-    probe_within(store, calls, None).0
+    probe_within(store, calls, None).unwrap().0
 }
 
 
@@ -291,9 +291,9 @@ fn a_probe_past_its_deadline_stops_early() {
     let store = store_with(&fusion_rule());
     let calls: Vec<CallRow> = (0..1000).map(|i| call(&format!("c{i}"), i, "Bash", json!({ "command": format!("curl http://{HOST}/x{i}") }))).collect();
     let past = Instant::now() - Duration::from_secs(1);
-    let (_, stopped_at) = probe_within(&store, &calls, Some(past));
+    let (_, stopped_at) = probe_within(&store, &calls, Some(past)).unwrap();
     assert!(stopped_at.is_some());
-    let (gaps, stopped_at) = probe_within(&store, &calls, None);
+    let (gaps, stopped_at) = probe_within(&store, &calls, None).unwrap();
     assert!(stopped_at.is_none() && gaps.is_empty());
 }
 
@@ -320,9 +320,9 @@ fn a_script_on_the_disk_is_found_by_its_content_and_labelled_as_reached() {
     let store = store_with(&fusion_rule());
     let cwd = dir.to_string_lossy().to_string();
     let calls = vec![in_folder("p1", 200, "PowerShell", &cwd, "powershell -File run.ps1")];
-    let needles = needles_of(&rules_of(&store));
+    let needles = needles_of(&rules_of(&store).unwrap());
     let disk = disk_scripts(&calls, &needles, None);
-    let (gaps, _) = probe_with(&store, &calls, None, &disk);
+    let (gaps, _) = probe_with(&store, &calls, None, &disk).unwrap();
     assert_eq!(gaps.len(), 1, "{gaps:?}");
     assert_eq!(gaps[0].reach, Reach::Now);
     assert!(gaps[0].example.contains("run.ps1"), "{}", gaps[0].example);
@@ -330,7 +330,7 @@ fn a_script_on_the_disk_is_found_by_its_content_and_labelled_as_reached() {
     // The same call with no folder on record cannot be resolved: no read.
     let calls = vec![in_folder("p2", 200, "PowerShell", "", "powershell -File run.ps1")];
     let disk = disk_scripts(&calls, &needles, None);
-    assert!(probe_with(&store, &calls, None, &disk).0.is_empty());
+    assert!(probe_with(&store, &calls, None, &disk).unwrap().0.is_empty());
 }
 
 /// A script that is gone from the disk is a gap the hook cannot reach, and
@@ -343,9 +343,9 @@ fn a_script_gone_from_the_disk_is_labelled_as_unreachable_with_its_reason() {
         call("p1", 200, "PowerShell", json!({ "command": "powershell -File C:/gone/fusion-script.ps1" })),
         call("p2", 300, "PowerShell", json!({ "command": "powershell -File $env:W/fusion-script.ps1" })),
     ];
-    let needles = needles_of(&rules_of(&store));
+    let needles = needles_of(&rules_of(&store).unwrap());
     let disk = disk_scripts(&calls, &needles, None);
-    let (gaps, _) = probe_with(&store, &calls, None, &disk);
+    let (gaps, _) = probe_with(&store, &calls, None, &disk).unwrap();
     assert_eq!(gaps.len(), 1, "{gaps:?}");
     match gaps[0].reach {
         Reach::Cannot(why) => assert!(why.contains("not on the disk") || why.contains("variable"), "{why}"),

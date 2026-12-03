@@ -46,8 +46,8 @@ pub(crate) fn last_write(store: &EventStore, id: &str) -> i64 {
 /// that keep a pending check, then the rest - rules with no verdict that did
 /// not fire, rules a blocker holds, and rule-track contains checks that have
 /// to be tried again - each group oldest write first.
-pub(crate) fn candidates(store: &EventStore, project: &str, start: &EvaluationStart, compared: &HashSet<String>) -> Vec<Candidate> {
-    let live: Vec<crate::live::LiveItem> = crate::live::live_items(store)
+pub(crate) fn candidates(store: &EventStore, project: &str, start: &EvaluationStart, compared: &HashSet<String>) -> anyhow::Result<Vec<Candidate>> {
+    let live: Vec<crate::live::LiveItem> = crate::live::live_items(store)?
         .into_iter()
         .filter(|li| li.item.kind.can_fire() && project::applies_to(li.item.project.as_deref(), Some(project)))
         // The tidy step's own pinned note is held and settled by its own Stop
@@ -116,7 +116,7 @@ pub(crate) fn candidates(store: &EventStore, project: &str, start: &EvaluationSt
             (None, None) => a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then_with(|| a.2.id.cmp(&b.2.id)),
         }
     });
-    found.into_iter().map(|(_, _, candidate)| candidate).collect()
+    Ok(found.into_iter().map(|(_, _, candidate)| candidate).collect())
 }
 
 /// The exact call the agent runs for a rule that needs it for anything but

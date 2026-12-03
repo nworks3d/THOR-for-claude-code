@@ -9,7 +9,7 @@ use super::*;
 /// never confused with "configured and silent".
 pub(crate) fn cmd_status(db_path: &Path, index_db: Option<&Path>, repo: Option<&Path>) {
     let store = open_store_or_die(db_path);
-    let s = status::store_status(&store);
+    let s = read_or_die(status::store_status(&store));
     println!("{:<12} {:>6}", "kind", "count");
     for row in &s.counts {
         println!("{:<12} {:>6}", format!("{:?}", row.kind), row.count);

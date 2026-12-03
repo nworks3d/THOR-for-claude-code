@@ -10,8 +10,8 @@ pub struct LookupHit {
 /// or tags contain `query` (case-insensitive substring) - archive kinds
 /// (`Report`, `Chunk`) included on purpose. Sorted by id for a stable,
 /// diffable result, same convention as `audit::audit_rows`.
-pub fn search(store: &EventStore, query: &str) -> Vec<LookupHit> {
-    search_with_expired(store, query).0
+pub fn search(store: &EventStore, query: &str) -> anyhow::Result<Vec<LookupHit>> {
+    Ok(search_with_expired(store, query)?.0)
 }
 
 /// Today, as the `YYYY-MM-DD` an `expires` value is compared against.
@@ -36,8 +36,8 @@ pub(crate) fn is_expired(item: &Item, today: &str) -> bool {
 /// item whole, `history` still walks it, and the count comes back with every
 /// search so a caller can say how many were withheld. An expiry that removed
 /// things silently would only be a different silent failure.
-pub fn search_with_expired(store: &EventStore, query: &str) -> (Vec<LookupHit>, usize) {
-    let leg = literal_leg(store, query);
+pub fn search_with_expired(store: &EventStore, query: &str) -> anyhow::Result<(Vec<LookupHit>, usize)> {
+    let leg = literal_leg(&live_items(store)?, query);
     let withheld = leg.withheld;
-    (leg.into_hits(), withheld)
+    Ok((leg.into_hits(), withheld))
 }

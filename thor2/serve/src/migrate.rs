@@ -134,16 +134,16 @@ pub fn run(
 /// uses), never from this run's own bookkeeping: bookkeeping cannot see what
 /// an earlier, separate process invocation already wrote, and a refused item
 /// was never written, so it can never count as represented.
-pub fn source_facts_represented(store: &EventStore) -> usize {
+pub fn source_facts_represented(store: &EventStore) -> anyhow::Result<usize> {
     let mut sources = std::collections::HashSet::new();
-    for live in crate::live::live_items(store) {
+    for live in crate::live::live_items(store)? {
         for tag in &live.item.tags {
             if let Some(source) = tag.strip_prefix("source:") {
                 sources.insert(source.to_string());
             }
         }
     }
-    sources.len()
+    Ok(sources.len())
 }
 
 #[cfg(test)]
@@ -343,7 +343,7 @@ mod tests {
         bad.tags = vec!["source:fixture-a".to_string()]; // same source as good_rule above
         let text = format!("{}\n{}", json_line(&good_rule("mig-src-1")), json_line(&bad));
         run(&mut store, &text, "s", "l", "migration-test");
-        assert_eq!(source_facts_represented(&store), 1);
+        assert_eq!(source_facts_represented(&store).unwrap(), 1);
     }
 
     #[test]
@@ -351,7 +351,7 @@ mod tests {
         let mut store = EventStore::in_memory().unwrap();
         let text = json_line(&bad_rule_no_binding("mig-src-lonely-1"));
         run(&mut store, &text, "s", "l", "migration-test");
-        assert_eq!(source_facts_represented(&store), 0, "a refused item was never written, so its source is not represented");
+        assert_eq!(source_facts_represented(&store).unwrap(), 0, "a refused item was never written, so its source is not represented");
     }
 
     // --------------------------------------------------------- gate coverage sanity

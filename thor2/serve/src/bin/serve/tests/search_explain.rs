@@ -71,8 +71,8 @@ fn explain_only_appends_never_alters_the_normal_reply_lines() {
     let vectors_dir = tempfile::tempdir().unwrap();
     let vectors_path = vectors_dir.path().join("v.db");
 
-    let plain = build_search_reply(&db, &vectors_path, "bbq", &[], false, false, None);
-    let explained = build_search_reply(&db, &vectors_path, "bbq", &[], false, true, None);
+    let plain = build_search_reply(&db, &vectors_path, "bbq", &[], false, false, None).unwrap();
+    let explained = build_search_reply(&db, &vectors_path, "bbq", &[], false, true, None).unwrap();
     assert!(explained.starts_with(&plain), "explain must only ever append, never alter, the normal reply: {explained}");
     assert_ne!(explained, plain, "explain must actually add something when there are hits to explain");
 }
@@ -88,7 +88,7 @@ fn kind_filtered_empty_reply_names_how_many_other_kind_hits_there_were() {
     let vectors_dir = tempfile::tempdir().unwrap();
     let vectors_path = vectors_dir.path().join("v.db");
 
-    let reply = build_search_reply(&db, &vectors_path, "gizmo", &[Kind::Rule], false, false, None);
+    let reply = build_search_reply(&db, &vectors_path, "gizmo", &[Kind::Rule], false, false, None).unwrap();
     assert!(reply.contains("no matches for 'gizmo' of kind Rule"), "{reply}");
     assert!(reply.contains("1 hit(s) of other kind(s)"), "must name how many other-kind hits there were: {reply}");
 }
@@ -107,11 +107,11 @@ fn the_cli_door_leaves_out_evaluation_reports_and_names_the_count() {
     let vectors_dir = tempfile::tempdir().unwrap();
     let vectors_path = vectors_dir.path().join("v.db");
 
-    let plain = build_search_reply(&db, &vectors_path, "shop", &[], false, false, None);
+    let plain = build_search_reply(&db, &vectors_path, "shop", &[], false, false, None).unwrap();
     assert!(!plain.contains("eval-shop-2026-12-01"), "{plain}");
     assert!(plain.contains("(1 evaluation report(s) left out; pass --kind report or --include-evaluations)"), "{plain}");
-    let flagged = build_search_reply(&db, &vectors_path, "shop", &[], true, false, None);
+    let flagged = build_search_reply(&db, &vectors_path, "shop", &[], true, false, None).unwrap();
     assert!(flagged.contains("eval-shop-2026-12-01") && !flagged.contains("left out"), "{flagged}");
-    let by_kind = build_search_reply(&db, &vectors_path, "shop", &[Kind::Report], false, false, None);
+    let by_kind = build_search_reply(&db, &vectors_path, "shop", &[Kind::Report], false, false, None).unwrap();
     assert!(by_kind.contains("eval-shop-2026-12-01"), "{by_kind}");
 }

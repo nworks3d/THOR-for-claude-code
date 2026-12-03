@@ -15,7 +15,10 @@ pub fn dead_moment_bindings_line(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "dead moments: store unreadable, not checked".to_string();
     };
-    let live = live_items_of(&store, db);
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return not_checked("dead moments", &why),
+    };
     let fireable = || live.iter().filter(|li| li.item.kind.can_fire());
     let dead: Vec<&str> = fireable()
         .filter(|li| !li.item.bindings.is_empty())
@@ -91,7 +94,11 @@ pub fn secrets_in_notes_line(db: &Path) -> Option<String> {
         Err(why) => return Some(not_checked("secrets in notes", &why)),
     };
     let mut hits: Vec<(String, &'static str)> = Vec::new();
-    for li in live_items_of(&store, db).iter() {
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return Some(not_checked("secrets in notes", &why)),
+    };
+    for li in live.iter() {
         let falsifier = li.item.falsifier.as_deref().unwrap_or("");
         for found in model::secrets::find(&li.item.text).into_iter().chain(model::secrets::find(falsifier)) {
             hits.push((li.id.clone(), found.shape));
@@ -142,7 +149,11 @@ pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
     let mut with_anchors = 0usize;
     // (fires nowhere, id, project, what, class)
     let mut dead: Vec<(bool, Rot, &'static str)> = Vec::new();
-    for li in live_items_of(&store, db).iter().filter(|li| li.item.kind.can_fire()) {
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return not_checked("command anchors never fired", &why),
+    };
+    for li in live.iter().filter(|li| li.item.kind.can_fire()) {
         let anchors = serve::dead_anchor::command_anchors(&li.item);
         if anchors.is_empty() {
             continue;

@@ -54,11 +54,11 @@ pub struct Catalog {
 /// Read-only, and complete by construction: one pass over the live items, the
 /// same pass `search` already makes, with no ranking, no floor and no cap. Its
 /// size is bounded by the number of registers, never by the number of rows.
-pub fn catalog(store: &EventStore) -> Catalog {
+pub fn catalog(store: &EventStore) -> anyhow::Result<Catalog> {
     let mut by_scope: std::collections::BTreeMap<String, ScopeEntry> = Default::default();
     let mut unscoped = 0usize;
 
-    for li in live_items(store) {
+    for li in live_items(store)? {
         match li.item.kind {
             // A register announces its own scope: the first word of its key.
             // That is what makes the lane self-declaring - the thing that
@@ -100,7 +100,7 @@ pub fn catalog(store: &EventStore) -> Catalog {
     for s in &mut scopes {
         s.registers.sort_by(|a, b| a.key.cmp(&b.key));
     }
-    Catalog { scopes, unscoped }
+    Ok(Catalog { scopes, unscoped })
 }
 
 /// The `YYYY-MM-DD` a register row starts with, if it starts with one. Kept
@@ -165,7 +165,10 @@ pub fn render_catalog(cat: &Catalog) -> String {
 /// between three calls and two. Sorted by size, biggest first: the scope an
 /// everyday fact belongs to is almost never the emptiest one.
 pub fn scope_menu(store: &EventStore) -> String {
-    let cat = catalog(store);
+    let cat = match catalog(store) {
+        Ok(cat) => cat,
+        Err(error) => return format!("(the scopes could not be listed: the memory could not be read ({error:#}))"),
+    };
     let mut sized: Vec<(usize, String)> = cat
         .scopes
         .iter()
@@ -206,9 +209,9 @@ pub const MAX_SCOPE_ROWS: usize = 200;
 /// index into it. Complete by construction - one pass over the live items, no
 /// ranking, no similarity floor, no expiry filter - so the count at the top is
 /// the true size even when the rendering below it is cut.
-pub fn in_scope(store: &EventStore, scope: &str) -> Vec<LookupHit> {
+pub fn in_scope(store: &EventStore, scope: &str) -> anyhow::Result<Vec<LookupHit>> {
     let want = scope.trim().to_lowercase();
-    let mut hits: Vec<LookupHit> = live_items(store)
+    let mut hits: Vec<LookupHit> = live_items(store)?
         .into_iter()
         .filter(|li| match li.item.kind {
             // A register announces its own scope through the first word of its
@@ -240,7 +243,7 @@ pub fn in_scope(store: &EventStore, scope: &str) -> Vec<LookupHit> {
         (None, Some(_)) => std::cmp::Ordering::Greater,
         (None, None) => a.id.cmp(&b.id),
     });
-    hits
+    Ok(hits)
 }
 
 /// Keep only the hits filed under `scope`. Applied AFTER a search, so the order

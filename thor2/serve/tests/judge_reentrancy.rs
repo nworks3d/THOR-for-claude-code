@@ -100,7 +100,7 @@ fn fixture_with_always_rule() -> (tempfile::TempDir, std::path::PathBuf) {
 
 fn times_served(db: &Path, id: &str) -> usize {
     let store = EventStore::new(db).unwrap();
-    serve::audit::audit_rows(&store).into_iter().find(|r| r.id == id).map(|r| r.stats.times_served).unwrap_or(0)
+    serve::audit::audit_rows(&store).unwrap().into_iter().find(|r| r.id == id).map(|r| r.stats.times_served).unwrap_or(0)
 }
 
 // --------------------------------------------------------------------------

@@ -12,7 +12,10 @@ pub fn proof_line(db: &Path, full: bool) -> String {
         Ok(s) => s,
         Err(_) => return "provable rules: memory store not available - nothing to count".to_string(),
     };
-    let items = live_items_of(&store, db);
+    let items = match live_items_of(&store, db) {
+        Ok(items) => items,
+        Err(why) => return not_checked("provable rules", &why),
+    };
     let fireable: Vec<_> = items
         .iter()
         .filter(|i| matches!(i.item.kind, model::item::Kind::Rule | model::item::Kind::Orientation))

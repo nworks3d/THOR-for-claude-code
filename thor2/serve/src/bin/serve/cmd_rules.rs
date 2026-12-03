@@ -129,7 +129,7 @@ pub(crate) fn cmd_retest(db_path: &Path, id: Option<&str>, project: Option<&str>
 /// every project with `all`.
 pub(crate) fn live_rule_ids(store: &EventStore, project: Option<&str>, all: bool) -> Vec<String> {
     let wanted = project.and_then(|p| model::normalize::normalize_project(Some(p)));
-    serve::live::live_items(store)
+    read_or_die(serve::live::live_items(store))
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
         .filter(|li| all || model::normalize::normalize_project(li.item.project.as_deref()) == wanted)

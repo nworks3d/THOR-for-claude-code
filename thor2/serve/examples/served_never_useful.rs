@@ -111,7 +111,7 @@ fn main() -> anyhow::Result<()> {
     let store = EventStore::open_existing(&db)?;
 
     let decay = DecayContext::load(&store);
-    let mut population: Vec<Row> = audit_rows(&store)
+    let mut population: Vec<Row> = audit_rows(&store)?
         .into_iter()
         .filter(|r| r.stats.times_served >= STALE_AFTER_SERVINGS)
         .filter(|r| !decay.was_ever_marked_useful(&r.id))

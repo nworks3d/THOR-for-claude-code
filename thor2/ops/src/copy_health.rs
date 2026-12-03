@@ -26,7 +26,7 @@ fn ago(seconds: i64) -> String {
 /// How many live items the copy holds, or `None` when it cannot be opened.
 fn item_count(db: &Path) -> Option<usize> {
     let store = thor_core::event_store::EventStore::open_read_only(db).ok()?;
-    Some(serve::live::live_items(&store).len())
+    Some(serve::live::live_items(&store).ok()?.len())
 }
 
 /// Whether `repo` is a git clone on this machine that holds the segments: the

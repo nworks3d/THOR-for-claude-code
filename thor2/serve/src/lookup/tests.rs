@@ -4,6 +4,24 @@ use super::*;
 use model::item::{Binding, Severity, TargetKind};
 use model::store;
 
+// The functions under test now return a Result (an unreadable log is an error, never an empty
+// answer); these fixtures read a log that is there, so each shim unwraps.
+fn search(store: &EventStore, query: &str) -> Vec<LookupHit> {
+    crate::lookup::search::search(store, query).unwrap()
+}
+fn in_scope(store: &EventStore, scope: &str) -> Vec<LookupHit> {
+    crate::lookup::catalog::in_scope(store, scope).unwrap()
+}
+fn catalog(store: &EventStore) -> Catalog {
+    crate::lookup::catalog::catalog(store).unwrap()
+}
+fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
+    crate::lookup::by_key::by_key(store, key).unwrap()
+}
+fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
+    crate::lookup::literal::literal_leg(&crate::live::live_items(store).unwrap(), query)
+}
+
 fn item(id: &str, kind: Kind, text: &str, project: Option<&str>) -> Item {
     Item {
         id: id.to_string(),

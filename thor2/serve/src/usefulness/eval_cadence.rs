@@ -211,12 +211,12 @@ pub(crate) fn is_write_kind(kind: EventKind) -> bool {
 
 /// The ids of every live item scoped to exactly `project` (the item's own
 /// `project` field).
-pub fn items_of_project(store: &EventStore, project: &str) -> HashSet<String> {
-    crate::live::live_items(store)
+pub fn items_of_project(store: &EventStore, project: &str) -> anyhow::Result<HashSet<String>> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| li.item.project.as_deref() == Some(project))
         .map(|li| li.id)
-        .collect()
+        .collect())
 }
 
 /// What the log shows of `project` since `since_unix`: whether any served
@@ -227,7 +227,8 @@ pub fn items_of_project(store: &EventStore, project: &str) -> HashSet<String> {
 /// first hit.
 pub fn project_activity(store: &EventStore, project: &str, since_unix: i64, first_only: bool) -> (bool, std::collections::BTreeSet<String>) {
     let mut sessions = std::collections::BTreeSet::new();
-    let ids = items_of_project(store, project);
+    // No project items can be told while the log cannot be read: no activity is seen.
+    let Ok(ids) = items_of_project(store, project) else { return (false, sessions) };
     let mut pending: Vec<String> = Vec::new();
     let mut any = false;
     let _ = store.visit_newest_first(|event| {
@@ -297,14 +298,16 @@ pub fn something_to_judge(store: &EventStore, project: &str, session: &str, now_
     if model::store::unverified_disputes(store, project, frozen.prev_report_seq, &[]).map_or(true, |disputes| !disputes.is_empty()) {
         return true;
     }
-    if crate::live::live_items(store)
+    // A memory that cannot be read has something to judge: asking is the safe answer.
+    let Ok(live) = crate::live::live_items(store) else { return true };
+    if live
         .into_iter()
         .any(|li| li.item.project.as_deref() == Some(project) && li.item.kind.can_fire() && model::store::settlement(store, &li.id, None).is_owed())
     {
         return true;
     }
     store.path().is_some_and(|db| {
-        let ids = items_of_project(store, project);
+        let Ok(ids) = items_of_project(store, project) else { return true };
         crate::sweep::flagged_rule_ids(&db, store).iter().any(|id| ids.contains(id))
     })
 }

@@ -30,7 +30,7 @@ fn the_seeded_pack_fits_the_session_start_block_with_room_to_spare() {
     ensure_store(&db).unwrap();
     seed_working_contract(&db).unwrap();
     let store = EventStore::open_existing(&db).unwrap();
-    let items = serve::session_start::select(&serve::live::always_candidates(&store), None);
+    let items = serve::session_start::select(&serve::live::always_candidates(&store).unwrap(), None);
     assert!(items.len() >= 20, "the pack is pinned: {} standing notes", items.len());
     let block = serve::session_start::render_within(&items, serve::session_start::HOOK_OUTPUT_LIMIT_BYTES).unwrap();
     assert_eq!(block.hidden, 0, "the seeded pack must not cut one of its own notes: {:?}", block.hidden_ids);

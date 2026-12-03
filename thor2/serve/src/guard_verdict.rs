@@ -144,10 +144,17 @@ impl Call {
 pub struct Judgement {
     pub verdict: Option<Verdict>,
     pub pools: Pools,
+    /// Why the memory could not be read while this call was judged, when it could not: no rule
+    /// was checked, so the call is not refused (only a rule whose check ran may refuse) but the
+    /// caller must say so loudly.
+    pub unreadable: Option<String>,
 }
 
 #[cfg(test)]
 mod judged_path_tests;
+
+#[cfg(test)]
+mod unreadable_tests;
 
 #[cfg(test)]
 mod tool_input_values_tests;

@@ -69,7 +69,11 @@ pub(crate) const CALLS_KEPT: usize = 200_000;
 /// the first pass saw written with a host in it.
 pub fn lines_for(db: &Path, store: &EventStore, now: i64, budget: Duration, in_sweep: bool) -> Vec<String> {
     let deadline = Instant::now() + budget;
-    let needles = needles_of(&rules_of(store));
+    let rules = match rules_of(store) {
+        Ok(rules) => rules,
+        Err(error) => return vec![format!("route probe: the route check could not be done, the memory could not be read ({error:#})")],
+    };
+    let needles = needles_of(&rules);
     if needles.is_empty() {
         return Vec::new();
     }
@@ -104,7 +108,10 @@ pub fn lines_for(db: &Path, store: &EventStore, now: i64, budget: Duration, in_s
     calls.extend(more.into_iter().filter(|r| is_shell(&r.tool) && !known.contains(&r.id)));
     calls.sort_by_key(|r| r.t);
     let disk = disk_scripts(&calls, &needles, Some(deadline));
-    let (gaps, stopped_at) = probe_with(store, &calls, Some(deadline), &disk);
+    let (gaps, stopped_at) = match probe_with(store, &calls, Some(deadline), &disk) {
+        Ok(probed) => probed,
+        Err(error) => return vec![format!("route probe: the route check could not be done, the memory could not be read ({error:#})")],
+    };
     let mut out = lines_listing(&gaps, if in_sweep { usize::MAX } else { MAX_RULES_LISTED });
     if let Some(stop) = ran_out {
         out.push(format!(

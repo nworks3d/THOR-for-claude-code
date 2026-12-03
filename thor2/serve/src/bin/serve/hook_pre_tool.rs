@@ -127,6 +127,9 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         let note = serve::owner_asked::grant_note(confirmed.is_some(), waiting);
         return Some(HookOutput::Context { event_name: event_name.clone(), block: note.to_string(), verdicts: Vec::new() });
     }
+    // Set when the memory could not be read: no rule was checked, the call goes through, and the
+    // assistant and the person are told (`warn_memory_unreadable`).
+    let mut unreadable: Option<String> = None;
     if let Some(reason) = pre_tool_guard_block(
         &store,
         db_path,
@@ -140,6 +143,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         payload.get("tool_use_id").and_then(|v| v.as_str()),
         Some(&owner_words),
         tool_input,
+        &mut unreadable,
     ) {
         return Some(HookOutput::block(reason));
     }
@@ -157,6 +161,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         tool_input,
     );
     let marker_event = event_name.clone();
+    let marker_event_name = event_name.clone();
     let served: Option<HookOutput> = 'served: {
         let mut input = ServeInput {
             project: folder_project.clone(),
@@ -229,7 +234,13 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
             break 'served sink_warning.map(|block| HookOutput::Context { event_name, block, verdicts: Vec::new() });
         }
         serve::trace::point("before the notes are chosen");
-        let served = serve::serve(&store, &input);
+        let served = match serve::serve(&store, &input) {
+            Ok(served) => served,
+            Err(error) => {
+                unreadable.get_or_insert(format!("{error:#}"));
+                break 'served None;
+            }
+        };
         serve::trace::point("the notes were chosen");
         // WHAT THIS CONTEXT HAS NOT SEEN YET (one showing
         // per context): a fact already shown in full to this
@@ -330,15 +341,58 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         }
         Some(HookOutput::Context { event_name, block, verdicts })
     };
-    let Some(marker) = write_marker else { return served };
-    Some(match served {
-        Some(HookOutput::Context { event_name, block, verdicts }) => {
-            HookOutput::Context { event_name, block: format!("{block}\n{marker}"), verdicts }
+    let result = match write_marker {
+        Some(marker) => Some(match served {
+            Some(HookOutput::Context { event_name, block, verdicts }) => {
+                HookOutput::Context { event_name, block: format!("{block}\n{marker}"), verdicts }
+            }
+            Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts }) => {
+                HookOutput::ContextWithNotice { event_name, block: format!("{block}\n{marker}"), notice, verdicts }
+            }
+            Some(other) => other,
+            None => HookOutput::Context { event_name: marker_event, block: marker, verdicts: Vec::new() },
+        }),
+        None => served,
+    };
+    match unreadable {
+        Some(failure) => warn_memory_unreadable(result, &failure, db_path, &session_id, &marker_event_name, no_record),
+        None => result,
+    }
+}
+
+/// A call judged while the memory could not be read. No rule was checked, so the call is not
+/// refused (only a rule whose check ran may refuse, and THOR's own fault never blocks the owner's
+/// work). It is never silent: the assistant is told on EVERY such call, and the person is told once
+/// per session, in their language. A run that records nothing says it every time.
+pub(crate) fn warn_memory_unreadable(
+    out: Option<HookOutput>,
+    failure: &str,
+    db_path: &Path,
+    session_id: &str,
+    event_name: &str,
+    no_record: bool,
+) -> Option<HookOutput> {
+    let line = format!(
+        "[THOR] THOR could not read its memory ({failure}), so no rule was checked for this call and no note is shown with it. The call was let through. Run THOR's doctor on this memory ({}) to find out why, and tell the person in one plain sentence that nothing is being checked until it is fixed.",
+        db_path.display()
+    );
+    let sentence = serve::person_line::line(serve::person_line::Hold::MemoryUnreadable, serve::plan::reply_language(db_path).as_deref());
+    let notice = match no_record {
+        true => Some(sentence.to_string()),
+        false => said_once_keyed(db_path, session_id, "memory-unreadable-person", sentence.to_string()),
+    };
+    Some(match (out, notice) {
+        (Some(HookOutput::Context { event_name, block, verdicts }), Some(notice)) => {
+            HookOutput::ContextWithNotice { event_name, block: format!("{line}\n\n{block}"), notice, verdicts }
         }
-        Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts }) => {
-            HookOutput::ContextWithNotice { event_name, block: format!("{block}\n{marker}"), notice, verdicts }
+        (Some(HookOutput::Context { event_name, block, verdicts }), None) => {
+            HookOutput::Context { event_name, block: format!("{line}\n\n{block}"), verdicts }
         }
-        Some(other) => other,
-        None => HookOutput::Context { event_name: marker_event, block: marker, verdicts: Vec::new() },
+        (Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts }), _) => {
+            HookOutput::ContextWithNotice { event_name, block: format!("{line}\n\n{block}"), notice, verdicts }
+        }
+        (Some(other), _) => other,
+        (None, Some(notice)) => HookOutput::ContextWithNotice { event_name: event_name.to_string(), block: line, notice, verdicts: Vec::new() },
+        (None, None) => HookOutput::Context { event_name: event_name.to_string(), block: line, verdicts: Vec::new() },
     })
 }

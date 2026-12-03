@@ -111,7 +111,7 @@ fn a_content_rule_that_does_not_match_the_file_is_not_recorded() {
 
     let mut input = crate::input::ServeInput::default();
     input.add_file("OTHER.md");
-    let candidates = crate::live::candidates_for(&db, &input);
+    let candidates = crate::live::candidates_for(&db, &input).unwrap();
     let ranked = crate::rank::select(&candidates, &input);
     assert!(ranked.is_empty(), "fixture sanity: an unrelated file must not even match the binding");
 

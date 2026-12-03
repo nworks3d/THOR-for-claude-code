@@ -35,18 +35,18 @@ pub fn shares_a_word(item: &Item, words: &[String]) -> bool {
 /// exactly (see `model::item::Kind`'s own doc comment and
 /// `rank::a_lookup_answers_only_its_own_key_never_a_moment_or_target`, the
 /// injection-side half of this same guarantee).
-pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
-    let items = live_items(store);
+pub fn by_key(store: &EventStore, key: &str) -> anyhow::Result<Option<LookupHit>> {
+    let items = live_items(store)?;
     if let Some(li) =
         items.iter().find(|li| li.item.kind == Kind::Lookup && li.item.key.as_deref() == Some(key))
     {
-        return Some(LookupHit { id: li.id.clone(), item: li.item.clone() });
+        return Ok(Some(LookupHit { id: li.id.clone(), item: li.item.clone() }));
     }
     // The write gate refuses a second register whose key differs "give or take case and
     // punctuation", so this door reads both sides the same way: a key the store treats as taken
     // can be asked for under the spelling someone remembered. An exact spelling wins above.
     let wanted = model::store::normalize_for_comparison(key);
-    items
+    Ok(items
         .into_iter()
         .find(|li| {
             li.item.kind == Kind::Lookup
@@ -56,5 +56,5 @@ pub fn by_key(store: &EventStore, key: &str) -> Option<LookupHit> {
                     .as_deref()
                     .is_some_and(|k| model::store::normalize_for_comparison(k) == wanted)
         })
-        .map(|li| LookupHit { id: li.id, item: li.item })
+        .map(|li| LookupHit { id: li.id, item: li.item }))
 }

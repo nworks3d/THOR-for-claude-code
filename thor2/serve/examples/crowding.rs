@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
     // Every distinct anchor worth probing, and who claims it.
     let mut anchors: BTreeMap<(String, String), BTreeSet<String>> = Default::default();
     let mut anchored_items: HashSet<String> = Default::default();
-    for li in serve::live::live_items(&store).iter().filter(|li| li.item.kind.can_fire()) {
+    for li in serve::live::live_items(&store)?.iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.clone() else { continue };
         let Some(root) = roots.get(&project) else { continue };
         for binding in &li.item.bindings {
@@ -102,7 +102,7 @@ fn main() -> anyhow::Result<()> {
         // out. Caught by running the same probe from the real checkout by
         // hand and getting 14 where the tool said 0.
         input.project = Some(project.clone());
-        let served = serve::serve(&store, &input);
+        let served = serve::serve(&store, &input)?;
 
         // What a HIGHER item cap would show, with the character budget left
         // exactly where it is. Both caps apply and the first to bind stops the

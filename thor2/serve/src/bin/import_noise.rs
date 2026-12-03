@@ -132,7 +132,14 @@ fn main() -> ExitCode {
     // Every live 2.0 item, with the 1.0 fact it came from.
     let mut planned: Vec<(String, usize)> = Vec::new();
     let mut fireable = 0usize;
-    for live in serve::live::live_items(&store) {
+    let all_live = match serve::live::live_items(&store) {
+        Ok(live) => live,
+        Err(error) => {
+            eprintln!("the memory could not be read: {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for live in all_live {
         let Some(source) = live.item.tags.iter().find_map(|t| t.strip_prefix("source:")) else { continue };
         let Some(&want) = ledger.get(source) else { continue };
         let have = already.get(&live.id).copied().unwrap_or(0);

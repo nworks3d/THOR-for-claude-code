@@ -10,12 +10,12 @@ pub fn record_validation(store: &mut EventStore, record: &EvaluationValidation) 
 }
 
 /// Every live evaluation report on the log, as (id, project).
-pub(crate) fn live_evaluation_reports(store: &EventStore) -> Vec<(String, Option<String>)> {
-    crate::live::live_items(store)
+pub(crate) fn live_evaluation_reports(store: &EventStore) -> anyhow::Result<Vec<(String, Option<String>)>> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| model::gate::is_evaluation_report(&li.item))
         .map(|li| (li.id, li.item.project))
-        .collect()
+        .collect())
 }
 
 /// THE STOP'S HALF (`record_validation` of every live evaluation report whose
@@ -33,7 +33,9 @@ pub(crate) fn live_evaluation_reports(store: &EventStore) -> Vec<(String, Option
 /// decided by any main-session Stop: nothing on disk can change that answer.
 pub fn validate_new_reports(store: &mut EventStore, root: Option<&Path>, session: &str) -> Vec<EvaluationValidation> {
     let mut written = Vec::new();
-    for (id, _) in live_evaluation_reports(store) {
+    // A log that cannot be read validates nothing now; the next Stop tries again.
+    let Ok(reports) = live_evaluation_reports(store) else { return written };
+    for (id, _) in reports {
         let Some((event, _)) = filing_event(store, &id) else { continue };
         if model::store::evaluation_validation_of(store, &id, event.seq).is_some() {
             continue;
@@ -72,7 +74,10 @@ pub fn newest_valid_evaluation(store: &EventStore, project: Option<&str>) -> Opt
 /// Every live evaluation report of `project` with its current filing's
 /// validator record (`None`: not validated yet), newest filing first.
 pub fn reports_of_project(store: &EventStore, project: &str) -> Vec<(String, i64, Option<EvaluationValidation>)> {
-    let mut out: Vec<(String, i64, Option<EvaluationValidation>)> = live_evaluation_reports(store)
+    // A log that cannot be read lists no report; every reader that decides something reads the
+    // log itself and says why it cannot.
+    let Ok(reports) = live_evaluation_reports(store) else { return Vec::new() };
+    let mut out: Vec<(String, i64, Option<EvaluationValidation>)> = reports
         .into_iter()
         .filter(|(_, p)| p.as_deref() == Some(project))
         .filter_map(|(id, _)| {

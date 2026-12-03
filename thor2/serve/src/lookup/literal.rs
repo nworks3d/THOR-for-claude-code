@@ -160,15 +160,18 @@ pub(crate) fn word_stem(word: &str) -> Option<String> {
 /// top, never in front: the id as a third place to look (a hit found only by
 /// its id goes to `id_hits`), and, only when nothing at all was found, the
 /// all-words step again with word stems.
-pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
+///
+/// Reads the live items it is handed (`live_items`, folded ONCE per call by the caller), never
+/// the store, so one lookup that needs the leg more than once folds the memory once.
+pub fn literal_leg(items: &[LiveItem], query: &str) -> LiteralLeg {
     let q = query.to_lowercase();
     let today = today();
     let words: Vec<String> = q.split_whitespace().map(str::to_string).collect();
 
-    let candidates: Vec<LookupHit> = live_items(store)
-        .into_iter()
+    let candidates: Vec<LookupHit> = items
+        .iter()
         .filter(|li| li.item.kind != Kind::Lookup)
-        .map(|li| LookupHit { id: li.id, item: li.item })
+        .map(|li| LookupHit { id: li.id.clone(), item: li.item.clone() })
         .collect();
 
     let phrase_hit: Vec<bool> = candidates.iter().map(|h| haystack_contains(h, &q)).collect();

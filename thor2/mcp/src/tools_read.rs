@@ -27,7 +27,7 @@ impl ThorMcpServer {
         let embedder_cache = self.embedder_cache.clone();
         self.blocking(move |s| {
             if let Some(key) = args.key.as_deref().filter(|k| !k.is_empty()) {
-                return match serve::lookup::by_key(s, key) {
+                return match serve::lookup::by_key(s, key).map_err(|e| format!("the memory could not be read ({e:#})"))? {
                     Some(hit) => Ok(format!(
                         "{} ({:?}): {}",
                         hit.id,
@@ -54,9 +54,10 @@ impl ThorMcpServer {
                 // A scope on its own opens that folder; nothing at all asks
                 // which folders there are. Two steps, and the first one is
                 // discoverable without knowing a single name in advance.
+                let unreadable = |e: anyhow::Error| format!("the memory could not be read ({e:#})");
                 return Ok(match scope {
-                    Some(sc) => serve::lookup::render_scope(sc, &serve::lookup::in_scope(s, sc)),
-                    None => serve::lookup::render_catalog(&serve::lookup::catalog(s)),
+                    Some(sc) => serve::lookup::render_scope(sc, &serve::lookup::in_scope(s, sc).map_err(unreadable)?),
+                    None => serve::lookup::render_catalog(&serve::lookup::catalog(s).map_err(unreadable)?),
                 });
             };
             // Letter AND meaning, exactly like the CLI's own `search` - see
@@ -65,15 +66,20 @@ impl ThorMcpServer {
             // own whenever no sidecar or model is present. The semantic arm reuses this server's
             // cached embedder: this process is long-lived, so the model is loaded at most once
             // instead of once per call the way the CLI's one-shot process can afford to.
+            //
+            // THE MEMORY IS READ ONCE: the live items are folded here, and the literal leg (which
+            // the answer's own notes read again below) is built from them, so one lookup is one
+            // fold of the log, not two.
+            let items = serve::live::live_items(s).map_err(|e| format!("the memory could not be read ({e:#})"))?;
+            let leg = serve::lookup::literal_leg(&items, query);
+            let (withheld, literal_found_any, stems_only) = (leg.withheld, leg.found_any(), leg.stem_only());
             let hits = match vectors.as_deref() {
                 #[cfg(feature = "semantic")]
                 Some(path) => {
                     let mut cache = embedder_cache.lock().unwrap_or_else(|p| p.into_inner());
-                    serve::lookup::search_best_effort_cached(s, path, None, query, &mut cache)
+                    serve::lookup::search_best_effort_cached(leg, path, None, query, &mut cache)
                 }
-                #[cfg(not(feature = "semantic"))]
-                Some(_) => serve::lookup::search(s, query),
-                None => serve::lookup::search(s, query),
+                _ => leg.into_hits(),
             };
             // The shared finishing step (`serve::lookup::finish`, the CLI's own too): the scope
             // narrows the finished ranking, the kinds narrow it again, evaluation reports go
@@ -95,10 +101,6 @@ impl ThorMcpServer {
             // and whether the LITERAL leg (search's own text match) found
             // anything at all for this query - the precondition
             // `meaning_only_note` below needs, independent of scope/kind.
-            let leg = serve::lookup::literal_leg(s, query);
-            let withheld = leg.withheld;
-            let literal_found_any = leg.found_any();
-            let stems_only = leg.stem_only();
             let mut out = String::new();
             if hits.is_empty() {
                 // A thin answer must name the kind when one was asked for, so
@@ -212,7 +214,7 @@ impl ThorMcpServer {
     #[tool(description = "Code lane: reports what the memory holds right now - live item counts per kind, how many Rule/Orientation items exist, how many were declared but have never once fired, how many were served repeatedly without ever being marked useful, and how many carry no falsifier. Use get or history instead for one specific item. Read-only, takes no arguments. Replies with a 'THOR <version>' line first, so a pasted reply always names the build, then one count per line.", annotations(title = "Show memory status", read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn status(&self) -> String {
         self.blocking(move |s| {
-            let st = serve::status::store_status(s);
+            let st = serve::status::store_status(s).map_err(|e| format!("the memory could not be read ({e:#})"))?;
             // The build number first, so a pasted status reply says which THOR answered (the other
             // half is every binary's own `--version`, see `thor_core::is_version_flag`).
             let mut out = format!("THOR {}\n", env!("CARGO_PKG_VERSION"));

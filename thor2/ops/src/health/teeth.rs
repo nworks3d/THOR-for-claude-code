@@ -32,7 +32,9 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let Ok(events) = all_events(&store, db) else {
         return "teeth: log unreadable, not checked".to_string();
     };
-    let live = live_items_of(&store, db);
+    let Ok(live) = live_items_of(&store, db) else {
+        return "teeth: log unreadable, not checked".to_string();
+    };
     // How often each item has fired since its own last verdict - the fold
     // `judgement_debt_line` reads too, so "fires often" means one thing.
     let Ok(fired) = serve::usefulness::served_since_last_verdict(&store) else {

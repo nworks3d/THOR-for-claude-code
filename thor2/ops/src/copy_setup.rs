@@ -78,7 +78,7 @@ fn selection_for(req: &Request) -> Result<(Selection, Vec<String>), String> {
 /// How many live items of each selected project (and general ones) the copy holds.
 fn count_items(db: &std::path::Path, selection: &Selection) -> (usize, Vec<(String, usize)>, usize) {
     let Ok(store) = thor_core::event_store::EventStore::open_read_only(db) else { return (0, Vec::new(), 0) };
-    let items = serve::live::live_items(&store);
+    let Ok(items) = serve::live::live_items(&store) else { return (0, Vec::new(), 0) };
     let per_scope = selection
         .scopes
         .iter()

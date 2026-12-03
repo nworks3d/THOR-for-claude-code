@@ -69,9 +69,13 @@ pub(crate) fn with_warnings(
         notes.extend(unreachable_anchor_notes(store, corpus, item, existing));
         // A subject that has notes but no folder of its own: the same plain line the prompt hook gives.
         if let Some(project) = item.project.as_deref().filter(|_| item.kind.can_fire()) {
-            let folderless = serve::other_project::folderless_projects(store);
-            if let Some(found) = folderless.iter().find(|f| model::checkout::same_project_name(&f.project, project)) {
-                notes.push(serve::other_project::folderless_line(&found.project, found.notes));
+            match serve::other_project::folderless_projects(store) {
+                Ok(folderless) => {
+                    if let Some(found) = folderless.iter().find(|f| model::checkout::same_project_name(&f.project, project)) {
+                        notes.push(serve::other_project::folderless_line(&found.project, found.notes));
+                    }
+                }
+                Err(error) => notes.push(format!("Whether this subject has a folder of its own could not be checked: the memory could not be read ({error:#}).")),
             }
         }
         // A note bound only to its project, in a code project, rarely comes back.

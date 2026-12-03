@@ -77,13 +77,13 @@ fn a_rule_that_fires_constantly_keeps_reaching_the_moment_surface() {
 
     let mut input = ServeInput::default();
     input.add_moment(Action::Push);
-    let served = serve::serve(&db, &input);
+    let served = serve::serve(&db, &input).unwrap();
     assert!(
         served.all.iter().any(|r| r.id == "hot-1"),
         "a rule served far past the old threshold, never marked, must still apply"
     );
 
-    let hits = lookup::search(&db, "hot-1");
+    let hits = lookup::search(&db, "hot-1").unwrap();
     assert_eq!(hits.len(), 1, "and it is still fully findable via lookup");
     assert_eq!(hits[0].id, "hot-1");
 }
@@ -106,7 +106,7 @@ fn a_pinned_rule_still_reaches_session_start_after_any_number_of_servings() {
     store::declare(&mut db, "s", "l", "a", &always_rule("pin-2")).unwrap();
     serve_it_n_times(&mut db, "pin-2", decay::STALE_AFTER_SERVINGS * 4);
 
-    let candidates = live::live_items(&db);
+    let candidates = live::live_items(&db).unwrap();
     let decay_ctx = decay::DecayContext::load(&db);
     let items = decay::retain_live(session_start::select(&candidates, None), &decay_ctx);
     assert!(
@@ -114,7 +114,7 @@ fn a_pinned_rule_still_reaches_session_start_after_any_number_of_servings() {
         "a standing rule must survive every session start, however many fire"
     );
 
-    let hits = lookup::search(&db, "pin-2");
+    let hits = lookup::search(&db, "pin-2").unwrap();
     assert_eq!(hits.len(), 1, "still findable via lookup");
 }
 
@@ -127,7 +127,7 @@ fn an_item_marked_useful_even_once_never_decays_end_to_end() {
 
     let mut input = ServeInput::default();
     input.add_moment(Action::Push);
-    let served = serve::serve(&db, &input);
+    let served = serve::serve(&db, &input).unwrap();
     assert!(
         served.all.iter().any(|r| r.id == "stays-1"),
         "an item marked useful must keep firing no matter how many times it was served"
@@ -146,7 +146,7 @@ fn marking_useful_is_recorded_and_changes_nothing_about_what_applies() {
 
     let mut input = ServeInput::default();
     input.add_moment(Action::Push);
-    let before = serve::serve(&db, &input);
+    let before = serve::serve(&db, &input).unwrap();
     assert!(before.all.iter().any(|r| r.id == "marked-1"), "applies before any mark");
 
     mark::record_useful(&mut db, "s", "l", "a", "2026-08-02T00:00:00Z", "marked-1", None).unwrap();
@@ -155,6 +155,6 @@ fn marking_useful_is_recorded_and_changes_nothing_about_what_applies() {
         "the mark must still be recorded in the log"
     );
 
-    let after = serve::serve(&db, &input);
+    let after = serve::serve(&db, &input).unwrap();
     assert!(after.all.iter().any(|r| r.id == "marked-1"), "and it still applies afterwards");
 }

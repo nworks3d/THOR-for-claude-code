@@ -275,7 +275,7 @@ struct RuleCache {
 /// built from (`projected_heads_fingerprint` moves when an item is created,
 /// revised, retracted or resolved, never for telemetry). A store whose
 /// projection is not current takes the full read, and writes no cache.
-pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveItem> {
+pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> anyhow::Result<Vec<LiveItem>> {
     let fingerprint = store.kept_heads_fingerprint();
     // Named after the store file: two stores in one folder never share a cache.
     let stem = db.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -283,10 +283,10 @@ pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveI
     if let Some(fp) = fingerprint {
         let cached: Option<RuleCache> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
         if let Some(cache) = cached.filter(|c| c.fingerprint == fp) {
-            return cache.items.into_iter().map(|item| LiveItem { id: item.id.clone(), item }).collect();
+            return Ok(cache.items.into_iter().map(|item| LiveItem { id: item.id.clone(), item }).collect());
         }
     }
-    let kept: Vec<LiveItem> = crate::live::live_items(store)
+    let kept: Vec<LiveItem> = crate::live::live_items(store)?
         .into_iter()
         .filter(|li| li.item.kind.can_fire() && li.item.check.as_ref().is_some_and(is_file_check))
         .collect();
@@ -296,7 +296,7 @@ pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveI
             let _ = crate::store_dir::write(&path, text);
         }
     }
-    kept
+    Ok(kept)
 }
 
 /// The turn's first change-capable tool call: remember, per rule, whether its check already fails.

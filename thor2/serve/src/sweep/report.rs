@@ -1,7 +1,11 @@
 use super::*;
 
 pub(crate) fn build_report(store: &EventStore, state: &State) -> Report {
-    let rules: HashMap<String, Item> = crate::live::live_items(store).into_iter().map(|li| (li.id, li.item)).collect();
+    let (live, unreadable) = match crate::live::live_items(store) {
+        Ok(live) => (live, None),
+        Err(error) => (Vec::new(), Some(format!("the memory could not be read, so no rule is named ({error:#})"))),
+    };
+    let rules: HashMap<String, Item> = live.into_iter().map(|li| (li.id, li.item)).collect();
     let mut per_rule: BTreeMap<String, Vec<&Hit>> = BTreeMap::new();
     for hit in state.calls.hits.values() {
         for rule in &hit.rules {
@@ -62,7 +66,7 @@ pub(crate) fn build_report(store: &EventStore, state: &State) -> Report {
         rows: state.calls.rows,
         reply_rows: state.replies.rows,
         recording_off: false,
-        state_error: None,
+        state_error: unreadable,
         covered: Covered::default(),
         took_ms: 0,
     }

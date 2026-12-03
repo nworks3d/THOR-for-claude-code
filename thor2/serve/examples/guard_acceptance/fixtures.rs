@@ -252,12 +252,12 @@ pub(crate) fn decide(store: &EventStore, root: &Path, tool_name: &str, tool_inpu
     let mut location_input = ServeInput::default();
     location_input.add_target(TargetKind::Path, file_path);
     location_input.add_target(TargetKind::Dir, file_path);
-    let location_candidates = live::candidates_for(store, &location_input);
+    let location_candidates = live::candidates_for(store, &location_input).expect("the fixture memory could not be read");
 
     absent_guard::find_location_violation(&location_candidates, file_path, Some(root)).or_else(|| {
         let mut input = ServeInput::default();
         input.add_file(file_path);
-        let candidates = live::candidates_for(store, &input);
+        let candidates = live::candidates_for(store, &input).expect("the fixture memory could not be read");
         let ranked = rank::select(&candidates, &input);
         absent_guard::find_violation(&ranked, file_path, &content, Some(root))
     })

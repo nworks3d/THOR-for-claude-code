@@ -154,10 +154,12 @@ pub(crate) fn build_search_reply(
     include_evaluations: bool,
     explain: bool,
     explain_id: Option<&str>,
-) -> String {
-    let leg = lookup::literal_leg(store, query);
+) -> anyhow::Result<String> {
+    // The memory is read ONCE; the literal leg, the meaning leg and the explanation share it.
+    let items = serve::live::live_items(store)?;
+    let leg = lookup::literal_leg(&items, query);
     let (withheld, literal_found_any, stems_only) = (leg.withheld, leg.found_any(), leg.stem_only());
-    let hits = lookup::search_best_effort(store, vectors_path, None, query);
+    let hits = best_effort_hits(leg, vectors_path, query);
     let lookup::Finished { hits, unfiltered_count, evaluations_left_out } =
         lookup::finish(hits, &lookup::Ask { query, scope: None, kinds, include_evaluations });
     let mut out = render_search_reply(&hits, query, kinds, unfiltered_count, literal_found_any, stems_only, withheld);
@@ -166,10 +168,23 @@ pub(crate) fn build_search_reply(
         out.push('\n');
     }
     if explain || explain_id.is_some() {
-        let explanation = lookup::explain_best_effort(store, vectors_path, None, query, explain_id);
+        let explanation = lookup::explain_best_effort(&items, vectors_path, None, query, explain_id);
         out.push_str(&render_explain_block(&explanation, &hits, explain, explain_id));
     }
-    out
+    Ok(out)
+}
+
+/// The literal hits, reordered and extended by meaning when the meaning leg can run (feature
+/// `semantic`, a model and a vector file present), exactly the literal hits otherwise.
+fn best_effort_hits(leg: lookup::LiteralLeg, _vectors_path: &Path, _query: &str) -> Vec<lookup::LookupHit> {
+    #[cfg(feature = "semantic")]
+    {
+        lookup::search_best_effort_cached(leg, _vectors_path, None, _query, &mut None)
+    }
+    #[cfg(not(feature = "semantic"))]
+    {
+        leg.into_hits()
+    }
 }
 
 /// Surface 4: free-text search over every live item, any project, archive
@@ -195,13 +210,13 @@ pub(crate) fn cmd_search(db_path: &Path, query: &str, kind: Option<&str>, includ
     };
     let store = open_store_or_die(db_path);
     let vectors_path = serve::semantic_paths::default_vectors_path(db_path);
-    print!("{}", build_search_reply(&store, &vectors_path, query, &kinds, include_evaluations, explain, explain_id));
+    print!("{}", read_or_die(build_search_reply(&store, &vectors_path, query, &kinds, include_evaluations, explain, explain_id)));
 }
 
 /// Surface 4's other door: an explicit request for exactly one Lookup's key.
 pub(crate) fn cmd_lookup_key(db_path: &Path, key: &str) {
     let store = open_store_or_die(db_path);
-    match lookup::by_key(&store, key) {
+    match read_or_die(lookup::by_key(&store, key)) {
         Some(hit) => println!("{}", hit.item.text),
         None => println!("no lookup found for key '{key}'"),
     }
