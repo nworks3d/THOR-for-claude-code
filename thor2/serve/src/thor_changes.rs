@@ -1,6 +1,6 @@
 //! The THOR changes the evaluations of every project ask for, gathered in one list.
 //!
-//! Why: an evaluation report holds, in its agent part, `THOR-CHANGE: <change> |
+//! An evaluation report holds, in its agent part, `THOR-CHANGE: <change> |
 //! <what happened, with evidence> | <what it fixes>` lines (or `THOR-CHANGE:
 //! none`). The people who maintain THOR read those lines across all projects, so
 //! the same wish written by three projects is ONE point with a count, and a point

@@ -8,7 +8,7 @@ use super::*;
 /// because, whose literal the current text still names, turns a would-be
 /// note into "needs the agent", naming that check.
 #[test]
-fn r7b_5_an_earlier_biting_check_removed_without_a_because_needs_the_agent() {
+fn an_earlier_biting_check_removed_without_a_because_needs_the_agent() {
     let mut fx = Fx::new();
     let armed = rule("f-rule", "Never push with --force to main.", vec![cmd("git push")], forbidden(&["--force"]), None);
     let first = fx.legacy(&armed);
@@ -69,7 +69,7 @@ fn the_teeth_of_an_earlier_text_are_tried_and_force_nothing() {
 /// because is listed "dropped at seq N, because:..." and never makes the
 /// rule need the agent.
 #[test]
-fn r7b_9_a_check_removed_with_a_because_forces_nothing() {
+fn a_check_removed_with_a_because_forces_nothing() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("AGENTS.md", "# AGENTS\n")], true);
     fx.register("beta", &beta);
@@ -92,7 +92,7 @@ fn r7b_9_a_check_removed_with_a_because_forces_nothing() {
 /// The literal is missing from the registered working tree
 /// but present in the default branch's HEAD: blocked, nothing written.
 #[test]
-fn g7b_6_a_working_tree_mid_change_is_blocked() {
+fn a_working_tree_mid_change_is_blocked() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "keep me\n")], true);
     fx.register("beta", &beta);
@@ -118,7 +118,7 @@ fn g7b_6_a_working_tree_mid_change_is_blocked() {
 /// A light checked rule at a binding full of heavier rivals:
 /// `apply` answers "needs the agent (crowded at...)" and writes nothing.
 #[test]
-fn g7b_7_apply_at_a_crowded_binding_needs_the_agent() {
+fn apply_at_a_crowded_binding_needs_the_agent() {
     let mut fx = Fx::new();
     let mut light = rule("light", "Never run `git push --force` on main.", vec![cmd("git push")], forbidden(&["--force"]), None);
     light.severity = None;
@@ -136,7 +136,7 @@ fn g7b_7_apply_at_a_crowded_binding_needs_the_agent() {
     assert_eq!(fx.store.get_all_events().unwrap().len(), before);
 }
 
-/// PR's compare-and-swap: `apply` is refused when the rule moved between
+/// `apply` is refused when the rule moved between
 /// the retest and the write; with the head unchanged it lands with its
 /// record.
 #[test]
@@ -198,9 +198,9 @@ fn a_retest_never_demotes_on_a4() {
     }
 }
 
-// ------------------------------------------------------- the real calls, M8
+// The real calls
 
-/// DR M8: the replay counts only the calls the anchor reaches, and the
+/// The replay counts only the calls the anchor reaches, and the
 /// whole-hit replay changes the receipt only - the stored item is the same
 /// with and without real calls in the log.
 #[test]
@@ -263,7 +263,7 @@ fn a_cut_call_that_carries_the_literal_counts_toward_the_majority() {
     assert!(!r.majority(), "2 of 3 judged calls is under the 5-call floor");
 }
 
-/// DR M8: an inner trigger that occurs in reached calls but that the matcher
+/// An inner trigger that occurs in reached calls but that the matcher
 /// never finds there is named - end it with * for a family of names.
 #[test]
 fn a_blind_inner_trigger_is_named() {

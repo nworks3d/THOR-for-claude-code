@@ -1,17 +1,15 @@
 use super::*;
 
-/// The property that keeps this change from moving anything that was
-/// already tuned: a short item is still exactly one vector, byte for byte
-/// what it was before parts existed.
+/// A short item is exactly one vector, byte for byte the item.
 #[test]
 fn a_short_item_is_still_one_part() {
     let text = "MIN_SIMILARITY is 0.50, raised from 0.45 on 2026-08-05.";
     assert_eq!(split_for_embedding(text), vec![text.to_string()]);
 }
 
-/// Why: the embedder truncates at
-/// 1000 characters, so everything past that in a long item never reached
-/// the model. Every part must therefore stay under that bound.
+/// The embedder truncates at `PART_CHARS` characters, so everything past that
+/// in a long item never reaches the model. Every part must therefore stay
+/// within that bound.
 #[test]
 fn no_part_is_long_enough_to_be_truncated_by_the_embedder() {
     let para = "Een alinea over hydratatie en bloem. ".repeat(40);
@@ -23,10 +21,10 @@ fn no_part_is_long_enough_to_be_truncated_by_the_embedder() {
     }
 }
 
-/// Why: when the only
-/// boundary inside the bound sits at position 0, the cut consumed nothing
-/// and the loop spun forever. A build that never returns is worse than one
-/// that splits a word, so a cut is never allowed to be zero.
+/// When the only boundary inside the bound sits at position 0, the cut must
+/// still consume something: a build that never returns is worse than one that
+/// splits a word, so a cut is never zero. (A regression hangs this test: the
+/// split makes no progress.)
 #[test]
 fn a_boundary_at_the_very_start_cannot_stall_the_split() {
     let text = format!(" {}", "x".repeat(PART_CHARS * 3));
@@ -37,9 +35,8 @@ fn a_boundary_at_the_very_start_cannot_stall_the_split() {
     }
 }
 
-/// Nothing may be dropped on the floor: every word of the item has to end
-/// up in some part, or the search would go quiet about content that is
-/// really there - the exact failure this whole change exists to fix.
+/// Nothing is dropped: every word of the item ends up in some part, or the
+/// search would go quiet about content that is really there.
 #[test]
 fn splitting_keeps_every_word() {
     let text = format!("{}\n\n{}\n\n{}", "eerste ".repeat(200), "tweede ".repeat(200), "derde ".repeat(200));

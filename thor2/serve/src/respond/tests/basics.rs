@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// Why: a long technical answer with a commit hash and
-/// no TLDR goes out unchallenged. It was true for a whole session.
+/// A long technical answer with a commit hash and no TLDR is blocked.
 #[test]
 fn a_long_technical_answer_without_tldr_is_blocked() {
     let msg = long("the commit fsck run is done, all gepusht");
@@ -17,9 +16,9 @@ fn the_same_answer_with_a_tldr_passes() {
     assert!(block_reason(Some(RULEBOOK), &msg).is_none());
 }
 
-/// The min_chars floor: a two-line status note with one technical word is
-/// not a report and must not be blocked
-/// 230-char closing line blocked for the word "pushed").
+/// The min_chars floor: a two-line status note with one technical word (a
+/// 230-character closing line with the word "pushed") is not a report and must
+/// not be blocked.
 #[test]
 fn a_short_technical_note_is_below_the_floor_and_passes() {
     assert!(block_reason(Some(RULEBOOK), "commit done, gepusht").is_none());
@@ -78,10 +77,9 @@ fn long_suffix(marker: &str) -> String {
     format!("{} {marker}", "detail ".repeat(100))
 }
 
-/// Why: a summary that genuinely comes first, before
-/// any jargon, still trips a summary-first rule - the shape of the b01
-/// false block (RESPONSE-GUARD-BLIND.md), fixed here at the position
-/// level instead of by growing the escape vocabulary.
+/// A summary that genuinely comes first, before any jargon, does not trip a
+/// summary-first rule: decided at the position level instead of by growing the
+/// escape vocabulary.
 #[test]
 fn a_reply_that_opens_with_a_summary_then_jargon_does_not_trip_the_rule() {
     let msg = format!("TLDR: it works. {}", long_suffix("commit "));

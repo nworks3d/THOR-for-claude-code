@@ -4,14 +4,15 @@ use super::*;
 
 pub(crate) const OWED: [&str; 6] = ["owed-0", "owed-1", "owed-2", "owed-3", "owed-4", "owed-5"];
 
-/// Six owed rules of `fxp`: `owed-i` was served in `16 - i` sessions, so the
-/// most-served come first and the cap (5) leaves `owed-5` out.
+/// Six owed rules of `fxp`: `owed-i` was served in `JUDGEMENT_DEBT_AFTER + 6 - i`
+/// sessions, so the most-served come first and the list cap for six owed items
+/// (`judgement_list_cap`) leaves `owed-5` out.
 pub(crate) fn six_owed_rules(fx: &mut Fx) {
     for (i, id) in OWED.iter().enumerate() {
         let target = Binding::Target { kind: TargetKind::Command, value: format!("tool{i}") };
         let item = rule(id, &format!("fixture rule {id} of fxp"), vec![target], None, "fxp");
         model::store::declare(&mut fx.store, "fixture", "fixture", "fixture", &item).unwrap();
-        serve_in_sessions(fx, id, "old", 16 - i);
+        serve_in_sessions(fx, id, "old", model::store::JUDGEMENT_DEBT_AFTER + 6 - i);
     }
 }
 
@@ -32,17 +33,15 @@ pub(crate) fn counting_report_skipping_the_list(fx: &mut Fx, session: &str, id: 
     valid_filing(&mut fx.store, &root, session, &report(id, "fxp", "TLDR: skipped what it could not judge."), &format!("toolu_{id}"));
 }
 
-/// a not-judgeable skip settled an item for one filing
-/// only, so the same five most-served items came back at every evaluation and
-/// the rest were never reached. FIELD TEST an item whose firings
-/// carry no place was skipped by every evaluation of every project and came
-/// back each time. An item a counting report skipped since its last verdict
-/// now waits until it fires again: only then is there something new to judge.
+/// A not-judgeable skip settles an item for one filing only; the item waits
+/// until it fires again, so the same most-served items do not come back at every
+/// evaluation and the rest are reached. Only a new firing gives something new
+/// to judge it by.
 #[test]
 fn an_item_skipped_in_a_counting_report_waits_until_it_fires_again() {
     let mut fx = Fx::new();
     six_owed_rules(&mut fx);
-    assert_eq!(list_for(&fx, S2), OWED[..5], "fixture sanity: the cap leaves owed-5 out");
+    assert_eq!(list_for(&fx, S2), OWED[..model::store::judgement_list_cap(OWED.len())], "fixture sanity: the cap leaves owed-5 out");
     counting_report_skipping_the_list(&mut fx, S1, "eval-fxp-1");
     assert_eq!(list_for(&fx, S2), [OWED[5]], "owed-5 has its turn; the skipped ones did not fire since");
     serve_in_sessions(&mut fx, OWED[2], "later", 1);
@@ -56,7 +55,7 @@ fn a_later_verdict_clears_the_skip() {
     counting_report_skipping_the_list(&mut fx, S1, "eval-fxp-1");
     let root = fx.root();
     crate::attest::fixture::attested_mark(&mut fx.store, &root, S3, OWED[0], false, "toolu_mark0");
-    serve_in_sessions(&mut fx, OWED[0], "new", 17);
+    serve_in_sessions(&mut fx, OWED[0], "new", model::store::JUDGEMENT_DEBT_AFTER + 7);
     assert_eq!(list_for(&fx, S2)[..2], [OWED[0], OWED[5]], "owed again after the verdict, and not skipped since: most-served first");
 }
 
@@ -99,8 +98,7 @@ fn an_empty_evaluation_is_settled_by_thor_and_counts() {
     assert_eq!(project_rot(&fx.store, "fxp"), None, "a clean project: the weekly rhythm");
 }
 
-/// One unanswered THOR bug candidate that was offered its last time kept EVERY project on the
-/// daily rhythm until the next install.
+/// A THOR bug candidate that was offered its last time is no rot for any project.
 #[test]
 fn an_exhausted_bug_candidate_is_no_rot_but_a_waiting_one_is() {
     let mut fx = Fx::new();
@@ -177,9 +175,7 @@ fn a_report_by_thor_with_text_of_its_own_below_the_section_is_not_accepted() {
 
 // ------------------------------------------- the weekly rhythm: what was left open
 
-/// every project stayed on the daily rhythm for ever,
-/// because the rot check counted what the last evaluation STARTED with. It now
-/// counts what that evaluation LEFT open.
+/// The rot check counts what the last evaluation LEFT open, not what it started with.
 #[test]
 fn an_evaluation_that_started_with_items_and_settled_them_leaves_the_project_weekly() {
     let mut fx = Fx::new();

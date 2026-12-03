@@ -22,7 +22,7 @@ fn a_place_shows_at_most_three_starter_notes_and_never_cuts_the_owners_own() {
     assert!(!is_starter_note(&pinned.item));
 }
 
-// ------------------------------------------------------ project scope
+// ------------------------------------------------------ severity and closeness
 
 #[test]
 fn heaviest_severity_ranks_first() {
@@ -79,13 +79,10 @@ fn an_item_naming_what_actually_happened_beats_a_generic_item() {
     assert_eq!(hits[0].id, "s", "the item naming the real command/path must rank first");
 }
 
-/// THE INVERSION THIS FIXES, measured on the owner's real store
-/// Opening the busiest file in it showed four general
-/// warnings about deploying and NONE of the twelve facts about that very
-/// file. Severity decided everything and closeness was never consulted
-/// across bands, so a rule bound to a broad moment always beat one
-/// anchored at the file in your hands. The general rule still reaches you
-/// at the moment it is about; the specific one had only that one chance.
+/// Closeness is consulted across severity bands of the same weight: a rule bound
+/// to a broad moment does not beat one anchored at the file in your hands. The
+/// general rule still reaches you at the moment it is about; the specific one
+/// has only that one chance.
 #[test]
 fn a_fact_anchored_at_this_file_beats_a_general_one_of_the_same_weight() {
     let mut anchored = base("anchored", Kind::Rule);
@@ -105,12 +102,9 @@ fn a_fact_anchored_at_this_file_beats_a_general_one_of_the_same_weight() {
     assert_eq!(hits[0].id, "anchored", "the fact about this very file must come first");
 }
 
-/// AND THE LINE THAT MAKES THAT SAFE. An irreversible warning keeps the top
-/// band whatever else is true: measured before shipping the rule above,
-/// plain closeness-first would have pushed six irreversible warnings out of
-/// their place on this store. A memory that shows the handy note instead of
-/// the one that stops you wrecking production is worse than one that shows
-/// neither.
+/// The line that makes that safe: an irreversible warning keeps the top band
+/// whatever else is true. A memory that shows the handy note instead of the one
+/// that stops you wrecking production is worse than one that shows neither.
 #[test]
 fn an_irreversible_warning_is_never_displaced_by_a_closer_lighter_one() {
     let mut anchored = base("anchored-light", Kind::Rule);
@@ -132,11 +126,8 @@ fn an_irreversible_warning_is_never_displaced_by_a_closer_lighter_one() {
 
 #[test]
 fn ranking_never_falls_back_to_sentence_length() {
-    // Named after the defect it prevents: an earlier version silently
-    // built a length lottery into this exact tiebreaker, and it dropped
-    // six of ten irreversible rules by length alone. Ten irreversible
-    // items, identical severity, identical (zero) closeness, varying only
-    // in text length - the cut must never correlate with length.
+    // Ten irreversible items, identical severity, identical (zero) closeness,
+    // varying only in text length - the cut must never correlate with length.
     let mut items = Vec::new();
     for i in 0..10 {
         let mut c = base(&format!("item-{i}"), Kind::Rule);
@@ -201,8 +192,9 @@ fn the_shown_block_keeps_a_refusing_rule_over_informing_notes_at_equal_severity(
         rule.item.severity = Some(Severity::HouseStyle);
         rule.item.check = forbidden();
         items.push(rule);
+        let applying = items.len();
         let shown = crate::render::cap(select(&items, &input));
-        assert_eq!(shown.withheld, 2, "six apply, four fit");
+        assert_eq!(shown.withheld, applying - crate::render::MAX_ITEMS, "{applying} apply, {} fit", crate::render::MAX_ITEMS);
         shown.shown.into_iter().map(|r| r.id).collect::<Vec<_>>()
     };
     let mut file = ServeInput::default();
@@ -215,11 +207,15 @@ fn the_shown_block_keeps_a_refusing_rule_over_informing_notes_at_equal_severity(
     assert_eq!(at_moment[0], "z-rule", "{at_moment:?}");
 }
 
+/// A path is compared after normalisation, so separators and case do not matter.
 #[test]
-fn target_matches_is_the_only_definition_used_here() {
-    // Pins the single-normalization doctrine (R6) locally: target_matches
-    // must go through model::normalize, never re-implement comparison.
+fn a_path_target_matches_after_normalisation() {
     assert!(target_matches(TargetKind::Path, r"A\B.rs", TargetKind::Path, "a/b.rs"));
+}
+
+/// The same text under another target kind is not the same target.
+#[test]
+fn a_target_of_another_kind_never_matches() {
     assert!(!target_matches(TargetKind::Path, "a/b.rs", TargetKind::Symbol, "a/b.rs"));
 }
 

@@ -31,12 +31,17 @@ pub const DIM: usize = 384;
 /// when no per-user home resolves at all; callers treat that as "no model"
 /// the same way a present-but-empty directory is treated.
 pub fn default_model_dir() -> Option<PathBuf> {
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("XDG_DATA_HOME"))
+    default_model_dir_from(|name| std::env::var(name).ok(), thor_core::app_data::local_app_data().as_deref())
+}
+
+/// `default_model_dir` over the environment variables `env` answers and the local app data
+/// folder `app_data` (`None` off Windows).
+fn default_model_dir_from(env: impl Fn(&str) -> Option<String>, app_data: Option<&Path>) -> Option<PathBuf> {
+    let base = env("LOCALAPPDATA")
+        .or_else(|| env("XDG_DATA_HOME"))
         .map(PathBuf::from)
-        .ok()
-        .or_else(|| std::env::var("HOME").ok().map(|h| Path::new(&h).join(".local").join("share")))?;
-    Some(model_dir_in(&base, thor_core::app_data::local_app_data().as_deref()))
+        .or_else(|| env("HOME").map(|h| Path::new(&h).join(".local").join("share")))?;
+    Some(model_dir_in(&base, app_data))
 }
 
 /// `<base>/thor/model`, or - for a program running outside the Claude desktop
@@ -138,6 +143,21 @@ mod tests {
     }
 
     #[test]
+    fn the_default_model_dir_follows_the_per_user_data_folders_in_order() {
+        let vars = |pairs: &'static [(&str, &str)]| {
+            move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+        };
+        let thor_model = |base: &str| Path::new(base).join("thor").join("model");
+        let all = vars(&[("LOCALAPPDATA", "/local"), ("XDG_DATA_HOME", "/xdg"), ("HOME", "/home/me")]);
+        assert_eq!(default_model_dir_from(all, None), Some(thor_model("/local")), "LOCALAPPDATA comes first");
+        let xdg = vars(&[("XDG_DATA_HOME", "/xdg"), ("HOME", "/home/me")]);
+        assert_eq!(default_model_dir_from(xdg, None), Some(thor_model("/xdg")));
+        let home = vars(&[("HOME", "/home/me")]);
+        assert_eq!(default_model_dir_from(home, None), Some(Path::new("/home/me").join(".local").join("share").join("thor").join("model")));
+        assert_eq!(default_model_dir_from(vars(&[]), None), None, "no per-user data folder resolves at all");
+    }
+
+    #[test]
     fn model_present_is_false_on_an_empty_directory() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!model_present(dir.path()), "an empty directory must never read as a present model");
@@ -165,8 +185,7 @@ mod tests {
     #[cfg(not(feature = "semantic"))]
     #[test]
     fn mode_line_says_not_compiled_when_the_feature_is_off() {
-        // Named after the defect it prevents: a default build must still
-        // answer "which mode" plainly, never silently omit the question.
+        // A default build still answers "which mode" plainly.
         let line = mode_line(None);
         assert!(line.contains("not compiled"), "{line}");
         assert_eq!(search_mode(None), SearchMode::CompiledOut);

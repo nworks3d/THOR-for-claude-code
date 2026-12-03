@@ -50,13 +50,11 @@
 //!   per-prompt/per-action render, their `why`/`check` previews) - see that
 //!   file's own doc comment, and the one it carries on
 //!   the single function every injection surface calls, for why this guard
-//!   is deliberately not a fourth one. Investigated the same day against
-//!   another memory server's own rule ("an agent cannot write its own
-//!   success story"): `mark::record_noise` is callable by the very agent a
-//!   block just refused, so if this file's own candidate pools were ever
-//!   taken AFTER that retirement, two such noise verdicts plus the write a
-//!   rule exists to stop would have been enough to get it through. They are
-//!   not - every pool here comes straight off `live::candidates_for`/
+//!   is deliberately not a fourth one. An agent cannot write its own success
+//!   story: `mark::record_noise` is callable by the very agent a block just
+//!   refused, so if this file's own candidate pools were taken AFTER that
+//!   retirement, two such noise verdicts plus the write a rule exists to stop
+//!   would be enough to get it through. They are not - every pool here comes straight off `live::candidates_for`/
 //!   `live::live_items`/`live::always_candidates`, and `serve/tests/
 //!   decay_is_decided_in_exactly_one_place.rs`'s own `the_write_guard_
 //!   never_applies_decay_to_its_candidate_pool` fails the build the day this
@@ -194,13 +192,11 @@
 //! has no such identity - two commands that trip the SAME rule rarely share
 //! the same text at all (a commit message differs on every retry by design).
 //!
-//! That observation is not the reason to key this arm on the matched ANCHOR
-//! ("git commit") ALONE, and stood aside once per session per anchor. Both
-//! halves are gone as. Nothing is suppressed any more: a repeat
-//! is refused too, and the key decides only whether the wording says so. Which
-//! is exactly why the key can now carry the command's own fingerprint beside
-//! the anchor - the objection above was about suppression, and there is none
-//! left to get wrong. The anchor is still read off the WINNING candidate after
+//! That is why this arm is not keyed on the matched ANCHOR ("git commit")
+//! alone. Nothing is suppressed: a repeat is refused too, and the key decides
+//! only whether the wording says so. So the key can carry the command's own
+//! fingerprint beside the anchor - the objection above was about suppression,
+//! and there is none to get wrong. The anchor is still read off the WINNING candidate after
 //! matching, because this guard cannot know its key up front the way the file
 //! arm can, which is handed the file path by the caller before any matching
 //! runs. The

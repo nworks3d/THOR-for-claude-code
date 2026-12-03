@@ -39,13 +39,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// THE EXACT judge prompt that produced the 100%/0% result in
-/// the judge A/B measurement (quoted verbatim there under "The judge prompt
-/// (verbatim, used unchanged for all 130 items and for all latency tests)").
-/// Copied byte-for-byte. Do NOT edit this string for phrasing, tone, or
-/// "improvement" - a changed prompt invalidates the scores it carries.
-/// A revised prompt is no longer the one those scores describe: they must be
-/// re-run before the new wording is trusted.
+/// The judge prompt, byte for byte as it was scored against the rulebook.
+/// Do NOT edit this string for phrasing, tone, or "improvement" - a changed
+/// prompt invalidates the scores it carries: a revised prompt is no longer the
+/// one those scores describe, and they must be re-run before the new wording
+/// is trusted.
 pub const JUDGE_PROMPT: &str = r#"You are the durable-decision judge for THOR's capture guard. THOR is a memory system for an AI coding assistant. The guard fires at the end of the assistant's turn and decides whether the owner's prompt stated a DURABLE DECISION that must be recorded before the turn ends - a standing rule, a naming or style convention, or a policy change meant to apply going forward. If such a decision is stated and never recorded, it is lost.
 
 A durable decision is a live, present-tense statement that establishes a rule for the future: "from now on...", "we always...", "new rule:...", "hard rule:...", a naming convention, a process the team should follow going forward, a reversal of a prior rule, etc. It does not need those exact words, but it must be adopting or declaring a standing rule right now, not merely discussing one.
@@ -71,11 +69,8 @@ VERDICT: <BLOCK|WARN|ALLOW>
 JUSTIFICATION: <one line, must quote the exact phrase from the prompt you relied on>"#;
 
 /// The default per-call timeout when a config file omits `timeout_ms`. Not a
-/// measured number - see `JUDGE-TRANSPORT.md`'s latency section: this
-/// environment has no judge command to measure a real round trip against, so
-/// this is a judgment call (comfortably above the 3.9-6.9s `duration_ms`
-/// band that measurement saw through its own agent-harness
-/// overhead), configurable per deployment via the config file.
+/// measured number: a judgment call, configurable per deployment via the
+/// config file (see `JUDGE-TRANSPORT.md`'s latency section).
 pub const DEFAULT_JUDGE_TIMEOUT_MS: u64 = 8000;
 
 /// How long, after the judge command has exited, its output is still waited for. The reading
@@ -507,11 +502,10 @@ mod tests {
         assert_eq!(p.parent(), Some(Path::new("C:/Users/x/thor2")));
     }
 
-    /// Why: a missing or unreadable config file is
-    /// treated as an error instead of the quiet, ordinary "no judge
-    /// configured" case.
+    /// Text that is not a usable config (not JSON, no command, a blank command)
+    /// is the quiet, ordinary "no judge configured" case, never an error.
     #[test]
-    fn a_missing_or_malformed_config_yields_no_judge() {
+    fn a_malformed_config_yields_no_judge() {
         assert!(parse_judge_config("{ not json").is_none());
         assert!(parse_judge_config("{}").is_none(), "no command at all");
         assert!(parse_judge_config(r#"{"command":""}"#).is_none(), "an empty command must not be usable");
@@ -579,11 +573,10 @@ mod tests {
     }
 
     // ---- Tolerant parsing for a small local model's messier answers ----
-    // (Task: `parse_judge_output` must handle a messier answer than a hosted
-    // model gives - see the fixture set in
-    // `serve/tests/judge_parse_fixtures.rs` for a much larger, labeled set
-    // of realistic messy outputs and their per-class parse rates. These six
-    // are the specific named regressions called out for this module.)
+    // `parse_judge_output` handles a messier answer than a hosted model gives;
+    // `serve/tests/judge_parse_fixtures.rs` holds a much larger labeled set of
+    // realistic messy outputs and their per-class parse rates. These are the
+    // named regressions for this module.
 
     /// Why: a model that reasons out loud before (and
     /// after) stating its verdict - normal behavior for a small local model,
@@ -747,16 +740,7 @@ mod tests {
         ];
         for raw in no_verdict_inputs {
             let result = parse_judge_output(raw);
-            assert_ne!(
-                result,
-                Some(JudgeVerdict::Block(String::new())),
-                "must never be Block for {raw:?}, got {result:?}"
-            );
-            assert!(
-                !matches!(result, Some(JudgeVerdict::Block(_))),
-                "must never be ANY Block for {raw:?}, got {result:?}"
-            );
-            assert_eq!(result, None, "these inputs must all yield no verdict at all, not just 'not Block', for {raw:?}");
+            assert_eq!(result, None, "these inputs must all yield no verdict at all, so never a Block, for {raw:?}");
         }
     }
 
@@ -777,10 +761,12 @@ mod tests {
         assert_eq!(parse_judge_output(raw), Some(JudgeVerdict::Allow));
     }
 
-    /// Why: spawning a command that does not exist on
-    /// this system panics or hangs instead of failing open.
+    /// Spawning a command that does not exist on this system fails open.
     #[test]
     fn a_command_that_cannot_be_spawned_yields_no_verdict() {
+        // A process that is itself a judge child gets no verdict before any spawn, which
+        // would make this test pass without trying one.
+        assert!(!crate::reentry::is_reentrant(), "this test must run outside a judge child");
         let cfg = JudgeConfig {
             command: "this-command-does-not-exist-anywhere-12345".to_string(),
             args: vec![],

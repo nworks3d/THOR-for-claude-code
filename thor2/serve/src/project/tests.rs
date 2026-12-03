@@ -148,17 +148,13 @@ fn only_the_first_line_of_the_marker_is_used() {
     assert_eq!(resolve_project(dir.path()), Some("real-name".to_string()));
 }
 
-// ------------------------------------- the two measured resolution bugs
+// ------------------------------------- the legacy marker and linked worktrees
 
-/// Why: 2.0 invented the marker name
-/// `.thor-project` and nothing ever wrote one: the owner's machine holds
-/// five `.thor` markers and zero `.thor-project`. Resolution therefore
-/// always fell through to the git-root basename, which happened to equal
-/// the key for four of five repos - and for the fifth the directory has a
-/// space where the key has a hyphen. 110 fireable items, one of them
-/// irreversible, could never be selected in their own checkout.
+/// The legacy marker name `.thor` still names the project, so a checkout whose
+/// directory spells the key differently (a space where the key has a hyphen)
+/// still selects its own items.
 #[test]
-fn the_one_zero_marker_name_still_names_the_project() {
+fn a_legacy_thor_marker_still_names_the_project() {
     let dir = tempdir();
     let repo = dir.path().join("acetone smoother");
     fs::create_dir_all(repo.join(".git")).unwrap();
@@ -170,10 +166,10 @@ fn the_one_zero_marker_name_still_names_the_project() {
     );
 }
 
-/// The new name still wins when both are present - a repo that adopts
-/// 2.0's own marker is not overruled by a leftover.
+/// The current marker name wins when both are present - a repo that adopts it
+/// is not overruled by a leftover legacy marker.
 #[test]
-fn the_two_zero_marker_name_wins_when_both_exist() {
+fn the_thor_project_marker_wins_over_the_legacy_one_when_both_exist() {
     let dir = tempdir();
     let repo = dir.path().join("repo");
     fs::create_dir_all(repo.join(".git")).unwrap();
@@ -182,12 +178,10 @@ fn the_two_zero_marker_name_wins_when_both_exist() {
     assert_eq!(resolve_project(&repo).as_deref(), Some("new-key"));
 }
 
-/// Why: In a linked worktree `.git` is
-/// a FILE pointing at `<main>/.git/worktrees/<slug>`. Resolution must not
-/// stop there and hand back the worktree's own basename - a generated
-/// slug - so every rule the repository owns was scoped out in the very
-/// checkout where the work was happening. Reproduced live before the fix:
-/// a session in one of the owner's worktrees resolved to a slug.
+/// In a linked worktree `.git` is a FILE pointing at
+/// `<main>/.git/worktrees/<slug>`. Resolution must not stop there and hand
+/// back the worktree's own basename (a generated slug), or every rule the
+/// repository owns is scoped out in the very checkout where the work happens.
 #[test]
 fn a_linked_worktree_resolves_to_the_repository_it_belongs_to() {
     let dir = tempdir();
@@ -403,9 +397,9 @@ fn the_registration_notice_shows_for_seven_days_and_names_a_move() {
 
 // ------------------------------------------------ the session's project
 
-/// D4: a folder of no project keeps the project the session last worked
-/// in; a folder that resolves to a project always wins, another one
-/// included; a session that never worked in a project has none.
+/// A folder of no project keeps the project the session last worked in; a
+/// folder that resolves to a project always wins, another one included; a
+/// session that never worked in a project has none.
 #[test]
 fn a_session_keeps_its_project_in_a_folder_of_none_and_switches_to_another_one() {
     let dir = tempdir();
@@ -431,8 +425,8 @@ fn a_session_keeps_its_project_in_a_folder_of_none_and_switches_to_another_one()
     assert_eq!(session_project(&db, "s2", Some(&scratch)), None, "another session never inherits alpha");
 }
 
-/// D4, the path half: after a drift into a folder of no project the
-/// guards resolve against the kept project's REGISTERED checkout; in
+/// The path half: after a drift into a folder of no project the guards
+/// resolve against the kept project's REGISTERED checkout; in
 /// every other case against the top of the folder's own checkout.
 #[test]
 fn the_guard_root_after_a_drift_is_the_registered_checkout_and_the_folders_own_top_otherwise() {

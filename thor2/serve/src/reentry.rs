@@ -186,4 +186,17 @@ mod tests {
         assert_eq!(child_depth_value(1), "2");
         assert_eq!(child_depth_value(5), "6");
     }
+
+    /// A child marked for spawning carries this process' own depth plus one.
+    #[test]
+    fn a_marked_child_carries_one_level_more_than_this_process() {
+        let mut command = Command::new("judge");
+        mark_child(&mut command);
+        let marked = command
+            .get_envs()
+            .find(|(key, _)| key.to_str() == Some(JUDGE_DEPTH_ENV))
+            .and_then(|(_, value)| value)
+            .map(|value| value.to_string_lossy().into_owned());
+        assert_eq!(marked, Some(child_depth_value(current_depth())));
+    }
 }

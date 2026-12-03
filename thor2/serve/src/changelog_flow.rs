@@ -217,4 +217,57 @@ mod tests {
         assert!(ask_once_this_session(&db, "s1", "beta", true), "another project is its own question");
         assert!(ask_once_this_session(&db, "s3", "alpha", false) && ask_once_this_session(&db, "s3", "alpha", false), "no record, no silence");
     }
+
+    #[test]
+    fn an_answer_file_with_a_byte_order_mark_is_read_and_a_broken_one_means_not_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        std::fs::write(thor_core::sidecar::beside(&db, FILE), "\u{feff}{\"alpha\": \"on\"}").unwrap();
+        assert_eq!(answer(&db, "alpha"), Some(true), "a file written with a BOM is still read");
+        std::fs::write(thor_core::sidecar::beside(&db, FILE), "not json").unwrap();
+        assert_eq!(answer(&db, "alpha"), None, "an unreadable file means not asked yet");
+        assert!(off_keys(&db).is_empty());
+    }
+
+    #[test]
+    fn a_project_with_no_name_has_no_answer_and_none_can_be_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        assert_eq!(answer(&db, ""), None);
+        let err = set(&db, "", true).unwrap_err();
+        assert!(err.contains("no name"), "{err}");
+        assert!(!thor_core::sidecar::beside(&db, FILE).exists(), "nothing was written");
+    }
+
+    #[test]
+    fn the_asked_file_forgets_the_oldest_pairs_beyond_its_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        for n in 0..ASKED_KEPT + 5 {
+            assert!(ask_once_this_session(&db, &format!("s{n}"), "alpha", true));
+        }
+        let text = std::fs::read_to_string(thor_core::sidecar::beside(&db, ASKED_FILE)).unwrap();
+        let kept: Vec<String> = serde_json::from_str(&text).unwrap();
+        assert_eq!(kept.len(), ASKED_KEPT);
+        assert!(ask_once_this_session(&db, "s0", "alpha", false), "the oldest pair was forgotten");
+        assert!(!ask_once_this_session(&db, &format!("s{}", ASKED_KEPT + 4), "alpha", false), "the newest is remembered");
+    }
+
+    #[test]
+    fn the_question_block_names_the_project_the_question_and_both_installer_calls() {
+        let db = Path::new("C:/data/thor.db");
+        let block = commit_line("alpha", "C:/thor2/install.exe", db);
+        assert!(block.contains("the project 'alpha' has not been asked yet"), "{block}");
+        assert!(block.contains(QUESTION), "{block}");
+        assert!(block.contains("\"C:/thor2/install.exe\" --set-changelog-flow on --db \"C:/data/thor.db\""), "{block}");
+        assert!(block.contains("\"C:/thor2/install.exe\" --set-changelog-flow off --db \"C:/data/thor.db\""), "{block}");
+    }
+
+    #[test]
+    fn the_installer_command_is_a_forward_slash_path_to_the_install_program() {
+        let command = install_command();
+        assert!(!command.contains('\\'),"{command}");
+        let name = if cfg!(windows) { "install.exe" } else { "install" };
+        assert!(command.ends_with(name), "{command}");
+    }
 }

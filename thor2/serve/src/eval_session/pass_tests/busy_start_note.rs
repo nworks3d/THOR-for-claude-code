@@ -105,20 +105,16 @@ pub(crate) const BUSY_ID: &str = "evaluation-start-demo-500";
 /// signal and a nudge that are added to it later.
 pub(crate) const START_NOTE_ROOM: usize = 550;
 
-/// THE SIGNALS NEVER ARRIVED: on a store like the live one
-/// the start note was cut at about 9 KB right after the heading of the signals
-/// section, because the open point listed 25 carrying sessions and the disputes
-/// block carried 1.4 KB of fixed text. A state as busy as the live one must
-/// show every section a session acts on, whole, inside the size Claude Code
-/// shows, with the open points - which need nothing - last.
+/// A busy state (25 carrying sessions on one open point, four disputes) shows
+/// every section a session acts on, whole, inside the size Claude Code shows,
+/// with the open points - which need nothing - last.
 #[test]
 fn a_busy_start_note_shows_every_section_the_session_acts_on_within_the_hook_limit() {
     let frozen = busy_frozen(1, 0, 4, 1, 25, 0);
     let whole = render_start_note(BUSY_ID, &frozen);
     assert!(whole.len() <= START_NOTE_BUDGET, "this state is the live one: whole, uncut ({} bytes)", whole.len());
-    // ROOM FOR WHAT IS ADDED NEXT (collect 2: the note had 10 bytes of slack, so
-    // the next signal or nudge would have cut a list): the live state keeps at
-    // least this much below the budget.
+    // Room for what is added next: the busy state keeps at least this much below
+    // the budget, so a later signal or nudge does not cut a list.
     assert!(whole.len() + START_NOTE_ROOM <= START_NOTE_BUDGET, "only {} bytes of room: {whole}", START_NOTE_BUDGET - whole.len());
     let note = render_start_note_within(BUSY_ID, &frozen, START_NOTE_BUDGET);
     assert!(note.len() <= START_NOTE_BUDGET, "{} bytes: {note}", note.len());
@@ -213,7 +209,12 @@ fn crowded_places_fit_the_start_note_within_the_size_budget() {
         "DONE WHEN: the place holds 4 or fewer facts",
         "'scripts/deploy-to-production.sh': 12 facts",
         "'docker compose up --build --force-recreate (command)': 12 facts",
-        "the most-served first, a quarter of what could be listed - at least 5 and at most 15 per evaluation",
+        format!(
+            "the most-served first, a quarter of what could be listed - at least {} and at most {} per evaluation",
+            model::store::EVALUATION_JUDGEMENT_LIST_MIN,
+            model::store::EVALUATION_JUDGEMENT_LIST_MAX
+        )
+        .as_str(),
         "'judged-rule-4'",
     ] {
         assert!(note.contains(must), "missing {must}: {note}");
@@ -233,9 +234,9 @@ fn crowded_places_fit_the_start_note_within_the_size_budget() {
     );
 }
 
-/// "138 probable false blocks... 130 more were not listed": the line that
-/// says how many are not listed also names the command that lists every one,
-/// and says the listed ones are the rules that refused the most calls.
+/// The line that says how many probable false blocks are not listed also names
+/// the command that lists every one, and says the listed ones are the rules
+/// that refused the most calls.
 #[test]
 fn the_false_blocks_not_listed_come_with_the_command_that_lists_them() {
     let mut frozen = busy_frozen(0, 0, 0, 8, 0, 0);
@@ -283,7 +284,10 @@ fn the_lists_a_start_note_cut_are_named_and_only_those_that_need_action() {
     let overfull = busy_frozen(8, 16, 8, 8, 25, 0);
     let cut = lists_cut(BUSY_ID, &overfull, START_NOTE_BUDGET);
     assert!(cut.contains(&"A4 list"), "{cut:?}");
-    assert!(!cut.contains(&"batch") || (cut.contains(&"disputes") && cut.contains(&"A4 list")), "the batch is given up after the others: {cut:?}");
+    assert!(cut.iter().all(|list| ["A4 list", "disputes", "batch"].contains(list)), "only lists that need action are named: {cut:?}");
+    if cut.contains(&"batch") {
+        assert!(cut.contains(&"disputes") && cut.contains(&"A4 list"), "the batch is given up after the others: {cut:?}");
+    }
     assert!(lists_cut(BUSY_ID, &overfull, usize::MAX).is_empty(), "with room for the whole note nothing is cut");
 }
 
@@ -398,10 +402,10 @@ fn the_sweeps_rules_survive_a_cut_that_takes_the_less_actionable_first_and_a_cut
     // The ones the sweep did not list are counted, and where they are read.
     assert!(note.contains("2 more are named by `serve sweep`, not here."), "{note}");
     // Whatever was cut says so and says where the whole note is.
+    assert!(whole.len() > START_NOTE_BUDGET, "fixture is overfull: {} bytes", whole.len());
     let listed = (0..6).filter(|n| note.contains(&format!("- 'sweep-rule-{n}':"))).count();
-    if listed < 6 {
-        assert!(note.contains("NOT shown here") && note.contains(&format!("mcp__thor__get(id: \"{BUSY_ID}\")")), "{note}");
-    }
+    assert!(listed < 6, "the fixture cuts at least one of the six sweep rules, {listed} shown: {note}");
+    assert!(note.contains("NOT shown here") && note.contains(&format!("mcp__thor__get(id: \"{BUSY_ID}\")")), "{note}");
 }
 
 /// Of the two, the sweep's rules outrank the probable false blocks the proxy
@@ -420,8 +424,13 @@ fn the_sweeps_rules_outrank_the_proxys_probable_false_blocks_and_the_a4_list() {
             example: "'docker system prune' (2026-10-03), ran fine".to_string(),
         })
         .collect();
+    let whole = render_start_note(BUSY_ID, &frozen);
+    assert!(whole.len() > START_NOTE_BUDGET, "fixture is overfull: {} bytes", whole.len());
     let note = render_start_note_within(BUSY_ID, &frozen, START_NOTE_BUDGET);
     assert!(note.len() <= START_NOTE_BUDGET, "{} bytes", note.len());
+    let a4_shown = note.matches("
+      - 'a4-rule-").count();
+    assert!(a4_shown < 16, "the A4 list gave way ({a4_shown} of 16 shown): {note}");
     for n in 0..4 {
         assert!(note.contains(&format!("- 'sweep-rule-{n}':")), "sweep-rule-{n} was cut before the A4 list and the probable false blocks: {note}");
     }

@@ -2,13 +2,13 @@
 
 use super::*;
 
-// ------------------------------------------------------------ (5) it bites
+// A check that bites
 
 /// NOTES.md = 'keep me\nsecond line keep me\nplain line',
 /// committed, rule bound to NOTES.md: proven, and the receipt names every
 /// form - the minus-a-line form removes line 3, the one unrelated line.
 #[test]
-fn g7b_1_a_committed_contains_check_is_a_proven_rule() {
+fn a_committed_contains_check_is_a_proven_rule() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "keep me\nsecond line keep me\nplain line")], true);
     fx.register("beta", &beta);
@@ -34,7 +34,7 @@ fn g7b_1_a_committed_contains_check_is_a_proven_rule() {
 /// shows the tooth bites, not that the literal guards the hazard the rule
 /// names (here a click in a web UI, which no file shows).
 #[test]
-fn s33_a_contains_check_on_a_file_the_rule_never_names_is_not_proven() {
+fn a_contains_check_on_a_file_the_rule_never_names_is_not_proven() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar
 plain line\n")], true);
@@ -58,7 +58,7 @@ plain line\n")], true);
 
 /// The same check is proven when the rule's text names the file.
 #[test]
-fn s33_a_contains_check_on_a_file_the_falsifier_names_is_proven() {
+fn a_contains_check_on_a_file_the_falsifier_names_is_proven() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar
 plain line\n")], true);
@@ -73,7 +73,7 @@ plain line\n")], true);
 /// removes both and is refused (a first-occurrence-only edit leaves one and
 /// would judge a working tooth toothless).
 #[test]
-fn r7b_3_the_forbidden_edit_removes_every_occurrence() {
+fn the_forbidden_edit_removes_every_occurrence() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "keep me\nkeep me\nplain line\n")], true);
     fx.register("beta", &beta);
@@ -88,7 +88,7 @@ fn r7b_3_the_forbidden_edit_removes_every_occurrence() {
 /// The literal only in the working tree - a rule,
 /// wired, `uncommitted`, never proven; after the commit, proven.
 #[test]
-fn r7b_4_and_g7b_2_an_uncommitted_literal_is_wired_until_committed() {
+fn an_uncommitted_literal_is_wired_until_committed() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "intro only\n")], true);
     fx.register("beta", &beta);
@@ -107,7 +107,7 @@ fn r7b_4_and_g7b_2_an_uncommitted_literal_is_wired_until_committed() {
 /// minus-a-line clean form removes line 3, never 1 or 2, and the verdict is
 /// a rule.
 #[test]
-fn r7b_10_a_multi_line_literal_keeps_every_line_it_spans() {
+fn a_multi_line_literal_keeps_every_line_it_spans() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "line one\nline two\nline three\nline four\n")], true);
     fx.register("beta", &beta);
@@ -123,7 +123,7 @@ fn r7b_10_a_multi_line_literal_keeps_every_line_it_spans() {
 /// it reaches is refused, listing them and both ways on; naming one of them
 /// in accept_refusing keeps it a rule; a made-up entry is refused.
 #[test]
-fn r7b_11_a_check_refusing_most_real_calls_needs_the_agent() {
+fn a_check_refusing_most_real_calls_needs_the_agent() {
     let mut fx = Fx::new();
     for n in 0..6 {
         fx.served(S2, &format!("git grep -n pattern-{n} src"));
@@ -147,12 +147,12 @@ fn r7b_11_a_check_refusing_most_real_calls_needs_the_agent() {
     assert!(message.contains("'git grep made-up', which is not one of the listed calls"), "{message}");
 }
 
-// ------------------------------------------------ (6) it does not bite
+// A check that does not bite
 
 /// A contains check bound Always never reaches a write: a
 /// note, and the receipt says to bind it to the file.
 #[test]
-fn r7b_1_a_contains_check_bound_always_is_a_note() {
+fn a_contains_check_bound_always_is_a_note() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "keep me\n")], true);
     fx.register("beta", &beta);
@@ -171,7 +171,7 @@ fn r7b_1_a_contains_check_bound_always_is_a_note() {
 /// a write to NOTES.md: the retest needs the agent and names the binding -
 /// never a quiet note.
 #[test]
-fn r7b_2_a_retest_names_the_binding_a_file_check_lacks() {
+fn a_retest_names_the_binding_a_file_check_lacks() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "keep this line\n")], true);
     fx.register("beta", &beta);
@@ -240,9 +240,9 @@ fn a_requires_trial_tries_multi_statement_powershell_calls() {
     assert!(tried("PowerShell: $x='C:\\tools\\install.exe'; Get-Item $x", AttemptOutcome::LetThrough), "{attempts:?}");
 }
 
-// ------------------------------------------------------ (7) nothing at all
+// Nothing to build a check from
 
-/// Outcome (7): no check and nothing in the text to build one from - a
+/// No check and nothing in the text to build one from - a
 /// note, and the record says derivation ran.
 #[test]
 fn a_checkless_rule_with_nothing_to_build_from_is_a_note_after_derive_ran() {

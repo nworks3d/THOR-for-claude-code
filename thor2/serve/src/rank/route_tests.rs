@@ -113,9 +113,8 @@ fn a_long_command_never_cuts_the_route_off_a_recorded_trigger() {
     assert!(trigger.ends_with("(via x.sh, names 10.0.0.1:80)"));
 }
 
-/// THE SILENT FAILURE: a call that names no host never makes the host rules
-/// candidates, unless the pool asks for the Host kind because a script
-/// holds one.
+/// A call that names no host never makes the host rules candidates, unless the
+/// pool asks for the Host kind because a script holds one.
 #[test]
 fn the_candidate_pool_asks_for_hosts_when_only_a_script_holds_one() {
     let mut input = ServeInput::default();

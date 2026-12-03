@@ -104,10 +104,9 @@ pub fn can_yield(store: &EventStore, rule_ids: &[String]) -> bool {
 /// after the memory file, so it is one of the memory's own files (the wall around THOR's
 /// files covers it, and a removal of the memory takes it along).
 const GRANTS_SUFFIX: &str = ".owner-asked.json";
-/// How long a refused call can still be let through, in seconds.
+/// How long a refused call can still be let through, in seconds (`grant_note` tells the
+/// assistant, built from this).
 pub const GRANT_WINDOW_SECS: i64 = 30 * 60;
-// `grant_note` tells the assistant this window is half an hour.
-const _: () = assert!(GRANT_WINDOW_SECS == 30 * 60);
 /// How many refused calls are kept per session.
 const KEPT_PER_SESSION: usize = 8;
 
@@ -147,15 +146,17 @@ pub fn call_digest(tool_name: &str, input: Option<&Value>) -> String {
 }
 
 /// A rule refused `call` in `session` and the refusal can yield: remembered, so that the
-/// owner's words given right after it (`grant`) can let it through.
-pub fn remember_refused(db: &std::path::Path, session: &str, call: &str, now: i64) {
+/// owner's words given right after it (`grant`) can let it through. `false` when it could not
+/// be kept: the refusal stands (fail closed), but the owner's words can then not let it through.
+pub fn remember_refused(db: &std::path::Path, session: &str, call: &str, now: i64) -> bool {
     update_grants(db, now, |all| {
         let calls = all.entry(session.to_string()).or_default();
         calls.retain(|c| c.call != call);
         calls.push(Refused { call: call.to_string(), at: now, words: None });
         let extra = calls.len().saturating_sub(KEPT_PER_SESSION);
         calls.drain(..extra);
-    });
+    })
+    .is_some()
 }
 
 /// Whether a call is nothing but the owner's words: it has a command, every line of it that
@@ -190,11 +191,11 @@ pub fn take_grant(db: &std::path::Path, session: &str, call: &str, now: i64) -> 
 }
 
 /// What the assistant is told after a call that was nothing but the owner's words.
-pub fn grant_note(confirmed: bool, waiting: bool) -> &'static str {
+pub fn grant_note(confirmed: bool, waiting: bool) -> String {
     match (confirmed, waiting) {
-        (true, true) => "[THOR] Those are the owner's own words. Repeat the refused call now, unchanged: it goes through once, and it is listed for him.",
-        (true, false) => "[THOR] Those are the owner's own words, but no refused call of this session is waiting for them (it was refused more than half an hour ago, or by something that never yields). Nothing changed.",
-        (false, _) => "[THOR] That quote is not a whole message among the last two the owner typed, so nothing changed. Quote one of them whole, exactly as he typed it, or leave the step.",
+        (true, true) => "[THOR] Those are the owner's own words. Repeat the refused call now, unchanged: it goes through once, and it is listed for him.".to_string(),
+        (true, false) => format!("[THOR] Those are the owner's own words, but no refused call of this session is waiting for them (it was refused more than {} minutes ago, or by something that never yields). Nothing changed.", GRANT_WINDOW_SECS / 60),
+        (false, _) => "[THOR] That quote is not a whole message among the last two the owner typed, so nothing changed. Quote one of them whole, exactly as he typed it, or leave the step.".to_string(),
     }
 }
 
@@ -231,19 +232,30 @@ pub struct Pass {
     pub seq: i64,
 }
 
+/// What `Pass::target` says for a record whose body could not be read: the call is still listed.
+pub const UNREADABLE_TARGET: &str = "(this record could not be read)";
+
 /// Every such call recorded after log position `after_seq`, up to and including `until_seq`,
-/// oldest first. FAILS OPEN to none.
-pub fn passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<Pass> {
-    let Ok(events) = store.events_of_kinds_by_actor(&[EventKind::GateStoodAside], ACTOR) else { return Vec::new() };
-    events
+/// oldest first. A record that cannot be parsed is listed with `UNREADABLE_TARGET`, never
+/// dropped: the list is the owner's protection. `Err` when the log cannot be read at all.
+pub fn try_passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Result<Vec<Pass>, String> {
+    let events = store.events_of_kinds_by_actor(&[EventKind::GateStoodAside], ACTOR).map_err(|e| e.to_string())?;
+    Ok(events
         .into_iter()
         .filter(|e| e.seq > after_seq && e.seq <= until_seq)
-        .filter_map(|e| {
-            let body: Value = serde_json::from_str(&e.body).ok()?;
+        .map(|e| {
+            let body: Value = serde_json::from_str(&e.body).unwrap_or(Value::Null);
             let text = |key: &str| body.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            Some(Pass { rule: e.entity_id.clone(), session: e.session_id.clone(), at: text("at"), target: text("target"), words: text("words"), seq: e.seq })
+            let target = if body.is_null() { UNREADABLE_TARGET.to_string() } else { text("target") };
+            Pass { rule: e.entity_id.clone(), session: e.session_id.clone(), at: text("at"), target, words: text("words"), seq: e.seq }
         })
-        .collect()
+        .collect())
+}
+
+/// `try_passes`, failing open to none when the log cannot be read. A caller that shows the list
+/// to the owner should use `try_passes` and say when it could not be read.
+pub fn passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<Pass> {
+    try_passes(store, after_seq, until_seq).unwrap_or_default()
 }
 
 /// The line the owner's list shows for one of them.
@@ -275,25 +287,120 @@ mod tests {
         assert!(quotes_in(None).is_empty());
     }
 
-    /// A grant that could not be written is no grant: `grant` says `false`, so nobody is told to
-    /// repeat a call that will be refused again. Writing over a read-only file fails on Windows,
-    /// which is the way to make a write fail here; elsewhere a rename replaces it.
-    #[cfg(windows)]
-    #[allow(clippy::permissions_set_readonly_false)] // the flag is the whole mode on Windows
+    /// A grant that could not be written is no grant: `grant` and `remember_refused` say `false`,
+    /// so nobody is told to repeat a call that will be refused again. A folder where the file
+    /// belongs makes every read and write of it fail, on every system.
     #[test]
     fn a_grant_that_could_not_be_kept_is_not_confirmed() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
-        remember_refused(&db, "s1", "digest", 1_000);
-        let file = grants_path(&db);
-        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&file, permissions).unwrap();
+        std::fs::create_dir(grants_path(&db)).unwrap();
+        assert!(!remember_refused(&db, "s1", "digest", 1_000), "the refusal could not be kept");
         assert!(!grant(&db, "s1", "the owner's words", 1_001), "the words could not be kept");
-        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&file, permissions).unwrap();
+        assert_eq!(take_grant(&db, "s1", "digest", 1_002), None);
+        std::fs::remove_dir(grants_path(&db)).unwrap();
+        assert!(remember_refused(&db, "s1", "digest", 1_000));
         assert!(grant(&db, "s1", "the owner's words", 1_001), "writable again: kept");
+    }
+
+    fn rule_item(id: &str, owner_approval: bool) -> model::item::Item {
+        use model::item::{Binding, Check, Item, Kind};
+        Item {
+            id: id.to_string(),
+            kind: Kind::Rule,
+            text: format!("fixture rule {id}"),
+            bindings: vec![Binding::Moment(intent::Action::Deploy)],
+            severity: None,
+            project: None,
+            tags: if owner_approval { vec![model::store::OWNER_APPROVAL_TAG.to_string()] } else { Vec::new() },
+            expires: None,
+            key: None,
+            falsifier: Some("the fixture turns out to be wrong".to_string()),
+            check: Some(Check::Requires { when: "deploy".to_string(), required: vec!["go-live".to_string()], exempt: Vec::new() }),
+        }
+    }
+
+    #[test]
+    fn a_refusal_yields_only_when_every_rule_it_names_can_yield() {
+        let mut store = EventStore::in_memory().unwrap();
+        for (id, approval) in [("plain-rule", false), ("needs-the-go", true)] {
+            let body = model::store::canonical_body(&rule_item(id, approval)).unwrap();
+            store.append_event("s", "l", "a", EventKind::FactCreated, id, None, &body).unwrap();
+        }
+        let ids = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert!(can_yield(&store, &ids(&["plain-rule"])));
+        assert!(!can_yield(&store, &ids(&["needs-the-go"])), "an owner-approval rule is answered by its word only");
+        assert!(!can_yield(&store, &ids(&["plain-rule", "needs-the-go"])), "one rule that cannot yield decides");
+        assert!(!can_yield(&store, &ids(&["no-such-rule"])), "a rule that cannot be read does not yield");
+        assert!(!can_yield(&store, &[]), "a refusal naming no rule does not yield");
+    }
+
+    #[test]
+    fn only_the_newest_refused_calls_of_a_session_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        for n in 0..KEPT_PER_SESSION + 2 {
+            assert!(remember_refused(&db, "s1", &format!("call-{n}"), 1_000 + n as i64));
+        }
+        let kept = std::fs::read_to_string(grants_path(&db)).unwrap();
+        assert_eq!(kept.matches("\"call\"").count(), KEPT_PER_SESSION, "{kept}");
+        assert!(!kept.contains("\"call-0\"") && !kept.contains("\"call-1\""), "the oldest two fell out: {kept}");
+        let newest = format!("call-{}", KEPT_PER_SESSION + 1);
+        assert!(kept.contains(&format!("\"{newest}\"")), "{kept}");
+        let now = 1_100;
+        assert!(grant(&db, "s1", "words", now));
+        assert_eq!(take_grant(&db, "s1", &newest, now).as_deref(), Some("words"), "the newest is the one granted");
+        assert_eq!(take_grant(&db, "s1", "call-0", now), None, "a call that fell out has nothing to grant");
+    }
+
+    #[test]
+    fn the_note_after_the_owners_words_says_what_happens_to_the_refused_call() {
+        assert!(grant_note(true, true).contains("Repeat the refused call now, unchanged"));
+        let late = grant_note(true, false);
+        assert!(late.contains("no refused call of this session is waiting"), "{late}");
+        assert!(late.contains(&format!("more than {} minutes ago", GRANT_WINDOW_SECS / 60)), "{late}");
+        for waiting in [true, false] {
+            assert!(grant_note(false, waiting).contains("not a whole message among the last two"), "{waiting}");
+        }
+    }
+
+    #[test]
+    fn a_record_keeps_a_cut_call_and_words_with_secrets_blanked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let token = format!("{}{}", ["gh", "p_"].concat(), "Qz".repeat(18));
+        let long = format!("gh auth login --with-token {token} {}", "x".repeat(KEPT_CHARS * 2));
+        record(&mut store, "s1", "no-visible-window", &long, &"word ".repeat(KEPT_CHARS), None);
+        let pass = passes(&store, 0, i64::MAX).pop().unwrap();
+        assert!(!pass.target.contains(&token), "{}", pass.target);
+        assert_eq!(pass.target.chars().count(), KEPT_CHARS + 3, "cut, with three dots");
+        assert!(pass.target.ends_with("..."), "{}", pass.target);
+        assert!(pass.words.chars().count() <= KEPT_CHARS + 3 && pass.words.ends_with("..."), "{}", pass.words);
+    }
+
+    #[test]
+    fn the_list_of_passes_is_bounded_by_the_positions_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let mut seqs = Vec::new();
+        for n in 0..3 {
+            record(&mut store, "s1", &format!("rule-{n}"), "call", "words", None);
+            seqs.push(store.get_next_seq().unwrap() - 1);
+        }
+        let rules = |after: i64, until: i64| passes(&store, after, until).into_iter().map(|p| p.rule).collect::<Vec<_>>();
+        assert_eq!(rules(0, i64::MAX), ["rule-0", "rule-1", "rule-2"], "oldest first");
+        assert_eq!(rules(seqs[0], i64::MAX), ["rule-1", "rule-2"], "after is exclusive");
+        assert_eq!(rules(0, seqs[1]), ["rule-0", "rule-1"], "until is inclusive");
+        assert_eq!(rules(seqs[0], seqs[1]), ["rule-1"]);
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_parsed_is_still_listed() {
+        let mut store = EventStore::in_memory().unwrap();
+        store.append_event("s1", "s1", ACTOR, EventKind::GateStoodAside, "some-rule", None, "not json").unwrap();
+        let listed = try_passes(&store, 0, i64::MAX).unwrap();
+        assert_eq!(listed.len(), 1, "the owner's protection must not lose a call");
+        assert_eq!((listed[0].rule.as_str(), listed[0].target.as_str()), ("some-rule", UNREADABLE_TARGET));
     }
 
     #[test]

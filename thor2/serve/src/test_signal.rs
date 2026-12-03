@@ -1,10 +1,9 @@
 //! THE TEST SIGNAL: whether the evaluation has to run a project's tests again,
 //! read from the real-call corpus (`corpus`) and nothing else.
 //!
-//! WHY IT EXISTS. The evaluation routine does not say "run the tests
-//! now". repeated full suites were one of the biggest
-//! wastes of a usage limit, and an evaluation that opens right after a green
-//! run on unchanged code learns nothing from running it again. THOR already
+//! WHY IT EXISTS. Repeated full suites waste a usage limit, and an evaluation
+//! that opens right after a green run on unchanged code learns nothing from
+//! running it again, so the routine does not say "run the tests now" blindly. THOR already
 //! records every tool call of every session at each Stop, tests and builds
 //! included, with whether they succeeded. This module answers one question
 //! from that record: since the last test or build run in this project, did any
@@ -142,13 +141,13 @@ const OUTPUT_SETTLED_SECS: u64 = 10;
 /// that file: `Some(false)` when it shows a failure, `Some(true)` when it shows a pass and no
 /// failure, `None` when there is no such file, it is older than the run's start (an earlier
 /// run's output), still being written, or says neither. Generic across the runners in
-/// `EVAL_TEST_RUNNER_COMMANDS`.
-fn result_from_output_file(row: &CallRow, command: &str) -> Option<bool> {
+/// `EVAL_TEST_RUNNER_COMMANDS`. `clock` is the moment the file's age is measured against.
+fn result_from_output_file(row: &CallRow, command: &str, clock: std::time::SystemTime) -> Option<bool> {
     let path = std::path::PathBuf::from(output_file_of(command)?);
     let path = if path.is_absolute() || row.cwd.is_empty() { path } else { Path::new(&row.cwd).join(path) };
     let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
     let modified_unix = modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
-    if modified_unix + 60 < row.t || modified.elapsed().map_or(true, |age| age.as_secs() < OUTPUT_SETTLED_SECS) {
+    if modified_unix + 60 < row.t || clock.duration_since(modified).map_or(true, |age| age.as_secs() < OUTPUT_SETTLED_SECS) {
         return None;
     }
     let tail = read_tail(&path)?;
@@ -195,13 +194,18 @@ pub fn read(db: &Path, project: &str, now: i64) -> TestSignal {
 
 /// The signal over `rows`, oldest first.
 pub fn signal_of<'a>(rows: impl Iterator<Item = &'a CallRow>) -> TestSignal {
+    signal_at(rows, std::time::SystemTime::now())
+}
+
+/// `signal_of`, measuring the age of a run's output file against `clock`.
+fn signal_at<'a>(rows: impl Iterator<Item = &'a CallRow>, clock: std::time::SystemTime) -> TestSignal {
     let mut last_run: Option<LastRun> = None;
     let mut changes_since = 0usize;
     for row in rows {
         if let Some(runner) = command_of(row).and_then(|command| runner_in(command, crate::shell::dialect_for(&row.tool))) {
             // A run started in the background answers only that it started; when its output went
             // to a file that is there now, the result is read from that file.
-            let ok = row.ok.or_else(|| command_of(row).and_then(|command| result_from_output_file(row, command)));
+            let ok = row.ok.or_else(|| command_of(row).and_then(|command| result_from_output_file(row, command, clock)));
             last_run = Some(LastRun { at: row.t, runner: runner.to_string(), ok, background: corpus::started_in_background(&row.input) });
             changes_since = 0;
         } else if is_change(row) {
@@ -364,48 +368,66 @@ mod tests {
 
     /// A background run whose output went to a file is read from that file once it is settled:
     /// a pass is a pass, a failure is a failure, and a file that is missing, older than the run,
-    /// still being written or silent leaves the result unknown.
+    /// still being written or silent leaves the result unknown. Every time is fixed: the file's
+    /// modification time is set, and the age is measured against a chosen clock.
     #[test]
     fn a_background_run_with_its_output_in_a_file_is_read_from_that_file() {
+        use std::time::{Duration, UNIX_EPOCH};
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out.txt");
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let settle = |path: &std::path::Path, text: &str| {
-            std::fs::write(path, text).unwrap();
-            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120)).unwrap();
+        let written = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let settled_clock = written + Duration::from_secs(OUTPUT_SETTLED_SECS + 110);
+        let set_modified = |at: std::time::SystemTime| {
+            std::fs::OpenOptions::new().write(true).open(&out).unwrap().set_modified(at).unwrap();
         };
-        let run = |command: String| {
-            let mut started = row("1", now - 600, "Bash", json!({ "command": command, "run_in_background": true }), None);
-            started.cwd = dir.path().display().to_string();
-            of(&[started])
+        let settle = |text: &str| {
+            std::fs::write(&out, text).unwrap();
+            set_modified(written);
         };
+        let run_at = |command: &str, started: i64, clock| {
+            let mut row = row("1", started, "Bash", json!({ "command": command, "run_in_background": true }), None);
+            row.cwd = dir.path().display().to_string();
+            signal_at([row].iter(), clock).last_run.unwrap().ok
+        };
+        let started = 1_800_000_000 - 30;
         let command = format!("cargo test > {} 2>&1", out.display());
+        let run = |command: &str| run_at(command, started, settled_clock);
 
-        assert_eq!(run(command.clone()).last_run.unwrap().ok, None, "no output file yet");
-        settle(&out, "running 3 tests\ntest result: ok. 3 passed; 0 failed\n");
-        let passed = run(command.clone());
-        assert_eq!(passed.last_run.as_ref().unwrap().ok, Some(true));
-        assert!(line(&passed, now).contains("passed"), "{}", line(&passed, now));
-        settle(&out, "test result: ok. 2 passed\ntest result: FAILED. 1 passed; 1 failed\n");
-        assert_eq!(run(command.clone()).last_run.unwrap().ok, Some(false), "one failing crate fails the run");
-        settle(&out, "Compiling thing\n");
-        assert_eq!(run(command.clone()).last_run.unwrap().ok, None, "neither a pass nor a failure in it");
-        // A relative target is found from the call's working folder, `tee` and `2>` work too.
-        settle(&out, "test result: ok. 1 passed\n");
-        assert_eq!(run("cargo test 2>&1 | tee out.txt".to_string()).last_run.unwrap().ok, Some(true));
-        // Output from before the run started, or still being written, is not this run's result.
-        let file = std::fs::OpenOptions::new().write(true).open(&out).unwrap();
-        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200)).unwrap();
-        assert_eq!(run(command.clone()).last_run.unwrap().ok, None, "an earlier run's file");
-        std::fs::write(&out, "test result: ok. 1 passed\n").unwrap();
-        assert_eq!(run(command).last_run.unwrap().ok, None, "still being written");
+        assert_eq!(run(&command), None, "no output file yet");
+        settle("running 3 tests\ntest result: ok. 3 passed; 0 failed\n");
+        assert_eq!(run(&command), Some(true));
+        settle("test result: ok. 2 passed\ntest result: FAILED. 1 passed; 1 failed\n");
+        assert_eq!(run(&command), Some(false), "one failing crate fails the run");
+        settle("Compiling thing\n");
+        assert_eq!(run(&command), None, "neither a pass nor a failure in it");
+        // A relative target is found from the call's working folder, `tee` works too.
+        settle("test result: ok. 1 passed\n");
+        assert_eq!(run("cargo test 2>&1 | tee out.txt"), Some(true));
+        // Output from before the run started is not this run's result.
+        assert_eq!(run_at(&command, 1_800_000_000 + 600, settled_clock), None, "an earlier run's file");
+        // Output still being written is not believed yet, and is once it has settled.
+        let still_writing = written + Duration::from_secs(OUTPUT_SETTLED_SECS - 1);
+        assert_eq!(run_at(&command, started, still_writing), None, "still being written");
+        assert_eq!(run_at(&command, started, written + Duration::from_secs(OUTPUT_SETTLED_SECS)), Some(true), "settled");
         assert_eq!(output_file_of("cargo test > /dev/null 2>&1"), None);
         assert_eq!(output_file_of("cargo test 2>&1"), None);
     }
 
-    /// Field case: a Python project ran `python -m unittest` and was told to run
-    /// its ten-minute suite again, because only pytest was recognised.
+    /// Only the end of a long log is read: a failure far above the tail is not this run's verdict.
+    #[test]
+    fn only_the_tail_of_a_long_output_file_decides_the_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        let filler = "x".repeat(OUTPUT_TAIL_BYTES as usize + 10);
+        std::fs::write(&log, format!("test result: FAILED. 0 passed; 1 failed\n{filler}\ntest result: ok. 1 passed\n")).unwrap();
+        let tail = read_tail(&log).unwrap();
+        assert!(tail.len() as u64 <= OUTPUT_TAIL_BYTES);
+        assert!(tail.ends_with("test result: ok. 1 passed\n") && !tail.contains("FAILED"));
+        assert_eq!(read_tail(&dir.path().join("missing.txt")), None);
+    }
+
+    /// A Python project's `python -m unittest` run counts as a test run, whatever the
+    /// interpreter, so its green run is not repeated for nothing.
     #[test]
     fn every_python_test_command_is_a_test_run() {
         for command in [

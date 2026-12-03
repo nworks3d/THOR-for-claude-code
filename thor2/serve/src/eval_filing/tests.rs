@@ -1,7 +1,6 @@
-//! Units of the Stop-time validator of an evaluation report (the
-//! watertight teeth build): what makes a filing count, what makes it not
-//! count, format drift, and the carry of THOR's own open points counted from
-//! the validator's records.
+//! Units of the Stop-time validator of an evaluation report: what makes a
+//! filing count, what makes it not count, format drift, and the carry of
+//! THOR's own open points counted from the validator's records.
 
 #![cfg(test)]
 
@@ -59,7 +58,8 @@ impl Fx {
     /// One evaluation start of `project` by `session`, both writes (THOR's
     /// real machine pass, with a box nothing here runs out of).
     fn start(&mut self, session: &str, project: &str) -> EvaluationStart {
-        let began = crate::eval_session::begin(&self.db, &mut self.store, session, project, "command").unwrap();
+        let root = self.root();
+        let began = crate::eval_session::try_begin_in(&self.db, &mut self.store, session, project, "command", Some(&root)).ok().unwrap();
         crate::eval_session::decide(&mut self.store, began.start, Duration::from_secs(120))
     }
 }
@@ -135,7 +135,7 @@ fn invalid_why(validation: Validation) -> String {
     }
 }
 
-// ------------------------------------------------------------- (1) attestation
+// ------------------------------------------------------------- attestation
 
 impl Fx {
     fn filed_past(&mut self, sent: &Item, stored_text: &str) -> Event {
