@@ -1,5 +1,5 @@
 //! A command behind a wrapper (`timeout 5 deploy-prod`, `env -i FOO=1 deploy-prod`, `echo x |
-//! xargs deploy-prod`, `find. -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
+//! xargs deploy-prod`, `find . -exec deploy-prod {} \;`) is seen as a command of its own, so a rule
 //! about `deploy-prod` binds to it exactly as if it ran bare. Ordinary look-alikes that only carry or
 //! mention other programs stay free.
 
@@ -60,7 +60,9 @@ fn the_look_alikes_stay_free() {
         assert!(!reaches(command, "deploy-prod"), "{command}");
     }
     // The wrapped program is its own command: the wrapper itself is no longer the head.
-    assert!(reaches("timeout 5 cargo test", "cargo test") && reaches("env FOO=1 npm test", "npm test") && reaches("time git status", "git status"));
+    assert!(reaches("timeout 5 cargo test", "cargo test"));
+    assert!(reaches("env FOO=1 npm test", "npm test"));
+    assert!(reaches("time git status", "git status"));
     assert!(reaches("find . -name x -exec grep y {} \\;", "grep y"));
 }
 
@@ -101,8 +103,10 @@ fn su_script_wsl_parallel_and_docker_exec_carry_the_command() {
     assert!(reaches("docker exec c git push", "git push"));
 }
 
+/// The list the scanner looks through holds the everyday wrappers; each is also caught by the
+/// behaviour tests above.
 #[test]
-fn there_is_one_wrapper_list() {
+fn the_wrapper_list_holds_the_common_wrappers() {
     for name in ["timeout", "env", "nice", "stdbuf", "time", "sudo", "doas", "nohup", "exec", "xargs"] {
         assert!(WRAPPER_PROGRAMS.contains(&name), "{name}");
     }

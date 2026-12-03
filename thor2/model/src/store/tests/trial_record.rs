@@ -175,7 +175,7 @@ fn a_record_this_build_cannot_read_is_unreadable_never_absent() {
 }
 
 #[test]
-fn g6_2_a_record_counts_only_while_its_fingerprint_equals_the_heads() {
+fn a_record_counts_only_while_its_fingerprint_equals_the_heads() {
     let mut store = EventStore::in_memory().unwrap();
     let item = force_push_rule("cv");
     declare_tried(&mut store, &item, &sealed(&item, RecordedVerdict::RuleWired));
@@ -193,7 +193,7 @@ fn g6_2_a_record_counts_only_while_its_fingerprint_equals_the_heads() {
 }
 
 #[test]
-fn g6_2_a_reason_tag_never_changes_the_verdict() {
+fn a_reason_tag_never_changes_the_verdict() {
     let mut store = EventStore::in_memory().unwrap();
     let item = force_push_rule("tagged");
     declare_tried(&mut store, &item, &sealed(&item, RecordedVerdict::RuleWired));
@@ -290,7 +290,7 @@ fn a_proven_verdict_needs_evidence() {
 }
 
 #[test]
-fn k23_an_a4_failure_keeps_the_verdict_undecided() {
+fn an_unnamed_literal_failure_keeps_the_verdict_undecided() {
     let mut store = EventStore::in_memory().unwrap();
     let mut item = force_push_rule("a4");
     item.check = Some(Check::Forbidden { literals: vec!["--force".to_string(), "zqxj-never-typed".to_string()] });
@@ -368,7 +368,7 @@ fn no_item_a_retracted_or_diverged_one_and_a_report_are_undecided() {
 }
 
 #[test]
-fn r6_2_a_revise_citing_a_head_that_moved_is_refused_and_appends_nothing() {
+fn a_revise_citing_a_head_that_moved_is_refused_and_appends_nothing() {
     let mut store = EventStore::in_memory().unwrap();
     let item = force_push_rule("cas");
     let first = declare(&mut store, "s", "l", "a", &item).unwrap();
@@ -404,7 +404,7 @@ fn r6_2_a_revise_citing_a_head_that_moved_is_refused_and_appends_nothing() {
 }
 
 #[test]
-fn g6_5_a_revise_citing_the_current_head_lands() {
+fn a_revise_citing_the_current_head_lands() {
     let mut store = EventStore::in_memory().unwrap();
     let item = force_push_rule("cas-ok");
     let head = declare(&mut store, "s", "l", "a", &item).unwrap();

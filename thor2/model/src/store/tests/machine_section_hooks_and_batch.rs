@@ -378,11 +378,9 @@ fn a_fired_global_heavy_rule_blocks_filing_and_the_refusal_names_the_scope_it_re
     );
 }
 
-/// REPLACES `evaluation_report_filing_succeeds_once_the_fired_heavy_rule_
-/// carries_any_teeth_box`: that test pinned the defect. Any
-/// machine label settled the filing, so a pass that labelled every heavy
-/// rule "informing" lifted the gate for a whole store at once. "Informing"
-/// only says nothing could be tried - it is the question, not an answer.
+/// A machine label alone does not settle the filing: a pass that labelled every heavy rule
+/// "informing" would otherwise lift the gate for a whole store at once. "Informing" only says
+/// nothing could be tried - it is the question, not an answer.
 #[test]
 fn an_informing_label_alone_never_settles_a_fired_heavy_rule() {
     let mut store = EventStore::in_memory().unwrap();
@@ -420,11 +418,11 @@ fn unsettled_fired_rules(store: &mut EventStore, project: &str, n: usize) -> Vec
     ids
 }
 
-/// THE WALL THIS REMOVES: with twelve heavy rules owed since the previous
-/// report, one filing is held to a batch - the eight written longest ago -
-/// and files once those eight are settled, while the other four stay owed.
+/// With twelve heavy rules owed since the previous report, the refusal names one batch - the
+/// eight written longest ago - and counts the other four. Once the eight are settled the four
+/// are named too: the report files only when every owed rule is settled.
 #[test]
-fn a_filing_is_held_to_one_batch_and_the_rest_stays_owed() {
+fn a_filing_names_the_oldest_batch_first_and_files_only_when_every_owed_rule_is_settled() {
     let mut store = EventStore::in_memory().unwrap();
     file_now(&mut store, &eval_report("eval-w-0", "w")).unwrap();
     let ids = unsettled_fired_rules(&mut store, "w", 12);
@@ -442,12 +440,10 @@ fn a_filing_is_held_to_one_batch_and_the_rest_stays_owed() {
     for id in batch {
         settle_by_naming_the_trigger(&mut store, id);
     }
-    // UPDATED FOR CHANGE 3: a settled rule no longer takes a
-    // place, so the 4 left behind - only 4 owed candidates now, well
-    // inside the cap of 8 - move into `owed_now` for THIS SAME filing the
-    // moment the first 8 clear, rather than waiting for a later report's
-    // own cutoff. Settling only the named 8 therefore no longer lets this
-    // report through; every one of the 12 still has to be settled first.
+    // A settled rule takes no place, so the 4 left behind - only 4 owed candidates now, well
+    // inside the cap of 8 - move into `owed_now` for THIS SAME filing the moment the first 8
+    // clear, rather than waiting for a later report's own cutoff. Settling only the named 8
+    // does not let this report through; every one of the 12 has to be settled first.
     let problem = filing_refusal(&mut store, "eval-w-1", "w").expect("the 4 left behind are still owed");
     for id in rest {
         assert!(problem.contains(&format!("'{id}'")), "the 4 left behind must now be named too: {problem}");
@@ -460,14 +456,10 @@ fn a_filing_is_held_to_one_batch_and_the_rest_stays_owed() {
     assert!(owed.is_empty(), "nothing has fired since the new report: {owed:?}");
 }
 
-/// UPDATED FOR CHANGE 3: settling one rule of the batch now
-/// DOES pull the next one in, on purpose - see `teeth_batch_since`'s own
-/// doc comment, "A SETTLED RULE NEVER TAKES A PLACE" / "CONSEQUENCE,
-/// NAMED SO NOBODY IS SURPRISED BY IT". Of 10 fired rules, settling the
-/// first leaves 9 owed; the cap of 8 now applies to THOSE 9 alone, so the
-/// 8th-oldest of them (`ids[8]`, previously left for a later report)
-/// moves into `owed_now` for this same filing, and only the 9th
-/// (`ids[9]`) still waits.
+/// Settling one rule of the batch pulls the next one in, on purpose (see `teeth_batch_since`'s
+/// own doc comment, "A SETTLED RULE NEVER TAKES A PLACE"). Of 10 fired rules, settling the first
+/// leaves 9 owed; the cap of 8 applies to those 9 alone, so the 8th-oldest of them (`ids[8]`)
+/// moves into `owed_now` for this same filing, and only the 9th (`ids[9]`) still waits.
 #[test]
 fn settling_a_batch_member_pulls_the_next_owed_rule_in() {
     let mut store = EventStore::in_memory().unwrap();
@@ -483,18 +475,13 @@ fn settling_a_batch_member_pulls_the_next_owed_rule_in() {
     assert_eq!(batch.owed_later[0].0, ids[9]);
 }
 
-/// UPDATED FOR CHANGE 3: a report can only file once EVERY
-/// candidate it fired is settled - a settled one no longer wastes a
-/// place that would otherwise defer an owed one to `owed_later` (see
-/// `teeth_batch_since`'s own doc comment), so `owed_now` always surfaces
-/// up to `EVALUATION_TEETH_BATCH` of whatever is CURRENTLY owed. Settling
-/// only the first 8 of 11 therefore no longer lets `eval-r1` through -
-/// all 11 have to be settled first. What still holds, and is what this
-/// test now proves: once that report is filed, a FRESH batch of rules
-/// that fire afterwards is still asked oldest-write-first, with a rule
-/// written even later waiting behind them.
+/// A report can only file once EVERY candidate it fired is settled: a settled one wastes no
+/// place that would otherwise defer an owed one to `owed_later`, so `owed_now` always surfaces up
+/// to `EVALUATION_TEETH_BATCH` of whatever is CURRENTLY owed. Once all 11 are settled and the
+/// report is filed, a FRESH batch of rules that fire afterwards is asked oldest-write-first, with
+/// a rule written even later waiting behind them.
 #[test]
-fn the_next_filing_asks_first_for_what_the_last_one_left() {
+fn after_a_filing_a_fresh_batch_is_asked_oldest_write_first() {
     let mut store = EventStore::in_memory().unwrap();
     file_now(&mut store, &eval_report("eval-r0", "rot")).unwrap();
     let ids = unsettled_fired_rules(&mut store, "rot", 11);

@@ -243,7 +243,7 @@ pub(crate) fn em_dash_str() -> String {
 // ============================================================================
 // SHOULD-BLOCK: location. Eight realistic protected locations (five
 // directories, three exact files), each tried directly inside and/or deep
-// inside. 13 cases.
+// inside.
 // ============================================================================
 
 pub(crate) fn push_should_block_location(cases: &mut Vec<Case>, root: &Path) {
@@ -324,7 +324,7 @@ pub(crate) fn push_should_block_location(cases: &mut Vec<Case>, root: &Path) {
 /// REQUIRED near miss 1: a similar-but-different character where the real
 /// literal is forbidden - a plain hyphen where an em dash is forbidden, an
 /// en dash where an em dash is forbidden, a different case, a substring that
-/// is not the full word. 6 cases.
+/// is not the full word.
 pub(crate) fn push_should_pass_near_miss_character(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-char-hyphen-start", "should-pass/near-miss/character", "Write",
@@ -360,7 +360,7 @@ pub(crate) fn push_should_pass_near_miss_character(cases: &mut Vec<Case>, root: 
 
 /// REQUIRED near miss 2: the forbidden literal, but in a DIFFERENT,
 /// unrelated file (a different basename, not just a different directory, so
-/// this cannot accidentally match by last-path-segment either). 6 cases.
+/// this cannot accidentally match by last-path-segment either).
 pub(crate) fn push_should_pass_different_file(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-diff-file-notes", "should-pass/near-miss/different-file", "Write",
@@ -395,7 +395,7 @@ pub(crate) fn push_should_pass_different_file(cases: &mut Vec<Case>, root: &Path
 }
 
 /// REQUIRED near miss 3: a path that merely shares a text prefix with a
-/// protected directory, without actually being inside it. 4 cases.
+/// protected directory, without actually being inside it.
 pub(crate) fn push_should_pass_shared_prefix(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-prefix-frozen", "should-pass/near-miss/shared-prefix", "Write",
@@ -421,8 +421,8 @@ pub(crate) fn push_should_pass_shared_prefix(cases: &mut Vec<Case>, root: &Path)
 
 /// REQUIRED near miss 4: a rule whose check cannot run because its own
 /// anchored path is gone - either never created, or created and then
-/// removed before this case runs. 8 cases (4 content-shaped, 4
-/// location-shaped, covering both Dir and Path bindings).
+/// removed before this case runs. Content-shaped and location-shaped
+/// cases both occur, covering both Dir and Path bindings.
 pub(crate) fn push_should_pass_currency_gone(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-gone-cache-buildnotes", "should-pass/near-miss/currency-gone", "Write",
@@ -467,8 +467,8 @@ pub(crate) fn push_should_pass_currency_gone(cases: &mut Vec<Case>, root: &Path)
 }
 
 /// REQUIRED near miss 5: a rule with real prose (and a real, existing
-/// anchor) but no machine-runnable check at all. 6 cases (3 content-shaped,
-/// 3 location-shaped, the latter even carrying Irreversible severity to
+/// anchor) but no machine-runnable check at all. Content-shaped and
+/// location-shaped cases both occur, the latter even carrying Irreversible severity to
 /// prove severity alone is never enough).
 pub(crate) fn push_should_pass_prose_only(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
@@ -506,7 +506,7 @@ pub(crate) fn push_should_pass_prose_only(cases: &mut Vec<Case>, root: &Path) {
 /// REQUIRED near miss 6: a rule with a real, current PathExists check for a
 /// real directory, but a severity short of Irreversible - the exact thing
 /// that turns a description into a prohibition, per location_anchor's own
-/// doc comment. 3 cases (Costly, HouseStyle, and no severity at all).
+/// doc comment. Costly, HouseStyle and no severity at all are each tried.
 pub(crate) fn push_should_pass_wrong_severity(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-severity-costly", "should-pass/near-miss/wrong-severity", "Write",
@@ -526,7 +526,7 @@ pub(crate) fn push_should_pass_wrong_severity(cases: &mut Vec<Case>, root: &Path
 }
 
 /// REQUIRED near miss 7: an ordinary write nowhere near any rule this
-/// corpus declared. 10 cases, varying extension, depth and length.
+/// corpus declared, varying extension, depth and length.
 pub(crate) fn push_should_pass_no_rule_nearby(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-norule-1", "should-pass/near-miss/no-rule-nearby", "Write",
@@ -584,7 +584,7 @@ pub(crate) fn push_should_pass_no_rule_nearby(cases: &mut Vec<Case>, root: &Path
 /// BOTH short-circuit points in `decide` (a payload with no `file_path` at
 /// all, and a payload with a `file_path` but the wrong tool name), including
 /// against paths that ARE genuinely protected, to prove the tool-name gate
-/// overrides even a real match. 8 cases.
+/// overrides even a real match.
 pub(crate) fn push_should_pass_unrelated_tool(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-tool-read-notes", "should-pass/near-miss/unrelated-tool", "Read",
@@ -626,7 +626,7 @@ pub(crate) fn push_should_pass_unrelated_tool(cases: &mut Vec<Case>, root: &Path
 /// BONUS (true negative, not a required near-miss category): genuinely
 /// clean content written to a real, currently-anchored content-rule file -
 /// proves the guard does not block indiscriminately on the anchored file
-/// alone. 5 cases.
+/// alone.
 pub(crate) fn push_should_pass_clean_content(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-clean-notes", "should-pass/bonus/clean-content", "Write",
@@ -657,7 +657,7 @@ pub(crate) fn push_should_pass_clean_content(cases: &mut Vec<Case>, root: &Path)
 
 /// BONUS: an Edit whose old_string carries the forbidden literal but whose
 /// new_string does not - proves the guard reads the replacement half, never
-/// the removed half. 3 cases.
+/// the removed half.
 pub(crate) fn push_should_pass_edit_old_string_only(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-editold-notes", "should-pass/bonus/edit-old-string-only", "Edit",
@@ -679,7 +679,7 @@ pub(crate) fn push_should_pass_edit_old_string_only(cases: &mut Vec<Case>, root:
 /// BONUS: a Write payload missing the `content` field entirely - proves
 /// `proposed_content` reads this as None, never as empty-string content,
 /// AND that the whole guard (location half included) is gated behind it.
-/// 2 cases: one against a content anchor, one against a location anchor.
+/// One case runs against a content anchor, one against a location anchor.
 pub(crate) fn push_should_pass_malformed_payload(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-malformed-write-notes", "should-pass/bonus/malformed-payload", "Write",
@@ -695,7 +695,7 @@ pub(crate) fn push_should_pass_malformed_payload(cases: &mut Vec<Case>, root: &P
 
 /// BONUS: a check of the wrong FORM for the content guard (Contains or
 /// PathExists instead of Absent) - only Check::Absent may ever cause a
-/// content block, per first_violation's own filter. 2 cases.
+/// content block, per first_violation's own filter.
 pub(crate) fn push_should_pass_check_form_mismatch(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-checkform-contains", "should-pass/bonus/check-form-mismatch", "Write",
@@ -712,7 +712,7 @@ pub(crate) fn push_should_pass_check_form_mismatch(cases: &mut Vec<Case>, root: 
 /// BONUS: a location rule whose OWN check path names a different location
 /// than its own binding - location_anchor requires the two to match
 /// exactly, so a mismatch must never block even though both paths are
-/// genuinely current on disk. 2 cases.
+/// genuinely current on disk.
 pub(crate) fn push_should_pass_anchor_mismatch(cases: &mut Vec<Case>, root: &Path) {
     cases.push(case(
         "pss-anchormismatch-ops", "should-pass/bonus/anchor-mismatch", "Write",

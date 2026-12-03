@@ -163,11 +163,8 @@ async fn remember_then_get_round_trips() {
     assert_eq!(item.severity, Some(ItemSeverity::Irreversible));
 }
 
-/// FIELD DEFECT 4: the evaluation said "`get` shows where it
-/// fired", and `get` showed no place at all. With `fired: true` it shows
-/// the item's newest firings in THIS session - when, and the command or
-/// file it fired on - and never another session's; without it, the item
-/// alone, exactly as before.
+/// With `fired: true`, `get` shows the item's newest firings in THIS session - when, and the
+/// command or file it fired on - and never another session's; without it, the item alone.
 #[tokio::test]
 async fn get_with_fired_shows_where_the_item_fired_in_this_session() {
     let srv = server().with_session(serve::teeth::SessionCtx { session_id: Some(FIXTURE_SESSION.to_string()), ..Default::default() });
@@ -259,11 +256,3 @@ async fn revise_updates_text_and_keeps_untouched_fields() {
     assert_eq!(item.severity, Some(ItemSeverity::Irreversible), "untouched field must be kept");
     assert_eq!(item.bindings, vec![Binding::Always], "untouched bindings must be kept");
 }
-
-// ------------------------------------------------------------- check
-//
-// Why: `check_kind`/`check_path`/`check_literal` need a write surface of their own:
-// without one, every real construction site would hardcode `check: None`, and the
-// read side, gate validation and the serve-side write guard would exist for a
-// field nobody could ever set.
-// Each test below is named after the exact failure mode it pins shut.

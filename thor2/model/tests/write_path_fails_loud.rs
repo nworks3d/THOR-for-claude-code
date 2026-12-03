@@ -1,10 +1,10 @@
-//! R5's other half, tested against the REAL compiled binary: a write must
-//! never fail silently. Mirrors `serve/tests/hook_fails_open.rs`, which
-//! proves the read/serve boundary fails OPEN on the same kind of broken
-//! store; this proves the write boundary (`model declare`) fails LOUD on it -
-//! non-zero exit, a non-empty stderr message, and nothing appended.
+//! A write must never fail silently, tested against the real compiled binary: `model declare`
+//! against a broken store or with a refused item exits non-zero with a message on stderr and
+//! appends nothing. The read boundary of the same broken store fails open, in
+//! `serve/tests/hook_fails_open.rs`.
 
 use std::process::Command;
+use thor_core::event_store::EventStore;
 
 #[test]
 fn declare_against_a_corrupt_store_fails_loudly_not_silently() {
@@ -28,12 +28,11 @@ fn declare_against_a_corrupt_store_fails_loudly_not_silently() {
 
 #[test]
 fn declare_of_a_refused_item_fails_loudly_and_writes_nothing() {
-    // The gate-refusal half of "write and declare never silent": run through
-    // the real binary (not just the library's own gate tests) so the CLI's
-    // own exit-code/stderr contract is what gets proven, not just the
-    // function it calls.
+    // Run through the real binary, not only the library's gate tests, so the CLI's own
+    // exit-code and stderr contract is what is pinned.
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("fine.db");
+    drop(EventStore::new(&db_path).unwrap());
 
     let out = Command::new(env!("CARGO_BIN_EXE_model"))
         .arg("--db")
@@ -48,12 +47,6 @@ fn declare_of_a_refused_item_fails_loudly_and_writes_nothing() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stderr.contains("refused"), "stderr must say it was refused, got: {stderr}");
 
-    let show = Command::new(env!("CARGO_BIN_EXE_model"))
-        .arg("--db")
-        .arg(&db_path)
-        .arg("show")
-        .args(["--id", "x2"])
-        .output()
-        .expect("failed to run the model binary");
-    assert_ne!(show.status.code(), Some(0), "nothing may have been written for a refused item");
+    let store = EventStore::open_existing(&db_path).unwrap();
+    assert!(store.get_all_events().unwrap().is_empty(), "nothing may have been written for a refused item");
 }

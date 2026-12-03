@@ -107,6 +107,9 @@ const GRANTS_SUFFIX: &str = ".owner-asked.json";
 /// How long a refused call can still be let through, in seconds (`grant_note` tells the
 /// assistant, built from this).
 pub const GRANT_WINDOW_SECS: i64 = 30 * 60;
+/// Added to a refusal that could not be written down: his words given in a call of their own
+/// then find nothing to let through.
+pub const NOT_KEPT_NOTE: &str = "THOR could not write this refusal down, so his words in a call of their own cannot let it through. Repeat the call with his message quoted in the call itself, or tell the owner.";
 /// How many refused calls are kept per session.
 const KEPT_PER_SESSION: usize = 8;
 

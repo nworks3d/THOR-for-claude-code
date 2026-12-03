@@ -448,13 +448,9 @@ fn the_owners_go_at_the_write_gate_and_its_migration() {
     assert!(is_approval_marker("go-alpha") && is_approval_marker("go-owner2") && !is_approval_marker("go-") && !is_approval_marker("Go-Alpha"));
 }
 
-/// Session B's first round was closed as void
-/// and a fresh one started; the report's machine section covered only the
-/// fresh round, so the 61 verdicts and the edits of the first round had no
-/// line and the agent summarised them from memory (67, 66, 62). An earlier
-/// round of the same project that was closed as void or superseded gets a
-/// line: its session, how it closed, and that session's verdicts and edits
-/// between its start and this one.
+/// An earlier round of the same project that was closed as void or superseded gets a line in
+/// the machine section: its session, how it closed, and that session's verdicts and edits
+/// between its start and this one. Without it the verdicts of the first round have no line.
 #[test]
 fn an_earlier_round_closed_before_this_one_has_a_line_in_the_machine_section() {
     let mut store = EventStore::in_memory().unwrap();
@@ -478,8 +474,7 @@ fn an_earlier_round_closed_before_this_one_has_a_line_in_the_machine_section() {
         "{section}"
     );
 
-    // No earlier round: no line at all, so a section is byte for byte what
-    // it was before this existed.
+    // No earlier round: no line at all.
     let mut fresh = EventStore::in_memory().unwrap();
     declare(&mut fresh, "s-new", "l", "test", &rule).unwrap();
     let only = record_start(&mut fresh, "s-new", "mp");

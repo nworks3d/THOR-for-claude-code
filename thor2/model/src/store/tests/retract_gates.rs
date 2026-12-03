@@ -63,14 +63,14 @@ fn a_heavy_rule_needs_a_reason_about_itself_to_be_retracted() {
 /// Retracting a rule whose check bites is refused unless the reason
 /// names a live successor whose check covers it.
 #[test]
-fn n4_a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
+fn a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
     let mut store = EventStore::in_memory().unwrap();
-    let mut proven = wired_forbidden("n4-proven", "p", "--force");
+    let mut proven = wired_forbidden("kept-proven", "p", "--force");
     proven.severity = None;
     proven.text = "Never push with --force.".to_string();
     proven.bindings = vec![Binding::Target { kind: TargetKind::Command, value: "git push".to_string() }];
     declare_tried(&mut store, &proven, &sealed(&proven, RecordedVerdict::RuleWired));
-    let mut note = heavy_command_rule("n4-note", "p");
+    let mut note = heavy_command_rule("kept-note", "p");
     note.severity = None;
     note.tags = vec![];
     note.check = None;
@@ -79,28 +79,28 @@ fn n4_a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
     legacy(&mut store, &note);
 
     // Refused: a generic reason, and a survivor that carries no check.
-    let err = retract(&mut store, "s", "l", "a", "n4-proven", "folded into the release note", None).unwrap_err().to_string();
+    let err = retract(&mut store, "s", "l", "a", "kept-proven", "folded into the release note", None).unwrap_err().to_string();
     assert!(err.contains("loses") || err.contains("lose that check"), "{err}");
     assert!(err.contains("mcp__thor__revise(id: \"<the survivor's id>\"") && err.contains("--force"), "{err}");
-    let err = retract(&mut store, "s", "l", "a", "n4-proven", "folded into 'n4-note'", None).unwrap_err().to_string();
+    let err = retract(&mut store, "s", "l", "a", "kept-proven", "folded into 'kept-note'", None).unwrap_err().to_string();
     assert!(err.contains("names no live item whose check covers it"), "{err}");
-    assert!(show(&store, "n4-proven").is_ok(), "nothing was retracted");
+    assert!(show(&store, "kept-proven").is_ok(), "nothing was retracted");
 
     // A survivor with a NARROWER literal set does not cover it.
-    let mut narrow = wired_forbidden("n4-narrow", "p", "--no-verify");
+    let mut narrow = wired_forbidden("kept-narrow", "p", "--no-verify");
     narrow.severity = None;
     narrow.text = "Never commit with --no-verify.".to_string();
     narrow.bindings = proven.bindings.clone();
     declare_tried(&mut store, &narrow, &sealed(&narrow, RecordedVerdict::RuleWired));
-    assert!(retract(&mut store, "s", "l", "a", "n4-proven", "folded into 'n4-narrow'", None).is_err());
+    assert!(retract(&mut store, "s", "l", "a", "kept-proven", "folded into 'kept-narrow'", None).is_err());
 
     // Allowed: the survivor carries the same check and the reason names it.
-    let mut survivor = wired_forbidden("n4-survivor", "p", "--force");
+    let mut survivor = wired_forbidden("kept-survivor", "p", "--force");
     survivor.severity = None;
     survivor.text = "Never push with --force (kept here).".to_string();
     survivor.bindings = proven.bindings.clone();
     declare_tried(&mut store, &survivor, &sealed(&survivor, RecordedVerdict::RuleWired));
-    retract(&mut store, "s", "l", "a", "n4-proven", "folded into 'n4-survivor'", None).expect("a covering survivor");
+    retract(&mut store, "s", "l", "a", "kept-proven", "folded into 'kept-survivor'", None).expect("a covering survivor");
 }
 
 /// A rule the owner takes down in his own words is retracted in ONE call,
@@ -109,23 +109,23 @@ fn n4_a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
 #[test]
 fn a_retract_on_the_owners_words_needs_no_survivor_for_the_check() {
     let mut store = EventStore::in_memory().unwrap();
-    let mut proven = wired_forbidden("p15-proven", "p", "--force");
+    let mut proven = wired_forbidden("words-proven", "p", "--force");
     proven.severity = None;
     proven.text = "Never push with --force.".to_string();
     proven.bindings = vec![Binding::Target { kind: TargetKind::Command, value: "git push".to_string() }];
     declare_tried(&mut store, &proven, &sealed(&proven, RecordedVerdict::RuleWired));
-    let err = retract(&mut store, "s", "l", "a", "p15-proven", "the owner said to remove it", None).unwrap_err().to_string();
+    let err = retract(&mut store, "s", "l", "a", "words-proven", "the owner said to remove it", None).unwrap_err().to_string();
     assert!(err.contains("one retract is enough") && err.contains("whole message"), "{err}");
-    assert!(show(&store, "p15-proven").is_ok(), "nothing was retracted");
-    retract_on_owner_words(&mut store, "s", "l", "a", "p15-proven", "the owner said: \"remove it\"", None).expect("his words are the decision");
-    assert!(show(&store, "p15-proven").is_err(), "retracted in one call");
+    assert!(show(&store, "words-proven").is_ok(), "nothing was retracted");
+    retract_on_owner_words(&mut store, "s", "l", "a", "words-proven", "the owner said: \"remove it\"", None).expect("his words are the decision");
+    assert!(show(&store, "words-proven").is_err(), "retracted in one call");
 }
 
 /// A rule with a biting `contains` check on a file in a
 /// registered working copy is refused on retract unless a survivor carries
 /// the same file and literal (the qwen.mjs case).
 #[test]
-fn n4_a_contains_check_on_a_registered_file_needs_a_survivor_with_the_same_file_and_literal() {
+fn a_contains_check_on_a_registered_file_needs_a_survivor_with_the_same_file_and_literal() {
     let dir = tempfile::tempdir().unwrap();
     let checkout = dir.path().join("gamma");
     committed_checkout(&checkout, "qwen.mjs", "const model = 'qwen';\nkeep me\n", "qwen");
@@ -143,44 +143,44 @@ fn n4_a_contains_check_on_a_registered_file_needs_a_survivor_with_the_same_file_
         item.check = Some(Check::Contains { path: "qwen.mjs".to_string(), literal: literal.to_string() });
         item
     };
-    let guard = make("n4-file-guard", "qwen.mjs keeps the line `keep me` for the runner.", "keep me");
+    let guard = make("kept-file-guard", "qwen.mjs keeps the line `keep me` for the runner.", "keep me");
     declare_tried(&mut store, &guard, &sealed(&guard, RecordedVerdict::RuleWired));
 
     // Refused: a generic reason, with the revise that carries the check over.
-    let err = retract(&mut store, "s", "l", "a", "n4-file-guard", "folded into the model note", None).unwrap_err().to_string();
+    let err = retract(&mut store, "s", "l", "a", "kept-file-guard", "folded into the model note", None).unwrap_err().to_string();
     assert!(err.contains("names no live item whose check covers it"), "{err}");
     assert!(err.contains("check_path") && err.contains("qwen.mjs") && err.contains("keep me"), "the revise names the file and literal: {err}");
-    assert!(show(&store, "n4-file-guard").is_ok(), "nothing was retracted");
+    assert!(show(&store, "kept-file-guard").is_ok(), "nothing was retracted");
 
     // A survivor on the same file with ANOTHER literal does not cover it.
-    let other = make("n4-file-other", "qwen.mjs keeps the line `const model` too.", "const model");
+    let other = make("kept-file-other", "qwen.mjs keeps the line `const model` too.", "const model");
     declare_tried(&mut store, &other, &sealed(&other, RecordedVerdict::RuleWired));
-    assert!(retract(&mut store, "s", "l", "a", "n4-file-guard", "folded into 'n4-file-other'", None).is_err());
+    assert!(retract(&mut store, "s", "l", "a", "kept-file-guard", "folded into 'kept-file-other'", None).is_err());
 
     // Allowed: the survivor carries the same file and literal.
-    let same = make("n4-file-same", "qwen.mjs also keeps `keep me`, in the survivor.", "keep me");
+    let same = make("kept-file-same", "qwen.mjs also keeps `keep me`, in the survivor.", "keep me");
     declare_tried(&mut store, &same, &sealed(&same, RecordedVerdict::RuleWired));
-    retract(&mut store, "s", "l", "a", "n4-file-guard", "folded into 'n4-file-same'", None).expect("a covering survivor");
+    retract(&mut store, "s", "l", "a", "kept-file-guard", "folded into 'kept-file-same'", None).expect("a covering survivor");
 
     // A check that cannot run now (the file is gone) is not a biting check.
     std::fs::remove_file(checkout.join("qwen.mjs")).unwrap();
-    retract(&mut store, "s", "l", "a", "n4-file-same", "the file is gone, nothing left to guard", None).expect("a dead check retracts as before");
+    retract(&mut store, "s", "l", "a", "kept-file-same", "the file is gone, nothing left to guard", None).expect("a dead check retracts as before");
 }
 
 /// A note, and a rule with no check, retract exactly as before.
 #[test]
-fn n4_retracting_a_note_or_a_rule_without_a_biting_check_is_unchanged() {
+fn retracting_a_note_or_a_rule_without_a_biting_check_is_unchanged() {
     let mut store = EventStore::in_memory().unwrap();
-    let mut note = heavy_command_rule("n4-plain", "p");
+    let mut note = heavy_command_rule("kept-plain", "p");
     note.severity = None;
     note.tags = vec![];
     note.check = None;
     legacy(&mut store, &note);
-    retract(&mut store, "s", "l", "a", "n4-plain", "stale, the deploy moved to CI", None).expect("a note retracts freely");
+    retract(&mut store, "s", "l", "a", "kept-plain", "stale, the deploy moved to CI", None).expect("a note retracts freely");
 
     // A legacy rule whose check no trial has decided bites nothing yet.
-    let mut undecided = wired_forbidden("n4-undecided", "p", "--force");
+    let mut undecided = wired_forbidden("kept-undecided", "p", "--force");
     undecided.severity = None;
     legacy(&mut store, &undecided);
-    retract(&mut store, "s", "l", "a", "n4-undecided", "stale, the deploy moved to CI", None).expect("no biting check, no block");
+    retract(&mut store, "s", "l", "a", "kept-undecided", "stale, the deploy moved to CI", None).expect("no biting check, no block");
 }

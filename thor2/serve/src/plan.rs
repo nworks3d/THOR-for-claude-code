@@ -240,8 +240,8 @@ pub fn write(db: &Path, plan: Plan, source: PlanSource) -> std::io::Result<()> {
 }
 
 /// Whether the weekly check is on: yes unless the user switched it off
-/// (`install --set-weekly-check off`, first-session question 4). Only the
-/// automatic ask is switched off; the user can still run `/thor-eval`.
+/// (`install --set-weekly-check off`, first-session question 4), or the mode file says off in
+/// damaged text, or it cannot be read right now. Only the automatic ask is switched off; the user can still run `/thor-eval`.
 pub fn weekly_check_on(db: &Path) -> bool {
     switch_on(db, "weekly_check")
 }
@@ -254,7 +254,8 @@ pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
 /// Whether THOR keeps the real-call corpus (`serve::corpus`): yes unless the
 /// user switched it off (`install --set-recording off`, first-session question
 /// about what is recorded). Off, nothing new is written to either sidecar and
-/// the sweep has no data.
+/// the sweep has no data. A damaged mode file that still says off, or one that cannot be read
+/// right now, counts as off.
 pub fn recording_on(db: &Path) -> bool {
     switch_on(db, "recording")
 }
@@ -303,7 +304,8 @@ pub fn settle(db: &Path, claude_json: Option<&Path>) -> std::io::Result<(Plan, P
 
 /// Session start: follow the file for a plan that was only ever detected (an
 /// upgrade or a downgrade). Never touches a confirmed or told plan, and never
-/// creates a record where install wrote none. Returns whether it changed.
+/// creates a record where install wrote none. Returns whether it changed: a write that failed
+/// changed nothing, and the next session start tries again.
 pub fn refresh_detected(db: &Path, claude_json: &Path) -> bool {
     let Some((on_record, PlanSource::Detected)) = read(db) else { return false };
     let found = detect_in(claude_json);
@@ -509,9 +511,11 @@ mod tests {
         assert_eq!(Plan::from_word(" Pro "), Some(Plan::Small));
         assert_eq!(Plan::from_word("SMALL"), Some(Plan::Small));
         assert_eq!(Plan::from_word("max"), Some(Plan::Max));
+        assert_eq!(Plan::Max.word(), "max");
         assert_eq!(Plan::from_word("enterprise"), None);
         assert_eq!(Plan::from_word(""), None);
         assert_eq!(PlanSource::from_word("detected"), Some(PlanSource::Detected));
+        assert_eq!(PlanSource::from_word("asked"), Some(PlanSource::Asked));
         assert_eq!(PlanSource::from_word("guessed"), None);
     }
 

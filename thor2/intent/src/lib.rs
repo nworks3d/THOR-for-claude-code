@@ -20,7 +20,7 @@ use std::fmt;
 use std::str::FromStr;
 
 /// The closed vocabulary. Each variant names something a person can regret.
-/// Closed on purpose (R1 of the workspace design note): an open vocabulary is
+/// Closed on purpose: an open vocabulary is
 /// how the anchor problem comes back wearing a new hat, with every rule
 /// inventing its own trigger word and nothing firing twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -172,9 +172,10 @@ fn build_command_rules() -> Vec<(regex::Regex, Action, &'static str)> {
         (r"\bgh\s+repo\s+(edit|create)\b.*--visibility\s+public", Action::Publish, "repo made public"),
         (r"\bgh\s+(release|gist)\s+create\b", Action::Publish, "release or gist created"),
         (r"\bnpm\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b", Action::Publish, "package published"),
-        // push (checked before the generic git rules so it wins)
-        (r"\bgit\s+push\b", Action::Push, "git push"),
+        // push: the force push is listed before the plain push, because only the first signal of
+        // an action is kept and the more specific evidence must be the one that survives
         (r"\bgit\s+push\b.*(-f|--force)", Action::Push, "force push"),
+        (r"\bgit\s+push\b", Action::Push, "git push"),
         // commit
         (r"\bgit\s+commit\b", Action::Commit, "git commit"),
         (r"\bgit\s+(tag|merge|rebase)\b", Action::Commit, "history rewritten or tagged"),
@@ -427,6 +428,40 @@ mod tests {
         let actions = actions_of(&from_command("git push origin main"));
         assert!(actions.contains(&Action::Push));
         assert!(!actions.contains(&Action::Commit));
+    }
+
+    #[test]
+    fn a_force_push_names_itself_as_the_evidence_and_a_plain_push_does_not() {
+        for command in ["git push --force origin main", "git push -f", "git push origin main --force"] {
+            let signals = from_command(command);
+            let push: Vec<_> = signals.iter().filter(|s| s.action == Action::Push).collect();
+            assert_eq!(push.len(), 1, "one signal per action: {command}");
+            assert_eq!(push[0].evidence, "force push", "{command}");
+        }
+        let plain = from_command("git push origin main");
+        assert_eq!(plain.iter().find(|s| s.action == Action::Push).unwrap().evidence, "git push");
+    }
+
+    #[test]
+    fn every_action_a_command_or_path_can_carry_has_a_hit_and_a_near_miss() {
+        let command = |text: &str| actions_of(&from_command(text));
+        let path = |text: &str| actions_of(&from_path(text));
+        // (action, something that carries it, a look-alike that does not)
+        for (action, hit, near_miss) in [
+            (Action::Spend, "billing/invoice-march.pdf", "billing/notes-march.pdf"),
+            (Action::ProdData, "ssh prod-db", "ssh producer-db"),
+            (Action::Install, "npm install left-pad", "npm test"),
+            (Action::Send, "sendmail me@example.test", "sendfile -v"),
+            (Action::Credentials, "export API_KEY=abc", "export PATH=/usr/bin"),
+            (Action::Configure, ".claude/settings.json", ".claude/notes.md"),
+        ] {
+            let (got, missed) = match action {
+                Action::Spend | Action::Configure => (path(hit), path(near_miss)),
+                _ => (command(hit), command(near_miss)),
+            };
+            assert!(got.contains(&action), "{action}: {hit}");
+            assert!(!missed.contains(&action), "{action}: {near_miss}");
+        }
     }
 
     #[test]

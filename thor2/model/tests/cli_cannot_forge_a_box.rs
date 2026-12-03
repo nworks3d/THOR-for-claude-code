@@ -1,11 +1,8 @@
 //! The CLI cannot set a rule's `teeth:` label.
 //!
-//! MEASURED of the two tracks: `model --db <store> declare...
-//! --tags teeth:proven-guard` printed "stored f-rule (seq 1)" - a proven label
-//! nothing had ever tried, on the one door that never ran the trial - and an
-//! evaluation report filed right after it. The label is only a readable copy
-//! of THOR's own trial record now, and the store refuses a new one no record
-//! implies, for every writer. Spawns the real compiled `model` binary.
+//! `model --db <store> declare ... --tags teeth:proven-guard` is refused: the label is a readable
+//! copy of THOR's own trial record, so the store accepts a new one only when a trial record implies
+//! it, for every writer, the command line included. Spawns the real compiled `model` binary.
 
 use std::path::Path;
 use std::process::Command;
