@@ -106,8 +106,9 @@ pub fn can_yield(store: &EventStore, rule_ids: &[String]) -> bool {
 const GRANTS_SUFFIX: &str = ".owner-asked.json";
 /// How long a refused call can still be let through, in seconds.
 pub const GRANT_WINDOW_SECS: i64 = 30 * 60;
-// `grant_note` tells the assistant this window is half an hour.
-const _: () = assert!(GRANT_WINDOW_SECS == 30 * 60);
+/// Added to a refusal that could not be written down: his words given in a call of their own
+/// then find nothing to let through.
+pub const NOT_KEPT_NOTE: &str = "THOR could not write this refusal down, so his words in a call of their own cannot let it through. Repeat the call with his message quoted in the call itself, or tell the owner.";
 /// How many refused calls are kept per session.
 const KEPT_PER_SESSION: usize = 8;
 
@@ -147,15 +148,17 @@ pub fn call_digest(tool_name: &str, input: Option<&Value>) -> String {
 }
 
 /// A rule refused `call` in `session` and the refusal can yield: remembered, so that the
-/// owner's words given right after it (`grant`) can let it through.
-pub fn remember_refused(db: &std::path::Path, session: &str, call: &str, now: i64) {
+/// owner's words given right after it (`grant`) can let it through. `false` when it could not
+/// be kept: the refusal stands, but the owner's words will find nothing to let through.
+pub fn remember_refused(db: &std::path::Path, session: &str, call: &str, now: i64) -> bool {
     update_grants(db, now, |all| {
         let calls = all.entry(session.to_string()).or_default();
         calls.retain(|c| c.call != call);
         calls.push(Refused { call: call.to_string(), at: now, words: None });
         let extra = calls.len().saturating_sub(KEPT_PER_SESSION);
         calls.drain(..extra);
-    });
+    })
+    .is_some()
 }
 
 /// Whether a call is nothing but the owner's words: it has a command, every line of it that
@@ -231,23 +234,45 @@ pub struct Pass {
     pub seq: i64,
 }
 
+/// The `rule` of the marker `passes` adds when a record cannot be read.
+pub const UNREADABLE: &str = "(unreadable)";
+
 /// Every such call recorded after log position `after_seq`, up to and including `until_seq`,
-/// oldest first. FAILS OPEN to none.
+/// oldest first. What cannot be read is not dropped silently: one last marker pass (rule
+/// `UNREADABLE`, `target` saying what) tells the owner's list that it may be incomplete.
 pub fn passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<Pass> {
-    let Ok(events) = store.events_of_kinds_by_actor(&[EventKind::GateStoodAside], ACTOR) else { return Vec::new() };
-    events
-        .into_iter()
-        .filter(|e| e.seq > after_seq && e.seq <= until_seq)
-        .filter_map(|e| {
-            let body: Value = serde_json::from_str(&e.body).ok()?;
-            let text = |key: &str| body.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            Some(Pass { rule: e.entity_id.clone(), session: e.session_id.clone(), at: text("at"), target: text("target"), words: text("words"), seq: e.seq })
-        })
-        .collect()
+    let marker = |what: String| Pass {
+        rule: UNREADABLE.to_string(),
+        session: String::new(),
+        at: crate::time::now_iso8601(),
+        target: what,
+        words: String::new(),
+        seq: until_seq,
+    };
+    let Ok(events) = store.events_of_kinds_by_actor(&[EventKind::GateStoodAside], ACTOR) else {
+        return vec![marker("the log could not be read".to_string())];
+    };
+    let mut found = Vec::new();
+    let mut unreadable = 0;
+    for e in events.into_iter().filter(|e| e.seq > after_seq && e.seq <= until_seq) {
+        let Ok(body) = serde_json::from_str::<Value>(&e.body) else {
+            unreadable += 1;
+            continue;
+        };
+        let text = |key: &str| body.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        found.push(Pass { rule: e.entity_id.clone(), session: e.session_id.clone(), at: text("at"), target: text("target"), words: text("words"), seq: e.seq });
+    }
+    if unreadable > 0 {
+        found.push(marker(format!("{unreadable} record(s) could not be read")));
+    }
+    found
 }
 
 /// The line the owner's list shows for one of them.
 pub fn line(pass: &Pass) -> String {
+    if pass.rule == UNREADABLE {
+        return format!("the record of calls let through on the owner's words may be incomplete: {}", pass.target);
+    }
     format!(
         "'{}' let this through on {} (session {}): '{}' - on the owner's words \"{}\"",
         pass.rule,
@@ -275,25 +300,119 @@ mod tests {
         assert!(quotes_in(None).is_empty());
     }
 
-    /// A grant that could not be written is no grant: `grant` says `false`, so nobody is told to
-    /// repeat a call that will be refused again. Writing over a read-only file fails on Windows,
-    /// which is the way to make a write fail here; elsewhere a rename replaces it.
-    #[cfg(windows)]
-    #[allow(clippy::permissions_set_readonly_false)] // the flag is the whole mode on Windows
+    /// A grant that could not be written is no grant: `grant` and `remember_refused` say `false`,
+    /// so nobody is told to repeat a call that will be refused again. A folder where the file
+    /// should be makes every read and write of it fail, on every system.
     #[test]
     fn a_grant_that_could_not_be_kept_is_not_confirmed() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
-        remember_refused(&db, "s1", "digest", 1_000);
+        assert!(remember_refused(&db, "s1", "digest", 1_000));
         let file = grants_path(&db);
-        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&file, permissions).unwrap();
+        let kept = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(!remember_refused(&db, "s1", "digest-2", 1_001), "the refusal could not be kept");
         assert!(!grant(&db, "s1", "the owner's words", 1_001), "the words could not be kept");
-        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&file, permissions).unwrap();
-        assert!(grant(&db, "s1", "the owner's words", 1_001), "writable again: kept");
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, kept).unwrap();
+        assert!(grant(&db, "s1", "the owner's words", 1_001), "readable again: kept");
+    }
+
+    #[test]
+    fn a_rule_that_needs_the_owners_go_word_never_yields() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let rule = |id: &str, command: &str, text: &str, tags: Vec<String>| model::item::Item {
+            id: id.to_string(),
+            kind: model::item::Kind::Rule,
+            text: text.to_string(),
+            bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Command, value: command.to_string() }],
+            severity: Some(model::item::Severity::Costly),
+            project: None,
+            tags,
+            expires: None,
+            key: None,
+            falsifier: Some("the owner stops asking for a go-word".to_string()),
+            check: Some(model::item::Check::Requires { when: command.to_string(), required: vec!["go-owner".to_string()], exempt: Vec::new() }),
+        };
+        let plain = rule("plain-rule", "migrate-db", "A migrate-db call carries go-owner, so the migration is deliberate.", Vec::new());
+        let needs_go = rule("needs-the-go", "deploy-prod", "Never touch the prod stack with deploy-prod without go-owner from him.", vec![model::store::OWNER_APPROVAL_TAG.to_string()]);
+        model::store::declare(&mut store, "s", "l", "a", &plain).unwrap();
+        model::store::declare(&mut store, "s", "l", "a", &needs_go).unwrap();
+        let ids = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert!(can_yield(&store, &ids(&["plain-rule"])));
+        assert!(!can_yield(&store, &ids(&["needs-the-go"])), "his go-word answers it, nothing else");
+        assert!(!can_yield(&store, &ids(&["plain-rule", "needs-the-go"])), "one rule that never yields keeps the whole refusal");
+        assert!(!can_yield(&store, &ids(&["no-such-rule"])), "a rule that cannot be read does not yield");
+        assert!(!can_yield(&store, &[]), "a refusal that names no rule has nothing to yield");
+    }
+
+    #[test]
+    fn only_the_last_eight_refused_calls_of_a_session_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        for n in 0..10 {
+            assert!(remember_refused(&db, "s1", &format!("call-{n}"), 1_000 + n));
+        }
+        let kept: Grants = serde_json::from_str(&std::fs::read_to_string(grants_path(&db)).unwrap()).unwrap();
+        let calls: Vec<&str> = kept["s1"].iter().map(|c| c.call.as_str()).collect();
+        assert_eq!(calls, ["call-2", "call-3", "call-4", "call-5", "call-6", "call-7", "call-8", "call-9"], "the two oldest are gone");
+    }
+
+    #[test]
+    fn a_record_keeps_at_most_three_hundred_characters_of_a_call_and_of_his_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        let long = "word ".repeat(200);
+        record(&mut store, "s1", "r1", &long, &long, None);
+        let all = passes(&store, 0, store.get_next_seq().unwrap());
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].target.chars().count(), KEPT_CHARS + 3, "{}", all[0].target);
+        assert!(all[0].target.ends_with("..."));
+        assert_eq!(all[0].words.chars().count(), KEPT_CHARS + 3);
+    }
+
+    #[test]
+    fn the_list_is_cut_to_the_log_positions_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        record(&mut store, "s1", "r1", "first call", "first words", None);
+        record(&mut store, "s1", "r2", "second call", "second words", None);
+        record(&mut store, "s1", "r3", "third call", "third words", None);
+        let all = passes(&store, 0, i64::MAX);
+        let seqs: Vec<i64> = all.iter().map(|p| p.seq).collect();
+        assert_eq!(all.iter().map(|p| p.rule.as_str()).collect::<Vec<_>>(), ["r1", "r2", "r3"], "oldest first");
+        let rules = |after, until| passes(&store, after, until).into_iter().map(|p| p.rule).collect::<Vec<_>>();
+        assert_eq!(rules(seqs[0], seqs[1]), ["r2"], "after the first position, up to and including the second");
+        assert_eq!(rules(seqs[0], i64::MAX), ["r2", "r3"], "what came after the first");
+        assert_eq!(rules(0, seqs[1]), ["r1", "r2"], "what came up to the second");
+        assert!(rules(seqs[2], i64::MAX).is_empty(), "nothing after the last");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_shows_as_a_marker_not_as_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+        record(&mut store, "s1", "r1", "a call", "his words", None);
+        crate::deliver::record_owner_asked(&mut store, "s1", ACTOR, "r2", "this is not json");
+        let all = passes(&store, 0, i64::MAX);
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert_eq!(all[0].rule, "r1");
+        assert_eq!(all[1].rule, UNREADABLE);
+        let shown = line(&all[1]);
+        assert!(shown.contains("may be incomplete") && shown.contains("1 record(s) could not be read"), "{shown}");
+    }
+
+    #[test]
+    fn the_assistant_is_told_which_of_the_three_answers_it_got() {
+        assert!(grant_note(true, true).contains("Repeat the refused call now"));
+        assert!(grant_note(true, false).contains("no refused call of this session is waiting"));
+        assert!(grant_note(false, true).contains("not a whole message among the last two"));
+        assert_eq!(grant_note(false, false), grant_note(false, true), "a quote that is not his is the same answer either way");
+        // The note names the window in words; this is the number it stands for.
+        assert!(grant_note(true, false).contains("half an hour"));
+        assert_eq!(GRANT_WINDOW_SECS, 30 * 60);
     }
 
     #[test]

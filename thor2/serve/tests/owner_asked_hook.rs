@@ -234,3 +234,21 @@ fn a_refused_file_edit_goes_through_after_a_call_that_is_only_his_words() {
     let nothing = fresh.bash("# owner asked: \"Put DRAFT-MARK at the top of the notes for now.\"");
     assert!(nothing.contains("no refused call of this session is waiting"), "{nothing}");
 }
+
+/// When the refusal cannot be written down, the refusal still stands and says that his words in a
+/// call of their own will find nothing: the quote in the call itself still works.
+#[test]
+fn a_refusal_that_could_not_be_written_down_says_so() {
+    let fx = Fx::new();
+    fx.owner_typed(&[ASKED]);
+    let kept = fx.bash("acme-open report.html");
+    assert!(blocked(&kept) && !kept.contains(serve::owner_asked::NOT_KEPT_NOTE), "{kept}");
+    // A folder where the grants file belongs makes every read and write of it fail.
+    let grants = thor_core::sidecar::named_after(&fx.db(), ".owner-asked.json");
+    let _ = std::fs::remove_file(&grants);
+    std::fs::create_dir(&grants).unwrap();
+    let refused = fx.bash("acme-open report.html");
+    assert!(blocked(&refused) && refused.contains(serve::owner_asked::NOT_KEPT_NOTE), "{refused}");
+    let out = fx.bash(&quoting("acme-open report.html", ASKED));
+    assert!(!blocked(&out), "the quote in the call itself still lets it through: {out}");
+}

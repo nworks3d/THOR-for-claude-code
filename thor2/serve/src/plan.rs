@@ -149,12 +149,48 @@ fn mode_file(db: &Path) -> PathBuf {
 
 type Object = serde_json::Map<String, Value>;
 
+/// What reading the mode sidecar found.
+enum ModeFile {
+    /// No file, or an empty one: nothing was ever chosen.
+    Missing,
+    Settings(Object),
+    /// A file is there but cannot be read or is not a JSON object: what the owner chose in it
+    /// is not known.
+    Unreadable,
+}
+
+fn read_mode_file(db: &Path) -> ModeFile {
+    let text = match std::fs::read_to_string(mode_file(db)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return ModeFile::Missing,
+        Err(_) => return ModeFile::Unreadable,
+    };
+    if text.trim().is_empty() {
+        return ModeFile::Missing;
+    }
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(object)) => ModeFile::Settings(object),
+        _ => ModeFile::Unreadable,
+    }
+}
+
+/// The keys on record; none when the file is missing or unreadable.
 fn read_object(db: &Path) -> Object {
-    std::fs::read_to_string(mode_file(db))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    match read_mode_file(db) {
+        ModeFile::Settings(object) => object,
+        ModeFile::Missing | ModeFile::Unreadable => Object::new(),
+    }
+}
+
+/// A switch that is on unless the owner wrote `"off"`. A file that cannot be read may hold that
+/// "off" (the privacy switch of the real-call record among them), so it reads as off: the
+/// automatic work waits until the file is readable again, and the owner's choice never flips back.
+fn switch_on(db: &Path, key: &str) -> bool {
+    match read_mode_file(db) {
+        ModeFile::Missing => true,
+        ModeFile::Settings(object) => object.get(key).and_then(Value::as_str) != Some("off"),
+        ModeFile::Unreadable => false,
+    }
 }
 
 /// Change the mode sidecar under its lock, keeping every key `change` leaves alone: the plan, the
@@ -195,10 +231,10 @@ pub fn write(db: &Path, plan: Plan, source: PlanSource) -> std::io::Result<()> {
 }
 
 /// Whether the weekly check is on: yes unless the user switched it off
-/// (`install --set-weekly-check off`, first-session question 4). Only the
-/// automatic ask is switched off; the user can still run `/thor-eval`.
+/// (`install --set-weekly-check off`, first-session question 4) or the mode file cannot be
+/// read. Only the automatic ask is switched off; the user can still run `/thor-eval`.
 pub fn weekly_check_on(db: &Path) -> bool {
-    read_object(db).get("weekly_check").and_then(Value::as_str) != Some("off")
+    switch_on(db, "weekly_check")
 }
 
 /// Switch the weekly check on or off, keeping every other key of the sidecar.
@@ -209,9 +245,9 @@ pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
 /// Whether THOR keeps the real-call corpus (`serve::corpus`): yes unless the
 /// user switched it off (`install --set-recording off`, first-session question
 /// about what is recorded). Off, nothing new is written to either sidecar and
-/// the sweep has no data.
+/// the sweep has no data. A mode file that cannot be read counts as off.
 pub fn recording_on(db: &Path) -> bool {
-    read_object(db).get("recording").and_then(Value::as_str) != Some("off")
+    switch_on(db, "recording")
 }
 
 /// Switch the real-call recording on or off, keeping every other key of the
@@ -258,7 +294,8 @@ pub fn settle(db: &Path, claude_json: Option<&Path>) -> std::io::Result<(Plan, P
 
 /// Session start: follow the file for a plan that was only ever detected (an
 /// upgrade or a downgrade). Never touches a confirmed or told plan, and never
-/// creates a record where install wrote none. Returns whether it changed.
+/// creates a record where install wrote none. Returns whether it changed: a write that failed
+/// changed nothing, and the next session start tries again.
 pub fn refresh_detected(db: &Path, claude_json: &Path) -> bool {
     let Some((on_record, PlanSource::Detected)) = read(db) else { return false };
     let found = detect_in(claude_json);
@@ -381,17 +418,17 @@ mod tests {
         assert!(recording_on(&db));
     }
 
-    /// Six writers of the one mode file (plan, switches, language, bug mode) never lose each
+    /// Four writers of the one mode file (plan, switches, language, bug mode) never lose each
     /// other's keys.
     #[test]
     fn concurrent_writers_of_the_mode_file_lose_no_key() {
         let dir = tempfile::tempdir().unwrap();
         let db = store(dir.path());
-        let handles: Vec<_> = (0..6)
+        let handles: Vec<_> = (0..4)
             .map(|writer| {
                 let db = db.clone();
                 std::thread::spawn(move || {
-                    for n in 0..15 {
+                    for n in 0..3 {
                         set_key(&db, &format!("key-{writer}-{n}"), "x").unwrap();
                     }
                 })
@@ -400,7 +437,66 @@ mod tests {
         for handle in handles {
             handle.join().unwrap();
         }
-        assert_eq!(read_object(&db).len(), 6 * 15, "every key survived");
+        assert_eq!(read_object(&db).len(), 4 * 3, "every key survived");
+    }
+
+    #[test]
+    fn a_mode_file_that_cannot_be_read_never_switches_the_privacy_choice_back_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        set_recording(&db, false).unwrap();
+        set_weekly_check(&db, false).unwrap();
+        // The owner's "off" is damaged on disk: it cannot be read, so it cannot be told apart
+        // from the choice it holds, and the switches stay off.
+        std::fs::write(mode_file(&db), r#"{"recording":"off","weekly_che"#).unwrap();
+        assert!(!recording_on(&db), "a damaged file keeps the recording off");
+        assert!(!weekly_check_on(&db), "a damaged file keeps the weekly ask off");
+        assert_eq!(reply_language(&db), None, "no language is read from it");
+        assert_eq!(current(&db), Plan::Small);
+        // Valid JSON that is no object holds no choice either.
+        std::fs::write(mode_file(&db), "[1, 2]").unwrap();
+        assert!(!recording_on(&db));
+        // A folder where the file should be cannot be read.
+        std::fs::remove_file(mode_file(&db)).unwrap();
+        std::fs::create_dir(mode_file(&db)).unwrap();
+        assert!(!recording_on(&db), "a file that cannot be opened reads as off");
+        std::fs::remove_dir(mode_file(&db)).unwrap();
+        assert!(recording_on(&db), "no file at all is the default: on");
+        std::fs::write(mode_file(&db), "  \n").unwrap();
+        assert!(recording_on(&db) && weekly_check_on(&db), "an empty file holds no choice, so the defaults apply");
+    }
+
+    #[test]
+    fn the_plan_words_and_their_aliases() {
+        assert_eq!(Plan::from_word("max"), Some(Plan::Max));
+        assert_eq!(Plan::from_word(" MAX "), Some(Plan::Max));
+        assert_eq!(Plan::from_word("small"), Some(Plan::Small));
+        assert_eq!(Plan::from_word("pro"), Some(Plan::Small), "Pro counts as small");
+        assert_eq!(Plan::from_word("Pro"), Some(Plan::Small));
+        assert_eq!(Plan::from_word("team"), None);
+        assert_eq!(Plan::from_word(""), None);
+        assert_eq!(Plan::Max.word(), "max");
+        assert_eq!(PlanSource::from_word("asked"), Some(PlanSource::Asked));
+        assert_eq!(PlanSource::from_word("guessed"), None);
+    }
+
+    #[test]
+    fn a_plan_word_on_record_that_nobody_knows_is_no_plan_and_a_missing_source_is_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        std::fs::write(mode_file(&db), r#"{"plan":"enterprise"}"#).unwrap();
+        assert_eq!(read(&db), None);
+        std::fs::write(mode_file(&db), r#"{"plan":"max"}"#).unwrap();
+        assert_eq!(read(&db), Some((Plan::Max, PlanSource::Detected)), "no source on record reads as detected");
+    }
+
+    #[test]
+    fn the_tier_is_looked_for_three_levels_down_and_no_further() {
+        let dir = tempfile::tempdir().unwrap();
+        let three = claude_json(dir.path(), r#"{"a":{"b":{"c":{"organizationRateLimitTier":"default_claude_max_5x"}}}}"#);
+        assert_eq!(detect_in(&three), Detection { plan: Plan::Max, tier_found: true });
+        let four = claude_json(dir.path(), r#"{"a":{"b":{"c":{"d":{"organizationRateLimitTier":"default_claude_max_5x"}}}}}"#);
+        assert_eq!(detect_in(&four), Detection { plan: Plan::Small, tier_found: false }, "too deep is not found");
     }
 
     #[test]

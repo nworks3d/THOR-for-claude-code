@@ -122,9 +122,7 @@ pub(crate) fn pre_tool_guard_block(
         }
         return None;
     }
-    if can_yield {
-        serve::owner_asked::remember_refused(db_path, session_id, &call, now);
-    }
+    let refusal_kept = !can_yield || serve::owner_asked::remember_refused(db_path, session_id, &call, now);
     let reason = match &verdict.repeat {
         Some(guard_verdict::RepeatKey::File(attempt)) => {
             with_repeat_wording(&absent_guard::default_marker_path(db_path), session_id, attempt, verdict.reason)
@@ -133,6 +131,10 @@ pub(crate) fn pre_tool_guard_block(
             with_repeat_wording(&absent_guard::default_command_marker_path(db_path), session_id, attempt, verdict.reason)
         }
         None => verdict.reason,
+    };
+    let reason = match refusal_kept {
+        true => reason,
+        false => format!("{reason} {}", serve::owner_asked::NOT_KEPT_NOTE),
     };
     for id in &rule_ids {
         record_gate(db_path, session_id, actor, true, id, &verdict.target, tool_use_id);
