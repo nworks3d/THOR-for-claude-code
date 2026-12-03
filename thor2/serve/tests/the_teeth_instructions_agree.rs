@@ -15,7 +15,7 @@
 //! THOR tool alone.
 //!
 //! Reads the repository's own files, the same technique
-//! `a_comment_never_claims_what_the_code_does_not_do.rs` uses.
+//! `no_comment_says_a_file_touch_adds_a_directory_target.rs` uses.
 
 #[path = "common/source_walk.rs"]
 mod source_walk;

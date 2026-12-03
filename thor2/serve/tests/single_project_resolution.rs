@@ -9,7 +9,7 @@
 
 #[path = "common/source_walk.rs"]
 mod source_walk;
-use source_walk::rs_files;
+use source_walk::{rs_files, WORKSPACE_CRATES};
 #[path = "common/uncommented.rs"]
 mod uncommented;
 use uncommented::without_comments;
@@ -23,7 +23,7 @@ fn resolve_project_is_defined_exactly_once_in_the_workspace() {
         .expect("serve/ has a parent directory (the workspace root)")
         .to_path_buf();
 
-    let crates = ["core", "intent", "model", "serve", "codeindex", "library", "mcp", "ops"];
+    let crates = WORKSPACE_CRATES;
     let mut files = Vec::new();
     for krate in crates {
         let src = workspace_root.join(krate).join("src");

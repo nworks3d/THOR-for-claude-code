@@ -4,7 +4,7 @@
 //! name Cargo builds, `backfill_teeth`, never `backfill-teeth`.
 //!
 //! Reads the repository's own files, the same technique
-//! `a_comment_never_claims_what_the_code_does_not_do.rs` uses, plus the
+//! `no_comment_says_a_file_touch_adds_a_directory_target.rs` uses, plus the
 //! built binary itself, so the name is checked where a user meets it.
 
 mod common;

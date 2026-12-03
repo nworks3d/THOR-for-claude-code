@@ -80,7 +80,7 @@ fn one_free_binding_is_enough_to_be_storable() {
 /// one target, a Path, and `normalize::target_matches` refuses a kind
 /// mismatch, so that pool is never assembled anywhere. (The false sentence
 /// itself is not repeated here; `serve/tests/
-/// a_comment_never_claims_what_the_code_does_not_do.rs` fails if it comes
+/// no_comment_says_a_file_touch_adds_a_directory_target.rs` fails if it comes
 /// back, because copying it from one file to another is how it spread.)
 ///
 /// This count decides a REFUSAL, so an over-count is not an error in the
