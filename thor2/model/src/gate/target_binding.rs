@@ -70,7 +70,8 @@ pub(crate) fn check_target_binding(kind: TargetKind, value: &str) -> Result<(), 
         return Err(Refusal::new(
             "a Target binding has an empty or whitespace-only value",
             "give the binding the exact value it must match, or drop the binding entirely",
-        ));
+        )
+        .of_kind(RefusalKind::TargetEmptyValue));
     }
     // '?' is a glob wildcard for a path/symbol/command/project, but ordinary
     // syntax for a Route (a query string, e.g. "/admin/orders/:id?preview=1")
@@ -82,13 +83,15 @@ pub(crate) fn check_target_binding(kind: TargetKind, value: &str) -> Result<(), 
         return Err(Refusal::new(
             format!("the Target value '{trimmed}' contains a glob wildcard, so it matches everything"),
             "name the exact path, symbol, command or project instead of a glob pattern",
-        ));
+        )
+        .of_kind(RefusalKind::TargetGlobWildcard));
     }
     if trimmed == "." || trimmed == ".." {
         return Err(Refusal::new(
             format!("the Target value '{trimmed}' names the current or parent directory, so it matches everything"),
             "name the exact path this binding must match, not '.' or '..'",
-        ));
+        )
+        .of_kind(RefusalKind::TargetDotOrDotdot));
     }
     let normalized_value = normalize_target(trimmed);
     if kind == TargetKind::Path && is_bare_role_name(&normalized_value) && !exists_at_project_root(trimmed) {
@@ -97,7 +100,8 @@ pub(crate) fn check_target_binding(kind: TargetKind, value: &str) -> Result<(), 
                 "'{trimmed}' is a bare role name (main, mod, lib, index, test, util) - every project has one, so it matches everything, and it is not a file at the top of this project's own folder"
             ),
             "name the file with the folder it sits in (for example src/main.py). For a file at the top of the project's folder, write just its name once the project's folder is registered and the file is there: it is then read as that one file",
-        ));
+        )
+        .of_kind(RefusalKind::TargetBareRoleName));
     }
     // GROUND 11 (CONTINUED): the same rot ground 11 refuses in an item's
     // text is worse in a Target value, because the anchor is what decides
@@ -181,13 +185,15 @@ pub(crate) fn check_target_binding(kind: TargetKind, value: &str) -> Result<(), 
                 "'{trimmed}' is a bare host name (localhost, 0.0.0.0) - every environment has one, so it matches everything"
             ),
             "name the exact hostname this binding must match, not a generic loopback or all-interfaces name",
-        ));
+        )
+        .of_kind(RefusalKind::TargetBareHostName));
     }
     if kind == TargetKind::Route && normalized_value == "/" {
         return Err(Refusal::new(
             "the Route value '/' is the root path, so it matches every route under it",
             "name the exact route this binding must match, not the bare root '/'",
-        ));
+        )
+        .of_kind(RefusalKind::TargetRootRoute));
     }
     Ok(())
 }
@@ -212,7 +218,8 @@ pub(crate) fn check_path(path: &str) -> Result<(), Refusal> {
         return Err(Refusal::new(
             format!("the check path '{path}' contains a glob wildcard, so it does not name one exact file"),
             "name the exact file this check must look at instead of a glob pattern",
-        ));
+        )
+        .of_kind(RefusalKind::TargetGlobWildcard));
     }
     // GROUND 26: a check_path naming one of the filesystem's own root-level
     // directories is too broad to mean anything, the identical judgement

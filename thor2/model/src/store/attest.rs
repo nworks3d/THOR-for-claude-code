@@ -16,6 +16,7 @@ pub fn record_refusal_verification(
 ) -> Result<Option<Event>, WriteError> {
     if actor.name() != ATTESTER_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("a refusal's verification is recorded by THOR's attester only, not by '{}'", actor.name()),
             fix: "let the Stop hook record it (serve::attest::record_refusal_verifications)".to_string(),
         }));
@@ -52,6 +53,7 @@ pub fn record_refused_write(
 ) -> Result<Event, WriteError> {
     if actor.name() != TEETH_WRITE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("a refused write is recorded by THOR's trial only, not by '{}'", actor.name()),
             fix: "let the write tool record it (serve::teeth::record_refused_write)".to_string(),
         }));
@@ -243,6 +245,7 @@ pub fn record_write_verification_by(store: &mut EventStore, recorder: &str, sess
     let WriteCheck { entity_id, event_seq, attested, agent_id, why } = *check;
     if actor.name() != ATTESTER_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("a write's verification is recorded by THOR's attester only, not by '{}'", actor.name()),
             fix: "let the Stop hook record it (serve::attest::record_write_verifications)".to_string(),
         }));

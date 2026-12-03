@@ -84,7 +84,7 @@ fn a_well_formed_requires_check_bound_to_a_command_is_accepted() {
 // message ASKING someone to write such a call, because Always must not be
 // narrowed by matching the trigger against the call's own words - a
 // match now removed entirely (see `serve::absent_guard::
-// find_requires_violation`'s own doc comment, and its
+// find_requires_violation_in`'s own doc comment, and its
 // `a_grep_for_the_trigger_text_is_never_refused` test). Bound Always, a
 // `Requires` check has nothing left to narrow with, so the gate refuses
 // the shape outright rather than silently building either a check that
@@ -154,7 +154,7 @@ fn the_real_stored_cheap_model_rule_still_declares() {
 // -------------------------------------------------------- ground 24
 //
 // THE DEAD BINDING THIS CLOSES, measured on the owner's real store
-// before `serve::absent_guard::find_requires_violation` stopped
+// before `serve::absent_guard::find_requires_violation_in` stopped
 // comparing `when` against the call a second time:
 // `zwerm-noemt-altijd-een-model` bound to TWO commands ("Agent" and
 // "Workflow"), triggered by "Agent" alone - so a call through the

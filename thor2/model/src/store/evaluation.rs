@@ -152,6 +152,7 @@ pub fn record_evaluation_start(
 ) -> Result<EvaluationStart, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation start is recorded by THOR's eval-machine only, not by '{}'", actor.name()),
             fix: "let the hook start the evaluation (serve::eval_session::start)".to_string(),
         }));
@@ -161,6 +162,7 @@ pub fn record_evaluation_start(
         && item.tags.iter().any(|t| t == EVALUATION_START_TAG);
     if !shaped {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{}' is not shaped like an evaluation start record", item.id),
             fix: format!("write a Report on an id beginning with '{EVALUATION_START_PREFIX}' tagged '{EVALUATION_START_TAG}'"),
         }));
@@ -183,12 +185,14 @@ pub fn record_evaluation_start(
 pub fn record_machine_filed_report(store: &mut EventStore, actor: SystemActor, session: &str, item: &Item) -> Result<Event, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation report is filed by THOR itself through eval-machine only, not by '{}'", actor.name()),
             fix: "file it with the THOR tool, in the session that runs the evaluation".to_string(),
         }));
     }
     if !gate::is_evaluation_report(item) {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{}' is not an evaluation report", item.id),
             fix: format!("write a Report tagged '{EVALUATION_REPORT_TAG}'"),
         }));
@@ -219,6 +223,7 @@ pub fn record_evaluation_batch(
 ) -> Result<EvaluationStart, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation's batch is recorded by THOR's eval-machine only, not by '{}'", actor.name()),
             fix: "let the hook run the machine pass (serve::eval_session::start)".to_string(),
         }));
@@ -232,12 +237,14 @@ pub fn record_evaluation_batch(
     };
     if current.frozen.decided() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{}' already holds its batch (log seq {})", start.id, current.batch_seq.unwrap_or(0)),
             fix: "read the start record back (open_evaluation_start): an evaluation's lists are written once".to_string(),
         }));
     }
     if current.frozen.is_void() || current.frozen.is_superseded() {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("'{}' is closed (void or superseded): it is no longer the evaluation running", start.id),
             fix: "start a fresh evaluation (serve::eval_session::start): a closed one is never decided".to_string(),
         }));
@@ -269,6 +276,7 @@ pub fn record_evaluation_void(
 ) -> Result<EvaluationStart, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation is closed as void by THOR's eval-machine only, not by '{}'", actor.name()),
             fix: "let the tool server close it (serve::eval_session::void)".to_string(),
         }));
@@ -307,6 +315,7 @@ pub fn record_evaluation_superseded(
 ) -> Result<EvaluationStart, WriteError> {
     if actor.name() != EVAL_MACHINE_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation is closed as superseded by THOR's eval-machine only, not by '{}'", actor.name()),
             fix: "let the hook close it (serve::eval_session::start)".to_string(),
         }));
@@ -418,6 +427,7 @@ pub fn report_id_taken_refusal(store: &EventStore, start: &EvaluationStart, id: 
     }
     let free = free_evaluation_report_id(store, &start.frozen.project, date);
     Some(Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{id}' already holds an evaluation report that was filed before this evaluation started; filing over it would \
              overwrite that report and this evaluation would stay open"

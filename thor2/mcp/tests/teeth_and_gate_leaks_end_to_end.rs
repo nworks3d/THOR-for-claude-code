@@ -583,9 +583,9 @@ fn a_verdict_on_an_item_that_never_fired_is_refused() {
 #[test]
 fn an_open_point_cannot_be_revised_out_of_existence() {
     let tmp = tempfile::tempdir().unwrap();
-    let db = store_with(tmp.path(), &[report("open-1", "p", &["open-point", "from-report:eval-1"])]);
+    let db = store_with(tmp.path(), &[report("open-1", "p", &["open-point"])]);
     let mut mcp = Mcp::start(&db, tmp.path());
-    let reply = mcp.call("revise", serde_json::json!({"id": "open-1", "tags": ["from-report:eval-1"]}));
+    let reply = mcp.call("revise", serde_json::json!({"id": "open-1", "tags": ["unrelated"]}));
     assert!(reply.contains("REFUSED"), "an open point is closed by retracting it, never by dropping its tag: {reply}");
 }
 

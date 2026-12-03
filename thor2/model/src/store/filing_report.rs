@@ -49,6 +49,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     let start = &ctx.start;
     if item.project.as_deref() != Some(start.frozen.project.as_str()) {
         return Some(Refusal {
+            kind: Default::default(),
             problem: format!(
                 "this evaluation report is scoped to '{}', but the evaluation this session has open ('{}') is of '{}'",
                 item.project.as_deref().unwrap_or("no project"),
@@ -69,6 +70,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     }
     if !start.frozen.decided() {
         return Some(Refusal {
+            kind: Default::default(),
             problem: format!("this evaluation report cannot be filed yet: {STILL_DECIDING}"),
             fix: "nothing to file yet: the next Stop finishes THOR's pass over the old rules and shows the start note \
                   with the batch - do what it lists, then file this report again"
@@ -315,6 +317,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
         return None;
     }
     Some(Refusal {
+        kind: Default::default(),
         problem: format!("this evaluation report cannot be filed yet: {}", missing.join("; ")),
         fix: "settle every item named above by doing the work it names, then file this report again - each \
               condition is computed fresh from the log and from the items themselves, never from what this \
@@ -328,6 +331,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
 /// nothing is filed.
 fn unreadable_log_refusal(error: &dyn std::fmt::Display) -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!("this evaluation report cannot be filed: the log cannot be read ({error}), so what is still owed cannot be checked"),
         fix: "nothing to settle in the report: the store itself needs attention - run doctor, then file again".to_string(),
     }
@@ -346,6 +350,7 @@ pub fn evaluation_filing_refusal(store: &EventStore, item: &Item, ctx: Option<&F
 /// at the filing.
 pub(super) fn typed_header_refusal() -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!(
             "the text of this evaluation report carries a section header only THOR writes ('{}' or '{}')",
             gate::MACHINE_SECTION_MARK,

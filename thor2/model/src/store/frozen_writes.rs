@@ -15,6 +15,7 @@ pub struct FrozenVoid {
 /// behind it. The evaluation is closed; a fresh one has to start.
 pub fn changed_behind_refusal(void: &FrozenVoid) -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{}' was changed at log seq {} outside an attested THOR call of this evaluation ({}). An evaluation whose \
              list was changed behind it cannot count. The next Stop starts a fresh evaluation with a fresh list",
@@ -31,6 +32,7 @@ pub fn changed_behind_refusal(void: &FrozenVoid) -> Refusal {
 /// told, on the spot: nothing is written, so the evaluation stands.
 pub fn frozen_side_door_refusal(id: &str, start: &EvaluationStart, door: &str) -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!(
             "'{id}' is on the frozen lists of an open evaluation of '{}' ('{}', session {}), and this write is coming \
              from outside an attested THOR call ({door}). An evaluation whose list was changed behind it cannot count, \

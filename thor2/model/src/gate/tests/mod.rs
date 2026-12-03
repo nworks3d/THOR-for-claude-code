@@ -11,6 +11,7 @@ mod kind_rules;
 mod machine_section;
 mod moments_and_cleared;
 mod opposition;
+mod refusal_kinds;
 mod requires_checks;
 mod retract_and_open_points;
 mod secrets;

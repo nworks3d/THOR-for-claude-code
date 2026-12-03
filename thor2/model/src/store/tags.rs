@@ -388,32 +388,23 @@ pub fn is_thor_bug_outcome(item: &Item) -> bool {
 // another checkout therefore also holds this project's report until it
 // carries a box - one revise, or one backfill run, settles it everywhere.
 
-/// The tag `EVALUATION_REPORT_TAG`-carrying `Report`s already used
-/// (`serve::usefulness::evaluation_report_ids` matches the identical string
-/// literal) - given a name here too so this file's own gate check and that
-/// one can never drift apart in spelling. Not re-exported from there: `model`
-/// cannot depend on `serve` (the dependency runs the other way), so this is
-/// the same "reimplemented, not imported" concession `live_items_from_
-/// projection`'s own doc comment already makes.
+/// The tag every evaluation report carries. The one definition, read by the
+/// filing gate and by every caller that has to recognise such a report.
 pub const EVALUATION_REPORT_TAG: &str = "evaluation-report";
 
 /// How many SESSIONS a live item must have fired in since its own last verdict
-/// before it counts as judgement debt - mirrors
-/// `serve::usefulness::JUDGEMENT_DEBT_AFTER` exactly (kept equal by hand:
-/// `model` cannot import it, for the same reason every other constant in this
-/// section is reimplemented rather than shared).
+/// before it counts as judgement debt. The one definition:
+/// `serve::usefulness::JUDGEMENT_DEBT_AFTER` re-exports it.
 pub const JUDGEMENT_DEBT_AFTER: usize = 10;
 
 /// The fewest notes one evaluation's judgement list holds when anything is owed
-/// at all, and the size it had (`judgement_list_cap`).
-/// with a threshold of 40 sessions all 36 evaluation
+/// at all (`judgement_list_cap`). With a threshold of 40 sessions all 36 evaluation
 /// reports showed "0 item(s) on the frozen list" while
 /// `status` showed 628 notes served again and again and never marked useful -
 /// nobody ever said whether a note helped. A lower threshold alone would swing
 /// to the opposite wall (hundreds of verdicts in one evaluation, the bulk
 /// dodging the batch cap exists to stop), so the list is capped; the rest stay
-/// owed store-wide and the next evaluation asks for the next ones. Mirrors
-/// `serve::usefulness::EVALUATION_JUDGEMENT_LIST_MIN` (kept equal by a test).
+/// owed store-wide and the next evaluation asks for the next ones.
 pub const EVALUATION_JUDGEMENT_LIST_MIN: usize = 5;
 
 /// The most notes one evaluation's judgement list ever holds, whatever the
@@ -446,8 +437,8 @@ pub fn judgement_list_cap(owed: usize) -> usize {
 /// (`outranked_places`), most occupants first.
 pub const EVALUATION_OUTRANKED_LIST: usize = 3;
 
-/// The actor a real delivery is stamped with - mirrors `serve::usefulness::
-/// ASSISTANT_DELIVERY_ACTOR` exactly, same reason.
+/// The actor a real delivery is stamped with. The one definition; serve uses
+/// this constant.
 pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 
 // ------------------------------------------- field evidence, recorded once

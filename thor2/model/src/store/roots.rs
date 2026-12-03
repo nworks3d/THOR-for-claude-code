@@ -84,6 +84,7 @@ pub(super) fn refuse_unless_project_record(id: &str) -> Result<(), WriteError> {
         return Ok(());
     }
     Err(WriteError::Refused(Refusal {
+        kind: Default::default(),
         problem: format!("'{id}' is not a project record, and only a project record carries a working copy"),
         fix: "register a working copy through install.exe, run from inside the checkout".to_string(),
     }))

@@ -111,6 +111,7 @@ pub fn declare_in_scoped_because<'a>(
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(WriteError::Refused(Refusal {
+                kind: Default::default(),
                 problem: format!(
                     "the target you are anchoring to already holds {} fact(s) whose own proof now comes out FALSE: {named}. Adding a fact next to one that has gone stale is how a memory stops being worth trusting",
                     stale.len()
@@ -236,6 +237,7 @@ pub(super) fn near_duplicate_refusal(store: &EventStore, item: &Item) -> anyhow:
     let Some((existing_id, why)) = find_near_duplicate(store, item)? else { return Ok(None) };
     Ok(Some(match why {
         Collision::Text => Refusal {
+            kind: Default::default(),
             problem: format!("this is a near-duplicate of an existing live item (id '{existing_id}')"),
             fix: format!("revise the existing item '{existing_id}' instead of storing a second copy of the same fact"),
         },
@@ -243,6 +245,7 @@ pub(super) fn near_duplicate_refusal(store: &EventStore, item: &Item) -> anyhow:
         // nothing at all. What collides is the ADDRESS, and a second one
         // is unreachable - `by_key` answers with the first.
         Collision::Key => Refusal {
+            kind: Default::default(),
             problem: format!("an item already answers to this key, give or take case and punctuation (id '{existing_id}')"),
             fix: format!(
                 "add to '{existing_id}' instead - a second item on the same key can never be reached, since a key \
@@ -274,6 +277,7 @@ pub fn refusal_before_trial(store: &EventStore, item: &Item) -> Result<(), Write
 /// revise passes.
 pub(super) fn id_in_use_refusal(id: &str) -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!("the id '{id}' is already in use by a live item, and a second item under it would split it in two"),
         fix: format!("use revise to change '{id}', or pick another id for this new note"),
     }

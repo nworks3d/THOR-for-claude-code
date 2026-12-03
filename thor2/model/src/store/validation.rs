@@ -107,6 +107,7 @@ pub fn record_evaluation_validation(
 ) -> Result<Option<Event>, WriteError> {
     if actor.name() != EVAL_VALIDATOR_ACTOR {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: format!("an evaluation report's validation is recorded by THOR's eval-validator only, not by '{}'", actor.name()),
             fix: "let the Stop hook validate it (serve::eval_filing::validate_new_reports)".to_string(),
         }));
@@ -152,6 +153,7 @@ pub struct CopyFiling<'a> {
 pub fn file_copy_evaluation(store: &mut EventStore, filing: &CopyFiling<'_>) -> Result<(Event, bool), WriteError> {
     if !gate::is_evaluation_report(filing.report) {
         return Err(WriteError::Refused(Refusal {
+            kind: Default::default(),
             problem: "a copy's weekly-check report must be a Report carrying the evaluation-report tag".to_string(),
             fix: "queue it again with kind report and the evaluation-report tag".to_string(),
         }));

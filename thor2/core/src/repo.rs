@@ -1,19 +1,20 @@
-//! The two repository-level definitions the storage layer needs:
-//! - `FactType`, the return type of footer::fact_type (used by
-//!   event_store's tests via crate::repo::FactType::Gotcha);
+//! The repository-level definitions the storage layer needs:
 //! - `owner_project`, the birth-project derivation folded by
-//!   cas::compute_projects and mirrored by event_store::apply_projection_delta.
+//!   cas::compute_projects and mirrored by event_store::apply_projection_delta;
+//! - `FactType` (test builds only), the return type of footer::fact_type.
 
 /// The constraint class of a hand-written fact, so the courier / guard / brief
 /// can label (and later prioritize) the facts that prevent drift. Only these
 /// three classes get a tag; anything else (note, insight, plain text) is None.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum FactType {
     Gotcha,
     Decision,
     Preference,
 }
 
+#[cfg(test)]
 impl FactType {
     pub fn as_str(&self) -> &'static str {
         match self {

@@ -190,6 +190,7 @@ impl<'a> From<&SystemActor> for WriteActor<'a> {
 pub fn refuse_reserved_actor(actor: &str) -> Result<(), Refusal> {
     if RESERVED_ACTORS.contains(&actor) {
         return Err(Refusal {
+            kind: Default::default(),
             problem: format!("the actor name {actor} is reserved for THOR itself"),
             fix: "write without --actor, or with your own name".to_string(),
         });
@@ -290,6 +291,7 @@ pub fn fence<'a>(store: &EventStore, actor: WriteActor<'a>, entity_id: &str) -> 
 pub(super) fn reserved_id_refusal(store: &EventStore, entity_id: &str, owner: &str) -> Refusal {
     if owner == INSTALLER_ACTOR {
         Refusal {
+            kind: Default::default(),
             problem: format!("this record is THOR's own registration of a project's working copy ('{entity_id}')"),
             fix: format!(
                 "run {} from inside the checkout instead",
@@ -298,11 +300,13 @@ pub(super) fn reserved_id_refusal(store: &EventStore, entity_id: &str, owner: &s
         }
     } else if owner == ORDER_ACTOR {
         Refusal {
+            kind: Default::default(),
             problem: format!("'{entity_id}' is THOR's own record of the tidy step, written only by `serve inventory` and `install --tidy` themselves"),
             fix: format!("do the tidy step of the first-session text; give your own item an id other than '{ORDER_EVIDENCE_ID}'"),
         }
     } else if owner == RETEST_ACTOR {
         Refusal {
+            kind: Default::default(),
             problem: format!(
                 "'{entity_id}' is THOR's own record of the A4 cutoff for old contains checks, written once by THOR's \
                  retest and never moved"
@@ -311,6 +315,7 @@ pub(super) fn reserved_id_refusal(store: &EventStore, entity_id: &str, owner: &s
         }
     } else if is_machine_point_id(entity_id) {
         Refusal {
+            kind: Default::default(),
             problem: format!("this open point is THOR's own ('{entity_id}'); it closes itself when its subject settles"),
             fix: format!(
                 "leave it alone - settle the rules it names, or do what its own text says, and the next evaluation start closes it. Give your own item an id that does not begin with {}",
@@ -319,6 +324,7 @@ pub(super) fn reserved_id_refusal(store: &EventStore, entity_id: &str, owner: &s
         }
     } else {
         Refusal {
+            kind: Default::default(),
             problem: format!("'{entity_id}' is THOR's own record of an evaluation start, written only by THOR itself"),
             fix: "give your own item an id that does not begin with 'evaluation-start-'".to_string(),
         }

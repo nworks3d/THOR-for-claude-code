@@ -218,6 +218,7 @@ pub fn refusal_sentence(refusal: &Refusal) -> String {
 /// itself for a write with no filing context.
 pub fn unattested_filing_refusal(why: &str) -> Refusal {
     Refusal {
+        kind: Default::default(),
         problem: format!(
             "this evaluation report is not coming through a THOR tool call that both Claude Code and THOR's hook saw \
              ({why}), so it could never count - the Stop hook only accepts a report whose filing call is in this \
@@ -252,6 +253,7 @@ pub fn no_open_evaluation_refusal(store: &EventStore, session: &str, project: &s
         },
     };
     Refusal {
+        kind: Default::default(),
         problem: format!(
             "this evaluation report cannot be filed: no evaluation of '{project}' is open in this session ({detail}). A \
              report is filed for an evaluation THOR started, and is held to the lists that start froze. Nothing was written"

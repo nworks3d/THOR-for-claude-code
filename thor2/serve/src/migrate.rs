@@ -13,7 +13,6 @@
 
 use model::item::Item;
 use model::store::{self, WriteError};
-use model::Refusal;
 use std::collections::BTreeMap;
 use thor_core::event_store::EventStore;
 
@@ -28,7 +27,7 @@ pub struct MigrationReport {
     pub written: usize,
     pub already_present: usize,
     pub malformed: usize,
-    /// Refusal ground label (see `classify_refusal`) to how many items were
+    /// Refusal ground label (see `model::gate::RefusalKind::label`) to how many items were
     /// refused for that reason. A `BTreeMap` so two runs print their ground
     /// breakdown in the same order, never hashmap order.
     pub refused: BTreeMap<String, usize>,
@@ -49,58 +48,6 @@ impl MigrationReport {
     /// tests below check it the same way.
     pub fn accounted_for(&self) -> usize {
         self.written + self.refused_total() + self.malformed + self.already_present
-    }
-}
-
-/// Classify a refusal's `problem` text into a stable, private-data-free
-/// ground label. Every arm matches on the FIXED template wording
-/// `model::gate::declare`/`check_target_binding` write (see model/src/gate/target_binding.rs),
-/// never on the value interpolated into it - a target refusal's `problem`
-/// embeds the actual (possibly private) path/host/route value, and that value
-/// must never end up in a count label, a log line, or this migration's report.
-fn classify_refusal(refusal: &Refusal) -> &'static str {
-    let p = refusal.problem.as_str();
-    if p.contains("Rule with no binding") || p.contains("Orientation with no binding") {
-        "rule_with_no_binding"
-    } else if p.contains("carries an expires date") {
-        "expires_on_a_kind_that_never_expires"
-    } else if p.contains("archive material may never reach a gate") {
-        "archive_kind_with_a_binding"
-    } else if p.contains("character limit for a") {
-        "text_over_char_limit"
-    } else if p.contains("Lookup has no key") {
-        "lookup_without_key"
-    } else if p.contains("has no falsifier") {
-        "rule_or_orientation_without_falsifier"
-    } else if p.contains("empty or whitespace-only value") {
-        "target_empty_value"
-    } else if p.contains("glob wildcard") {
-        "target_glob_wildcard"
-    } else if p.contains("current or parent directory") {
-        "target_dot_or_dotdot"
-    } else if p.contains("bare role name") {
-        "target_bare_role_name"
-    } else if p.contains("bare host name") {
-        "target_bare_host_name"
-    } else if p.contains("root path") {
-        "target_root_route"
-    } else if p.contains("not named anywhere in the rule's own text") || p.contains("is not one of the rule's own path or dir anchors") {
-        "check_literal_not_named_in_text"
-    } else if p.contains("neither one of the rule's own command anchors nor named") {
-        "check_trigger_not_named_in_text"
-    } else if p.contains("an item on the note track carries no check") {
-        "note_carries_a_check"
-    } else if p.contains("its only binding is the project name") {
-        "weighted_item_bound_only_to_a_project"
-    } else if p.contains("carries a real secret") {
-        "text_carries_a_secret"
-    } else {
-        // Every ground `model::gate::declare` can return is matched above
-        // (see its own doc comment: "a refusal reason with no test does not
-        // exist"). Landing here means the gate grew a new refusal this
-        // module does not yet know about - reported as its own bucket rather
-        // than silently merged into an existing one.
-        "unclassified_refusal"
     }
 }
 
@@ -152,7 +99,7 @@ fn migrate_one(
     match store::declare(store, session_id, lineage_id, actor, &item) {
         Ok(_) => report.written += 1,
         Err(WriteError::Refused(refusal)) => {
-            *report.refused.entry(classify_refusal(&refusal).to_string()).or_insert(0) += 1;
+            *report.refused.entry(refusal.kind.label().to_string()).or_insert(0) += 1;
         }
         Err(other) => report.hard_errors.push(other.to_string()),
     }
