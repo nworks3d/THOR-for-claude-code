@@ -1,10 +1,9 @@
-//! CONTRACT gap 1, proven against the REAL compiled `serve` binary, not just
-//! `project::resolve_project` as a library function: session start (the CLI
-//! preview AND the real `hook` channel) must resolve "the current project"
-//! from a filesystem location on its own, with no `--project`/`"project"`
-//! field required any more - and the hook channel's new project-resolution
-//! step must still fail open on a corrupt store, exactly like every other
-//! read on that boundary (R5).
+//! Session start resolves "the current project" from a filesystem location on
+//! its own, with no `--project` or `"project"` field. Proven against the real
+//! compiled `serve` binary, not just `project::resolve_project` as a library
+//! function: both the CLI preview and the real `hook` channel. The hook
+//! channel's project-resolution step still fails open on a corrupt store,
+//! like every other read on that boundary.
 
 mod common;
 #[path = "common/register.rs"]
@@ -28,8 +27,8 @@ fn rule_always_for_project(id: &str, project: &str) -> Item {
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: Some(project.to_string()),
-        // Gate ground 11: this file tests project scoping, and a generic
-        // standing rule has no literal to catch.
+        // This file tests project scoping, and a generic standing rule has no
+        // literal to catch.
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
         expires: None,
         key: None,
@@ -115,6 +114,7 @@ fn a_different_projects_always_item_never_leaks_through_the_hook_channel() {
     let db_path = db_dir.path().join("store.db");
     {
         let mut store = EventStore::new(&db_path).unwrap();
+        store::declare(&mut store, "s", "l", "a", &rule_always_for_project("rule-a", "repo-a")).unwrap();
         store::declare(&mut store, "s", "l", "a", &rule_always_for_project("rule-b", "repo-b")).unwrap();
     }
 
@@ -127,14 +127,15 @@ fn a_different_projects_always_item_never_leaks_through_the_hook_channel() {
 
     let (status, stdout, _stderr) = run_hook(&db_path, workdir.path(), &payload);
     assert_eq!(status.code(), Some(0));
-    assert!(!String::from_utf8_lossy(&stdout).contains("rule-b"), "repo-b's rule must never appear while resolved into repo-a's session, got: {:?}", stdout);
+    let out = String::from_utf8_lossy(&stdout);
+    assert!(out.contains("standing rule for repo-a"), "fixture sanity: repo-a's own rule is served: {out}");
+    assert!(!out.contains("standing rule for repo-b"), "repo-b's rule must never appear while resolved into repo-a's session, got: {out}");
 }
 
 #[test]
 fn the_sessionstart_hook_still_fails_open_on_a_corrupt_store_after_resolving_a_real_project() {
-    // R5, extended to the new project-resolution step: a corrupt store must
-    // still make the hook exit 0 and print nothing, even when the cwd it
-    // resolves from is a perfectly real git repository.
+    // A corrupt store must still make the hook exit 0 and print nothing, even
+    // when the cwd it resolves from is a perfectly real git repository.
     let workdir = tempfile::tempdir().unwrap();
     let repo = make_repo_dir(workdir.path(), "corrupt-store-repo");
 
@@ -172,9 +173,9 @@ fn session_start_in(repo: &std::path::Path, db_path: &std::path::Path) -> String
     String::from_utf8(stdout).unwrap()
 }
 
-/// N11: the first registration of a project is first-come, so the session
-/// start names it - where, and since when - for seven days after it was made
-/// or moved, and then stops. A move names the folder it moved from.
+/// The first registration of a project is first-come, so the session start
+/// names it - where, and since when - for seven days after it was made or
+/// moved, and then stops. A move names the folder it moved from.
 #[test]
 fn the_session_start_names_a_fresh_registration_for_seven_days_then_stops() {
     let workdir = tempfile::tempdir().unwrap();
@@ -210,9 +211,8 @@ fn the_session_start_names_a_fresh_registration_for_seven_days_then_stops() {
     assert!(out.contains("(moved from C:/fixture/gamma-old, which no longer exists)"), "a move names both paths: {out}");
 }
 
-/// The registration line is shown at most once a day per project, not
-/// at every start
-/// nothing an agent can act on).
+/// The registration line is shown at most once a day per project, not at
+/// every start: it tells an agent nothing it can act on.
 #[test]
 fn the_registration_line_is_shown_once_a_day() {
     let workdir = tempfile::tempdir().unwrap();
@@ -226,9 +226,9 @@ fn the_registration_line_is_shown_once_a_day() {
     let second = session_start_in(&repo, &db);
     assert!(!second.contains("the working copy of"), "a second start within a day stays quiet: {second}");
     // A day later it is due again: age the stamp the way a day passing would.
-    let log = db_dir.path().join("info-notice-log.json");
+    let log = db_dir.path().join(serve::notices::FILE);
     let stamped: std::collections::BTreeMap<String, i64> = serde_json::from_str(&std::fs::read_to_string(&log).unwrap()).unwrap();
-    let old: std::collections::BTreeMap<String, i64> = stamped.into_iter().map(|(k, v)| (k, v - 90_000)).collect();
+    let old: std::collections::BTreeMap<String, i64> = stamped.into_iter().map(|(k, v)| (k, v - (serve::notices::QUIET_SECONDS + 3_600))).collect();
     std::fs::write(&log, serde_json::to_string(&old).unwrap()).unwrap();
     let third = session_start_in(&repo, &db);
     assert!(third.contains("the working copy of delta-repo is registered at"), "a day later it is shown again: {third}");

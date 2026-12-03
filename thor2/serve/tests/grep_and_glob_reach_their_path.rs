@@ -2,10 +2,9 @@
 //! end to end through the real compiled `serve hook` binary - read-only: it
 //! informs, and never refuses a read.
 //!
-//! MEASURED: no shape of Grep or Glob call fired a single path or
-//! directory rule. The hook read a file only from `file_path`, which Read,
-//! Write and Edit carry; Grep and Glob name theirs in `path`, so a search in a
-//! file or folder the memory has a warning about went by without it.
+//! Read, Write and Edit name their file in `file_path`; Grep and Glob name
+//! theirs in `path`. The hook reads both, so a search in a file or folder the
+//! memory has a warning about draws that warning.
 
 mod common;
 #[path = "common/named.rs"]
@@ -70,8 +69,8 @@ fn fixture(dir: &Path) -> (PathBuf, PathBuf) {
     (db, work)
 }
 
-/// A session of its own for every call: a fact is shown once per context
-/// And each call here asks what THAT call draws.
+/// A session of its own for every call: a fact is shown once per context,
+/// and each call here asks what that call draws.
 static NEXT_SESSION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn run_hook(db: &Path, cwd: &Path, tool: &str, input: serde_json::Value) -> String {

@@ -9,9 +9,14 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/setup_note.rs"]
+mod setup_note;
+#[path = "common/transcript_lines.rs"]
+mod transcript_lines;
+use transcript_lines::{assistant, inventory_call, person as typed, tool_call};
 
-use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
-use std::path::{Path, PathBuf};
+use model::store::ORDER_NOTE_ID;
+use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 
 const A: &str = "aaaaaaaa-2222-3333-4444-555555555555";
@@ -26,27 +31,9 @@ impl Fx {
         let f = Self { root: tempfile::tempdir().unwrap() };
         std::fs::create_dir_all(f.projects().join("enc")).unwrap();
         // The folder belongs to no project; the ask to move is not what these tests are about.
-        std::fs::write(f.root.path().join("no-project-ask-mode.json"), "{\"mode\": \"off\"}").unwrap();
-        let item = |id: &str, kind: model::item::Kind| model::item::Item {
-            id: id.to_string(),
-            kind,
-            text: "fixture note".to_string(),
-            bindings: vec![model::item::Binding::Always],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some("fixture falsifier".to_string()),
-            check: None,
-        };
+        std::fs::write(f.root.path().join(NO_PROJECT_ASK_MODE_FILE), "{\"mode\": \"off\"}").unwrap();
         let mut store = EventStore::new(&f.db()).unwrap();
-        model::store::declare(&mut store, "install", "install", "install-fixture", &item(SETUP_NOTE_ID, model::item::Kind::Rule)).unwrap();
-        model::store::declare(&mut store, "install", "install", "install-fixture", &item(ORDER_NOTE_ID, model::item::Kind::Orientation)).unwrap();
-        let mut answers = item(OWNER_SETUP_ANSWERS_ID, model::item::Kind::Report);
-        answers.bindings = vec![];
-        model::store::declare(&mut store, "install", "install", "install-fixture", &answers).unwrap();
-        model::store::retract(&mut store, "s", "l", "fixture", SETUP_NOTE_ID, "answered", None).unwrap();
+        setup_note::declare_answered_setup(&mut store);
         f
     }
     fn db(&self) -> PathBuf {
@@ -65,12 +52,17 @@ impl Fx {
             serve::prompt_record::record(&self.db(), session, &text, 0);
         }
     }
-    fn stop(&self, session: &str) -> serde_json::Value {
+    /// What the Stop hook of `session` printed (`Null` when nothing); `retry` is Claude Code's
+    /// own `stop_hook_active`, true when the turn is a retry of one the hook held.
+    fn stop_with(&self, session: &str, retry: bool) -> serde_json::Value {
         let payload = serde_json::json!({
-            "hook_event_name": "Stop", "session_id": session, "stop_hook_active": false, "last_assistant_message": "",
+            "hook_event_name": "Stop", "session_id": session, "stop_hook_active": retry, "last_assistant_message": "",
             "transcript_path": self.transcript(session).display().to_string(), "cwd": self.root.path().display().to_string(),
         });
         hook::hook(&self.db()).home(self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).json_ok()
+    }
+    fn stop(&self, session: &str) -> serde_json::Value {
+        self.stop_with(session, false)
     }
     fn live(&self) -> bool {
         let store = EventStore::open_existing(&self.db()).unwrap();
@@ -79,22 +71,18 @@ impl Fx {
 }
 
 fn person(at: &str, text: &str) -> String {
-    serde_json::json!({"type":"user","timestamp":at,"message":{"role":"user","content":text}}).to_string()
-}
-
-fn assistant(at: &str, text: &str) -> String {
-    serde_json::json!({"type":"assistant","timestamp":at,"message":{"role":"assistant","content":[{"type":"text","text":text}]}}).to_string()
+    typed(at, text, None)
 }
 
 fn setup_call(at: &str) -> String {
-    serde_json::json!({"type":"assistant","timestamp":at,"message":{"role":"assistant","content":[{"type":"tool_use","name":"mcp__thor__remember","input":{"id":"owner-setup-answers","kind":"report","text":"Setup finished."}}]}}).to_string()
+    tool_call(at, None, "mcp__thor__remember", serde_json::json!({"id":"owner-setup-answers","kind":"report","text":"Setup finished."}))
 }
 
 /// A conversation whose welcome was answered (the first-session setup ran in it), no proposal yet.
 fn welcome_answered() -> Vec<String> {
     vec![
         person("2026-03-02T10:00:00Z", "Help me with my CV"),
-        assistant("2026-03-02T10:01:00Z", "Welcome. Shall I set it up like this?"),
+        assistant("2026-03-02T10:01:00Z", "Welcome. Shall I set it up like this?", None),
         person("2026-03-02T10:02:00Z", "yes"),
         setup_call("2026-03-02T10:02:30Z"),
     ]
@@ -104,10 +92,26 @@ fn welcome_answered() -> Vec<String> {
 fn no_stake() -> Vec<String> {
     vec![
         person("2026-03-02T10:00:00Z", "Plan my kitchen"),
-        assistant("2026-03-02T10:01:00Z", "Sure."),
+        assistant("2026-03-02T10:01:00Z", "Sure.", None),
         person("2026-03-02T10:02:00Z", "ok"),
     ]
 }
+
+/// The same conversation after the held turn ran the inventory and showed its
+/// proposal, with the person's answer still to come.
+fn proposal_shown() -> Vec<String> {
+    let mut lines = welcome_answered();
+    lines.push(inventory_call("2026-03-02T10:03:00Z", None));
+    lines.push(assistant("2026-03-02T10:04:00Z", "Proposal:\n1. CV and job hunting\nShall I do it? Say yes.", None));
+    lines
+}
+
+/// What the owner's session counts as quiet: the idle window and one minute more, in seconds.
+const QUIET_SECONDS: i64 = (model::store::EVALUATION_IDLE_MINUTES as i64 + 1) * 60;
+
+/// Sidecar files beside the store that the take-over reads (their names are private to `serve`).
+const WAITING_FILE: &str = "order-waiting.json";
+const NO_PROJECT_ASK_MODE_FILE: &str = "no-project-ask-mode.json";
 
 fn blocked(v: &serde_json::Value) -> bool {
     v["decision"] == "block"
@@ -116,9 +120,6 @@ fn blocked(v: &serde_json::Value) -> bool {
 fn say(v: &serde_json::Value) -> String {
     v["systemMessage"].as_str().unwrap_or_default().to_string()
 }
-
-#[allow(dead_code)]
-fn unused(_: &Path) {}
 
 #[test]
 fn only_the_owner_is_held_and_the_other_conversation_gets_one_line() {
@@ -151,13 +152,13 @@ fn a_quiet_owner_is_taken_over_after_thirty_minutes() {
     f.write(A, &welcome_answered());
     f.write(B, &no_stake());
     assert!(blocked(&f.stop(A)));
-    // Quiet for 31 minutes: the owner's last sign of life on file is that old, and the log holds none.
+    // Quiet past the idle window: the owner's last sign of life on file is that old, and the log holds none.
     let mut owner = serve::order_earlier::owner_on_file(&f.db()).unwrap();
-    owner.seen_unix -= 31 * 60;
+    owner.seen_unix -= QUIET_SECONDS;
     std::fs::write(f.root.path().join(serve::order_earlier::OWNER_FILE), serde_json::to_string(&owner).unwrap()).unwrap();
     let store = EventStore::open_existing(&f.db()).unwrap();
     assert!(
-        serve::usefulness::session_idle_minutes(&store, A, serve::time::now_unix(), 30).is_none(),
+        serve::usefulness::session_idle_minutes(&store, A, serve::time::now_unix(), model::store::EVALUATION_IDLE_MINUTES).is_none(),
         "fixture sanity: the owner left no recent trace on the log"
     );
     drop(store);
@@ -174,10 +175,7 @@ fn a_quiet_owner_is_taken_over_after_thirty_minutes() {
 #[test]
 fn the_owner_cannot_leave_without_the_evidence_and_the_persons_answer() {
     let f = Fx::new();
-    let call = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
-    let mut lines = welcome_answered();
-    lines.push(call);
-    lines.push(assistant("2026-03-02T10:04:00Z", "Proposal:\n1. CV and job hunting\nShall I do it? Say yes."));
+    let mut lines = proposal_shown();
     f.write(A, &lines);
     f.write(B, &no_stake());
     assert!(!blocked(&f.stop(A)), "a proposal waiting for the answer ends the turn");
@@ -209,12 +207,7 @@ fn the_step_follows_the_proposal_and_settles_for_every_conversation() {
     assert!(blocked(&f.stop(B)), "B is held first and owns the step");
     assert_eq!(serve::order_earlier::owner_on_file(&f.db()).unwrap().session, B);
 
-    let call = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
-    let mut lines = welcome_answered();
-    lines.push(call);
-    lines.push(assistant("2026-03-02T10:04:00Z", "Proposal:
-1. CV and job hunting
-Shall I do it? Say yes."));
+    let mut lines = proposal_shown();
     f.write(A, &lines);
     assert!(!blocked(&f.stop(A)), "a proposal waiting for the answer ends the turn");
     let owner = serve::order_earlier::owner_on_file(&f.db()).unwrap();
@@ -248,27 +241,18 @@ fn an_owner_time_in_the_future_does_not_delay_the_take_over() {
     std::fs::write(f.root.path().join(serve::order_earlier::OWNER_FILE), serde_json::to_string(&owner).unwrap()).unwrap();
     // Still alive by the clamp (seen counts as now): B is not held.
     assert!(!blocked(&f.stop(B)));
-    // Quiet for good: clamped to now, then aged 31 minutes, it is taken over.
+    // Quiet for good: clamped to now, then aged past the idle window, it is taken over.
     let store = EventStore::open_existing(&f.db()).unwrap();
-    assert!(serve::usefulness::session_idle_minutes(&store, A, serve::time::now_unix(), 30).is_none());
+    assert!(serve::usefulness::session_idle_minutes(&store, A, serve::time::now_unix(), model::store::EVALUATION_IDLE_MINUTES).is_none());
     drop(store);
-    let (now, aged) = (serve::time::now_unix(), 31 * 60);
+    let (now, aged) = (serve::time::now_unix(), QUIET_SECONDS);
     let mut owner = serve::order_earlier::owner_on_file(&f.db()).unwrap();
     owner.seen_unix = now - aged;
     std::fs::write(f.root.path().join(serve::order_earlier::OWNER_FILE), serde_json::to_string(&owner).unwrap()).unwrap();
     assert!(blocked(&f.stop(B)));
 }
 
-fn stop_retry(f: &Fx, session: &str) -> serde_json::Value {
-    let payload = serde_json::json!({
-        "hook_event_name": "Stop", "session_id": session, "stop_hook_active": true, "last_assistant_message": "",
-        "transcript_path": f.transcript(session).display().to_string(), "cwd": f.root.path().display().to_string(),
-    });
-    let text = hook::hook(&f.db()).home(f.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).stdout;
-    if text.trim().is_empty() { serde_json::Value::Null } else { serde_json::from_str(&text).unwrap() }
-}
-
-/// Variant S2: a second conversation, with nothing to do with the setup, ends a turn
+/// A second conversation, with nothing to do with the setup, ends a turn
 /// BEFORE the first conversation was ever held. It must never be held. The first,
 /// once it has its stake, is held and settles. And if no conversation with a stake
 /// has been active for 30 minutes, the next one that asks may own the step.
@@ -290,12 +274,7 @@ fn a_conversation_without_a_stake_is_never_held_first_and_the_fallback_comes_aft
     assert!(!blocked(&f.stop(B)));
 
     // A shows the proposal, the person says yes and the tidy runs: settled for everybody.
-    let call = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
-    let mut lines = welcome_answered();
-    lines.push(call);
-    lines.push(assistant("2026-03-02T10:04:00Z", "Proposal:
-1. CV
-Shall I do it? Say yes."));
+    let mut lines = proposal_shown();
     lines.push(person("2026-03-02T10:05:00Z", "ja"));
     f.write(A, &lines);
     {
@@ -311,9 +290,9 @@ fn the_fallback_lets_a_conversation_without_a_stake_own_the_step_after_thirty_qu
     let f = Fx::new();
     f.write(B, &no_stake());
     assert!(!blocked(&f.stop(B)));
-    // Nobody with a stake showed up for 31 minutes: the waiting mark is that old.
-    let old = serve::time::now_unix() - 31 * 60;
-    std::fs::write(f.root.path().join("order-waiting.json"), old.to_string()).unwrap();
+    // Nobody with a stake showed up for the whole idle window: the waiting mark is that old.
+    let old = serve::time::now_unix() - QUIET_SECONDS;
+    std::fs::write(f.root.path().join(WAITING_FILE), old.to_string()).unwrap();
     let held = f.stop(B);
     assert!(blocked(&held), "the step is never left undone for ever: {held}");
     assert_eq!(serve::order_earlier::owner_on_file(&f.db()).unwrap().rank, serve::order_earlier::RANK_NONE);
@@ -327,14 +306,9 @@ fn the_proposal_stake_is_recorded_in_a_retry_stop() {
     assert!(blocked(&f.stop(A)));
     assert_eq!(serve::order_earlier::owner_on_file(&f.db()).unwrap().rank, serve::order_earlier::RANK_SETUP);
     // The held turn runs the inventory and shows the proposal; the retry Stop follows.
-    let call = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
-    let mut lines = welcome_answered();
-    lines.push(call);
-    lines.push(assistant("2026-03-02T10:04:00Z", "Proposal:
-1. CV
-Shall I do it? Say yes."));
+    let lines = proposal_shown();
     f.write(A, &lines);
-    let retry = stop_retry(&f, A);
+    let retry = f.stop_with(A, true);
     assert!(!blocked(&retry), "a retry Stop never holds the step again: {retry}");
     let owner = serve::order_earlier::owner_on_file(&f.db()).unwrap();
     assert_eq!((owner.session.as_str(), owner.rank), (A, serve::order_earlier::RANK_PROPOSED));

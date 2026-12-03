@@ -1,28 +1,24 @@
-//! The teeth backfill, end to end through the real compiled binary: since
+//! The teeth backfill, end to end through the real compiled binary: it tries
+//! each rule (`serve::teeth::retest`, then `apply` as the `retest` actor)
+//! against the rule's REGISTERED working copy - never a folder named on the
+//! command line.
 //!
-//! (`serve::teeth::retest`, then `apply` as the `retest` actor), against each
-//! rule's REGISTERED working copy - never a folder named on the command line.
-//!
-//! MEASURED on a copy of a real store: the old pass labelled
-//! every file check "informing" without a working copy - read as "tried,
-//! nothing there" - while nothing had been tried at all, and its dry run did
-//! not predict what `--apply` would be refused. The trial now says per rule
-//! what it decided, writes only a rule or a note verdict, and leaves a rule it
-//! cannot try (blocked) untouched.
+//! A file check without a working copy is never labelled "informing", because
+//! nothing was tried. The dry run predicts what `--apply` writes. The trial
+//! says per rule what it decided, writes only a rule or a note verdict, and
+//! leaves a rule it cannot try (blocked) untouched.
 
 mod common;
 #[path = "common/backfill_bin.rs"]
 mod backfill_bin;
 use backfill_bin::backfill_command;
+#[path = "common/legacy.rs"]
+mod legacy_item;
+use legacy_item::legacy;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::path::Path;
 use thor_core::event_store::{EventKind, EventStore};
-
-fn legacy(store: &mut EventStore, item: &Item) {
-    let body = serde_json::to_string(item).unwrap();
-    store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
-}
 
 fn heavy(id: &str, text: &str, bindings: Vec<Binding>, check: Option<Check>) -> Item {
     Item {

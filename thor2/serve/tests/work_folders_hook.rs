@@ -91,15 +91,16 @@ fn age(file: &Path, minutes: u64) {
     std::fs::OpenOptions::new().write(true).open(file).unwrap().set_modified(long_ago).unwrap();
 }
 
-/// The scratch folder must not sit inside a git repository for the "outside git"
-/// half of these tests to mean anything (a temp folder inside a repository is
-/// unusual; the test then has nothing to prove and says so).
-fn scratch_is_outside_git(fx: &Fx) -> bool {
-    let outside = serve::project::git_root(&fx.scratch).is_none();
-    if !outside {
-        eprintln!("skipped: the temp folder {} sits inside a git repository", fx.dir.path().display());
-    }
-    outside
+/// The scratch folder must not sit inside a git repository for the "outside
+/// git" half of these tests to mean anything. A machine whose temp folder is
+/// inside a repository fails here, with the way to run the tests, instead of
+/// passing without testing anything.
+fn assert_scratch_is_outside_git(fx: &Fx) {
+    assert!(
+        serve::project::git_root(&fx.scratch).is_none(),
+        "the temp folder {} sits inside a git repository: run the tests with TMP and TEMP pointing at a folder outside any repository",
+        fx.dir.path().display()
+    );
 }
 
 // ------------------------------------------------------------ session start
@@ -162,9 +163,7 @@ fn the_temp_notice_and_the_tools_check_come_once_a_day_and_delete_nothing() {
 #[test]
 fn a_script_left_outside_git_is_asked_about_once_at_a_turn_end() {
     let fx = fixture();
-    if !scratch_is_outside_git(&fx) {
-        return;
-    }
+    assert_scratch_is_outside_git(&fx);
     name_the_folders(&fx);
     let keep = fx.scratch.join("fix_images.py");
     let junk = fx.scratch.join("try-this.ps1");
@@ -193,9 +192,7 @@ fn a_script_left_outside_git_is_asked_about_once_at_a_turn_end() {
 #[test]
 fn nothing_is_asked_without_a_tools_folder_or_for_files_that_are_not_leftovers() {
     let fx = fixture();
-    if !scratch_is_outside_git(&fx) {
-        return;
-    }
+    assert_scratch_is_outside_git(&fx);
     // No settings at all: the file is not even noted.
     let early = fx.scratch.join("early.py");
     std::fs::write(&early, "x\n").unwrap();
@@ -229,9 +226,7 @@ fn nothing_is_asked_without_a_tools_folder_or_for_files_that_are_not_leftovers()
 #[test]
 fn a_leftover_that_was_dealt_with_is_not_asked_about() {
     let fx = fixture();
-    if !scratch_is_outside_git(&fx) {
-        return;
-    }
+    assert_scratch_is_outside_git(&fx);
     name_the_folders(&fx);
     let gone = fx.scratch.join("gone.py");
     let moved = fx.scratch.join("moved.py");

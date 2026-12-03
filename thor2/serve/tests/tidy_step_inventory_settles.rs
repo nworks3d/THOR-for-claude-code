@@ -9,53 +9,40 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/setup_note.rs"]
+mod setup_note;
+#[path = "common/transcript_lines.rs"]
+mod transcript_lines;
+use transcript_lines::{assistant, inventory_call, person, tool_call};
 
-use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
+use model::store::ORDER_NOTE_ID;
 use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
-
-fn person(at: &str, text: &str, cwd: &str) -> String {
-    serde_json::json!({"type":"user","timestamp":at,"cwd":cwd,"message":{"role":"user","content":text}}).to_string()
-}
-
-fn assistant(at: &str, text: &str, cwd: &str) -> String {
-    serde_json::json!({"type":"assistant","timestamp":at,"cwd":cwd,"message":{"role":"assistant","content":[{"type":"text","text":text}]}}).to_string()
-}
 
 fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, PathBuf, String) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_path_buf();
     let db = home.join("thor.db");
     let projects = home.join(".claude").join("projects");
-    let item = |id: &str, kind: model::item::Kind| model::item::Item {
-        id: id.to_string(), kind, text: "fixture note".to_string(), bindings: vec![model::item::Binding::Always], severity: None, project: None,
-        tags: vec![], expires: None, key: None, falsifier: Some("fixture falsifier".to_string()), check: None,
-    };
     {
         let mut store = EventStore::new(&db).unwrap();
-        model::store::declare(&mut store, "install", "install", "install-fixture", &item(SETUP_NOTE_ID, model::item::Kind::Rule)).unwrap();
-        model::store::declare(&mut store, "install", "install", "install-fixture", &item(ORDER_NOTE_ID, model::item::Kind::Orientation)).unwrap();
-        let mut answers = item(OWNER_SETUP_ANSWERS_ID, model::item::Kind::Report);
-        answers.bindings = vec![];
-        model::store::declare(&mut store, "install", "install", "install-fixture", &answers).unwrap();
-        model::store::retract(&mut store, "s", "l", "fixture", SETUP_NOTE_ID, "answered", None).unwrap();
+        setup_note::declare_answered_setup(&mut store);
     }
     // The held session runs in a subject folder that already has its own memory.
     let subject = home.join("Documents").join("Cv");
     std::fs::create_dir_all(&subject).unwrap();
     std::fs::write(subject.join(".thor-project"), "Cv\n").unwrap();
     let cwd = subject.display().to_string();
-    let inv = serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:03:00Z","cwd":cwd,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"\"C:/thor2/serve.exe\" --db x inventory"}}]}}).to_string();
     let lines = [
-        person("2026-03-02T10:00:00Z", "Help me with my CV", &cwd),
-        assistant("2026-03-02T10:01:00Z", "Welcome. Shall I set it up like this?", &cwd),
-        person("2026-03-02T10:02:00Z", "ja", &cwd),
-        serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:02:30Z","cwd":cwd,"message":{"role":"assistant","content":[{"type":"tool_use","name":"mcp__thor__remember","input":{"id":"owner-setup-answers","kind":"report","text":"x"}}]}}).to_string(),
-        inv,
-        assistant("2026-03-02T10:04:00Z", "Voorstel:\n1. CV en werk zoeken\nZal ik dat doen? Zeg ja.", &cwd),
-        person("2026-03-02T10:05:00Z", "ja", &cwd),
+        person("2026-03-02T10:00:00Z", "Help me with my CV", Some(&cwd)),
+        assistant("2026-03-02T10:01:00Z", "Welcome. Shall I set it up like this?", Some(&cwd)),
+        person("2026-03-02T10:02:00Z", "ja", Some(&cwd)),
+        tool_call("2026-03-02T10:02:30Z", Some(&cwd), "mcp__thor__remember", serde_json::json!({"id":"owner-setup-answers","kind":"report","text":"x"})),
+        inventory_call("2026-03-02T10:03:00Z", Some(&cwd)),
+        assistant("2026-03-02T10:04:00Z", "Voorstel:\n1. CV en werk zoeken\nZal ik dat doen? Zeg ja.", Some(&cwd)),
+        person("2026-03-02T10:05:00Z", "ja", Some(&cwd)),
     ];
     let held: PathBuf = projects.join("enc").join(format!("{SESSION}.jsonl"));
     std::fs::create_dir_all(held.parent().unwrap()).unwrap();
@@ -70,12 +57,13 @@ fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, Path
     std::fs::create_dir_all(&scratch).unwrap();
     let other = projects.join("scratch").join("99999999-0000-0000-0000-000000000009.jsonl");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
-    let mut body = person("2026-02-01T09:00:00Z", "what is a good cv layout", &scratch.display().to_string()) + "\n";
+    let mut body = person("2026-02-01T09:00:00Z", "what is a good cv layout", Some(&scratch.display().to_string())) + "\n";
     if scratch_keeps_a_file {
         let kept = scratch.join("cv.md");
         std::fs::write(&kept, "cv").unwrap();
-        let w = serde_json::json!({"type":"assistant","timestamp":"2026-02-01T09:01:00Z","cwd":scratch.display().to_string(),"message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":kept.display().to_string(),"content":"x"}}]}});
-        body.push_str(&(w.to_string() + "\n"));
+        let w = tool_call("2026-02-01T09:01:00Z", Some(&scratch.display().to_string()), "Write", serde_json::json!({"file_path":kept.display().to_string(),"content":"x"}));
+        body.push_str(&(w + "
+"));
     }
     std::fs::write(&other, body).unwrap();
     (root, db, held, cwd)
@@ -136,10 +124,10 @@ fn with_a_loose_file(root: &std::path::Path, cwd: &str) -> PathBuf {
     std::fs::create_dir_all(&docs).unwrap();
     let file = docs.join("cv.md");
     std::fs::write(&file, "cv").unwrap();
-    let w = serde_json::json!({"type":"assistant","timestamp":"2026-02-02T09:01:00Z","cwd":cwd,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":file.display().to_string(),"content":"x"}}]}});
+    let w = tool_call("2026-02-02T09:01:00Z", Some(cwd), "Write", serde_json::json!({"file_path":file.display().to_string(),"content":"x"}));
     let p = root.join(".claude").join("projects").join("loose").join("77777777-0000-0000-0000-000000000007.jsonl");
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(&p, person("2026-02-02T09:00:00Z", "write my cv", cwd) + "\n" + &w.to_string() + "\n").unwrap();
+    std::fs::write(&p, person("2026-02-02T09:00:00Z", "write my cv", Some(cwd)) + "\n" + &w + "\n").unwrap();
     file
 }
 

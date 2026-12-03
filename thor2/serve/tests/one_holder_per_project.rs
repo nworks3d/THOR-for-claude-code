@@ -1,16 +1,15 @@
-//! ONE HOLDER PER PROJECT, end to end through the real `serve hook`
-//! binary. The owner's decision: never two sessions in the same repository
-//! owe judgement at once. Field case in one business project: two sessions
-//! in the same checkout were both held for the same project's judgement debt
-//! and evaluation, and did the same work twice.
+//! One holder per project, end to end through the real `serve hook` binary:
+//! never two sessions in the same repository owe judgement at once, so two
+//! sessions in the same checkout are not both held for the project's
+//! evaluation.
 //!
 //! Per project the holder is the session that runs its open evaluation, else
 //! the session holding the lease the evaluation ask took, else the first one
 //! asked. Another session working there is not asked while the holder showed
 //! activity in the last `EVALUATION_IDLE_MINUTES`; it gets one non-blocking
-//! line naming the holder. the evaluation is the only debt that
-//! holds a turn (no Stop holds one for a judgement or the rule upkeep), so it
-//! is the only thing that takes the lease.
+//! line naming the holder. The evaluation is the only debt that holds a turn
+//! (no Stop holds one for a judgement or the rule upkeep), so it is the only
+//! thing that takes the lease.
 
 mod common;
 #[path = "common/hook.rs"]
@@ -19,6 +18,9 @@ mod hook;
 use std::path::PathBuf;
 
 use thor_core::event_store::EventStore;
+
+/// Minutes of work that make the evaluation due: past the first threshold, as a long session is.
+const WORK_MINUTES: i64 = 2 * serve::usefulness::EVAL_FIRST_WORK_MINUTES as i64;
 
 const S1: &str = "11111111-1111-4111-8111-111111111111";
 const S2: &str = "22222222-2222-4222-8222-222222222222";
@@ -129,8 +131,8 @@ fn retry_stop(fx: &Fx, session: &str) {
 fn two_sessions_due_for_the_evaluation_in_one_project_only_the_first_asked_is_held() {
     let fx = Fx::new();
     EventStore::new(&fx.db()).unwrap();
-    due_for(&fx.db(), "alpha", S1, 120);
-    due_for(&fx.db(), "alpha", S2, 120);
+    due_for(&fx.db(), "alpha", S1, WORK_MINUTES);
+    due_for(&fx.db(), "alpha", S2, WORK_MINUTES);
 
     let first = fx.stop(S1);
     assert!(is_hold(&first), "the first session asked holds the project's evaluation: {first}");
@@ -144,16 +146,14 @@ fn two_sessions_due_for_the_evaluation_in_one_project_only_the_first_asked_is_he
     assert!(line.contains("alpha"), "and the project: {second}");
 }
 
-/// Field case the retry Stop (`stop_hook_active`)
-/// returns before the release at the end of the first-pass arm, so a session
-/// kept the project's lease for as long as it stayed quiet. the
-/// lease is the evaluation's: the retry frees it once the evaluation is no
-/// longer open.
+/// The retry Stop (`stop_hook_active`) returns before the release at the end
+/// of the first-pass arm, so the lease is the evaluation's: the retry frees
+/// it once the evaluation is no longer open.
 #[test]
 fn the_retry_stop_after_the_evaluation_is_closed_releases_the_lease() {
     let fx = Fx::new();
     EventStore::new(&fx.db()).unwrap();
-    due_for(&fx.db(), "alpha", S1, 120);
+    due_for(&fx.db(), "alpha", S1, WORK_MINUTES);
     assert!(is_hold(&fx.stop(S1)), "S1 is asked and takes the lease");
     assert!(serve::holder::leases(&fx.db()).values().any(|l| l.session == S1));
 
@@ -172,7 +172,7 @@ fn the_retry_stop_after_the_evaluation_is_closed_releases_the_lease() {
 fn the_retry_stop_keeps_the_lease_while_the_evaluation_is_still_open() {
     let fx = Fx::new();
     EventStore::new(&fx.db()).unwrap();
-    due_for(&fx.db(), "alpha", S1, 120);
+    due_for(&fx.db(), "alpha", S1, WORK_MINUTES);
     assert!(is_hold(&fx.stop(S1)));
     retry_stop(&fx, S1);
     assert!(serve::holder::leases(&fx.db()).values().any(|l| l.session == S1));
