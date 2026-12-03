@@ -225,15 +225,10 @@ pub(super) fn base_remember(id: &str) -> RememberArgs {
 fn remember_args(id: &str, because: Option<String>) -> RememberArgs {
     RememberArgs {
         because,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
         id: id.to_string(),
         kind: "rule".to_string(),
         text: "never force-push to main".to_string(),
         severity: Some("irreversible".to_string()),
-        project: None,
         // Gate ground 11 asks every heavy rule whether it can refuse. This
         // one is bound Always, so there is no literal to forbid: banning
         // "--force" everywhere would refuse the sentence that documents the
@@ -249,17 +244,9 @@ fn remember_args(id: &str, because: Option<String>) -> RememberArgs {
                 model::store::NO_CATCH_ON_COMMAND_REASON_PREFIX
             ),
         ],
-        expires: None,
-        key: None,
         falsifier: Some("a force-push to main lands clean, nobody reverts it".to_string()),
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![],
         always: true,
+        ..Default::default()
     }
 }
 
@@ -318,33 +305,17 @@ pub(super) fn plain_pin(id: &str, text: &str, because: Option<&str>) -> Remember
 
 pub(super) fn blank_report(id: &str) -> RememberArgs {
     RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
         id: id.to_string(),
         kind: "report".to_string(),
         text: "placeholder".to_string(),
-        severity: None,
         // A scope by default, for the same reason model's own gate fixture
         // carries one: ground 21 refuses archive material that names no
         // scope, so without this every test here would be exercising that
         // ground instead of the one it is named after. The tests that mean
         // to have no scope clear it explicitly.
         project: Some("test-project".to_string()),
-        tags: vec![],
         expires: Some(FAR_FUTURE_EXPIRY.to_string()),
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![],
-        always: false,
+        ..Default::default()
     }
 }
 

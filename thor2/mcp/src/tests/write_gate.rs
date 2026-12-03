@@ -105,24 +105,6 @@ async fn a_refused_revise_that_drops_a_field_is_loud_and_writes_nothing() {
     assert!(stored.starts_with("stored"), "fixture setup must succeed: {stored}");
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "drop-bindings-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
         // Naming any one of the three replaces the WHOLE binding list
         // (see `moments`' own doc comment on `ReviseArgs`) - all three
         // empty/false drops the fixture's only binding (Always),
@@ -130,15 +112,7 @@ async fn a_refused_revise_that_drops_a_field_is_loud_and_writes_nothing() {
         moments: Some(vec![]),
         targets: Some(vec![]),
         always: Some(false),
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("drop-bindings-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.contains("REFUSED"), "expected a loud refusal, got: {reply}");
@@ -215,38 +189,7 @@ async fn revise_updates_text_and_keeps_untouched_fields() {
     let srv = server();
     srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("revise-1"))).await;
 
-    let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "revise-1".to_string(),
-        text: Some("never force-push to main, ever".to_string()),
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-    };
+    let revise_args = ReviseArgs { text: Some("never force-push to main, ever".to_string()), ..bare_revise("revise-1") };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
 
