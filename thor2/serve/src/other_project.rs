@@ -242,18 +242,27 @@ pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
 /// The folderless project the prompt names (the same whole-word matching as
 /// `named_in_prompt`; never this session's own project; the longest name wins).
 pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_project: Option<&str>) -> Option<Folderless> {
-    let words = PromptWords::of(prompt);
+    let spans = PromptWords::of(prompt).spans;
     // Most prompts name no subject at all. Counting the notes of every subject reads every
     // note of the memory, so that is done only when the prompt holds the name of a known one
-    // (the kept names, `project::scopes_of`): every subject with notes is among them. A name
-    // of one plain word counts only the way `PromptWords::names` says, so "ik wil reizen" is
-    // not about the subject Reizen.
-    if !crate::project::scopes_of(store).iter().any(|(name, _)| words.names(name)) {
+    // (the kept names, `project::scopes_of`): every subject with notes is among them. Unlike
+    // `named_in_prompt`, a one-word name counts in any case: a subject that has notes and no
+    // folder is only offered a folder, which costs one sentence if it was a plain word.
+    let names_a_subject = crate::project::scopes_of(store).iter().any(|(name, _)| {
+        let key = fold(name);
+        key.chars().count() >= 4 && spans.contains(&key)
+    });
+    if !names_a_subject {
         return None;
     }
     folderless_projects(store)
         .into_iter()
-        .filter(|f| words.names(&f.project) && !session_project.is_some_and(|own| model::checkout::same_project_name(own, &f.project)))
+        .filter(|f| {
+            let key = fold(&f.project);
+            key.chars().count() >= 4
+                && spans.contains(&key)
+                && !session_project.is_some_and(|own| model::checkout::same_project_name(own, &f.project))
+        })
         .max_by_key(|f| fold(&f.project).chars().count())
 }
 

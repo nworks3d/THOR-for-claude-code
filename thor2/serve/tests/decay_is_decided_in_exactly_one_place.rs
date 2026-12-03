@@ -90,7 +90,7 @@ fn every_injection_surface_caller_applies_retain_live() {
     let lib_rs = std::fs::read_to_string(workspace_root.join("serve/src/lib.rs")).unwrap();
     let bin_serve_rs = read_module(&workspace_root, "serve/src/bin/serve.rs");
 
-    assert_eq!(lib_rs.matches("decay::retain_live").count(), 2, "serve() and serve_prompt() must both apply decay");
+    assert_eq!(lib_rs.matches("decay::retain_live").count(), 1, "serve_from_candidates (the one path of serve() and serve_prompt()) must apply decay");
     assert_eq!(
         bin_serve_rs.matches("decay::retain_live").count(),
         5,

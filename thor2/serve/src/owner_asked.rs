@@ -279,6 +279,7 @@ mod tests {
     /// repeat a call that will be refused again. Writing over a read-only file fails on Windows,
     /// which is the way to make a write fail here; elsewhere a rename replaces it.
     #[cfg(windows)]
+    #[allow(clippy::permissions_set_readonly_false)] // the flag is the whole mode on Windows
     #[test]
     fn a_grant_that_could_not_be_kept_is_not_confirmed() {
         let dir = tempfile::tempdir().unwrap();
