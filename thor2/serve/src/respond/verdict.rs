@@ -228,9 +228,10 @@ fn evaluate_opt_in_checked(
             if !fires_before_escapes {
                 return None;
             }
-            // A check the turn really ran, or one the answer names, is evidence of
-            // a claim of checking: whoever reads the claim can test it.
-            if takes_evidence(r) && (turn_commands.iter().any(|c| names_a_check(&c.to_lowercase())) || names_a_check(haystack_lower)) {
+            // A check the turn really ran is evidence of a claim of checking, whether it passed
+            // or failed: it is a real look. A check command only named in the reply counts for
+            // nothing, since anyone can write the words.
+            if takes_evidence(r) && turn_commands.iter().any(|c| names_a_check(&c.to_lowercase())) {
                 return None;
             }
             let checked = if takes_evidence(r) {
@@ -283,8 +284,8 @@ fn evaluate_opt_in_checked(
     out
 }
 
-/// Commands (or the words of an answer) that check something: a syntax check,
-/// a test run, a build check, a diff. Matched as lowercase substrings that start
+/// Commands that check something: a syntax check, a test run, a build check, a diff. A command
+/// that ran counts whatever its result. Matched as lowercase substrings that start
 /// a word, so `bash -n` and `sh -n` both count and `ash -n` inside a longer word
 /// does not.
 const CHECK_COMMANDS: &[&str] = &[
@@ -331,8 +332,7 @@ pub struct GuardVerdict {
 /// owner's own main session, only ever for a subagent's. `evidence` is the
 /// caller's way to look a citation, a line number or a commit up (`Some` only
 /// when it knows the session's working directory - see "checked evidence"
-/// above); `None` judges all of them by their shape alone, as before that
-/// existed.
+/// above); `None` judges all of them by their shape alone.
 pub fn guard_verdict(
     rulebook_text: Option<&str>,
     message: &str,
@@ -345,9 +345,8 @@ pub fn guard_verdict(
 
 /// `guard_verdict` that also knows the shell commands the assistant ran in the
 /// turn (`turn_commands`): a claim of having checked something counts as
-/// evidenced when the turn ran a check (`names_a_check`) or the answer names
-/// one. The claim is still judged only by its shape and the lookups; this
-/// adds the one signal the answer text cannot carry, a real tool call.
+/// evidenced when the turn ran a check (`names_a_check`). The claim is still judged by its shape
+/// and the lookups; the answer text alone never counts as a check that ran.
 pub fn guard_verdict_in_turn(
     rulebook_text: Option<&str>,
     message: &str,
