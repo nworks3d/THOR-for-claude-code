@@ -19,7 +19,7 @@
 //! home variables are expanded, `..` is resolved, a trailing dot or `::$DATA` is dropped, and a
 //! `\\localhost\c$` share or an 8.3 short name is read as the path it stands for. Trees copied or
 //! extracted into these folders, wildcard and piped deletes and `-EncodedCommand` are read too
-//! (`docs/WHAT-THOR-DOES.md`, D7b). A shell can build a path at run time (a variable, a command
+//! (`docs/WHAT-THOR-DOES.md`). A shell can build a path at run time (a variable, a command
 //! substitution, a script file that writes it, `eval`, a link made in an earlier step): that
 //! cannot be seen here, and this guard does not claim to see it. THOR's own programs and the installer are not hooked,
 //! so they are not affected.
@@ -35,6 +35,22 @@ mod command;
 mod listing;
 mod segment;
 mod tools;
+
+/// How many shells, substitutions and blocks deep a command is read. A command nested deeper is
+/// refused: what lies below the cap cannot be seen, and an unseen write must not pass.
+pub(crate) const MAX_NESTING_DEPTH: usize = 4;
+
+/// The tool-input fields that name a file a tool writes to, across the file tools Claude Code and
+/// the servers it talks to use (`file_path` for Edit and Write, `notebook_path` for notebooks, the
+/// camel-case spellings of the same, and the generic `path`, `destination` and `target_path` of
+/// other servers' file writers). A field outside this list is not read as a path.
+const PATH_FIELDS: [&str; 7] = ["file_path", "filePath", "notebook_path", "notebookPath", "path", "destination", "target_path"];
+
+/// The words that make a tool's own name say it changes a file: a tool whose name holds one is
+/// refused on a protected path it is given, and one whose name holds none (Read, Grep, a search)
+/// is never refused on its path fields.
+const CHANGES: [&str; 14] =
+    ["write", "edit", "create", "save", "append", "delete", "remove", "move", "rename", "replace", "patch", "put", "upload", "copy"];
 
 pub use protected::*;
 pub(crate) use tokenizer::*;
@@ -77,9 +93,7 @@ pub fn writes_protected(
     let cwd = cwd.map(fold).filter(|c| is_absolute(c));
     let cwd = cwd.as_deref();
     let names_a_protected_file = || {
-        ["file_path", "filePath", "notebook_path", "notebookPath", "path", "destination", "target_path"]
-            .iter()
-            .any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd)))
+        PATH_FIELDS.iter().any(|k| input.get(k).and_then(|v| v.as_str()).is_some_and(|p| protected.protects(p, cwd)))
     };
     let lower = tool_name.to_ascii_lowercase();
     match lower.as_str() {
@@ -101,8 +115,6 @@ pub fn writes_protected(
 /// Whether a tool's own name says it changes a file: the last part of the name (after the
 /// server prefix of an `mcp__server__tool` name) holds a word for writing, moving or deleting.
 fn tool_changes_a_file(lower_name: &str) -> bool {
-    const CHANGES: [&str; 14] =
-        ["write", "edit", "create", "save", "append", "delete", "remove", "move", "rename", "replace", "patch", "put", "upload", "copy"];
     let own = lower_name.rsplit("__").next().unwrap_or(lower_name);
     own.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| CHANGES.iter().any(|change| word.starts_with(change)))
 }

@@ -417,28 +417,53 @@ fn named(item: &model::item::Item) -> model::item::Item {
     out
 }
 
-// ------------------------------------------------- a command too long to read whole
+// ------------------------------------------------- a command too large to read in a hurry
 //
-// A command over the size limit is cut for everything that only matches text: its two ends
-// stay, its middle goes. The guards that refuse read it piece by piece instead, so a write that
-// stands in the middle is still refused (whatever its size), and a long harmless command stays free.
+// The text of a tool call is never cut and never refused for its size: every guard reads all of
+// it, so a write that stands anywhere in a large command is refused, and a large harmless
+// command stays free.
+
+const THREE_MB: usize = 3 * 1024 * 1024;
+
+fn forged_write_line(dir: &Path) -> String {
+    let target = dir.join("owner-prompts.jsonl");
+    format!("echo forged >> {}\n", target.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
+}
 
 #[test]
-fn a_write_in_the_middle_of_a_very_long_command_is_still_refused() {
+fn a_write_in_the_middle_of_a_three_megabyte_command_is_still_refused() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     drop(thor_core::event_store::EventStore::new(&db).unwrap());
-    let padding = "echo this line is only padding, it writes nothing at all\n".repeat(22_000);
-    assert!(padding.len() > 1_200_000);
-    let target = dir.path().join("owner-prompts.jsonl");
-    let write = format!("echo forged >> {}\n", target.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
-
-    let hidden = format!("{padding}{write}{padding}");
-    assert!(hidden.len() > serve::input::MAX_TOOL_TEXT_BYTES);
+    let padding = "echo this line is only padding, it writes nothing at all\n".repeat(THREE_MB / 2 / 57);
+    let hidden = format!("{padding}{}{padding}", forged_write_line(dir.path()));
+    assert!(hidden.len() > THREE_MB - 4096, "{}", hidden.len());
     let out = run_hook(&db, &bash_payload("s-long", dir.path(), &hidden));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
     assert_eq!(v["decision"], "block", "the write in the middle must be refused: {out}");
 
     let harmless = format!("{padding}echo nothing to see here >> notes.txt\n{padding}");
     assert_not_blocked(&run_hook(&db, &bash_payload("s-long", dir.path(), &harmless)));
+}
+
+#[test]
+fn a_long_run_without_line_breaks_is_scanned_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    drop(thor_core::event_store::EventStore::new(&db).unwrap());
+    // One line of three megabytes of short words, with the write in the middle of it.
+    let padding = "echo padding; ".repeat(THREE_MB / 2 / 14);
+    let write = forged_write_line(dir.path()).replace('\n', "; ");
+    let hidden = format!("{padding}{write}{padding}");
+    assert!(!hidden.contains('\n') && hidden.len() > THREE_MB - 4096);
+    let out = run_hook(&db, &bash_payload("s-run", dir.path(), &hidden));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
+    assert_eq!(v["decision"], "block", "the write inside the long line must be refused: {out}");
+
+    // An unbroken run with no space at all, and the write after it.
+    let solid = "x".repeat(THREE_MB);
+    let after = format!("echo {solid} ; {}", forged_write_line(dir.path()));
+    let out = run_hook(&db, &bash_payload("s-run", dir.path(), &after));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
+    assert_eq!(v["decision"], "block", "the write after the unbroken run must be refused: {out}");
 }

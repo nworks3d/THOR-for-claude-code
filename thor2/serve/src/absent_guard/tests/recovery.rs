@@ -37,3 +37,21 @@ fn an_item_this_pass_never_looked_at_keeps_its_record() {
 fn a_clean_scan_with_an_empty_file_still_writes_nothing() {
     assert!(record_stale_text(None, &[], &["r1".to_string()], 5).is_none());
 }
+
+/// The sidecar is folded under its lock, and a pass with nothing to record never creates it.
+#[test]
+fn the_sidecar_file_is_folded_in_place_and_a_clean_pass_leaves_it_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent-guard-stale.json");
+    let seen = vec!["r1".to_string()];
+    record_stale(&path, &[], &seen, 3).unwrap();
+    assert!(!path.exists(), "a clean pass creates no file");
+
+    record_stale(&path, &[finding("r1")], &seen, 5).unwrap();
+    record_stale(&path, &[finding("r1")], &seen, 7).unwrap();
+    let kept = read_stale(&std::fs::read_to_string(&path).unwrap());
+    assert_eq!((kept["r1"].count, kept["r1"].seq_at_record), (2, 7));
+
+    record_stale(&path, &[], &seen, 9).unwrap();
+    assert!(read_stale(&std::fs::read_to_string(&path).unwrap()).is_empty(), "a healed proof is dropped");
+}

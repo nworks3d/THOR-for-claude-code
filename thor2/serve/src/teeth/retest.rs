@@ -36,7 +36,7 @@ pub struct Retest {
     /// The item to write and its record, for a rule or a note.
     pub write: Option<(Item, TrialRecord)>,
     /// For a rule that needs the agent: its check bites and only the A4
-    /// naming is missing (K23) - the evaluation's machine pass lists those
+    /// naming is missing - the evaluation's machine pass lists those
     /// apart from every other fix.
     pub a4_only: bool,
 }
@@ -65,7 +65,13 @@ pub(crate) fn head(store: &EventStore, id: &str) -> Result<(Item, String), Strin
 /// explained, so it tries the rule without it. The second field says when
 /// that happened, for the retest's own receipt.
 fn recorded_disputes(store: &EventStore, id: &str, fp: &str) -> (Disputes, Option<PendingCheck>, bool) {
-    let Ok(events) = store.get_events_by_entity(id) else { return (Disputes::default(), None, false) };
+    let events = match store.get_events_by_entity(id) {
+        Ok(events) => events,
+        Err(e) => {
+            crate::trace::point(&format!("retest: the history of '{id}' could not be read, so its disputes are not carried: {e}"));
+            return (Disputes::default(), None, false);
+        }
+    };
     for e in events.iter().rev() {
         if let Ok(Some(record)) = model::store::trial_of(e) {
             let f = record.fields();
@@ -91,7 +97,7 @@ fn recorded_disputes(store: &EventStore, id: &str, fp: &str) -> (Disputes, Optio
 }
 
 /// Whether `head` - a rule on the rule track, never a note's pending check -
-/// is old contains stock whose literal its text does not name (Q24), judged
+/// is old contains stock whose literal its text does not name, judged
 /// against the recorded A4 cutoff, or, while none is recorded, against the
 /// one `apply` would record now (`model::store::prospective_a4_cutoff`).
 fn old_stock_candidate(store: &EventStore, id: &str, head: &Item) -> Option<OldContainsStock> {
@@ -113,7 +119,7 @@ pub fn retest(store: &EventStore, db: Option<&Path>, id: &str, corpus: &Corpus) 
     let (head_item, head_rev) = head(store, id)?;
     let fingerprint = model::store::fingerprint(&head_item);
     let (disputes, pending, unexplained) = recorded_disputes(store, id, &fingerprint);
-    // A note that keeps a pending check is retried with that check (K20).
+    // A note that keeps a pending check is retried with that check.
     let mut item = head_item.clone();
     if item.check.is_none() {
         if let Some(p) = &pending {
@@ -228,6 +234,10 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
     // every binding it stands on is answered by its own servings first, so the
     // machine pass and the revise reply can never disagree about one place.
     let measured = model::store::capacity_for_revise(store, &now, stored, &crate::time::now_iso8601());
+    if let Err(e) = &measured {
+        // The write gate measures the same room again when the revise is written.
+        crate::trace::point(&format!("retest: the room at the rule's places could not be measured for '{}': {e}", retest.id));
+    }
     if let Ok(model::store::Capacity::DeadOnArrival(r) | model::store::Capacity::Full(r)) = measured {
         let at = stored
             .bindings
@@ -242,7 +252,7 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
             r.problem
         )));
     }
-    // Q24: the first old-stock verdict records the A4 cutoff it was judged
+    // The first old-stock verdict records the A4 cutoff it was judged
     // by; one recorded by another run in between means the retest judged by
     // a point that no longer stands - it is tried again.
     if let Some(mark) = record.fields().a4_old_stock.as_ref() {
@@ -282,7 +292,7 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
     );
     match written {
         Ok(event) => Ok(event),
-        Err(WriteError::Store(e)) if e.to_string().contains("parent_rev") => {
+        Err(WriteError::Store(e)) if e.downcast_ref::<thor_core::event_store::MutateConflict>().is_some() => {
             Err(ApplyError::Moved(format!("REFUSED: {} changed while it was being tried (fingerprint moved) - run retest again", retest.id)))
         }
         Err(WriteError::Refused(r)) => Err(ApplyError::Store(format!("the write gate refused it: {}. Fix: {}", r.problem, r.fix))),
@@ -296,16 +306,16 @@ pub fn apply_as_retest(store: &mut EventStore, retest: &Retest) -> Result<Event,
     apply(store, retest, SystemActor::new("retest"))
 }
 
-/// Whether `retest`'s verdict rests on old contains stock (Q24): its record
+/// Whether `retest`'s verdict rests on old contains stock: its record
 /// carries THOR's old-stock mark, which only the `retest` actor may write
-/// (`model::store`'s Q24 fence) - so a caller that writes verdicts under
+/// (`model::store`'s old-stock fence) - so a caller that writes verdicts under
 /// another of THOR's names writes this one through `apply_as_retest`.
 pub fn is_old_stock_verdict(retest: &Retest) -> bool {
     retest.write.as_ref().is_some_and(|(_, record)| record.fields().a4_old_stock.is_some())
 }
 
 /// Whether a rule-track `contains` rule has to be tried again at an
-/// evaluation start (K9), and why: its record says the literal was not
+/// evaluation start, and why: its record says the literal was not
 /// committed yet (`uncommitted`), or the file changed since the trial
 /// (`file_blob` is no longer the blob `git hash-object` gives the file now,
 /// or the file is gone). `None` for every other item - nothing to try again.

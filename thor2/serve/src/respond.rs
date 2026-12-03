@@ -5,20 +5,11 @@
 //! the Stop hook, blocks a reply that breaks one so the model reconsiders
 //! before yielding.
 //!
-//! Why this exists, and the sharpest reason of the whole
-//! rebuild (found by the owner). 1.0 ran this guard on a Stop
-//! hook. 2.0 was built with three of 1.0's four hook surfaces and this one -
-//! the only one that watches the assistant's own behaviour - was left out
-//! entirely. So for a full session of building 2.0, replies full of commit
-//! hashes and "PASS" went out with no TLDR and nothing corrected them,
-//! because the thing that would have was the thing not built. That is exactly
-//! the failure class the whole project set out to make impossible - a surface
-//! silently doing less than 1.0 - introduced by my own hand, on the surface
-//! that guards my hand. It is restored here, byte-for-byte in behaviour: the
-//! rulebook is the owner's own, ported unchanged.
+//! Without it, replies full of
+//! commit hashes and "PASS" go out with no TLDR and nothing corrects them. Its rulebook is the
+//! owner's own.
 //!
-//! Matching is dependency-free, case-insensitive substring logic, identical to
-//! 1.0's `guard::evaluate` so the same rulebook behaves the same. A rule fires
+//! Matching is dependency-free, case-insensitive substring logic. A rule fires
 //! when: the haystack is LONGER than `min_chars`, counted as its reader sees it
 //! (`visible_chars`: the address of a markdown link is not read; a floor so a
 //! rule about the SHAPE of a long report does not fire on a two-line status note
@@ -34,7 +25,7 @@
 
 use regex::Regex;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 

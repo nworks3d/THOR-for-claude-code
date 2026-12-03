@@ -5,6 +5,7 @@ mod forms_and_replay;
 mod trees_and_deletes;
 mod globs_and_programs;
 mod late_cases;
+mod nesting;
 
 fn guard() -> Protected {
     Protected::new(

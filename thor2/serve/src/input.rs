@@ -12,11 +12,12 @@ pub use model::normalize::{hosts_in_command, paths_in_command};
 
 // ------------------------------------------------------------- extreme input
 //
-// A hook runs on every tool call and every prompt. A working folder of 32,000 characters made
-// the walk up its parents cost 26 to 47 seconds, and a prompt of 5 to 20 MB cost 10 to 60
-// seconds and up to 2.5 GB. Real input is far below these limits, so the hook cuts what is
-// beyond them before anything reads it, and carries on: it never fails or refuses because of
-// the size alone.
+// A hook runs on every tool call and every prompt. A working folder of 32,000 characters makes
+// the walk up its parents cost 26 to 47 seconds, and a prompt of 5 to 20 MB costs 10 to 60
+// seconds and up to 2.5 GB. Real input is far below these limits, so the hook cuts a working
+// folder and a prompt that are beyond them before anything reads it, and carries on: it never
+// fails or refuses because of the size alone. The text of a tool call is the exception: it is
+// never cut, because a write that stands anywhere in it must still be seen.
 
 mod clamp;
 mod shell_writes;
@@ -58,8 +59,8 @@ pub struct ServeInput {
     /// Whether `command` is a real shell command (`add_command`), not the bare
     /// name of a tool offered the same way (`add_tool_name`): only a shell call
     /// can be read-only in the sense of `read_only::is_read_only_call` (a Grep
-    /// TOOL call is a search the owner measured to fire the rules anchored at
-    /// the place it searches, and still does).
+    /// TOOL call is a search that fires the rules anchored at
+    /// the place it searches).
     pub shell_call: bool,
     /// The shell `command` is written for: PowerShell for a PowerShell tool
     /// call, sh otherwise. A backslash is an escape in sh and a path separator

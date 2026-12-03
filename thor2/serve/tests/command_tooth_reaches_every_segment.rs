@@ -532,11 +532,11 @@ fn the_place_of_a_cd_reaches_into_a_wrapper_and_ends_with_its_subshell() {
     green(&fx, &a, "Bash", "(cd //nas-share/docker/acme-prod && ls) && git reset --hard origin/main");
 }
 
-/// The measured crash: two thousand `$(` after a forbidden
-/// command overflowed the hook's stack, the hook exited with a crash code,
-/// and a hook that crashes lets the call through. Through the real hook: it
-/// exits 0 and refuses, with the nest before or after the command, and a
-/// long run of `$(:)` does not run it anywhere near its timeout.
+/// A crafted nest of `$(` never crashes the hook (a hook that crashes lets the call through).
+/// Through the real hook it exits 0, with the nest before or after the command: a forbidden
+/// command next to the nest is still refused by its rule, a nest that names THOR's hook
+/// (`serve` and `hook`, no probe flag) is refused by the hook wall, and a nest that names
+/// neither passes. A long run of `$(:)` stays far inside the hook's timeout.
 #[test]
 fn a_crafted_nest_never_crashes_the_hook() {
     let fx = fixture(&[rule("door-prod", &["docker exec"], None, forbidden(&["acme-prod node -e"]))]);
@@ -549,6 +549,14 @@ fn a_crafted_nest_never_crashes_the_hook() {
     let started = std::time::Instant::now();
     red(&fx, &a, "Bash", &format!(": {}; {bad}", "$(:)".repeat(40_000)), "door-prod", "acme-prod node -e");
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+
+    // A nest that names no hook passes; one that runs the hook is refused by the hook wall.
+    green(&fx, &a, "Bash", &nest);
+    let program = ["serve", "hook"].join(" ");
+    let out = hook(&fx, &a, "Bash", &format!("{nest}; {program}"));
+    let reason = block_reason(&out).unwrap_or_else(|| panic!("a nest that runs the hook must be refused\n{out}"));
+    assert!(reason.contains("runs THOR's own hook program by hand"), "{reason}");
+    green(&fx, &a, "Bash", &format!("{nest}; {program} --no-record"));
 }
 
 /// A `cd` the shell refuses moves nothing, and a work tree names no

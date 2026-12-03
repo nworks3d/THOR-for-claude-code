@@ -46,14 +46,14 @@ pub(crate) struct Work<'a> {
     pub(crate) accepted: Vec<String>,
     pub(crate) receipt: Vec<String>,
     pub(crate) forcing_words: Vec<String>,
-    /// At a retest: the rule's check is old contains stock (Q24), so A4 waits
+    /// At a retest: the rule's check is old contains stock, so A4 waits
     /// for the trial - `Some` only then.
     pub(crate) old_stock: Option<OldContainsStock>,
     /// The old contains check bit: the record carries `old_stock`.
     pub(crate) old_stock_granted: bool,
     /// At a retest that A4 refuses: the check itself bites - it holds and the
     /// hook's pipeline refuses its forbidden form and lets every clean form
-    /// through - so ONLY the naming is missing (K23).
+    /// through - so ONLY the naming is missing.
     pub(crate) a4_only: bool,
     /// At a write: the check was KEPT although the rule's bindings never
     /// reach a write to its file - what is still missing, recorded
@@ -150,7 +150,7 @@ pub(crate) fn truth(item: &Item, check: &Check, root: &Path) -> Result<(), Resul
     }
 }
 
-/// The receipt's line for old contains stock counted as a tooth (Q24): the
+/// The receipt's line for old contains stock counted as a tooth: the
 /// guarded fragment, and what the reader does with it.
 pub(crate) fn old_stock_line(mark: &OldContainsStock) -> String {
     format!(

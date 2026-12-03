@@ -162,8 +162,8 @@ pub fn find_requires_violation(items: &[LiveItem], tool: &str, command: Option<&
 ///
 /// Matching is not `content.contains(when)` before ANY of this, or
 /// "reagent(" tripped "agent(", a Grep call searching FOR the trigger text
-/// tripped it on its own pattern (`a_grep_for_the_trigger_text_is_never_
-/// refused` below reproduces this verbatim).
+/// tripped it on its own pattern (`a_grep_for_the_trigger_text_is_never_refused`
+/// in `absent_guard/tests/conditional_reach.rs` reproduces this verbatim).
 ///
 /// THE REQUIREMENT IS LOOKED FOR IN THE TRIGGERED COMMAND ONLY. It
 /// is not satisfied by any of `required` anywhere in the call's flattened

@@ -322,7 +322,7 @@ into `<name>/tests/` the same way.
 - `serve/src/guard_verdict/live_pool.rs`: `Live`, the live items and candidate pools one guard call reads.
 - `serve/src/guard_verdict/paths.rs`: reading a path, a working folder and the fields of a tool input.
 - `serve/src/guard_verdict/judged_path_tests.rs`, `serve/src/guard_verdict/tool_input_values_tests.rs`, `serve/src/guard_verdict/field_token_shape_tests.rs`: the unit tests of the path and tool-input readers.
-- `serve/src/input/clamp.rs`: the limits on a hook payload and how an over-long text is cut.
+- `serve/src/input/clamp.rs`: the limits on a hook payload: a too long working folder or prompt is cut, the text of a tool call never.
 - `serve/src/input/shell_writes.rs`: what files a shell command writes, read from its segments.
 - `serve/src/input/extreme_input_tests.rs`: the tests of the payload limits.
 - `serve/src/inventory/places.rs`: which folders are broad, system or scratch places, and the folder-name comparison.

@@ -46,9 +46,29 @@ fn a_tool_call_that_checks_nothing_does_not_back_a_claim() {
     assert!(v.block_reason.is_some());
 }
 
+/// Naming a check in the reply proves nothing: only a check command that ran this turn counts.
 #[test]
-fn an_answer_that_names_the_command_it_ran_counts() {
-    let v = guard_verdict_in_turn(Some(CLAIM_RULEBOOK), "Gecontroleerd: `sh -n` gaf geen fout.", "", false, None, &[]);
+fn an_answer_that_only_names_a_check_command_is_held() {
+    for reply in ["Gecontroleerd: `sh -n` gaf geen fout.", "Checked: cargo test passes.", "Gecontroleerd: git diff bekeken."] {
+        let v = guard_verdict_in_turn(Some(CLAIM_RULEBOOK), reply, "", false, None, &[]);
+        assert!(v.block_reason.is_some(), "nothing ran, so the claim is held: {reply}");
+        let v = guard_verdict_in_turn(Some(CLAIM_RULEBOOK), reply, "", false, None, &["ls -la".to_string()]);
+        assert!(v.block_reason.is_some(), "a command that checks nothing does not help: {reply}");
+    }
+}
+
+#[test]
+fn a_test_command_that_ran_this_turn_backs_the_claim_whatever_it_said() {
+    let claim = "Gecontroleerd: de tests zijn gedraaid.";
+    for ran in ["cargo test -p serve", "cargo test -p serve 2>&1 | tail -3", "npm test", "pytest -x"] {
+        let v = guard_verdict_in_turn(Some(CLAIM_RULEBOOK), claim, "", false, None, &[ran.to_string()]);
+        assert!(v.block_reason.is_none(), "{ran}: {:?}", v.block_reason);
+    }
+}
+
+#[test]
+fn a_git_diff_that_ran_is_a_real_look_and_backs_the_claim() {
+    let v = guard_verdict_in_turn(Some(CLAIM_RULEBOOK), "Gecontroleerd: de wijziging klopt.", "", false, None, &["git diff --stat".to_string()]);
     assert!(v.block_reason.is_none(), "{:?}", v.block_reason);
 }
 

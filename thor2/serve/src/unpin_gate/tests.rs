@@ -454,3 +454,42 @@ fn the_gated_tools_are_recognised_by_their_names() {
     }
     assert!(!is_gated_call("mcp__thor__pin") && !is_gated_call("mcp__thor__lookup") && !is_gated_call("Edit"));
 }
+
+#[test]
+fn a_take_down_verb_counts_only_at_the_start_of_a_word() {
+    let live: Vec<String> = vec!["note-x".to_string()];
+    let ok = |before: &str| owner_quote_matches_among("he said \"ja\"", "note-x", &[("ja".to_string(), before.to_string())], &live);
+    assert!(ok("Zal ik note-x weghalen?"));
+    assert!(ok("Shall I drop note-x?"));
+    assert!(!ok("Shall I use the dropdown for note-x?"), "drop inside dropdown");
+    assert!(!ok("Is note-x onderweg naar de tests?"), "weg inside onderweg");
+    assert!(!ok("Shall I rebuild the index for note-x?"), "no take-down verb at all");
+}
+
+#[test]
+fn a_history_that_cannot_be_read_refuses_the_take_down_and_names_the_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let mut store = EventStore::new(&db).unwrap();
+    let item = Item {
+        id: "pinned-unreadable".to_string(),
+        kind: model::item::Kind::Rule,
+        text: "Fixture note about something plain.".to_string(),
+        bindings: vec![Binding::Always],
+        severity: None,
+        project: None,
+        tags: vec![],
+        expires: None,
+        key: None,
+        falsifier: Some("a fixture falsifier".to_string()),
+        check: None,
+    };
+    model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
+    let reason = "it is out of date and nothing uses it any more";
+    assert!(judge(&store, &item, Some(reason), dir.path(), None, 1_000, Takedown::Unpin).is_ok(), "a readable history of an unused note");
+    store.conn().execute("ALTER TABLE event RENAME TO event_gone", []).unwrap();
+    for how in [Takedown::Unpin, Takedown::Revise, Takedown::Retract] {
+        let refusal = judge(&store, &item, Some(reason), dir.path(), None, 1_000, how).unwrap_err();
+        assert!(refusal.starts_with("REFUSED") && refusal.contains("could not be read"), "{how:?}: {refusal}");
+    }
+}

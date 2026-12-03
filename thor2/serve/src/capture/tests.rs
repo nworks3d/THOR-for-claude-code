@@ -99,12 +99,23 @@ fn judged_marker(decision: &FlagDecision, seq_at_flag: i64) -> Marker {
 
 // ---------------------------------------------------------- C1 (flag)
 
+/// The marker file's text after `session_id` was flagged on top of `existing`.
+fn flagged_at(existing: Option<&str>, session_id: &str, prompt: &str, seq: i64, rulebook: Option<&str>, now: i64) -> Option<String> {
+    let mut markers = existing.map(read_markers).unwrap_or_default();
+    flag_marker(&mut markers, session_id, prompt, seq, rulebook, now);
+    serde_json::to_string(&markers).ok()
+}
+
+fn flagged(existing: Option<&str>, session_id: &str, prompt: &str, seq: i64, rulebook: Option<&str>) -> Option<String> {
+    flagged_at(existing, session_id, prompt, seq, rulebook, crate::time::now_unix())
+}
+
 /// Why: session keying is wrong and one session's
 /// flagged prompt leaks into (or is read by) an unrelated session.
 #[test]
 fn a_marker_from_another_session_is_ignored() {
     let text =
-        flag_marker_text(None, "session-a", "from now on always run the linter first", 5, Some(RULEBOOK))
+        flagged(None, "session-a", "from now on always run the linter first", 5, Some(RULEBOOK))
             .unwrap();
     let markers = read_markers(&text);
     assert!(!markers.contains_key("session-b"), "session-b must see no marker at all");
@@ -117,12 +128,12 @@ fn a_marker_from_another_session_is_ignored() {
 #[test]
 fn a_secret_in_a_prompt_is_blanked_in_the_marker() {
     let token = format!("{}{}", ["gh", "p_"].concat(), "Qz".repeat(18));
-    let text = flag_marker_text(None, "s1", &format!("from now on always log in with {token} first"), 5, None).unwrap();
+    let text = flagged(None, "s1", &format!("from now on always log in with {token} first"), 5, None).unwrap();
     assert!(!text.contains(&token), "{text}");
     assert!(read_markers(&text)["s1"].prompt.contains("always log in with"), "the rest of the prompt is kept: {text}");
 }
 
-/// Field test 15, collect 19f: `capture-owed.json` only grew (64 sessions,
+/// `capture-owed.json` only grew (64 sessions,
 /// 54 KB). A marker older than 30 days goes when the file is next written;
 /// one written before the clock existed gets its clock started then.
 #[test]
@@ -137,7 +148,7 @@ fn markers_older_than_thirty_days_are_dropped_when_the_file_is_written() {
         [("old".to_string(), old), ("recent".to_string(), recent), ("legacy".to_string(), legacy)].into();
     let text = serde_json::to_string(&existing).unwrap();
 
-    let written = flag_marker_text_at(Some(&text), "new", "from now on always run the linter first", 9, Some(RULEBOOK), now).unwrap();
+    let written = flagged_at(Some(&text), "new", "from now on always run the linter first", 9, Some(RULEBOOK), now).unwrap();
     let markers = read_markers(&written);
     let mut kept: Vec<&str> = markers.keys().map(String::as_str).collect();
     kept.sort();
@@ -145,7 +156,7 @@ fn markers_older_than_thirty_days_are_dropped_when_the_file_is_written() {
     assert_eq!(markers["legacy"].flagged_unix, now, "its 30 days start now");
     assert_eq!(markers["new"].flagged_unix, now);
     // Thirty days later the legacy marker goes too.
-    let later = flag_marker_text_at(Some(&written), "x", "ordinary request", 10, None, now + 31 * day).unwrap();
+    let later = flagged_at(Some(&written), "x", "ordinary request", 10, None, now + 31 * day).unwrap();
     let markers = read_markers(&later);
     assert!(!markers.contains_key("legacy") && !markers.contains_key("recent") && markers.contains_key("x"), "{:?}", markers.keys());
 }
@@ -157,7 +168,7 @@ fn markers_older_than_thirty_days_are_dropped_when_the_file_is_written() {
 #[test]
 fn c1_records_every_prompt_unconditionally_with_no_authoritative_verdict() {
     let text =
-        flag_marker_text(None, "s1", "please fix the failing test in parser.rs", 3, Some(RULEBOOK)).unwrap();
+        flagged(None, "s1", "please fix the failing test in parser.rs", 3, Some(RULEBOOK)).unwrap();
     let marker = read_markers(&text).remove("s1").unwrap();
     assert!(marker.tier.is_none());
     assert_eq!(marker.seq_at_flag, 3);
@@ -171,7 +182,7 @@ fn c1_records_every_prompt_unconditionally_with_no_authoritative_verdict() {
 ///   which stays `None` until Stop actually judges this prompt.
 #[test]
 fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
-    let text = flag_marker_text(
+    let text = flagged(
         None,
         "s1",
         "from now on always run the linter first",
@@ -191,7 +202,7 @@ fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
 #[test]
 fn a_missing_rulebook_at_c1_yields_no_provisional_signal() {
     let text =
-        flag_marker_text(None, "s1", "from now on always run the linter first", 5, None).unwrap();
+        flagged(None, "s1", "from now on always run the linter first", 5, None).unwrap();
     let marker = read_markers(&text).remove("s1").unwrap();
     assert!(marker.provisional_tier.is_none());
 }
@@ -200,7 +211,7 @@ fn a_missing_rulebook_at_c1_yields_no_provisional_signal() {
 
 /// Why: the fallback
 /// rulebook, on its own, ever ends a turn. Measured false-block rate
-/// (11.4%, FRESH-HOLDOUT-RESULTS.md) rules this out - the fallback path
+/// (11.4%, the frozen hold-out) rules this out - the fallback path
 /// may WARN, but its `FlagDecision` must never carry `Tier::Block`, even
 /// though the underlying rulebook JSON tags this exact rule "block".
 #[test]
@@ -469,9 +480,9 @@ fn the_self_adjudicate_message_always_contains_the_quoted_phrase() {
 }
 
 /// Why: the QUOTED-RULE pollution class
-/// (WIDE-TRIGGER-POLLUTION.md: 28.6% on n=7, and 50% on n=2 in
-/// OPTION4-SELF-JUDGING.md - the single sharpest, most consistent
-/// pollution source measured at both trigger widths) - the owner citing
+/// (the wide-trigger pollution measurement: 28.6% on n=7, and 50% on n=2 in
+/// the self-judging measurement - the single sharpest, most consistent
+/// pollution source at both trigger widths) - the owner citing
 /// an already-existing rule mistaken for the owner stating a NEW one.
 /// The message must explicitly exclude this case.
 #[test]
@@ -482,7 +493,7 @@ fn the_self_adjudicate_message_excludes_quoted_and_already_known_rules() {
 }
 
 /// Why: the second, distinct pollution mechanism
-/// WIDE-TRIGGER-POLLUTION.md surfaced (`B057`/`B058`, non-normative-trigger,
+/// the wide-trigger pollution measurement surfaced (`B057`/`B058`, non-normative-trigger,
 /// 20% pollution in that class) - the assistant correctly judges "not a
 /// durable decision" and then records something ANYWAY, reasoning from
 /// its own unrelated standing capture rules rather than the narrow
@@ -524,7 +535,7 @@ fn a_marker_with_no_signal_at_all_never_touches_a_sink_write() {
 /// anything this turn, C1's own cheap rulebook match is ALREADY in the
 /// marker as `provisional_tier` - this is what lets C3 act WITHIN the
 /// same turn again, rather than only after that turn's Stop. It may
-/// only ever WARN, never block: same rulebook, same measured 11.4%
+/// only ever WARN, never block: same rulebook, same 11.4%
 /// false-block rate.
 #[test]
 fn c3_only_warns_when_the_tier_came_from_the_rulebook() {
@@ -653,4 +664,43 @@ fn the_quote_is_trimmed_to_200_chars() {
 
     let judge_decision = from_judge_verdict(JudgeVerdict::Block(long_tail)).unwrap();
     assert!(judge_decision.quote.chars().count() <= 200);
+}
+
+// ------------------------------------------------------------- rules that are ignored
+
+#[test]
+fn a_capture_entry_without_a_valid_tier_is_returned_with_its_reason() {
+    let text = r#"[
+      {"id":"ok","tier":"warn","any_of":["x"]},
+      {"id":"odd-tier","tier":"loud","any_of":["y"]},
+      {"any_of":["z"]}
+    ]"#;
+    let (rules, dropped) = parse_rulebook_checked(text);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(
+        dropped,
+        vec![
+            respond::DroppedRule { id: "odd-tier".to_string(), reason: respond::DROPPED_BAD_TIER },
+            respond::DroppedRule { id: "(no id)".to_string(), reason: respond::DROPPED_BAD_TIER },
+        ]
+    );
+}
+
+#[test]
+fn ignored_rules_reads_both_rulebooks_beside_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    assert!(ignored_rules(&db).is_empty(), "no rulebook files, nothing ignored");
+    std::fs::write(respond::default_rulebook_path(&db), r#"[{"id":"r1","any_of":["a"]}]"#).unwrap();
+    std::fs::write(default_rulebook_path(&db), r#"[{"id":"c1","tier":"nope"}]"#).unwrap();
+    let ignored = ignored_rules(&db);
+    assert_eq!(ignored.len(), 2);
+    assert_eq!(
+        ignored[0].line(),
+        "[THOR] Rule r1 in guard-response-rulebook.json is ignored, because it has no reminder text."
+    );
+    assert_eq!(
+        ignored[1].line(),
+        "[THOR] Rule c1 in guard-capture-rulebook.json is ignored, because its tier is missing or is neither block nor warn."
+    );
 }

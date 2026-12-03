@@ -1,7 +1,7 @@
 use super::*;
 
 fn block(reason: &str) -> Option<HookOutput> {
-    Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })))
+    Some(HookOutput::block(reason))
 }
 
 fn line_of(out: Option<HookOutput>) -> String {

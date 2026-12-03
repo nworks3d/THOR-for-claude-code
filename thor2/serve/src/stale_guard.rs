@@ -32,8 +32,13 @@
 //! silently clear a staleness that was only observed much later - that
 //! would make nearly every real item "settled" by definition, defeating the
 //! guard entirely. Anchoring "since" to the record's OWN seq (stamped by
-//! `absent_guard::record_stale_text`'s `now_seq` parameter every time it
+//! `absent_guard::record_stale`'s `now_seq` parameter every time it
 //! folds a fresh occurrence in) is what keeps this precise.
+//!
+//! AT MOST `MAX_HOLD_SESSIONS` CONVERSATIONS PER RULE. A rule that already held the end of a turn in
+//! that many other conversations, unchanged since (`rule_version`), is left alone: it is listed in
+//! doctor and for the weekly check, and holds again only once the rule itself changes
+//! (`split_by_holds`, `record_holds`, `left_alone_ids`).
 //!
 //! AT MOST ONCE PER SESSION, using the SAME KIND of marker-file mechanism
 //! every once-per-session guard in this crate already uses (a small JSON
@@ -142,15 +147,10 @@ pub fn already_blocked(blocked: &HashSet<String>, session_id: &str) -> bool {
     blocked.contains(session_id)
 }
 
-/// Fold a new blocked session into whatever the marker file already held -
-/// pure, mirrors `absent_guard::mark_blocked_text`'s own shape: the caller
-/// does the actual read/write, this only computes the new contents from the
-/// old ones. `None` only when the result cannot be serialised at all, which
-/// never happens for this shape in practice.
-pub fn mark_blocked_text(existing_text: Option<&str>, session_id: &str) -> Option<String> {
-    let mut blocked = existing_text.map(read_blocked).unwrap_or_default();
+/// Record that `session_id` has been blocked once. Pure: the caller reads and writes the marker
+/// file under its lock (`store_dir::update_json`).
+pub fn mark_blocked(blocked: &mut HashSet<String>, session_id: &str) {
     blocked.insert(session_id.to_string());
-    serde_json::to_string(&blocked).ok()
 }
 
 // ------------------------------------------------------------- settlement
@@ -231,18 +231,16 @@ pub fn split_by_holds(
         .partition(|e| !left_alone(held, &e.id, rule_seqs.get(&e.id).copied().unwrap_or(0), session_id))
 }
 
-/// The record after `entries` held the turn of `session_id`: each entry gains this
+/// Fold into `held` that `entries` held the turn of `session_id`: each entry gains this
 /// conversation, an entry whose rule changed starts again, and ids that are no
-/// longer outstanding anywhere (`still_stale`) are forgotten. `None` only when it
-/// cannot be written out.
+/// longer outstanding anywhere (`still_stale`) are forgotten.
 pub fn record_holds(
-    existing_text: Option<&str>,
+    held: &mut HashMap<String, Held>,
     entries: &[Outstanding],
     rule_seqs: &HashMap<String, i64>,
     still_stale: &HashSet<String>,
     session_id: &str,
-) -> Option<String> {
-    let mut held = existing_text.map(read_held).unwrap_or_default();
+) {
     held.retain(|id, _| still_stale.contains(id));
     for entry in entries {
         let seq = rule_seqs.get(&entry.id).copied().unwrap_or(0);
@@ -254,7 +252,6 @@ pub fn record_holds(
             record.sessions.push(session_id.to_string());
         }
     }
-    serde_json::to_string(&held).ok()
 }
 
 /// The ids of rules that went stale, were held in `MAX_HOLD_SESSIONS`
@@ -319,47 +316,6 @@ fn outcome_label(outcome: StaleOutcome) -> &'static str {
     }
 }
 
-/// The quoted string after `key: ` in a check's debug form, with the debug
-/// escapes undone.
-fn quoted_after(text: &str, key: &str) -> Option<String> {
-    let at = text.find(&format!("{key}: \""))? + key.len() + 3;
-    let mut out = String::new();
-    let mut chars = text[at..].chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => out.push(chars.next()?),
-            other => out.push(other),
-        }
-    }
-    None
-}
-
-/// A check recorded in Rust's debug form (`Absent { path: "NOTES.md", literal: "x" }`)
-/// in plain words: which file, and which text it expects or forbids. Anything it
-/// does not recognise is shown as it was recorded.
-pub fn plain_check(recorded: &str) -> String {
-    let name = recorded.split(" {").next().unwrap_or("").trim();
-    let path = quoted_after(recorded, "path");
-    let literal = quoted_after(recorded, "literal");
-    let literals = || -> Vec<String> {
-        let Some(at) = recorded.find("literals: [").map(|at| at + "literals: [".len()) else { return Vec::new() };
-        let inner = recorded[at..].split(']').next().unwrap_or("");
-        inner.split("\", \"").map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect()
-    };
-    match (name, path, literal) {
-        ("Absent", Some(path), Some(text)) => format!("the file {path} must not contain '{text}'"),
-        ("Contains", Some(path), Some(text)) => format!("the file {path} must contain '{text}'"),
-        ("AbsentAll", Some(path), _) => {
-            let all: Vec<String> = literals().iter().map(|l| format!("'{l}'")).collect();
-            format!("the file {path} must contain none of {}", all.join(", "))
-        }
-        ("PathExists", Some(path), _) => format!("the file {path} must exist"),
-        ("Absent" | "Contains", Some(path), None) => format!("a check on the file {path}"),
-        _ => recorded.to_string(),
-    }
-}
-
 /// The block message, in the exact required shape: the THOR marker; a plain
 /// statement that these rules could not prove themselves while work was
 /// going on, so they are either wrong now or their anchor moved; one line
@@ -380,7 +336,7 @@ pub fn block_message(entries: &[Outstanding]) -> String {
             "- {}: {} - {} (checked while writing {})\n",
             entry.id,
             outcome_label(entry.record.outcome),
-            plain_check(&entry.record.check),
+            entry.record.check,
             entry.record.file,
         ));
     }
@@ -401,7 +357,7 @@ mod tests {
     fn sample_record(outcome: StaleOutcome, seq_at_record: i64) -> StaleRecord {
         StaleRecord {
             outcome,
-            check: "Absent { path: \"NOTES.md\", literal: \"forbidden\" }".to_string(),
+            check: "the file NOTES.md must not contain 'forbidden'".to_string(),
             file: "NOTES.md".to_string(),
             count: 1,
             seq_at_record,
@@ -452,8 +408,8 @@ mod tests {
     /// defect, a marker so coarse it suppresses an unrelated session too.
     #[test]
     fn a_session_that_already_blocked_is_not_blocked_again() {
-        let text = mark_blocked_text(None, "s1").unwrap();
-        let blocked = read_blocked(&text);
+        let mut blocked = HashSet::new();
+        mark_blocked(&mut blocked, "s1");
         assert!(already_blocked(&blocked, "s1"));
         assert!(!already_blocked(&blocked, "s2"), "a different session must not be suppressed");
     }
@@ -470,18 +426,11 @@ mod tests {
     // ------------------------------------------- plain words, held at most twice
 
     #[test]
-    fn a_recorded_check_is_shown_in_plain_words() {
-        assert_eq!(
-            plain_check("Absent { path: \"NOTES.md\", literal: \"forbidden\" }"),
-            "the file NOTES.md must not contain 'forbidden'"
-        );
-        assert_eq!(plain_check("Contains { path: \"a/b.md\", literal: \"x \\\"y\\\"\" }"), "the file a/b.md must contain 'x \"y\"'");
-        assert_eq!(plain_check("AbsentAll { path: \"N.md\", literals: [\"one\", \"two\"] }"), "the file N.md must contain none of 'one', 'two'");
-        assert_eq!(plain_check("PathExists { path: \"src/x.rs\" }"), "the file src/x.rs must exist");
-        assert_eq!(plain_check("Absent { path: \"N.md\" }"), "a check on the file N.md");
-        assert_eq!(plain_check("something else"), "something else", "an unknown form is shown as recorded");
-        let message = block_message(&[Outstanding { id: "r1".to_string(), record: sample_record(StaleOutcome::Failed, 0) }]);
-        assert!(message.contains("the file NOTES.md must not contain 'forbidden'") && !message.contains("Absent {"), "{message}");
+    fn a_recorded_check_is_shown_in_the_block_message_as_recorded() {
+        let mut record = sample_record(StaleOutcome::Failed, 0);
+        record.check = "the file NOTES.md must not contain 'forbidden'".to_string();
+        let message = block_message(&[Outstanding { id: "r1".to_string(), record }]);
+        assert!(message.contains("the file NOTES.md must not contain 'forbidden'"), "{message}");
     }
 
     fn outstanding_one(id: &str) -> Vec<Outstanding> {
@@ -492,14 +441,12 @@ mod tests {
     fn a_rule_holds_the_turn_in_two_conversations_then_is_left_alone_until_it_changes() {
         let seqs: HashMap<String, i64> = [("r1".to_string(), 10)].into_iter().collect();
         let stale: HashSet<String> = ["r1".to_string()].into_iter().collect();
-        let mut text: Option<String> = None;
+        let mut held = HashMap::new();
         for session in ["s1", "s2"] {
-            let held = text.as_deref().map(read_held).unwrap_or_default();
             let (hold, left) = split_by_holds(outstanding_one("r1"), &held, &seqs, session);
             assert_eq!((hold.len(), left.len()), (1, 0), "{session} may still hold");
-            text = record_holds(text.as_deref(), &hold, &seqs, &stale, session);
+            record_holds(&mut held, &hold, &seqs, &stale, session);
         }
-        let held = read_held(text.as_deref().unwrap());
         let (hold, left) = split_by_holds(outstanding_one("r1"), &held, &seqs, "s3");
         assert_eq!((hold.len(), left.len()), (0, 1), "the third conversation is not held");
         // The rule changed: it starts again.
@@ -507,8 +454,8 @@ mod tests {
         let (hold, _) = split_by_holds(outstanding_one("r1"), &held, &changed, "s3");
         assert_eq!(hold.len(), 1, "a changed rule is held again");
         // A rule that is no longer stale is forgotten.
-        let text = record_holds(text.as_deref(), &[], &seqs, &HashSet::new(), "s4").unwrap();
-        assert!(read_held(&text).is_empty());
+        record_holds(&mut held, &[], &seqs, &HashSet::new(), "s4");
+        assert!(held.is_empty());
     }
 
     // ------------------------------------------------------- settlement

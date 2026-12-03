@@ -1,5 +1,5 @@
 //! Units of `serve::teeth` - one per outcome of `decide`, plus the red and
-//! green probes of step 7b of the build (R7b.x / G7b.x in the names).
+//! green probes.
 
 #![cfg(test)]
 

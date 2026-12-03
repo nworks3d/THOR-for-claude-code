@@ -418,7 +418,9 @@ fn spells_name(written: &str, name: &str) -> bool {
     })
 }
 
-/// Whether a comparison-form path starts at a root.
+/// Whether a comparison-form path starts at a root. Not `model::checkout::is_absolute_path`: a
+/// drive-relative path (`c:name`) names a place on that drive and is read as a root here, so it is
+/// compared as it is and never joined to the working folder, which would hide a write.
 pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || path.as_bytes().get(1) == Some(&b':')
 }

@@ -2,9 +2,9 @@
 
 use super::*;
 
-// ------------------------------------------------------ (1) untryable, K20
+// ------------------------------------------------------ (1) untryable
 
-/// R7b.12 (F6, K20): a contains check for project gamma, which has no
+/// A contains check for project gamma, which has no
 /// registered working copy, written from inside gamma: refused, naming the
 /// one command that registers it, with `--db`.
 #[test]
@@ -21,7 +21,7 @@ fn r7b_12_an_unregistered_project_refuses_a_file_check_from_inside_it() {
     assert!(t.record.is_none() && t.check.is_none());
 }
 
-/// G7b.5 (K20): the same rule written from a session in alpha is a note
+/// The same rule written from a session in alpha is a note
 /// that keeps its check PENDING; once gamma is registered and its file holds
 /// the literal, a retest makes it a rule and `apply` hangs the author's own
 /// check.
@@ -93,7 +93,7 @@ fn a_check_whose_literal_the_text_never_names_is_refused() {
     assert!(message.contains("or drop the check"), "{message}");
 }
 
-/// R7b.14 (F12, K23): an unpin of a rule whose forbidden literal was never
+/// An unpin of a rule whose forbidden literal was never
 /// named lands; its verdict reads Undecided("A4:...") and the receipt names
 /// the fix. A later write that names it gives the rule its verdict.
 #[test]
@@ -139,7 +139,7 @@ fn a_file_check_that_is_false_now_is_refused() {
     assert!(message.contains("your check is false in") && message.contains("NOTES.md does not contain 'keep me'"), "{message}");
 }
 
-/// R7b.13 (F11, K20): the literal is only in the session's own linked
+/// The literal is only in the session's own linked
 /// worktree of beta, not in beta's registered checkout: a note with the
 /// check pending, never a rule (hanging it would refuse every edit of that
 /// file in the main checkout).
@@ -160,9 +160,9 @@ fn r7b_13_true_only_in_the_sessions_worktree_is_a_pending_note() {
     assert!(t.check.is_none());
 }
 
-// ----------------------------------------------- (4) a whole-command ban, K19
+// ----------------------------------------------- (4) a whole-command ban
 
-/// R7b.7 (FB 1, K19): anchor 'sshpass' with the literal 'sshpass' is a
+/// Anchor 'sshpass' with the literal 'sshpass' is a
 /// whole-command ban: a rule, wired - not a refusal, not a note. The same
 /// for 'git push' / 'git push'.
 #[test]
@@ -180,7 +180,7 @@ fn r7b_7_a_collapsed_check_is_a_whole_command_ban() {
     assert!(receipt(&t).contains("lets 'echo git push' and 'git --version' through"), "{}", receipt(&t));
 }
 
-/// K19's advice: 'git push --force' with the literal '--force' prints the
+/// The advice for a whole-command ban: 'git push --force' with the literal '--force' prints the
 /// cleaner anchor THOR tried and found biting.
 #[test]
 fn a_whole_command_ban_prints_the_cleaner_anchor_as_advice() {

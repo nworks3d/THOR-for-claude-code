@@ -69,8 +69,8 @@ pub(crate) enum HookOutput {
 }
 
 impl HookOutput {
-    /// A block: `{"decision":"block","reason":...}`.
-    pub(crate) fn block(reason: impl Into<String>) -> HookOutput {
+    /// A verdict that holds the turn: `{"decision":"block","reason":...}`.
+    pub(crate) fn block(reason: impl Into<String>) -> Self {
         HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason.into() }))
     }
 }

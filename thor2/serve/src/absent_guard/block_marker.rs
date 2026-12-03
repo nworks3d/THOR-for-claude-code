@@ -18,31 +18,6 @@ pub fn read_blocked(text: &str) -> HashMap<String, HashSet<String>> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-/// Has this session already been blocked once for this exact file path?
-/// The key one blocked ATTEMPT is remembered under: the file (or command
-/// anchor) plus a fingerprint of the text that call was carrying.
-///
-/// Why: The key must not be the file alone, so the first
-/// block in a session disarmed this guard for that file entirely: every later
-/// write to it passed unexamined, including one carrying a different and
-/// genuinely forbidden change, and including under an Irreversible rule. The
-/// allow path writes no event either, so nothing measured it. "The gate
-/// refuses" was true for exactly one attempt.
-///
-/// Why not simply drop the marker. It is loop protection, and that need is
-/// real: an agent that retries the IDENTICAL write after a block would be
-/// blocked forever, and a gate that cannot be satisfied is a gate people
-/// route around. Fingerprinting the carried text keeps precisely that
-/// escape - and even that stopped being an escape: a repeat is
-/// now refused too, and the marker only decides whether the refusal says it
-/// is a repeat (see [`escalated`]). A DIFFERENT attempt is a fresh decision
-/// and gets its own plain verdict. Version 1 reached the same answer for a
-/// sibling problem: its session dedup key carries a fingerprint of the
-/// content for exactly this reason.
-///
-/// FNV-1a, not a cryptographic hash: this key lives in a session-scoped
-/// sidecar and never crosses a trust boundary, so collision resistance buys
-/// nothing here and a dependency would cost something.
 /// The whole of what a call is attempting, as one string, for
 /// [`attempt_key`] to fingerprint.
 ///
@@ -94,6 +69,17 @@ pub(crate) fn multi_edit_pairs(input: &Value) -> Option<Vec<(&str, &str, bool)>>
         .collect()
 }
 
+/// The key one blocked ATTEMPT is remembered under: the file (or command anchor) plus a
+/// fingerprint of the text the call carries (`attempt_text`).
+///
+/// The key is not the file alone. Under a per-file key the first block in a session would mark
+/// every later write to that file as already seen, including one carrying a different, genuinely
+/// forbidden change. A repeat of the IDENTICAL attempt is still refused; the marker only decides
+/// whether the refusal says it is a repeat (see [`escalated`]). A DIFFERENT attempt is a fresh
+/// decision and gets its own plain verdict.
+///
+/// FNV-1a, not a cryptographic hash: this key lives in a session-scoped sidecar and never crosses a
+/// trust boundary, so collision resistance buys nothing here and a dependency would cost something.
 pub fn attempt_key(target: &str, carried: Option<&str>) -> String {
     let Some(text) = carried else {
         // No readable payload: fall back to the old behaviour rather than
@@ -111,17 +97,10 @@ pub fn attempt_key(target: &str, carried: Option<&str>) -> String {
 
 /// The wording a repeat of an ALREADY refused attempt gets.
 ///
-/// WHY THIS EXISTS AT ALL. a repeat did not get wording, it
-/// got through: the marker returned before any rule was read, so the second
-/// send of a refused write landed. The fear behind that was a retry loop -
-/// an agent resending the same bytes forever against a gate that says no
-/// forever. The fear was reasonable and the cure was worse than the disease,
-/// because the one moment a gate has to hold is the moment somebody insists.
-///
-/// So a repeat is still refused, and the only thing the marker changes now is
-/// what the refusal SAYS. That is also the loop answer: the text differs from
-/// the first refusal, so a caller that reads its input at all has new
-/// information, and the new information is "stop resending this one".
+/// A repeat is refused like the first attempt; the marker only changes what the refusal SAYS. An
+/// agent resending the same bytes against a gate that says no is told so: the text differs from the
+/// first refusal, so a caller that reads its input at all has new information, and the new
+/// information is "stop resending this one".
 pub fn escalated(reason: &str) -> String {
     // "already been refused", not "the SECOND time": this fires on the third
     // attempt and every one after it too, and the file arm is not the only
@@ -134,6 +113,7 @@ This exact attempt has ALREADY been refused in this session, and resending it wi
     )
 }
 
+/// Has this session already been blocked once for this exact attempt (`attempt_key`)?
 pub fn already_blocked(markers: &HashMap<String, HashSet<String>>, session_id: &str, file_path: &str) -> bool {
     markers.get(session_id).is_some_and(|files| files.contains(file_path))
 }

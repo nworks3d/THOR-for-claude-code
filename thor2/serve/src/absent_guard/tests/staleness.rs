@@ -25,7 +25,7 @@ fn a_failing_currency_check_on_a_matching_content_rule_is_recorded_and_still_all
     assert_eq!(findings[0].id, "r1");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
     assert_eq!(findings[0].file, "NOTES.md");
-    assert!(findings[0].check.contains("Absent"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must not contain"), "{}", findings[0].check);
     assert!(findings[0].check.contains("NOTES.md"), "{}", findings[0].check);
 }
 
@@ -72,7 +72,7 @@ fn a_set_carrying_rule_whose_check_cannot_run_does_not_block_and_is_recorded_as_
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].id, "r14");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
-    assert!(findings[0].check.contains("AbsentAll"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must contain none of"), "{}", findings[0].check);
 }
 
 /// A rule whose currency HOLDS (and therefore blocks) must never also
@@ -105,7 +105,7 @@ fn a_content_rule_that_does_not_match_the_file_is_not_recorded() {
     // check) would still be caught here.
     let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
     let mut item = item_with_check("r4", "NOTES.md", "forbidden").item;
-    // A rule's tooth is named in its own text (A4).
+    // A rule's tooth is named in its own text.
     item.text.push_str(" - never write forbidden into it");
     model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
@@ -186,7 +186,7 @@ fn a_failing_currency_check_on_a_matching_location_rule_is_recorded_and_still_al
     assert_eq!(findings[0].id, "loc1");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
     assert_eq!(findings[0].file, "frozen/cli.rs");
-    assert!(findings[0].check.contains("PathExists"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must exist"), "{}", findings[0].check);
 }
 
 /// The location guard's own mirror of
@@ -253,4 +253,20 @@ fn a_dir_anchored_rule_that_does_not_contain_the_file_is_not_recorded_as_stale()
     let items = vec![dir_item_with_check("d8", "thor2", "forbidden")];
 
     assert!(stale_in_dir_content(&items, "elsewhere/probe-scratch.md", Some(dir.path())).is_empty());
+}
+
+#[test]
+fn a_check_is_put_in_plain_words() {
+    let words = |check: Check| plain_check(&check);
+    assert_eq!(
+        words(Check::Absent { path: "NOTES.md".to_string(), literal: "forbidden".to_string() }),
+        "the file NOTES.md must not contain 'forbidden'"
+    );
+    assert_eq!(words(Check::Contains { path: "a/b.md".to_string(), literal: "x".to_string() }), "the file a/b.md must contain 'x'");
+    assert_eq!(
+        words(Check::AbsentAll { path: "N.md".to_string(), literals: vec!["one".to_string(), "two".to_string()] }),
+        "the file N.md must contain none of 'one', 'two'"
+    );
+    assert_eq!(words(Check::PathExists { path: "src/x.rs".to_string() }), "the file src/x.rs must exist");
+    assert_eq!(words(Check::Forbidden { literals: vec!["--force".to_string()] }), "a call must not carry '--force'");
 }

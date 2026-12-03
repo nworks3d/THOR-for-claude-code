@@ -100,7 +100,7 @@ fn a_relative_dir_anchor_still_reaches_a_nested_file_inside_the_root() {
     );
 }
 
-/// Rule 2, the measured defect's own shape at this function's level: a
+/// Rule 2, the defect's own shape at this function's level: a
 /// relative anchor is relative to a root the touched file is not even
 /// in, so a PROJECT-SCOPED item can never reach it there.
 #[test]

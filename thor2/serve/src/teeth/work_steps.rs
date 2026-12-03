@@ -20,10 +20,10 @@ impl<'a> Work<'a> {
         let item = self.item();
         let path = check_path(check).unwrap_or_default();
         if matches!(problem, RootProblem::GlobalRule) {
-            // AN OLD RULE at a retest or an evaluation's machine pass (
-            // K10): THOR's blocker, never the agent's batch. Its only exits
+            // AN OLD RULE at a retest or an evaluation's machine pass is
+            // THOR's blocker, never the agent's batch. Its only exits
             // there were to narrow a rule meant for every repository or to
-            // clear a true check - C3 measured an agent deleting two true
+            // clear a true check - an agent was seen deleting two true
             // checks to file its report.
             if matches!(self.mode, Mode::Retest) {
                 return Some(Decision::Refuse {
@@ -86,17 +86,16 @@ impl<'a> Work<'a> {
             }
             return line;
         }
-        if let (Check::Contains { literal, .. }, Some(file)) = (check, &tried.file) {
+        if let (Check::Contains { .. }, Some(file)) = (check, &tried.file) {
             let project = self.item().project.clone().unwrap_or_default();
             let place = format!("{} in the working copy registered for {project} ({})", file.rel, root.display());
-            let _ = literal;
             return format!("{label} - {place} holds it; tried {}", tried.listed());
         }
         format!("{label} - tried {}", tried.listed())
     }
 
     /// For a collapsed forbidden check: the anchor without its literal, when
-    /// the literal on that anchor bites (K19, advice only).
+    /// the literal on that anchor bites (advice only).
     fn cleaner_anchor(&self, check: &Check, root: &Path) -> Option<String> {
         let Check::Forbidden { literals } = check else { return None };
         let anchor = command_anchor(&self.item().bindings)?;
@@ -170,7 +169,7 @@ impl<'a> Work<'a> {
     /// Whether the rule's check works as a tooth when the A4 naming is left
     /// aside: a file check holds in the registered checkout, and the hook's
     /// pipeline refuses the forbidden form and lets every clean form through.
-    /// What tells "only the words are missing" (K23: the A4 list) from a
+    /// What tells "only the words are missing" (the A4 list) from a
     /// check that needs more than a rewording.
     pub(crate) fn bites_but_for_the_naming(&self, root: Option<&Path>) -> bool {
         let item = self.item();
@@ -283,7 +282,7 @@ impl<'a> Work<'a> {
         Some(Decision::Undecided { why })
     }
 
-    /// Old contains stock that does not bite (Q24): no exemption, so A4
+    /// Old contains stock that does not bite: no exemption, so A4
     /// answers exactly as it would have - with one line saying why the old
     /// check was not counted.
     pub(crate) fn not_old_stock(&mut self, why: String) -> Decision {

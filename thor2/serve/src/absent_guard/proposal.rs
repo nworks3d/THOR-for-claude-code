@@ -95,7 +95,7 @@ pub fn content_after_write(
 /// already reads it when building a `ServeInput` for the informational
 /// surface (`tool_input.get("command")`) - never a second, guessed field
 /// name; that call site now calls this function too, so there is exactly one
-/// definition of "how to read a command off a payload", the same R6 stance
+/// definition of "how to read a command off a payload", the same stance
 /// `model::normalize`'s own doc comment names for target identity. Unlike
 /// `proposed_content` above, this is NOT gated on the tool's own name: the
 /// existing call site it mirrors applies to whichever tool call happens to

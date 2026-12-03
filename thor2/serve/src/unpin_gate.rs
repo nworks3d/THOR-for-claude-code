@@ -60,13 +60,18 @@ pub enum Takedown {
 
 /// Is this tool name one that can take a pinned note down (the unpin, revise or retract tool)?
 pub fn is_gated_call(tool_name: &str) -> bool {
-    ["unpin", "revise", "retract"].iter().any(|t| tool_name == *t || tool_name.ends_with(&format!("__{t}")))
+    is_tool_among(tool_name, &["unpin", "revise", "retract"])
+}
+
+/// Is this tool name one of `names`, bare or behind a server prefix (`mcp__thor__unpin`)?
+fn is_tool_among(tool_name: &str, names: &[&str]) -> bool {
+    names.iter().any(|t| tool_name == *t || tool_name.ends_with(&format!("__{t}")))
 }
 
 /// Is this tool name one that can ADD a pin (remember, revise or pin)? Its `because` may quote the
 /// owner's own go for an overflow pin, which the hook witnesses the same way (`witness`).
 pub fn is_pin_call(tool_name: &str) -> bool {
-    ["remember", "revise", "pin", "resolve"].iter().any(|t| tool_name == *t || tool_name.ends_with(&format!("__{t}")))
+    is_tool_among(tool_name, &["remember", "revise", "pin", "resolve"])
 }
 
 /// What a call asks the owner's go for: taking a note down or loosening it, or pinning it.
@@ -85,9 +90,10 @@ pub fn asked_by(tool_name: &str, input: &serde_json::Value) -> Asked {
         Some(serde_json::Value::String(text)) => text == "true",
         _ => false,
     };
-    match tool == "pin" || (matches!(tool, "remember" | "revise") && always) {
-        true => Asked::Pin,
-        false => Asked::TakeDown,
+    if tool == "pin" || (matches!(tool, "remember" | "revise") && always) {
+        Asked::Pin
+    } else {
+        Asked::TakeDown
     }
 }
 
@@ -116,17 +122,19 @@ pub fn require_because(because: Option<&str>, id: &str, how: Takedown) -> Result
     Ok(given.to_string())
 }
 
-/// The reasons the note is still in use, empty when it is proven out of date.
-/// `root` is where a check's file is read from. `now` is unix seconds.
-pub fn still_in_use(store: &EventStore, item: &Item, root: &Path, now: i64) -> Vec<String> {
+/// The reasons the note is still in use, empty when it is proven out of date. `root` is where a
+/// check's file is read from. `now` is unix seconds. Errors when the note's history cannot be
+/// read: without it nothing proves the note unused, so the take-down must not pass.
+pub fn still_in_use(store: &EventStore, item: &Item, root: &Path, now: i64) -> Result<Vec<String>, String> {
     let mut reasons = Vec::new();
     if let Some(check) = &item.check {
         if model::check::run(check, root) == model::check::Outcome::Holds {
             reasons.push("its own check holds right now, so its own proof says it is current".to_string());
         }
     }
+    let events = store.get_events_by_entity(&item.id).map_err(|e| unreadable_history(&item.id, &e))?;
     let useful_since = now - USEFUL_DAYS * 86_400;
-    let marked_useful = store.get_events_by_entity(&item.id).unwrap_or_default().iter().any(|e| {
+    let marked_useful = events.iter().any(|e| {
         e.kind == EventKind::ItemMarkedUseful && crate::usefulness::event_time(e).is_some_and(|at| at >= useful_since)
     });
     if marked_useful {
@@ -134,10 +142,18 @@ pub fn still_in_use(store: &EventStore, item: &Item, root: &Path, now: i64) -> V
     }
     // A REAL revision only: the note's creation is no maintenance (a pinned note made by
     // mistake last week can be taken down).
-    if crate::sweep::last_revised_at(store, &item.id).is_some_and(|at| at >= now - REVISED_DAYS * 86_400) {
+    let last_revision = events.iter().rev().find(|e| e.kind == EventKind::FactRevised);
+    if last_revision.and_then(|e| crate::sweep::time_of_seq(store, e.seq)).is_some_and(|at| at >= now - REVISED_DAYS * 86_400) {
         reasons.push(format!("it was revised in the last {REVISED_DAYS} days, so someone just maintained it"));
     }
-    reasons
+    Ok(reasons)
+}
+
+/// The refusal for a note whose history could not be read.
+fn unreadable_history(id: &str, error: &dyn std::fmt::Display) -> String {
+    format!(
+        "REFUSED: nothing was changed. The history of '{id}' could not be read ({error}), so THOR cannot tell whether the          note is still in use. Try again once the memory can be read."
+    )
 }
 
 /// The plain refusal for a note that is still in use.
@@ -190,7 +206,7 @@ pub fn judge(
             Err(missing) => fold_missing = missing,
         }
     }
-    let reasons = still_in_use(store, item, root, now);
+    let reasons = still_in_use(store, item, root, now)?;
     let db = store.path();
     let witnessed = db.as_deref().is_some_and(|db| owner_go_recorded(db, &item.id, &because, session, now));
     if !reasons.is_empty() && !witnessed {
@@ -253,8 +269,7 @@ pub fn owner_rule_go(
     ))
 }
 
-/// How long before a fold the surviving note must have been created when the tool
-/// server does not know when its session started.
+/// How old the surviving note must be: a fold into a note made a moment ago is no fold.
 const FOLD_SURVIVOR_MIN_AGE_SECS: i64 = 24 * 3_600;
 /// How recently the survivor's text must have been rewritten for a retract to be its fold.
 const FOLD_REWRITE_WITHIN_SECS: i64 = 3_600;
@@ -281,7 +296,7 @@ fn names_as_a_token(reason: &str, id: &str) -> bool {
 /// 3. the survivor is OLD: created more than 24 hours ago (the tool server does not know
 ///    when its session started);
 /// 4. the survivor's TEXT was changed by a revise AFTER this note's last change and within
-///    the last 60 minutes - the fold itself, the survivor rewritten to carry the point.
+///    `FOLD_REWRITE_WITHIN_SECS` - the fold itself, the survivor rewritten to carry the point.
 ///
 /// Rule 4 makes the survivor "revised in the last 30 days", so it is protected afterwards.
 /// Returns the survivor's id, or what is missing for the nearest candidate named in the reason.
@@ -294,9 +309,8 @@ fn fold_survivor(store: &EventStore, item: &Item, reason: &str, now: i64) -> Res
     if candidates.is_empty() {
         return Err(None);
     }
-    let own_last_write = store
-        .get_events_by_entity(&item.id)
-        .unwrap_or_default()
+    let own_events = store.get_events_by_entity(&item.id).map_err(|e| Some(format!("the history of '{}' could not be read ({e})", item.id)))?;
+    let own_last_write = own_events
         .iter()
         .filter(|e| matches!(e.kind, EventKind::FactCreated | EventKind::FactRevised))
         .map(|e| e.seq)
@@ -304,7 +318,13 @@ fn fold_survivor(store: &EventStore, item: &Item, reason: &str, now: i64) -> Res
         .unwrap_or(0);
     let mut missing = None;
     for id in candidates {
-        let events = store.get_events_by_entity(&id).unwrap_or_default();
+        let events = match store.get_events_by_entity(&id) {
+            Ok(events) => events,
+            Err(e) => {
+                missing = Some(format!("the history of '{id}' could not be read ({e})"));
+                continue;
+            }
+        };
         let created = events.iter().find(|e| e.kind == EventKind::FactCreated).and_then(|e| crate::sweep::time_of_seq(store, e.seq));
         if !created.is_some_and(|at| now - at >= FOLD_SURVIVOR_MIN_AGE_SECS) {
             missing = Some(format!("'{id}' is not an old pinned note (it was created in the last 24 hours, or its age cannot be told)"));
@@ -346,8 +366,10 @@ fn fold_survivor(store: &EventStore, item: &Item, reason: &str, now: i64) -> Res
         });
         if !rewritten_just_now {
             missing = Some(format!(
-                "'{id}' was not rewritten in the last 60 minutes, after this note's last change, to carry this point (the rewrite must add at least {FOLD_MIN_ADDED_CHARS} characters of text that say what '{}' says, and its `because` must name '{}')",
-                item.id, item.id
+                "'{id}' was not rewritten in the last {} minutes, after this note's last change, to carry this point (the rewrite must add at least {FOLD_MIN_ADDED_CHARS} characters of text that say what '{}' says, and its `because` must name '{}')",
+                FOLD_REWRITE_WITHIN_SECS / 60,
+                item.id,
+                item.id
             ));
             continue;
         }
@@ -510,11 +532,13 @@ fn starts_a_word_in(text: &str, stem: &str) -> bool {
     text.match_indices(stem).any(|(at, _)| !text[..at].chars().next_back().is_some_and(char::is_alphanumeric))
 }
 
-/// Stems of the verbs that take a note down or loosen it, in nl, en, de, fr and es.
-const TAKE_DOWN_STEMS: [&str; 34] = [
-    "unpin", "retract", "remov", "delet", "drop", "loosen", "take down", "taking down", "lift", "detach", "relax", "loskoppel",
-    "losmaken", "weghalen", "haal", "verwijder", "intrek", "schrap", "entfern", "l\u{f6}sch", "losch", "zur\u{fc}ckzieh", "aufheb",
-    "retir", "supprim", "d\u{e9}tach", "annul", "d\u{e9}s\u{e9}pingl", "quitar", "elimin", "desanclar", "borr", "ontkoppel", "weg",
+/// Stems of the verbs that take a note down or loosen it, in nl, en, de, fr and es (lower case;
+/// matched where a word starts, so `weg` is not found in `onderweg`; a stem that is a whole word
+/// ends in a space, so `drop ` is not found in `dropdown`).
+const TAKE_DOWN_STEMS: [&str; 36] = [
+    "unpin", "retract", "remov", "delet", "drop ", "dropp", "loosen", "take down", "taking down", "lift", "detach", "relax", "loskoppel",
+    "losmaken", "haal", "verwijder", "intrek", "schrap", "entfern", "l\u{f6}sch", "losch", "zur\u{fc}ckzieh", "aufheb",
+    "retir", "supprim", "d\u{e9}tach", "annul", "d\u{e9}s\u{e9}pingl", "quitar", "elimin", "desanclar", "borra", "ontkoppel", "weg ", "weghal", "weggooi",
 ];
 
 /// Is `before` (the assistant message directly before the owner's answer) a QUESTION that names
@@ -535,7 +559,7 @@ fn asks_only_about(asked: Asked, before: &str, id: &str, live_ids: &[String]) ->
     // is not a question about the note. A short question that names nothing ("Mag dat?") counts when
     // the sentence right before it, in the same message, is the one that names the note and the verb.
     let says_it = |sentence: &str| match asked {
-        Asked::TakeDown => TAKE_DOWN_STEMS.iter().any(|v| sentence.contains(v)),
+        Asked::TakeDown => TAKE_DOWN_STEMS.iter().any(|v| starts_a_word_in(sentence, v)),
         Asked::Pin => PIN_STEMS.iter().any(|v| starts_a_word_in(sentence, v)),
     };
     let about = |sentence: &str| names_as_a_token(sentence, &id) && says_it(sentence);
@@ -591,18 +615,19 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
         return;
     }
     let path = go_path(db);
-    // Two take-downs in one message run their hooks at the same moment: without the lock one
-    // witness overwrote the other, and that call was refused.
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
-    let mut kept: Vec<serde_json::Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
-        .unwrap_or_default();
-    kept.retain(|e| e.get("at").and_then(|a| a.as_i64()).is_some_and(|at| now - at < GO_VALID_SECS));
-    kept.push(serde_json::json!({ "id": id, "because": go_key(because), "session": session, "at": now }));
-    let skip = kept.len().saturating_sub(GO_KEPT);
-    let kept: Vec<_> = kept.into_iter().skip(skip).collect();
-    let _ = crate::store_dir::write(&path, serde_json::to_string(&kept).unwrap_or_default());
+    // Two take-downs in one message run their hooks at the same moment: the update is locked so
+    // neither witness overwrites the other.
+    let entry = serde_json::json!({ "id": id, "because": go_key(because), "session": session, "at": now });
+    let recorded = crate::store_dir::update_json(&path, |kept: &mut Vec<serde_json::Value>| {
+        kept.retain(|e| e.get("at").and_then(|a| a.as_i64()).is_some_and(|at| now - at < GO_VALID_SECS));
+        kept.push(entry);
+        let skip = kept.len().saturating_sub(GO_KEPT);
+        kept.drain(..skip);
+    });
+    // Without the record the tool server cannot confirm the owner's quote: say so.
+    if let Err(error) = recorded {
+        crate::trace::point(&format!("unpin-witness: the owner's go could not be recorded: {error}"));
+    }
 }
 
 /// THE TOOL SERVER'S HALF: did the hook witness this very quote for this very note

@@ -3,6 +3,10 @@
 use super::*;
 
 pub(crate) fn command_writes_protected(p: &Protected, command: &str, cwd: Option<&str>, depth: usize) -> bool {
+    // Only a nested program reaches this deep, and what lies below the cap is not read.
+    if depth > MAX_NESTING_DEPTH {
+        return true;
+    }
     // A line continuation (backslash or backtick, then a new line) is nothing: `echo x >\<new line>file`.
     let joined = command.replace("\\\r\n", "").replace("\\\n", "").replace("`\r\n", "").replace("`\n", "");
     // The text of a heredoc that is only data (`cat > notes.txt <<EOF`) is no command.
@@ -17,7 +21,7 @@ pub(crate) fn command_writes_protected(p: &Protected, command: &str, cwd: Option
     // substitutions in it again: reading them again at every level made a crafted nest cost
     // the number of bodies to the fourth power.
     let nested = SUBSTITUTIONS_ARE_READ.with(|read| read.get());
-    if !nested && depth < 4 && command.contains('(') {
+    if !nested && command.contains('(') {
         SUBSTITUTIONS_ARE_READ.with(|read| read.set(true));
         let writes = substitutions(command).iter().any(|inner| command_writes_protected(p, inner, cwd, depth + 1));
         SUBSTITUTIONS_ARE_READ.with(|read| read.set(false));
@@ -34,11 +38,11 @@ pub(crate) fn command_writes_protected(p: &Protected, command: &str, cwd: Option
     let mut opens: Vec<bool> = Vec::new();
     let mut began_open = false;
     // A PowerShell scriptblock or a shell group is commands too: `& { Add-Content <file> x }`.
-    if depth < 4 && command.contains('{') && script_blocks(command).iter().any(|b| command_writes_protected(p, b, cwd, depth + 1)) {
+    if command.contains('{') && script_blocks(command).iter().any(|b| command_writes_protected(p, b, cwd, depth + 1)) {
         return true;
     }
     // `Add-Type -TypeDefinition '<C#>'`: the type's text is a program that may write a file.
-    if depth < 4 && (command.to_ascii_lowercase().contains("add-type") || command.to_ascii_lowercase().contains("downloadfile")) && interp::writes_protected(p, "add-type", command, cwd, depth) {
+    if (command.to_ascii_lowercase().contains("add-type") || command.to_ascii_lowercase().contains("downloadfile")) && interp::writes_protected(p, "add-type", command, cwd, depth) {
         return true;
     }
     for tok in tokenize_with(command, true) {
@@ -76,7 +80,7 @@ pub(crate) fn command_writes_protected(p: &Protected, command: &str, cwd: Option
         if segment_writes_protected(p, words, here.as_deref(), depth, command) {
             return true;
         }
-        if segments[at].2 && depth < 4 && feeds_a_shell(words, segments.get(at + 1).map(|s| &s.0[..])) {
+        if segments[at].2 && feeds_a_shell(words, segments.get(at + 1).map(|s| &s.0[..])) {
             // `printf 'rm <file>' | sh`: what is printed is a command the shell then runs.
             let text = if words.len() == 1 { words[0].clone() } else { leader_of(words).map(|(_, rest)| rest.join(" ")).unwrap_or_default() };
             let text = text.replace("\\n", "\n");
@@ -92,7 +96,7 @@ pub(crate) fn command_writes_protected(p: &Protected, command: &str, cwd: Option
             return true;
         }
         // `echo <file> | xargs rm`: xargs puts what it reads at the end of the command it runs.
-        if at > 0 && segments[at - 1].2 && depth < 4 {
+        if at > 0 && segments[at - 1].2 {
             if let (Some((printer, literal)), Some((runner, inner))) = (leader_of(&segments[at - 1].0), leader_of(words)) {
                 if runner == "xargs" && matches!(printer.as_str(), "echo" | "printf" | "write-output") {
                     let leader_at = words.len() - inner.len() - 1;

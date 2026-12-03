@@ -350,3 +350,26 @@ fn an_internal_id_in_a_bracket_is_not_part_of_the_message() {
     assert_eq!(without_internal_ids("see (mcp-12) and (a-1234)"), "see (mcp-12) and (a-1234)");
     assert_eq!(without_internal_ids("an open ( bracket"), "an open ( bracket");
 }
+
+/// One answer can make the hook do only so much file work: a citation repeated is looked up once,
+/// and past `MAX_LINE_LOOKUPS` distinct ones nothing more is looked up (the rest count as unverified).
+#[test]
+fn the_lookups_of_one_answer_are_remembered_and_capped() {
+    use std::cell::Cell;
+    let asked = Cell::new(0usize);
+    let line_exists = |_: &str, _: u64| {
+        asked.set(asked.get() + 1);
+        true
+    };
+    let lookup = EvidenceLookup { line_exists: &line_exists, real_commits: &no_repository };
+    let repeated = "see src/a.rs:1 and src/a.rs:1 and src/a.rs:1";
+    let checked = check_evidence(repeated, &lookup);
+    assert_eq!((asked.get(), checked.verified_citations.len()), (1, 3));
+
+    asked.set(0);
+    let many: String = (1..=MAX_LINE_LOOKUPS as u64 + 10).map(|n| format!("src/a.rs:{n} ")).collect();
+    let checked = check_evidence(&many, &lookup);
+    assert_eq!(asked.get(), MAX_LINE_LOOKUPS);
+    assert_eq!(checked.verified_citations.len(), MAX_LINE_LOOKUPS);
+    assert_eq!(checked.unverified.len(), 10);
+}

@@ -140,7 +140,7 @@ fn a_dir_anchored_rule_whose_directory_no_longer_exists_never_blocks_and_is_reco
     assert_eq!(findings[0].id, "d4");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
     assert_eq!(findings[0].file, "thor2/probe-scratch.md");
-    assert!(findings[0].check.contains("Absent"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must not contain"), "{}", findings[0].check);
 }
 
 /// Defense in depth, mirroring

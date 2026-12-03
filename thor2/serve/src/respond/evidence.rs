@@ -4,12 +4,11 @@ use super::*;
 
 // ------------------------------------------------------- checked evidence
 //
-// THE ESCAPE THIS CLOSES. `checked-claim-needs-evidence`
-// accepts a `path:line` citation as evidence, twice over: the `path_line`
-// pattern above, and literal `none_of` terms such as ".rs:". Both only look at
-// the SHAPE, so an answer could type any file name and any line number, never
-// having opened either, and walk through a rule whose whole job is to catch a
-// claim of checking that nobody checked.
+// WHY A CITATION IS LOOKED UP. `checked-claim-needs-evidence` accepts a `path:line`
+// citation as evidence, twice over: the `path_line` pattern, and literal `none_of`
+// terms such as ".rs:". Both only look at the SHAPE, so an answer could type any
+// file name and any line number, never having opened either, and walk through a
+// rule whose whole job is to catch a claim of checking that nobody checked.
 //
 // So when the caller can look (it knows the session's working directory and
 // hands over an `EvidenceLookup`), a citation only counts when it names a real
@@ -19,33 +18,30 @@ use super::*;
 // it (".rs:", a hex-looking file name the `commit_sha` shape would take for a
 // sha) can let the answer through.
 //
-// THE SAME DAY, THE REST OF THE ESCAPES. The rule's other evidence words were
-// still read by shape: the literals "commit ", "line " and "regel " (anywhere -
-// "pipeline " carries "line ", "vuistregel " carries "regel "), any typed
-// sha-shaped token through `commit_sha`, and a bare "name.rs:" with no line at
-// all through the ".rs:" literal. When the caller can look, each of them now
-// counts only when it is real, the way a citation does:
+// THE REST OF THE ESCAPES are looked up the same way: the literals "commit ",
+// "line " and "regel " (anywhere - "pipeline " carries "line ", "vuistregel "
+// carries "regel "), any typed sha-shaped token through `commit_sha`, and a bare
+// "name.rs:" with no line at all through the ".rs:" literal. Each counts only
+// when it is real:
 // - a sha-shaped token, and the literal "commit", count only when a token names
 //   a commit that exists in the working directory's git repository. Where no
 //   repository answers (no git, no repository there), a sha cannot be looked up
-//   and is judged by its shape, as before - the same stance as a citation with
-//   no working directory to look in;
+//   and is judged by its shape - the same stance as a citation with no working
+//   directory to look in;
 // - the literals "line"/"regel" count only for a line number that a file named
 //   on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
 //   van src/lib.rs", "src/lib.rs, line 3");
 // - an extension literal such as ".rs:" counts only inside a citation that
 //   checked out.
-// Everything else stays as it was: the honest escapes ("not checked"), and a
-// rule that names neither `path_line` nor `commit_sha` among its
-// `none_of_patterns` - it never treated a citation or a sha as evidence, so
-// there is nothing to check. Without a way to look, every escape is judged by
-// its shape exactly as before.
+// The honest escapes ("not checked") are never looked up, and neither is a rule
+// that names neither `path_line` nor `commit_sha` among its `none_of_patterns`:
+// it never treats a citation or a sha as evidence, so there is nothing to check.
+// Without a way to look, every escape is judged by its shape.
 //
-// KNOWN LIMIT, stated rather than left to be rediscovered: a commit of ANOTHER
-// repository than the working directory's does not count, the same way a file
-// outside the working directory does not. An answer about another repository
-// names a real line under the working directory, or says plainly that it was
-// not checked.
+// WHAT IT COVERS: a commit of ANOTHER repository than the working directory's
+// does not count, the same way a file outside the working directory does not.
+// An answer about another repository names a real line under the working
+// directory, or says plainly that it was not checked.
 //
 // This file does no I/O of its own: the lookups are the caller's (see
 // `serve::evidence`, `cited_line_exists` and `real_commits`: the Stop hook and the sweep use the same two).
@@ -65,7 +61,33 @@ pub struct EvidenceLookup<'a> {
 /// lookups, are tried for one answer: enough for any real report, and a bound
 /// on the work one hook call can be made to do.
 const MAX_SHA_LOOKUPS: usize = 16;
-const MAX_LINE_LOOKUPS: usize = 24;
+pub(crate) const MAX_LINE_LOOKUPS: usize = 24;
+
+/// The line lookups of one answer: each distinct (file, line) is asked once, and at most
+/// `MAX_LINE_LOOKUPS` distinct ones are asked at all; a citation past that is not checked, so it
+/// counts as unverified.
+struct LineLookups<'a> {
+    ask: &'a dyn Fn(&str, u64) -> bool,
+    answered: HashMap<(String, u64), bool>,
+}
+
+impl<'a> LineLookups<'a> {
+    fn new(ask: &'a dyn Fn(&str, u64) -> bool) -> Self {
+        Self { ask, answered: HashMap::new() }
+    }
+
+    fn exists(&mut self, path: &str, line: u64) -> bool {
+        if let Some(&known) = self.answered.get(&(path.to_string(), line)) {
+            return known;
+        }
+        if self.answered.len() >= MAX_LINE_LOOKUPS {
+            return false;
+        }
+        let found = (self.ask)(path, line);
+        self.answered.insert((path.to_string(), line), found);
+        found
+    }
+}
 
 /// A `path:line` citation as written in the ORIGINAL reply (a file name keeps
 /// its case, which matters on most systems): the same shape as `path_line`,
@@ -110,12 +132,13 @@ pub(crate) struct CheckedEvidence {
 pub(crate) fn check_evidence(message: &str, lookup: &EvidenceLookup) -> CheckedEvidence {
     let mut verified_citations = Vec::new();
     let mut unverified = Vec::new();
+    let mut lines = LineLookups::new(lookup.line_exists);
     let mut kept = String::with_capacity(message.len());
     let mut last = 0;
     for m in citation_regex().find_iter(message) {
         let (path, line) = m.as_str().rsplit_once(':').expect("the pattern always ends in ':' and digits");
         // A number too long for u64 names no real line either.
-        if (lookup.line_exists)(path, line.parse::<u64>().unwrap_or(u64::MAX)) {
+        if lines.exists(path, line.parse::<u64>().unwrap_or(u64::MAX)) {
             verified_citations.push(m.as_str().to_lowercase());
             continue;
         }
@@ -127,7 +150,7 @@ pub(crate) fn check_evidence(message: &str, lookup: &EvidenceLookup) -> CheckedE
     kept.push_str(&message[last..]);
     let escapes_lower = haystack(&kept);
 
-    let real_line_reference = check_line_references(message, lookup, &mut unverified);
+    let real_line_reference = check_line_references(message, &mut lines, &mut unverified);
 
     let mut candidates: Vec<String> = Vec::new();
     for m in commit_sha_regex().find_iter(&escapes_lower) {
@@ -164,19 +187,14 @@ fn named_as_a_commit(haystack_lower: &str, start: usize) -> bool {
 /// Whether some "line N"/"regel N" in `message` names a line that a file named
 /// on the same line of the answer really has. A reference that names no file
 /// there, or none that has that line, goes into `unverified`.
-fn check_line_references(message: &str, lookup: &EvidenceLookup, unverified: &mut Vec<String>) -> bool {
-    let mut lookups = 0usize;
+fn check_line_references(message: &str, lines: &mut LineLookups, unverified: &mut Vec<String>) -> bool {
     for m in line_reference_regex().captures_iter(message) {
         let whole = m.get(0).expect("group 0 always exists");
         let line: u64 = m[1].parse().unwrap_or(u64::MAX);
         let text_line_start = message[..whole.start()].rfind('\n').map_or(0, |i| i + 1);
         let text_line_end = message[whole.end()..].find('\n').map_or(message.len(), |i| whole.end() + i);
         for file in file_name_regex().find_iter(&message[text_line_start..text_line_end]) {
-            if lookups >= MAX_LINE_LOOKUPS {
-                return false;
-            }
-            lookups += 1;
-            if (lookup.line_exists)(file.as_str(), line) {
+            if lines.exists(file.as_str(), line) {
                 return true;
             }
         }

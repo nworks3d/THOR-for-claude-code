@@ -23,7 +23,7 @@ pub enum WriteTrial {
     /// item's history.
     Tried { item: Item, record: Box<TrialRecord>, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
     /// Refused: nothing may be written on the item. Recorded once as a
-    /// `GateRefused` by `teeth-write` (K5).
+    /// `GateRefused` by `teeth-write`.
     Refused { code: RefuseCode, message: String, receipt: Vec<String> },
 }
 
@@ -121,7 +121,9 @@ pub fn trial_for_write(
     match trial_result.outcome.clone() {
         Outcome::Refuse { code, message } => {
             let session_id = session.session_id.as_deref().unwrap_or("mcp");
-            let _ = record_refused_write(store, session_id, &item.id, code, &trial_result.forcing, &item.text);
+            if let Err(e) = record_refused_write(store, session_id, &item.id, code, &trial_result.forcing, &item.text) {
+                crate::trace::point(&format!("teeth: the refused write of '{}' was not recorded: {e}", item.id));
+            }
             WriteTrial::Refused { code, message, receipt: trial_result.receipt }
         }
         outcome => {

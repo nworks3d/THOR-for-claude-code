@@ -34,24 +34,14 @@ fn a_value_exactly_at_the_depth_cap_is_still_reached() {
     assert!(tool_input_values(&input).contains("reachable"));
 }
 
-/// THE CRASH THIS PREVENTS: `input` is the model's own tool call, not a
-/// shape this project controls, so an unbounded recursive walk over one
-/// nested deep enough is a stack overflow waiting to happen. Proven at
-/// the exact boundary rather than at some very large depth: constructing
-/// (and later dropping) a `serde_json::Value` nested tens of thousands of
-/// levels deep is itself a known way to overflow the stack, in the
-/// ordinary recursive `Drop` every such tree type gets - a risk that has
-/// nothing to do with `tool_input_values` and would make a "very deep"
-/// version of this test dangerous in exactly the way this fix exists to
-/// avoid. One level past the cap is enough to prove the walk stops
-/// there, without going anywhere near that unrelated risk.
+/// `input` is the model's own tool call, so the walk stops at the cap instead of recursing as
+/// deep as the payload goes. What lies below the cap is still handed to the matcher as its JSON
+/// text: a forbidden literal buried deeper than the cap is found, not dropped. One level past the
+/// cap proves the boundary without building a tree deep enough to overflow its own `Drop`.
 #[test]
-fn a_value_one_level_past_the_depth_cap_is_left_out_rather_than_reached() {
+fn a_value_past_the_depth_cap_is_still_found_as_text() {
     let input = nested(MAX_TOOL_INPUT_WALK_DEPTH + 1, "too-deep");
-    assert!(
-        !tool_input_values(&input).contains("too-deep"),
-        "a value past the cap must be left out, not walked into"
-    );
+    assert!(tool_input_values(&input).contains("too-deep"), "a value past the cap must not be left out");
 }
 
 fn tokens(input: &Value) -> Vec<String> {

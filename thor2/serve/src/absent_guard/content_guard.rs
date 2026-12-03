@@ -57,18 +57,14 @@ pub(crate) fn quote_with_context(content: &str, literal: &str) -> String {
     chars[start..end].iter().collect()
 }
 
-/// The block message, in the exact required order: a marker making clear it
-/// comes from THOR, the rule's id, the rule's own text as the reason, then
-/// the offending fragment quoted with a little surrounding context.
 /// The id of the rule a refusal names, read back out of the message.
 ///
-/// Every refusal this module builds opens `[THOR] rule {id} ` - all four
-/// builders, enforced by `every_refusal_message_names_a_readable_rule_id`.
-/// Reading it back beats threading an id through five arms that all return a
-/// String today, and it keeps the coupling inside the one module that owns
-/// the wording. `None` for anything that is not one of our own messages,
-/// which is what an escalated repeat still is not (it keeps the original
-/// first line, so it still parses).
+/// Every refusal this module builds opens `[THOR] rule {id} ` - all four builders, enforced by
+/// `every_refusal_message_names_a_readable_rule_id` (`absent_guard/tests/attempt_marker.rs`).
+/// Reading it back beats threading an id through five arms that all return a String, and it keeps
+/// the coupling inside the one module that owns the wording. `None` for anything that is not one of
+/// our own messages, which is what an escalated repeat still is not (it keeps the original first
+/// line, so it still parses).
 pub fn rule_id_of(message: &str) -> Option<&str> {
     message.strip_prefix("[THOR] rule ")?.split_whitespace().next()
 }
@@ -88,6 +84,9 @@ pub fn rule_ids_of(message: &str) -> Vec<&str> {
     ids
 }
 
+/// The block message, in the exact required order: a marker making clear it comes from THOR, the
+/// rule's id, the rule's own text as the reason, then the offending fragment quoted with a little
+/// surrounding context.
 pub(crate) fn block_message(rule_id: &str, rule_text: &str, content: &str, literal: &str) -> String {
     let quote = quote_with_context(content, literal);
     format!(
@@ -216,8 +215,7 @@ pub(crate) fn first_violation<'a>(
         // item in.
         //
         // ROOT- AND SCOPE-AWARE, via `scoped_target_matches` - never the bare
-        // `model::normalize::target_matches` Why:
-        // CLOSES, measured in a real session: with the bare
+        // `model::normalize::target_matches`. With the bare
         // suffix comparison, a project-scoped item anchored at a
         // repo-relative "README.md" reached this file's own foreign clone
         // under a scratch directory, because that path also ends in

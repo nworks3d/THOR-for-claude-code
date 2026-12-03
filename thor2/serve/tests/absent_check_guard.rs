@@ -120,6 +120,34 @@ fn a_write_introducing_an_em_dash_into_the_anchored_file_is_blocked_end_to_end()
     assert!(reason.contains('\u{2014}'), "the quoted fragment must carry the offending character itself: {reason}");
 }
 
+/// A forbidden literal is found wherever it stands in a large write: in the middle of three
+/// megabytes of lines, and inside one three-megabyte line with no line break. A large write
+/// that holds no forbidden literal is let through.
+#[test]
+fn a_forbidden_literal_in_the_middle_of_a_three_megabyte_write_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_with_em_dash_rule(dir.path());
+    let notes = dir.path().join("NOTES.md");
+    let mb3 = 3 * 1024 * 1024;
+
+    let lines = "an ordinary line of notes\n".repeat(mb3 / 2 / 26);
+    let in_lines = format!("{lines}one stray \u{2014} dash\n{lines}");
+    assert!(in_lines.len() > mb3 - 4096);
+    let out = run_hook(&db, &write_payload("s-big", dir.path(), &notes, &in_lines));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected a decision JSON: {e}: {}", &out[..out.len().min(300)]));
+    assert_eq!(v["decision"], "block", "{}", &out[..out.len().min(300)]);
+
+    let run = "word ".repeat(mb3 / 2 / 5);
+    let in_run = format!("{run}\u{2014}{run}");
+    assert!(!in_run.contains('\n'));
+    let out = run_hook(&db, &write_payload("s-big", dir.path(), &notes, &in_run));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected a decision JSON: {e}: {}", &out[..out.len().min(300)]));
+    assert_eq!(v["decision"], "block", "{}", &out[..out.len().min(300)]);
+
+    let clean = format!("{lines}{lines}");
+    assert_not_blocked(&run_hook(&db, &write_payload("s-big", dir.path(), &notes, &clean)));
+}
+
 /// Why: this test asserts that an
 /// identical resend was let through, on the reasoning that a gate saying no
 /// forever invites a retry loop. That reasoning traded away the one moment a
@@ -552,7 +580,7 @@ fn a_write_that_could_not_prove_its_rules_currency_is_allowed_and_recorded_in_th
     // `location_block_message`).
     assert_eq!(record["file"].as_str(), Some(notes.to_string_lossy().as_ref()), "{stale_text}");
     assert_eq!(record["count"].as_u64(), Some(1), "{stale_text}");
-    assert!(record["check"].as_str().unwrap().contains("Absent"), "{stale_text}");
+    assert!(record["check"].as_str().unwrap().contains("must not contain"), "{stale_text}");
 }
 
 /// The marker file the BLOCK path already uses (`absent-guard-blocked.json`)

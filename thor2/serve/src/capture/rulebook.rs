@@ -25,34 +25,63 @@ pub struct CaptureRule {
 /// never errors, and a rule this code cannot classify into a tier is dropped
 /// rather than guessed at.
 pub fn parse_rulebook(text: &str) -> Vec<CaptureRule> {
+    parse_rulebook_checked(text).0
+}
+
+/// `parse_rulebook` that also returns the entries it left out, with the reason.
+pub fn parse_rulebook_checked(text: &str) -> (Vec<CaptureRule>, Vec<respond::DroppedRule>) {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(text) else {
-        return vec![];
+        return (vec![], vec![]);
     };
-    let strs = |v: &Value, key: &str| -> Vec<String> {
-        v.get(key)
-            .and_then(|x| x.as_array())
-            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
-            .unwrap_or_default()
+    let mut rules = Vec::new();
+    let mut dropped = Vec::new();
+    for r in &arr {
+        let Some(tier) = r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name) else {
+            dropped.push(respond::DroppedRule { id: respond::entry_id(r), reason: respond::DROPPED_BAD_TIER });
+            continue;
+        };
+        rules.push(CaptureRule {
+            id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            tier,
+            all_of: respond::str_list(r, "all_of"),
+            any_of: respond::str_list(r, "any_of"),
+            none_of: respond::str_list(r, "none_of"),
+            min_chars: respond::min_chars_of(r),
+            at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
+        });
+    }
+    (rules, dropped)
+}
+
+/// A rule of one of the two rulebooks beside the store that is ignored, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredRule {
+    /// The rulebook's file name.
+    pub file: String,
+    pub rule: respond::DroppedRule,
+}
+
+impl IgnoredRule {
+    /// One plain line for the person: which rule, in which file, and why it does nothing.
+    pub fn line(&self) -> String {
+        format!("[THOR] Rule {} in {} is ignored, because {}.", self.rule.id, self.file, self.rule.reason)
+    }
+}
+
+/// Every rule that the reply rulebook and the capture rulebook beside the store leave out, read
+/// from the files as they are now. A file that does not exist or cannot be read is not a problem
+/// here (the built-in defaults apply). The Stop hook says it once per session
+/// (`bin/serve/stop_guards.rs`), and a health check can call this same function.
+pub fn ignored_rules(db: &Path) -> Vec<IgnoredRule> {
+    let mut out = Vec::new();
+    let mut read = |path: PathBuf, check: fn(&str) -> Vec<respond::DroppedRule>| {
+        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        out.extend(check(&text).into_iter().map(|rule| IgnoredRule { file: file.clone(), rule }));
     };
-    arr.iter()
-        .filter_map(|r| {
-            let tier = r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_str)?;
-            Some(CaptureRule {
-                id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                tier,
-                all_of: strs(r, "all_of"),
-                any_of: strs(r, "any_of"),
-                none_of: strs(r, "none_of"),
-                min_chars: r
-                    .get("min_chars")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0)
-                    .try_into()
-                    .unwrap_or(usize::MAX),
-                at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
-            })
-        })
-        .collect()
+    read(respond::default_rulebook_path(db), |text| respond::parse_opt_in_rules_checked(text).1);
+    read(default_rulebook_path(db), |text| parse_rulebook_checked(text).1);
+    out
 }
 
 /// Adapt one `CaptureRule` into a `respond::Rule` so it can be run through
@@ -88,64 +117,56 @@ pub(crate) fn rule_fires(rule: &CaptureRule, haystack_lower: &str) -> bool {
     !respond::evaluate(std::slice::from_ref(&adapted), haystack_lower).is_empty()
 }
 
-/// Does `phrase` (lower case) begin the text or a sentence of `haystack_lower` (see
-/// `respond::haystack`)? A sentence begins at the start of the text, after a line break, or after a
-/// `.`, `!` or `?` followed by white space; quotes, list markers (`-`, `*`, a bullet, `1.`, `1)`)
-/// and spaces in front of the phrase are skipped.
-pub fn phrase_begins_a_sentence(haystack_lower: &str, phrase: &str) -> bool {
-    if phrase.is_empty() {
-        return false;
-    }
+/// Where each sentence of `text` begins: at the start, after a line break, and after a `.`, `!` or
+/// `?` followed by white space.
+fn sentence_starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0usize];
-    for (i, c) in haystack_lower.char_indices() {
-        let after = i + c.len_utf8();
-        let ends_a_sentence = matches!(c, '.' | '!' | '?') && haystack_lower[after..].chars().next().is_some_and(char::is_whitespace);
-        if c == '\n' || ends_a_sentence {
-            starts.push(after);
-        }
-    }
-    starts.into_iter().any(|start| {
-        let mut rest = &haystack_lower[start..];
-        loop {
-            let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{201d}' | '\u{2018}' | '\u{2019}' | '-' | '*' | '\u{2022}'));
-            // `1.` or `1)` followed by a space.
-            let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
-            let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
-            if numbered {
-                rest = &trimmed[digits + 1..];
-                continue;
-            }
-            return trimmed.starts_with(phrase);
-        }
-    })
-}
-
-/// The sentences of `text`, in order, trimmed, with the quotes and list markers in front of each
-/// removed. A sentence ends at a line break or at a `.`, `!` or `?` followed by white space (the
-/// boundaries `phrase_begins_a_sentence` starts a sentence at); its closing mark stays.
-pub fn sentences(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut push = |piece: &str| {
-        let trimmed = piece.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{2018}' | '-' | '*' | '\u{2022}'));
-        let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
-        let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
-        let body = if numbered { &trimmed[digits + 1..] } else { trimmed };
-        let body = body.trim();
-        if !body.is_empty() {
-            out.push(body.to_string());
-        }
-    };
-    let mut start = 0usize;
     for (i, c) in text.char_indices() {
         let after = i + c.len_utf8();
         let ends_a_sentence = matches!(c, '.' | '!' | '?') && text[after..].chars().next().is_some_and(char::is_whitespace);
         if c == '\n' || ends_a_sentence {
-            push(&text[start..after]);
-            start = after;
+            starts.push(after);
         }
     }
-    push(&text[start..]);
-    out
+    starts
+}
+
+/// `piece` without the quotes, list markers (`-`, `*`, a bullet, `1.`, `1)`) and spaces that stand
+/// in front of a sentence's first word.
+fn without_sentence_opening(piece: &str) -> &str {
+    let mut rest = piece;
+    loop {
+        let trimmed = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{201c}' | '\u{201d}' | '\u{2018}' | '\u{2019}' | '-' | '*' | '\u{2022}'));
+        // `1.` or `1)` followed by a space.
+        let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+        let numbered = digits > 0 && matches!(trimmed[digits..].chars().next(), Some('.' | ')')) && trimmed[digits + 1..].starts_with(' ');
+        if !numbered {
+            return trimmed;
+        }
+        rest = &trimmed[digits + 1..];
+    }
+}
+
+/// Does `phrase` (lower case) begin the text or a sentence of `haystack_lower` (see
+/// `respond::haystack`)? Sentences begin as `sentence_starts` says; quotes, list markers and spaces
+/// in front of the phrase are skipped.
+pub fn phrase_begins_a_sentence(haystack_lower: &str, phrase: &str) -> bool {
+    !phrase.is_empty()
+        && sentence_starts(haystack_lower).into_iter().any(|start| without_sentence_opening(&haystack_lower[start..]).starts_with(phrase))
+}
+
+/// The sentences of `text`, in order, trimmed, with the quotes and list markers in front of each
+/// removed. A sentence ends where the next begins (`sentence_starts`); its closing mark stays.
+pub fn sentences(text: &str) -> Vec<String> {
+    let starts = sentence_starts(text);
+    let ends = starts.iter().skip(1).copied().chain(std::iter::once(text.len()));
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(&start, end)| without_sentence_opening(&text[start..end]).trim())
+        .filter(|body| !body.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// What a capture decision settled on: the tier, the quoted trigger text,
@@ -204,7 +225,7 @@ pub fn decide_capture(rulebook_text: Option<&str>, prompt: &str) -> Option<FlagD
 /// (SPEC: "the fallback becomes the fallback, and the fallback NEVER
 /// BLOCKS"). Identical matching to `decide_capture`, but the tier is always
 /// forced to `Warn` before it is returned - a false-block rate of 11.4%
-/// (measured, `FRESH-HOLDOUT-RESULTS.md`) is not a risk this guard may take
+/// (on the frozen hold-out) is not a risk this guard may take
 /// on the rulebook alone, no matter which tier the rulebook's own JSON
 /// assigns a rule.
 pub fn fallback_decision(rulebook_text: Option<&str>, prompt: &str) -> Option<FlagDecision> {
@@ -221,12 +242,10 @@ pub fn fallback_decision(rulebook_text: Option<&str>, prompt: &str) -> Option<Fl
 /// what makes "the narrow trigger is the default" a real, running behavior
 /// rather than only a documentation claim: an undeployed, freshly-set-up
 /// guard already behaves as if the narrow rulebook were active
-/// ~70% catch on real decisions, ~13% false-fire rate on ordinary prompts -
-/// OPTION4-IMPLEMENTATION.md), instead of silently matching nothing. This
-/// matters most for `CaptureMode::SelfAdjudicate`: unlike the old
-/// judge-only design (where the rulebook was a rarely-hit fallback), self
-/// mode's ENTIRE trigger signal is this rulebook firing at all, so a guard
-/// with nothing copied anywhere would otherwise never do anything at all.
+/// ~70% catch on real decisions, ~13% false-fire rate on ordinary prompts),
+/// instead of silently matching nothing. This matters most for
+/// `CaptureMode::SelfAdjudicate`, whose ENTIRE trigger signal is this rulebook
+/// firing at all: a guard with nothing copied anywhere would never do anything.
 pub(crate) const NARROW_TRIGGER_DEFAULT: &str = include_str!("../../../guard-capture-rulebook.example.json");
 
 /// Resolve the rulebook text that actually matches a prompt, wherever a
@@ -236,7 +255,7 @@ pub(crate) const NARROW_TRIGGER_DEFAULT: &str = include_str!("../../../guard-cap
 /// every other config file in this workspace takes. Its absence falls back
 /// to the compiled-in narrow trigger set (`NARROW_TRIGGER_DEFAULT`) rather
 /// than matching nothing. To switch to the wide trigger set instead (higher
-/// catch, much higher false-fire rate - OPTION4-IMPLEMENTATION.md), copy
+/// catch, much higher false-fire rate), copy
 /// `guard-capture-trigger-wide.example.json` over `guard-capture-rulebook.json`
 /// beside the store: any real on-disk file, of either kind, always beats this
 /// compiled-in default.

@@ -130,7 +130,7 @@ fn write_call(file: &FileTried, content: &str, shown: String) -> Call {
 
 /// The file minus its first line that overlaps no occurrence of `literal`,
 /// and that line's number (1-based) - `None` when every line overlaps one
-/// (F17: a literal spanning several lines keeps all of them).
+/// (a literal spanning several lines keeps all of them).
 pub(crate) fn minus_unrelated_line(content: &str, literal: &str) -> Option<(String, usize)> {
     let mut occurrences: Vec<(usize, usize)> = Vec::new();
     let mut from = 0;

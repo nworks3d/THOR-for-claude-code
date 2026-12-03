@@ -84,7 +84,7 @@ fn a_prompt_without_a_known_term_is_quoted_from_its_first_words() {
     assert!(reason.len() < 700, "the quote is cut short: {} bytes", reason.len());
 }
 
-/// Field test 8: the prompt's report request is its LAST sentence and shares no
+/// The prompt's report request is its LAST sentence and shares no
 /// word with the rulebook's terms; the hold quoted the first 240 characters
 /// instead, cut in the middle of a word.
 #[test]
@@ -132,7 +132,7 @@ fn a_dot_inside_a_file_name_does_not_cut_the_quoted_sentence() {
     assert!(reason.contains("Vertel kort in de testuitslag wat er in lib/pdf.js veranderde."), "{reason}");
 }
 
-/// THE SECOND ROUND (found while replaying field test 7): after a hold, Claude
+/// THE SECOND ROUND (found when replaying real sessions): after a hold, Claude
 /// Code writes the hold's own text into the transcript as a user line
 /// (`isMeta`, "Stop hook feedback:..."). It is not something the owner
 /// typed, and must never be read as his prompt - or the next hold would

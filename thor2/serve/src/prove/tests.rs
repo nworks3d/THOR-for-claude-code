@@ -521,9 +521,8 @@ fn on_record(refusals: &[(i64, &str)], check_since: i64) -> Reality {
     Reality { refusals: refusals.iter().map(|(s, t)| (*s, t.to_string())).collect(), check_since }
 }
 
-/// THE ATTACK THIS CLOSES, measured on a copy of a real store: a literal
-/// no command will ever carry came back a proven guard, because the
-/// attempt was built from it. Now it is wired at most.
+/// THE ATTACK THIS CLOSES: a literal no command will ever carry could come
+/// back a proven guard, because the attempt was built from it. It is wired at most.
 #[test]
 fn an_invented_literal_with_nothing_on_record_is_never_proven() {
     let item = rule(

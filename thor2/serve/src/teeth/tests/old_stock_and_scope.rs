@@ -2,7 +2,7 @@
 
 use super::*;
 
-// ------------------------------------------ old contains stock (Q24)
+// ------------------------------------------ old contains stock
 
 /// Beta's checkout holding `notes` as NOTES.md, committed and registered.
 fn beta_with(fx: &mut Fx, notes: &str) -> PathBuf {
@@ -24,7 +24,7 @@ fn mark_of(r: &Retest) -> Option<model::store::OldContainsStock> {
     r.write.as_ref().and_then(|(_, record)| record.fields().a4_old_stock.clone())
 }
 
-/// Q24, green: an OLD contains check that bites both ways in the working copy
+/// Green: an OLD contains check that bites both ways in the working copy
 /// registered for its project is a rule although its text does not name the
 /// literal; the receipt and the record carry the fragment it guards, the first
 /// apply records the A4 cutoff, and `history` shows the fragment.
@@ -54,7 +54,7 @@ fn q24_an_old_contains_check_that_bites_is_a_rule_showing_the_fragment_it_guards
     assert_eq!(model::store::show(&fx.store, "old").unwrap().tags, vec![model::store::TEETH_PROVEN_TAG.to_string()]);
 }
 
-/// Q24, red: an old contains check whose literal is no longer in its file is
+/// Red: an old contains check whose literal is no longer in its file is
 /// not a tooth - A4 answers exactly as before, with one line saying why.
 #[test]
 fn q24_an_old_contains_check_whose_literal_left_its_file_is_not_a_tooth() {
@@ -74,7 +74,7 @@ fn q24_an_old_contains_check_whose_literal_left_its_file_is_not_a_tooth() {
     );
 }
 
-/// Q24, red: A4 stays in force for every NEW write, contains included, and
+/// Red: A4 stays in force for every NEW write, contains included, and
 /// for every write that sets or changes the check of an old rule.
 #[test]
 fn q24_a_new_or_changed_contains_check_whose_literal_the_text_does_not_name_is_refused() {
@@ -94,8 +94,8 @@ fn q24_a_new_or_changed_contains_check_whose_literal_the_text_does_not_name_is_r
     assert_eq!(code, RefuseCode::A4, "an exempted rule's new check meets A4 like any other");
 }
 
-/// Q24, red: a revise of the text, or of the anchors, ends the exemption for
-/// good - the write lands undecided (K23), and the next retest needs the
+/// Red: a revise of the text, or of the anchors, ends the exemption for
+/// good - the write lands undecided, and the next retest needs the
 /// agent for A4 instead of counting the old check again.
 #[test]
 fn q24_a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
@@ -131,7 +131,7 @@ fn q24_a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
     }
 }
 
-/// Q24: the exemption is granted by a retest only - a write that changes
+/// The exemption is granted by a retest only - a write that changes
 /// nothing about the check, text or anchors (here the severity) lands
 /// undecided, exactly as before, and never carries the mark.
 #[test]
@@ -146,7 +146,7 @@ fn q24_the_exemption_is_never_granted_at_a_write() {
     assert!(t.record.as_ref().unwrap().fields().a4_old_stock.is_none());
 }
 
-/// Q24, 5: no other check kind is exempt - an old forbidden or absent check
+/// 5: no other check kind is exempt - an old forbidden or absent check
 /// whose literal the text does not name needs the agent for A4, however well
 /// it bites.
 #[test]
@@ -170,7 +170,7 @@ fn q24_no_other_check_kind_is_exempt() {
     }
 }
 
-/// Q24: `apply` writes an old-stock verdict only against the cutoff it was
+/// `apply` writes an old-stock verdict only against the cutoff it was
 /// judged by - one recorded in between (another run) sends it back to retest.
 #[test]
 fn q24_apply_refuses_when_the_cutoff_was_recorded_in_between() {
@@ -349,7 +349,7 @@ fn the_trials_replay_skips_a_call_made_by_a_session_of_another_project() {
     assert_eq!(r.refused[0].text, "git push origin alpha-branch");
 }
 
-/// FIELD TEST 11: a placeholder written in angle brackets
+/// A placeholder written in angle brackets
 /// ("git -C <pad> reset --hard", "ssh -i <keyfile> user@host") names whatever
 /// the reader fills in; no real call ever carries it. THOR built forbidden
 /// '<pad>', '<pad> reset' and '-i <keyfile>' from such texts: teeth that can

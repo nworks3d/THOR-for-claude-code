@@ -95,12 +95,11 @@ pub(crate) fn list_exempted(rule: &OptInRule, prompt_lower: &str, haystack_lower
 
 /// Whether the owner's prompt explicitly asked for a summary or an overview
 /// (`overview_request_any_of`) and the reply is still within the longer
-/// allowance that earns (`overview_max_chars`). by the
-/// answer-guard sweep: the owner asked "Kan je eens samenvatten wat de nieuwe
-/// gebruiker te zien krijgt", and the reply WAS that overview, about 1,100
-/// characters of structured prose; the length rule held it because
-/// "samenvatten" was no request word and the reply was not list-shaped. No
-/// prompt text at all, an empty term list or a zero allowance never exempts.
+/// allowance that earns (`overview_max_chars`). A reply of about 1,100 characters
+/// of structured prose that IS the overview the owner asked for ("Kan je eens
+/// samenvatten wat de nieuwe gebruiker te zien krijgt") must not be held by the
+/// length rule just because "samenvatten" is no list word. No prompt text at
+/// all, an empty term list or a zero allowance never exempts.
 pub(crate) fn overview_allowed(rule: &OptInRule, prompt_lower: &str, haystack_lower: &str) -> bool {
     if rule.overview_request_any_of.is_empty() || rule.overview_max_chars == 0 || prompt_lower.is_empty() {
         return false;

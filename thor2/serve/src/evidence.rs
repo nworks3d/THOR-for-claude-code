@@ -6,6 +6,10 @@
 
 use std::path::Path;
 
+/// How much of a cited file is read to count its lines. A line number past what this many bytes
+/// hold is not confirmed: a citation has to be checkable to count as evidence.
+const MAX_CITED_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Whether a `path:line` citation from an answer names a real line: `cited`
 /// resolves (relative to `root`, or as written when absolute) to a file that
 /// lies under `root` - the session's own working directory, already
@@ -14,6 +18,7 @@ use std::path::Path;
 /// that cannot be read all answer `false`: a citation has to be checkable to
 /// count as evidence (see `respond`'s own "checked citations" section).
 pub fn cited_line_exists(root: &Path, cited: &str, line: u64) -> bool {
+    use std::io::Read as _;
     if line == 0 {
         return false;
     }
@@ -21,9 +26,24 @@ pub fn cited_line_exists(root: &Path, cited: &str, line: u64) -> bool {
     if !file.starts_with(root) || !file.is_file() {
         return false;
     }
-    let Ok(bytes) = std::fs::read(&file) else { return false };
-    let newlines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
-    let lines = if bytes.last().is_some_and(|&b| b != b'\n') { newlines + 1 } else { newlines };
+    let Ok(opened) = std::fs::File::open(&file) else { return false };
+    // Counted in a stream and stopped as soon as the line is reached or the read limit is: the
+    // file is never held whole, so a huge file costs a bounded read.
+    let mut reader = opened.take(MAX_CITED_FILE_BYTES);
+    let mut buffer = [0u8; 64 * 1024];
+    let (mut newlines, mut last_byte) = (0u64, b'\n');
+    loop {
+        let Ok(read) = reader.read(&mut buffer) else { return false };
+        if read == 0 {
+            break;
+        }
+        newlines += buffer[..read].iter().filter(|&&b| b == b'\n').count() as u64;
+        if newlines >= line {
+            return true;
+        }
+        last_byte = buffer[read - 1];
+    }
+    let lines = if last_byte != b'\n' { newlines + 1 } else { newlines };
     line <= lines
 }
 
@@ -67,4 +87,24 @@ pub fn real_commits(cwd: &Path, candidates: &[String]) -> Option<std::collection
             .map(|(c, _)| c.clone())
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cited_line_counts_only_when_the_file_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo\nthree").unwrap();
+        std::fs::write(root.join("b.txt"), "one\ntwo\n").unwrap();
+        assert!(cited_line_exists(&root, "a.txt", 3), "an unterminated last line counts");
+        assert!(!cited_line_exists(&root, "a.txt", 4));
+        assert!(cited_line_exists(&root, "b.txt", 2));
+        assert!(!cited_line_exists(&root, "b.txt", 3), "a final newline starts no line");
+        assert!(!cited_line_exists(&root, "a.txt", 0));
+        assert!(!cited_line_exists(&root, "missing.txt", 1));
+        assert!(!cited_line_exists(&root, "../a.txt", 1));
+    }
 }

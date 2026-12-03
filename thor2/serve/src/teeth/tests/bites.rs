@@ -4,7 +4,7 @@ use super::*;
 
 // ------------------------------------------------------------ (5) it bites
 
-/// G7b.1 (K18): NOTES.md = 'keep me\nsecond line keep me\nplain line',
+/// NOTES.md = 'keep me\nsecond line keep me\nplain line',
 /// committed, rule bound to NOTES.md: proven, and the receipt names every
 /// form - the minus-a-line form removes line 3, the one unrelated line.
 #[test]
@@ -71,7 +71,7 @@ plain line
     assert_eq!(t.outcome, Outcome::Rule { proven: true }, "{}", receipt(&t));
 }
 
-/// R7b.3 (Z2 b): the literal twice in the file - the forbidden attempt
+/// The literal twice in the file - the forbidden attempt
 /// removes both and is refused (a first-occurrence-only edit leaves one and
 /// would judge a working tooth toothless).
 #[test]
@@ -87,7 +87,7 @@ fn r7b_3_the_forbidden_edit_removes_every_occurrence() {
     assert_eq!(removing.outcome, AttemptOutcome::Refused);
 }
 
-/// R7b.4 and G7b.2 (K9): the literal only in the working tree - a rule,
+/// The literal only in the working tree - a rule,
 /// wired, `uncommitted`, never proven; after the commit, proven.
 #[test]
 fn r7b_4_and_g7b_2_an_uncommitted_literal_is_wired_until_committed() {
@@ -105,7 +105,7 @@ fn r7b_4_and_g7b_2_an_uncommitted_literal_is_wired_until_committed() {
     assert!(!t.record.as_ref().unwrap().fields().uncommitted);
 }
 
-/// R7b.10 (F17): a literal spanning lines 1 and 2 of a four-line file: the
+/// A literal spanning lines 1 and 2 of a four-line file: the
 /// minus-a-line clean form removes line 3, never 1 or 2, and the verdict is
 /// a rule.
 #[test]
@@ -121,7 +121,7 @@ fn r7b_10_a_multi_line_literal_keeps_every_line_it_spans() {
     assert_eq!(minus_unrelated_line("a keep\nb keep\n", "keep"), None, "every line overlaps: no such form");
 }
 
-/// R7b.11 (FB 5, K8(d)): a ban on 'git grep' that refuses all six real calls
+/// A ban on 'git grep' that refuses all six real calls
 /// it reaches is refused, listing them and both ways on; naming one of them
 /// in accept_refusing keeps it a rule; a made-up entry is refused.
 #[test]
@@ -151,7 +151,7 @@ fn r7b_11_a_check_refusing_most_real_calls_needs_the_agent() {
 
 // ------------------------------------------------ (6) it does not bite
 
-/// R7b.1 (Z2 a): a contains check bound Always never reaches a write: a
+/// A contains check bound Always never reaches a write: a
 /// note, and the receipt says to bind it to the file.
 #[test]
 fn r7b_1_a_contains_check_bound_always_is_a_note() {
@@ -169,7 +169,7 @@ fn r7b_1_a_contains_check_bound_always_is_a_note() {
     );
 }
 
-/// R7b.2 (PR, at a retest): a contains check bound to a command never reaches
+/// A contains check bound to a command never reaches
 /// a write to NOTES.md: the retest needs the agent and names the binding -
 /// never a quiet note.
 #[test]
@@ -190,10 +190,10 @@ fn r7b_2_a_retest_names_the_binding_a_file_check_lacks() {
     assert!(r.write.is_none());
 }
 
-/// K8(b): a requires check that refuses the listing forms of its anchor
+/// A requires check that refuses the listing forms of its anchor
 /// (`git tag`, `git tag -l`) is not stored; whole hits in the log are
 /// listed and never drop a check; a majority asks and never demotes
-/// (R7b.11 above).
+/// (the ban on 'git grep' above).
 #[test]
 fn listing_forms_drop_a_check_and_whole_hits_never_do() {
     let mut fx = Fx::new();
@@ -218,9 +218,9 @@ fn listing_forms_drop_a_check_and_whole_hits_never_do() {
     assert!(receipt(&t).contains("would refuse 1, e.g. 'git push --force origin main'"), "{}", receipt(&t));
 }
 
-/// Field test 14, C6: the trial of a requires check also tries multi-statement
-/// PowerShell calls - the shape of the measured false block (a path ending in
-/// the anchor assigned, then another command) - so a trial can no longer call
+/// The trial of a requires check also tries multi-statement
+/// PowerShell calls - the shape of a false block (a path ending in
+/// the anchor assigned, then another command) - so a trial never calls
 /// a check proven that the hook refuses for the wrong statement.
 #[test]
 fn a_requires_trial_tries_multi_statement_powershell_calls() {

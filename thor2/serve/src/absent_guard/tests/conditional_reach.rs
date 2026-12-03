@@ -6,7 +6,7 @@ use super::*;
 /// at all any more - so a fixture meant to exercise a Command-bound
 /// reach needs its BINDING to actually name a tool or command; "agent("
 /// never could, and every test below that still needs that exact
-/// literal (the false-block shape it was originally reported in) builds
+/// literal (the false-block shape of the first report) builds
 /// its own item inline instead. `when` is kept equal to the binding
 /// here only because a real stored item must satisfy that too
 /// (`model::gate`'s own ground 24) - this fixture is never run through

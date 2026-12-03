@@ -366,7 +366,11 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             };
             return Some(HookOutput::block(with_resumed(text)));
         }
-        verdict.warn_reason
+        let ignored = ignored_rules_notice(db_path, &session_id, no_record);
+        match (verdict.warn_reason, ignored) {
+            (Some(warning), Some(line)) => Some(format!("{warning}\n\n{line}")),
+            (warning, line) => warning.or(line),
+        }
     };
     // The Response Guard had no block: a finished machine pass holds this
     // Stop once, with the start note (and the guard's warning, if any).

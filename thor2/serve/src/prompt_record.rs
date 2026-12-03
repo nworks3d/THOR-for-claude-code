@@ -2,8 +2,8 @@
 //!
 //! Every check that accepts the owner's own words (an unpin or a retract on his word, a pin on
 //! his word, loosening a rule that needs his go, the answer to the order-earlier step) must not
-//! read his messages from Claude Code's saved conversation. An assistant that can append a line
-//! to that file can forge a message of his. So the UserPromptSubmit hook now writes each prompt
+//! read his messages from Claude Code's saved conversation: an assistant that can append a line
+//! to that file can forge a message of his. The UserPromptSubmit hook therefore writes each prompt
 //! the owner typed into a file of its own beside the memory, `owner-prompts.jsonl`, and those
 //! checks accept a quote only when it is in THIS record AND in the saved conversation. A line
 //! found only in the saved conversation counts for nothing. There is no fallback: when the
@@ -48,9 +48,33 @@ struct Entry {
     text: String,
 }
 
+/// The record as last parsed, with the file's size and modification time it was parsed at. A hook
+/// asks the record several times (`recent_keys`, `holds_quote`, `confirmed_pairs`); the file is
+/// parsed once for all of them and again only when it changed.
+struct Parsed {
+    path: PathBuf,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    entries: Vec<Entry>,
+}
+
+static PARSED: std::sync::Mutex<Option<Parsed>> = std::sync::Mutex::new(None);
+
+fn forget_parsed() {
+    *PARSED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
 fn read(db: &Path) -> Vec<Entry> {
-    let Ok(text) = std::fs::read_to_string(path_of(db)) else { return Vec::new() };
-    text.lines()
+    let path = path_of(db);
+    let Ok(meta) = std::fs::metadata(&path) else { return Vec::new() };
+    let (len, modified) = (meta.len(), meta.modified().ok());
+    let mut cache = PARSED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(parsed) = cache.as_ref().filter(|p| p.path == path && p.len == len && p.modified == modified && modified.is_some()) {
+        return parsed.entries.clone();
+    }
+    let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
+    let entries: Vec<Entry> = text
+        .lines()
         .filter_map(|line| {
             let v: serde_json::Value = serde_json::from_str(line).ok()?;
             Some(Entry {
@@ -59,7 +83,9 @@ fn read(db: &Path) -> Vec<Entry> {
                 text: v.get("text")?.as_str()?.to_string(),
             })
         })
-        .collect()
+        .collect();
+    *cache = Some(Parsed { path, len, modified, entries: entries.clone() });
+    entries
 }
 
 /// Whether a message's own text is one the record keeps: not empty (a message that is only a
@@ -71,8 +97,8 @@ pub fn is_recordable(own: &str) -> bool {
 }
 
 /// THE HOOK'S HALF: record one prompt the owner typed in `session`. A prompt that is no message of
-/// his (a harness injection, empty) or is too long leaves nothing. Best effort and quiet: a record
-/// that cannot be written only means the owner's later quote is not accepted.
+/// his (a harness injection, empty) or is too long leaves nothing. A record that cannot be written
+/// is traced and only means the owner's later quote is not accepted.
 pub fn record(db: &Path, session: &str, prompt: &str, now: i64) {
     let Some(own) = crate::attest::owner_own_text(prompt) else { return };
     if !is_recordable(&own) {
@@ -99,7 +125,10 @@ pub fn record(db: &Path, session: &str, prompt: &str, now: i64) {
         .iter()
         .map(|e| format!("{}\n", serde_json::json!({ "session": e.session, "at": e.at, "text": e.text })))
         .collect();
-    let _ = crate::store_dir::write(&path, body);
+    forget_parsed();
+    if let Err(e) = crate::store_dir::write(&path, body) {
+        crate::trace::point(&format!("owner-prompts: the record could not be written: {e}"));
+    }
 }
 
 /// The entries of `session` (every session when `None` or empty) that are the owner's own typing,

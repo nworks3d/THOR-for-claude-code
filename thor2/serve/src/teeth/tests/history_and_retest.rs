@@ -2,9 +2,9 @@
 
 use super::*;
 
-// --------------------------------------------------------- history, D7
+// --------------------------------------------------------- history
 
-/// R7b.5 (Z5, D7): an earlier biting check replaced by a raw revise with no
+/// An earlier biting check replaced by a raw revise with no
 /// because, whose literal the current text still names, turns a would-be
 /// note into "needs the agent", naming that check.
 #[test]
@@ -25,7 +25,7 @@ fn r7b_5_an_earlier_biting_check_removed_without_a_because_needs_the_agent() {
     }
 }
 
-/// D7 at the write itself: a revise that drops a biting check the text
+/// At the write itself: a revise that drops a biting check the text
 /// still names, with no because, is refused - that check forces as history;
 /// the same revise with a because lands as a note and lists the check.
 #[test]
@@ -43,7 +43,7 @@ fn a_write_dropping_a_biting_check_needs_a_because_or_it_forces() {
     assert!(receipt(&t).contains("because: 'the flag is allowed on the mirror'"), "{}", receipt(&t));
 }
 
-/// D7: the teeth of an earlier text are tried and recorded, and force
+/// The teeth of an earlier text are tried and recorded, and force
 /// nothing - the current text no longer composes them.
 #[test]
 fn the_teeth_of_an_earlier_text_are_tried_and_force_nothing() {
@@ -65,7 +65,7 @@ fn the_teeth_of_an_earlier_text_are_tried_and_force_nothing() {
     );
 }
 
-/// R7b.9 (FB 12, D7): a contains check removed by a revise carrying a
+/// A contains check removed by a revise carrying a
 /// because is listed "dropped at seq N, because:..." and never makes the
 /// rule need the agent.
 #[test]
@@ -89,7 +89,7 @@ fn r7b_9_a_check_removed_with_a_because_forces_nothing() {
 
 // ----------------------------------------------------------- retest, apply
 
-/// G7b.6 (F9, K10): the literal is missing from the registered working tree
+/// The literal is missing from the registered working tree
 /// but present in the default branch's HEAD: blocked, nothing written.
 #[test]
 fn g7b_6_a_working_tree_mid_change_is_blocked() {
@@ -115,7 +115,7 @@ fn g7b_6_a_working_tree_mid_change_is_blocked() {
     assert_eq!(fx.store.get_all_events().unwrap().len(), before, "nothing written");
 }
 
-/// G7b.7 (X9): a light checked rule at a binding full of heavier rivals:
+/// A light checked rule at a binding full of heavier rivals:
 /// `apply` answers "needs the agent (crowded at...)" and writes nothing.
 #[test]
 fn g7b_7_apply_at_a_crowded_binding_needs_the_agent() {
@@ -230,7 +230,7 @@ fn a_long_call_is_tried_whole() {
     assert!(receipt(&loud).contains("reaches 1 whole real call(s) in the log; would refuse 1"), "{}", receipt(&loud));
 }
 
-/// Field test 5 (D2): "reaches 2 real calls (16 more cut)... would refuse 0"
+/// "reaches 2 real calls (16 more cut)... would refuse 0"
 /// read as a safe tooth while the cut calls could well be refused. Calls the
 /// log recorded cut are named as NOT TRIED, never folded into a zero.
 #[test]

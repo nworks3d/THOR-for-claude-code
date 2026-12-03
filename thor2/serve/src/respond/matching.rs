@@ -45,7 +45,7 @@ pub(crate) fn turn_backs_claim(rule: &Rule, haystack_lower: &str, turn_commands:
 
 /// Whether `rule`'s AND/OR/NOT/min_chars conditions hold against this
 /// haystack - the whole non-positional matcher, built from the two halves
-/// below so `evaluate_opt_in` (in `verdict.rs`) reuses them rather than
+/// below so `evaluate_opt_in_checked` (in `verdict.rs`) reuses them rather than
 /// reimplementing AND/OR/NOT next to a second copy that could drift from
 /// this one.
 pub(crate) fn rule_matches(rule: &Rule, haystack_lower: &str) -> bool {
@@ -109,7 +109,7 @@ pub(crate) fn none_of_escaped(rule: &Rule, text: &str) -> bool {
 }
 
 /// The pure matcher: every rule's reminder that fires for this haystack, in
-/// rulebook order. Identical semantics to 1.0's `guard::evaluate`.
+/// rulebook order.
 pub fn evaluate(rules: &[Rule], haystack_lower: &str) -> Vec<String> {
     rules.iter().filter(|r| rule_matches(r, haystack_lower)).map(|r| r.reminder.clone()).collect()
 }

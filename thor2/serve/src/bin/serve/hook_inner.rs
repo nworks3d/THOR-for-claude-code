@@ -51,7 +51,6 @@ pub(crate) struct HookCall<'a> {
     pub(crate) copy: bool,
     pub(crate) remember_shown: bool,
     pub(crate) payload: Value,
-    pub(crate) uncut_pieces: Vec<Value>,
     pub(crate) session_id: String,
     pub(crate) event_name: String,
     pub(crate) session_cwd: Option<PathBuf>,
@@ -81,13 +80,8 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
         }
     };
     let mut payload: Value = serde_json::from_str(&raw).ok()?;
-    // A command too long to be read in one piece is kept as it came in, for the guards that
-    // refuse: they read it piece by piece (`serve::input::pieces`), so the cut below hides
-    // nothing from them.
-    let uncut_pieces: Vec<Value> = serve::input::uncut_command(&payload)
-        .map(|command| serve::input::pieces(&command).into_iter().map(|piece| serde_json::json!({ "command": piece })).collect())
-        .unwrap_or_default();
-    // Extreme input is cut before anything reads it (`serve::input::clamp_payload`).
+    // A huge working folder or prompt is cut before anything reads it (`serve::input::clamp_payload`);
+    // the text of a tool call is never cut: every guard reads it whole.
     serve::input::clamp_payload(&mut payload);
 
     let event_name = payload
@@ -199,7 +193,6 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
         copy,
         remember_shown,
         payload,
-        uncut_pieces,
         session_id,
         event_name,
         session_cwd,

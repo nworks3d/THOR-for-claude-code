@@ -1,12 +1,9 @@
-//! The judge transport for the capture guard (see `capture`'s own doc
-//! comment for the whole picture).
-//! (`AB-JUDGE-VS-RULEBOOK.md`, `FRESH-HOLDOUT-RESULTS.md`, both at the repo
-//! root): a cheap judge model, given the exact prompt in `JUDGE_PROMPT`
-//! below, catches 60/60 genuine durable decisions with 0/70 false blocks on
-//! a frozen blind hold-out, against a deterministic substring rulebook's
-//! 33/60 catch and 8/70 false-block rate on the SAME hold-out. That is the
-//! whole reason this module exists: the rulebook (`capture::decide_capture`)
-//! is demoted to a fallback, and this module is the primary decision-maker.
+//! The judge transport for the capture guard (see `capture`'s own doc comment for the whole
+//! picture): a cheap judge model, given the exact prompt in `JUDGE_PROMPT` below, decides whether
+//! the owner's prompt stated a durable decision. The deterministic rulebook
+//! (`capture::decide_capture`) is the fallback; this module is the primary decision-maker. The
+//! judge prompt is scored against the rulebook on a frozen blind hold-out (catch and
+//! false-block rates in `JUDGE_PROMPT`'s doc comment).
 //!
 //! No third-party HTTP client is added (workspace constraint: no new
 //! dependency). The judge is instead ANY external command: THOR writes
@@ -28,16 +25,11 @@
 //! module itself has no notion of a fallback; it only ever answers "here is
 //! what the judge said" or "nothing".
 //!
-//! The judge is invoked ONLY at Stop (turn end), never at UserPromptSubmit -
-//! a model call takes seconds, and paying that latency in front of every
-//! single prompt (before the model has even started answering) is far worse
-//! than paying it once, at the end, while the owner is reading the reply.
-//! Nothing in this module is wired to C1; see `serve/src/bin/serve/capture_hooks.rs`'s
-//! `capture_flag` (C1) and `capture_stop_check` (C2) for where each half is
-//! actually called, and `JUDGE-TRANSPORT.md` at the repo root for the design
-//! this module implements plus everything about it that remains unmeasured
-//! on this machine (no judge command, no `ANTHROPIC_API_KEY`, nothing
-//! deployed).
+//! The judge is invoked ONLY at Stop (turn end), never at UserPromptSubmit: a model call takes
+//! seconds, and paying that in front of every prompt is far worse than paying it once, at the end,
+//! while the owner is reading the reply. `serve/src/bin/serve/capture_hooks.rs` calls it from
+//! `capture_stop_check`; `JUDGE-TRANSPORT.md` at the repo root holds the design and what is still
+//! unmeasured on this machine.
 
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -48,12 +40,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// THE EXACT judge prompt that produced the 100%/0% result in
-/// `AB-JUDGE-VS-RULEBOOK.md` (quoted verbatim there under "The judge prompt
+/// the judge A/B measurement (quoted verbatim there under "The judge prompt
 /// (verbatim, used unchanged for all 130 items and for all latency tests)").
 /// Copied byte-for-byte. Do NOT edit this string for phrasing, tone, or
-/// "improvement" - a changed prompt invalidates the measurement it carries.
-/// If this prompt is ever revised, the A/B measurement no longer describes
-/// this code and must be re-run before the new wording is trusted.
+/// "improvement" - a changed prompt invalidates the scores it carries.
+/// A revised prompt is no longer the one those scores describe: they must be
+/// re-run before the new wording is trusted.
 pub const JUDGE_PROMPT: &str = r#"You are the durable-decision judge for THOR's capture guard. THOR is a memory system for an AI coding assistant. The guard fires at the end of the assistant's turn and decides whether the owner's prompt stated a DURABLE DECISION that must be recorded before the turn ends - a standing rule, a naming or style convention, or a policy change meant to apply going forward. If such a decision is stated and never recorded, it is lost.
 
 A durable decision is a live, present-tense statement that establishes a rule for the future: "from now on...", "we always...", "new rule:...", "hard rule:...", a naming convention, a process the team should follow going forward, a reversal of a prior rule, etc. It does not need those exact words, but it must be adopting or declaring a standing rule right now, not merely discussing one.
@@ -82,9 +74,14 @@ JUSTIFICATION: <one line, must quote the exact phrase from the prompt you relied
 /// measured number - see `JUDGE-TRANSPORT.md`'s latency section: this
 /// environment has no judge command to measure a real round trip against, so
 /// this is a judgment call (comfortably above the 3.9-6.9s `duration_ms`
-/// band `AB-JUDGE-VS-RULEBOOK.md` measured through its own agent-harness
+/// band that measurement saw through its own agent-harness
 /// overhead), configurable per deployment via the config file.
 pub const DEFAULT_JUDGE_TIMEOUT_MS: u64 = 8000;
+
+/// How long, after the judge command has exited, its output is still waited for. The reading
+/// thread has only the pipe's remaining bytes to drain, so this covers a slow disk, never a
+/// second run time.
+const OUTPUT_DRAIN_GRACE_MS: u64 = 2000;
 
 /// One external judge command, parsed from `guard-judge-config.json`.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,8 +132,8 @@ pub enum JudgeVerdict {
 /// Build exactly what is written to the judge command's stdin: the frozen
 /// `JUDGE_PROMPT` (unchanged, see its own doc comment) followed by the ONE
 /// owner prompt to judge. This framing (the "PROMPT:" header below) is this
-/// implementation's own addition, NOT part of the measured prompt text -
-/// `AB-JUDGE-VS-RULEBOOK.md`'s own measurement invoked the model through the
+/// implementation's own addition, NOT part of the scored prompt text -
+/// that scoring invoked the model through the
 /// Agent tool's separate system/user-message split, not a single concatenated
 /// stdin blob, so this exact framing was never itself run against the frozen
 /// hold-out. See `JUDGE-TRANSPORT.md` for this caveat stated plainly.
@@ -442,7 +439,13 @@ pub fn run_judge_command(config: &JudgeConfig, prompt_text: &str) -> Option<Stri
     let mut child: Child = command.spawn().ok()?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(stdin_text.as_bytes());
+        if let Err(e) = stdin.write_all(stdin_text.as_bytes()) {
+            // The command did not take the whole prompt, so nothing it says answers it.
+            crate::trace::point(&format!("judge: the prompt could not be written to the command: {e}"));
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
         // `stdin` is dropped at the end of this block, closing the write end
         // so the command sees EOF and can stop waiting for more input.
     }
@@ -480,7 +483,7 @@ pub fn run_judge_command(config: &JudgeConfig, prompt_text: &str) -> Option<Stri
 
     // The process has already exited, so the draining thread should finish
     // almost immediately; a short grace period, not a second timeout policy.
-    let buf = rx.recv_timeout(Duration::from_millis(2000)).ok()?;
+    let buf = rx.recv_timeout(Duration::from_millis(OUTPUT_DRAIN_GRACE_MS)).ok()?;
     String::from_utf8(buf).ok()
 }
 

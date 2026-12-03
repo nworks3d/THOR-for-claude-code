@@ -48,16 +48,16 @@ pub(crate) fn segment_writes_protected(p: &Protected, words: &[String], cwd: Opt
             let inline = rest
                 .iter()
                 .position(|w| matches!(w.to_ascii_lowercase().as_str(), "/c" | "/k" | "-c" | "-lc" | "-command" | "-c:"))
-                .is_some_and(|i| segment_writes_protected(p, &rest[i + 1..], cwd, depth + 1, source));
+                .is_some_and(|i| rest.len() > i + 1 && (depth >= MAX_NESTING_DEPTH || segment_writes_protected(p, &rest[i + 1..], cwd, depth + 1, source)));
             // `powershell -EncodedCommand <base64>`: the program is hidden in the text.
             let encoded = matches!(n, "powershell" | "pwsh")
                 && rest.iter().enumerate().any(|(i, w)| {
                     forms::is_encoded_command_flag(w)
                         && rest.get(i + 1).and_then(|payload| forms::decode_encoded_command(payload)).is_some_and(|program| command_writes_protected(p, &program, cwd, depth + 1))
                 });
-            depth < 3 && (inline || encoded || rest.iter().any(|w| w.contains(' ') && command_writes_protected(p, w, cwd, depth + 1)))
+            inline || encoded || rest.iter().any(|w| w.contains(' ') && command_writes_protected(p, w, cwd, depth + 1))
         }
-        "iex" | "invoke-expression" => depth < 3 && command_writes_protected(p, &rest.join(" "), cwd, depth + 1),
+        "iex" | "invoke-expression" => command_writes_protected(p, &rest.join(" "), cwd, depth + 1),
         "rm" | "del" | "erase" | "rmdir" | "rd" | "remove-item" | "ri" | "unlink" | "shred" => {
             positionals.iter().any(|w| p.removal_protects(w, cwd))
         }
@@ -176,13 +176,13 @@ pub(crate) fn segment_writes_protected(p: &Protected, words: &[String], cwd: Opt
             let folder = after_flag(&["/p"]).first().map(|f| f.to_string()).or_else(|| cwd.map(str::to_string));
             let writes = ["del", "erase", "rd ", "rmdir", "move", "ren ", "rename", "copy", "xcopy", "robocopy", "type", ">"].iter().any(|m| command.contains(m));
             (writes && folder.is_some_and(|f| p.touches_dir(&f, cwd) || p.removal_protects(&f, cwd)))
-                || (depth < 3 && !command.is_empty() && command_writes_protected(p, &command, cwd, depth + 1))
+                || (!command.is_empty() && command_writes_protected(p, &command, cwd, depth + 1))
         }
-        "busybox" => depth < 3 && segment_writes_protected(p, rest, cwd, depth + 1, source),
+        "busybox" => !rest.is_empty() && (depth >= MAX_NESTING_DEPTH || segment_writes_protected(p, rest, cwd, depth + 1, source)),
         // A program that only carries another along (`xargs rm`, `timeout 5 cp`): the command it runs.
         n if model::shell::WRAPPER_PROGRAMS.contains(&n) => {
             let i = model::shell::skip_wrapper(n, words, at);
-            depth < 3 && i < words.len() && segment_writes_protected(p, &words[i..], cwd, depth + 1, source)
+            i < words.len() && (depth >= MAX_NESTING_DEPTH || segment_writes_protected(p, &words[i..], cwd, depth + 1, source))
         }
         // Only the forms that write a file: `-hashfile` and `-dump` only read.
         "certutil" => {

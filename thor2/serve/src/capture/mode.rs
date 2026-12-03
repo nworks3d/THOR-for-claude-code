@@ -1,30 +1,10 @@
 use super::*;
 
-/// Confidence tier for a capture decision, whichever side decided it (the
-/// judge, or - only ever at `Warn` - the fallback rulebook).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Tier {
-    /// Unambiguous normative statement - may reach a real BLOCK at Stop.
-    /// Only ever produced by the judge; the fallback never returns this (see
-    /// `fallback_decision`).
-    Block,
-    /// A weaker signal - may only ever WARN in spirit; never blocks turn end
-    /// (see `decide_stop`).
-    Warn,
-}
+/// Confidence tier for a capture decision, whichever side decided it (the judge, or - only ever at
+/// `Warn` - the fallback rulebook). The same enum the response guard's rules use.
+pub use crate::respond::Tier;
 
-impl Tier {
-    pub(crate) fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "block" => Some(Tier::Block),
-            "warn" => Some(Tier::Warn),
-            _ => None,
-        }
-    }
-}
-
-/// Which of the three Stop-time decision makers is live (OPTION4-IMPLEMENTATION.md).
+/// Which of the three Stop-time decision makers is live.
 /// Selection is explicit and inspectable by design: a person can find out
 /// which mode governs a deployment by reading one small JSON file
 /// (`guard-capture-mode.json`, see `default_mode_config_path`/
@@ -32,7 +12,7 @@ impl Tier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureMode {
     /// The external judge model decides (this file's own doc comment, and
-    /// `judge`'s) - measured 100%/0% catch/false-block on a frozen hold-out,
+    /// `judge`'s) - 100%/0% catch/false-block on a frozen hold-out,
     /// but costs several seconds and real money per call.
     Judge,
     /// No external process: the assistant already in the loop judges its own
@@ -84,8 +64,8 @@ pub fn default_mode_config_path(db: &Path) -> PathBuf {
 /// 2. Otherwise (no mode config file, or it fails to parse): `Judge` when a
 ///    real, usable judge is configured (`judge_configured` - preserves every
 ///    deployment that only ever wrote `guard-judge-config.json` and never
-///    knew mode selection existed at all), else `SelfAdjudicate` - the new
-///    default now that the judge transport's own measured cost rules it out
+///    knew mode selection existed at all), else `SelfAdjudicate` - the
+///    default, because the judge transport's cost rules it out
 ///    as an always-on choice (see this file's own doc comment).
 pub fn resolve_capture_mode(mode_config_text: Option<&str>, judge_configured: bool) -> CaptureMode {
     if let Some(mode) = mode_config_text.and_then(parse_mode_config) {

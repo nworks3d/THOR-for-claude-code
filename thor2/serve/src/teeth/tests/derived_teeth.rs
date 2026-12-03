@@ -4,7 +4,7 @@ use super::*;
 
 // -------------------------------------------- (8) a derived tooth forces
 
-/// R7b.6 (A5): the force-push text forces (both exits named); bound only to
+/// The force-push text forces (both exits named); bound only to
 /// a moment, it proposes the binding; `list-heads` forces; a proposed
 /// binding at a full place never forces; a prose flag outside the 3-token
 /// window derives nothing; a span present in the anchored file derives a
@@ -50,7 +50,7 @@ fn r7b_6_derived_teeth_force_and_name_both_exits() {
     assert!(message.contains("contains 'version' in package.json") && message.contains("may_change: ['version']"), "{message}");
 }
 
-/// G7b.3 (A5): '-sb' does not force when real calls of ANOTHER session,
+/// '-sb' does not force when real calls of ANOTHER session,
 /// made before any refusal, carry it (and one without it); a valid dispute
 /// on `list-heads` gives a note by dispute, and a dispute naming THOR's own
 /// forbidden form is refused.
@@ -80,7 +80,7 @@ fn g7b_3_real_calls_and_disputes_stop_a_derived_tooth() {
     assert!(message.contains("is the forbidden form THOR built itself, not a legitimate call"), "{message}");
 }
 
-/// G7b.4 (K22): a derived contains on package.json 'version' with
+/// A derived contains on package.json 'version' with
 /// may_change ['version'] is a note by dispute, and the record holds it.
 #[test]
 fn g7b_4_may_change_turns_a_derived_contains_into_a_note_by_dispute() {
@@ -166,7 +166,7 @@ fn a_contains_check_on_a_literal_only_in_comments_is_a_note_at_write_time() {
     }
 }
 
-/// Field test 14, C4: the literal sat in a header comment AND in the help text
+/// The literal sat in a header comment AND in the help text
 /// of the script (`device-approve.js`), so the comment filter let it through and
 /// the check was labelled "proven guard". Help text is commentary too.
 #[test]
@@ -215,7 +215,7 @@ fn a_derived_contains_tooth_on_a_comment_only_literal_is_not_built_at_write_time
     assert!(message.contains("contains 'spec phrase here' in tools/code.mjs"), "{message}");
 
     // A retest of a rule with no check follows the write gate
-    // D3): it does not list a tooth the write gate would refuse, and says why.
+    // It does not list a tooth the write gate would refuse, and says why.
     fx.legacy(&red);
     let retested = fx.retest("red");
     assert!(!matches!(retested.outcome, Maintenance::NeedsAgent(_)), "no tooth the write gate refuses is offered: {:?}", retested.outcome);
@@ -252,7 +252,7 @@ fn a_revise_keeping_an_already_hung_comment_only_check_keeps_it() {
     assert!(t.check.is_some());
 }
 
-/// FIELD TEST 2, defect 2: the rule RECOMMENDS a flag ("use git
+/// Defect 2: the rule RECOMMENDS a flag ("use git
 /// grep --no-index there"), THOR built a forbidden tooth on that very flag,
 /// and the only exit it offered was a legitimate call carrying the flag -
 /// which did not exist, so the agent invented one. A literal the text
@@ -314,7 +314,7 @@ fn n7_a_flag_in_an_aside_derives_no_tooth_but_a_real_prohibition_still_does() {
     }
 }
 
-/// Field test 5 (D9): "npm run verify draait set-version.js --check" describes
+/// "npm run verify draait set-version.js --check" describes
 /// what the command runs; it is no prohibition of the flag.
 #[test]
 fn d9_a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
@@ -339,7 +339,7 @@ fn d9_a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
     assert!(derive(&never, None).iter().any(|d| matches!(&d.check, Check::Forbidden { .. })));
 }
 
-/// FIELD TEST 10 (a-38c5614df8feac5d): the rule PRESCRIBES a route
+/// The rule PRESCRIBES a route
 /// ("pipe it via `... | ssh host 'sh -s'`") and THOR built a forbidden tooth on
 /// `-s` for `sh` from it, because the recommending word sits before the whole
 /// backtick span, outside the 3-token window in front of `sh`. The agent hung
@@ -451,7 +451,7 @@ fn a_recommending_word_opening_the_clause_covers_its_first_span() {
     }
 }
 
-/// Field test 5 (D9): a fragment that is a piece of the anchor path ("README"
+/// A fragment that is a piece of the anchor path ("README"
 /// in README.md, "RELEASE" in RELEASE-CHECKLIST.md) is in that file by the way
 /// it is named, so it is no tooth; a real fragment of the same text still is.
 #[test]
@@ -479,7 +479,7 @@ the password is in Keyvault
     assert_eq!(literals, vec!["Keyvault"], "{derived:?}");
 }
 
-/// Field test 5 (D9): a bare short flag is dropped when another literal was
+/// A bare short flag is dropped when another literal was
 /// built; alone it stays.
 #[test]
 fn d9_a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
@@ -502,7 +502,7 @@ fn d9_a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
     assert!(derive(&alone, None).iter().any(|d| matches!(&d.check, Check::Forbidden { literals } if literals == &vec!["-f".to_string()])));
 }
 
-/// R7b.8 (D6): the writing session ran 'git push --force --dry-run' itself:
+/// The writing session ran 'git push --force --dry-run' itself:
 /// the derived tooth still forces, and the receipt says that call does not
 /// count.
 #[test]

@@ -32,7 +32,7 @@ fn last_user_prompt_reads_the_text_block_of_an_array_shaped_turn() {
     assert_eq!(last_user_prompt(jsonl).as_deref(), Some("wat staat er op deze foto?"));
 }
 
-/// FIELD TEST 12, R6: a background task's notification is written as a
+/// A background task's notification is written as a
 /// user-role entry after the owner's real prompt, and the length hold
 /// quoted its closing tag as "his words". A harness wrapper is skipped,
 /// as a whole entry and as one block beside a block he typed.
@@ -164,7 +164,7 @@ fn a_trigger_inside_a_longer_word_does_not_count_with_word_start() {
     assert!(blocks(&anywhere, "Alles is gecommit en staat klaar."), "without the field a term matches anywhere");
 }
 
-/// THE FIELD CASE: "niets gecommit, gepusht of gedeployd" is the opposite of
+/// "niets gecommit, gepusht of gedeployd" is the opposite of
 /// a claim that something was pushed.
 #[test]
 fn a_negated_ship_claim_does_not_trip_the_version_rule() {

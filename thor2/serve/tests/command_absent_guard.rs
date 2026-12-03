@@ -330,7 +330,7 @@ fn a_command_that_could_not_prove_its_rules_currency_is_allowed_and_recorded_in_
     // own matching test).
     assert_eq!(record["file"].as_str(), Some(command), "{stale_text}");
     assert_eq!(record["count"].as_u64(), Some(1), "{stale_text}");
-    assert!(record["check"].as_str().unwrap().contains("Absent"), "{stale_text}");
+    assert!(record["check"].as_str().unwrap().contains("must not contain"), "{stale_text}");
 }
 
 /// A second command in the same session, still against the same
