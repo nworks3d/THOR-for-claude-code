@@ -314,8 +314,7 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
     out.extend(problem_lines);
     let Ok(named) = serve::usefulness::judgement_debt_named(&store, checkout_project) else {
         out.push("judgement debt: the owed items could not be named: the log cannot be read".to_string());
-        return Some(out.join("
-"));
+        return Some(out.join("\n"));
     };
     let cap = name_cap(full);
     for item in named.iter().take(cap) {
