@@ -252,14 +252,25 @@ pub fn try_passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Result<
         .collect())
 }
 
-/// `try_passes`, failing open to none when the log cannot be read. A caller that shows the list
-/// to the owner should use `try_passes` and say when it could not be read.
+/// `try_passes`, except that a log that cannot be read is listed as one `unreadable_log` entry:
+/// the owner's list never goes quietly empty because the audit could not be read.
 pub fn passes(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<Pass> {
-    try_passes(store, after_seq, until_seq).unwrap_or_default()
+    try_passes(store, after_seq, until_seq).unwrap_or_else(|_| vec![unreadable_log()])
 }
+
+/// The one entry that stands for "the log of passes could not be read".
+pub fn unreadable_log() -> Pass {
+    Pass { rule: String::new(), session: String::new(), at: String::new(), target: UNREADABLE_LOG.to_string(), words: String::new(), seq: 0 }
+}
+
+/// What `line` says for [`unreadable_log`].
+pub const UNREADABLE_LOG: &str = "the log of calls let through on the owner's words could not be read, so this list may be incomplete";
 
 /// The line the owner's list shows for one of them.
 pub fn line(pass: &Pass) -> String {
+    if pass.target == UNREADABLE_LOG {
+        return UNREADABLE_LOG.to_string();
+    }
     format!(
         "'{}' let this through on {} (session {}): '{}' - on the owner's words \"{}\"",
         pass.rule,
@@ -401,6 +412,12 @@ mod tests {
         let listed = try_passes(&store, 0, i64::MAX).unwrap();
         assert_eq!(listed.len(), 1, "the owner's protection must not lose a call");
         assert_eq!((listed[0].rule.as_str(), listed[0].target.as_str()), ("some-rule", UNREADABLE_TARGET));
+    }
+
+    #[test]
+    fn an_unreadable_log_is_listed_as_such_not_as_an_empty_list() {
+        assert_eq!(line(&unreadable_log()), UNREADABLE_LOG);
+        assert!(line(&unreadable_log()).contains("could not be read"));
     }
 
     #[test]

@@ -36,8 +36,7 @@ fn a_committed_contains_check_is_a_proven_rule() {
 #[test]
 fn a_contains_check_on_a_file_the_rule_never_names_is_not_proven() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar
-plain line\n")], true);
+    let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar\nplain line\n")], true);
     fx.register("beta", &beta);
     let mut item = rule(
         "ui",
@@ -60,8 +59,7 @@ plain line\n")], true);
 #[test]
 fn a_contains_check_on_a_file_the_falsifier_names_is_proven() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar
-plain line\n")], true);
+    let beta = fx.checkout("beta", &[("deploy.sh", "restart alpha-sidecar\nplain line\n")], true);
     fx.register("beta", &beta);
     let mut item = rule("ui2", "The restart branch must keep alpha-sidecar.", vec![path("deploy.sh")], contains("deploy.sh", "alpha-sidecar"), Some("beta"));
     item.falsifier = Some("deploy.sh restarts without alpha-sidecar.".to_string());

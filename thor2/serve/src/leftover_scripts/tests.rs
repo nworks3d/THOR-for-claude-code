@@ -496,7 +496,7 @@ fn writes_by_an_agent_and_the_turn_end_never_lose_each_others_changes() {
         }
     }
     writer.join().unwrap();
-    assert!(MAX_FILES_PER_SESSION > 41, "the fixture stays under the cap");
+    const { assert!(MAX_FILES_PER_SESSION > 41, "the fixture stays under the cap") };
     assert_eq!(asked, 1, "first.py is asked about exactly once");
     let record = read_book(&fx.db).remove("s1").unwrap();
     assert_eq!(record.files.len(), 1 + 40, "no noted file is lost (the cap is not reached)");

@@ -21,6 +21,8 @@
 //! like anyone's.
 
 mod common;
+#[path = "common/crowd.rs"]
+mod crowd;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
@@ -162,51 +164,6 @@ fn a_malformed_owner_reading_only_value_still_blocks_a_subagent() {
     assert_eq!(v["decision"], "block", "{out}");
 }
 
-/// A crowded pool to write into: `MAX_ITEMS` items of equal weight already
-/// claiming one moment, so the next arrival gets the crowding note rather
-/// than an outright refusal.
-fn crowd_a_moment(store: &mut thor_core::event_store::EventStore) {
-    const DISTINCT: [&str; 5] = [
-        "a webhook retry backs off before it gives up entirely",
-        "the estimator rounds a quote up to whole cents",
-        "a spool label carries the batch it came from",
-        "the scheduler skips a printer that is on hold",
-        "an invoice number never restarts inside a year",
-    ];
-    for i in 0..model::item::MAX_ITEMS {
-        let item = model::item::Item {
-            id: format!("holder-{i}"),
-            kind: model::item::Kind::Rule,
-            text: DISTINCT[i % DISTINCT.len()].to_string(),
-            bindings: vec![model::item::Binding::Moment(intent::Action::Deploy)],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some(format!("holder {i} turns out not to matter")),
-            check: None,
-        };
-        model::store::declare(store, "earlier", "earlier", "t", &item).expect("fixture must store");
-    }
-}
-
-fn crowded_newcomer(id: &str) -> model::item::Item {
-    model::item::Item {
-        id: id.to_string(),
-        kind: model::item::Kind::Rule,
-        text: "a shipment label is printed once and never reprinted silently".to_string(),
-        bindings: vec![model::item::Binding::Moment(intent::Action::Deploy)],
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a label is reprinted without anyone noticing".to_string()),
-        check: None,
-    }
-}
-
 /// A subagent's Stop is not held for the crowding debt: settling it is a
 /// `revise` or `retract` through the tool server, under a session identity the
 /// subagent shares with its main session.
@@ -216,14 +173,14 @@ fn a_subagents_stop_is_silent_for_the_crowding_debt() {
     let db = dir.path().join("thor.db");
     {
         let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-        crowd_a_moment(&mut store);
+        crowd::crowd_a_moment(&mut store, None);
     }
     // What SessionStart does: mark where the log stood when this session
     // began - crowding_debt refuses to speak at all without this watermark.
     run_hook(&db, &session_start_payload(dir.path(), "s1"));
     {
         let mut store = thor_core::event_store::EventStore::open_existing(&db).unwrap();
-        model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine")).unwrap();
+        model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", None)).unwrap();
     }
 
     let out = run_hook(&db, &subagent_stop_payload(dir.path(), "s1", ""));
@@ -239,12 +196,12 @@ fn the_owners_own_main_session_still_gets_the_crowding_debt() {
     let db = dir.path().join("thor.db");
     {
         let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-        crowd_a_moment(&mut store);
+        crowd::crowd_a_moment(&mut store, None);
     }
     run_hook(&db, &session_start_payload(dir.path(), "s1"));
     {
         let mut store = thor_core::event_store::EventStore::open_existing(&db).unwrap();
-        model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine")).unwrap();
+        model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", None)).unwrap();
     }
 
     let out = run_hook(&db, &main_session_stop_payload(dir.path(), "s1", ""));
@@ -359,7 +316,7 @@ fn a_note_over_the_length_limit_is_refused_by_the_write_gate() {
     let db = dir.path().join("thor.db");
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
 
-    let mut item = crowded_newcomer("agent-written");
+    let mut item = crowd::crowded_newcomer("agent-written", None);
     item.text = "x".repeat(model::gate::MAX_TEXT_CHARS + 1);
 
     let err = model::store::declare(&mut store, "mcp", "mcp", "t", &item)

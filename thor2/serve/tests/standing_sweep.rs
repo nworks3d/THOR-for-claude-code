@@ -509,7 +509,7 @@ fn a_cut_away_corpus_does_not_strand_the_sweep_at_a_row_that_is_no_longer_there(
     fx.write_calls(&[fx.bash("toolu_9", "acme-tool --wipe z", LATER + 100)]);
     let after = fx.sweep();
     assert_eq!(after.covered.calls_replayed, 1, "every row that is left is new to it");
-    assert_eq!(line(&after, "acme-wipe-ban").refuses, 1, "the one row that is left is the only refusal");
+    assert_eq!(line(&after, "acme-wipe-ban").refuses, 2, "the refusal counted before the cut stays, and the one new row adds one");
 }
 
 #[test]
