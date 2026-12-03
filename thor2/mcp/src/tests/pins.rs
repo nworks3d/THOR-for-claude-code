@@ -317,7 +317,7 @@ async fn pinning_an_already_pinned_item_is_idempotent() {
 
 // --------------------------------------------------------------- lookup
 
-/// ITEM 2: the creation is no maintenance. A pinned note made by mistake five days ago,
+/// The creation is no maintenance. A pinned note made by mistake five days ago,
 /// no check, no useful mark, can be retracted with a reason - and is listed.
 #[tokio::test]
 async fn a_pinned_note_created_five_days_ago_can_be_retracted_with_a_reason() {

@@ -215,17 +215,14 @@ fn a_thor_bug_outcome_report_may_be_declared_with_no_project_and_nothing_that_re
 
 #[test]
 fn a_global_rule_naming_a_config_file_is_accepted() {
-    // Measured false-positive class 1: a machine-level fact about a file
-    // every project's session passes through. Refusing this would have
-    // been 16 false refusals on settings.json alone.
+    // A machine-level fact about a file every project's session passes through.
     let item = global(Kind::Rule, "Voeg nooit een nieuwe hook toe aan de globale settings.json zonder expliciete goedkeuring vooraf.");
     assert!(declare(&item).is_ok());
 }
 
 #[test]
 fn a_global_rule_naming_a_document_or_a_script_is_accepted() {
-    // Measured false-positive classes 2 and 3: documentation and operator
-    // scripts. Both are about every repository at once, or about the
+    // Documentation and operator scripts are about every repository at once, or about the
     // machine, never about one repository's source.
     for text in [
         "De store wint van elk document, ook van CLAUDE.md en AGENTS.md.",
@@ -248,10 +245,8 @@ fn a_global_rule_naming_a_document_or_a_script_is_accepted() {
 
 #[test]
 fn a_global_rule_naming_a_javascript_library_is_accepted() {
-    // Measured false-positive class 4, and the reason js/ts need a
-    // directory before they count: a bare ".js" token is a library name
-    // far more often than a file. Four of the five bare.js tokens among
-    // the owner's global items were this exact library.
+    // js and ts need a directory before they count: a bare ".js" token is a library name
+    // far more often than a file.
     let item = global(Kind::Rule, "Chart.js wikkelt canvas-events in een rAF-throttled proxy, dus een synthetische klik bereikt de handler nooit.");
     assert!(declare(&item).is_ok());
 }
@@ -275,9 +270,7 @@ fn a_global_rule_naming_a_bare_role_file_is_accepted() {
 
 #[test]
 fn a_global_rule_naming_a_header_by_wildcard_is_accepted() {
-    // Measured false-positive class 5: a toolchain header family, in no
-    // repository at all. Found by simulating this ground against the live
-    // store before shipping it, not by imagining cases.
+    // A toolchain header family lives in no repository at all.
     let item = global(Kind::Rule, "Pin lib_deps op de reeks die bij de espressif32-kern hoort, anders faalt de build op een ontbrekende esp32-hal-*.h header.");
     assert!(declare(&item).is_ok());
 }

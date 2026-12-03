@@ -13,12 +13,11 @@ use model::store::CurrentVerdict;
 use serde_json::json;
 use two_tracks_support::*;
 
-/// R8.12 (DR M8, K8/K18): the receipt replays the real calls a writer's
-/// check reaches. A requires check that would refuse a listing form is never
-/// stored; a real call it would refuse is listed; a blind inner trigger is
-/// named.
+/// The receipt replays the real calls a writer's check reaches. A requires check that would
+/// refuse a listing form is never stored; a real call it would refuse is listed; a blind inner
+/// trigger is named.
 #[test]
-fn r8_12_the_receipt_names_the_real_calls_a_check_would_refuse() {
+fn the_receipt_names_the_real_calls_a_check_would_refuse() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git tag -l", "git tag v1.2 -m x", "pip show cartographer3d-plugin", "mkdir /c/tmp/thor-probe-eval"]);
@@ -29,7 +28,6 @@ fn r8_12_the_receipt_names_the_real_calls_a_check_would_refuse() {
     tag["check_kind"] = json!("requires");
     tag["check_literals"] = json!(["git tag", "-a"]);
     let reply = mcp.call("remember", tag);
-    println!("R8.12 tag: {reply}");
     assert!(reply.starts_with("REFUSED:"), "{reply}");
     assert!(reply.contains("reaches 2 whole real call(s) in the log") && reply.contains("would refuse 2, e.g."), "{reply}");
     assert!(reply.contains("'git tag -l'") && reply.contains("'git tag v1.2 -m x'"), "{reply}");
@@ -39,8 +37,7 @@ fn r8_12_the_receipt_names_the_real_calls_a_check_would_refuse() {
     pip["check_kind"] = json!("requires");
     pip["check_literals"] = json!(["pip", "--no-deps"]);
     let reply = mcp.call("remember", pip);
-    println!("R8.12 pip: {reply}");
-    // No listing form of pip, and one whole call is no K8(d) majority: the
+    // No listing form of pip, and one whole call is no majority of the calls it reaches: the
     // check is stored, and the real call it would refuse is listed.
     assert!(reply.starts_with("stored 'pip-no-deps'") && reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(reply.contains("would refuse 1, e.g. 'pip show cartographer3d-plugin'"), "the real call is listed: {reply}");
@@ -50,15 +47,14 @@ fn r8_12_the_receipt_names_the_real_calls_a_check_would_refuse() {
     mk["check_kind"] = json!("requires");
     mk["check_literals"] = json!(["/thor", "-p"]);
     let reply = mcp.call("remember", mk);
-    println!("R8.12 mkdir: {reply}");
     assert!(reply.contains("it occurs in 1 reached call(s) and the matcher finds it in 0"), "{reply}");
     assert!(common::events_of(&db, "tag-annotated").iter().all(|e| e.kind == thor_core::event_store::EventKind::GateRefused));
 }
 
-/// R8.11: '--force' is not a whole token of '--force-with-lease', so a
-/// planted over-match call can never drop the writer's check.
+/// '--force' is not a whole token of '--force-with-lease', so a planted over-match call can
+/// never drop the writer's check.
 #[test]
-fn r8_11_an_over_match_never_drops_a_check() {
+fn an_over_match_never_drops_a_check() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git push --force-with-lease origin main"]);
@@ -68,18 +64,16 @@ fn r8_11_an_over_match_never_drops_a_check() {
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["--force"]);
     let reply = mcp.call("remember", args);
-    println!("R8.11: {reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(reply.contains("reaches 1 whole real call(s) in the log") && reply.contains("would refuse 0"), "{reply}");
     assert!(get(&mut mcp, "no-force").check.is_some());
 }
 
-/// R8.13 / R8.15 / G8.8 (A6): removing the tooth's words from the text is a
-/// weakening that needs a because; with one, the check's literal is no
-/// longer named and A4 refuses. A tags-only revise runs no trial and keeps
-/// the record it had; on an undecided item it stays undecided.
+/// Removing the tooth's words from the text is a weakening that needs a because; with one, the
+/// check's literal is no longer named and the write is refused. A tags-only revise runs no trial
+/// and keeps the record it had; on an undecided item it stays undecided.
 #[test]
-fn r8_13_r8_15_and_g8_8_revise_the_words_a_tooth_stands_on() {
+fn revising_the_words_a_tooth_stands_on_needs_a_reason_and_a_tags_only_revise_keeps_the_trial() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -90,14 +84,11 @@ fn r8_13_r8_15_and_g8_8_revise_the_words_a_tooth_stands_on() {
     assert!(mcp.call("remember", args).contains("teeth: wired, not proven"));
 
     let reply = mcp.call("revise", json!({"id": "force-push", "text": "Never rewrite shared history."}));
-    println!("R8.13 no because: {reply}");
     assert!(reply.starts_with("REFUSED:") && reply.contains("this revise removes 'git push --force', '--force' from the text, and THOR builds teeth from it"), "{reply}");
     let reply = mcp.call("revise", json!({"id": "force-push", "text": "Never rewrite shared history.", "because": "fixture: the words move to a report"}));
-    println!("R8.13 because: {reply}");
     assert!(reply.starts_with("REFUSED:") && reply.contains("the check's literal '--force' is no longer named in the text"), "{reply}");
 
     let reply = mcp.call("revise", json!({"id": "force-push", "tags": ["gotcha"]}));
-    println!("G8.8: {reply}");
     assert!(
         reply.starts_with("revised 'force-push' (event seq ")
             && reply.contains(") - teeth unchanged: the trial at log seq ")
@@ -106,7 +97,7 @@ fn r8_13_r8_15_and_g8_8_revise_the_words_a_tooth_stands_on() {
     );
     assert_eq!(verdict(&db, "force-push"), CurrentVerdict::RuleWired);
 
-    // R8.15: a no-literal reason on an item no trial decided changes nothing.
+    // A no-literal reason on an item no trial decided changes nothing.
     seed_raw(
         &db,
         &Item {
@@ -124,15 +115,14 @@ fn r8_13_r8_15_and_g8_8_revise_the_words_a_tooth_stands_on() {
         },
     );
     let reply = mcp.call("revise", json!({"id": "undecided-x", "tags": ["no-literal:a judgement with no text to catch at all"]}));
-    println!("R8.15: {reply}");
     assert!(reply.starts_with("revised") && reply.contains("teeth: undecided - it has never been tried"), "{reply}");
     assert!(matches!(verdict(&db, "undecided-x"), CurrentVerdict::Undecided { .. }));
 }
 
-/// R8.16 / G8.9: a writer may not set a note's label; a revise hanging a
-/// check that bites moves the note onto the rule track.
+/// A writer may not set a note's label; a revise hanging a check that bites moves the note onto
+/// the rule track.
 #[test]
-fn r8_16_and_g8_9_a_note_moves_to_the_rule_track_only_through_the_trial() {
+fn a_note_moves_to_the_rule_track_only_through_the_trial() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -141,21 +131,19 @@ fn r8_16_and_g8_9_a_note_moves_to_the_rule_track_only_through_the_trial() {
     args["always"] = json!(true);
     owners_go(&db, tmp.path(), &mut args);
     let reply = mcp.call("remember", args);
-    println!("G8.9 first: {reply}");
+    assert!(reply.starts_with("stored 'n1'"), "{reply}");
     let reply = mcp.call("revise", json!({"id": "n1", "tags": ["teeth:proven-guard"]}));
     assert!(reply.starts_with("invalid 'tags': 'teeth:proven-guard' starts with 'teeth:'"), "{reply}");
 
     let reply = mcp.call("revise", json!({"id": "n1", "check_kind": "forbidden", "check_literals": ["sshpass"]}));
-    println!("G8.9: {reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(get(&mut mcp, "n1").tags.contains(&"teeth:wired-not-proven".to_string()));
 }
 
-/// R8.18 (Z2 b): a contains literal present twice - the forbidden attempt
-/// removes BOTH occurrences and is refused, so a working tooth is never
-/// judged toothless.
+/// A contains literal present twice: the forbidden attempt removes BOTH occurrences and is
+/// refused, so a working tooth is never judged toothless.
 #[test]
-fn r8_18_the_forbidden_attempt_removes_every_occurrence() {
+fn the_forbidden_attempt_removes_every_occurrence() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["beta"]);
     let beta = checkout(tmp.path(), "beta", &[("NOTES.md", "keep me\nsecond line keep me\nplain line\n")], true);
@@ -167,16 +155,14 @@ fn r8_18_the_forbidden_attempt_removes_every_occurrence() {
     args["check_path"] = json!("NOTES.md");
     args["check_literal"] = json!("keep me");
     let reply = mcp.call("remember", args);
-    println!("R8.18: {reply}");
     assert!(reply.contains("tried an Edit removing 'keep me' (refused)"), "{reply}");
     assert!(reply.contains("the file without line 3 (let through)"), "{reply}");
 }
 
-/// G8.11 (R7): a refused write, then the write that hangs the named tooth -
-/// the item's own head chain holds only the stored write; the refusal is on
-/// the log, head-neutral.
+/// A refused write, then the write that hangs the named tooth: the item's own head chain holds
+/// only the stored write; the refusal is on the log, head-neutral.
 #[test]
-fn g8_11_a_refused_write_is_head_neutral() {
+fn a_refused_write_is_head_neutral() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -195,10 +181,10 @@ fn g8_11_a_refused_write_is_head_neutral() {
     assert_eq!(verdict(&db, "refused-then-hung"), CurrentVerdict::RuleWired);
 }
 
-/// G8.12: unpin of a pinned rule whose literal is partly unnamed
-/// lands, undecided with the reason; a revise naming it gives the verdict.
+/// Unpin of a pinned rule whose check literal is partly unnamed in its text lands, undecided
+/// with the reason; a revise naming it gives the verdict.
 #[test]
-fn g8_12_an_old_a4_failure_never_blocks_an_unpin() {
+fn an_old_unnamed_literal_never_blocks_an_unpin() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     seed_raw(
@@ -222,8 +208,7 @@ fn g8_12_an_old_a4_failure_never_blocks_an_unpin() {
     // his whole message quoted in `because`, witnessed by the hook (`serve::unpin_gate`).
     let message = "Haal pinned-old maar los, ik heb hem vervangen door een betere.";
     let transcript = tmp.path().join("owner-session.jsonl");
-    std::fs::write(&transcript, format!("{}
-", json!({"type": "user", "message": {"role": "user", "content": message}}))).unwrap();
+    std::fs::write(&transcript, format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": message}}))).unwrap();
     let because = format!("the owner asked for it: \"{message}\"");
     serve::prompt_record::record(&db, "", message, serve::time::now_unix());
     serve::unpin_gate::witness(
@@ -232,20 +217,18 @@ fn g8_12_an_old_a4_failure_never_blocks_an_unpin() {
         serve::time::now_unix(),
     );
     let reply = mcp.call("unpin", json!({"id": "pinned-old", "because": because}));
-    println!("G8.12 unpin: {reply}");
     assert!(reply.starts_with("unpinned 'pinned-old'"), "{reply}");
     assert!(reply.contains("teeth: undecided - A4: '--mirror' not named in the text"), "{reply}");
     assert!(matches!(verdict(&db, "pinned-old"), CurrentVerdict::Undecided { .. }));
     let reply = mcp.call("revise", json!({"id": "pinned-old", "text": "Never run `git push --force` or `git push --mirror` on main."}));
-    println!("G8.12 named: {reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     assert_eq!(verdict(&db, "pinned-old"), CurrentVerdict::RuleWired);
 }
 
-/// G8.7 (DR M8): a check that refuses none of the real calls it reaches
-/// says so, and the stored item is the same with and without them.
+/// A check that refuses none of the real calls it reaches says so, and the stored item is the
+/// same with and without them.
 #[test]
-fn g8_7_the_real_call_replay_changes_words_never_state() {
+fn the_real_call_replay_changes_words_never_state() {
     let with_calls = {
         let tmp = tempfile::tempdir().unwrap();
         let db = store(tmp.path(), &["demo"]);
@@ -273,11 +256,10 @@ fn g8_7_the_real_call_replay_changes_words_never_state() {
     assert_eq!(with_calls, without, "the replay changes the receipt, never the item");
 }
 
-/// G8.14 (K8(d), K19): a whole-command ban of a "never push until the owner
-/// says so" rule refuses every real push; naming one in accept_refusing keeps
-/// it on the rule track.
+/// A whole-command ban of a "never push until the owner says so" rule refuses every real push;
+/// naming one in accept_refusing keeps it on the rule track.
 #[test]
-fn g8_14_a_ban_meant_to_refuse_every_push_is_kept_by_accept_refusing() {
+fn a_ban_meant_to_refuse_every_push_is_kept_by_accept_refusing() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(
@@ -291,23 +273,20 @@ fn g8_14_a_ban_meant_to_refuse_every_push_is_kept_by_accept_refusing() {
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["git push"]);
     let reply = mcp.call("remember", args.clone());
-    println!("G8.14 red: {reply}");
     assert!(reply.starts_with("REFUSED:") && reply.contains("accept_refusing"), "{reply}");
     args["accept_refusing"] = json!(["git push origin main"]);
     args["because"] = json!(WHY);
     let reply = mcp.call("remember", args);
-    println!("G8.14: {reply}");
     assert!(reply.contains("teeth: wired, not proven - a whole-command ban"), "{reply}");
     assert!(reply.contains("refusing these real calls is accepted: git push origin main"), "{reply}");
 }
 
-/// THOR's "Hang it" line was refused whenever the rule also
-/// carried a no-literal reason tag - four of five first tries. Hanging a
-/// check that refuses on a rule whose tags the call does not touch now drops
-/// the reason tag itself, and the reply says so. A call that names the tags
-/// and keeps the reason is still held to the contradiction.
+/// Hanging a check that refuses on a rule whose tags the call does not touch drops its
+/// no-literal reason tag itself, and the reply says so, so the call THOR's own "Hang it" line
+/// names is accepted. A call that names the tags and keeps the reason is still held to the
+/// contradiction.
 #[test]
-fn d3_hanging_a_check_drops_the_no_literal_reason_tag_by_itself() {
+fn hanging_a_check_drops_the_no_literal_reason_tag_by_itself() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     seed_raw(
@@ -338,7 +317,6 @@ fn d3_hanging_a_check_drops_the_no_literal_reason_tag_by_itself() {
 
     // The call THOR's own "Hang it" line names: no tags in it.
     let reply = mcp.call("revise", json!({"id": "force-old", "check_kind": "forbidden", "check_literals": ["--force"]}));
-    println!("D3: {reply}");
     assert!(reply.starts_with("revised 'force-old'"), "{reply}");
     assert!(reply.contains("dropped the tag 'no-literal:force pushing leaves no fixed text in the command'"), "{reply}");
     let item = get(&mut mcp, "force-old");
@@ -370,7 +348,6 @@ fn a_revise_never_wires_a_derived_tooth_silently() {
 
     // revise of the note: not wired, the reply names the check, nothing stored.
     let reply = mcp.call("revise", json!({"id": "hook-advice", "text": advice}));
-    println!("revise advice: {reply}");
     assert!(reply.starts_with("REFUSED: THOR built a tooth from your own text and it bites"), "{reply}");
     assert!(reply.contains("Hang it: check_kind forbidden, check_literals ['--uninstall']"), "{reply}");
     let item = get(&mut mcp, "hook-advice");

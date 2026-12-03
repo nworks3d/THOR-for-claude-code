@@ -1,13 +1,12 @@
-//! Q24, end to end through the real compiled `mcp` binary: an OLD contains
-//! check whose text does not name its literal counts as a tooth once THOR's
-//! retest finds it biting in the registered working copy - and the mark that
-//! says so, with the fragment it guards, is THOR's alone.
+//! An old contains check, end to end through the real compiled `mcp` binary: an OLD contains
+//! check whose text does not name its literal counts as a tooth once THOR's retest finds it
+//! biting in the registered working copy - and the mark that says so, with the fragment it
+//! guards, is THOR's alone.
 //!
-//! The owner's decision this pins down: A4 stays in force for every new write
-//! and every revise that sets or changes a check; the old stock gets a
-//! one-time exemption only while its check, text and anchors stand as they
-//! stood at the recorded cutoff; the guarded fragment is shown to every
-//! reader in a form no writer can set, clear or forge.
+//! What this pins: the rule that a check's literal is named in the text stays in force for every
+//! new write and every revise that sets or changes a check; the old stock gets a one-time
+//! exemption only while its check, text and anchors stand as they stood at the recorded cutoff;
+//! the guarded fragment is shown to every reader in a form no writer can set, clear or forge.
 
 mod common;
 

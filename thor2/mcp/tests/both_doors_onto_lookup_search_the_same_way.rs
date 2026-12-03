@@ -2,25 +2,14 @@
 //! the `serve search` CLI (what a person uses at a terminal). They must
 //! answer the same question the same way.
 //!
-//! Why: found on the owner's first real day with 2.0
-//! His own benchmark for the whole tool is "ask me about the
-//! BBQ recipes in my memory, in the middle of a coding session". Asked
-//! through the agent for "bbq recept" it answered NOTHING. The identical
-//! question at the terminal answered fine.
+//! Why: a two-word question such as "bbq recept" must find a stored note through the agent's
+//! tool as it does at the terminal. The CLI calls `lookup::search_best_effort` (letter AND
+//! meaning); a tool that called `lookup::search` (letter only, a substring match on the whole
+//! query string) would find nothing for it, while every single-word question kept working.
 //!
-//! Neither door was broken on its own. They had simply drifted: the CLI
-//! called `lookup::search_best_effort` (letter AND meaning), the MCP tool
-//! called `lookup::search` (letter only, a substring match on the WHOLE
-//! query string). No stored item contains the literal text "bbq recept", so
-//! the two-word question found nothing - while every single-word question
-//! kept working, which is exactly what makes this kind of drift survive.
-//! The agent is the door he actually uses.
-//!
-//! This is the R6 family: one behaviour, two implementations, free to
-//! disagree. A grep is the same instrument this workspace already uses for
-//! `Kind::can_fire` and for the normalisation rule, and for the same reason -
-//! the property is "there is no second way of doing this", which no
-//! ordinary unit test can observe.
+//! The property is "there is no second way of doing this", which no ordinary unit test can
+//! observe, so a grep over the sources is the instrument, as it is for `Kind::can_fire` and for
+//! the normalisation rule.
 
 use std::path::Path;
 

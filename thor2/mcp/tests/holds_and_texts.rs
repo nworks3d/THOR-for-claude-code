@@ -18,8 +18,8 @@ fn orientation(id: &str, project: &str) -> serde_json::Value {
     })
 }
 
-/// THE CONTROL: the same seven notes in a git project are warned about, so the
-/// test above can fail.
+/// The control for the test below: the same seven notes in a git project are warned about, so
+/// that test can fail.
 #[test]
 fn a_git_project_is_still_warned_about_a_crowded_project_binding() {
     let dir = tempfile::tempdir().unwrap();
@@ -54,6 +54,12 @@ fn a_folder_for_a_subject_never_warns_that_a_note_may_never_be_shown() {
 /// plain words with what to tell the person, never a bare "store error".
 #[test]
 fn a_memory_file_that_cannot_be_written_says_so_plainly() {
+    // Whatever the privilege this runs with, SQLite's wording for a file it cannot write is
+    // answered in the plain words, and any other store error is not.
+    let unwritable = model::store::WriteError::Store(anyhow::anyhow!("attempt to write a readonly database"));
+    assert_eq!(unwritable.to_string(), model::store::UNWRITABLE_STORE_TEXT);
+    let other = model::store::WriteError::Store(anyhow::anyhow!("something else broke"));
+    assert!(other.to_string().starts_with("store error:"), "{other}");
     let dir = tempfile::tempdir().unwrap();
     let db = store(dir.path(), &["demo"]);
     let work = dir.path().join("work");
@@ -64,11 +70,11 @@ fn a_memory_file_that_cannot_be_written_says_so_plainly() {
     assert!(ok.starts_with("stored"), "fixture: {ok}");
     drop(mcp);
     set_read_only(&db, true);
-    // A superuser (root in a container) writes a read-only file anyway, so
-    // there is nothing to test there.
+    // A superuser (root in a container) writes a read-only file anyway, so the file itself cannot
+    // be made unwritable there; the wording above is the part that still holds.
     if std::fs::OpenOptions::new().append(true).open(&db).is_ok() {
         set_read_only(&db, false);
-        eprintln!("skipped: this user can write a read-only file (running as root)");
+        eprintln!("this user can write a read-only file (running as root): only the wording was checked");
         return;
     }
     let mut mcp = Mcp::start(&db, &work);

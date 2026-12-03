@@ -13,10 +13,36 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use model::item::{Item, Kind};
 use thor_core::event_store::{EventKind, EventStore};
+
+/// The sandbox home folder: empty, shared by every test of one test program, and never inside
+/// the real home folder.
+fn sandbox_home() -> &'static Path {
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mcp-test-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).expect("create the sandbox home folder");
+        home
+    })
+}
+
+/// Point a program under test at `home` for everything it reads from the machine, and at the
+/// isolated git configuration: it never reads the real Claude Code folder or the real user data.
+pub fn sandbox(command: &mut Command, home: &Path) {
+    command
+        .env("USERPROFILE", home)
+        .env("HOME", home)
+        .env("APPDATA", home.join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local").join("share"))
+        .env_remove("CLAUDE_CONFIG_DIR");
+    thor_core::test_support::git::apply(command);
+}
 
 /// Two UUID-shaped session ids: the corpus of real calls reads only those.
 pub const OTHER_SESSION: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
@@ -38,7 +64,8 @@ pub struct Start<'a> {
     /// Extra arguments (a replica's `--http`, `--capture-inbox`).
     pub args: Vec<String>,
     /// A home folder for the server (`USERPROFILE` and `HOME`): where it
-    /// looks for Claude Code's transcripts (`<home>/.claude/projects`).
+    /// looks for Claude Code's transcripts (`<home>/.claude/projects`). `None`
+    /// is the sandbox home, an empty folder: a server never reads the real one.
     pub home: Option<&'a Path>,
 }
 
@@ -54,9 +81,7 @@ impl Mcp {
         if let Some(session) = start.session {
             cmd.env("CLAUDE_CODE_SESSION_ID", session);
         }
-        if let Some(home) = start.home {
-            cmd.env("USERPROFILE", home).env("HOME", home);
-        }
+        sandbox(&mut cmd, start.home.unwrap_or(sandbox_home()));
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("spawn mcp");
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
@@ -310,7 +335,9 @@ pub struct Replica {
 
 impl Replica {
     pub fn start(db: &Path, inbox: &Path) -> Replica {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mcp"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mcp"));
+        sandbox(&mut command, sandbox_home());
+        let mut child = command
             .arg("--db")
             .arg(db)
             .args(["--http", "127.0.0.1:0", "--capture-inbox"])
@@ -418,17 +445,21 @@ pub fn queued(inbox: &Path) -> Vec<thor_core::inbox::InboxOp> {
 // The tool_use line first, then the
 // call (carrying `_meta`), then the hook's attachments, then the result.
 
-/// The `serve` binary built beside `mcp`. A plain message when it is not
-/// there: no test here ever skips.
-pub fn serve_exe() -> PathBuf {
-    let exe = Path::new(env!("CARGO_BIN_EXE_mcp")).with_file_name(format!("serve{}", std::env::consts::EXE_SUFFIX));
+/// A binary built beside `mcp` in the same target folder. A plain message when it is not there:
+/// no test here ever skips.
+pub fn sibling_exe(name: &str) -> PathBuf {
+    let exe = Path::new(env!("CARGO_BIN_EXE_mcp")).with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     assert!(
         exe.is_file(),
-        "the serve binary is not built beside mcp ({}) - build it first with the same CARGO_TARGET_DIR: \
-         cargo build -p serve --bins",
+        "the {name} binary is not built beside mcp ({}) - build every binary first with the same CARGO_TARGET_DIR: cargo build --bins",
         exe.display()
     );
     exe
+}
+
+/// The `serve` binary built beside `mcp`.
+pub fn serve_exe() -> PathBuf {
+    sibling_exe("serve")
 }
 
 /// One Claude Code session, simulated: its store, its home folder (where the
@@ -481,12 +512,12 @@ impl Session {
 
     /// Run THOR's hook with `payload` on stdin, as Claude Code runs it.
     pub fn hook(&self, payload: serde_json::Value) -> String {
-        let mut child = Command::new(serve_exe())
+        let mut command = Command::new(serve_exe());
+        sandbox(&mut command, &self.home);
+        let mut child = command
             .arg("--db")
             .arg(&self.db)
             .arg("hook")
-            .env("USERPROFILE", &self.home)
-            .env("HOME", &self.home)
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

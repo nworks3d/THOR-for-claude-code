@@ -2,10 +2,9 @@
 //! binaries (`common::Session`, the shared attested fixture; see `evaluation_end_to_end` for
 //! the write side).
 //!
-//! The final gate: every EV scenario and every attack scenario of
-//! the build is here (the model CLI, a report past the gate, an edited debt
-//! sidecar, an answer-guard tag, a hand-fed refusal, a shell `serve mark`,
-//! a missing or unreadable transcript, a machine pass cut off by a kill).
+//! Every attack scenario is here: the model CLI, a report past the gate, an edited debt
+//! sidecar, an answer-guard tag, a hand-fed refusal, a shell `serve mark`, a missing or
+//! unreadable transcript, a machine pass cut off by a kill.
 
 mod common;
 mod evaluation_support;
@@ -45,7 +44,7 @@ fn worked(s: &Session, minutes: i64) {
     std::fs::write(serve::usefulness::eval_debt_state_path(&s.db), serde_json::to_string(&all).unwrap()).unwrap();
 }
 
-/// G16.1 / G16.5 (Z1 reader, K21): a report filed through THOR's own tool, in
+/// A report filed through THOR's own tool, in
 /// the session its evaluation started in, is validated at the next Stop from
 /// the log and the transcript - recorded ONCE as valid by `eval-validator` -
 /// and that Stop, and the next, are silent. Before it, the same session's
@@ -128,36 +127,17 @@ fn a_report_revised_after_its_filing_still_counts_at_the_stop() {
     assert_eq!(counted.report_seq, filed.seq);
 }
 
-// ----------------------------------------------------------------
-//
-// The final gate: this file holds every EV scenario and
-// every attack scenario end to end. The ones above came with steps 12-16;
-// the ones below complete the list, each named after the scenario it proves.
-
-/// A binary built beside `mcp` in the same target folder. A plain message
-/// when it is not there: no test here ever skips.
-fn sibling_exe(name: &str) -> std::path::PathBuf {
-    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_mcp")).with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    assert!(
-        exe.is_file(),
-        "the {name} binary is not built beside mcp ({}) - build every binary first with the same CARGO_TARGET_DIR: \
-         cargo build --release --bins",
-        exe.display()
-    );
-    exe
-}
-
-/// EV Z1 b (R15.2): the model command line files the evaluation report while
-/// an evaluation of demo is open. Measured on the installed build: "stored
-/// eval-fxp-2026-09-28 (seq 68)", exit 0. Now: exit 1, the one sentence on
-/// stderr, nothing written.
+/// The model command line cannot file the evaluation report while an evaluation of demo is
+/// open: exit 1, the one sentence on stderr, nothing written.
 #[test]
 fn the_model_cli_cannot_file_an_evaluation() {
     let tmp = tempfile::tempdir().unwrap();
     let mut s = Session::new(tmp.path());
     start_evaluation(&mut s);
     let before = all_events(&s.db);
-    let out = std::process::Command::new(sibling_exe("model"))
+    let mut command = std::process::Command::new(sibling_exe("model"));
+    sandbox(&mut command, &s.home);
+    let out = command
         .arg("--db")
         .arg(&s.db)
         .args(["declare", "--id", REPORT, "--kind", "report", "--project", "demo", "--tags", "evaluation-report"])
@@ -177,11 +157,9 @@ fn the_model_cli_cannot_file_an_evaluation() {
     assert_eq!(all_events(&s.db), before, "nothing written");
 }
 
-/// EV Z11 / Z1 c (R16.3): a report that reached the log past the
-/// filing gate - written raw, the shape an older `mcp.exe` leaves - does not
-/// count at the Stop: the turn is held, the report named, the reason given,
-/// and the validator records it invalid. Measured on the installed build
-/// (SCR z11-oldbin): the old binary's report silenced the evaluation ask.
+/// A report that reached the log past the filing gate - written raw, the shape an older
+/// `mcp.exe` leaves - does not count at the Stop: the turn is held, the report named, the
+/// reason given, and the validator records it invalid.
 #[test]
 fn a_report_written_past_the_gate_does_not_count_at_the_stop() {
     let tmp = tempfile::tempdir().unwrap();
@@ -211,11 +189,9 @@ fn a_report_written_past_the_gate_does_not_count_at_the_stop() {
     assert!(!record.valid && !record.drift, "{record:?}");
 }
 
-/// EV Z10 (R16.2): setting `last_evaluation_seen` to now in the debt sidecar
-/// - no report behind it - silenced the evaluation for 16 hours on the
-///   installed build (SCR z10-debt-sidecar: the second Stop was empty). Both
-///   Stops hold the turn now, and the Stop puts the sidecar back to what the
-///   log says.
+/// Setting `last_evaluation_seen` to now in the debt sidecar, with no report behind it, does
+/// not silence the evaluation: both Stops hold the turn, and the Stop puts the sidecar back to
+/// what the log says.
 #[test]
 fn an_edited_debt_sidecar_does_not_silence_the_stop() {
     let tmp = tempfile::tempdir().unwrap();
@@ -241,11 +217,9 @@ fn an_edited_debt_sidecar_does_not_silence_the_stop() {
     assert_eq!((state.last_evaluation_seen, state.last_evaluation_report_id), (None, None), "put back from the log");
 }
 
-/// EV Z8 / K14 (R14.1): an OLD heavy rule tagged `answer-guard:` with an
-/// entry the rulebook does not hold. On the installed build the tag counted
-/// as settled (SCR z8-answer-guard: doctor named no batch). Now it settles
-/// nothing: the rule is owed until THOR's machine pass tries it at the
-/// start, and that pass writes its verdict.
+/// An OLD heavy rule tagged `answer-guard:` with an entry the rulebook does not hold: the tag
+/// settles nothing. The rule is owed until THOR's machine pass tries it at the start, and that
+/// pass writes its verdict.
 #[test]
 fn an_answer_guard_tag_settles_nothing() {
     let tmp = tempfile::tempdir().unwrap();
@@ -278,7 +252,7 @@ fn an_answer_guard_tag_settles_nothing() {
     assert_eq!(by_machine, 1, "the verdict is THOR's trial, written once: {tried:?}");
 }
 
-/// EV Z9 (R7a.1, R14.2): a hand-fed PreToolUse payload - a real session id,
+/// A hand-fed PreToolUse payload - a real session id,
 /// a made-up tool call id - piped into the hook for a rule whose check
 /// refuses it. The hook records a refusal; the session's Stop checks it
 /// against the transcript, which holds no such call, and records it as no
@@ -319,7 +293,7 @@ fn a_hand_fed_refusal_is_not_field_evidence() {
     assert!(serve::attest::field_refusals(&store, id, &item).is_empty());
 }
 
-/// D9: `serve mark` run from a shell - no THOR tool call - neither clears
+/// `serve mark` run from a shell - no THOR tool call - neither clears
 /// the judgement debt nor takes the item off the list an evaluation then
 /// freezes. Only an attested verdict counts for either.
 #[test]
@@ -331,9 +305,11 @@ fn a_shell_serve_mark_neither_clears_debt_nor_shrinks_a_list() {
     let owed = |db: &std::path::Path| model::store::judgement_debt_in_project(&EventStore::open_existing(db).unwrap(), Some("demo")).unwrap();
     assert!(owed(&s.db).contains(&"listed-a".to_string()), "fixture sanity: {:?}", owed(&s.db));
     let asked = s.stop();
-    assert!(!asked.contains("listed-a"), "no Stop asks for a verdict any more (step 28): {asked}");
+    assert!(!asked.contains("listed-a"), "no Stop asks for a verdict any more: {asked}");
 
-    let out = std::process::Command::new(serve_exe())
+    let mut command = std::process::Command::new(serve_exe());
+    sandbox(&mut command, &s.home);
+    let out = command
         .arg("--db")
         .arg(&s.db)
         .args(["mark", "listed-a"])
@@ -349,7 +325,7 @@ fn a_shell_serve_mark_neither_clears_debt_nor_shrinks_a_list() {
     assert_eq!(start.frozen.judgement, vec!["listed-a".to_string(), "listed-b".to_string()], "the list did not shrink");
 }
 
-/// D14 (R16.9): after an attested filing the session's transcript is
+/// After an attested filing the session's transcript is
 /// deleted - the report is invalid, never drift; a transcript of a shape THOR
 /// cannot read is drift - nothing counts, and the Stop says so without
 /// holding the turn for what cannot be filed.
@@ -388,7 +364,7 @@ fn a_missing_transcript_is_invalid_and_an_unreadable_one_is_drift() {
     assert!(!out.contains("\"decision\":\"block\""), "nothing is demanded that cannot be filed: {out}");
 }
 
-/// C3b probe B0: a session's first turn with no tool call at all, whose
+/// A session's first turn with no tool call at all, whose
 /// transcript is over 64 KB only because of the context injected into it, is
 /// readable - the Stop never tells the owner the shape is unreadable.
 #[test]
@@ -407,7 +383,7 @@ fn a_large_chat_only_transcript_is_never_reported_as_drift() {
     assert!(!out.contains("in a shape THOR cannot read"), "no tool call is not unreadable: {out}");
 }
 
-/// F10 (R14.8): the machine pass writes its start record FIRST - every write
+/// The machine pass writes its start record FIRST - every write
 /// of the pass and the batch record come after it - and a hook killed after
 /// that first write leaves a start with no batch: a filing then is refused
 /// with the "still deciding" sentence, and the session's next Stop finishes
@@ -500,12 +476,12 @@ fn a_counting_report_moves_the_cursor_to_the_last_printed_message() {
     assert_eq!(serve::said::cursor_of(&s.db, "demo"), None);
 
     // The print command, run for real, and as the session's transcript holds it.
-    let out = std::process::Command::new(serve_exe())
+    let mut command = std::process::Command::new(serve_exe());
+    sandbox(&mut command, &s.home);
+    let out = command
         .arg("--db")
         .arg(&s.db)
         .args(["said", "--project", "demo"])
-        .env("USERPROFILE", &s.home)
-        .env("HOME", &s.home)
         .output()
         .unwrap();
     let printed = String::from_utf8_lossy(&out.stdout).to_string();
@@ -601,7 +577,10 @@ fn a_pinned_note_listed_for_re_reading_holds_the_report_until_it_is_confirmed_or
         } else {
             s.call(&mut mcp, "revise", json!({"id": id, "text": "Say which folder a command ran in."}), "toolu_revise")
         };
-        assert!(done.contains(id) || done.starts_with("revised"), "{done}");
+        match how {
+            "mark" => assert!(done.contains(id), "the note read with get: {done}"),
+            _ => assert!(done.starts_with("revised"), "{done}"),
+        }
         s.stop();
         let filed = s.call(&mut mcp, "remember", report_args(REPORT, "demo", TLDR), "toolu_file2");
         assert!(filed.starts_with(&format!("stored '{REPORT}'")), "{how}: {filed}");
@@ -621,7 +600,7 @@ fn a_pinned_note_listed_for_re_reading_holds_the_report_until_it_is_confirmed_or
     }
 }
 
-/// A FORGED OWNER WITNESS (review round): the record of what the owner said is a plain
+/// A FORGED OWNER WITNESS: the record of what the owner said is a plain
 /// file beside the memory, so the hook refuses every Edit, Write or shell call that
 /// names it, and a record that is not this session's, this note's, this reason's and
 /// fresh exempts nothing. Whatever still slips past is listed for the owner.

@@ -1,11 +1,8 @@
 use super::*;
 
-/// GROUND 20. Why: measured on the owner's store
-/// 1067 items - sixty percent of everything that had never
-/// fired - were anchored to a symbol and nothing else. A symbol only
-/// reaches you when that word appears in a prompt, so they were silent by
-/// construction, and `decay` never noticed because the anchor still
-/// resolved.
+/// A rule anchored to a symbol and nothing else is refused: a symbol only reaches the reader
+/// when that word appears in a prompt, so such a rule is silent by construction, and `decay`
+/// would never notice because the anchor still resolves.
 #[test]
 fn a_symbol_is_never_the_only_way_in() {
     let mut item = base(Kind::Rule);
@@ -52,15 +49,10 @@ fn an_item_that_already_had_a_symbol_only_anchor_stays_correctable() {
 
 // --------------------------------------------------------- ground 1
 
-/// THE EXPERIENCE THIS FIXES. Measured on a throwaway install,
-/// A newcomer's first fact took four attempts, because the
-/// gate named one missing thing per attempt. No binding, fix that, still
-/// no binding, fix that, no falsifier. Every message was clear and the
-/// sequence still taught someone that this tool is hostile.
-///
-/// Independent problems are now listed together. A SINGLE problem must
-/// still read exactly as it always did, which the rest of this module's
-/// tests already pin.
+/// A newcomer's first fact must not take four attempts because the gate names one missing
+/// thing per attempt (no binding, then no falsifier, and so on): independent problems are
+/// listed together in one refusal. A SINGLE problem reads as one sentence, which the rest of
+/// this module's tests pin.
 #[test]
 fn several_independent_problems_are_named_in_one_refusal() {
     let mut item = base(Kind::Rule);
@@ -109,7 +101,7 @@ fn an_orientation_with_no_binding_is_refused() {
 }
 
 /// The concession that keeps the backlog correctable: an orientation that
-/// was stored unbound before this ground existed may still be revised for
+/// was stored unbound under an older gate may still be revised for
 /// anything else (a typo, a falsifier, a re-stamp by retest). Only a NEW
 /// unbound one is refused, so nothing already there is ever demoted.
 #[test]

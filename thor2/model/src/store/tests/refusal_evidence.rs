@@ -206,9 +206,8 @@ fn the_filing_refusal_names_the_retest_command_on_this_store() {
     assert!(!text.contains("trial_check"), "no field that does not exist any more: {text}");
 }
 
-/// Fix 3: a reason saying nothing can catch the mistake never settles a
-/// rule whose own check can refuse - the check is the answer, and the
-/// reason beside it contradicts it.
+/// A reason saying nothing can catch the mistake never settles a rule whose own check can
+/// refuse: the check is the answer, and the reason beside it contradicts it.
 #[test]
 fn a_reason_beside_a_refusing_check_never_settles_the_filing() {
     let mut store = EventStore::in_memory().unwrap();
@@ -225,9 +224,8 @@ fn a_reason_beside_a_refusing_check_never_settles_the_filing() {
     assert!(refusal.problem.contains("rc-rule"), "{}", refusal.problem);
 }
 
-/// Fix 3: the write gate refuses hanging a refusing check beside such a
-/// reason, or adding the reason beside the check - and leaves a rule that
-/// already carried both correctable.
+/// The write gate refuses hanging a refusing check beside such a reason, or adding the reason
+/// beside the check - and leaves a rule that already carried both correctable.
 #[test]
 fn the_write_gate_refuses_a_refusing_check_and_a_reason_introduced_together() {
     let mut store = EventStore::in_memory().unwrap();
@@ -256,12 +254,9 @@ fn the_write_gate_refuses_a_refusing_check_and_a_reason_introduced_together() {
     revise(&mut store, "s", "l", "a", &pinned, &corrected).expect("dropping the reason corrects it");
 }
 
-/// A-2eeb was refused for carrying a working
-/// check beside a reason saying nothing can catch its mistake, while
-/// b-2a644 kept exactly that pair through a reword - the gate ran only when
-/// a revise touched the check or the tags, and never counted a contains
-/// check as one that refuses. Now a text-only revise of an item that
-/// carries both is held to it too, and a contains check counts.
+/// A text-only revise of an item that carries a working check beside a reason saying nothing
+/// can catch its mistake is held to the same refusal as a revise of the check or the tags, and
+/// a contains check counts as one that refuses.
 #[test]
 fn a_text_revise_of_a_rule_carrying_a_check_and_a_reason_is_refused() {
     let mut store = EventStore::in_memory().unwrap();
@@ -284,8 +279,8 @@ fn a_text_revise_of_a_rule_carrying_a_check_and_a_reason_is_refused() {
     assert!(err.to_string().contains("one of the two is wrong"), "a contains check counts too: {err}");
 }
 
-/// Fix 1: an open point tagged onto the rule itself counts for nothing,
-/// so the write gate says so and names the recipe that counts.
+/// An open point tagged onto the rule itself counts for nothing, so the write gate says so and
+/// names the recipe that counts.
 #[test]
 fn an_open_point_tag_on_the_rule_itself_is_refused_with_the_recipe() {
     let mut store = EventStore::in_memory().unwrap();
