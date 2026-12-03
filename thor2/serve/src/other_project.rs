@@ -167,9 +167,9 @@ pub fn project_only_note(store: &thor_core::event_store::EventStore, item: &mode
 }
 
 /// Is the folder a session runs in a topic folder (a plain folder with its own marker, no git
-/// repository)? Measured on a copy of a real store: with every unpinned rule and
-/// note of a big code project bound to it, 72% to 88% of its prompts shared a word with at
-/// least one, so the project binding is read at a prompt only in topic folders.
+/// repository)? With every unpinned rule and note of a big code project bound to it, most of
+/// its prompts would share a word with at least one, so the project binding is read at a
+/// prompt only in topic folders.
 pub fn is_topic_folder(cwd: &std::path::Path) -> bool {
     model::checkout::plain_root(cwd).is_some()
 }
@@ -339,6 +339,138 @@ mod folderless_line_tests {
             assert!(line.contains("make a folder named 'Tuinhuis' inside the person's Documents folder"), "{line}");
             assert!(!line.contains("it never comes up by themselves"), "{line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod project_notice_tests {
+    use super::*;
+    use crate::input::ServeInput;
+    use crate::live::LiveItem;
+    use model::item::{Binding, Item, Kind, TargetKind};
+
+    /// An orientation of `project` whose only binding is the project itself.
+    fn project_note(id: &str, project: &str, text: &str) -> Item {
+        Item {
+            id: id.to_string(),
+            kind: Kind::Orientation,
+            text: text.to_string(),
+            bindings: vec![Binding::Target { kind: TargetKind::Project, value: project.to_string() }],
+            severity: None,
+            project: Some(project.to_string()),
+            tags: vec![],
+            expires: None,
+            key: None,
+            falsifier: Some("the note turns out to be wrong".to_string()),
+            check: None,
+        }
+    }
+
+    struct Fx {
+        dir: tempfile::TempDir,
+        store: EventStore,
+        notes: usize,
+    }
+
+    impl Fx {
+        fn new() -> Fx {
+            let dir = tempfile::tempdir().unwrap();
+            let store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+            Fx { dir, store, notes: 0 }
+        }
+
+        /// A code project (a git checkout) with its folder registered and one project-bound note.
+        fn code_project(&mut self, project: &str, text: &str) -> (PathBuf, Item) {
+            let folder = crate::test_fixtures::committed_checkout(&self.dir.path().join(project), project, &[("README.md", "x\n")], true);
+            crate::test_fixtures::register_raw(&mut self.store, project, "installer", &folder.to_string_lossy(), "2026-09-28T10:00:00Z");
+            (folder, self.note(project, text))
+        }
+
+        /// A subject folder (a marker, no git) registered for `project`.
+        fn topic_project(&mut self, project: &str, text: &str) -> (PathBuf, Item) {
+            let folder = self.dir.path().join(project);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(crate::project::MARKER_FILE_NAME), format!("{project}\n")).unwrap();
+            crate::test_fixtures::register_raw(&mut self.store, project, "installer", &folder.to_string_lossy(), "2026-09-28T10:00:00Z");
+            (folder, self.note(project, text))
+        }
+
+        fn note(&mut self, project: &str, text: &str) -> Item {
+            let id = if self.notes == 0 { format!("{}-note", project.to_lowercase()) } else { format!("{}-note-{}", project.to_lowercase(), self.notes) };
+            self.notes += 1;
+            let item = project_note(&id, project, text);
+            model::store::declare(&mut self.store, "s", "l", "a", &item).unwrap();
+            item
+        }
+    }
+
+    #[test]
+    fn a_known_project_named_in_a_prompt_is_found_with_its_folder_unless_it_is_the_sessions_own() {
+        let mut fx = Fx::new();
+        let (folder, _) = fx.code_project("Tuinhuis", "the shed key hangs behind the door");
+        let found = named_in_prompt(&fx.store, "wat staat er in Tuinhuis?", None).expect("the project is named");
+        assert_eq!((found.project.as_str(), found.folder.as_path()), ("Tuinhuis", folder.as_path()));
+        assert_eq!(named_in_prompt(&fx.store, "wat staat er in Tuinhuis?", Some("tuinhuis")), None, "the session's own project is no other project");
+        assert_eq!(named_in_prompt(&fx.store, "iets over de keuken", None), None);
+        assert_eq!(named_in_prompt(&fx.store, "", None), None);
+    }
+
+    #[test]
+    fn a_project_with_notes_and_no_folder_is_offered_a_folder_when_the_prompt_names_it() {
+        let mut fx = Fx::new();
+        fx.code_project("Tuinhuis", "the shed key hangs behind the door");
+        fx.note("Zolder", "the attic ladder sticks in winter");
+        fx.note("Zolder", "the attic window leaks when it rains from the east");
+        let folderless = folderless_projects(&fx.store);
+        assert_eq!(folderless, vec![Folderless { project: "Zolder".to_string(), notes: 2 }], "the registered project is not folderless");
+        let named = folderless_named_in_prompt(&fx.store, "wat weten we over de zolder?", None).expect("named by a plain word");
+        assert_eq!(named.project, "Zolder");
+        assert_eq!(folderless_named_in_prompt(&fx.store, "wat weten we over de zolder?", Some("Zolder")), None, "never the session's own");
+        assert_eq!(folderless_named_in_prompt(&fx.store, "wat weten we over de tuin?", None), None);
+    }
+
+    #[test]
+    fn a_note_bound_only_to_its_code_project_is_told_it_rarely_comes_back_and_a_topic_note_is_not() {
+        let mut fx = Fx::new();
+        let (_, code_note) = fx.code_project("Tuinhuis", "the shed key hangs behind the door");
+        let (_, topic_note) = fx.topic_project("Reizen", "the hotel in Porto is booked");
+        let said = project_only_note(&fx.store, &code_note).expect("a code project's note is told");
+        assert!(said.contains("bound only to the project 'Tuinhuis'") && said.contains("Bind it to the file, command or moment"), "{said}");
+        assert_eq!(project_only_note(&fx.store, &topic_note), None, "in a topic folder the project binding is how a note comes back");
+        let bound_elsewhere = Item { bindings: vec![Binding::Always], ..code_note };
+        assert_eq!(project_only_note(&fx.store, &bound_elsewhere), None, "a note with another binding is not told");
+    }
+
+    #[test]
+    fn the_project_notes_a_prompt_does_not_reach_are_left_out_and_the_ones_it_reaches_bring_the_project_target() {
+        let mut fx = Fx::new();
+        let (_, shed) = fx.topic_project("Tuinhuis", "the shed key hangs behind the door");
+        let attic = project_note("tuinhuis-attic", "Tuinhuis", "the attic ladder sticks in winter");
+        let live = |item: &Item| LiveItem { id: item.id.clone(), item: item.clone() };
+        let candidates = || vec![live(&shed), live(&attic)];
+
+        let mut input = ServeInput::default();
+        let kept = narrow_to_prompt(candidates(), "Tuinhuis", "what is hanging behind there", &mut input);
+        assert_eq!(kept.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["tuinhuis-note"], "only the note sharing a word stays");
+        assert!(input.targets.contains(&(TargetKind::Project, "Tuinhuis".to_string())), "the project target is added so the ranking shows it");
+
+        let mut none = ServeInput::default();
+        assert!(narrow_to_prompt(candidates(), "Tuinhuis", "completely unrelated question", &mut none).is_empty());
+        assert!(none.targets.is_empty(), "nothing reached, nothing added");
+
+        let mut named = ServeInput { targets: vec![(TargetKind::Project, "Tuinhuis".to_string())], ..Default::default() };
+        assert_eq!(narrow_to_prompt(candidates(), "Tuinhuis", "completely unrelated question", &mut named).len(), 2, "a prompt that typed the name narrows nothing");
+    }
+
+    #[test]
+    fn the_stop_hold_lists_the_known_folders_or_says_there_are_none() {
+        let none = stop_hold_text(&[]);
+        assert!(none.starts_with(HOLD_MARKER) && none.contains("No project folder is known yet."), "{none}");
+        let known = |n: usize| KnownFolder { project: format!("P{n}"), folder: PathBuf::from(format!("C:\\work\\p{n}")) };
+        let many: Vec<KnownFolder> = (0..KNOWN_FOLDERS_MAX + 3).map(known).collect();
+        let listed = stop_hold_text(&many);
+        assert!(listed.contains("P0 = C:/work/p0; P1 = C:/work/p1"), "{listed}");
+        assert!(listed.contains(&format!("P{} = ", KNOWN_FOLDERS_MAX - 1)) && !listed.contains(&format!("P{} = ", KNOWN_FOLDERS_MAX)), "{listed}");
     }
 }
 

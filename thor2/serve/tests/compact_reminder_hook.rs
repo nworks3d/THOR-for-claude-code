@@ -1,9 +1,8 @@
 //! Proof, against the REAL compiled `serve` binary (same style as
 //! `serve/tests/session_start_project_resolution.rs` and
-//! `serve/tests/subagent_hook_behavior.rs`), of the reminder added after a
-//! context compaction: a replay on two real sessions found the one real
-//! miss was a "done"/"tested" claim made right after a `/compact`, with
-//! nothing re-checked. Claude Code's own SessionStart payload carries
+//! `serve/tests/subagent_hook_behavior.rs`), of the reminder handed over after a
+//! context compaction, so a "done"/"tested" claim made right after a `/compact` is
+//! re-checked. Claude Code's own SessionStart payload carries
 //! `"source": "compact"` exactly then - see
 //! `serve::session_start::compact_reminder`'s own doc comment for the rest
 //! of the reasoning, including why the subagent check here is defense in
@@ -12,32 +11,22 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
-use model::item::{Binding, Item, Kind, Severity};
+use model::item::{Binding, Item, Severity};
 use model::store;
 use thor_core::event_store::EventStore;
 
+/// A standing rule. This file tests the compact reminder, not teeth, and a
+/// generic "standing rule N" has no literal to catch.
 fn always_rule(id: &str) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("standing rule {id}"),
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
-        project: None,
-        // Gate ground 11: this file tests the compact reminder, not teeth,
-        // and a generic "standing rule N" has no literal to catch.
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
-        expires: None,
-        key: None,
-        falsifier: Some(format!("standing rule {id} turns out to be wrong")),
-        check: None,
+        ..rules::rule_item(id, &format!("standing rule {id}"))
     }
-}
-
-fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let ran = hook::hook(db_path).run(stdin_payload);
-    (ran.status, ran.stdout.into_bytes(), ran.stderr.into_bytes())
 }
 
 fn session_start_payload(fields: serde_json::Value) -> String {
@@ -63,10 +52,7 @@ fn a_compact_sessionstart_in_the_main_session_includes_the_reminder() {
     seed_store(&db_path, "g1");
 
     let payload = session_start_payload(serde_json::json!({"source": "compact"}));
-    let (status, stdout, stderr) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    assert!(stderr.is_empty());
-    let out = String::from_utf8(stdout).unwrap();
+    let out = hook::run_hook(&db_path, &payload);
     assert!(out.contains("standing rule g1"), "the rules block must still be there: {out}");
     assert!(
         out.contains(serve::session_start::COMPACT_REMINDER),
@@ -82,10 +68,7 @@ fn startup_resume_and_clear_sources_never_include_the_reminder() {
 
     for source in ["startup", "resume", "clear"] {
         let payload = session_start_payload(serde_json::json!({"source": source}));
-        let (status, stdout, stderr) = run_hook(&db_path, &payload);
-        assert_eq!(status.code(), Some(0));
-        assert!(stderr.is_empty());
-        let out = String::from_utf8(stdout).unwrap();
+        let out = hook::run_hook(&db_path, &payload);
         assert!(
             !out.contains(serve::session_start::COMPACT_REMINDER),
             "source {source} must never include the reminder, got: {out}"
@@ -103,10 +86,7 @@ fn a_subagent_payload_never_includes_the_reminder_even_with_source_compact() {
     // (see `payload_is_from_a_subagent`'s own doc comment in bin/serve/payload.rs) -
     // this is defense in depth, proven the same way regardless.
     let payload = session_start_payload(serde_json::json!({"source": "compact", "agent_id": "a1dca2c0feb7f44fb"}));
-    let (status, stdout, stderr) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    assert!(stderr.is_empty());
-    let out = String::from_utf8(stdout).unwrap();
+    let out = hook::run_hook(&db_path, &payload);
     assert!(
         !out.contains(serve::session_start::COMPACT_REMINDER),
         "a subagent payload must never include the reminder, got: {out}"
@@ -125,15 +105,11 @@ fn the_sessionstart_output_for_a_compact_payload_is_otherwise_unchanged() {
     seed_store(&db_path, "g4");
 
     let plain_payload = session_start_payload(serde_json::json!({"cwd": dir.path().to_string_lossy()}));
-    let (plain_status, plain_stdout, _) = run_hook(&db_path, &plain_payload);
-    assert_eq!(plain_status.code(), Some(0));
-    let plain_json: serde_json::Value = serde_json::from_slice(&plain_stdout).unwrap();
+    let plain_json = hook::hook(&db_path).run(&plain_payload).json_ok();
     let plain_block = plain_json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string();
 
     let compact_payload = session_start_payload(serde_json::json!({"source": "compact", "cwd": dir.path().to_string_lossy()}));
-    let (compact_status, compact_stdout, _) = run_hook(&db_path, &compact_payload);
-    assert_eq!(compact_status.code(), Some(0));
-    let compact_json: serde_json::Value = serde_json::from_slice(&compact_stdout).unwrap();
+    let compact_json = hook::hook(&db_path).run(&compact_payload).json_ok();
     let compact_block = compact_json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string();
 
     let compact_minus_reminder =
@@ -160,12 +136,10 @@ fn the_reminder_says_figures_from_the_summary_are_unverified_too() {
     for word in ["Numbers", "sizes", "names", "paths", "unverified", "measure them again before you state them"] {
         assert!(text.contains(word), "missing '{word}': {text}");
     }
-    assert!(text.len() < 600, "one short paragraph: {} bytes", text.len());
+    const SHORT_PARAGRAPH_BYTES: usize = 600;
+    assert!(text.len() < SHORT_PARAGRAPH_BYTES, "one short paragraph: {} bytes", text.len());
 }
 
-/// The longer reminder rides inside the session-start size budget: with far
-/// more standing rules than fit, the block still stays under what Claude Code
-/// shows whole, and it is the rules that give way, not the reminder.
 /// Writes `item` straight to the log, past the write gate: these fixtures build
 /// a store that ALREADY overflows the session start block (as an older store
 /// did), which the gate now refuses to create.
@@ -174,6 +148,9 @@ fn store_overflowing(s: &mut EventStore, item: &Item) {
     s.append_event("legacy", &item.id, "migration", thor_core::event_store::EventKind::FactCreated, &item.id, None, &body).unwrap();
 }
 
+/// The longer reminder rides inside the session-start size budget: with far
+/// more standing rules than fit, the block still stays under what Claude Code
+/// shows whole, and it is the rules that give way, not the reminder.
 #[test]
 fn the_longer_reminder_still_fits_the_session_start_budget() {
     let dir = tempfile::tempdir().unwrap();
@@ -188,9 +165,7 @@ fn the_longer_reminder_still_fits_the_session_start_budget() {
         }
     }
     let payload = session_start_payload(serde_json::json!({"source": "compact"}));
-    let (status, stdout, _) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    let json: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    let json = hook::hook(&db_path).run(&payload).json_ok();
     let block = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
     assert!(block.contains(serve::session_start::COMPACT_REMINDER), "the reminder is whole");
     assert!(block.len() <= serve::session_start::HOOK_OUTPUT_LIMIT_BYTES, "{} bytes", block.len());
@@ -214,15 +189,13 @@ fn a_failing_safety_copy_is_said_at_the_session_start() {
     };
     std::fs::write(dir.path().join("backup-state.json"), state(now - 2 * 86_400)).unwrap();
     let payload = session_start_payload(serde_json::json!({"source": "startup"}));
-    let (status, stdout, _) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    let out = String::from_utf8(stdout).unwrap();
+    let out = hook::hook(&db_path).run(&payload).stdout_ok();
     assert!(out.contains("the safety copy of the memory has been failing since") && out.contains("could not reach the remote"), "{out}");
     assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
 
     std::fs::write(dir.path().join("backup-state.json"), state(0)).unwrap();
-    let (_, stdout, _) = run_hook(&db_path, &payload);
-    assert!(!String::from_utf8(stdout).unwrap().contains("safety copy"), "a copy that works is not mentioned");
+    let out = hook::hook(&db_path).run(&payload).stdout_ok();
+    assert!(!out.contains("safety copy"), "a copy that works is not mentioned");
 }
 
 /// A ship to the other machine that failed for a reason other than "it does not answer" is said at
@@ -240,20 +213,21 @@ fn a_failed_ship_is_said_at_the_session_start() {
     let payload = session_start_payload(serde_json::json!({"source": "startup"}));
     let start = |text: String| {
         std::fs::write(dir.path().join("sync-ship-state.json"), text).unwrap();
-        String::from_utf8(run_hook(&db_path, &payload).1).unwrap()
+        hook::hook(&db_path).run(&payload).stdout_ok()
     };
     let out = start(state(Some("receiver rejected the shared secret (401)"), now - 60));
-    assert!(out.contains("failed on 20") && out.contains("shared secret (401)") && out.contains("Next step"), "{out}");
+    let attempt_date: String = serve::time::iso8601_from_unix(now - 60).chars().take(10).collect();
+    assert!(out.contains(&format!("failed on {attempt_date}")) && out.contains("shared secret (401)") && out.contains("Next step"), "{out}");
     assert!(out.contains("standing rule g1"), "the rules block is still there: {out}");
     assert!(!start(state(None, now - 60)).contains("to the other machine failed"), "a ship that works is not mentioned");
     assert!(!start(state(Some("x"), now - 3 * 86_400)).contains("to the other machine failed"), "nothing has tried for days");
 }
 
 fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
-    hook::hook(db_path).env("CLAUDE_CODE_ENTRYPOINT", entrypoint).run(stdin_payload).stdout
+    hook::hook(db_path).env("CLAUDE_CODE_ENTRYPOINT", entrypoint).run(stdin_payload).stdout_ok()
 }
 
-/// AFTER A COMPACTION THE OWNER'S OWN LAST MESSAGES COME BACK, with the first
+/// After a compaction the owner's own last messages come back, with the first
 /// hook call that can carry them, once, so an assistant that lost the assignment in the summary does not propose again
 /// what the owner refused. Without a compaction nothing is handed back, and
 /// another session's message is never among them.
@@ -304,10 +278,7 @@ fn a_compact_start_on_a_healthy_store_shows_the_person_nothing() {
 
     for source in ["compact", "startup", "resume"] {
         let payload = session_start_payload(serde_json::json!({"source": source, "cwd": dir.path().to_string_lossy()}));
-        let (status, stdout, stderr) = run_hook(&db_path, &payload);
-        assert_eq!(status.code(), Some(0));
-        assert!(stderr.is_empty(), "{source}: {}", String::from_utf8_lossy(&stderr));
-        let json: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+        let json = hook::hook(&db_path).run(&payload).json_clean();
         let person = json.get("systemMessage").and_then(|m| m.as_str()).unwrap_or("");
         assert!(person.is_empty(), "{source}: the person was shown {person:?}");
         assert!(json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("standing rule g5"), "{source}");

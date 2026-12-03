@@ -112,4 +112,23 @@ mod tests {
         save(&db, "s", Seen { seq: 5, ..Default::default() }, 1_000 + 25 * 3600);
         assert_eq!(load(&db, "s").unwrap().at, 1_000 + 25 * 3600);
     }
+
+    /// A change in only one of `elsewhere`, `elsewhere_for` or `pending` is a change: the entry is
+    /// rewritten even within the day, so the next Stop reads what was set aside.
+    #[test]
+    fn a_change_only_in_what_was_set_aside_or_what_is_pending_is_written_within_the_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let base = Seen { seq: 5, ..Default::default() };
+        save(&db, "s", base.clone(), 1_000);
+        for changed in [
+            Seen { elsewhere: vec!["x".into()], ..base.clone() },
+            Seen { elsewhere: vec!["x".into()], elsewhere_for: Some("alpha".into()), ..base.clone() },
+            Seen { pending: vec!["p".into()], ..base.clone() },
+        ] {
+            save(&db, "s", changed.clone(), 2_000);
+            assert_eq!(load(&db, "s"), Some(Seen { at: 2_000, ..changed }), "rewritten with a fresh time");
+            save(&db, "s", base.clone(), 1_000);
+        }
+    }
 }

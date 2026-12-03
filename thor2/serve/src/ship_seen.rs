@@ -48,6 +48,8 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_796_000_000;
+    /// A session-start line stays short enough to read at a glance.
+    const MAX_LINE_BYTES: usize = 600;
 
     fn store(state: Option<serde_json::Value>) -> (tempfile::TempDir, std::path::PathBuf) {
         crate::failing_run::fixture(FILE, state)
@@ -59,9 +61,9 @@ mod tests {
             "completed_unix": NOW - 4 * 86_400, "last_attempt_unix": NOW - 600, "last_attempt_error": "receiver rejected the shared secret (401)"
         })));
         let line = session_line(&db, NOW).expect("a failed ship is said");
-        assert!(line.contains("failed on 20") && line.contains("shared secret (401)"), "{line}");
-        assert!(line.contains("the last copy that reached it is of 20") && line.contains("Next step"), "{line}");
-        assert!(line.is_ascii() && line.len() < 600, "{} bytes", line.len());
+        assert!(line.contains(&format!("failed on {}", date(NOW - 600))) && line.contains("shared secret (401)"), "{line}");
+        assert!(line.contains(&format!("the last copy that reached it is of {}", date(NOW - 4 * 86_400))) && line.contains("Next step"), "{line}");
+        assert!(line.is_ascii() && line.len() < MAX_LINE_BYTES, "{} bytes", line.len());
     }
 
     #[test]

@@ -2,12 +2,10 @@
 
 use super::*;
 
-/// Why: a program that is not an
-/// assistant now drives this memory's moment boundary too, and its own
-/// firings are recorded under a DIFFERENT actor - they must never count
-/// toward the judgement debt, since no assistant session was ever there
-/// to answer "did this belong where it fired" for them. An assistant's
-/// own firing (the default actor the hook stamps) must still count.
+/// A program that is not an assistant drives this memory's moment boundary too, and its own
+/// firings are recorded under a DIFFERENT actor. They never count toward the judgement debt,
+/// since no assistant session was there to answer "did this belong where it fired" for them.
+/// An assistant's own firing (the default actor the hook stamps) still counts.
 #[test]
 fn a_firing_under_another_actor_never_raises_the_count_while_an_assistant_firing_does() {
     let mut store = EventStore::in_memory().unwrap();

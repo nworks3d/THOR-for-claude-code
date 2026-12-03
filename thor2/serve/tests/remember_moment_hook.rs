@@ -69,10 +69,10 @@ fn a_namespaced_remember_call_serves_a_rule_bound_to_the_remember_moment() {
     let dir = tempfile::tempdir().unwrap();
     let db = fixture_with_remember_rule(dir.path());
 
-    let out = run_hook(&db, &tool_payload("s1", dir.path(), "mcp__47d4a877-5022-48ae-b05f-dfbe635261fc__remember"));
+    let out = run_hook(&db, &tool_payload("s1", dir.path(), "mcp__acme__remember"));
     let context = additional_context(&out);
     assert!(context.contains("remember-scope-rule"), "{context}");
-    assert!(context.contains("remember"), "the moment name itself should show up in the header: {context}");
+    assert!(context.contains("Before you do this - remember:"), "the moment name shows up in the header: {context}");
 }
 
 /// The other tool name this same detection must cover, on a differently
@@ -88,7 +88,7 @@ fn a_namespaced_revise_call_on_a_different_server_serves_the_same_rule() {
     assert!(context.contains("remember-scope-rule"), "{context}");
 }
 
-/// Why: an unrelated tool call - built-in, or a
+/// An unrelated tool call - built-in, or a
 /// namespaced call to a DIFFERENT tool on the very same server - serves a
 /// rule bound only to the Remember moment. The store's own fixture carries
 /// nothing else this call could possibly match, so any output at all here
@@ -101,7 +101,7 @@ fn an_unrelated_tool_call_serves_nothing() {
     let write_out = run_hook(&db, &tool_payload("s1", dir.path(), "Write"));
     assert!(write_out.trim().is_empty(), "an unrelated built-in tool must never serve a Remember-bound rule: {write_out}");
 
-    let lookup_out = run_hook(&db, &tool_payload("s2", dir.path(), "mcp__47d4a877-5022-48ae-b05f-dfbe635261fc__lookup"));
+    let lookup_out = run_hook(&db, &tool_payload("s2", dir.path(), "mcp__acme__lookup"));
     assert!(
         lookup_out.trim().is_empty(),
         "a different tool on the same MCP server must never serve a Remember-bound rule: {lookup_out}"

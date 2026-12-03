@@ -3,13 +3,11 @@
 //! `--file`'s own shorthand, and the withheld-item line
 //! (`render::render_text`) names ids that `why` really lists.
 //!
-//! Why: The withheld-item hint must not read
+//! The withheld-item hint must not read
 //! "run `serve why`" with nothing after it - not a flag `why`'s own parser
-//! required, and not even the file that made the block fire in the first
-//! place, so following it verbatim re-asked an EMPTY question instead of the
-//! one just answered. One session's own report on trying to guess past it:
-//! "the help command for what fires here had a different flag than the hint
-//! said: --file, not a path." `render`'s own test module
+//! requires, and not even the file that made the block fire in the first
+//! place, or following it verbatim would re-ask an EMPTY question instead of the
+//! one just answered. `render`'s own test module
 //! (`serve/src/render.rs`) proves the hint TEXT names the right flag at the
 //! unit level; this file proves the two things a unit test cannot: the real
 //! compiled parser actually accepts both forms, and running exactly what the
@@ -21,20 +19,20 @@ mod serve_bin;
 use serve_bin::serve_command;
 
 use intent::Action;
-use model::item::{Binding, Item, Kind, TargetKind};
+use model::item::{Binding, Item, Kind, TargetKind, MAX_ITEMS};
 use model::store;
 use std::path::Path;
 use std::process::Output;
 use thor_core::event_store::EventStore;
 
-/// Five genuinely different sentences, never a templated "fixture rule named
+/// One more than `MAX_ITEMS` genuinely different sentences, never a templated "fixture rule named
 /// X" - `model::store`'s near-duplicate refusal compares NORMALISED text
 /// within the same kind, and text that differs by only one embedded token
 /// (an id or a number) still reads as the same fact said twice. Same fixture
 /// shape `bin/serve.rs`'s own `crowd_a_moment` test helper uses for exactly
 /// this reason (several Rules competing for one pool without tripping that
 /// refusal).
-const DISTINCT_TEXTS: [&str; 5] = [
+const DISTINCT_TEXTS: [&str; MAX_ITEMS + 1] = [
     "a webhook retry backs off before it gives up entirely",
     "the estimator rounds a quote up to whole cents",
     "a spool label carries the batch it came from",
@@ -138,10 +136,9 @@ fn giving_both_the_positional_and_the_file_flag_is_refused() {
     assert!(!out.stderr.is_empty(), "the refusal must be explained: {out:?}");
 }
 
-/// THE FULL LOOP: the block that withheld items names their ids, in
-/// the real binary, and `why` lists exactly those items - the ids are real, not
-/// plausible-looking text. (The block names ids, not a command to run built from
-/// the whole tool call; it now names ids.)
+/// The block that withheld items names their ids, in the real binary, and `why` lists
+/// exactly those items - the ids are real, not plausible-looking text. (The block names
+/// ids, not a command to run built from the whole tool call.)
 ///
 /// Triggered through a `.env`-shaped path (`intent::from_path`'s own
 /// Credentials rule, "(^|/)\.env(\.|$)") rather than a Path-target anchor: the
@@ -153,8 +150,7 @@ fn the_ids_named_in_the_withheld_line_are_the_items_why_lists() {
     let db = dir.path().join("store.db");
     {
         let mut store = EventStore::new(&db).unwrap();
-        // One more than MAX_ITEMS (4), so the moment-of-action preview
-        // (`check`) withholds at least one.
+        // One more than MAX_ITEMS, so the moment-of-action preview (`check`) withholds one.
         for (i, text) in DISTINCT_TEXTS.iter().enumerate() {
             declare_moment_rule(&mut store, &format!("rule-{i}"), text, Action::Credentials);
         }
@@ -175,17 +171,17 @@ fn the_ids_named_in_the_withheld_line_are_the_items_why_lists() {
         .find(|l| l.contains("more item(s) apply here"))
         .unwrap_or_else(|| panic!("expected the withheld line: {check_text}"));
     assert!(!line.contains("serve.exe") && !line.contains(" why "), "the line must not be a command: {line}");
-    let hidden: Vec<String> = (0..5)
+    let hidden: Vec<String> = (0..DISTINCT_TEXTS.len())
         .map(|i| format!("rule-{i}"))
         .filter(|id| !check_text.lines().any(|l| l.starts_with("- [") && l.contains(&format!("[{id}]"))))
         .collect();
-    assert_eq!(hidden.len(), 1, "one of five is withheld: {check_text}");
+    assert_eq!(hidden.len(), 1, "one of the rules is withheld: {check_text}");
     assert!(line.contains(&hidden[0]), "the line must name the hidden id {}: {line}", hidden[0]);
 
     let why_out = run_why(&db, &["--file", "app/.env"]);
     assert!(why_out.status.success());
     let why_text = String::from_utf8(why_out.stdout).unwrap();
-    for i in 0..5 {
+    for i in 0..DISTINCT_TEXTS.len() {
         assert!(why_text.contains(&format!("rule-{i}")), "expected every fixture rule listed by why: {why_text}");
     }
 }

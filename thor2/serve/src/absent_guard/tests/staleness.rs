@@ -2,14 +2,9 @@ use super::*;
 
 // -------------------------------------------------- staleness sidecar
 
-/// Why: a content rule that matched the file being
-/// written and carried a check whose currency could not be proven (the
-/// anchored file was deleted or renamed) walks away in total silence -
-/// the exact moment doctrine says is the most informative one to observe
-/// is lost forever instead of recorded. Mirrors
-/// `a_rule_whose_anchored_path_no_longer_exists_never_blocks` above for
-/// the "still allows" half, then proves the new "and is recorded" half
-/// on top of it.
+/// A content rule that matched the file being written and carried a check whose
+/// currency could not be proven (the anchored file was deleted or renamed) is
+/// recorded in the staleness sidecar, and the write is still allowed.
 #[test]
 fn a_failing_currency_check_on_a_matching_content_rule_is_recorded_and_still_allows() {
     let dir = tempfile::tempdir().unwrap();
@@ -78,8 +73,7 @@ fn a_set_carrying_rule_whose_check_cannot_run_does_not_block_and_is_recorded_as_
 /// A rule whose currency HOLDS (and therefore blocks) must never also
 /// show up in the staleness sidecar - the two are mutually exclusive by
 /// construction, but worth pinning explicitly: a bug that recorded every
-/// candidate regardless of outcome would pass every test above
-/// undetected.
+/// candidate regardless of outcome would pass the recording tests.
 #[test]
 fn a_holding_content_check_that_blocks_is_not_recorded_as_stale() {
     let dir = tempfile::tempdir().unwrap();
@@ -91,12 +85,10 @@ fn a_holding_content_check_that_blocks_is_not_recorded_as_stale() {
     assert!(stale_in_content(&ranked, "NOTES.md", Some(dir.path())).is_empty());
 }
 
-/// Why: a rule that is not even a candidate for the
-/// file actually being written still ends up in the staleness sidecar -
-/// proven, like `a_forbidden_literal_written_to_a_different_file_is_not_
-/// blocked` above, through the SAME real matching pipeline
-/// (`live::candidates_for` + `rank::select`) surface 2 itself uses, for a
-/// file the item is not bound to at all.
+/// A rule that is not a candidate for the file being written is not recorded in
+/// the staleness sidecar: this goes through the same matching pipeline as the
+/// write guard (`live::candidates_for` + `rank::select`), for a file the item is
+/// not bound to at all.
 #[test]
 fn a_content_rule_that_does_not_match_the_file_is_not_recorded() {
     let dir = tempfile::tempdir().unwrap();
@@ -118,10 +110,8 @@ fn a_content_rule_that_does_not_match_the_file_is_not_recorded() {
     assert!(stale_in_content(&ranked, "OTHER.md", Some(dir.path())).is_empty());
 }
 
-/// Why: a rule that keeps failing to prove its own
-/// currency accumulates a new duplicate row every time instead of one
-/// row whose count grows - which would make the sidecar an ever-growing
-/// log instead of a small, readable ledger keyed by id.
+/// A rule that keeps failing to prove its own currency has one row whose count
+/// grows, so the sidecar stays a small ledger keyed by id and not a growing log.
 #[test]
 fn a_second_stale_occurrence_increments_the_count_instead_of_duplicating() {
     let finding = StaleFinding {
@@ -154,12 +144,9 @@ fn a_missing_or_corrupt_stale_sidecar_reads_as_empty() {
     assert!(read_stale("{ not json").is_empty());
 }
 
-/// Why: a sidecar written before `seq_at_record`
-/// existed fails to parse at all (or panics) once this field is added -
-/// backward compatibility for every existing on-disk sidecar. The
-/// missing field must read back as 0 ("since the beginning of the log"),
-/// never an error - see `StaleRecord::seq_at_record`'s own doc comment
-/// for why that default is the safe, fail-open direction.
+/// A sidecar written before `seq_at_record` existed still parses: the missing
+/// field reads back as 0 ("since the beginning of the log"), never an error (see
+/// `StaleRecord::seq_at_record` for why that default is the safe, fail-open one).
 #[test]
 fn a_stale_record_written_before_seq_at_record_existed_still_parses_and_defaults_to_zero() {
     let legacy = r#"{"r1":{"outcome":"failed","check":"Absent","file":"NOTES.md","count":1}}"#;
@@ -172,7 +159,7 @@ fn a_stale_record_written_before_seq_at_record_existed_still_parses_and_defaults
 /// a write landing inside a directory a rule protects, whose protected
 /// directory was itself deleted or renamed, is recorded - the exact
 /// moment `a_rule_whose_protected_path_no_longer_exists_never_blocks`
-/// above proves stays silent on the BLOCK side.
+/// shows stays silent on the BLOCK side.
 #[test]
 fn a_failing_currency_check_on_a_matching_location_rule_is_recorded_and_still_allows() {
     let dir = tempfile::tempdir().unwrap();
@@ -201,12 +188,10 @@ fn a_holding_location_check_that_blocks_is_not_recorded_as_stale() {
     assert!(stale_in_location(&items, "frozen/cli.rs", Some(dir.path())).is_empty());
 }
 
-/// Why: the location guard's own candidate pool is
-/// fetched WITHOUT narrowing by the actual file value (see this module's
-/// own top-of-file doc comment - only the target KIND narrows it), so
-/// skipping the containment check inside `stale_in_location` would flag
-/// every stale, Irreversible location rule in the whole store on every
-/// single write anywhere, however unrelated - noise, not observation.
+/// The location guard's candidate pool is narrowed only by the target KIND, not
+/// by the file value, so `stale_in_location` must check containment itself:
+/// without it every stale, Irreversible location rule in the store would be
+/// flagged on every write anywhere.
 #[test]
 fn a_location_rule_that_does_not_contain_the_file_is_not_recorded() {
     let dir = tempfile::tempdir().unwrap();
@@ -237,13 +222,10 @@ fn a_holding_dir_anchored_check_that_blocks_is_not_recorded_as_stale() {
     assert!(stale_in_dir_content(&items, "thor2/probe-scratch.md", Some(dir.path())).is_empty());
 }
 
-/// Why: the staleness scan must check CONTAINMENT
-/// before CURRENCY (the same deliberately-reversed order
-/// `stale_in_location`'s own
-/// `a_location_rule_that_does_not_contain_the_file_is_not_recorded` test
-/// pins, mirrored here) - a file outside the protected directory must
-/// never be recorded, even though the directory's own currency proof
-/// would also fail.
+/// The staleness scan checks CONTAINMENT before CURRENCY (as
+/// `a_location_rule_that_does_not_contain_the_file_is_not_recorded` pins for the
+/// location guard): a file outside the protected directory is never recorded,
+/// even though the directory's own currency proof would also fail.
 #[test]
 fn a_dir_anchored_rule_that_does_not_contain_the_file_is_not_recorded_as_stale() {
     let dir = tempfile::tempdir().unwrap();

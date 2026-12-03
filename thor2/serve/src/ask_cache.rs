@@ -387,4 +387,37 @@ mod tests {
         ask("s2", 1_000_100 + MAX_AGE_SECS);
         assert_eq!(owed_calls.get(), 4, "a new bug candidate file");
     }
+
+    /// Readings kept in one hour are not moved to an evaluation started in another hour: the
+    /// scope no longer matches, so `carry_over` leaves them as they are.
+    #[test]
+    fn readings_of_another_hour_are_not_carried_over_to_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut store) = store_in(dir.path());
+        let tip_before = store.cache_fingerprint().ok();
+        readings(&db, &store, "demo", "s1", 1_000_000, None, false, || "3 item(s)".to_string(), || None);
+        store.append_event("s", "l", "t", thor_core::event_store::EventKind::FactCreated, "P:start", None, "a").unwrap();
+
+        carry_over(&db, "demo", "s1", 1_000_000 + MAX_AGE_SECS, tip_before, "evaluation-start-demo-1");
+        let anchor = read_all(&db)["demo|s1"].anchor.clone();
+        assert!(anchor.starts_with("tip "), "readings of an earlier hour stay under their log position: {anchor}");
+
+        carry_over(&db, "demo", "s1", 1_000_000, tip_before, "evaluation-start-demo-1");
+        assert_eq!(read_all(&db)["demo|s1"].anchor, "start evaluation-start-demo-1", "the same hour moves them");
+    }
+
+    /// When more answers are kept than fit, the one made in the oldest hour goes first.
+    #[test]
+    fn the_answer_of_the_oldest_hour_is_the_one_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, store) = store_in(dir.path());
+        readings(&db, &store, "demo", "oldest", 1_000, None, false, || "x".to_string(), || None);
+        for n in 0..SLOTS_KEPT {
+            readings(&db, &store, "demo", &format!("newer-{n}"), 1_000_000, None, false, || "x".to_string(), || None);
+        }
+        let kept = read_all(&db);
+        assert_eq!(kept.len(), SLOTS_KEPT);
+        assert!(!kept.contains_key("demo|oldest"), "the oldest hour was evicted: {:?}", kept.keys().collect::<Vec<_>>());
+        assert!(kept.contains_key("demo|newer-0"), "the newer answers stay");
+    }
 }

@@ -1,16 +1,15 @@
-//! `respond::guard_verdict`'s `list_request_any_of` exemption (FALSE BLOCK A,
-//! reported by the owner from other sessions,) - end to end,
+//! `respond::guard_verdict`'s `list_request_any_of` exemption - end to end,
 //! through the real compiled `serve hook` binary, the same discipline every
 //! sibling Stop-hook test file in this directory uses
 //! (`response_guard_stop_hook.rs` for the plain BLOCK path,
 //! `response_guard_warn_stop_hook.rs` for the WARN tier).
 //!
-//! WHAT IS SPECIFICALLY UNTESTED ANYWHERE ELSE, and the entire reason this
-//! file exists rather than folding into `response_guard_stop_hook.rs`:
+//! What only this file exercises, and the reason it is not folded into
+//! `response_guard_stop_hook.rs`:
 //! `respond::last_user_prompt` (the pure JSONL parser) has its own unit
 //! tests in `respond.rs`, and `respond::guard_verdict`'s list exemption has
 //! its own unit tests there too, given the prompt text directly - but
-//! nothing before this file ever exercised
+//! nothing else exercises
 //! `serve/src/bin/serve.rs::last_user_prompt_from_payload`, the function
 //! that reads a Stop payload's `transcript_path`, reads THAT file off disk,
 //! and hands its text to the parser. A bug in that one function - the wrong
@@ -89,10 +88,9 @@ fn long_list_reply() -> String {
     s
 }
 
-/// Why: (FALSE BLOCK A), proven through the real
-/// binary's own transcript-reading code path, not just the pure parser: a
-/// list the owner explicitly asked for, read back out of a REAL transcript
-/// file via `transcript_path`, must not be blocked for its length.
+/// Proven through the real binary's own transcript-reading code path, not just
+/// the pure parser: a list the owner explicitly asked for, read back out of a
+/// REAL transcript file via `transcript_path`, is not blocked for its length.
 #[test]
 fn a_transcript_prompt_that_asked_for_a_list_exempts_a_genuinely_long_list_reply() {
     let (dir, db) = fresh_fixture();
@@ -110,7 +108,7 @@ fn a_transcript_prompt_that_never_asked_for_a_list_still_blocks_the_same_long_re
     let (dir, db) = fresh_fixture();
     let transcript = write_transcript(dir.path(), "Hoe los ik dit prestatieprobleem op?");
     let out = run_hook(&db, &stop_payload(&long_list_reply(), Some(&transcript)));
-    let v: serde_json::Value = serde_json::from_str(&out).expect("a decision JSON: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a decision JSON ({e}): {out}"));
     assert_eq!(v["decision"], "block", "{out}");
 }
 
@@ -123,7 +121,7 @@ fn an_unreadable_transcript_path_fails_open_and_the_length_rule_still_fires() {
     let (dir, db) = fresh_fixture();
     let missing = dir.path().join("this-file-does-not-exist.jsonl");
     let out = run_hook(&db, &stop_payload(&long_list_reply(), Some(&missing)));
-    let v: serde_json::Value = serde_json::from_str(&out).expect("a decision JSON: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a decision JSON ({e}): {out}"));
     assert_eq!(v["decision"], "block", "an unreadable transcript must not silently allow a long reply: {out}");
 }
 
@@ -135,6 +133,6 @@ fn an_unreadable_transcript_path_fails_open_and_the_length_rule_still_fires() {
 fn no_transcript_path_at_all_still_blocks_the_long_reply() {
     let (_dir, db) = fresh_fixture();
     let out = run_hook(&db, &stop_payload(&long_list_reply(), None));
-    let v: serde_json::Value = serde_json::from_str(&out).expect("a decision JSON: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a decision JSON ({e}): {out}"));
     assert_eq!(v["decision"], "block", "{out}");
 }

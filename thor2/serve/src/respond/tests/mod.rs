@@ -22,7 +22,7 @@ fn long(marker: &str) -> String {
     format!("{marker} {}", "x".repeat(700))
 }
 
-// ------------------------------------------------- a claim of checking needs evidence
+// ------------------------------------------------- checked claims need evidence
 //
 // Mirrors the live `checked-claim-needs-evidence` rule closely enough to
 // be a faithful regression test, without depending on the owner's own

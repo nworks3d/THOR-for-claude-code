@@ -287,9 +287,8 @@ mod tests {
         assert_eq!(status.declared_never_fired, 0);
     }
 
-    /// A serving count is a number to look at, never a retirement. Pins the
-    /// split the falsification forced: the two numbers must not
-    /// be the same number again (see `crate::decay`).
+    /// A serving count is a number to look at, never a retirement: the count of
+    /// servings and the count of retired items are two numbers (see `crate::decay`).
     #[test]
     fn a_repeatedly_served_item_is_counted_but_never_retired() {
         let mut db = EventStore::in_memory().unwrap();
@@ -312,13 +311,9 @@ mod tests {
     // case (marking genuinely discriminates, and these items just were not
     // marked) - see `ServedNeverMarked`'s own doc comment.
 
-    /// Why: a store with heavy real serving traffic and
-    /// not one mark of usefulness anywhere must not print a bare "0" (or
-    /// whatever `count` happened to be) that reads identically to "nothing
-    /// to see here" - indistinguishable from a store where marking actually
-    /// works and simply had nothing to flag. Real use is documented
-    /// elsewhere in this workspace to look exactly like this fixture: zero
-    /// marks in a full day of real work (`crate::decay`'s own doc comment).
+    /// A store with heavy serving traffic and not one mark of usefulness anywhere does not
+    /// print a bare "0" that reads like "nothing to see here": it names the dead marking
+    /// signal, which looks exactly like this fixture in real use (`crate::decay`).
     #[test]
     fn served_never_marked_names_the_dead_marking_signal_instead_of_reading_as_all_clear() {
         let mut db = EventStore::in_memory().unwrap();

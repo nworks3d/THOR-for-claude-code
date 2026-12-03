@@ -75,7 +75,10 @@ fn an_older_build_with_the_same_report_formats_is_asked_normally_with_one_line_o
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let serve_copy = bin.join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_serve"), &serve_copy).unwrap();
+    // A hard link: the copy only has to sit beside the fake tool server, not be another 20 MB file.
+    if std::fs::hard_link(env!("CARGO_BIN_EXE_serve"), &serve_copy).is_err() {
+        std::fs::copy(env!("CARGO_BIN_EXE_serve"), &serve_copy).unwrap();
+    }
     let mcp = bin.join(format!("mcp{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&mcp, b"fake tool server").unwrap();
     let now = serve::time::now_unix();

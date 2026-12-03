@@ -3,9 +3,8 @@
 //! files it wrote where - so the assistant can propose to put it in order
 //! (one fixed folder per subject, with its own memory).
 //!
-//! WHY IT EXISTS. A first-time user's first complaint was that Claude "puts
-//! everything randomly everywhere": files in the home folder, on the Desktop,
-//! in Downloads, and a pile of old conversations nobody can find again. The
+//! WHY IT EXISTS. Files land in the home folder, on the Desktop and in
+//! Downloads, and old conversations pile up that nobody can find again. The
 //! assistant cannot propose an order without seeing that pile, and reading raw
 //! transcripts costs far too much, so this module boils each session down to a
 //! few lines and `digest` boils one session down to something cheap to read.

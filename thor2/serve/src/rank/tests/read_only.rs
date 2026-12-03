@@ -1,9 +1,8 @@
 use super::*;
 
-/// FIELD TEST 12, R4: the serving path read every call in the sh dialect,
-/// where a backslash is an escape, so `node tools\push.mjs` became the word
-/// `toolspush.mjs` and a rule anchored at `node tools/push.mjs` never fired
-/// for the PowerShell spelling. A PowerShell call is read as PowerShell now.
+/// A PowerShell call is read as PowerShell, not in the sh dialect, where a backslash is
+/// an escape: `node tools\push.mjs` would become the word `toolspush.mjs`, and a rule
+/// anchored at `node tools/push.mjs` would never fire for the PowerShell spelling.
 #[test]
 fn a_powershell_call_with_a_backslash_path_reaches_a_forward_slash_command_anchor() {
     let mut rule = base("push-rule", Kind::Rule);
@@ -24,8 +23,8 @@ fn a_powershell_call_with_a_backslash_path_reaches_a_forward_slash_command_ancho
     }
 }
 
-/// THE DEFECT: a read-only `cat server/package.json | grep
-/// test` served facts about changing that file.
+/// A read-only `cat server/package.json | grep test` serves no facts about changing that
+/// file.
 #[test]
 fn a_read_only_call_does_not_serve_advice_about_changing_the_file_it_reads() {
     let facts = [
@@ -82,9 +81,8 @@ fn tool_call(name: &str) -> ServeInput {
     input
 }
 
-/// THE SERVING SIDE OF THE TOOL-NAME FIX (the guards were fixed first,
-/// `shell::tool_segment`): an anchor spelled exactly as the tool still
-/// reaches that tool's call.
+/// An anchor spelled exactly as the tool still reaches that tool's call (as in the guards,
+/// `shell::tool_segment`).
 #[test]
 fn an_anchor_spelled_as_the_tool_still_reaches_the_tool_call() {
     for tool in ["Agent", "Workflow", "Write", "Grep"] {
@@ -115,9 +113,8 @@ fn a_shell_call_still_reaches_its_command_anchor() {
     assert!(select(&facts, &running("ls")).is_empty());
 }
 
-/// The Grep and Glob TOOLS are offered as a tool name, not as a shell
-/// command: a search of the place a fact is anchored at still draws it
-/// Whatever the fact says.
+/// The Grep and Glob TOOLS are offered as a tool name, not as a shell command: a search of
+/// the place a fact is anchored at still draws it, whatever the fact says.
 #[test]
 fn a_grep_tool_call_is_not_a_read_only_shell_call() {
     let facts = [fact_at("anchored", Kind::Orientation, "src/lib.rs", "This file is generated.")];

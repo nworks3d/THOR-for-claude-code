@@ -415,4 +415,67 @@ mod tests {
         let text = std::fs::read_to_string(path(&db)).unwrap();
         assert!(!text.contains("old") && text.contains("new"), "{text}");
     }
+
+    fn recorded_lines(db: &Path) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(path(db)).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn the_facts_shown_to_a_set_of_sessions_since_a_time_leave_out_starts_and_other_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let now = 1_000_000_000;
+        at(&db, now - 100, show("mine", &["recent"], 0));
+        at(&db, now - 5_000, show("mine", &["old"], 0));
+        at(&db, now - 100, show("other", &["elsewhere"], 0));
+        at(&db, now - 100, serde_json::json!({ "k": "start", "s": "mine", "i": ["standing"], "n": 0, "b": 10 }));
+        let mine: std::collections::BTreeSet<String> = ["mine".to_string()].into();
+        let shown = shown_in_sessions_since(&db, &mine, now - 1_000);
+        assert_eq!(shown.into_iter().collect::<Vec<_>>(), vec!["recent".to_string()]);
+        assert!(shown_in_sessions_since(&db, &std::collections::BTreeSet::new(), 0).is_empty(), "no sessions, no facts");
+    }
+
+    #[test]
+    fn a_headless_start_records_what_it_left_out_and_an_interactive_one_records_nothing_extra() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        record_start(&db, "s1", &["a"], 2, 500, &crate::session_start::LeftOut::default());
+        let left_out = crate::session_start::LeftOut {
+            interactive_only: vec!["i1".into(), "i2".into()],
+            answer_only: vec!["r1".into()],
+            global_capped: vec!["g1".into(), "g2".into(), "g3".into()],
+        };
+        record_start(&db, "s2", &["a"], 0, 600, &left_out);
+        let lines = recorded_lines(&db);
+        assert!(lines[0].get("lo").is_none() && lines[0].get("go").is_none(), "an interactive start adds nothing: {}", lines[0]);
+        let headless = &lines[1];
+        assert_eq!((headless["lo"].as_u64(), headless["ao"].as_u64(), headless["go"].as_u64()), (Some(2), Some(1), Some(3)), "{headless}");
+        assert_eq!(headless["li"], serde_json::json!(["i1", "i2"]));
+        assert_eq!(headless["ai"], serde_json::json!(["r1"]));
+        assert_eq!(headless["gi"], serde_json::json!(["g1", "g2", "g3"]));
+    }
+
+    #[test]
+    fn an_entrypoint_line_is_recorded_and_not_counted_by_the_doctor_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        record_entrypoint(&db, "s1", "sdk-cli", "env", true, &crate::session_start::LeftOut::default());
+        let line = &recorded_lines(&db)[0];
+        assert_eq!((line["k"].as_str(), line["e"].as_str(), line["from"].as_str(), line["headless"].as_bool()), (Some("entry"), Some("sdk-cli"), Some("env"), Some(true)));
+        assert_eq!(lines(&db, crate::time::now_unix() + 1).len(), 1, "the only line is of a kind the record does not read: nothing recorded yet");
+        assert!(lines(&db, crate::time::now_unix() + 1)[0].starts_with("volume: nothing recorded yet"));
+    }
+
+    #[test]
+    fn an_append_to_a_file_over_the_size_limit_cuts_it_to_the_last_days() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let now = 1_000_000_000;
+        let old_line = format!("{}\n", serde_json::json!({ "t": now - 20 * 24 * 3600, "k": "show", "s": "s", "i": ["old"], "r": 0 }));
+        let copies = PRUNE_ABOVE_BYTES as usize / old_line.len() + 1;
+        std::fs::write(path(&db), old_line.repeat(copies)).unwrap();
+        at(&db, now, show("s", &["new"], 0));
+        let text = std::fs::read_to_string(path(&db)).unwrap();
+        assert!(!text.contains("old") && text.contains("new"), "the append cut the file: {} bytes", text.len());
+    }
 }

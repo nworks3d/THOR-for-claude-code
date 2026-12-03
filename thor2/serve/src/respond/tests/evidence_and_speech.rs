@@ -2,14 +2,12 @@
 
 use super::*;
 
-/// THE EXACT ANSWER that was wrongly blocked (FALSE BLOCK B, reported by
-/// the owner from other sessions,): five real commit
-/// shas named after the plural "commits" (the rule's own escape said
-/// "commit " - singular, trailing space - so it never matched), and two
-/// real files with no line number attached. `none_of_patterns` must let
-/// this through on the shas alone.
+/// An answer that names five real commit shas after the plural "commits" (the rule's own
+/// escape said "commit " - singular, trailing space - so it never matched), and two real
+/// files with no line number attached. `none_of_patterns` must let this through on the
+/// shas alone.
 #[test]
-fn false_block_b_a_checked_claim_naming_real_commit_shas_now_passes() {
+fn a_checked_claim_naming_real_commit_shas_passes() {
     let msg = "Business gecheckt met bewijs: git log in de business-repo toont commits a2770f8e \
                     (plaatkeuze naast filament, met clienttests), be1e8b3b (tab Fleet maintenance plus \
                     proxy-fix), 0dca539b (1.0.24), 9b3d5132 (onbekende plaat blokkeert dispatch niet), \

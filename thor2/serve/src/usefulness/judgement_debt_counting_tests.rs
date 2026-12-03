@@ -160,13 +160,9 @@ fn declare_pinned(store: &mut EventStore, id: &str, project: Option<&str>) {
     model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
 }
 
-/// Why: An Always-bound item's own verdicts are
-/// already inert - `decay::DecayContext::is_stale` never reads them for
-/// a pinned item ("an Always-bound item is NEVER stale... it is what
-/// Always means") - so asking for one, and spending a whole evaluation
-/// judging one, is pure waste. an evaluation was
-/// spent judging more than thirty of these for nothing, two of them
-/// pinned by the owner on purpose.
+/// An Always-bound item's own verdicts are inert - `decay::DecayContext::is_stale` never
+/// reads them for a pinned item ("an Always-bound item is NEVER stale... it is what Always
+/// means") - so it is never owed a verdict, however often it was served.
 #[test]
 fn an_always_bound_item_served_past_the_threshold_is_never_owed() {
     let mut store = EventStore::in_memory().unwrap();

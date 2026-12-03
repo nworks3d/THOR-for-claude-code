@@ -24,18 +24,17 @@ fn last_user_prompt_skips_a_pure_tool_result_turn() {
     assert_eq!(last_user_prompt(jsonl).as_deref(), Some("echte vraag van de eigenaar"));
 }
 
-/// An array-shaped `content` that DOES carry a plain text block
-/// prompt that also attached an image, say) is read that far.
+/// An array-shaped `content` that DOES carry a plain text block (a prompt that
+/// also attached an image, say) is read that far.
 #[test]
 fn last_user_prompt_reads_the_text_block_of_an_array_shaped_turn() {
     let jsonl = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"wat staat er op deze foto?"},{"type":"image","source":{}}]}}"#;
     assert_eq!(last_user_prompt(jsonl).as_deref(), Some("wat staat er op deze foto?"));
 }
 
-/// A background task's notification is written as a
-/// user-role entry after the owner's real prompt, and the length hold
-/// quoted its closing tag as "his words". A harness wrapper is skipped,
-/// as a whole entry and as one block beside a block he typed.
+/// A background task's notification is written as a user-role entry after the
+/// owner's real prompt, and it is never quoted as "his words". A harness wrapper
+/// is skipped, as a whole entry and as one block beside a block he typed.
 #[test]
 fn last_user_prompt_skips_a_task_notification_and_a_system_reminder_entry() {
     let jsonl = r#"{"type":"user","message":{"role":"user","content":"controleer de build en zeg wat er stuk is"}}
@@ -85,9 +84,8 @@ const READER_SCOPE_RULEBOOK: &str = r#"[
        "reminder":"this rule carries no owner_reading_only key at all"}
     ]"#;
 
-/// Why: a rule the owner has explicitly marked as
-/// being about his own reading of a reply must not catch a subagent -
-/// the field genuinely doing what it says, not merely existing.
+/// A rule the owner has explicitly marked as being about his own reading of a reply
+/// does not catch a subagent: the field does what it says, not merely exists.
 #[test]
 fn a_rule_marked_owner_reading_only_is_skipped_for_a_subagent() {
     let v = guard_verdict(Some(READER_SCOPE_RULEBOOK), "dit was te formeel geschreven voor mijn smaak", "", true, None);
