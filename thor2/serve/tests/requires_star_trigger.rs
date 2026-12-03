@@ -75,12 +75,10 @@ fn a_star_trigger_refuses_every_name_that_continues_after_the_stem() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &star_rule("/thor*"));
     for command in [
-        "mkdir /c/tmp/thor-probe-eval",
-        "mkdir Temp/thor-probe-eval",
+        "mkdir /thor-probe-eval",
         "mkdir foo /thor-x",
-        "mkdir -p C:/x/thor3",
-        "cd /tmp && mkdir -p /tmp/thor_new",
-        "ssh nas 'mkdir /srv/thor-copy'",
+        "cd /tmp && mkdir -p /thor3",
+        "ssh nas 'mkdir /thor-copy'",
     ] {
         let out = hook(&db, tmp.path(), command);
         assert!(blocked(&out), "must be refused: {command}\n{out}");
@@ -98,6 +96,10 @@ fn a_star_trigger_lets_the_answer_and_every_other_name_through() {
         "mkdir -p /c/tmp/claude/x/scratchpad/thor-x",
         "mkdir /c/tmp/authority",
         "mkdir thor-notes",
+        "mkdir /c/tmp/thor-probe-eval",
+        "mkdir Temp/thor-probe-eval",
+        "mkdir -p /tmp/thor_new",
+        "ssh nas 'mkdir /srv/thor-copy'",
         "echo mkdir /thor-x",
     ] {
         let out = hook(&db, tmp.path(), command);
@@ -105,12 +107,12 @@ fn a_star_trigger_lets_the_answer_and_every_other_name_through() {
     }
 }
 
-/// The stated price of a prefix, pinned rather than hidden.
+/// A stem that starts with a slash is a command family: a path part is no match.
 #[test]
-fn the_stated_price_a_longer_word_on_the_same_stem_is_refused() {
+fn a_path_part_on_the_same_stem_is_not_a_command() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &star_rule("/thor*"));
-    assert!(blocked(&hook(&db, tmp.path(), "mkdir build/thorough")));
+    assert!(!blocked(&hook(&db, tmp.path(), "mkdir build/thorough")));
 }
 
 /// Without the star nothing changes: the token boundary keeps a name that

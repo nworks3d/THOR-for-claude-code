@@ -161,4 +161,10 @@ impl EventStore {
     pub fn conn(&self) -> &Connection {
         &self.conn
     }
+
+    /// The raw connection, for tests that break the log on purpose.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
 }

@@ -106,10 +106,10 @@ fn another_sessions_attested_edit_is_credited_and_never_voids_this_evaluation() 
     let seq = reworded_by_s2(&mut store, "fx-shared");
     serve::attest::fixture::attest_every_write(&mut store, S2);
 
-    let written = model::store::frozen_writes_in_window(&store, &start, None);
+    let written = model::store::frozen_writes_in_window(&store, &start, None).unwrap();
     assert!(written.outside.is_empty(), "another session's attested call is no side door: {written:?}");
     assert_eq!(written.foreign, vec![("fx-shared".to_string(), seq, S2.to_string())]);
-    let judgement = model::store::evaluation_judgement_owed(&store, &start, &[]);
+    let judgement = model::store::evaluation_judgement_owed(&store, &start, &[]).unwrap();
     assert!(judgement.owed.is_empty(), "settled by S2, not S1's to judge: {judgement:?}");
     assert_eq!(judgement.credited, vec![("fx-shared".to_string(), S2.to_string())]);
 
@@ -152,7 +152,7 @@ fn an_unchecked_write_of_another_session_is_checked_at_this_sessions_stop() {
         .unwrap()
         .seq;
 
-    let written = model::store::frozen_writes_in_window(&store, &start, None);
+    let written = model::store::frozen_writes_in_window(&store, &start, None).unwrap();
     assert!(written.outside.is_empty(), "{written:?}");
     assert_eq!(written.foreign_pending, vec![("fx-pending".to_string(), seq, S2.to_string())]);
     let refused = serve::attest::fixture::attested_filing_unverified(&mut store, &root, S1, &report("eval-fxp-2"), "toolu_eval_fxp_2")
@@ -161,9 +161,9 @@ fn an_unchecked_write_of_another_session_is_checked_at_this_sessions_stop() {
     assert!(refused.contains("by another session on this evaluation's lists are not checked yet"), "{refused}");
     assert!(!refused.contains("outside an attested THOR call"), "not a void yet: {refused}");
 
-    let recorded = serve::attest::record_foreign_write_verifications_in(&mut store, S1, Some(&root));
+    let recorded = serve::attest::record_foreign_write_verifications_in(&mut store, S1, Some(&root)).unwrap();
     assert_eq!(recorded, 1, "S1's Stop checked S2's write");
-    let written = model::store::frozen_writes_in_window(&store, &start, None);
+    let written = model::store::frozen_writes_in_window(&store, &start, None).unwrap();
     assert_eq!(written.outside.len(), 1, "no transcript of S2 here: a side door after all: {written:?}");
     assert!(written.outside[0].door.contains(&format!("no transcript of session {S2}")), "{written:?}");
 }

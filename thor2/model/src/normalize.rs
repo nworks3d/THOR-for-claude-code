@@ -34,24 +34,12 @@ const NOT_A_PROJECT: &[&str] = &["global", "none", "null", "-"];
 /// that MEANS the global tier collapses onto it. Trims, and treats an empty
 /// or whitespace-only value as absent.
 ///
-/// Why: caught before it shipped. Target
-/// identity had a normalisation from the start; project identity had none, so
-/// whatever a source happened to write became the value. 1.0 spells the
-/// global tier as the literal word `global` in its footer, and the migration
-/// carried that word through as though it were a project name: 74 of the
-/// owner's global rules ended up owned by a project called "global", and two
-/// more by "null".
-///
-/// While no surface scoped by project this stayed invisible - those rules
-/// fired everywhere, which happened to be right. The moment the moment
-/// surface started scoping (`serve::project::applies_to`) they would have
-/// fired NOWHERE, and they are the cross-project rules: the ones that matter
-/// most and that belong to no single project by definition. A silent, total
-/// loss of the global tier, produced by adding a correct filter on top of an
-/// unnormalised value.
-///
-/// R6, not a patch: identity is data, normalised in exactly one place. The
-/// write gate calls this, so the value cannot enter the store again.
+/// Why: a source that spells the global tier as a word (the old footer wrote
+/// `global`) must not become a project called "global": such rules would be
+/// scoped to a project that does not exist and fire nowhere once surfaces
+/// scope by project (`serve::project::applies_to`), losing the cross-project
+/// rules. Project identity is data, normalised here and nowhere else; the
+/// write gate calls this, so the value cannot enter the store.
 pub fn normalize_project(value: Option<&str>) -> Option<String> {
     let trimmed = value?.trim();
     if trimmed.is_empty() || NOT_A_PROJECT.contains(&trimmed.to_lowercase().as_str()) {
@@ -71,8 +59,8 @@ pub fn last_segment(normalized_value: &str) -> &str {
         .unwrap_or(normalized_value)
 }
 
-// ---- the files and hosts a command NAMES (moved here from `serve::input` so
-// the model's place counting and `serve why` read one implementation)
+// ---- the files and hosts a command NAMES (one implementation for the
+// place counting and `serve why`)
 
 /// One whitespace-separated argument, stripped of the shell punctuation that
 /// wraps or follows it, and of a leading `--flag=`.
@@ -411,8 +399,8 @@ fn ends_on_segment_boundary(longer: &str, shorter: &str) -> bool {
     longer.ends_with(shorter) && longer.as_bytes()[longer.len() - shorter.len() - 1] == b'/'
 }
 
-// ---- root- and scope-aware matching (moved here from serve::absent_guard, so the crowding count of
-// the model and the route probe use the very rule delivery uses)
+// ---- root- and scope-aware matching (the crowding count and the route probe
+// use the very rule delivery uses)
 
 /// Whether `file_abs` names exactly `anchor_abs`, or names something inside
 /// it - requirement 1's two cases ("the file being written, or is a
@@ -430,8 +418,6 @@ pub fn path_is_or_contains(anchor_abs: &Path, file_abs: &Path) -> bool {
     let file = normalize_target(&file_abs.to_string_lossy());
     file == anchor || file.starts_with(&format!("{anchor}/"))
 }
-
-// ------------------------------------------- root- and scope-aware matching
 
 /// Root- and project-scope-aware replacement for
 /// `target_matches`, for every site that decides whether

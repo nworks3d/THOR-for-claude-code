@@ -27,7 +27,7 @@ fn the_pass_stops_at_its_time_box_and_resumes() {
         "{}",
         start_note(&first)
     );
-    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &first).is_empty(), "what was not reached is not owed here");
+    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &first).unwrap().is_empty(), "what was not reached is not owed here");
     file(&mut fx, &first, "eval-beta-1").expect("none of the unreached rules holds the filing");
 
     // One more old rule, which fired: it would lead the pass on its own.
@@ -178,7 +178,7 @@ fn working_tree_differs_is_a_machine_blocker() {
     assert_eq!(blocked.outcome, MachineOutcome::Blocked, "{blocked:?}");
     assert_eq!(blocked.blocker.as_ref().map(|b| (b.code.as_str(), b.subject.as_str())), Some(("working-tree-differs", "NOTES.md")));
     assert_eq!(second.frozen.batch(), &[] as &[String], "not in the agent's batch");
-    let points = model::store::open_points(&fx.store, Some("beta"));
+    let points = model::store::open_points(&fx.store, Some("beta")).unwrap();
     assert_eq!(points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["open-working-tree-differs-beta-notes-md"]);
     assert!(points[0].machine && points[0].subject.as_deref() == Some("NOTES.md"));
     assert!(
@@ -196,7 +196,7 @@ fn working_tree_differs_is_a_machine_blocker() {
     let machine = third.frozen.machine.clone().unwrap();
     assert_eq!(machine.points_closed.len(), 1, "{machine:?}");
     assert_eq!(machine.points_closed[0].0, "open-working-tree-differs-beta-notes-md");
-    assert!(model::store::open_points(&fx.store, Some("beta")).is_empty());
+    assert!(model::store::open_points(&fx.store, Some("beta")).unwrap().is_empty());
     assert_eq!(model::store::current_verdict(&fx.store, "co"), CurrentVerdict::RuleProven, "a rule again, without the agent");
     assert_eq!(third.frozen.batch(), &[] as &[String]);
 }
@@ -217,7 +217,7 @@ fn a_literal_gone_from_both_needs_the_agent() {
     let second = fx.start(S2, "beta");
     assert_eq!(outcome_of(&second, "co"), MachineOutcome::NeedsAgent);
     assert_eq!(second.frozen.batch(), &["co".to_string()]);
-    assert!(model::store::open_points(&fx.store, Some("beta")).is_empty(), "no machine point: the agent can fix this");
+    assert!(model::store::open_points(&fx.store, Some("beta")).unwrap().is_empty(), "no machine point: the agent can fix this");
     let err = file(&mut fx, &second, "eval-beta-2").unwrap_err().to_string();
     assert!(err.contains("'co'") && err.contains("NOTES.md does not contain 'keep me'"), "{err}");
     fs::write(beta.join("NOTES.md"), "rewritten\nkeep me\n").unwrap();
@@ -480,9 +480,9 @@ fn disputes_follow_the_batch_cap_and_the_rest_come_first_next_time() {
     let report_id = report("eval-demo-1", "demo");
     let body = model::store::canonical_body(&report_id).unwrap();
     fx.store.append_event("s", "eval", "agent", EventKind::FactCreated, &report_id.id, None, &body).unwrap();
-    let carried = model::store::unverified_disputes(&fx.store, "demo", model::store::newest_evaluation_report_seq(&fx.store, Some("demo")), &machine.disputes_later_ids);
+    let carried = model::store::unverified_disputes(&fx.store, "demo", model::store::newest_evaluation_report_seq(&fx.store, Some("demo")).unwrap(), &machine.disputes_later_ids).unwrap();
     let again: Vec<String> = carried.iter().map(|d| d.id.clone()).collect();
     assert_eq!(again, &ids[8..], "only the left-over ones, nothing else is newer than the report");
-    let none = model::store::unverified_disputes(&fx.store, "demo", model::store::newest_evaluation_report_seq(&fx.store, Some("demo")), &[]);
+    let none = model::store::unverified_disputes(&fx.store, "demo", model::store::newest_evaluation_report_seq(&fx.store, Some("demo")).unwrap(), &[]).unwrap();
     assert!(none.is_empty(), "left alone they fall out of the window: {none:?}");
 }

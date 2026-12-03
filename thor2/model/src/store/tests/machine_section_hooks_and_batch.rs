@@ -110,7 +110,7 @@ fn a_host_wide_hook_failure_is_said_apart_and_not_counted_as_thors() {
     assert!(!serde_json::to_string(&old).unwrap().contains("host_wide"), "a THOR failure is written as it always was");
 }
 
-/// FIELD TEST 13, D8: a failure recorded before THOR classified them
+/// A failure recorded before THOR classified them
 /// carries no host-wide mark; a reader that re-read the transcript hands
 /// the tool call ids it found, and the start note says them apart.
 #[test]
@@ -129,7 +129,7 @@ fn a_failure_the_transcript_shows_to_be_host_wide_is_said_apart_at_read_time() {
     assert_eq!((without.hook_failures, without.host_wide_failures), (2, 0), "no transcript: as recorded");
 }
 
-/// FIELD TEST 13, D7: before the start, the evaluating session's own
+/// Before the start, the evaluating session's own
 /// verified refusals count (they are on the log and cannot be provoked for
 /// the report); inside the evaluation they do not, and each line says whose
 /// refusals it counts.
@@ -163,7 +163,7 @@ fn the_start_notes_refusal_outcomes_include_the_evaluating_sessions_own_refusals
     assert!(line.ends_with("Other sessions' refusals only: the evaluating session's own calls inside its evaluation are not counted here."), "{line}");
 }
 
-/// FIELD TEST 13, D5 and D9: a point kept because its blocker still holds,
+/// A point kept because its blocker still holds,
 /// whose rules the pass did not reach, does not read "holds 0 rule(s)"; and
 /// a long owner queue is a count plus the last three sessions.
 #[test]
@@ -208,7 +208,7 @@ fn a_kept_point_and_a_long_owner_queue_read_true_and_short_in_the_machine_sectio
     assert!(line.contains("the last 3: session carrier3 on 2026-09-03, carrier4 on 2026-09-04, carrier5 on 2026-09-05"), "{line}");
 }
 
-/// G15.2: two quiet evaluations - nothing on any list, the same one-line
+/// Two quiet evaluations - nothing on any list, the same one-line
 /// TLDR - both store. Their texts differ only in the log positions of
 /// the machine section, which the near-duplicate check must not read as
 /// "the same fact told twice". Any OTHER report with that text is still
@@ -251,7 +251,7 @@ fn two_quiet_evaluations_are_not_near_duplicates() {
     assert!(err.contains("near-duplicate"), "an ordinary report copying one is still refused: {err}");
 }
 
-/// R15.5 at the store: the stored text of a filed report is the machine
+/// At the store: the stored text of a filed report is the machine
 /// section, a blank line, the agent header, a newline, the writer's own
 /// text - and a text that carries either header is refused at the filing.
 #[test]
@@ -310,9 +310,9 @@ fn frozen_batch_never_grows_when_a_member_is_settled() {
     attest(&mut store, "fb-session", &ids[0], settled.seq);
     assert!(!settlement(&store, &ids[0], None).is_owed());
 
-    let owed: Vec<String> = evaluation_frozen_batch_owed(&store, &start).into_iter().map(|(id, _)| id).collect();
+    let owed: Vec<String> = evaluation_frozen_batch_owed(&store, &start).unwrap().into_iter().map(|(id, _)| id).collect();
     assert_eq!(owed, ids[1..8].to_vec(), "seven left, and nobody new");
-    let live: Vec<String> = evaluation_teeth_batch(&store, Some("fb")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let live: Vec<String> = evaluation_teeth_batch(&store, Some("fb")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(live.contains(&ids[8]), "the live batch pulls the ninth in: {live:?}");
 
     let err = file_in(&mut store, &eval_report("eval-fb-1", "fb"), &start).unwrap_err().to_string();
@@ -321,7 +321,7 @@ fn frozen_batch_never_grows_when_a_member_is_settled() {
 }
 
 /// A reason tag settles NOTHING, before or after a check was
-/// tried (K14): the trial decides whether a rule can have a tooth. The
+/// tried: the trial decides whether a rule can have a tooth. The
 /// same rule, put on the note track by a trial record, settles.
 #[test]
 fn a_no_literal_reason_settles_nothing_and_a_note_verdict_settles() {
@@ -456,7 +456,7 @@ fn a_filing_is_held_to_one_batch_and_the_rest_stays_owed() {
         settle_by_naming_the_trigger(&mut store, id);
     }
     assert_eq!(filing_refusal(&mut store, "eval-w-1", "w"), None, "a fully settled pool must let the report through");
-    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("w")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("w")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(owed.is_empty(), "nothing has fired since the new report: {owed:?}");
 }
 
@@ -475,7 +475,7 @@ fn settling_a_batch_member_pulls_the_next_owed_rule_in() {
     let ids = unsettled_fired_rules(&mut store, "s", 10);
     settle_by_naming_the_trigger(&mut store, &ids[0]);
 
-    let batch = evaluation_teeth_batch(&store, Some("s"));
+    let batch = evaluation_teeth_batch(&store, Some("s")).unwrap();
     assert_eq!(batch.settled, vec![ids[0].clone()]);
     let owed: Vec<&str> = batch.owed_now.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(owed, ids[1..=EVALUATION_TEETH_BATCH].iter().map(String::as_str).collect::<Vec<_>>());
@@ -513,7 +513,7 @@ fn the_next_filing_asks_first_for_what_the_last_one_left() {
     for id in fresh_ids.iter().map(String::as_str).chain(["z-newer"]) {
         serve_n(&mut store, id, "hook", 1);
     }
-    let batch = evaluation_teeth_batch(&store, Some("rot"));
+    let batch = evaluation_teeth_batch(&store, Some("rot")).unwrap();
     let owed: Vec<&str> = batch.owed_now.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(owed, vec!["v-00", "v-01", "v-02", "z-newer"], "oldest write first, the newer one waits behind");
     assert!(batch.settled.is_empty(), "rules settled before the previous report take no place: {:?}", batch.settled);
@@ -538,7 +538,7 @@ fn rules_settled_before_the_previous_report_take_no_place_in_the_batch() {
     for i in 0..EVALUATION_TEETH_BATCH {
         serve_n(&mut store, &format!("old-{i}"), "hook", 3);
     }
-    let batch = evaluation_teeth_batch(&store, Some("k"));
+    let batch = evaluation_teeth_batch(&store, Some("k")).unwrap();
     let owed: Vec<String> = batch.owed_now.into_iter().map(|(id, _)| id).collect();
     assert_eq!(owed, ids);
     assert!(batch.settled.is_empty(), "{:?}", batch.settled);

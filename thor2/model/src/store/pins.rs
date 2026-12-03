@@ -53,14 +53,15 @@ pub enum PinBlock {
 }
 
 /// THE TWO PIN RULES, asked of `item` (as it would be written) against the live log, honouring
-/// the exception tags it carries: `None` when the write may go on. Used by the tool server to
+/// the exception tags it carries: `Ok(None)` when the write may go on, an error when the log
+/// cannot be read (the write must not go on then). Used by the tool server to
 /// decide which exception to ask for, and by `capacity` as the gate itself.
-pub fn pin_block(store: &EventStore, item: &Item) -> Option<PinBlock> {
-    let candidates = all_live_items(store);
+pub fn pin_block(store: &EventStore, item: &Item) -> anyhow::Result<Option<PinBlock>> {
+    let candidates = all_live_items(store)?;
     if let Some(refusal) = place_bound_pin_refusal(&candidates, item) {
-        return Some(PinBlock::PlaceBound(refusal));
+        return Ok(Some(PinBlock::PlaceBound(refusal)));
     }
-    standing_overflow_refusal(&candidates, item).map(|refusal| PinBlock::Full { refusal, overflow: is_overflow_pin(item) })
+    Ok(standing_overflow_refusal(&candidates, item).map(|refusal| PinBlock::Full { refusal, overflow: is_overflow_pin(item) }))
 }
 
 /// Pins as (id, project).
@@ -68,10 +69,10 @@ pub type PinList = Vec<(String, Option<String>)>;
 
 /// The pins kept as exceptions, for doctor: (kept for every conversation although bound to a place,
 /// overflow pins), each as (id, project).
-pub fn pin_exceptions(store: &EventStore) -> (PinList, PinList) {
+pub fn pin_exceptions(store: &EventStore) -> anyhow::Result<(PinList, PinList)> {
     let mut place = Vec::new();
     let mut overflow = Vec::new();
-    for (id, item) in all_live_items(store).into_iter().filter(|(_, i)| is_standing(i)) {
+    for (id, item) in all_live_items(store)?.into_iter().filter(|(_, i)| is_standing(i)) {
         if is_place_reason_pin(&item) {
             place.push((id.clone(), item.project.clone()));
         }
@@ -79,7 +80,7 @@ pub fn pin_exceptions(store: &EventStore) -> (PinList, PinList) {
             overflow.push((id, item.project.clone()));
         }
     }
-    (place, overflow)
+    Ok((place, overflow))
 }
 
 /// THE OWNER'S DECISION: the session start block is for rules that hold in EVERY
@@ -113,6 +114,19 @@ pub(super) fn standing_block_bytes(items: &[(&str, &Item)]) -> usize {
         + items.iter().map(|(id, item)| crate::item::standing_line(id, &item.text).len() + 1).sum::<usize>()
 }
 
+/// The blocks a write of `item` is judged in: its own project's, and for a global item also the
+/// block of every project that has a pin (a global write lands in all of them).
+fn blocks_judged_for<'a>(candidates: &'a [(String, Item)], item: &'a Item) -> Vec<Option<&'a str>> {
+    let mut projects: Vec<Option<&str>> = vec![item.project.as_deref()];
+    if item.project.is_none() {
+        let mut named: Vec<&str> = candidates.iter().filter(|(_, o)| is_standing(o)).filter_map(|(_, o)| o.project.as_deref()).collect();
+        named.sort();
+        named.dedup();
+        projects.extend(named.into_iter().map(Some));
+    }
+    projects
+}
+
 /// Refuses a write that would make a session start block overflow
 /// `HOOK_OUTPUT_LIMIT_BYTES`: it adds `Always` to an item, or makes a pinned
 /// item's text longer, in a block that would then no longer fit. The block of a
@@ -133,13 +147,7 @@ pub(super) fn standing_overflow_refusal(candidates: &[(String, Item)], item: &It
         return overflow_budget_refusal(candidates, item);
     }
     let was_standing = candidates.iter().find(|(id, _)| *id == item.id).is_some_and(|(_, prev)| is_standing(prev));
-    let mut projects: Vec<Option<&str>> = vec![item.project.as_deref()];
-    if item.project.is_none() {
-        let mut named: Vec<&str> = candidates.iter().filter(|(_, o)| is_standing(o)).filter_map(|(_, o)| o.project.as_deref()).collect();
-        named.sort();
-        named.dedup();
-        projects.extend(named.into_iter().map(Some));
-    }
+    let projects = blocks_judged_for(candidates, item);
     let mut worst: Option<(usize, Option<&str>)> = None;
     for project in projects {
         let before = standing_block_bytes(&standing_in_block(candidates, project, None));
@@ -189,13 +197,7 @@ pub(super) fn overflow_budget_refusal(candidates: &[(String, Item)], item: &Item
     if candidates.iter().any(|(id, prev)| *id == item.id && is_standing(prev) && is_overflow_pin(prev)) {
         return None;
     }
-    let mut projects: Vec<Option<&str>> = vec![item.project.as_deref()];
-    if item.project.is_none() {
-        let mut named: Vec<&str> = candidates.iter().filter(|(_, o)| is_standing(o)).filter_map(|(_, o)| o.project.as_deref()).collect();
-        named.sort();
-        named.dedup();
-        projects.extend(named.into_iter().map(Some));
-    }
+    let projects = blocks_judged_for(candidates, item);
     let limit = crate::item::HOOK_OUTPUT_LIMIT_BYTES;
     let (after, project) = projects
         .into_iter()
@@ -237,13 +239,13 @@ pub struct StandingBlockUse {
 
 /// The pinned-block use of each project in `projects` (and, when `with_global`, of the
 /// global-only block), from the live log; a block with no pinned note is left out.
-pub fn standing_block_use(store: &EventStore, projects: &[String], with_global: bool, largest: usize) -> Vec<StandingBlockUse> {
-    let candidates = all_live_items(store);
+pub fn standing_block_use(store: &EventStore, projects: &[String], with_global: bool, largest: usize) -> anyhow::Result<Vec<StandingBlockUse>> {
+    let candidates = all_live_items(store)?;
     let mut blocks: Vec<Option<&str>> = projects.iter().map(|p| Some(p.as_str())).collect();
     if with_global {
         blocks.push(None);
     }
-    blocks
+    Ok(blocks
         .into_iter()
         .filter_map(|project| {
             let block = standing_in_block(&candidates, project, None);
@@ -268,7 +270,7 @@ pub fn standing_block_use(store: &EventStore, projects: &[String], with_global: 
                 overflow,
             })
         })
-        .collect()
+        .collect())
 }
 
 /// The pinned facts of `project`'s block that do NOT fit `HOOK_OUTPUT_LIMIT_BYTES`

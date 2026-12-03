@@ -71,7 +71,7 @@ pub(crate) fn settle_pin_exceptions(
     // A pin can be blocked by each of its two exceptions once (the place reason, then the
     // overflow tag); the check after both answers must find the way clear.
     for _ in 0..=PIN_BLOCK_ANSWERS {
-        match model::store::pin_block(store, updated) {
+        match model::store::pin_block(store, updated).map_err(|e| format!("REFUSED: the pin rules could not be checked: {e}"))? {
             None => return Ok(()),
             Some(PinBlock::PlaceBound(refusal)) => {
                 if reason.chars().count() < PLACE_REASON_MIN_CHARS {

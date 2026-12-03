@@ -1,9 +1,8 @@
 //! FALSE BLOCKS AS A NUMBER, read from THOR's own log and nothing else.
 //!
-//! Why: THOR counted refusals and never asked what happened
-//! to the rule that made them. A rule that refused real calls and was then
-//! weakened or retracted is the false block the doctrine fears most, and
-//! until now that sequence existed in the log but in no number.
+//! Why: a rule that refused real calls and was then weakened or retracted is
+//! the false block the doctrine fears most; this turns that sequence in the log
+//! into a number.
 //!
 //! WHAT IT MEASURES. For each real refusal of a rule (the caller decides
 //! which refusals are real - doctor and the evaluation's machine section each
@@ -103,7 +102,6 @@ pub fn fates(
             continue;
         }
         let mut noise: Option<i64> = None;
-        let then_item = item.clone();
         let mut fate = RefusalFate { rule: rule.to_string(), refusal_seq: refusal.seq, fate: Fate::Unchanged, fate_seq: None, then: item.clone() };
         for (j, later) in events.iter().enumerate().skip(i + 1).filter(|(_, l)| follows(refusal, l)) {
             let by_thor = RESERVED_ACTORS.contains(&later.actor.as_str());
@@ -118,7 +116,7 @@ pub fn fates(
                     let weakened = if before.kind.can_fire() { crate::gate::weakenings_widened(before, &after) } else { Default::default() };
                     // A weakening that only undoes a strengthening made after the
                     // refusal leaves the rule as it was when it refused: no outcome.
-                    let below_then = if then_item.kind.can_fire() { crate::gate::weakenings_widened(&then_item, &after) } else { Default::default() };
+                    let below_then = if fate.then.kind.can_fire() { crate::gate::weakenings_widened(&fate.then, &after) } else { Default::default() };
                     if !weakened.is_empty() && !below_then.is_empty() {
                         let labels = weakened.iter().map(|w| w.label).collect::<Vec<_>>().join(", ");
                         fate.fate = Fate::Weakened(labels);

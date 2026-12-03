@@ -107,3 +107,26 @@ fn there_is_one_wrapper_list() {
         assert!(WRAPPER_PROGRAMS.contains(&name), "{name}");
     }
 }
+
+/// `time -p` and `command -p` carry their own flag; the program is the word after it.
+#[test]
+fn time_and_command_flags_are_not_the_program() {
+    for command in ["time -p git push --force", "command -p git push --force", "time -p -v git push --force", "sudo time -p git push --force"] {
+        assert!(reaches(command, "git push"), "{command}");
+    }
+    assert!(!reaches("time -p git status", "git push"));
+}
+
+/// `docker exec` hands its words to the program as they are, so an inner script string stays one
+/// word and is read as the script it is.
+#[test]
+fn docker_exec_keeps_a_shell_script_string_whole() {
+    for command in [
+        "docker exec c sh -c 'git push --force'",
+        "docker exec -u root c bash -c 'cd /srv && git push --force'",
+        "docker exec c sh -c \"git push --force\"",
+    ] {
+        assert!(reaches(command, "git push"), "{command}");
+    }
+    assert!(!reaches("docker exec c sh -c 'git status'", "git push"));
+}

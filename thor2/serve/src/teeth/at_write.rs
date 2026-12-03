@@ -102,8 +102,9 @@ pub fn trial_for_write(
             // A rule an open evaluation still owes is NOT settled by a write
             // that changes nothing: say so before the reassuring line.
             let line = match crate::eval_session::still_owed(store, item) {
-                Some(owed) => format!("{owed} - {line}"),
-                None => line,
+                Ok(Some(owed)) => format!("{owed} - {line}"),
+                Ok(None) => line,
+                Err(error) => format!("whether an open evaluation still owes this rule could not be checked ({error}) - {line}"),
             };
             return WriteTrial::Unchanged { item: kept, receipt: vec![line] };
         }

@@ -200,10 +200,10 @@ fn a_fifth_equal_weight_fact_on_a_full_path_anchor_is_refused() {
     assert!(msg.contains("sit-0"), "names a sitting fact so the agent can choose: {msg}");
     assert!(msg.contains("fold"), "says how to make room: {msg}");
     assert!(msg.contains("no crowding, no loose ends"), "names the rule by its own words: {msg}");
-    // Field test 14 (collect C1): an agent stored the refused fact as an
+    // An agent stored the refused fact as an
     // unbound Report instead. A Report never fires, so the refusal says so.
     assert!(msg.contains("A Report never fires"), "warns that a Report is no way out: {msg}");
-    // Field test 2: each occupant's severity AND whether it
+    // Each occupant's severity AND whether it
     // carries a check, so the writer can tell a description from a guard.
     assert!(msg.contains("'sit-0' (costly, no check)"), "severity and check status per occupant: {msg}");
 }

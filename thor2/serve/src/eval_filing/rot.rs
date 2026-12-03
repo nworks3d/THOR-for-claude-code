@@ -9,20 +9,24 @@ use super::*;
 /// not counted: no evaluation can settle them.
 pub(crate) fn left_open(store: &EventStore, start: &model::store::EvaluationStart, report: &str) -> Option<String> {
     let tags = model::store::show(store, report).map(|r| r.tags).unwrap_or_default();
-    let judgement = model::store::evaluation_judgement_owed(store, start, &tags).owed;
+    left_open_in(store, start, &tags).unwrap_or_else(|error| Some(format!("what it left open could not be checked: the log cannot be read ({error})")))
+}
+
+fn left_open_in(store: &EventStore, start: &model::store::EvaluationStart, tags: &[String]) -> anyhow::Result<Option<String>> {
+    let judgement = model::store::evaluation_judgement_owed(store, start, tags)?.owed;
     if let Some(id) = judgement.first() {
-        return Some(format!("{} item(s) without a verdict, for example '{id}'", judgement.len()));
+        return Ok(Some(format!("{} item(s) without a verdict, for example '{id}'", judgement.len())));
     }
-    let reread = model::store::evaluation_reread_owed(store, start).owed;
+    let reread = model::store::evaluation_reread_owed(store, start)?.owed;
     if let Some(id) = reread.first() {
-        return Some(format!("{} pinned note(s) not re-read, for example '{id}'", reread.len()));
+        return Ok(Some(format!("{} pinned note(s) not re-read, for example '{id}'", reread.len())));
     }
-    let teeth = model::store::evaluation_frozen_batch_owed(store, start);
+    let teeth = model::store::evaluation_frozen_batch_owed(store, start)?;
     if let Some((id, why)) = teeth.first() {
-        return Some(format!("{} rule(s) still undecided, for example '{id}' ({why})", teeth.len()));
+        return Ok(Some(format!("{} rule(s) still undecided, for example '{id}' ({why})", teeth.len())));
     }
-    let disputes = model::store::evaluation_frozen_disputes_owed(store, start);
-    disputes.first().map(|(id, _)| format!("{} dispute(s) not verified, for example '{id}'", disputes.len()))
+    let disputes = model::store::evaluation_frozen_disputes_owed(store, start)?;
+    Ok(disputes.first().map(|(id, _)| format!("{} dispute(s) not verified, for example '{id}'", disputes.len())))
 }
 
 /// WHETHER `project` SHOWS ROT, for the weekly cadence, from the log

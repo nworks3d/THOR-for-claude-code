@@ -38,8 +38,10 @@ pub(crate) fn judge_machine_filed(store: &EventStore, event: &Event, filed: &Ite
     if start.frozen.is_void() || start.frozen.is_superseded() {
         return invalid("its evaluation is closed");
     }
-    if !model::store::frozen_writes_judged(store, &start, Some(f), None).outside.is_empty() {
-        return invalid("an item was changed behind its evaluation");
+    match model::store::frozen_writes_judged(store, &start, Some(f), None) {
+        Ok(written) if written.outside.is_empty() => {}
+        Ok(_) => return invalid("an item was changed behind its evaluation"),
+        Err(error) => return Validation::Pending(format!("the writes of its window cannot be read yet ({error})")),
     }
     let digest = model::store::machine_block_digest(block);
     record.machine_sha256 = Some(digest.clone());
@@ -50,7 +52,10 @@ pub(crate) fn judge_machine_filed(store: &EventStore, event: &Event, filed: &Ite
     let filed_at = crate::time::iso8601_from_unix(crate::time::now_unix());
     record.filed_at = Some(filed_at.clone());
     record.verdicts = shares(&at_filing, &start, f, &project);
-    record.carry = carry(store, &at_filing, &start, &project, &session, None);
+    record.carry = match carry(store, &at_filing, &start, &project, &session, None) {
+        Ok(entries) => entries,
+        Err(error) => return Validation::Pending(format!("the open points it held cannot be read yet ({error})")),
+    };
     Validation::Valid(Valid { session, agent: None, started_seq: n, filed_seq: f, filed_at, machine_sha256: digest })
 }
 
@@ -102,16 +107,19 @@ pub(crate) fn carry(
     project: &str,
     session: &str,
     agent: Option<&str>,
-) -> Vec<CarryEntry> {
+) -> anyhow::Result<Vec<CarryEntry>> {
     let points = start.frozen.machine.as_ref().map(|m| m.points.clone()).unwrap_or_default();
-    points
-        .iter()
-        .filter(|p| model::store::is_machine_point(log, &p.id))
-        .map(|p| CarryEntry {
+    let mut entries = Vec::new();
+    for p in &points {
+        if !model::store::is_machine_point(log, &p.id)? {
+            continue;
+        }
+        entries.push(CarryEntry {
             subject: p.blocker.subject.clone(),
             carried: model::store::carried_by_valid_evaluations(store, project, &p.blocker.subject, i64::MAX),
             session: session.to_string(),
             agent: agent.map(str::to_string),
-        })
-        .collect()
+        });
+    }
+    Ok(entries)
 }

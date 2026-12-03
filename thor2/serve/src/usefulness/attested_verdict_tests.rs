@@ -47,7 +47,7 @@ fn an_unattested_verdict_clears_no_debt() {
     crate::attest::record_write_verifications_in(&mut store, SESSION, Some(root.path()));
     assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&41), "no unattested verdict resets the count");
     assert_eq!(unattested_verdicts(&store), 2);
-    assert_eq!(model::store::judgement_debt_in_project(&store, None), vec!["fx-rule".to_string()], "the model mirror agrees");
+    assert_eq!(model::store::judgement_debt_in_project(&store, None).unwrap(), vec!["fx-rule".to_string()], "the model mirror agrees");
 }
 
 /// G12.4: an attested verdict clears the debt - from the Stop that

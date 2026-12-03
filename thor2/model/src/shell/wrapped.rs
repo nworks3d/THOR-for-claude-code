@@ -107,7 +107,7 @@ pub(crate) fn wrapped_commands(head: &[String], heredoc: &str, d: Dialect) -> Ve
         // `docker exec [opts] <container> <cmd>`: the command runs in another place, as after ssh.
         let remote = docker_exec_words(rest);
         if !remote.is_empty() {
-            out.push((remote.join(" "), Dialect::Sh, true));
+            out.push((shell_quoted_join(&remote), Dialect::Sh, true));
         }
     } else if name == "powershell" || name == "pwsh" {
         if let Some(pos) = rest.iter().position(|w| w.eq_ignore_ascii_case("-command") || w.eq_ignore_ascii_case("-c")) {
@@ -212,4 +212,15 @@ fn ssh_remote_words(rest: &[String]) -> Vec<String> {
         return Vec::new();
     }
     rest[i + 1..].to_vec()
+}
+
+/// The argv words as one shell text that reads back as the same words: a word with anything but
+/// plain characters in it is single-quoted, so `sh -c 'git push'` stays an `sh` with a script
+/// instead of falling apart into `sh -c git push`. `docker exec` passes its words on without a
+/// shell, so the words and nothing else are what its program gets. (`ssh` joins with plain spaces
+/// because the remote shell re-reads that text.)
+fn shell_quoted_join(words: &[String]) -> String {
+    let plain = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "_-./=:@%+,".contains(c));
+    let quoted: Vec<String> = words.iter().map(|w| if plain(w) { w.clone() } else { format!("'{}'", w.replace('\'', "'\''")) }).collect();
+    quoted.join(" ")
 }

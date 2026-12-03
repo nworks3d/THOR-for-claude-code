@@ -15,7 +15,7 @@
 //! unnormalised value silently deletes the entire global tier.
 //!
 //! Which is why this is pinned at the WRITE path and not at a read: a read
-//! that tolerates "global" is a compensating mechanism (CONTRACT R9), and it
+//! that tolerates "global" is a compensating mechanism, and it
 //! would have to be repeated in every surface that ever scopes.
 
 use model::item::{Binding, Item, Kind};

@@ -190,6 +190,8 @@ fn jwt_at(bytes: &[u8], at: usize) -> Option<Found> {
 fn pem_at(bytes: &[u8], at: usize) -> Option<Found> {
     const OPEN: &[u8] = b"-----BEGIN ";
     const CLOSE: &[u8] = b"-----";
+    // The longest real label ("ENCRYPTED PRIVATE KEY", "OPENSSH PRIVATE KEY") is 21 bytes;
+    // 40 leaves room for a vendor prefix without letting a prose sentence reach the close.
     const LABEL_LIMIT: usize = 40;
     let label_at = at + OPEN.len();
     if !bytes[at..].starts_with(OPEN) {
@@ -213,7 +215,13 @@ fn pem_at(bytes: &[u8], at: usize) -> Option<Found> {
 /// of an encrypted key, then any further base64 lines and the END line.
 fn pem_body_end(bytes: &[u8], from: usize) -> Option<usize> {
     const BODY_FLOOR: usize = 32;
+    // An encrypted key carries `Proc-Type` and `DEK-Info`; one more line is tolerated for a
+    // vendor header.
     const HEADER_LINES: usize = 3;
+    const END_OPEN: &[u8] = b"-----END ";
+    const CLOSE: &[u8] = b"-----";
+    // The END label is read within this many bytes after its five dashes; a real label is shorter.
+    const END_LABEL_WINDOW: usize = 60;
     let base64 = |b: &u8| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/' || *b == b'=';
     let line_end = |at: usize| bytes[at..].iter().position(|b| *b == b'\n').map_or(bytes.len(), |n| at + n);
     let skip_space = |mut at: usize| {
@@ -242,10 +250,11 @@ fn pem_body_end(bytes: &[u8], from: usize) -> Option<usize> {
         end = next + body_run(next);
     }
     let next = skip_space(end);
-    if bytes[next..].starts_with(b"-----END ") {
-        let tail = &bytes[next + 5..bytes.len().min(next + 5 + 60)];
-        if let Some(close) = tail.windows(5).position(|w| w == b"-----") {
-            end = next + 5 + close + 5;
+    if bytes[next..].starts_with(END_OPEN) {
+        let after_dashes = next + CLOSE.len();
+        let tail = &bytes[after_dashes..bytes.len().min(after_dashes + END_LABEL_WINDOW)];
+        if let Some(close) = tail.windows(CLOSE.len()).position(|w| w == CLOSE) {
+            end = after_dashes + close + CLOSE.len();
         }
     }
     Some(end)

@@ -1,6 +1,6 @@
 use super::*;
 
-// ------------------------------------ the record's two fences (X6)
+// ------------------------------------ the record's two fences
 
 /// The one module allowed to seal a new trial record: THOR's own trial.
 const TRIAL_RECORD_BUILDERS: &[&str] = &["serve/src/teeth.rs", "serve/src/teeth/"];

@@ -1,5 +1,15 @@
 use super::*;
 
+/// The value of a read of the log, or the filing gate's refusal when the log cannot be read.
+macro_rules! or_refuse {
+    ($read:expr) => {
+        match $read {
+            Ok(value) => value,
+            Err(error) => return Some(unreadable_log_refusal(&error)),
+        }
+    };
+}
+
 /// THE GATE ITSELF. `None` for every write that is not an evaluation report
 /// (`item.kind != Kind::Report`, or a `Report` with no
 /// `EVALUATION_REPORT_TAG`) - untouched. For one that is, every condition is
@@ -15,7 +25,7 @@ use super::*;
 ///   such a report could never count.
 /// - the evaluation is void, or an item on its frozen lists (or its start
 ///   record) was written in its window outside an attested THOR call of the
-///   evaluating session and not by one of THOR's own actors (D10): refused -
+///   evaluating session and not by one of THOR's own actors: refused -
 ///   an evaluation whose list was changed behind it cannot count. The tool
 ///   server then closes the start record as void (`record_evaluation_void`).
 /// - THOR's machine pass has not finished (the start record holds no batch:
@@ -51,7 +61,9 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     if let Some(void) = &start.frozen.void {
         return Some(changed_behind_refusal(void));
     }
-    let written = frozen_writes_in_window(store, start, None);
+    // A log that cannot be read cannot show what is still owed: every list below is read with
+    // `or_refuse!`, so the report is refused, never let through as "nothing owed".
+    let written = or_refuse!(frozen_writes_in_window(store, start, None));
     if let Some(outside) = written.outside.first() {
         return Some(changed_behind_refusal(outside));
     }
@@ -65,7 +77,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     }
     let mut missing: Vec<String> = Vec::new();
 
-    let judgement = evaluation_judgement_owed(store, start, &item.tags);
+    let judgement = or_refuse!(evaluation_judgement_owed(store, start, &item.tags));
     if !judgement.owed.is_empty() {
         let named = judgement.owed.iter().map(|id| format!("'{id}'")).collect::<Vec<_>>().join(", ");
         missing.push(format!(
@@ -91,7 +103,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     // is the owner's standing choice, so what is asked of it is a re-read: a
     // useful mark (still right, still needed at every start) or a rewrite of its
     // text (made right, or shorter). Never an unpin, and nothing else settles one.
-    let reread = evaluation_reread_owed(store, start);
+    let reread = or_refuse!(evaluation_reread_owed(store, start));
     if !reread.owed.is_empty() {
         let named = reread.owed.iter().map(|id| format!("'{id}'")).collect::<Vec<_>>().join(", ");
         let mut unpinned = if reread.unpinned.is_empty() {
@@ -127,7 +139,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     // THE BATCH AND THE A4 LIST: the ones the start record holds - a rule on
     // them that settles never pulls the next owed rule in, so the lists the
     // session was shown at the start are the whole of what it is held to.
-    let owed_now = evaluation_frozen_batch_owed(store, start);
+    let owed_now = or_refuse!(evaluation_frozen_batch_owed(store, start));
     if !owed_now.is_empty() {
         let named = owed_now.iter().map(|(id, why)| format!("'{id}' ({why})")).collect::<Vec<_>>().join(", ");
         let later = match start.frozen.batch_later {
@@ -157,7 +169,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
 
     // THE DISPUTES TO VERIFY: the ones the start record froze. Settled by the
     // agent's own revise of the rule - the real check, or its reason restated.
-    let disputes_owed = evaluation_frozen_disputes_owed(store, start);
+    let disputes_owed = or_refuse!(evaluation_frozen_disputes_owed(store, start));
     if !disputes_owed.is_empty() {
         let named = disputes_owed.iter().map(|(id, why)| format!("'{id}' ({why})")).collect::<Vec<_>>().join(", ");
         missing.push(format!(
@@ -179,7 +191,7 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     // THE CROWDED PLACES: the ones the start record froze, settled only by a
     // real fold, move or retract that brings the place back to what a block
     // shows. A tag, a reason or a line in the report settles nothing.
-    let crowded_owed = evaluation_outranked_owed(store, start);
+    let crowded_owed = or_refuse!(evaluation_outranked_owed(store, start));
     if !crowded_owed.is_empty() {
         let named = crowded_owed
             .iter()
@@ -312,6 +324,15 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
     })
 }
 
+/// What a filing is told when the log cannot be read: what is still owed cannot be checked, so
+/// nothing is filed.
+fn unreadable_log_refusal(error: &dyn std::fmt::Display) -> Refusal {
+    Refusal {
+        problem: format!("this evaluation report cannot be filed: the log cannot be read ({error}), so what is still owed cannot be checked"),
+        fix: "nothing to settle in the report: the store itself needs attention - run doctor, then file again".to_string(),
+    }
+}
+
 /// The filing gate's answer for `item` under `ctx`, exactly as a filing would
 /// get it (`check_evaluation_report_filing`), without writing anything. For
 /// the Stop-time validator, which recomputes it on the log
@@ -366,7 +387,7 @@ pub(super) fn filed_evaluation_report(
         return Err(refusal);
     }
     let Some(ctx) = ctx else { return Ok(None) };
-    let filed_seq = store.get_next_seq().map(|next| next - 1).unwrap_or(ctx.start.frozen.started_seq);
+    let filed_seq = store.log_tip().map_err(|e| unreadable_log_refusal(&e))?;
     let machine = render_machine_section(store, &ctx.start, filed_seq);
     let mut filed = item.clone();
     filed.text = format!("{machine}\n\n{}\n{own_text}", gate::AGENT_SECTION_BEGIN);

@@ -55,7 +55,7 @@ fn a_header_without_a_renderer_revision_still_reads_and_names_none() {
     assert_eq!(machine_section_range(&other), Some((26, 30)));
 }
 
-/// R15.5: a revise that changes one word of the machine section - or
+/// A revise that changes one word of the machine section - or
 /// drops it, or puts a header below it - is refused, naming what may
 /// change instead.
 #[test]
@@ -91,7 +91,7 @@ fn revising_the_machine_block_is_refused() {
     assert!(revise(&legacy, &forged).is_err(), "a hand-typed header on an old report");
 }
 
-/// G15.2: a revise that only fixes a typo below the agent header - or
+/// A revise that only fixes a typo below the agent header - or
 /// appends a remark - goes through; so does any correction of an old
 /// report that has no machine section at all.
 #[test]

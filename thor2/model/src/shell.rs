@@ -124,9 +124,7 @@
 //!
 //! KNOWN LIMITS, stated rather than left to be rediscovered: a program held in
 //! a variable (`& $exe`, `$D push`), a script carried as data (a here-string
-//! into a variable into ssh, `base64 -d`), `docker exec c sh -c '...'` (the
-//! inner string is an argument of docker, not of a shell), `xargs`,
-//! `find -exec`, `su -c`, `stdbuf`, `wsl` and aliases are not descended, and
+//! into a variable into ssh, `base64 -d`) and aliases are not descended, and
 //! in `env -C dir cmd` the folder is read as the program; a script piped
 //! into a shell (`cat <<EOF | bash`) is data; PowerShell `if { } else { }`
 //! ends its unit at the first closing brace. A `cd` inside a brace group, a

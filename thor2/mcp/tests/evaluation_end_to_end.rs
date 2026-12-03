@@ -341,7 +341,7 @@ fn the_machine_s_own_writes_in_the_window_never_void_the_evaluation() {
     assert!(s.call(&mut mcp, "mark", json!({"id": "undecided-b", "noise": true}), "toolu_mark_b").starts_with("marked noise"));
     s.stop();
     let store = EventStore::open_existing(&s.db).unwrap();
-    assert_eq!(model::store::frozen_writes_in_window(&store, &start, None), model::store::FrozenWrites::default());
+    assert_eq!(model::store::frozen_writes_in_window(&store, &start, None).unwrap(), model::store::FrozenWrites::default());
     drop(store);
     let reply = s.call(&mut mcp, "remember", report_args(REPORT, "demo", TLDR), "toolu_file_g154");
     assert!(reply.starts_with(&format!("stored '{REPORT}'")), "THOR's own writes void nothing: {reply}");

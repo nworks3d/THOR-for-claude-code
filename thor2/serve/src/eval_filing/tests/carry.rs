@@ -51,7 +51,7 @@ fn retract_and_refile_does_not_reset_the_carry() {
     assert!(matches!(side_door, Err(model::store::WriteError::Refused(_))), "{side_door:?}");
 
     super::fixture::close_point(&mut fx.store, S1, "open-no-working-copy-fxp");
-    assert!(model::store::open_points(&fx.store, Some("fxp")).is_empty(), "closed");
+    assert!(model::store::open_points(&fx.store, Some("fxp")).unwrap().is_empty(), "closed");
     let next = fx.start(S2, "fxp");
     let point = &next.frozen.machine.as_ref().unwrap().points[0];
     assert_eq!(point.id, "open-no-working-copy-fxp", "the next start re-creates the point for the same subject");
@@ -83,9 +83,9 @@ fn owner_queue_names_every_carrying_session() {
     );
     let note = crate::eval_session::start_note(&third);
     assert!(note.contains(&named), "the start note: {note}");
-    let point = model::store::open_points(&fx.store, Some("fxp")).pop().unwrap();
+    let point = model::store::open_points(&fx.store, Some("fxp")).unwrap().pop().unwrap();
     assert!(point.text.contains("the owner decides - carried by session") && point.text.contains(S2), "{}", point.text);
-    let queue = model::store::owner_queue(&fx.store, "fxp");
+    let queue = model::store::owner_queue(&fx.store, "fxp").unwrap();
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].1.iter().map(|c| c.session.as_str()).collect::<Vec<_>>(), vec![S1, S2]);
 
@@ -158,21 +158,21 @@ fn global_rules_hold_one_store_wide_point_counted_once() {
     assert_eq!(machine.points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec![point_id], "the same one point: {machine:?}");
     valid_filing(&mut fx.store, &root, S2, &report("eval-beta-1", "beta", "TLDR two."), "toolu_f2");
 
-    let store_wide: Vec<_> = model::store::open_points(&fx.store, None).into_iter().filter(|p| p.machine).collect();
+    let store_wide: Vec<_> = model::store::open_points(&fx.store, None).unwrap().into_iter().filter(|p| p.machine).collect();
     assert_eq!(store_wide.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec![point_id], "one point in the whole store");
     for project in ["fxp", "beta"] {
-        assert!(model::store::open_points(&fx.store, Some(project)).is_empty(), "no point of {project}'s own");
-        assert!(model::store::owner_queue(&fx.store, project).is_empty(), "{project}'s budget of 8 does not count it");
+        assert!(model::store::open_points(&fx.store, Some(project)).unwrap().is_empty(), "no point of {project}'s own");
+        assert!(model::store::owner_queue(&fx.store, project).unwrap().is_empty(), "{project}'s budget of 8 does not count it");
     }
     let carriers = model::store::carriers_of(&fx.store, "fxp", model::store::GLOBAL_RULES_SUBJECT, i64::MAX);
     assert_eq!(carriers.iter().map(|c| c.session.as_str()).collect::<Vec<_>>(), vec![S1, S2], "carried by both projects' evaluations");
     assert_eq!(model::store::GLOBAL_RULES_POINT_ID, point_id, "the id stays stable");
-    let queue = model::store::store_wide_owner_queue(&fx.store);
+    let queue = model::store::store_wide_owner_queue(&fx.store).unwrap();
     assert_eq!(queue.iter().map(|(p, c)| (p.id.as_str(), c.len())).collect::<Vec<_>>(), vec![(point_id, 2)], "counted once in the owner queue");
 
     let third = fx.start(S3, "fxp");
     assert!(third.frozen.batch().is_empty());
-    let point = model::store::open_points(&fx.store, None).into_iter().find(|p| p.id == point_id).unwrap();
+    let point = model::store::open_points(&fx.store, None).unwrap().into_iter().find(|p| p.id == point_id).unwrap();
     assert!(point.text.starts_with("IN THE OWNER QUEUE") && point.text.contains(S2), "{}", point.text);
 }
 
@@ -186,7 +186,7 @@ fn the_owner_queue_point_text_has_no_lost_line_break() {
     fx.start(S1, "fxp");
     valid_filing(&mut fx.store, &root, S1, &report("eval-fxp-1", "fxp", "TLDR one."), "toolu_f1");
     fx.start(S2, "fxp");
-    let point = model::store::open_points(&fx.store, Some("fxp")).pop().unwrap();
+    let point = model::store::open_points(&fx.store, Some("fxp")).unwrap().pop().unwrap();
     assert!(point.text.contains("valid evaluation(s) were filed while this still held, and no agent can lift it."), "{}", point.text);
     assert!(!point.text.contains("  "), "{}", point.text);
 }

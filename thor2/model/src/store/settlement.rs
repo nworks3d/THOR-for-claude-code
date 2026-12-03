@@ -9,12 +9,11 @@ use super::*;
 // head's), by being retracted or taken off the rule track, or - only while it
 // holds - by a machine blocker, judged at READ time
 // (`checkout::read_time_blocker`) the same way the retest judges it, so no
-// reader ever demands a retest whose answer is "blocked" (F9). Severity plays
-// no part: lowering it changes the fingerprint, so the rule is owed again
-// (D8).
+// reader ever demands a retest whose answer is "blocked". Severity plays
+// no part: lowering it changes the fingerprint, so the rule is owed again.
 
 /// Why a maintenance verdict cannot be reached right now, on the machine's
-/// side (K10) - nothing the agent can run settles it.
+/// side - nothing the agent can run settles it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Blocker {
     /// The rule's project has no usable registered working copy on this
@@ -23,24 +22,21 @@ pub enum Blocker {
     /// A `contains` literal is missing from the registered working tree while
     /// the default branch's HEAD still has it.
     WorkingTreeDiffers { path: String },
-    /// A file check needs a place the rule is not anchored to, the only way
-    /// to name it (anchor the rule there) is refused because that place
-    /// already holds the most facts a place ever shows, AND no fact there
-    /// honestly gives way: every one is a heavier rule whose check can refuse
-    /// A full place with an honest
-    /// exit is the AGENT's to clear - fold, move or retract by THOR's rules -
-    /// never the owner's (`FullPlace`).
+    /// A file check needs a place the rule is not anchored to. Anchoring the rule
+    /// there is refused, because the place already holds as many facts as a place
+    /// ever shows and no fact there can honestly give way: each one is a heavier
+    /// rule whose check can refuse. A full place where a fact can give way is not
+    /// this blocker: the agent clears it by folding, moving or retracting
+    /// (`FullPlace`), and it is never the owner's to clear.
     AnchorFull { path: String },
 }
 
-/// The subject of THOR's open point for rules with NO project whose check
-/// reads a file - `Blocker::NoWorkingCopy { project: GLOBAL_RULES_SUBJECT }`
-/// Such a rule
-/// has no working copy THOR could try its check in, and giving it a project
-/// would narrow a rule meant for every repository, so it is the machine's
-/// blocker, never the agent's fix. "global" never names a project
-/// (`normalize::normalize_project` folds it to none), so it cannot collide
-/// with one.
+/// The subject of THOR's open point for rules that have no project and whose check
+/// reads a file: `Blocker::NoWorkingCopy { project: GLOBAL_RULES_SUBJECT }`.
+/// THOR has no working copy to try such a check in, and giving the rule a project
+/// would narrow a rule meant for every repository, so the agent cannot fix it.
+/// "global" is never a project name (`normalize::normalize_project` folds it to
+/// none), so it cannot collide with a real project.
 pub const GLOBAL_RULES_SUBJECT: &str = "global";
 
 /// The id of THOR's ONE open point for rules with no project held for lack
@@ -105,7 +101,7 @@ pub enum Settled {
     /// On the rule track, by its current verdict.
     Rule { proven: bool },
     /// On the note track, by its current verdict - a note keeping a pending
-    /// check (K20) and a note by dispute (K22) included.
+    /// check and a note by dispute included.
     Note { pending: Option<PendingWhy>, by_dispute: bool },
     /// Held by a machine blocker, only while it holds.
     Blocked(Blocker),
@@ -155,42 +151,56 @@ pub fn settlement(store: &EventStore, id: &str, start: Option<&EvaluationStart>)
     }
 }
 
-/// `settlement` for one evaluation (see its doc comment).
-pub(super) fn settlement_at(store: &EventStore, id: &str, start: &EvaluationStart) -> Settlement {
+/// The item a settlement reads and how its trial stands, or the settlement an item already has
+/// before any verdict matters: retracted, unreadable or not an item (owed, with what is missing),
+/// or a kind that can no longer fire.
+fn firing_item_read(store: &EventStore, id: &str) -> Result<(Item, CurrentVerdict, Option<TrialRecord>), Settlement> {
     let read = verdict_and_record(store, id);
     if read.retracted {
-        return Settlement::Settled(Settled::Retracted);
+        return Err(Settlement::Settled(Settled::Retracted));
     }
     let Some(item) = read.head else {
         let why = match read.verdict {
             CurrentVerdict::Undecided { why } => why,
             _ => format!("'{id}' does not read as an item"),
         };
-        return Settlement::Owed { why };
+        return Err(Settlement::Owed { why });
     };
     if !item.kind.can_fire() {
-        return Settlement::Settled(Settled::OffTheRuleTrack);
+        return Err(Settlement::Settled(Settled::OffTheRuleTrack));
     }
+    Ok((item, read.verdict, read.record))
+}
+
+/// A note settled by its current verdict, with what its trial record says about a pending check
+/// and a dispute.
+fn settled_note(record: Option<&TrialRecord>) -> Settled {
+    let fields = record.map(TrialRecord::fields);
+    Settled::Note {
+        pending: fields.and_then(|f| f.pending.as_ref().map(|p| p.why)),
+        by_dispute: fields.is_some_and(|f| !f.disputes.legitimate_calls.is_empty() || !f.disputes.may_change.is_empty()),
+    }
+}
+
+/// `settlement` for one evaluation (see its doc comment).
+pub(super) fn settlement_at(store: &EventStore, id: &str, start: &EvaluationStart) -> Settlement {
+    let (item, verdict, record) = match firing_item_read(store, id) {
+        Ok(read) => read,
+        Err(settlement) => return settlement,
+    };
     let found = start.frozen.machine.as_ref().and_then(|m| m.items.iter().find(|i| i.id == id));
     let handed_to_agent = found.is_some_and(|i| matches!(i.outcome, MachineOutcome::NeedsAgent | MachineOutcome::A4Only));
-    let by_verdict = |verdict: CurrentVerdict, record: Option<TrialRecord>| match verdict {
-        CurrentVerdict::RuleProven => Some(Settled::Rule { proven: true }),
-        CurrentVerdict::RuleWired => Some(Settled::Rule { proven: false }),
-        CurrentVerdict::Note => {
-            let fields = record.as_ref().map(TrialRecord::fields);
-            Some(Settled::Note {
-                pending: fields.and_then(|f| f.pending.as_ref().map(|p| p.why)),
-                by_dispute: fields
-                    .is_some_and(|f| !f.disputes.legitimate_calls.is_empty() || !f.disputes.may_change.is_empty()),
-            })
-        }
-        CurrentVerdict::Undecided { .. } => None,
-    };
-    let undecided_why = match &read.verdict {
+    let undecided_why = match &verdict {
         CurrentVerdict::Undecided { why } => Some(why.clone()),
         _ => None,
     };
-    match by_verdict(read.verdict, read.record) {
+    let settled = match verdict {
+        CurrentVerdict::RuleProven => Some(Settled::Rule { proven: true }),
+        CurrentVerdict::RuleWired => Some(Settled::Rule { proven: false }),
+        CurrentVerdict::Note => Some(settled_note(record.as_ref())),
+        CurrentVerdict::Undecided { .. } => None,
+    };
+    match settled {
         Some(settled) if !handed_to_agent => Settlement::Settled(settled),
         Some(settled) => {
             // Handed to the agent at the start while it carried a verdict: a
@@ -218,32 +228,15 @@ pub(super) fn settlement_at(store: &EventStore, id: &str, start: &EvaluationStar
 
 /// `settlement` right now, with a blocker read at read time.
 pub(super) fn settlement_now(store: &EventStore, id: &str) -> Settlement {
-    let read = verdict_and_record(store, id);
-    if read.retracted {
-        return Settlement::Settled(Settled::Retracted);
-    }
-    let Some(item) = read.head else {
-        let why = match read.verdict {
-            CurrentVerdict::Undecided { why } => why,
-            _ => format!("'{id}' does not read as an item"),
-        };
-        return Settlement::Owed { why };
+    let (item, verdict, record) = match firing_item_read(store, id) {
+        Ok(read) => read,
+        Err(settlement) => return settlement,
     };
-    if !item.kind.can_fire() {
-        return Settlement::Settled(Settled::OffTheRuleTrack);
-    }
-    match (read.verdict, read.record) {
-        (CurrentVerdict::RuleProven, _) => Settlement::Settled(Settled::Rule { proven: true }),
-        (CurrentVerdict::RuleWired, _) => Settlement::Settled(Settled::Rule { proven: false }),
-        (CurrentVerdict::Note, record) => {
-            let fields = record.as_ref().map(TrialRecord::fields);
-            Settlement::Settled(Settled::Note {
-                pending: fields.and_then(|f| f.pending.as_ref().map(|p| p.why)),
-                by_dispute: fields
-                    .is_some_and(|f| !f.disputes.legitimate_calls.is_empty() || !f.disputes.may_change.is_empty()),
-            })
-        }
-        (CurrentVerdict::Undecided { why }, _) => match crate::checkout::read_time_blocker(store, &item) {
+    match verdict {
+        CurrentVerdict::RuleProven => Settlement::Settled(Settled::Rule { proven: true }),
+        CurrentVerdict::RuleWired => Settlement::Settled(Settled::Rule { proven: false }),
+        CurrentVerdict::Note => Settlement::Settled(settled_note(record.as_ref())),
+        CurrentVerdict::Undecided { why } => match crate::checkout::read_time_blocker(store, &item) {
             Some(blocker) => Settlement::Settled(Settled::Blocked(blocker)),
             None => Settlement::Owed { why },
         },

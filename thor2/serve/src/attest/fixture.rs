@@ -359,7 +359,7 @@ pub fn quiet_start_at(store: &mut EventStore, session: &str, project: &str, star
 /// rule on it handed to the agent - as THOR's machine pass would when it
 /// can decide none of them. The real pass lives in `eval_session::start`.
 pub fn live_batch_start(store: &mut EventStore, session: &str, project: &str) -> model::store::EvaluationStart {
-    let live = model::store::evaluation_teeth_batch(store, Some(project));
+    let live = model::store::evaluation_teeth_batch(store, Some(project)).expect("fixture log");
     let frozen = model::store::frozen_now(store, session, project, "command", crate::time::now_unix()).expect("fixture log");
     let item = Item {
         id: model::store::evaluation_start_id(project, frozen.started_seq),

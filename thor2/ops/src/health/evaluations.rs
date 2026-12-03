@@ -201,14 +201,20 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
     };
     let mut projects: Vec<String> = live_items_of(&store, db)
         .iter()
-        .filter(|li| model::store::is_machine_point(&store, &li.id))
+        .filter(|li| model::store::is_machine_point(&store, &li.id).unwrap_or(true))
         .filter_map(|li| li.item.project.clone())
         .collect();
     projects.sort();
     projects.dedup();
     let mut out: Vec<String> = Vec::new();
     for project in projects {
-        let queue = model::store::owner_queue(&store, &project);
+        let queue = match model::store::owner_queue(&store, &project) {
+            Ok(queue) => queue,
+            Err(error) => {
+                out.push(format!("owner queue: the owner queue of '{project}' could not be checked: the log cannot be read ({error})"));
+                continue;
+            }
+        };
         if queue.is_empty() {
             continue;
         }
@@ -225,7 +231,14 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
     }
     // THOR's one store-wide point:
     // counted once here, against no project's budget.
-    for (point, carriers) in model::store::store_wide_owner_queue(&store) {
+    let store_wide = match model::store::store_wide_owner_queue(&store) {
+        Ok(queue) => queue,
+        Err(error) => {
+            out.push(format!("owner queue, the whole memory: could not be checked: the log cannot be read ({error})"));
+            Vec::new()
+        }
+    };
+    for (point, carriers) in store_wide {
         out.push(format!(
             "owner queue, the whole memory: {} - one point for every project's rules with no project, waits on the \
              owner (counted once, in no project's budget) - carried by {}",
@@ -249,7 +262,10 @@ pub fn evaluation_batch_line(db: &Path, checkout_project: Option<&str>, full: bo
         Ok(store) => store,
         Err(why) => return Some(not_checked("evaluation batch", &why)),
     };
-    let batch = model::store::evaluation_teeth_batch(&store, Some(project));
+    let batch = match model::store::evaluation_teeth_batch(&store, Some(project)) {
+        Ok(batch) => batch,
+        Err(error) => return Some(format!("evaluation batch: could not be checked: {error}")),
+    };
     if batch.owed_now.is_empty() && batch.owed_later.is_empty() {
         return None;
     }
@@ -299,7 +315,7 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
     points.sort_by(|a, b| a.id.cmp(&b.id));
     for li in points {
         let project = li.item.project.clone().unwrap_or_else(|| "global".to_string());
-        if model::store::is_machine_point(&store, &li.id) {
+        if model::store::is_machine_point(&store, &li.id).unwrap_or(false) {
             let tagged = |prefix: &str| li.item.tags.iter().find_map(|t| t.strip_prefix(prefix)).unwrap_or("?").to_string();
             machine.push(format!(
                 "{} [{project}] {} - about {}",

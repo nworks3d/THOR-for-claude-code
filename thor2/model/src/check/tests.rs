@@ -365,7 +365,7 @@ fn a_directory_check_cannot_run_when_one_direct_file_is_unreadable() {
 
 #[test]
 fn an_absent_check_over_a_directory_reads_past_a_file_that_is_not_text() {
-    // FIELD TEST 5 (D1): one zip (a.3mf) in a fixtures directory made the
+    // One zip (a.3mf) in a fixtures directory made the
     // whole directory CannotRun, so the check could not be tried and a
     // true guard had to be cleared. An ASCII literal survives a lossy
     // read, so the binary file is read lossily instead of sinking the answer.
@@ -749,7 +749,7 @@ fn a_literal_that_is_also_in_code_or_absent_or_in_markdown_is_not_comment_only()
     assert!(!literal_only_in_comments("#define WIDGETS 1\n", "pins.h", "WIDGETS"));
 }
 
-/// Field test 14, C4: the literal of `device-approve.js` sat in a header
+/// The literal of `device-approve.js` sat in a header
 /// comment and in the HELP template literal, and a check on it was labelled
 /// "proven guard". Help text is commentary too.
 #[test]

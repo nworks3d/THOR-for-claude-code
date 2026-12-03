@@ -439,7 +439,7 @@ fn a_planted_handover_sidecar_changes_nothing() {
     // tool server reads exactly this one: `open_evaluation_start`).
     let open = model::store::open_evaluation_start(&store, "s1", &report.project.clone().unwrap()).expect("the filing finds the log's start");
     assert_eq!(open.frozen.started_seq, start.frozen.started_seq);
-    let judgement = model::store::evaluation_judgement_owed(&store, &open, &[]);
+    let judgement = model::store::evaluation_judgement_owed(&store, &open, &[]).unwrap();
     assert_eq!(judgement.owed, vec!["seen-here".to_string()], "the list is the frozen one, not the sidecar's empty one");
     drop(store);
 

@@ -1,6 +1,6 @@
 use super::*;
 
-// ------------------------------------------------ the verdict in the log (A1, A6)
+// ------------------------------------------------ the verdict in the log
 //
 // A rule's verdict - on the rule track (proven or wired) or on the note
 // track - lives in ONE place: a trial record spliced into the fact event it
@@ -11,7 +11,7 @@ use super::*;
 // which one changed. Tags never decide it.
 //
 // SEALED, because a record is data that is built in another crate and read
-// back from the log, so no type can hold it alone (X6):
+// back from the log, so no type can hold it alone:
 // - `TrialRecord` has a private field and no `Deserialize`. From the log a
 //   record comes only through `trial_of`; a new one only through
 //   `TrialRecord::seal`; and its fields are read-only (`fields`), so a record
@@ -60,7 +60,7 @@ pub struct TrialAttempt {
     pub outcome: AttemptOutcome,
 }
 
-/// A real call that stopped a derived tooth from forcing (K8(c)).
+/// A real call that stopped a derived tooth from forcing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoppedForcing {
     pub call: String,
@@ -82,7 +82,7 @@ pub struct TrialCorpus {
     pub stopped_forcing: Vec<StoppedForcing>,
 }
 
-/// The writer's disputes (K22), kept for the owner to read.
+/// The writer's disputes, kept for the owner to read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialDisputes {
     pub legitimate_calls: Vec<String>,
@@ -90,7 +90,7 @@ pub struct TrialDisputes {
 }
 
 /// An earlier check on the rule's own log, and whether a revise that carried
-/// a because removed it (D7).
+/// a because removed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialHistory {
     pub seq: i64,
@@ -100,7 +100,7 @@ pub struct TrialHistory {
     pub removed_with_because: Option<String>,
 }
 
-/// Why a note keeps a check it could not try or could not hang yet (K20).
+/// Why a note keeps a check it could not try or could not hang yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PendingWhy {
@@ -151,26 +151,26 @@ pub struct TrialFields {
     /// The clean forms the writer's own check refused.
     pub clean_failed: Vec<String>,
     pub disputes: TrialDisputes,
-    /// Real calls the writer accepted being refused (K8(d)).
+    /// Real calls the writer accepted being refused.
     pub accept_refusing: Vec<String>,
     pub history: Vec<TrialHistory>,
     pub pending: Option<PendingCheck>,
     /// `gate::unnamed_literals` of the item as it was tried: empty when its
     /// check's every literal is named in its text. Anything here keeps the
-    /// verdict undecided (K23).
+    /// verdict undecided.
     pub a4: Vec<String>,
     pub verdict: RecordedVerdict,
     pub evidence: Vec<TrialEvidence>,
     /// A contains literal found in the working tree but not in HEAD.
     pub uncommitted: bool,
-    /// The head the trial read the item from (the compare-and-swap of X4).
+    /// The head the trial read the item from (the compare-and-swap).
     pub parent_rev: Option<String>,
     /// For a file check: the git blob hash of the checked file in `root` as it
     /// was tried (`git hash-object`), so a later pass can tell the file
     /// changed. Absent from a record written before this field existed.
     #[serde(default)]
     pub file_blob: Option<String>,
-    /// THOR's own mark (Q24) that this rule's OLD contains check counts as a
+    /// THOR's own mark that this rule's OLD contains check counts as a
     /// tooth although `a4` names its literal as unnamed: the guarded fragment,
     /// shown to every reader so they can judge whether it guards the rule's
     /// subject. Only THOR's retest writes it (`old_stock_ground`), and
@@ -199,7 +199,7 @@ pub struct TrialFields {
     pub matcher_rev: Option<String>,
 }
 
-/// THE Q24 EXEMPTION, in one value: an OLD contains check - one that stood on
+/// THE OLD-STOCK EXEMPTION, in one value: an OLD contains check - one that stood on
 /// the rule, with its text and anchors, at the A4 cutoff (`a4_cutoff`) and
 /// that nothing changed since - whose text does not name its literal. THOR's
 /// retest counts it as a tooth when it bites in the working copy registered
@@ -381,11 +381,11 @@ pub(super) fn changed_since_trial(carrier: &Event, head: &Item) -> String {
 ///
 /// Also Undecided, each with its reason: no item, a diverged or retracted
 /// one, a kind that is never tried, a record this build cannot read, a
-/// record whose `a4` names an unnamed literal (K23) - unless it carries
-/// THOR's old-stock mark and the log still bears it out (`old_stock_stands`,
-/// Q24) - and a record that contradicts the item it matches (a rule verdict
-/// on an item with no check, a note that still carries one). A proven verdict
-/// with no evidence reads as wired.
+/// record whose `a4` names an unnamed literal - unless it carries
+/// THOR's old-stock mark and the log still bears it out (`old_stock_stands`),
+/// and a record that contradicts the item it matches (a rule verdict on an item
+/// with no check, a note that still carries one). A proven verdict with no
+/// evidence reads as wired.
 pub fn current_verdict(store: &EventStore, id: &str) -> CurrentVerdict {
     verdict_and_record(store, id).verdict
 }
@@ -495,9 +495,9 @@ pub fn current_record(store: &EventStore, id: &str) -> Option<TrialRecord> {
     verdict_and_record(store, id).record
 }
 
-// ------------------------------------------------ old contains stock (Q24)
+// ------------------------------------------------ old contains stock
 //
-// THE OWNER'S DECISION (Q24). A4 keeps an agent from tying a meaningless
+// THE OWNER'S DECISION. A4 keeps an agent from tying a meaningless
 // literal to a rule: a check's literal has to be named in the rule's own
 // text. Exempting `contains` from A4 outright would open a new exit - any
 // line of any file hung on any rule as a "tooth". So:
@@ -520,7 +520,7 @@ pub fn current_record(store: &EventStore, id: &str) -> Option<TrialRecord> {
 //   puts them back does not bring it back, and A4 applies from then on.
 // - No other check kind is ever exempt.
 
-/// The reserved id THOR's record of the A4 cutoff lives on (Q24). Only
+/// The reserved id THOR's record of the A4 cutoff lives on. Only
 /// `retest` writes it (`reserved_id_owner`).
 pub const A4_CUTOFF_ID: &str = "teeth-a4-cutoff";
 
@@ -530,7 +530,7 @@ pub(super) const RETEST_ACTOR: &str = "retest";
 
 /// The actor the evaluation's machine pass writes a rule's or a note's
 /// verdict as. An old-stock
-/// verdict (Q24) is the one exception: only `retest` writes that mark, so
+/// verdict is the one exception: only `retest` writes that mark, so
 /// the pass writes it as THOR's retest, which is what it runs.
 pub const TEETH_EVAL_ACTOR: &str = "teeth-eval";
 
@@ -559,8 +559,8 @@ pub(super) fn a4_cutoff_in(events: &[Event]) -> Option<i64> {
 /// The cutoff a retest judges old stock by when none is recorded yet: the
 /// last event of the log right now - what `record_a4_cutoff` records when
 /// the first old-stock verdict is written.
-pub fn prospective_a4_cutoff(store: &EventStore) -> i64 {
-    store.get_next_seq().map(|next| next - 1).unwrap_or(0)
+pub fn prospective_a4_cutoff(store: &EventStore) -> anyhow::Result<i64> {
+    Ok(store.log_tip()?)
 }
 
 /// Record the A4 cutoff, once: `cutoff` is the point the retest judged by
@@ -578,7 +578,7 @@ pub fn record_a4_cutoff(store: &mut EventStore, actor: SystemActor, cutoff: i64)
     if let Some(recorded) = a4_cutoff(store) {
         return Ok(recorded);
     }
-    let last = store.get_next_seq().map_err(|e| WriteError::Store(e.into()))? - 1;
+    let last = store.log_tip().map_err(|e| WriteError::Store(e.into()))?;
     if !(0..=last).contains(&cutoff) {
         return Err(WriteError::Refused(Refusal {
             problem: format!("an A4 cutoff at log seq {cutoff} lies outside the log (its last event is seq {last})"),
@@ -645,7 +645,7 @@ pub fn old_contains_stock(events: &[Event], cutoff: i64) -> Option<OldContainsSt
     Some(OldContainsStock { literal, path, set_at, cutoff })
 }
 
-/// Whether a record's old-stock mark still counts for `item` (Q24): THOR's
+/// Whether a record's old-stock mark still counts for `item`: THOR's
 /// retest wrote the record, the mark names exactly the item's contains check
 /// and the one literal A4 finds unnamed, and the log still bears it out under
 /// the RECORDED cutoff - so a revise of the check, text or anchors after the

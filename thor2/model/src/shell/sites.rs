@@ -90,7 +90,9 @@ pub fn literal_in(seg: &Segment, literal: &str) -> bool {
 /// Whether an inner `requires` trigger occurs in `unit`, on token
 /// boundaries. A trigger ending in ONE `*` is a prefix: its stem must start
 /// on a boundary, and anything may follow it (`/thor*` finds `/thor-probe`
-/// and `/thor2`, and - the stated price - `build/thorough`).
+/// and `/thor2`). A stem that starts with `/` is a slash-command family: its `/` must
+/// start a word (`slash_starts_a_word`), so `build/thorough` and `/srv/thor-x` do not match.
+/// A `/` literal without the `*` keeps the plain boundary rule.
 pub fn trigger_in(unit: &str, when: &str) -> bool {
     let when = when.trim();
     match star_stem(when) {
@@ -105,6 +107,12 @@ pub fn star_stem(when: &str) -> Option<&str> {
     (!stem.is_empty() && !stem.ends_with('*')).then_some(stem)
 }
 
+/// Whether a `/` that follows `before` starts a word: after whitespace, a quote, `(`, `=`, or a
+/// command separator (`;`, `&`, `|`). A `/` after a word character is a path part.
+fn slash_starts_a_word(before: char) -> bool {
+    before.is_whitespace() || matches!(before, '"' | '\'' | '`' | '(' | '=' | ';' | '&' | '|')
+}
+
 fn prefix_at_boundary(text: &str, stem: &str) -> bool {
     let Some(first) = stem.chars().next() else { return false };
     let mut from = 0;
@@ -116,7 +124,8 @@ fn prefix_at_boundary(text: &str, stem: &str) -> bool {
     while let Some(off) = hay.get(from..).and_then(|t| t.find(needle)) {
         let at = from + off;
         let before = text[..at].chars().next_back();
-        if !is_word_char(first) || before.is_none_or(is_boundary_char) {
+        let starts_here = if first == '/' { before.is_none_or(slash_starts_a_word) } else { !is_word_char(first) || before.is_none_or(is_boundary_char) };
+        if starts_here {
             return true;
         }
         from = at + first.len_utf8();

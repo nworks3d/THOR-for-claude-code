@@ -37,7 +37,7 @@ pub fn record_refusal_verification(
 /// code, forcing, text_sha}`. No new event kind (an older binary still reads
 /// the log), head-neutral (a `GateRefused` never writes the item), never field
 /// evidence (the actor is not the hook), and the trial reads it back for
-/// K8(c): a real call made after an id's first refused write never stops a
+/// A real call made after an id's first refused write never stops a
 /// derived tooth from forcing. `text_sha` is a hash of the refused text, so
 /// doctor can say "refused, then stored as a note that no longer names it"
 /// without keeping the text itself.
@@ -96,7 +96,7 @@ pub fn attested_field_refusals(events: &[Event]) -> HashSet<i64> {
 // body as the trailing key `"att"` (after `because` and `teeth_trial`, by the
 // same byte splice). It is a CLAIM, made while the call runs: the server can
 // only refuse on positive evidence of a side door, never wait for a line to
-// reach the disk (K21). Whether the claim holds is decided once, at a Stop of
+// reach the disk. Whether the claim holds is decided once, at a Stop of
 // the session, against its whole transcript (`serve::attest::verify_write`),
 // and recorded here as one `gate_stood_aside` by actor `attester` per write
 // (entity = the item, body `{event_seq, attested, session, agent_id, why}`).
@@ -291,11 +291,11 @@ pub fn recorded_write_verdicts(events: &[Event]) -> HashMap<i64, WriteVerdict> {
 
 /// The seqs of every write whose recorded verification says it was made
 /// through an attested THOR call - the one set every judgement-debt reader
-/// resets on (D9). Fails open to an empty set on an unreadable log: then no
-/// verdict clears anything, which asks more, never less.
-pub fn attested_write_seqs(store: &EventStore) -> HashSet<i64> {
-    let Ok(events) = store.events_of_kinds(&[EventKind::GateStoodAside], 0) else { return HashSet::new() };
-    recorded_write_verdicts(&events).into_iter().filter(|(_, v)| v.attested).map(|(seq, _)| seq).collect()
+/// resets on. An unreadable log is an error: an empty set would read as "no
+/// verdict was attested" and ask more, but silently.
+pub fn attested_write_seqs(store: &EventStore) -> anyhow::Result<HashSet<i64>> {
+    let events = store.events_of_kinds(&[EventKind::GateStoodAside], 0)?;
+    Ok(recorded_write_verdicts(&events).into_iter().filter(|(_, v)| v.attested).map(|(seq, _)| seq).collect())
 }
 
 /// An in-memory store holding exactly `item`, written as a raw `fact_created`

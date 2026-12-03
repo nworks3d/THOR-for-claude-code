@@ -309,21 +309,21 @@ pub fn attest_finished_writes_in(store: &mut EventStore, session: &str, root: Op
 /// An attested one is credited to that session and voids nothing; one that
 /// fails, or whose session has no transcript on this machine, is a side door.
 /// So a filing never waits on a session that went quiet. Returns how many it
-/// recorded.
-pub fn record_foreign_write_verifications(store: &mut EventStore, session: &str) -> usize {
+/// recorded; a log that cannot be read is an error.
+pub fn record_foreign_write_verifications(store: &mut EventStore, session: &str) -> anyhow::Result<usize> {
     record_foreign_write_verifications_in(store, session, crate::claude_dirs::projects_dir().as_deref())
 }
 
 /// `record_foreign_write_verifications` against the transcripts under `root`.
-pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &str, root: Option<&Path>) -> usize {
-    let Some(root) = root else { return 0 };
+pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &str, root: Option<&Path>) -> anyhow::Result<usize> {
+    let Some(root) = root else { return Ok(0) };
     let now = crate::time::now_unix();
     let mut writers: std::collections::BTreeMap<String, Vec<(String, i64)>> = std::collections::BTreeMap::new();
     for start in model::store::evaluation_starts_of_session(store, session) {
         if !model::store::evaluation_still_open(store, &start, now) {
             continue;
         }
-        for (id, seq, writer) in model::store::frozen_writes_in_window(store, &start, None).foreign_pending {
+        for (id, seq, writer) in model::store::frozen_writes_in_window(store, &start, None)?.foreign_pending {
             writers.entry(writer).or_default().push((id, seq));
         }
     }
@@ -341,7 +341,7 @@ pub fn record_foreign_write_verifications_in(store: &mut EventStore, session: &s
         }
         recorded += record_writes_of(store, &writer, session, Some(root), false);
     }
-    recorded
+    Ok(recorded)
 }
 
 /// Verify every unverified write of `session` against its transcripts under

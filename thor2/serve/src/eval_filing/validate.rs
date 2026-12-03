@@ -233,7 +233,10 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
         ));
     }
     // (6) D10, judged by every verification on the log now.
-    let written = model::store::frozen_writes_judged(store, &start, Some(f), None);
+    let written = match model::store::frozen_writes_judged(store, &start, Some(f), None) {
+        Ok(written) => written,
+        Err(error) => return Validation::Pending(format!("the writes of its window cannot be read yet ({error})")),
+    };
     if let Some(outside) = written.outside.first() {
         return invalid(format!(
             "'{}' was changed at log seq {} outside an attested THOR call of this evaluation ({}) - an evaluation whose \
@@ -279,7 +282,10 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
         ));
     }
     record.verdicts = shares(&at_filing, &start, f, &project);
-    record.carry = carry(store, &at_filing, &start, &project, &session, agent.as_deref());
+    record.carry = match carry(store, &at_filing, &start, &project, &session, agent.as_deref()) {
+        Ok(entries) => entries,
+        Err(error) => return Validation::Pending(format!("the open points it held cannot be read yet ({error})")),
+    };
     Validation::Valid(Valid {
         session,
         agent,

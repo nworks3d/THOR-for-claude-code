@@ -185,12 +185,6 @@ pub fn retract_machine_point(
         .map_err(WriteError::Store)
 }
 
-/// Prefix for the tag naming the evaluation report an open point was raised
-/// in, e.g. `from-report:eval-acme-2026-01-01`. Informational only - nothing
-/// in this file matches on it - but it is what lets a reader trace an open
-/// point back to the evaluation that found it.
-pub const OPEN_POINT_SOURCE_PREFIX: &str = "from-report:";
-
 /// Prefix for the tag recording how many times a LEGACY open point has been
 /// carried forward, e.g. `carried:1`. `open_point_carried_count` below reads
 /// it; `gate::revise`'s own GROUND 30 refuses ever writing a count above 1.
@@ -230,18 +224,19 @@ pub struct OpenPoint {
 /// id whose current head was written by `eval-machine`. An item that merely
 /// looks like one - the tags, or the id, written by anyone else before the
 /// fence existed - is not.
-pub fn is_machine_point(store: &EventStore, id: &str) -> bool {
+pub fn is_machine_point(store: &EventStore, id: &str) -> anyhow::Result<bool> {
     if !is_machine_point_id(id) {
-        return false;
+        return Ok(false);
     }
-    let Ok(events) = store.get_events_by_entity(id) else { return false };
+    let events = store.get_events_by_entity(id)?;
     let heads = thor_core::cas::compute_head_sets(&events);
-    let Some(set) = heads.get(id).filter(|set| set.heads.len() == 1) else { return false };
-    set.heads
+    let Some(set) = heads.get(id).filter(|set| set.heads.len() == 1) else { return Ok(false) };
+    Ok(set
+        .heads
         .iter()
         .next()
         .and_then(|hash| events.iter().find(|e| &e.this_hash == hash))
-        .is_some_and(|head| head.actor == EVAL_MACHINE_ACTOR && head.kind != EventKind::FactRetracted)
+        .is_some_and(|head| head.actor == EVAL_MACHINE_ACTOR && head.kind != EventKind::FactRetracted))
 }
 
 /// `EventStore::project_scope_counts` without THOR's own records: evaluation
@@ -293,31 +288,28 @@ pub fn resolvable_scope_counts(store: &EventStore) -> Vec<(String, i64)> {
 
 /// Every live open point scoped EXACTLY to `project` (an open point belongs
 /// to the project it is about): THOR's own first, then the legacy ones, each
-/// group oldest first (ascending creation seq; a failed seq lookup sorts an
-/// item last rather than dropping it).
-pub fn open_points(store: &EventStore, project: Option<&str>) -> Vec<OpenPoint> {
-    let mut with_seq: Vec<(bool, i64, OpenPoint)> = all_live_items(store)
-        .into_iter()
-        .filter(|(_, item)| item.kind == Kind::Report)
-        .filter(|(_, item)| item.project.as_deref() == project)
-        .filter(|(_, item)| item.tags.iter().any(|t| t == OPEN_POINT_TAG))
-        .map(|(id, item)| {
-            let seq = store.get_events_by_entity(&id).ok().and_then(|e| e.first().map(|e| e.seq)).unwrap_or(i64::MAX);
-            let machine = is_machine_point(store, &id);
-            let tagged = |prefix: &str| item.tags.iter().find_map(|t| t.strip_prefix(prefix)).map(str::to_string);
-            let point = OpenPoint {
-                carried: if machine { 0 } else { open_point_carried_count(&item.tags) },
-                subject: if machine { tagged(OPEN_POINT_ABOUT_PREFIX) } else { None },
-                blocker: if machine { tagged(OPEN_POINT_BLOCKER_PREFIX) } else { None },
-                machine,
-                id,
-                text: item.text,
-            };
-            (!machine, seq, point)
-        })
-        .collect();
+/// group oldest first (ascending creation seq). An unreadable log is an error.
+pub fn open_points(store: &EventStore, project: Option<&str>) -> anyhow::Result<Vec<OpenPoint>> {
+    let mut with_seq: Vec<(bool, i64, OpenPoint)> = Vec::new();
+    let points = all_live_items(store)?.into_iter().filter(|(_, item)| {
+        item.kind == Kind::Report && item.project.as_deref() == project && item.tags.iter().any(|t| t == OPEN_POINT_TAG)
+    });
+    for (id, item) in points {
+        let seq = store.get_events_by_entity(&id)?.first().map_or(i64::MAX, |e| e.seq);
+        let machine = is_machine_point(store, &id)?;
+        let tagged = |prefix: &str| item.tags.iter().find_map(|t| t.strip_prefix(prefix)).map(str::to_string);
+        let point = OpenPoint {
+            carried: if machine { 0 } else { open_point_carried_count(&item.tags) },
+            subject: if machine { tagged(OPEN_POINT_ABOUT_PREFIX) } else { None },
+            blocker: if machine { tagged(OPEN_POINT_BLOCKER_PREFIX) } else { None },
+            machine,
+            id,
+            text: item.text,
+        };
+        with_seq.push((!machine, seq, point));
+    }
     with_seq.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then_with(|| a.2.id.cmp(&b.2.id)));
-    with_seq.into_iter().map(|(_, _, p)| p).collect()
+    Ok(with_seq.into_iter().map(|(_, _, p)| p).collect())
 }
 
 /// The rules of `start`'s frozen batch and A4 list that `settlement` still
@@ -326,18 +318,17 @@ pub fn open_points(store: &EventStore, project: Option<&str>) -> Vec<OpenPoint> 
 /// outside the frozen ids is read: a rule on a list that settles never pulls
 /// the next owed rule in, and a rule the machine pass did not reach is not
 /// this evaluation's.
-pub fn evaluation_frozen_batch_owed(store: &EventStore, start: &EvaluationStart) -> Vec<(String, String)> {
-    start
-        .frozen
-        .batch()
-        .iter()
-        .chain(start.frozen.a4_list())
+pub fn evaluation_frozen_batch_owed(store: &EventStore, start: &EvaluationStart) -> anyhow::Result<Vec<(String, String)>> {
+    let mut owed = Vec::new();
+    for id in start.frozen.batch().iter().chain(start.frozen.a4_list()) {
         // Changed by another session's attested THOR call: settled
         // by that session and credited to it, never this evaluation's.
-        .filter(|id| credited_to_other_session(store, start, id).is_none())
-        .filter_map(|id| match settlement(store, id, Some(start)) {
-            Settlement::Owed { why } => Some((id.clone(), why)),
-            Settlement::Settled(_) => None,
-        })
-        .collect()
+        if credited_to_other_session(store, start, id)?.is_some() {
+            continue;
+        }
+        if let Settlement::Owed { why } = settlement(store, id, Some(start)) {
+            owed.push((id.clone(), why));
+        }
+    }
+    Ok(owed)
 }

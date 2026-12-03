@@ -1,7 +1,7 @@
 use super::*;
 
 /// The codes of the write-time refusals the two tracks added to the gate
-/// and the store, for the refusal table (G1): each names a fix the
+/// and the store, for the refusal table: each names a fix the
 /// writer can run itself. `mcp/tests/every_refusal_names_a_way_on.rs` holds
 /// one row per code, and a code added here without a row fails it.
 pub const TWO_TRACK_GROUND_CODES: &[&str] = &[
@@ -45,7 +45,7 @@ pub const TWO_TRACK_GROUND_CODES: &[&str] = &[
     // from a side door, refused on the spot - the way on is the THOR tool
     // itself, inside Claude Code.
     "frozen_item_side_door",
-    // (G1, the final gate): the two filing refusals older than the
+    // The final gate: the two filing refusals older than the
     // table - an item on the frozen judgement list still owes a verdict (the
     // way on is `mark`, or the not-judgeable tag), and a rule on the frozen
     // batch or A4 list has no current verdict (the way on is THOR's trial:

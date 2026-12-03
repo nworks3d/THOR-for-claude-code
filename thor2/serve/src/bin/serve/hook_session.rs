@@ -80,7 +80,9 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     // `eval_session::refresh_old_anchor_full_points`.
     if !no_record && !payload_is_from_a_subagent(&payload) {
         if let Some(project) = folder_project.as_deref() {
-            serve::eval_session::refresh_old_anchor_full_points(&mut store, project);
+            if let Err(error) = serve::eval_session::refresh_old_anchor_full_points(&mut store, project) {
+                eprintln!("[THOR] the old open points could not be checked: the log cannot be read ({error})");
+            }
         }
     }
     // Every line besides the standing rules (compaction reminder, registration

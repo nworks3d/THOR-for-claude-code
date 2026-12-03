@@ -55,7 +55,7 @@ fn a_diverged_report_id_counts_as_taken_and_names_the_next_free_id() {
     assert_eq!(report_id_taken_refusal(&store, &start, &format!("{id}-2"), day), None, "the next id is free");
 }
 
-/// B5, B6: a point in the OWNER QUEUE - its subject carried by a valid
+/// A point in the OWNER QUEUE - its subject carried by a valid
 /// evaluation, still blocked at the next start - holds no filing: the
 /// report of that next evaluation files. It counts against the owner's
 /// budget, and only more than `OPEN_POINTS_OWNER_BUDGET` of them open the
@@ -83,7 +83,7 @@ fn a_point_in_the_owner_queue_does_not_hold_the_filing() {
     };
     let first = record_start_only(&mut store, "s1", "q");
     record_evaluation_batch(&mut store, machine, &first, "fixture, decided", vec![], 0, vec![], carried(vec![])).unwrap();
-    assert!(owner_queue(&store, "q").is_empty(), "no valid evaluation has carried it yet");
+    assert!(owner_queue(&store, "q").unwrap().is_empty(), "no valid evaluation has carried it yet");
 
     // The validator's record of a valid filing while the point held.
     let validation = EvaluationValidation {
@@ -108,7 +108,7 @@ fn a_point_in_the_owner_queue_does_not_hold_the_filing() {
     let err = record_evaluation_validation(&mut store, machine, &validation).unwrap_err().to_string();
     assert!(err.contains("eval-validator only"), "{err}");
 
-    let queue = owner_queue(&store, "q");
+    let queue = owner_queue(&store, "q").unwrap();
     assert_eq!(queue.len(), 1);
     assert_eq!((queue[0].0.id.as_str(), queue[0].1.len()), (point_id.as_str(), 1));
     assert_eq!(carriers_in_words(&queue[0].1), "session s1 on 2026-09-29");
@@ -176,7 +176,7 @@ fn start_record_round_trips_its_frozen_lists() {
     assert_eq!(evaluation_starts_of_session(&store, "rt-session").len(), 1);
 }
 
-/// D9: a verdict outside an attested THOR call - a `serve mark` from a
+/// A verdict outside an attested THOR call - a `serve mark` from a
 /// shell - before the start cannot shrink the frozen list; an attested
 /// one can.
 #[test]
@@ -210,7 +210,7 @@ fn verdict_from_another_session_does_not_settle_the_judgement_list() {
     file_in(&mut store, &eval_report("eval-vs-1", "vs"), &start).expect("this session's attested verdict settles it");
 }
 
-/// F15: folding a listed item into another (an attested retract) settles
+/// Folding a listed item into another (an attested retract) settles
 /// it; the same retract from a shell does not; a listed item pinned
 /// mid-evaluation is skipped. None of them holds the filing for good: the
 /// unattested one can still be skipped with a reason.
@@ -232,23 +232,23 @@ fn an_attested_retract_after_the_start_settles_a_listed_item() {
     let pin = revise(&mut store, "ar-session", "l", "mcp", &before, &pinned).unwrap();
     attest(&mut store, "ar-session", "ar-pinned", pin.seq);
 
-    let judgement = evaluation_judgement_owed(&store, &start, &[]);
+    let judgement = evaluation_judgement_owed(&store, &start, &[]).unwrap();
     assert_eq!(judgement.settled, vec!["ar-folded".to_string()]);
     assert_eq!(judgement.owed, vec!["ar-shell".to_string()], "nothing was done about this one yet");
     assert!(!judgement.owed.contains(&"ar-pinned".to_string()) && !judgement.settled.contains(&"ar-pinned".to_string()), "pinned: skipped");
-    assert!(frozen_writes_in_window(&store, &start, None).outside.is_empty(), "attested writes are no side door");
+    assert!(frozen_writes_in_window(&store, &start, None).unwrap().outside.is_empty(), "attested writes are no side door");
 
     let mut skipping = eval_report("eval-ar-1", "ar");
     skipping.tags.push(format!("{NOT_JUDGEABLE_TAG_PREFIX}ar-shell:its command is gone and I never saw it fire"));
     file_in(&mut store, &skipping, &start).expect("the one left owed can be skipped with a reason");
 }
 
-/// D10: the same retract from a shell - no stamp of the tool server - is
+/// The same retract from a shell - no stamp of the tool server - is
 /// a write to a frozen item behind the evaluation. It settles nothing,
 /// the filing is refused naming the item, the log seq and the door, and
 /// once the start record is closed as void the session has no evaluation
 /// open any more. THOR's own writes in the window (a retest, the machine
-/// pass, the attester) never do that (G15.4).
+/// pass, the attester) never do that.
 #[test]
 fn a_side_door_write_to_a_frozen_item_refuses_the_filing_and_voids_the_evaluation() {
     let mut store = EventStore::in_memory().unwrap();
@@ -268,15 +268,15 @@ fn a_side_door_write_to_a_frozen_item_refuses_the_filing_and_voids_the_evaluatio
     assert_eq!(by_retest.actor, "retest");
     mark_verified(&mut store, "sd-machine", "sd-session", true);
     mark_verified(&mut store, "sd-shell", "sd-session", true);
-    assert_eq!(frozen_writes_in_window(&store, &start, None), FrozenWrites::default(), "machine writes and verdicts void nothing");
+    assert_eq!(frozen_writes_in_window(&store, &start, None).unwrap(), FrozenWrites::default(), "machine writes and verdicts void nothing");
     assert!(check_evaluation_report_filing(&store, &eval_report("eval-sd-1", "sd"), FilingContext::new(INFLIGHT_UNSEEN, start.clone()).as_ref()).is_none());
 
     let shell = retract(&mut store, "shell", "l", "cli", "sd-shell", "fixture-command-sd-shell no longer exists", None).unwrap();
-    let written = frozen_writes_in_window(&store, &start, None);
+    let written = frozen_writes_in_window(&store, &start, None).unwrap();
     assert_eq!(written.outside.len(), 1, "{written:?}");
     assert_eq!((written.outside[0].id.as_str(), written.outside[0].seq), ("sd-shell", shell.seq));
     assert!(written.outside[0].door.contains("written by 'cli' with no stamp of THOR's tool server"), "{:?}", written.outside[0]);
-    assert_eq!(frozen_writes_in_window(&store, &start, Some(shell.seq - 1)).outside.len(), 0, "truncated before it: nothing");
+    assert_eq!(frozen_writes_in_window(&store, &start, Some(shell.seq - 1)).unwrap().outside.len(), 0, "truncated before it: nothing");
 
     let err = file_in(&mut store, &eval_report("eval-sd-1", "sd"), &start).unwrap_err().to_string();
     assert!(
@@ -336,10 +336,10 @@ fn a_write_of_the_filing_turn_is_not_yet_attested_and_the_refusal_says_end_the_t
     let mark = store.append_event("tn-session", "tn-session", "mcp", EventKind::ItemMarkedUseful, "tn-marked", None, &body).unwrap();
     let fold = retract(&mut store, "tn-session", "l", "mcp", "tn-folded", "folded into 'tn-marked'", Some(&stamp("toolu_fold"))).unwrap();
 
-    let judgement = evaluation_judgement_owed(&store, &start, &[]);
+    let judgement = evaluation_judgement_owed(&store, &start, &[]).unwrap();
     assert_eq!(judgement.owed.len(), 2, "{judgement:?}");
     assert_eq!(judgement.unverified, vec![("tn-folded".to_string(), fold.seq), ("tn-marked".to_string(), mark.seq)]);
-    let written = frozen_writes_in_window(&store, &start, None);
+    let written = frozen_writes_in_window(&store, &start, None).unwrap();
     assert!(written.outside.is_empty(), "a call of this session waiting for its check is no side door: {written:?}");
     assert_eq!(written.pending, vec![("tn-folded".to_string(), fold.seq)]);
 
@@ -382,7 +382,7 @@ fn another_sessions_pending_write_is_not_listed_as_checked_at_the_end_of_this_tu
     assert!(!section.contains("toolu_theirs") && section.matches("a THOR call not verified yet").count() == 1, "{section}");
 }
 
-/// R15.6 at the store: a verdict on an item that is NOT on the frozen
+/// At the store: a verdict on an item that is NOT on the frozen
 /// list settles nothing on it, and neither does an unattested verdict on
 /// one that is - a side-door mark, a mark from another session. The list
 /// stays owed for exactly those ids, and the evaluation is not voided: a
@@ -408,10 +408,10 @@ fn off_list_and_unattested_verdicts_do_not_settle_the_list() {
     store.append_event("shell", "shell", "cli", EventKind::ItemMarkedUseful, "ol-b", None, "{}").unwrap();
     mark_verified(&mut store, "ol-c", "another-session", true);
 
-    let judgement = evaluation_judgement_owed(&store, &start, &[]);
+    let judgement = evaluation_judgement_owed(&store, &start, &[]).unwrap();
     assert_eq!(judgement.owed, vec!["ol-a".to_string(), "ol-b".to_string(), "ol-c".to_string()]);
     assert!(judgement.settled.is_empty() && judgement.unverified.is_empty(), "{judgement:?}");
-    assert_eq!(frozen_writes_in_window(&store, &start, None), FrozenWrites::default(), "a verdict voids nothing");
+    assert_eq!(frozen_writes_in_window(&store, &start, None).unwrap(), FrozenWrites::default(), "a verdict voids nothing");
     let err = file_in(&mut store, &eval_report("eval-ol-1", "ol"), &start).unwrap_err().to_string();
     assert!(err.contains("3 item(s) fired in this session"), "{err}");
     for id in ["'ol-a'", "'ol-b'", "'ol-c'"] {
@@ -433,4 +433,21 @@ fn off_list_and_unattested_verdicts_do_not_settle_the_list() {
     assert!(side.contains("- 'ol-a' item_marked_useful at log seq") && side.contains("fixture: no toolUseId in the call's _meta"), "{side}");
     assert!(side.contains("- 'ol-b' item_marked_useful at log seq") && side.contains("written by 'cli' with no stamp"), "{side}");
     assert!(!side.contains("'ol-c'") && !side.contains("ol-off-list"), "an attested call of any session is no side door: {side}");
+}
+
+#[test]
+fn a_closing_write_conflicts_when_another_writer_got_in_after_the_head_was_read() {
+    let mut store = EventStore::in_memory().unwrap();
+    let start = record_start_only(&mut store, "cw-session", "cw");
+    let events = store.get_events_by_entity(&start.id).unwrap();
+    let head_seen = single_head(&events, &start.id).unwrap();
+    // Another writer closes the record first: the head moves on.
+    let intervening = decide_start(&mut store, &start, vec![], 0, vec![], vec![]);
+    let events_after = store.get_events_by_entity(&start.id).unwrap().len();
+    let body = store.get_events_by_entity(&start.id).unwrap().last().unwrap().body.clone();
+    let result = append_closing(&mut store, EVAL_MACHINE_ACTOR, &start.frozen.session, &start.id, &head_seen, &body);
+    assert!(result.is_err(), "a write on a head that is no longer current must conflict");
+    assert_eq!(store.get_events_by_entity(&start.id).unwrap().len(), events_after, "nothing was written over the newer head");
+    assert!(show(&store, &start.id).is_ok());
+    assert!(intervening.batch_seq.is_some(), "the intervening writer's batch is the one that stands");
 }

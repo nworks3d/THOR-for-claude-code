@@ -67,7 +67,11 @@ pub fn pinned_block_lines(db: &Path) -> Vec<String> {
         .collect();
     projects.sort();
     projects.dedup();
-    model::store::standing_block_use(&store, &projects, true, PINNED_BLOCK_LARGEST)
+    let blocks = match model::store::standing_block_use(&store, &projects, true, PINNED_BLOCK_LARGEST) {
+        Ok(blocks) => blocks,
+        Err(error) => return vec![format!("pinned: the start blocks could not be checked: {error}")],
+    };
+    blocks
         .into_iter()
         .map(|block| {
             let whose = block.project.as_deref().map_or("global notes only".to_string(), |p| format!("project '{p}'"));
@@ -95,7 +99,10 @@ pub fn pin_exception_lines(db: &Path) -> Vec<String> {
         Ok(store) => store,
         Err(why) => return vec![not_checked("pin exceptions", &why)],
     };
-    let (place, overflow) = model::store::pin_exceptions(&store);
+    let (place, overflow) = match model::store::pin_exceptions(&store) {
+        Ok(lists) => lists,
+        Err(error) => return vec![format!("pinned exceptions: could not be checked: {error}")],
+    };
     let named = |list: &[(String, Option<String>)]| {
         list.iter().map(|(id, project)| format!("{id} [{}]", project.as_deref().unwrap_or("global"))).collect::<Vec<_>>().join(", ")
     };

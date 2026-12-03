@@ -136,7 +136,14 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // rest counted.
     if let Ok(store) = open_store(db) {
         let now = serve::time::now_unix();
-        let recent: Vec<_> = model::store::tool_unpins(&store, 0, i64::MAX)
+        let unpins = match model::store::tool_unpins(&store, 0, i64::MAX) {
+            Ok(unpins) => unpins,
+            Err(error) => {
+                lines.push(format!("  NOTE: the pinned notes taken down in the last 30 days could not be checked: the log cannot be read ({error})"));
+                Vec::new()
+            }
+        };
+        let recent: Vec<_> = unpins
             .into_iter()
             .filter(|u| model::store::time_near_seq(&store, u.seq).is_some_and(|at| now - at < RECENT_DAYS * 86_400))
             // THOR's own setup notes are taken down by the very steps the first-session text asks for,

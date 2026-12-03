@@ -95,7 +95,7 @@ fn the_setup_note_taken_down_as_asked_is_not_listed() {
         let body = serde_json::json!({ "retracted": model::store::SETUP_NOTE_ID, "reason": "Setup finished: the answers are on record." }).to_string();
         let body = with_att(body, Some(&att)).unwrap();
         store.append_mutate_checked("s", "l", "mcp", EventKind::FactRetracted, model::store::SETUP_NOTE_ID, None, &body).unwrap();
-        assert_eq!(model::store::tool_unpins(&store, 0, i64::MAX).len(), 1, "fixture: it is a take-down THOR knows");
+        assert_eq!(model::store::tool_unpins(&store, 0, i64::MAX).unwrap().len(), 1, "fixture: it is a take-down THOR knows");
     }
     let lines = ops::health::plain_summary_with(&db, dir.path(), None, None, &ops::health::SummaryInputs::default());
     assert!(lines.iter().all(|l| !l.contains(model::store::SETUP_NOTE_ID)), "{lines:?}");

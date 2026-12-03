@@ -88,7 +88,7 @@ async fn a_check_that_holds_refuses_and_a_check_that_failed_lets_the_unpin_throu
     let history = srv.history(Parameters(HistoryArgs { id: "up-check".to_string(), ..Default::default() })).await;
     assert!(history.contains(STALE_BECAUSE), "the reason is kept in the history: {history}");
     // Nothing the owner said: it is listed for him.
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!((listed[0].id.as_str(), listed[0].because.as_str(), listed[0].stamp.witnessed), ("up-check", STALE_BECAUSE, false));
     assert_eq!(listed[0].stamp.kind, model::store::UNPIN_CHECK_FAILED, "a check that failed: proven out of date");
@@ -129,7 +129,7 @@ async fn the_owners_whole_message_lets_an_unpin_through_and_a_piece_of_it_does_n
     let reply = try_unpin(&srv, "up-owner", Some(&whole)).await;
     assert!(reply.starts_with("unpinned"), "{reply}");
     assert!(!still_pinned(&srv, "up-owner"));
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.len(), 1);
     assert!(listed[0].stamp.witnessed && listed[0].stamp.kind == model::store::UNPIN_OWNER_WORDS, "{listed:?}");
     assert!(model::store::unpin_line(&listed[0]).starts_with("unpinned on the owner's own words: up-owner"), "{listed:?}");
@@ -179,7 +179,7 @@ async fn a_revise_that_drops_the_pin_and_a_retract_pass_the_same_gate_as_unpin()
     assert!(retracted.starts_with("retracted"), "{retracted}");
     assert!(is_retracted(&srv, "gate-old2"));
     // Every one is listed, with how it was let through.
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.iter().map(|u| (u.id.as_str(), u.how)).collect::<Vec<_>>(), [("gate-old", "unpinned"), ("gate-old2", "retracted")]);
 
     // The owner's own words about THIS note lift the refusal, retract included.
@@ -233,7 +233,7 @@ async fn a_reason_that_imitates_the_owners_label_is_listed_as_unwitnessed() {
     pinned_note(&srv, "imitate", "2026-01-01T00:00:00Z").await;
     let because = "the owner's own words, checked by THOR: \"he told me so in the chat earlier\"";
     assert!(try_unpin(&srv, "imitate", Some(because)).await.starts_with("unpinned"), "an old unused note may come down");
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].stamp.witnessed, "{listed:?}");
     assert!(model::store::unpin_line(&listed[0]).contains("without the owner's own words"), "{listed:?}");
@@ -349,7 +349,7 @@ async fn only_an_honest_fold_into_an_old_rewritten_pinned_survivor_passes_and_th
     let folded = try_retract(&srv, "fold-a", "folded into fold-b, which now carries the point about dinner.").await;
     assert!(folded.starts_with("retracted"), "{folded}");
     assert!(is_retracted(&srv, "fold-a"));
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.len(), 1);
     assert!(model::store::unpin_line(&listed[0]).contains("retracted folded into fold-b: fold-a"), "{listed:?}");
 
@@ -512,6 +512,6 @@ async fn a_revise_without_always_keeps_the_pin_and_always_false_is_gated() {
     pinned_note(&srv, "gate-old", "2026-01-01T00:00:00Z").await;
     assert!(try_revise_unpin(&srv, "gate-old", Some(STALE_BECAUSE)).await.starts_with("revised"));
     assert!(!still_pinned(&srv, "gate-old"));
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["gate-old"]);
 }

@@ -113,9 +113,8 @@ pub enum Binding {
 /// comment below. See `crate::check` for the runner and `gate::declare` for
 /// the write-time rules on when an item may carry one at all.
 ///
-/// `AbsentAll` was added after the first three (see this module's own test
-/// section "check field - AbsentAll variant" for the backward-compatibility
-/// proof this requires): a single rule in the owner's head - his typography
+/// `AbsentAll` carries a set (its test section "check field - AbsentAll variant"
+/// proves bodies without it still read): a single rule in the owner's head - his typography
 /// rule forbids the em dash, the en dash, the minus glyph, two kinds of
 /// curly quote and the ellipsis character, six literals, one rule - must not
 /// need one `Absent` item PER literal, which is the exact same-topic-cluster
@@ -123,11 +122,10 @@ pub enum Binding {
 /// lead rather than six near-duplicates. `AbsentAll` carries the whole set
 /// on one item with one falsifier instead.
 ///
-/// `Forbidden` was added after `AbsentAll` (see this module's own test
-/// section "check field - Forbidden variant" for its own backward-
-/// compatibility proof), for the SAME typography rule: that rule is not
+/// `Forbidden` serves the SAME typography rule (its test section "check field -
+/// Forbidden variant" proves bodies without it still read): that rule is not
 /// actually about any one file. "Never write an em dash" binds the writer,
-/// not a directory - anchoring it to a path (as `AbsentAll` requires) was a
+/// not a directory - anchoring it to a path (as `AbsentAll` requires) is a
 /// currency-proof formality with nothing real behind it, and the side
 /// effect of that formality was that the rule only ever fired for writing
 /// under whichever one directory happened to hold the anchor, never

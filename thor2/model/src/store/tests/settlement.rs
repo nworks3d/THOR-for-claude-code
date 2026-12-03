@@ -1,7 +1,7 @@
 use super::*;
 
 /// A reason that names the rule's own command settles
-/// NOTHING, before or after a check was tried (K14) - THOR's trial
+/// NOTHING, before or after a check was tried - THOR's trial
 /// decides. The same rule on the note track settles.
 #[test]
 fn a_reason_that_names_the_trigger_no_longer_settles_and_a_note_does() {
@@ -93,7 +93,7 @@ fn settlement_resets_when_the_rule_is_rewritten() {
     assert_eq!(settlement(&store, "rewritten", None), Settlement::Settled(Settled::Rule { proven: false }));
 }
 
-/// D8: lowering a heavy rule's severity (a raw fixture event, the shape
+/// Lowering a heavy rule's severity (a raw fixture event, the shape
 /// any bin can write) never takes it out of rot - the severity is part of
 /// the fingerprint, so a settled rule is owed again, and an owed one
 /// stays owed and stays in the filing's batch, light or not.
@@ -118,11 +118,11 @@ fn lowering_severity_never_takes_a_rule_out_of_rot() {
     light.severity = None;
     legacy_revise(&mut store, &light);
     assert!(settlement(&store, "owed-heavy", None).is_owed());
-    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("ls")).owed_now.into_iter().map(|(id, _)| id).collect();
+    let owed: Vec<String> = evaluation_teeth_batch(&store, Some("ls")).unwrap().owed_now.into_iter().map(|(id, _)| id).collect();
     assert!(owed.contains(&"owed-heavy".to_string()) && owed.contains(&"noted-heavy".to_string()), "{owed:?}");
 }
 
-/// F9: a file check of a project with no usable registered working copy
+/// A file check of a project with no usable registered working copy
 /// is settled while that blocker holds - it takes no batch place, since
 /// nothing the agent runs settles it - and owed again the moment the
 /// project is registered. A contains literal missing from the registered
@@ -278,12 +278,12 @@ fn a_legacy_open_point_holds_no_filing() {
     declare(&mut store, "s", "l", "a", &open_point("open-u-1", "u")).unwrap();
     file_now(&mut store, &eval_report("eval-u-1", "u")).unwrap();
     file_now(&mut store, &eval_report("eval-u-2", "u")).expect("a legacy open point holds no filing");
-    let points = open_points(&store, Some("u"));
+    let points = open_points(&store, Some("u")).unwrap();
     assert_eq!(points.len(), 1);
     assert!(!points[0].machine, "filed by an agent: legacy");
 
     retract(&mut store, "s", "l", "a", "open-u-1", "resolved during the next evaluation", None).expect("a legacy point is still closed by a retraction");
-    assert!(open_points(&store, Some("u")).is_empty());
+    assert!(open_points(&store, Some("u")).unwrap().is_empty());
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn open_points_lists_only_the_named_projects_own_points_oldest_first() {
     declare(&mut store, "s", "l", "a", &open_point("open-x-2", "x")).unwrap();
     declare(&mut store, "s", "l", "a", &open_point("open-y-1", "y")).unwrap();
 
-    let points = open_points(&store, Some("x"));
+    let points = open_points(&store, Some("x")).unwrap();
     assert_eq!(points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["open-x-1", "open-x-2"]);
     assert!(points.iter().all(|p| p.carried == 0 && !p.machine));
 
@@ -310,7 +310,7 @@ fn open_points_lists_only_the_named_projects_own_points_oldest_first() {
     let blocker = Blocker::NoWorkingCopy { project: "x".to_string() };
     let actor = SystemActor::new(EVAL_MACHINE_ACTOR);
     write_machine_point(&mut store, actor, "sess", "x", &blocker, "fixture machine point text").unwrap().expect("written");
-    let points = open_points(&store, Some("x"));
+    let points = open_points(&store, Some("x")).unwrap();
     assert_eq!(
         points.iter().map(|p| (p.id.as_str(), p.machine)).collect::<Vec<_>>(),
         vec![("open-no-working-copy-x", true), ("open-x-1", false), ("open-x-2", false)]
@@ -333,7 +333,7 @@ fn a_machine_point_is_written_closed_and_reopened_by_eval_machine_only() {
     assert_eq!((created.kind, created.actor.as_str(), created.session_id.as_str()), (EventKind::FactCreated, EVAL_MACHINE_ACTOR, "sess"));
     let item = show(&store, &id).unwrap();
     assert_eq!(item.tags, vec!["open-point".to_string(), "about:docs/NOTES.md".to_string(), "blocker:working-tree-differs".to_string()]);
-    assert!(is_machine_point(&store, &id));
+    assert!(is_machine_point(&store, &id).unwrap());
     assert!(write_machine_point(&mut store, machine(), "sess", "Acme Demo", &blocker, "first text").unwrap().is_none(), "same text: nothing written");
     let revised = write_machine_point(&mut store, machine(), "sess", "Acme Demo", &blocker, "second text").unwrap().expect("revised");
     assert_eq!(revised.kind, EventKind::FactRevised);
@@ -347,14 +347,14 @@ fn a_machine_point_is_written_closed_and_reopened_by_eval_machine_only() {
 
     let closed = retract_machine_point(&mut store, machine(), "sess", &id, "docs/NOTES.md holds the literal again").unwrap();
     assert_eq!(closed.map(|e| e.kind), Some(EventKind::FactRetracted));
-    assert!(!is_machine_point(&store, &id) && open_points(&store, Some("Acme Demo")).is_empty());
+    assert!(!is_machine_point(&store, &id).unwrap() && open_points(&store, Some("Acme Demo")).unwrap().is_empty());
     assert!(retract_machine_point(&mut store, machine(), "sess", &id, "again").unwrap().is_none(), "not live: nothing written");
 
     let reopened = write_machine_point(&mut store, machine(), "sess", "Acme Demo", &blocker, "third text").unwrap().expect("re-opened");
     assert_eq!(reopened.kind, EventKind::FactRevised);
     assert_eq!(show(&store, &id).unwrap().text, "third text");
-    assert!(is_machine_point(&store, &id));
-    let listed = open_points(&store, Some("Acme Demo"));
+    assert!(is_machine_point(&store, &id).unwrap());
+    let listed = open_points(&store, Some("Acme Demo")).unwrap();
     assert_eq!(listed.iter().map(|p| (p.id.as_str(), p.machine)).collect::<Vec<_>>(), vec![(id.as_str(), true)], "live again, on the same id");
     assert_eq!(
         store.get_events_by_entity(&id).unwrap().iter().map(|e| e.kind).collect::<Vec<_>>(),
@@ -363,7 +363,7 @@ fn a_machine_point_is_written_closed_and_reopened_by_eval_machine_only() {
     );
 }
 
-/// K10: a rule is held only by a blocker THOR itself found. An
+/// A rule is held only by a blocker THOR itself found. An
 /// open point an agent filed about it settles nothing; neither does a
 /// Report that merely looks like THOR's point. And for one evaluation the
 /// blocker counts only when its machine pass found it AT THE START.
@@ -383,8 +383,8 @@ fn only_a_machine_blocker_settles_a_rule() {
     let forged = Item { id: machine_point_id("mb", &blocker), tags: machine_point_tags(&blocker), ..point.clone() };
     let body = serde_json::to_string(&forged).unwrap();
     store.append_event("s", "l", "a", EventKind::FactCreated, &forged.id, None, &body).unwrap();
-    assert!(!is_machine_point(&store, &forged.id));
-    assert!(open_points(&store, Some("mb")).iter().all(|p| !p.machine));
+    assert!(!is_machine_point(&store, &forged.id).unwrap());
+    assert!(open_points(&store, Some("mb")).unwrap().iter().all(|p| !p.machine));
     assert!(settlement(&store, "mb-rule", None).is_owed());
 
     // A file check in a project with no registered working copy: held by
@@ -460,7 +460,7 @@ fn a_blocker_that_stopped_holding_puts_the_rule_in_the_next_batch() {
     file_in(&mut store, &eval_report("eval-gamma-2", "gamma"), &second).expect("decided since the start");
 }
 
-/// F10: while THOR's machine pass has not finished - the start record
+/// While THOR's machine pass has not finished - the start record
 /// holds no batch - nothing can be filed, and the refusal says to end the
 /// turn once.
 #[test]

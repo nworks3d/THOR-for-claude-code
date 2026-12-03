@@ -40,8 +40,7 @@ pub const EVAL_MACHINE_ACTOR: &str = "eval-machine";
 pub const EVALUATION_OPEN_HOURS: i64 = 16;
 
 /// How many rules whose check bites and whose text only fails to name the
-/// literal (A4) one evaluation hands to the agent, beside its batch (K23,
-/// Q24).
+/// literal (A4) one evaluation hands to the agent, beside its batch.
 pub const EVALUATION_A4_LIST: usize = 16;
 
 /// How many disputes one evaluation hands to the agent to verify: the batch's
@@ -127,8 +126,8 @@ pub struct MachinePoint {
     #[serde(default)]
     pub rules: Vec<String>,
     /// Every VALID evaluation that filed while this subject was held by an
-    /// open point, as the validator recorded them up to this start (
-    /// B5). Not empty: the point is in the OWNER QUEUE - the owner decides.
+    /// open point, as the validator recorded them up to this start. Not empty:
+    /// the point is in the OWNER QUEUE - the owner decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_by: Vec<Carrier>,
 }
@@ -433,10 +432,10 @@ pub fn trigger_excerpt_to(trigger: &str, anchors: &[String], limit: usize) -> St
 
 /// How each of `ids` fired in `session` at or before log seq `until_seq`
 /// (`Frozen::fired`): one read of the session's served events. An id that
-/// never fired there is left out. Fails open to an empty map.
-pub fn session_firings(store: &EventStore, session: &str, ids: &[String], until_seq: i64) -> BTreeMap<String, Firings> {
+/// never fired there is left out. An unreadable log is an error.
+pub fn session_firings(store: &EventStore, session: &str, ids: &[String], until_seq: i64) -> anyhow::Result<BTreeMap<String, Firings>> {
     let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
-    let Ok(events) = store.events_of_kinds_in_session(&[EventKind::ItemServed], session) else { return BTreeMap::new() };
+    let events = store.events_of_kinds_in_session(&[EventKind::ItemServed], session)?;
     let mut out: BTreeMap<String, Firings> = BTreeMap::new();
     let mut anchors: HashMap<String, Vec<String>> = HashMap::new();
     for event in events.iter().rev().filter(|e| e.seq <= until_seq && wanted.contains(e.entity_id.as_str())) {
@@ -464,7 +463,7 @@ pub fn session_firings(store: &EventStore, session: &str, ids: &[String], until_
             entry.triggers.push(shown);
         }
     }
-    out
+    Ok(out)
 }
 
 /// The sessions, up to log seq `until_seq`, that were served an item whose id is
@@ -490,17 +489,17 @@ pub(super) fn project_sessions_of<'a>(
 /// `project` (`project_sessions_of`), since the item's last attested verdict
 /// and at or before `until_seq` (`Firings::elsewhere`): the count, the last
 /// distinct places (already redacted when the serving was recorded) and the
-/// date of the newest firing. An id with no such firing is left out. Fails
-/// open to an empty map.
-pub fn other_session_firings(store: &EventStore, session: &str, project: &str, ids: &[String], until_seq: i64) -> BTreeMap<String, Firings> {
+/// date of the newest firing. An id with no such firing is left out. An unreadable
+/// log is an error.
+pub fn other_session_firings(store: &EventStore, session: &str, project: &str, ids: &[String], until_seq: i64) -> anyhow::Result<BTreeMap<String, Firings>> {
     let mut out: BTreeMap<String, Firings> = BTreeMap::new();
-    let Ok(all) = store.firings_and_verdicts() else { return out };
-    let live = all_live_items(store);
+    let all = store.firings_and_verdicts()?;
+    let live = all_live_items(store)?;
     let own: HashSet<&str> = live.iter().filter(|(_, it)| it.project.as_deref() == Some(project)).map(|(id, _)| id.as_str()).collect();
     let project_sessions = project_sessions_of(&all, &own, until_seq);
-    let attested = attested_write_seqs(store);
+    let attested = attested_write_seqs(store)?;
     for id in ids {
-        let Ok(events) = store.get_events_by_entity(id) else { continue };
+        let events = store.get_events_by_entity(id)?;
         let since_seq = events
             .iter()
             .filter(|e| matches!(e.kind, EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise) && attested.contains(&e.seq))
@@ -543,7 +542,7 @@ pub fn other_session_firings(store: &EventStore, session: &str, project: &str, i
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// How an evaluation was closed as superseded (`Frozen::superseded`).

@@ -315,8 +315,8 @@ pub(super) fn retract_gated<'a>(
         Err(ReadError::Parse(_)) => {} // unreadable body, still retractable
         Err(e) => return Err(WriteError::Store(anyhow::anyhow!("{e}"))),
     }
-    // A CHECK THAT BITES IS NOT RETRACTED WITHOUT A SURVIVOR THAT KEEPS IT
-    // (N4). Folding a crowded place meant "revise one to carry the point,
+    // A CHECK THAT BITES IS NOT RETRACTED WITHOUT A SURVIVOR THAT KEEPS IT.
+    // Folding a crowded place meant "revise one to carry the point,
     // retract the rest", and the check went out with the retracted rule:
     // measured, three refusing checks and a contains check were lost that way.
     // Only a check that runs now and holds can block this; a rule with no
@@ -353,7 +353,7 @@ pub(super) fn retract_gated<'a>(
 /// project); with none it cannot run now, so it never blocks anything.
 pub(super) fn check_bites_now(store: &EventStore, id: &str, item: &Item) -> bool {
     let Some(check) = item.check.as_ref() else { return false };
-    if !item.kind.can_fire() || !matches!(current_verdict(store, id), CurrentVerdict::RuleProven | CurrentVerdict::RuleWired) {
+    if !item.kind.can_fire() || !check_can_refuse(store, id) {
         return false;
     }
     if !crate::checkout::is_file_check(check) {
@@ -480,7 +480,7 @@ pub struct Revision {
     /// retraction (see `tombstone_reason` for that one's own reason) alike.
     /// See `because_reason`, the one place that reads it out of the body.
     pub because: Option<String>,
-    /// THOR's old-stock mark (Q24), when this step's trial record carries
+    /// THOR's old-stock mark, when this step's trial record carries
     /// one: the fragment an old contains check guards although the rule's
     /// text does not name it - shown on the step's own line.
     pub a4_old_stock: Option<OldContainsStock>,

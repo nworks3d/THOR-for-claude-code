@@ -18,14 +18,17 @@ pub fn open_evaluation(store: &EventStore, session_id: &str, project: &str) -> O
 /// computed now, from the log, exactly as a start freezes them: the evaluating
 /// session's firings at or before N, one place per item for a long list. A
 /// start that froze its places, or holds no judgement list, is returned as it
-/// is. Nothing is written.
+/// is. Nothing is written. A log that cannot be read leaves the places
+/// out: the start note then says where it fired was not recorded, and every list that decides
+/// something is read with a `Result`.
 pub fn with_fired(store: &EventStore, start: EvaluationStart) -> EvaluationStart {
     if !start.frozen.fired.is_empty() || start.frozen.judgement.is_empty() {
         return start;
     }
     let mut start = start;
     let mut fired =
-        model::store::session_firings(store, &start.frozen.session, &start.frozen.judgement, start.frozen.started_seq);
+        model::store::session_firings(store, &start.frozen.session, &start.frozen.judgement, start.frozen.started_seq)
+            .unwrap_or_default();
     if start.frozen.judgement.len() > model::store::FIRED_FULL_LIST_MAX {
         fired.values_mut().for_each(|f| f.triggers.truncate(1));
     }
@@ -401,7 +404,15 @@ pub fn decide_until(
         return start;
     }
     let project = start.frozen.project.clone();
-    let passed = machine_pass_until(store, &project, &start, box_secs, stop);
+    let passed = match machine_pass_until(store, &project, &start, box_secs, stop) {
+        Ok(passed) => passed,
+        // The log cannot be read: the start stays undecided, so a filing is refused as "still deciding"
+        // and the next Stop runs the pass again.
+        Err(error) => {
+            crate::trace::point(&format!("pass: the log cannot be read ({error})"));
+            return start;
+        }
+    };
     let mut frozen = start.frozen.clone();
     // The text stored on the log never carries the owner's words.
     frozen.fired.values_mut().for_each(|f| f.excerpts.clear());

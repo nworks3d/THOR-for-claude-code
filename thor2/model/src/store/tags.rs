@@ -450,14 +450,14 @@ pub const EVALUATION_OUTRANKED_LIST: usize = 3;
 /// ASSISTANT_DELIVERY_ACTOR` exactly, same reason.
 pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 
-// ------------------------------------------- field evidence, recorded once (X3)
+// ------------------------------------------- field evidence, recorded once
 //
 // Whether a refusal of the real hook was a REAL refusal of a real tool call -
 // its session's own transcript holds that call and the error the block left -
 // is decided once, by `serve::attest`, and recorded here as one
 // `gate_stood_aside` event by actor `attester` per refusal (entity = the rule,
 // body `{refusal_seq, field, why}`). Transcripts are deleted after about 30
-// days (N8), so readers use only the recorded verdict: a refusal with no
+// days, so readers use only the recorded verdict: a refusal with no
 // recorded verdict is never proof, however real it was.
 
 /// The actor a refusal's verification is recorded under.

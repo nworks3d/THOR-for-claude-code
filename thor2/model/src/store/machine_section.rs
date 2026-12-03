@@ -331,7 +331,15 @@ pub(super) fn machine_section(store: &EventStore, start: &EvaluationStart, filed
 
     // ---- PINNED NOTES TAKEN DOWN THROUGH A TOOL CALL (only when there is one). Every
     // one is listed, whatever its reason: the owner sees what got past the gate.
-    let taken_down = tool_unpins(store, frozen.prev_report_seq, filed_seq);
+    let taken_down = match tool_unpins(store, frozen.prev_report_seq, filed_seq) {
+        Ok(list) => list,
+        Err(error) => {
+            out.push_str(&format!("
+
+PINNED NOTES TAKEN DOWN THROUGH A TOOL CALL: could not be checked ({error})."));
+            Vec::new()
+        }
+    };
     if !taken_down.is_empty() {
         out.push_str(&format!(
             "\n\nPINNED NOTES TAKEN DOWN THROUGH A TOOL CALL since the previous evaluation: {}. Every one is listed for the \
@@ -374,8 +382,7 @@ pub(super) fn machine_section(store: &EventStore, start: &EvaluationStart, filed
     // note by dispute and every accept_refusing written in it.
     let mut weakened: Vec<String> = Vec::new();
     // Every rule whose CHECK an agent cleared or changed in the window (a
-    // weakening the gate lets through with a because - C3b B4
-    // cleared a true check and the section said 0). THOR's own verdicts clear
+    // weakening the gate lets through with a because). THOR's own verdicts clear
     // a check too (a note, by its trial) and are the pass's, so only a write
     // by someone else is listed.
     let mut checks: Vec<String> = Vec::new();

@@ -30,7 +30,7 @@ fn a_pending_check_is_hung_when_it_bites() {
     assert_eq!(first.frozen.machine.as_ref().unwrap().pending_hung, 0);
     assert_eq!(outcome_of(&first, "g-rule"), MachineOutcome::PendingKept);
     assert_eq!(first.frozen.machine.as_ref().unwrap().blocked, 0, "a note is settled: no blocker holds it");
-    assert!(model::store::open_points(&fx.store, Some("gamma")).is_empty(), "and it gets no open point");
+    assert!(model::store::open_points(&fx.store, Some("gamma")).unwrap().is_empty(), "and it gets no open point");
     assert_eq!(model::store::show(&fx.store, "g-rule").unwrap().check, None);
 
     let gamma = fx.checkout("gamma", &[("README.md", "x marks it\n")], true);
@@ -119,16 +119,16 @@ pub(crate) fn old_anchor_full_point(fx: &mut Fx) -> (String, Blocker) {
 fn an_old_full_place_point_still_held_is_reworded_at_the_next_session_start() {
     let mut fx = Fx::new();
     let (id, _) = old_anchor_full_point(&mut fx);
-    let text_of = |fx: &Fx| model::store::open_points(&fx.store, Some("alpha")).into_iter().find(|p| p.id == id).map(|p| p.text);
+    let text_of = |fx: &Fx| model::store::open_points(&fx.store, Some("alpha")).unwrap().into_iter().find(|p| p.id == id).map(|p| p.text);
     assert!(text_of(&fx).unwrap().contains("owner decides which fact gives way"));
 
-    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha");
+    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap();
     assert_eq!(done, vec![id.clone()]);
     let text = text_of(&fx).expect("still open: every occupant is a heavier guard");
     assert!(!text.contains("owner decides"), "{text}");
     assert!(text.contains("no fact there honestly gives way") && text.contains("'plan-here'"), "{text}");
 
-    assert!(refresh_old_anchor_full_points(&mut fx.store, "alpha").is_empty(), "nothing left to judge the second time");
+    assert!(refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap().is_empty(), "nothing left to judge the second time");
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn the_housekeeping_at_a_session_start_carries_no_sessions_id() {
     let mut fx = Fx::new();
     let (id, _) = old_anchor_full_point(&mut fx);
     let before = fx.store.get_all_events().unwrap().len();
-    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha");
+    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap();
     assert_eq!(done, vec![id]);
     let events = fx.store.get_all_events().unwrap();
     assert!(events.len() > before, "the refresh must have written");
@@ -153,9 +153,9 @@ fn an_old_full_place_point_whose_place_has_room_is_closed_at_the_next_session_st
     let (id, _) = old_anchor_full_point(&mut fx);
     model::store::retract(&mut fx.store, "s", "l", "a", "plan-guard-d", "fixture: folded into 'plan-guard-a' about files/PLAN.md", None).unwrap();
 
-    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha");
+    let done = refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap();
     assert_eq!(done, vec![id.clone()]);
-    assert!(!model::store::open_points(&fx.store, Some("alpha")).iter().any(|p| p.id == id), "closed: the place has room again");
+    assert!(!model::store::open_points(&fx.store, Some("alpha")).unwrap().iter().any(|p| p.id == id), "closed: the place has room again");
 }
 
 #[test]
@@ -164,8 +164,8 @@ fn a_point_written_by_this_build_is_left_alone() {
     let (id, blocker) = old_anchor_full_point(&mut fx);
     let fresh = "THOR's own open point: files/PLAN.md holds heavier guards; no fact there honestly gives way.";
     model::store::write_machine_point(&mut fx.store, eval_machine(), S1, "alpha", &blocker, fresh).unwrap();
-    assert!(refresh_old_anchor_full_points(&mut fx.store, "alpha").is_empty());
-    assert!(model::store::open_points(&fx.store, Some("alpha")).iter().any(|p| p.id == id && p.text == fresh));
+    assert!(refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap().is_empty());
+    assert!(model::store::open_points(&fx.store, Some("alpha")).unwrap().iter().any(|p| p.id == id && p.text == fresh));
 }
 
 // ------------------------------------------- a verdict an older matcher made
@@ -344,13 +344,13 @@ pub(crate) fn literals_of(call: &str) -> Vec<String> {
 fn either_exit_of_a_demotion_settles_the_batch_item_and_a_bare_revise_does_not() {
     // A bare revise is no exit.
     let (mut fx, start) = demoted_start();
-    assert_eq!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).len(), 1);
+    assert_eq!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).unwrap().len(), 1);
     {
         let mut corpus = crate::legit::Corpus::load(&fx.store);
         let head = model::store::show(&fx.store, "ban").unwrap();
         let bare = teeth::trial_for_write(&mut fx.store, Some(&fx.db), &teeth::SessionCtx::default(), &mut corpus, &head, Some(&head), None, &teeth::Disputes::default(), true);
         let teeth::WriteTrial::Unchanged { receipt, .. } = bare else { panic!("a bare revise writes no verdict") };
-        assert_eq!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).len(), 1, "still owed");
+        assert_eq!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).unwrap().len(), 1, "still owed");
         // And the reply says so: not "teeth unchanged" alone, as if it were done.
         let said = receipt.join(" | ");
         assert!(said.starts_with("NOTHING WAS SETTLED, 'ban' IS STILL OWED"), "{said}");
@@ -364,7 +364,7 @@ fn either_exit_of_a_demotion_settles_the_batch_item_and_a_bare_revise_does_not()
     let tried = teeth::retest(&fx.store, Some(&fx.db), "ban", &corpus).unwrap();
     assert!(matches!(tried.outcome, teeth::Maintenance::Note { .. }), "{:?}", tried.outcome);
     teeth::apply_as_retest(&mut fx.store, &tried).unwrap();
-    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).is_empty(), "accepted: settled");
+    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).unwrap().is_empty(), "accepted: settled");
     assert_eq!(model::store::current_verdict(&fx.store, "ban"), CurrentVerdict::Note);
 
     // Exit (b): keep the tooth by narrowing, with the literals the call names.
@@ -382,7 +382,7 @@ fn either_exit_of_a_demotion_settles_the_batch_item_and_a_bare_revise_does_not()
     let teeth::WriteTrial::Tried { item, record, outcome, .. } = tried else { panic!("the narrowed rule is tried") };
     assert!(matches!(outcome, teeth::Outcome::Rule { .. }), "{outcome:?}");
     model::store::revise_tried_scoped(&mut fx.store, S1, "l", "mcp", &head, &item, &head, Some(because), None, Some(&record), None, None).unwrap();
-    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).is_empty(), "narrowed: settled");
+    assert!(model::store::evaluation_frozen_batch_owed(&fx.store, &start).unwrap().is_empty(), "narrowed: settled");
     assert_eq!(model::store::current_verdict(&fx.store, "ban"), CurrentVerdict::RuleWired);
 }
 

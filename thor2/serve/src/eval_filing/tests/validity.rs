@@ -94,7 +94,7 @@ fn dead_reports_neither_hide_the_counting_one_nor_restart_the_window() {
     assert_eq!(ids, [dead_b.id.as_str(), dead_a.id.as_str()], "newest first, every dead one");
     assert!(dead.iter().all(|(_, why)| !why.is_empty()), "{dead:?}");
 
-    assert!(model::store::newest_evaluation_report_seq(&fx.store, Some("fxp")) > good_event.seq, "fixture sanity: a dead report is newer");
+    assert!(model::store::newest_evaluation_report_seq(&fx.store, Some("fxp")).unwrap() > good_event.seq, "fixture sanity: a dead report is newer");
     let frozen = model::store::frozen_now(&fx.store, S2, "fxp", "command", 0).unwrap();
     assert_eq!(frozen.prev_report_seq, good_event.seq, "the window starts at the report that counts");
     assert_eq!(model::store::newest_counting_evaluation_seq(&fx.store, Some("fxp")), good_event.seq);

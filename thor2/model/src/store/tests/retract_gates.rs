@@ -60,7 +60,7 @@ fn a_heavy_rule_needs_a_reason_about_itself_to_be_retracted() {
     retract(&mut store, "s", "l", "a", &item.id, "config/app.toml no longer exists", None).unwrap();
 }
 
-/// N4: retracting a rule whose check bites is refused unless the reason
+/// Retracting a rule whose check bites is refused unless the reason
 /// names a live successor whose check covers it.
 #[test]
 fn n4_a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
@@ -103,7 +103,7 @@ fn n4_a_retract_may_not_lose_a_check_that_bites_without_a_covering_survivor() {
     retract(&mut store, "s", "l", "a", "n4-proven", "folded into 'n4-survivor'", None).expect("a covering survivor");
 }
 
-/// P15: a rule the owner takes down in his own words is retracted in ONE call,
+/// A rule the owner takes down in his own words is retracted in ONE call,
 /// although its check bites and no survivor carries it; the refusal for anyone
 /// else names that one call.
 #[test]
@@ -121,7 +121,7 @@ fn a_retract_on_the_owners_words_needs_no_survivor_for_the_check() {
     assert!(show(&store, "p15-proven").is_err(), "retracted in one call");
 }
 
-/// N4, file checks: a rule with a biting `contains` check on a file in a
+/// A rule with a biting `contains` check on a file in a
 /// registered working copy is refused on retract unless a survivor carries
 /// the same file and literal (the qwen.mjs case).
 #[test]

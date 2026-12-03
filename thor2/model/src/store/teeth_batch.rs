@@ -48,21 +48,23 @@ pub struct TeethBatch {
 /// machine pass decides what it can, and the frozen batch holds only what
 /// needs the agent), and what the filing gate falls back to for a scope with
 /// no start record.
-pub fn evaluation_teeth_batch(store: &EventStore, project: Option<&str>) -> TeethBatch {
-    teeth_batch_since(store, project, newest_evaluation_report_seq(store, project))
+pub fn evaluation_teeth_batch(store: &EventStore, project: Option<&str>) -> anyhow::Result<TeethBatch> {
+    teeth_batch_since(store, project, newest_evaluation_report_seq(store, project)?)
 }
 
 /// The kinds of event that WRITE an item (create, correct, settle a
 /// divergence, move it to another project), as opposed to the telemetry kinds
-/// (served, marked, refused) that only record what happened to it.
+/// (served, marked, refused) that only record what happened to it. Unlike
+/// `trial::moves_the_head` it leaves out supersede and retract (they end an
+/// item, they do not write it) and includes a reprojection.
 pub(super) fn writes_the_item(kind: EventKind) -> bool {
     matches!(kind, EventKind::FactCreated | EventKind::FactRevised | EventKind::FactResolved | EventKind::FactReprojected)
 }
 
 /// Every live Rule or Orientation that applies to `project` and is owed
-/// (`settlement`), whatever its severity (D8) - split into one filing's batch
+/// (`settlement`), whatever its severity - split into one filing's batch
 /// (at most `EVALUATION_TEETH_BATCH`) and the rest. A rule held by a machine
-/// blocker is settled while the blocker holds and never takes a place (F9).
+/// blocker is settled while the blocker holds and never takes a place.
 ///
 /// THE ORDER, AND WHY IT ROTATES. The rules written longest ago come first:
 /// each rule's key is its last write at or before `cutoff_seq`, so a rule
@@ -84,12 +86,12 @@ pub(super) fn writes_the_item(kind: EventKind) -> bool {
 /// `TEETH_NOT_FIRED_RECENTLY_NOTE`), so a rule that never fires can still be
 /// reached.
 ///
-/// WHY NO SEVERITY FILTER (D8). With "heavy only", a bin that lowers a rule's
+/// WHY NO SEVERITY FILTER. With "heavy only", a bin that lowers a rule's
 /// severity took it out of the batch without any trial. The severity is part
 /// of the fingerprint, so lowering it makes the rule owed again, and it stays
 /// in this batch until THOR's trial decides it.
-pub(super) fn teeth_batch_since(store: &EventStore, project: Option<&str>, cutoff_seq: i64) -> TeethBatch {
-    let Ok(events) = store.get_all_events() else { return TeethBatch::default() };
+pub(super) fn teeth_batch_since(store: &EventStore, project: Option<&str>, cutoff_seq: i64) -> anyhow::Result<TeethBatch> {
+    let events = store.get_all_events()?;
     let mut fired_after: HashSet<String> = HashSet::new();
     // Per item: the seq of its last write at or before the cutoff, and of its
     // first write ever (the key of an item born after the cutoff).
@@ -113,7 +115,7 @@ pub(super) fn teeth_batch_since(store: &EventStore, project: Option<&str>, cutof
     let mut fired_owed: Vec<(i64, String, String)> = Vec::new();
     let mut not_fired_owed: Vec<(i64, String, String)> = Vec::new();
     let mut settled: Vec<String> = Vec::new();
-    for (id, _) in all_live_items(store)
+    for (id, _) in all_live_items(store)?
         .into_iter()
         .filter(|(_, item)| item.kind.can_fire())
         .filter(|(_, item)| project_applies_to(item.project.as_deref(), project))
@@ -162,7 +164,7 @@ pub(super) fn teeth_batch_since(store: &EventStore, project: Option<&str>, cutof
             batch.owed_later.push((id, why));
         }
     }
-    batch
+    Ok(batch)
 }
 
 /// Whether the trial record `id`'s current verdict rests on was written after
@@ -172,8 +174,16 @@ pub(super) fn verdict_written_after(store: &EventStore, id: &str, cutoff_seq: i6
     events.iter().rev().find(|e| matches!(trial_of(e), Ok(Some(_)))).is_some_and(|e| e.seq > cutoff_seq)
 }
 
+/// The `serve` program a printed command names: the one next to the running program (every
+/// installed THOR binary has it there), else the bare program name.
+fn serve_program() -> PathBuf {
+    let name = format!("serve{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name))).filter(|p| p.is_file());
+    beside.unwrap_or_else(|| PathBuf::from(name))
+}
+
 /// The command that shows THOR's trial of rule `id` without writing anything,
-/// always with `--db` (F7). Add `--apply` to write the rule or the note it
+/// always with `--db`. Add `--apply` to write the rule or the note it
 /// decides.
 ///
 /// Names `serve` by its full path when it sits next to the running program
@@ -181,9 +191,7 @@ pub(super) fn verdict_written_after(store: &EventStore, id: &str, cutoff_seq: i6
 /// `retest_command_with` for the form, which is the one the evaluation
 /// routine's `allowed-tools` entry allows.
 pub fn retest_command_for(db: Option<&Path>, id: &str) -> String {
-    let name = format!("serve{}", std::env::consts::EXE_SUFFIX);
-    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name))).filter(|p| p.is_file());
-    retest_command_with(&beside.unwrap_or_else(|| PathBuf::from(name)), db, id)
+    retest_command_with(&serve_program(), db, id)
 }
 
 /// The retest command for `serve` at `program`: `<serve> --db <store> retest
@@ -192,7 +200,7 @@ pub fn retest_command_for(db: Option<&Path>, id: &str) -> String {
 /// PowerShell `&`, a path quoted only when it holds a space. Claude Code
 /// matches a `Bash(...)` entry against the command text from its start, so a
 /// command in PowerShell form (`& "C:\...\serve.exe" ...`) was refused again
-/// and again in a headless session (C3b, E1) and could not be run at all.
+/// and again in a headless session and could not be run at all.
 pub fn retest_command_with(program: &Path, db: Option<&Path>, id: &str) -> String {
     format!("{} retest --id '{id}'", retest_prefix(program, db))
 }
@@ -217,11 +225,18 @@ pub(super) fn retest_prefix(program: &Path, db: Option<&Path>) -> String {
     format!("{} --db {}", word(program.display().to_string()), word(db_argument(db)))
 }
 
+/// What follows `marker` on `line` when the line starts with it, allowing leading white space,
+/// list markers, headings and backticks: the one reader of the marker lines an evaluation
+/// report carries (`MISTAKES:`, `THOR-CHANGE:`).
+fn after_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
+    line.trim_start().trim_start_matches(['*', '-', '#', ' ', '`']).strip_prefix(marker)
+}
+
 /// Whether `text` has a line that starts with `MISTAKES:` (leading white space
-/// and a list marker are allowed): the line an evaluation report with a
+/// and a list marker or backtick are allowed, as for `THOR-CHANGE:`): the line an evaluation report with a
 /// non-empty list of what the owner said must carry.
 pub fn has_mistakes_line(text: &str) -> bool {
-    text.lines().any(|l| l.trim_start().trim_start_matches(['*', '-', '#', ' ']).starts_with("MISTAKES:"))
+    text.lines().any(|l| after_marker(l, "MISTAKES:").is_some())
 }
 
 /// What one `THOR-CHANGE:` line of an evaluation report says.
@@ -250,7 +265,7 @@ pub const THOR_CHANGE_EXAMPLE: &str = "THOR-CHANGE: name the open evaluation id 
 /// with its three fields, or a malformed line.
 pub fn thor_change_lines(text: &str) -> Vec<ThorChangeLine> {
     text.lines()
-        .filter_map(|l| l.trim_start().trim_start_matches(['*', '-', '#', ' ', '`']).trim_end().strip_prefix(THOR_CHANGE_MARKER).map(|rest| (l, rest)))
+        .filter_map(|l| after_marker(l, THOR_CHANGE_MARKER).map(|rest| (l, rest)))
         .map(|(line, rest)| {
             let rest = rest.trim().trim_matches(['`', '*']).trim();
             if rest.eq_ignore_ascii_case("none") {
@@ -283,9 +298,7 @@ pub fn said_command_for(db: Option<&Path>, project: &str) -> String {
 /// `retest_command_with`: the `serve` next to the running program (or plain
 /// `serve`), `--db <store>`, then `tail`.
 pub fn serve_command_for(db: Option<&Path>, tail: &str) -> String {
-    let name = format!("serve{}", std::env::consts::EXE_SUFFIX);
-    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name))).filter(|p| p.is_file());
-    format!("{} {tail}", retest_prefix(&beside.unwrap_or_else(|| PathBuf::from(name)), db))
+format!("{} {tail}", retest_prefix(&serve_program(), db))
 }
 
 /// The `allowed-tools` entry that pre-approves `said_command_with` for any

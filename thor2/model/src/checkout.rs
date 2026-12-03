@@ -27,7 +27,7 @@
 //! Every step degrades to `None` on anything unreadable (a missing directory,
 //! a permission error) rather than erroring - this is a READ used by an
 //! injection surface (session start), so it must never block and never speak
-//! on failure (R5).
+//! on failure.
 //!
 //! `serve/tests/single_project_resolution.rs` greps the whole workspace for a
 //! second definition of the resolution function and fails if one appears.

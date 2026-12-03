@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) const RESERVED: &[&str] = &["!", "{", "}", "then", "else", "elif", "do", "if", "while", "until", "time"];
+pub(crate) const RESERVED: &[&str] = &["!", "{", "}", "then", "else", "elif", "do", "if", "while", "until"];
 pub(crate) const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 
 pub(crate) fn is_assignment(w: &str) -> bool {
@@ -91,8 +91,9 @@ pub fn skip_wrapper(name: &str, words: &[String], at: usize) -> usize {
                 i += if words[i] == "-u" { 2 } else { 1 };
             }
         }
-        "nohup" | "exec" | "command" | "builtin" | "call" | "setsid" => {}
-        "time" => {
+        "nohup" | "exec" | "builtin" | "call" | "setsid" => {}
+        // `time -p git push` and `command -p git push`: the flags are the wrapper's own.
+        "time" | "command" => {
             while flag(i) {
                 i += 1;
             }

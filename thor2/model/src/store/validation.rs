@@ -15,7 +15,7 @@ pub const EVAL_VALIDATOR_ACTOR: &str = "eval-validator";
 // THOR's own open points - reads that record, never a live transcript
 // (transcripts are deleted after about 30 days).
 
-/// How the verdicts of one evaluation split (B7): on its frozen judgement
+/// How the verdicts of one evaluation split: on its frozen judgement
 /// list by an attested call of the evaluating session (its subagents
 /// included) - useful, noise, or skipped - plus attested verdicts of that
 /// session on items OFF the list, and verdicts in the window that came in
@@ -35,7 +35,7 @@ pub struct VerdictShares {
 }
 
 /// One subject a valid evaluation filed while THOR's own open point about it
-/// was live (B5): `carried` is how many valid evaluations had carried it
+/// was live: `carried` is how many valid evaluations had carried it
 /// BEFORE this one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarryEntry {
@@ -55,7 +55,7 @@ pub struct EvaluationValidation {
     /// Why it does not count, in words; empty for a valid one.
     #[serde(default)]
     pub why: String,
-    /// The session's transcript is in a shape THOR cannot read (D14): never
+    /// The session's transcript is in a shape THOR cannot read: never
     /// valid, and nothing is asked that cannot be filed.
     #[serde(default)]
     pub drift: bool,
@@ -159,7 +159,10 @@ pub fn file_copy_evaluation(store: &mut EventStore, filing: &CopyFiling<'_>) -> 
     if gate::names_a_section_header(&filing.report.text) {
         return Err(WriteError::Refused(typed_header_refusal()));
     }
-    let tip = store.get_next_seq().map(|next| next - 1).unwrap_or(0);
+    // The copy's report is judged on the main log as it stands: the machine section and the
+    // validator's record both name the tip as the start and the filing position, because a
+    // copy's evaluation has no start record of its own on this log.
+    let tip = store.log_tip().map_err(|e| WriteError::Store(e.into()))?;
     let block = format!(
         "{}\n{}\n\n{}\n",
         gate::machine_section_begin(tip, tip),
@@ -248,6 +251,13 @@ pub fn filing_event(store: &EventStore, report_id: &str) -> Option<(Event, Item)
     filing
 }
 
+/// The newest of `validations` (valid ones only, already filtered by the caller) that still
+/// counts. Newest first, so the check of a report's history stops at the first hit.
+fn newest_that_still_counts(store: &EventStore, mut valid: Vec<EvaluationValidation>) -> Option<EvaluationValidation> {
+    valid.sort_by_key(|v| std::cmp::Reverse(v.report_seq));
+    valid.into_iter().find(|v| validation_still_counts(store, v))
+}
+
 /// THE ONE READER OF "THIS PROJECT'S EVALUATION": the newest VALID validator
 /// record of `project` whose report is still live, is still an evaluation
 /// report of that project, still files at the same event, and whose machine
@@ -257,12 +267,12 @@ pub fn filing_event(store: &EventStore, report_id: &str) -> Option<(Event, Item)
 /// (`frozen_now`) starts at the same report the Stop counts.
 pub fn newest_valid_evaluation(store: &EventStore, project: Option<&str>) -> Option<EvaluationValidation> {
     let project = project?;
-    evaluation_validations(store)
+    let valid = evaluation_validations(store)
         .into_iter()
         .map(|(_, v)| v)
         .filter(|v| v.valid && v.project.as_deref() == Some(project))
-        .filter(|v| validation_still_counts(store, v))
-        .max_by_key(|v| v.report_seq)
+        .collect();
+    newest_that_still_counts(store, valid)
 }
 
 pub(super) fn validation_still_counts(store: &EventStore, v: &EvaluationValidation) -> bool {
@@ -291,13 +301,8 @@ pub fn newest_counting_evaluation_seq(store: &EventStore, project: Option<&str>)
 /// machine, so an evaluation of any project that counted has listed what came
 /// before it.
 pub fn newest_counting_evaluation_seq_of_any_project(store: &EventStore) -> i64 {
-    evaluation_validations(store)
-        .into_iter()
-        .map(|(_, v)| v)
-        .filter(|v| v.valid && validation_still_counts(store, v))
-        .map(|v| v.report_seq)
-        .max()
-        .unwrap_or(0)
+    let valid = evaluation_validations(store).into_iter().map(|(_, v)| v).filter(|v| v.valid).collect();
+    newest_that_still_counts(store, valid).map_or(0, |v| v.report_seq)
 }
 
 /// One valid evaluation that carried an open point about a subject: who
@@ -313,7 +318,7 @@ pub struct Carrier {
 }
 
 /// Every VALID evaluation filing of `project` at whose filing THOR's own
-/// open point about `subject` was live (B5), from the validator's records at
+/// open point about `subject` was live, from the validator's records at
 /// or before log seq `until`, oldest first. Counted per SUBJECT, never per
 /// point: a point that is closed and re-opened, or retracted and written
 /// again, keeps its carry. The store-wide point of the rules with no project
@@ -321,10 +326,16 @@ pub struct Carrier {
 /// evaluations together - one carry, counted once - so `project` is not read
 /// for it.
 pub fn carriers_of(store: &EventStore, project: &str, subject: &str, until: i64) -> Vec<Carrier> {
-    let any_project = subject == GLOBAL_RULES_SUBJECT;
-    evaluation_validations(store)
-        .into_iter()
-        .filter(|(seq, v)| *seq <= until && v.valid && (any_project || v.project.as_deref() == Some(project)))
+    let project = (subject != GLOBAL_RULES_SUBJECT).then_some(project);
+    carriers_in(&evaluation_validations(store), project, subject, until)
+}
+
+/// `carriers_of` over validator records already read; `project: None` counts the filings of
+/// every project.
+fn carriers_in(validations: &[(i64, EvaluationValidation)], project: Option<&str>, subject: &str, until: i64) -> Vec<Carrier> {
+    validations
+        .iter()
+        .filter(|(seq, v)| *seq <= until && v.valid && project.is_none_or(|p| v.project.as_deref() == Some(p)))
         .filter_map(|(_, v)| {
             let entry = v.carry.iter().find(|c| c.subject == subject)?;
             Some(Carrier {
@@ -343,11 +354,11 @@ pub fn carried_by_valid_evaluations(store: &EventStore, project: &str, subject: 
     carriers_of(store, project, subject, until).len()
 }
 
-/// The carrying sessions in words: "session S1 S2 (agent a1)
-/// " - each with the date its filing's result was written. Past
-/// `CARRIERS_NAMED` carriers it gives the count and names only the last ones
-/// ("127 valid evaluation(s), the last 3: session..."), so the open point's
-/// text and doctor's owner queue line never grow with every evaluation.
+/// The carrying sessions in words, "session S1 on <date> (agent a1)", each with
+/// the date its filing was written. Past `CARRIERS_NAMED` carriers it gives the
+/// count and names only the last ones ("127 valid evaluation(s), the last 3:
+/// session ..."), so the open point's text and doctor's owner queue line do not
+/// grow with every evaluation.
 pub fn carriers_in_words(carriers: &[Carrier]) -> String {
     let one = |c: &Carrier| {
         let agent = c.agent.as_deref().map(|a| format!(" (agent {})", plain(a))).unwrap_or_default();
@@ -374,7 +385,7 @@ pub fn carriers_compact(carriers: &[Carrier]) -> String {
     format!("carried by {} valid evaluation(s), {}", carriers.len(), carriers_last(carriers))
 }
 
-/// "the last 3: session S1 S2 " - the machine
+/// The last carriers in words ("the last 3: session S1 S2"): the machine
 /// section's owner-queue line gives the count itself and names only these.
 pub(super) fn carriers_last(carriers: &[Carrier]) -> String {
     let one = |c: &Carrier| {
@@ -386,37 +397,42 @@ pub(super) fn carriers_last(carriers: &[Carrier]) -> String {
 }
 
 /// How many of THOR's own open points of one project may wait on the owner
-/// before his own session is told so at its start (B6, Q8). Nothing is ever
+/// before his own session is told so at its start. Nothing is ever
 /// refused over it.
 pub const OPEN_POINTS_OWNER_BUDGET: usize = 8;
 
-/// THOR's own open points of `project` that wait on the OWNER (B5): live,
+/// THOR's own open points of `project` that wait on the OWNER: live,
 /// and their subject carried by at least one valid evaluation. Each comes
 /// with its carriers, oldest first.
-pub fn owner_queue(store: &EventStore, project: &str) -> Vec<(OpenPoint, Vec<Carrier>)> {
-    open_points(store, Some(project))
+pub fn owner_queue(store: &EventStore, project: &str) -> anyhow::Result<Vec<(OpenPoint, Vec<Carrier>)>> {
+    let validations = evaluation_validations(store);
+    Ok(open_points(store, Some(project))?
         .into_iter()
         .filter(|p| p.machine)
         .filter_map(|p| {
-            let carriers = carriers_of(store, project, p.subject.as_deref()?, i64::MAX);
+            let subject = p.subject.as_deref()?;
+            let by_project = (subject != GLOBAL_RULES_SUBJECT).then_some(project);
+            let carriers = carriers_in(&validations, by_project, subject, i64::MAX);
             (!carriers.is_empty()).then_some((p, carriers))
         })
-        .collect()
+        .collect())
 }
 
 /// THOR's own store-wide open points that wait on the owner: the
 /// one point of the rules with no project, when it is live and a valid
 /// evaluation of any project was filed while it held. Counted once, here,
 /// and against no project's `OPEN_POINTS_OWNER_BUDGET`.
-pub fn store_wide_owner_queue(store: &EventStore) -> Vec<(OpenPoint, Vec<Carrier>)> {
-    open_points(store, None)
-        .into_iter()
-        .filter(|p| p.machine && p.subject.as_deref() == Some(GLOBAL_RULES_SUBJECT))
-        .filter_map(|p| {
-            let carriers = carriers_of(store, "", GLOBAL_RULES_SUBJECT, i64::MAX);
-            (!carriers.is_empty()).then_some((p, carriers))
-        })
-        .collect()
+pub fn store_wide_owner_queue(store: &EventStore) -> anyhow::Result<Vec<(OpenPoint, Vec<Carrier>)>> {
+    let points: Vec<OpenPoint> =
+        open_points(store, None)?.into_iter().filter(|p| p.machine && p.subject.as_deref() == Some(GLOBAL_RULES_SUBJECT)).collect();
+    if points.is_empty() {
+        return Ok(Vec::new());
+    }
+    let carriers = carriers_in(&evaluation_validations(store), None, GLOBAL_RULES_SUBJECT, i64::MAX);
+    if carriers.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(points.into_iter().map(|p| (p, carriers.clone())).collect())
 }
 
 /// The line that opens the owner's own session start - and doctor, and a

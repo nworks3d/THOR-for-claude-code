@@ -116,7 +116,7 @@ fn owner_queue_of(n: usize) -> Fx {
     let report = serve::eval_filing::fixture::report("eval-fxp-2026-09-29", "fxp", "TLDR: the checkout is mid-change.");
     let record = serve::eval_filing::fixture::valid_filing(&mut store, &transcripts, S2, &report, "toolu_filing");
     assert_eq!(record.carry.len(), n, "every held subject carried once: {record:?}");
-    assert_eq!(model::store::owner_queue(&store, "fxp").len(), n, "fixture sanity: all of them wait on the owner");
+    assert_eq!(model::store::owner_queue(&store, "fxp").unwrap().len(), n, "fixture sanity: all of them wait on the owner");
     Fx { dir, db, checkout: root }
 }
 

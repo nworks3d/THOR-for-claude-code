@@ -1,7 +1,7 @@
 use super::*;
 
 /// A write to an item on an evaluation's frozen lists (or to its start
-/// record) made outside an attested THOR call of that evaluation (D10): which
+/// record) made outside an attested THOR call of that evaluation: which
 /// item, at which log seq, and through which door. Kept on the start record
 /// once the evaluation is closed for it (`Frozen::void`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,7 +12,7 @@ pub struct FrozenVoid {
 }
 
 /// What a filing is told when an item of its evaluation's lists was changed
-/// behind it (D10). The evaluation is closed; a fresh one has to start.
+/// behind it. The evaluation is closed; a fresh one has to start.
 pub fn changed_behind_refusal(void: &FrozenVoid) -> Refusal {
     Refusal {
         problem: format!(
@@ -28,7 +28,7 @@ pub fn changed_behind_refusal(void: &FrozenVoid) -> Refusal {
 }
 
 /// What a side-door write to an item on an open evaluation's frozen lists is
-/// told, on the spot (D10): nothing is written, so the evaluation stands.
+/// told, on the spot: nothing is written, so the evaluation stands.
 pub fn frozen_side_door_refusal(id: &str, start: &EvaluationStart, door: &str) -> Refusal {
     Refusal {
         problem: format!(
@@ -63,11 +63,10 @@ pub enum WriteDoor {
     /// Stamped as a THOR call of the evaluating session and not verified yet:
     /// the session's next Stop records it.
     Pending,
-    /// Recorded as an attested THOR call of ANOTHER session. Never a
-    /// side door: it voids nothing, and an item it changed on an evaluation's
-    /// lists counts as settled by that session (credited to it in the machine
-    /// section). Field case two sessions evaluated one project at
-    /// once, and the first one's attested edits voided the other's evaluation.
+    /// Recorded as an attested THOR call of ANOTHER session. It is not a side door:
+    /// it voids nothing, and an item it changed on an evaluation's lists counts as
+    /// settled by that session (credited to it in the machine section), so two
+    /// sessions evaluating one project at the same time do not void each other.
     OtherSession { session: String, agent_id: Option<String> },
     /// Stamped as a THOR call of another session and not verified yet: the
     /// evaluating session's next Stop checks it against that session's
@@ -115,7 +114,7 @@ pub fn write_door(event: &Event, verdicts: &HashMap<i64, WriteVerdict>, session:
     WriteDoor::Pending
 }
 
-/// The kinds of event that change an item: the ones D10 counts as a write to
+/// The kinds of event that change an item: the ones counted as a write to
 /// a frozen item. A verdict (`mark`) is not one - it is judged on its own.
 pub(super) fn changes_an_item(kind: EventKind) -> bool {
     moves_the_head(kind) || kind == EventKind::FactReprojected
@@ -144,7 +143,7 @@ pub fn frozen_ids(start: &EvaluationStart) -> Vec<String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FrozenWrites {
     /// Made outside an attested THOR call of the evaluation, oldest first:
-    /// each one voids it (D10).
+    /// each one voids it.
     pub outside: Vec<FrozenVoid>,
     /// Made through a THOR call of the evaluating session that is not
     /// verified yet, as (id, log seq): they count once the turn has ended.
@@ -160,9 +159,9 @@ pub struct FrozenWrites {
 }
 
 /// `FrozenWrites` of `start`. Reads each frozen id's own events (indexed),
-/// never the whole log. An id whose events cannot be read is skipped: an
-/// unreadable log is not evidence of a side door.
-pub fn frozen_writes_in_window(store: &EventStore, start: &EvaluationStart, until: Option<i64>) -> FrozenWrites {
+/// never the whole log. An id whose events cannot be read is an error: an
+/// empty answer would read as "no side door".
+pub fn frozen_writes_in_window(store: &EventStore, start: &EvaluationStart, until: Option<i64>) -> anyhow::Result<FrozenWrites> {
     frozen_writes_judged(store, start, until, until)
 }
 
@@ -177,13 +176,13 @@ pub fn frozen_writes_judged(
     start: &EvaluationStart,
     until: Option<i64>,
     judged_until: Option<i64>,
-) -> FrozenWrites {
+) -> anyhow::Result<FrozenWrites> {
     let session = start.frozen.session.as_str();
     let mut found = FrozenWrites::default();
     let mut ids = frozen_ids(start);
     ids.push(start.id.clone());
     for id in ids {
-        let Ok(events) = store.get_events_by_entity(&id) else { continue };
+        let events = store.get_events_by_entity(&id)?;
         let judged: Vec<Event> = events.iter().filter(|e| judged_until.is_none_or(|u| e.seq <= u)).cloned().collect();
         let verdicts = recorded_write_verdicts(&judged);
         let events: Vec<Event> = events.into_iter().filter(|e| until.is_none_or(|u| e.seq <= u)).collect();
@@ -203,16 +202,16 @@ pub fn frozen_writes_judged(
     found.pending.sort_by_key(|(_, seq)| *seq);
     found.foreign.sort_by_key(|(_, seq, _)| *seq);
     found.foreign_pending.sort_by_key(|(_, seq, _)| *seq);
-    found
+    Ok(found)
 }
 
 /// The other session whose attested THOR call last changed `id` in `start`'s
 /// window, with that write's log seq - the session an item on the lists is
 /// credited to. `None` when no other session's attested write
 /// changed it, or when this session changed it again after that.
-pub fn credited_to_other_session(store: &EventStore, start: &EvaluationStart, id: &str) -> Option<(String, i64)> {
-    let events = store.get_events_by_entity(id).ok()?;
-    credited_in(&events, start.frozen.started_seq, &start.frozen.session)
+pub fn credited_to_other_session(store: &EventStore, start: &EvaluationStart, id: &str) -> anyhow::Result<Option<(String, i64)>> {
+    let events = store.get_events_by_entity(id)?;
+    Ok(credited_in(&events, start.frozen.started_seq, &start.frozen.session))
 }
 
 /// `credited_to_other_session` over one entity's events (oldest first).

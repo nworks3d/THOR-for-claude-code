@@ -42,7 +42,7 @@ fn a_path_bound_fact_counts_in_the_crowded_place_and_in_serve_why_alike() {
     let served = serve::serve(&store, &input);
     let why = served.all.len();
 
-    let places = model::store::outranked_places(&store, "p");
+    let places = model::store::outranked_places(&store, "p").unwrap();
     let place = places.iter().find(|p| p.kind == TargetKind::Command).expect("the command place is crowded");
     assert_eq!(why, 6, "serve why counts the path-bound facts too");
     assert_eq!(place.occupants.len(), why, "the start note's place holds the same facts: {:?}", place.occupants);
@@ -95,7 +95,7 @@ fn a_readme_in_two_folders_is_two_places_in_the_count_as_in_serve_why() {
     let why = serve::serve(&store, &input).all.len();
     assert_eq!(why, 5, "touching the README at the root serves the five facts bound to it, not the two of docs");
 
-    let places = model::store::outranked_places(&store, "p");
+    let places = model::store::outranked_places(&store, "p").unwrap();
     let place = places.iter().find(|p| p.value == "README.md").expect("the root README is a crowded place");
     assert_eq!(place.occupants.len(), why, "the count of the place is what serve why serves: {:?}", place.occupants);
     assert!(places.iter().all(|p| p.value != "docs/README.md"), "two facts are no crowd: {places:?}");

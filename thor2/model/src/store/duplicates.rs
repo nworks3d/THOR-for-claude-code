@@ -97,7 +97,7 @@ pub fn jaccard_similarity(a: &HashSet<&str>, b: &HashSet<&str>) -> f64 {
 /// question (see `serve/src/live.rs`'s own doc comment for the read-side
 /// defect this closed; this closes the matching defect on the write side).
 /// Correctness therefore never depends on the projection, only speed does: a
-/// bypass writer (a direct log restore that skips `append_event`, a pre-M2
+/// bypass writer (a direct log restore that skips `append_event`, a store from before the fence
 /// binary, or a store this binary has never opened with a write handle)
 /// simply leaves the fold as the answer until the next append catches the
 /// projection up.
@@ -227,8 +227,7 @@ pub(super) fn find_near_duplicate(store: &EventStore, item: &Item) -> anyhow::Re
                 continue;
             }
         }
-        // TWO EVALUATION REPORTS ARE NEVER "THE SAME FACT TOLD TWICE" (step
-        // 15, G15.2): each is the record of one evaluation, and two quiet
+        // TWO EVALUATION REPORTS ARE NEVER "THE SAME FACT TOLD TWICE": each is the record of one evaluation, and two quiet
         // ones - nothing on any list, the same one-line TLDR - read alike on
         // purpose. Their text collision is skipped; the key rule above
         // still holds.

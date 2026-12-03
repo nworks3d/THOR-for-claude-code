@@ -2,17 +2,13 @@ use super::*;
 
 /// The literal(s) `check` requires PRESENT in its named file - `None` for a
 /// check whose predicate is not "requires a literal present" (`PathExists`,
-/// `Absent`, `AbsentAll`, `Forbidden`), or for `Requires`, whose own literals
-/// are required in a CALL, never a file. Kept as its own real match arm for
-/// `Requires` rather than folded into the catch-all `None` - see
-/// `opposing_literals`'s own doc comment for why, exhaustive by
-/// construction, the same reason `crate::check::run`'s own `Forbidden`/
-/// `Requires` arms stay real code rather than `unreachable!()`.
+/// `Absent`, `AbsentAll`, `Forbidden`), and for `Requires`, whose literals
+/// are required in a CALL, never in a file. Every variant is listed, so a new
+/// check kind has to be placed here on purpose.
 fn positive_literals(check: &Check) -> Option<Vec<&str>> {
     match check {
         Check::Contains { literal, .. } => Some(vec![literal.as_str()]),
-        Check::Requires { required, .. } => Some(required.iter().map(String::as_str).collect()),
-        Check::PathExists { .. } | Check::Absent { .. } | Check::AbsentAll { .. } | Check::Forbidden { .. } => None,
+        Check::PathExists { .. } | Check::Absent { .. } | Check::AbsentAll { .. } | Check::Forbidden { .. } | Check::Requires { .. } => None,
     }
 }
 
@@ -68,10 +64,7 @@ pub fn opposing_literals(a: &Check, b: &Check) -> Vec<String> {
 
 /// GROUND 29: a NEW item's check may not be in DIRECT OPPOSITION with a live
 /// item's own check, on the same file - one side requires an exact literal
-/// PRESENT (`Contains`; `Requires` in principle, though it carries no path
-/// at all and so can never actually reach this ground through `store::
-/// declare`'s own same-file search - see `positive_literals`'s own doc
-/// comment) while the other requires the exact SAME literal ABSENT
+/// PRESENT (`Contains`) while the other requires the exact SAME literal ABSENT
 /// (`Absent`, `AbsentAll`). These two conditions can never both be true, for
 /// any content the named file could ever hold - a structural guarantee,
 /// decided entirely by the two checks' own shape (`opposing_literals`
@@ -92,26 +85,6 @@ pub fn opposing_literals(a: &Check, b: &Check) -> Vec<String> {
 /// names a real FILE on disk, and a global item's own path has no single
 /// real file to be compared against, so there is nothing safe to conclude by
 /// relating it to one specific project's copy.
-///
-/// MEASURED before this ground existed on the owner's real
-/// store (`serve/examples/check_contradictions.rs`, phase 1 of this work):
-/// of 357 live Rule/Orientation items carrying a check, 323 name a file (the
-/// other 34 are `Forbidden`/`Requires`, which name no file and can never
-/// pair with anything here); those 323 formed 265 same-file pairs (same
-/// normalised path, same project); zero of the 265 were in direct
-/// opposition. THIS GROUND CURRENTLY REFUSES NOTHING ALREADY IN THE STORE -
-/// it is entirely prospective, guarding against the FIRST such contradiction
-/// rather than cleaning up an existing one. The false-alarm rate the
-/// decision to build this ground rests on is therefore 0 of 0 real flagged
-/// pairs, not 0 of some N greater than zero - stated plainly rather than
-/// dressed up as more evidence than it is. What DOES back the rule itself:
-/// "one check requires literal L present, another requires the exact same L
-/// absent, on the same file" is a logical contradiction by construction (P
-/// and not-P), so its only possible failure mode is misjudging "the same
-/// file" or "the same literal" - both of which are exact, reused comparisons
-/// (`normalize_target`, `normalize_project`, byte-for-byte string equality),
-/// never a fuzzy or invented one, and both were exercised against the real
-/// 265 pairs with zero false positives of that kind either.
 ///
 /// Deliberately narrow, the same three ways `declare_in`'s own toll is:
 /// - Structural only, as above - never dependent on which checkout the

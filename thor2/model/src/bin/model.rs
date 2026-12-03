@@ -122,9 +122,7 @@ enum Command {
     /// runnable check (that is the only kind that can still block a wrong
     /// write) and one already archived. See `store::archive`.
     ///
-    /// The one runnable entry point to `store::archive`, which until
-    /// Existed only in tests - so the one session that needed it
-    /// had to read the raw SQLite to do by hand what this now does.
+    /// The one runnable entry point to `store::archive`.
     Archive {
         #[arg(long)]
         id: String,
@@ -438,9 +436,9 @@ mod tests {
         }
     }
 
-    // ------------------------------------------ reserved actors (D1, R2.4)
+    // ---- reserved actors
 
-    /// THE LEAK THIS CLOSES (measured before the fix): `model declare --actor
+    /// A reserved actor name must not be writable from a shell: `model declare --actor
     /// eval-machine` was stored like any other write, so a shell could write
     /// under a name only THOR itself may use. `--actor` reaches the field the
     /// early check reads, that check refuses every reserved name with the
@@ -507,7 +505,7 @@ mod tests {
         let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
         let check = gate::build_check(Some("path_exists"), Some("CHANGELOG.md".to_string()), None, vec![]).unwrap();
         let mut item = declare_item_with_check("cli-check-1", "the changelog lives in CHANGELOG.md", check);
-        // A path_exists check guards the path its rule is anchored to (A4).
+        // A path_exists check guards the path its rule is anchored to.
         item.bindings.push(Binding::Target { kind: model::item::TargetKind::Path, value: "CHANGELOG.md".to_string() });
 
         store::declare(&mut db, "s", "l", "test", &item).unwrap();

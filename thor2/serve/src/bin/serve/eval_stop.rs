@@ -86,17 +86,24 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
         if !start.frozen.decided() {
             return Some(held(serve::eval_session::resumed_note(&serve::eval_session::with_fired(&store, (*start).clone())), None));
         }
-        let judgement = model::store::evaluation_judgement_owed(&store, start, &[]);
-        let teeth = model::store::evaluation_frozen_batch_owed(&store, start);
-        let crowded = match model::store::evaluation_outranked_owed(&store, start).len() {
-            0 => String::new(),
-            n => format!(", {n} crowded place(s) still holding more facts than a block shows"),
-        };
-        let foreign = model::store::frozen_writes_in_window(&store, start, None).foreign_pending.len();
-        let foreign = match foreign {
-            0 => String::new(),
-            n => format!(", {n} write(s) by another session not checked yet"),
-        };
+        let owed = (|| -> anyhow::Result<String> {
+            let judgement = model::store::evaluation_judgement_owed(&store, start, &[])?;
+            let teeth = model::store::evaluation_frozen_batch_owed(&store, start)?;
+            let crowded = match model::store::evaluation_outranked_owed(&store, start)?.len() {
+                0 => String::new(),
+                n => format!(", {n} crowded place(s) still holding more facts than a block shows"),
+            };
+            let foreign = match model::store::frozen_writes_in_window(&store, start, None)?.foreign_pending.len() {
+                0 => String::new(),
+                n => format!(", {n} write(s) by another session not checked yet"),
+            };
+            Ok(format!(
+                "{} judgement item(s) without a verdict or a not-judgeable tag, {} rule(s) of the batch and the A4 list{crowded}{foreign}",
+                judgement.owed.len(),
+                teeth.len()
+            ))
+        })()
+        .unwrap_or_else(|error| format!("what is owed could not be checked: the log cannot be read ({error})"));
         let reread = routine_changed_lines(session_id);
         let report_id = serve::eval_session::free_report_id_now(&store, &start.frozen);
         return Some(held(format!(
@@ -104,12 +111,9 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
              again. Every verdict and write of this turn was checked at this Stop: file the report NOW, in this turn, \
              with the THOR tool itself - mcp__thor__remember with kind report, project '{project}', tags \
              [\"evaluation-report\"], id {report_id} and your own plain summary as its text. If anything is still \
-             owed, the filing names it, one by one; do that and file again. Owed right now: {} judgement item(s) without \
-             a verdict or a not-judgeable tag, {} rule(s) of the batch and the A4 list{crowded}{foreign}. Do not tell the owner \
+             owed, the filing names it, one by one; do that and file again. Owed right now: {owed}. Do not tell the owner \
              'next turn': file in this one.",
-            start.id,
-            judgement.owed.len(),
-            teeth.len()
+            start.id
         ), None));
     }
     // The newest evaluation is void: the fresh one its refusal promised.

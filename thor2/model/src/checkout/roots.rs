@@ -8,18 +8,14 @@ use super::*;
 /// resolving it, and callers that need both (the MCP server picking which
 /// code index applies to the directory it was started in) must not walk for
 /// it themselves - the whole point of this module is that project resolution
-/// happens in exactly one place (CONTRACT R6).
+/// happens in exactly one place.
+///
 /// A LINKED WORKTREE resolves to the repository it belongs to, not to itself.
 ///
-/// Why: found by auditing the migration. In a
-/// linked worktree `.git` is a FILE, not a directory, holding a line like
-/// `gitdir: <main>/.git/worktrees/<slug>`. The old walk stopped there and
-/// handed back the worktree directory, whose basename is a generated slug.
-/// Reproduced live: starting a session inside one of the owner's worktrees
-/// resolved the project to `hungry-wright-171e5d`, so every rule that repo
-/// owns was scoped out of every pushed surface - in the very checkout where
-/// the work was happening. This build's own agent tooling creates worktrees,
-/// so it is not a corner case.
+/// In a linked worktree `.git` is a FILE, not a directory, holding a line like
+/// `gitdir: <main>/.git/worktrees/<slug>`. Stopping there would hand back the
+/// worktree directory, whose basename is a generated slug, so every rule the
+/// repository owns would be scoped out of the checkout where the work happens.
 ///
 /// Read from the file rather than by running git: this is on the path of a
 /// hook that fires on every tool call, and it must never block on a

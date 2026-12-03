@@ -329,9 +329,9 @@ pub(crate) fn declare_inner(
     // GROUND 23: a `requires` check bound Always has no command or tool for
     // its own trigger to compare against.
     //
-    // Until this ground existed, Always was a second reach for this check
-    // kind, narrowed by matching the trigger against the call's OWN WORDS -
-    // and that narrowing is exactly what let a Grep call searching for the
+    // Without this ground, Always would be a second reach for this check kind,
+    // narrowed by matching the trigger against the call's OWN WORDS - and that
+    // narrowing is exactly what lets a Grep call searching for the
     // trigger text trip the very rule watching for it, and a comment merely
     // mentioning the trigger trip it too (see `serve::absent_guard::
     // find_requires_violation`'s own doc comment for both, reproduced as

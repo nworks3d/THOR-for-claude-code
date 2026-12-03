@@ -2,19 +2,12 @@ use super::*;
 
 // ------------------------------------------ the two tracks at the write
 //
-// FUNCTIONS ONLY, on purpose. Nothing in the write path calls anything in
-// this section yet: `declare`, `revise` and `revise_weakening` above are
-// untouched. The build switches these on as grounds all at once, at the same
-// moment every write starts carrying a trial record - switching one on
-// earlier would refuse writes the old path still makes, with no trial to
-// answer them.
-//
-// - `literal_is_named` / `check_names_its_literals` (A4): a check's literal
-//   must be named in the rule's own words. A made-up literal the rule never
+// - `literal_is_named` / `check_names_its_literals`: a check's literal must
+//   be named in the rule's own words. A made-up literal the rule never
 //   speaks about is the leak this closes at the source.
-// - `teeth_candidates` (A5's raw material): every fragment in a rule's text
-//   or anchors THOR could build a tooth from.
-// - `weakenings_widened` (A6): `weakenings`, widened to every Rule and
+// - `teeth_candidates`: every fragment in a rule's text or anchors THOR could
+//   build a tooth from.
+// - `weakenings_widened`: `weakenings`, widened to every Rule and
 //   Orientation, plus a candidate leaving the text and the kind leaving the
 //   rule track.
 
@@ -353,7 +346,7 @@ pub fn check_names_its_literals(item: &Item, file: Option<&str>) -> Result<(), R
 /// THE A4 GROUND: a Rule or
 /// Orientation whose check names a literal its own text does not name is
 /// refused - but only by a write that attaches or changes that check, or
-/// whose text change makes a literal that WAS named unnamed (K23). A write
+/// whose text change makes a literal that WAS named unnamed. A write
 /// that leaves both alone (a pin, an unpin, a tag, an unrelated text edit)
 /// never refuses on an older failure: it lands, and the trial leaves the
 /// item undecided with the reason.

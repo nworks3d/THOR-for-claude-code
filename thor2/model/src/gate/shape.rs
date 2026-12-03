@@ -138,13 +138,12 @@ pub(crate) fn shape_problems(item: &Item, symbol_only_allowed: bool, carried_bin
             "add a falsifier: one sentence naming the observation that would make this fact false, or write it as a Report instead if it never goes stale",
         ));
     }
-    // GROUND 11 (the teeth question) IS GONE (the two
-    // tracks): a heavy or concrete rule is not refused for lacking
-    // a check or a `no-literal:<why>` tag. Every Rule/Orientation write now
-    // goes through THOR's own trial instead (`serve::teeth`, run by the MCP
-    // write tools): a tooth that bites puts it on the rule track, and a rule
-    // with no working tooth becomes a note. A reason tag answers nothing any
-    // more, so nothing here asks for one.
+    // THE TEETH QUESTION IS NOT ASKED HERE (the two tracks): a heavy or concrete
+    // rule is not refused for lacking a check or a `no-literal:<why>` tag. Every
+    // Rule/Orientation write goes through THOR's own trial instead (`serve::teeth`,
+    // run by the MCP write tools): a tooth that bites puts it on the rule track,
+    // and a rule with no working tooth becomes a note. A reason tag answers
+    // nothing, so nothing here asks for one.
     // THE NOTE TRACK: an item THOR's trial put on the note track carries no
     // check - its tooth was tried and did not hold. A writer that keeps the
     // note label and hangs a check anyway skipped the trial that decides it.

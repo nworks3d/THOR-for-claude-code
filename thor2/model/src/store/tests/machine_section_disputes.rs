@@ -8,15 +8,15 @@ fn a_filler_reason_does_not_answer_a_frozen_dispute() {
     let mut store = EventStore::in_memory().unwrap();
     declare_disputed(&mut store, "dsp-filler", Some("the version line moves with every release"), may_change("version"));
     let first = record_start_only(&mut store, "gf-session", "demo");
-    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]), ..MachinePass::default() };
+    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]).unwrap(), ..MachinePass::default() };
     let start = record_evaluation_batch(&mut store, SystemActor::new(EVAL_MACHINE_ACTOR), &first, "fixture", vec![], 0, vec![], pass).unwrap();
     let existing = show(&store, "dsp-filler").unwrap();
     for filler in ["ok", "it is fine", "checked, it stands"] {
         revise_tried_scoped(&mut store, "gf-session", "l", "a", &existing, &existing, &existing, Some(filler), None, None, None, None).unwrap();
-        assert_eq!(evaluation_frozen_disputes_owed(&store, &start).len(), 1, "'{filler}' answers nothing");
+        assert_eq!(evaluation_frozen_disputes_owed(&store, &start).unwrap().len(), 1, "'{filler}' answers nothing");
     }
     revise_tried_scoped(&mut store, "gf-session", "l", "a", &existing, &existing, &existing, Some("only the version number moves, never the rule"), None, None, None, None).unwrap();
-    assert!(evaluation_frozen_disputes_owed(&store, &start).is_empty(), "twenty characters of reason answer it");
+    assert!(evaluation_frozen_disputes_owed(&store, &start).unwrap().is_empty(), "twenty characters of reason answer it");
 }
 
 /// The disputes the agent verified stay visible in the machine section,
@@ -29,7 +29,7 @@ fn the_machine_section_lists_how_each_frozen_dispute_was_verified() {
         declare_disputed(&mut store, id, Some("the span is only an example"), may_change("version"));
     }
     let first = record_start_only(&mut store, "fd-session", "demo");
-    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]), ..MachinePass::default() };
+    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]).unwrap(), ..MachinePass::default() };
     let start = record_evaluation_batch(&mut store, SystemActor::new(EVAL_MACHINE_ACTOR), &first, "fixture", vec![], 0, vec![], pass).unwrap();
     assert_eq!(start.frozen.dispute_list().len(), 4);
 
@@ -78,15 +78,15 @@ fn unverified_disputes_follow_the_window_the_carry_and_the_answers() {
     revise_tried_scoped(&mut store, "s", "l", "a", &existing, &existing, &existing, Some("restated: the span is incidental"), None, None, None, None)
         .unwrap();
     let ids = |carried: &[String]| -> Vec<String> {
-        unverified_disputes(&store, "demo", since, carried).into_iter().map(|d| d.id).collect()
+        unverified_disputes(&store, "demo", since, carried).unwrap().into_iter().map(|d| d.id).collect()
     };
     assert_eq!(ids(&[]), ["new-one", "new-two"], "after the window, answered ones left out");
     assert_eq!(ids(&["old-one".to_string()]), ["old-one", "new-one", "new-two"], "a left-over one comes first");
-    let list = unverified_disputes(&store, "demo", since, &[]);
+    let list = unverified_disputes(&store, "demo", since, &[]).unwrap();
     assert_eq!(list[0].because.as_deref(), Some("only the version number moves, never the rule"));
     assert_eq!(list[1].because, None);
     assert_eq!(list[0].arguments, [("may_change".to_string(), vec!["version".to_string()])]);
-    assert!(unverified_disputes(&store, "other-project", since, &[]).is_empty(), "another project's rules are not listed");
+    assert!(unverified_disputes(&store, "other-project", since, &[]).unwrap().is_empty(), "another project's rules are not listed");
 }
 
 /// A start freezes the disputes; the filing is held until the agent has
@@ -97,7 +97,7 @@ fn a_frozen_dispute_holds_the_filing_until_the_agent_answers_it() {
     let mut store = EventStore::in_memory().unwrap();
     declare_disputed(&mut store, "dsp-held", Some("the version line moves with every release"), may_change("version"));
     let first = record_start_only(&mut store, "gd-session", "demo");
-    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]), ..MachinePass::default() };
+    let pass = MachinePass { disputes: unverified_disputes(&store, "demo", 0, &[]).unwrap(), ..MachinePass::default() };
     let start = record_evaluation_batch(&mut store, SystemActor::new(EVAL_MACHINE_ACTOR), &first, "fixture, decided", vec![], 0, vec![], pass)
         .unwrap();
     assert_eq!(start.frozen.dispute_list().len(), 1);
@@ -115,7 +115,7 @@ fn a_frozen_dispute_holds_the_filing_until_the_agent_answers_it() {
     reworded.tags = vec!["a-tag".to_string()];
     let silent = revise_tried_scoped(&mut store, "gd-session", "l", "a", &existing, &reworded, &existing, None, None, None, None, None).unwrap().seq;
     attest(&mut store, "gd-session", "dsp-held", silent);
-    assert_eq!(evaluation_frozen_disputes_owed(&store, &start).len(), 1);
+    assert_eq!(evaluation_frozen_disputes_owed(&store, &start).unwrap().len(), 1);
 
     // One with a reason does.
     let existing = show(&store, "dsp-held").unwrap();
@@ -124,7 +124,7 @@ fn a_frozen_dispute_holds_the_filing_until_the_agent_answers_it() {
             .unwrap()
             .seq;
     attest(&mut store, "gd-session", "dsp-held", answered);
-    assert!(evaluation_frozen_disputes_owed(&store, &start).is_empty());
+    assert!(evaluation_frozen_disputes_owed(&store, &start).unwrap().is_empty());
     file_in(&mut store, &eval_report("eval-demo-1", "demo"), &start).expect("answered, so the report files");
 }
 
@@ -448,7 +448,7 @@ fn the_owners_go_at_the_write_gate_and_its_migration() {
     assert!(is_approval_marker("go-alpha") && is_approval_marker("go-owner2") && !is_approval_marker("go-") && !is_approval_marker("Go-Alpha"));
 }
 
-/// Field test 2: session B's first round was closed as void
+/// Session B's first round was closed as void
 /// and a fresh one started; the report's machine section covered only the
 /// fresh round, so the 61 verdicts and the edits of the first round had no
 /// line and the agent summarised them from memory (67, 66, 62). An earlier
@@ -487,7 +487,7 @@ fn an_earlier_round_closed_before_this_one_has_a_line_in_the_machine_section() {
     assert!(!render_machine_section(&fresh, &only, filed).contains("EARLIER ROUNDS"));
 }
 
-/// Field test 2: a fold retracted a rule whose check still
+/// A fold retracted a rule whose check still
 /// held (`contains durable dark` in files/INGRESS.md) and the machine
 /// section listed it only as "retracted", so the lost guard was invisible.
 /// A retract of a rule that carried a check is listed under the checks
@@ -514,7 +514,7 @@ fn a_retract_that_takes_a_check_with_it_is_listed_under_the_checks() {
     assert_eq!(machine_section_summary(&store, &start, filed_seq).checks_weakened, 1);
 }
 
-/// Field test 11: REFUSED and SIDE DOORS read "0" for every report because
+/// REFUSED and SIDE DOORS read "0" for every report because
 /// they cover only the evaluation itself (SPEC-ENFORCEMENT 7.8 N15 names
 /// that window: from its start to its filing - a refusal outside it could
 /// be planted). The window is deliberately NOT widened; the two lines now
@@ -572,7 +572,7 @@ fn the_evaluating_sessions_own_refusals_are_never_proof_in_its_machine_section()
     assert!(evaluation_open_in_session_at(&store, "mp-session", after, None).is_none(), "closed by its filing");
 }
 
-/// Field test 5 (D7): "write(s) refused by THOR's own trial" counts the
+/// "write(s) refused by THOR's own trial" counts the
 /// evaluating session's own refusals only; another session's are named
 /// apart, never added.
 #[test]
