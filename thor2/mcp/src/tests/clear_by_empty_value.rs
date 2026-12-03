@@ -8,36 +8,9 @@ async fn revise_clearing_check_kind_while_also_giving_check_path_is_refused_and_
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "check-clear-refuse-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("".to_string()),
         check_path: Some("OTHER.md".to_string()),
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("check-clear-refuse-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.contains("invalid check"), "{reply}");
@@ -51,22 +24,12 @@ async fn revise_clearing_check_kind_while_also_giving_check_path_is_refused_and_
     );
 }
 
-/// THE PROPERTY THIS PINS, UPDATED: this test
-/// does not pin the OPPOSITE - `model::gate::revise`'s ground 9
-/// preservation) refusing a deliberate clear of a populated `check`
-/// unconditionally, with no exception for "the caller meant to clear
-/// it". That was real, and empirically the same for severity/project/
-/// expires/key/falsifier too (see the six tests below this one) - but it
-/// contradicted the documented "empty string clears it" convention this
-/// crate's own INSTRUCTIONS and every one of these fields' `ReviseArgs`
-/// doc comments promise. The fix is `model::gate::ClearedFields`: ground
-/// 9 itself is untouched (still unconditional, still proven by
-/// `model/src/gate/tests/check_shape.rs`'s own `a_revise_that_drops_the_check_is_refused` test,
-/// unchanged) - this crate's `revise` handler now tells it, per field,
-/// which drops were asked for, so a deliberate clear succeeds while an
-/// unnamed one is still refused exactly as before (see `clearing_one_
-/// field_does_not_excuse_an_unnamed_field_from_also_vanishing` in
-/// `model/src/gate/tests/moments_and_cleared.rs` for that other half, proven at the gate layer).
+/// A deliberate clear of a populated `check` through `revise` succeeds. The gate's ground 9
+/// still refuses an unnamed drop unconditionally (proven in
+/// `model/src/gate/tests/check_shape.rs`); this crate's `revise` handler tells it, per field,
+/// which drops were asked for, so a named clear goes through while an unnamed one is refused
+/// as before (the other half is proven at the gate layer in
+/// `model/src/gate/tests/moments_and_cleared.rs`).
 #[tokio::test]
 async fn revise_clearing_a_populated_check_succeeds() {
     let srv = server();
@@ -76,35 +39,8 @@ async fn revise_clearing_a_populated_check_succeeds() {
 
     let revise_args = ReviseArgs {
         because: Some("the roadmap file check is redundant now that CI verifies it".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "check-clear-populated-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("".to_string()), // deliberate clear
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("check-clear-populated-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -116,12 +52,10 @@ async fn revise_clearing_a_populated_check_succeeds() {
 
 // ------------------------------------------------- weakening a checked rule
 //
-// Why: through THIS real
-// tool surface, not `model::gate::revise_weakening` in isolation - the
-// gate-level tests in `model/src/gate/tests/weakening.rs` already prove the classifier
-// itself; these prove the MCP layer actually wires `because` through to
-// it, and that a successful weakening reply names what happened rather
-// than reading exactly like any other "revised" reply.
+// These go through the real tool surface, not `model::gate::revise_weakening` in isolation:
+// the gate-level tests in `model/src/gate/tests/weakening.rs` prove the classifier itself,
+// these prove the MCP layer wires `because` through to it, and that a successful weakening
+// reply names what happened rather than reading like any other "revised" reply.
 
 #[tokio::test]
 async fn revise_clearing_a_populated_forbidden_check_succeeds() {
@@ -142,37 +76,11 @@ async fn revise_clearing_a_populated_forbidden_check_succeeds() {
 
     let revise_args = ReviseArgs {
         because: Some("the em dash rule is now enforced by the shared style linter instead".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "check-clear-populated-forbidden-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
         // Clearing the check of a heavy rule takes the reason that
         // nothing can catch its mistake, in the same call.
         tags: Some(base_remember("unused").tags),
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("".to_string()), // deliberate clear
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("check-clear-populated-forbidden-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -184,17 +92,10 @@ async fn revise_clearing_a_populated_forbidden_check_succeeds() {
 
 // ---------------------------------------- clearing the other five fields
 //
-// JOB 1 then JOB 2. Before JOB 2's fix, each of
-// these five tests proved (empirically, through this same real
-// `ThorMcpServer::revise` path, not `gate::revise` in isolation) that a
-// deliberate clear was refused exactly like `check`'s above - the crate's
-// own INSTRUCTIONS constant, and every one of these fields' own
-// `ReviseArgs` doc comments, promise "omit keeps, empty string clears",
-// but ground 9 in `model/src/gate/revise.rs` compared `existing`/`updated`
-// unconditionally, with no channel for "the caller asked for this" to
-// reach it. `model::gate::ClearedFields` is the fix (see `check`'s test
-// above for the full explanation) - each test below now proves the
-// documented convention actually holds, per field.
+// Through the real `ThorMcpServer::revise` path, a deliberate clear of severity, project,
+// expires, key or falsifier is honoured, as the crate's INSTRUCTIONS and the `ReviseArgs`
+// doc comments promise ("omit keeps, empty string clears"). `model::gate::ClearedFields` is
+// the channel that tells the gate the caller asked for the clear.
 
 #[tokio::test]
 async fn revise_clearing_a_populated_severity_succeeds() {
@@ -209,35 +110,8 @@ async fn revise_clearing_a_populated_severity_succeeds() {
         // clearing a heavy rule's severity is a weakening
         // even with no check, so it owes one sentence of why.
         because: Some("the fixture is only about the clear convention".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-severity-1".to_string(),
-        text: None,
         severity: Some("".to_string()), // deliberate clear, per the documented convention
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-severity-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -263,36 +137,8 @@ async fn revise_clearing_a_populated_project_succeeds() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-project-1".to_string(),
-        text: None,
-        severity: None,
         project: Some("".to_string()), // deliberate clear
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-project-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -318,36 +164,8 @@ async fn a_whitespace_only_value_clears_a_field_just_like_an_empty_string() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-project-ws".to_string(),
-        text: None,
-        severity: None,
-        project: Some("   ".to_string()), // the reachable spelling of a clear
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        project: Some("   ".to_string()), // the reachable spelling of a clear,
+        ..bare_revise("clear-project-ws")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "a whitespace-only value must clear, got: {reply}");
@@ -365,36 +183,8 @@ async fn revise_clearing_a_populated_expires_succeeds() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(blank_report("clear-expires-1"))).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-expires-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
         expires: Some("".to_string()), // deliberate clear
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-expires-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -418,36 +208,8 @@ async fn revise_clearing_a_populated_key_succeeds() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-key-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
         key: Some("".to_string()), // deliberate clear
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-key-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -470,36 +232,8 @@ async fn revise_clearing_a_populated_falsifier_succeeds() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-falsifier-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
         falsifier: Some("".to_string()), // deliberate clear
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-falsifier-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -539,39 +273,14 @@ async fn clearing_severity_in_the_same_revise_that_drops_bindings_still_refuses_
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-severity-keep-bindings-refusal-1".to_string(),
-        text: None,
-        severity: Some("".to_string()), // deliberate, legitimate clear
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
+        severity: Some("".to_string()), // deliberate, legitimate clear,
         // Never had a clear convention - still a silent drop (see the
         // sibling test above on why naming any one of the three empties
         // all three).
         moments: Some(vec![]),
         targets: Some(vec![]),
         always: Some(false),
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("clear-severity-keep-bindings-refusal-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.contains("REFUSED"), "expected the bindings drop to still be refused, got: {reply}");
@@ -583,15 +292,6 @@ async fn clearing_severity_in_the_same_revise_that_drops_bindings_still_refuses_
     assert_eq!(item.severity, Some(ItemSeverity::HouseStyle), "a refused revise must change nothing");
     assert!(!item.bindings.is_empty(), "a refused revise must change nothing, bindings included");
 }
-
-// -------------------------------------------------------------- tags
-//
-// Why: an item whose only tag is stale must be able to lose that tag through
-// `revise`. `tags: []` is refused unconditionally by ground 9 (see the two tests
-// above on why `tags` sits apart from `bindings`), even though
-// `Option<Vec<String>>` already tells "omitted" apart from "given, but empty"
-// without any help from the model crate. `tags_cleared` (in `revise` itself) is the
-// fix; each test below pins one leg of the resulting convention.
 
 #[tokio::test]
 async fn a_plain_revise_with_no_clear_flags_leaves_every_field_unchanged() {
@@ -631,5 +331,3 @@ async fn a_plain_revise_with_no_clear_flags_leaves_every_field_unchanged() {
         "untouched field must be kept"
     );
 }
-
-// ----------------------------------------------------------- pin/unpin

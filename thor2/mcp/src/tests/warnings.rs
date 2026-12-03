@@ -112,7 +112,7 @@ async fn a_warning_is_appended_and_never_disturbs_the_success_prefix() {
     // Six characters: past the length the gate refuses outright, still
     // short enough to be the smell `check_warnings` reports. This is the
     // measured example - a check on "INSERT" that matched seven times,
-    // including inside "INSERT OR REPLACE". Named in the text (A4).
+    // including inside "INSERT OR REPLACE". Named in the text.
     args.text = "never write INSERT into a file".to_string();
     args.tags = vec![];
     args.check_kind = Some("forbidden".to_string());
@@ -187,7 +187,7 @@ fn anchor_note(reply: &str) -> Option<&str> {
     reply.lines().find(|l| l.contains("has never fired"))
 }
 
-/// R2: a global rule written at a command that is already
+/// A global rule written at a command that is already
 /// full in a registered project is stored, never refused, and the reply
 /// names the project, the count and the three exits.
 #[tokio::test]

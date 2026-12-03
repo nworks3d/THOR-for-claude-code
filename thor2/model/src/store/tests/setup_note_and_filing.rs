@@ -36,9 +36,8 @@ fn setup_note() -> Item {
     }
 }
 
-/// Why: retracting the seeded note must not cost
-/// nothing but the words in the reason field - see `gate::retract`'s own
-/// doc comment. Nothing is written when the gate refuses it.
+/// Retracting the seeded note needs more than words in the reason field (see `gate::retract`):
+/// with no answers on record the gate refuses it, and writes nothing.
 #[test]
 fn retracting_the_setup_note_with_no_answers_on_record_is_refused() {
     let mut store = EventStore::in_memory().unwrap();
@@ -73,10 +72,11 @@ fn a_flat_no_recorded_as_the_answer_still_clears_the_note() {
     declare(&mut store, "s", "l", "a", &declines).unwrap();
 
     retract(&mut store, "s", "l", "a", SETUP_NOTE_ID, "owner declined setup", None).unwrap();
+    assert!(matches!(show(&store, SETUP_NOTE_ID).unwrap_err(), ReadError::Retracted(_)));
 }
 
-/// THE NARROW SCOPE THIS GROUND MUST KEEP: an ordinary retract, on an
-/// ordinary id, must never even notice this ground exists.
+/// An ordinary retract, on an
+/// ordinary id, never notices the setup-note gate.
 #[test]
 fn retracting_an_unrelated_id_never_needs_the_answers_item() {
     let mut store = EventStore::in_memory().unwrap();
@@ -101,15 +101,8 @@ fn mark_useful(store: &mut EventStore, id: &str) {
     store.append_event("s", "l", "a", EventKind::ItemMarkedUseful, id, None, "{}").unwrap();
 }
 
-/// `serve_in` with a place recorded on each serving, so another session's
-/// firing can be judged from the list.
-fn serve_in_at_a_place(store: &mut EventStore, session: &str, id: &str, n: usize) {
-    for i in 0..n {
-        let this = if i == 0 { session.to_string() } else { format!("{session}-{i}") };
-        let body = r#"{"served_at":"2026-11-17T10:00:00Z","trigger":"git push origin main"}"#;
-        store.append_event(&this, session, ASSISTANT_DELIVERY_ACTOR, EventKind::ItemServed, id, None, body).unwrap();
-    }
-}
+/// The body of a serving that records a place, so another session's firing can be judged from the list.
+const SERVED_AT_A_PLACE: &str = r#"{"served_at":"2026-11-17T10:00:00Z","trigger":"git push origin main"}"#;
 
 #[test]
 fn a_write_that_is_not_an_evaluation_report_is_never_touched_by_this_gate() {
@@ -217,9 +210,8 @@ fn evaluation_report_filing_is_refused_when_a_fired_heavy_rule_has_neither_a_rea
     assert!(refusal.problem.contains("no current verdict from THOR's trial"), "{}", refusal.problem);
 }
 
-/// C: the refusal must not point at a maintenance pass that
-/// labels in bulk as the way out. It must send a fresh agent to the real
-/// work instead - THOR's trial, by the retest command that
+/// The refusal must not point at a maintenance pass that labels in bulk as the way out. It
+/// sends a fresh agent to the real work instead - THOR's trial, by the retest command that
 /// decides the rule - and never to relabelling.
 #[test]
 fn the_filing_refusal_names_the_real_work_and_never_the_bulk_relabel() {
@@ -236,9 +228,8 @@ fn the_filing_refusal_names_the_real_work_and_never_the_bulk_relabel() {
     assert!(text.contains("A tag, a reason, an open point, a refusal on record or a probe settles nothing"), "{text}");
 }
 
-/// C: the judgement half names the owed items, so a writer
-/// does not have to go and find them - and says what a verdict must rest
-/// on.
+/// The judgement half of the refusal names the owed items, so a writer does not have to go
+/// and find them, and says what a verdict must rest on.
 #[test]
 fn the_filing_refusal_names_every_item_that_owes_a_judgement() {
     let mut store = EventStore::in_memory().unwrap();
@@ -255,11 +246,9 @@ fn the_filing_refusal_names_every_item_that_owes_a_judgement() {
 
 // ------------------------------------------ the scoped, frozen judgement
 //
-// in a fresh evaluation: eight filing attempts, eight
-// refusals, on a list that kept growing (14, 6, 13, 4, 4, 1, 5, 4) - the
-// evaluation's own writes fired the remember-bound rules, and parallel
-// sessions fired items this session never saw. It ended up stamping sixty
-// items useful. These pin the fix (see `evaluation_judgement_owed`).
+// An evaluation's own writes fire the remember-bound rules, and parallel sessions fire items
+// this session never saw, so a judgement list that grows while the evaluation runs would
+// refuse every filing attempt. These pin the frozen list (see `evaluation_judgement_owed`).
 
 /// An owed item that fired only in another session of the project is on
 /// this evaluation's list and holds its report, with the place and the
@@ -304,7 +293,7 @@ fn an_item_that_fired_only_in_another_project_is_not_listed() {
     declare_noted(&mut store, &global);
     declare_noted(&mut store, &light_command_rule("only-q", "q"));
     serve_in(&mut store, "q-session", "only-q", 1);
-    serve_in_at_a_place(&mut store, "q-session", "everywhere", JUDGEMENT_DEBT_AFTER);
+    serve_in_with_body(&mut store, "q-session", "everywhere", JUDGEMENT_DEBT_AFTER, SERVED_AT_A_PLACE);
     assert_eq!(evaluation_judgement_list(&store, Some("w"), "this-session", i64::MAX).unwrap(), Vec::<String>::new());
     let start = record_start(&mut store, "this-session", "w");
     file_in(&mut store, &eval_report("eval-w-1", "w"), &start).expect("nothing of project w is owed");
@@ -325,7 +314,7 @@ fn the_list_keeps_this_sessions_items_first_and_stops_at_five() {
     }
     for n in 0..4 {
         declare_noted(&mut store, &light_command_rule(&format!("theirs-{n}"), "pr"));
-        serve_in_at_a_place(&mut store, "t", &format!("theirs-{n}"), JUDGEMENT_DEBT_AFTER + 5 + n);
+        serve_in_with_body(&mut store, "t", &format!("theirs-{n}"), JUDGEMENT_DEBT_AFTER + 5 + n, SERVED_AT_A_PLACE);
     }
     let list = evaluation_judgement_list(&store, Some("pr"), "s", i64::MAX).unwrap();
     assert_eq!(list, ["mine-0", "mine-1", "mine-2", "theirs-3", "theirs-2"], "{list:?}");

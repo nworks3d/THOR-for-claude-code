@@ -4,6 +4,7 @@ use super::*;
 use crate::item::{Binding, Check, Kind, Severity, TargetKind};
 use intent::Action;
 
+mod carrier_wording;
 mod declare_and_revise;
 mod duplicates_and_opposition;
 mod crowding_refusals;
@@ -76,7 +77,7 @@ pub(super) fn sample_with(id: &str, text: &str) -> Item {
 // ---------------------------------------------------- revise_because
 
 /// `sample()` with a real check - `sample()` itself carries none, and
-/// `gate::revise_weakening` (GROUND 28) has nothing to say about an item
+/// `gate::revise_weakening` has nothing to say about an item
 /// that never carried one.
 pub(super) fn checked_sample() -> Item {
     let mut item = sample();
@@ -108,19 +109,12 @@ pub(super) fn path_bound(id: &str, nth: usize, path: &str, severity: Option<Seve
 
 // ------------------------------------------------ capacity_for_revise
 
-/// Appends a live `FactCreated` directly, bypassing `declare`'s own write
-/// gate.
+/// Appends a live `FactCreated` directly, bypassing `declare`'s own write gate.
 ///
-/// WHY A TEST NEEDS A BACK DOOR HERE. The real crowding this fix is
-/// about - "5 item(s) of the same weight or
-/// heavier, for 4 place(s)" - cannot be built through `declare` any more:
-/// `full_reliable_anchor` refuses a fifth arrival at a Path/Dir/Command
-/// binding already holding `item::MAX_ITEMS`, so five co-resident rivals
-/// is exactly the state today's front door no longer allows a NEW item to
-/// reach (see `a_fifth_equal_weight_fact_on_a_full_path_anchor_is_refused`
-/// above). The real fixture that surfaced this bug predates that refusal
-/// A raw append is the only way this test can
-/// put a temp store back in that same, still-live shape.
+/// The gate refuses a fifth arrival at a path, directory or command binding that
+/// already holds `item::MAX_ITEMS`, so five co-resident rivals can no longer be built
+/// through `declare`. A store written before that refusal still holds such a place;
+/// a raw append is the only way a temp store reaches the same shape.
 pub(super) fn seed_live(store: &mut EventStore, item: &Item) {
     let body = canonical_body(item).unwrap();
     store.append_event("s", "l", "t", EventKind::FactCreated, &item.id, None, &body).unwrap();
@@ -242,9 +236,15 @@ pub(super) fn serve_n(store: &mut EventStore, id: &str, actor: &str, n: usize) {
 /// Firings the way the hook stamps them, in `n` sessions: the named one
 /// first, then "<session>-1", "<session>-2"....
 pub(super) fn serve_in(store: &mut EventStore, session: &str, id: &str, n: usize) {
+    serve_in_with_body(store, session, id, n, "{}");
+}
+
+/// `serve_in` with the given event body on each serving, for a test that reads the place
+/// recorded on a firing.
+pub(super) fn serve_in_with_body(store: &mut EventStore, session: &str, id: &str, n: usize, body: &str) {
     for i in 0..n {
         let this = if i == 0 { session.to_string() } else { format!("{session}-{i}") };
-        store.append_event(&this, session, ASSISTANT_DELIVERY_ACTOR, EventKind::ItemServed, id, None, "{}").unwrap();
+        store.append_event(&this, session, ASSISTANT_DELIVERY_ACTOR, EventKind::ItemServed, id, None, body).unwrap();
     }
 }
 
@@ -396,11 +396,9 @@ pub(super) fn may_change(span: &str) -> impl FnOnce(&mut TrialFields) {
 
 // ------------------------------------ the batch one filing is held to
 
-/// Settles a heavy fixture rule the honest way: a reason that names its
-/// own command.
-/// The honest route to a no-literal answer a check is
-/// attached first (a real try, on the log), and only then given up for
-/// the reason `rule` carries. Written through the checked revise path.
+/// Settles a heavy fixture rule the honest way to a no-literal answer: a check is
+/// attached first (a real try, on the log), and only then given up for the reason
+/// `rule` carries. Written through the checked revise path.
 pub(super) fn try_a_check_then_give_it_up(store: &mut EventStore, rule: &Item) {
     let mut with_check = rule.clone();
     with_check.check = Some(Check::Forbidden { literals: vec![format!("{} --force", rule.id)] });
@@ -448,7 +446,7 @@ pub(super) fn legacy_revise(store: &mut EventStore, item: &Item) {
 }
 
 /// A raw `fact_created` carrying a trial record, past every ground - for
-/// a test about how a record is READ back (an A4 failure recorded by a
+/// a test about how a record is READ back (a failed literal-in-text check recorded by a
 /// trial), never about what the gate lets in.
 pub(super) fn legacy_tried(store: &mut EventStore, item: &Item, trial: &TrialRecord) {
     let body = body_with_trial(&canonical_body(item).unwrap(), trial).unwrap();
@@ -514,7 +512,27 @@ pub(super) fn in_modules(rel: &str, modules: &[&str]) -> bool {
 
 /// Every `.rs` file under the members of `root`, with its path relative
 /// to `root` in forward slashes, and its text.
+///
+/// The workspace's own tree is read once per test binary; any other root is read on each call.
 pub(super) fn member_files(root: &Path) -> Vec<(String, String)> {
+    static WORKSPACE_FILES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    if root == workspace_root() {
+        return WORKSPACE_FILES.get_or_init(|| read_member_files(root)).clone();
+    }
+    read_member_files(root)
+}
+
+/// Fails when a workspace member yields no source file under `root`: a scan that finds
+/// nothing in a member would pass for the wrong reason.
+pub(super) fn assert_every_member_has_sources(root: &Path) {
+    let files = member_files(root);
+    for member in WORKSPACE_MEMBERS {
+        let prefix = format!("{member}/");
+        assert!(files.iter().any(|(rel, _)| rel.starts_with(&prefix)), "no source file found for member {member} under {}", root.display());
+    }
+}
+
+fn read_member_files(root: &Path) -> Vec<(String, String)> {
     let mut files = Vec::new();
     for member in WORKSPACE_MEMBERS {
         collect_rs(&root.join(member), &mut files);

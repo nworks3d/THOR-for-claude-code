@@ -17,12 +17,12 @@ use model::store::CurrentVerdict;
 use serde_json::json;
 use two_tracks_support::*;
 
-/// R8.1 / G8.1: a server started in alpha tries a beta rule against BETA's
+/// A server started in alpha tries a beta rule against BETA's
 /// registered working copy, never its own folder: refused while NOTES.md in
 /// beta lacks the literal (naming beta's root), proven once it holds it at
 /// HEAD there.
 #[test]
-fn r8_1_and_g8_1_a_rule_is_tried_in_its_own_projects_registered_checkout() {
+fn a_rule_is_tried_in_its_own_projects_registered_checkout() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["alpha", "beta"]);
     let alpha = checkout(tmp.path(), "alpha", &[("NOTES.md", "keep me\n")], true);
@@ -37,7 +37,7 @@ fn r8_1_and_g8_1_a_rule_is_tried_in_its_own_projects_registered_checkout() {
     args["check_literal"] = json!("keep me");
 
     let reply = mcp.call("remember", args.clone());
-    println!("R8.1: {reply}");
+    println!("{reply}");
     let beta_shown = beta.display().to_string();
     assert!(reply.starts_with("REFUSED:"), "{reply}");
     assert!(reply.contains(&format!("your check is false in {beta_shown} right now: NOTES.md does not contain 'keep me'")), "{reply}");
@@ -46,20 +46,20 @@ fn r8_1_and_g8_1_a_rule_is_tried_in_its_own_projects_registered_checkout() {
     std::fs::write(beta.join("NOTES.md"), "keep me\nsecond line keep me\nplain line\n").unwrap();
     commit_all(&beta);
     let reply = mcp.call("remember", args);
-    println!("G8.1: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("stored 'co-rule'"), "{reply}");
     assert!(reply.contains("teeth: proven guard - NOTES.md in the working copy registered for beta"), "{reply}");
     assert!(reply.contains(&beta_shown), "{reply}");
     assert_eq!(verdict(&db, "co-rule"), CurrentVerdict::RuleProven);
 }
 
-/// R8.2 / G8.2: a light rule with NO check whose text composes a command
+/// A light rule with NO check whose text composes a command
 /// with a flag is refused naming the tooth THOR built from its own words;
 /// the same rule hanging that tooth is stored wired, with the forms tried
 /// and the real calls replayed. A light rule with nothing to build from is a
 /// note.
 #[test]
-fn r8_2_and_g8_2_a_checkless_rule_whose_text_composes_a_tooth_is_refused_and_hanging_it_lands() {
+fn a_checkless_rule_whose_text_composes_a_tooth_is_refused_and_hanging_it_lands() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git push origin main", "git push origin topic", "git push"]);
@@ -67,19 +67,19 @@ fn r8_2_and_g8_2_a_checkless_rule_whose_text_composes_a_tooth_is_refused_and_han
     let mut args = rule("a1-light", "Never run `git push --force` on main.", Some("demo"));
     args["targets"] = command_target("git push");
     let reply = mcp.call("remember", args.clone());
-    println!("R8.2: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("REFUSED: THOR built a tooth from your own text and it bites"), "{reply}");
     assert!(reply.contains("forbidden '--force' on 'git push'"), "{reply}");
     assert!(reply.contains("check_kind forbidden, check_literals ['--force']"), "{reply}");
     let refusals = common::events_of(&db, "a1-light");
-    assert_eq!(refusals.len(), 1, "R8.17: one refused-write record, nothing else");
+    assert_eq!(refusals.len(), 1, "one refused-write record, nothing else");
     assert_eq!(refusals[0].actor, "teeth-write");
     assert!(!mcp.call("get", json!({"id": "a1-light"})).contains("\"id\""), "the item does not exist");
 
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["--force"]);
     let reply = mcp.call("remember", args);
-    println!("G8.2: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("stored 'a1-light'"), "{reply}");
     assert!(reply.contains("teeth: wired, not proven - tried git push --force (refused), git push (let through)"), "{reply}");
     assert!(reply.contains("reaches 3 whole real call(s) in the log"), "{reply}");
@@ -100,12 +100,12 @@ fn r8_2_and_g8_2_a_checkless_rule_whose_text_composes_a_tooth_is_refused_and_han
     assert!(note.check.is_none());
 }
 
-/// R8.3: a file check whose project has no registered working copy.
+/// A file check whose project has no registered working copy.
 /// From inside that project's checkout the write is refused naming the one
 /// command to run there; from another project it is a note with the check
 /// pending.
 #[test]
-fn r8_3_an_unregistered_projects_file_check_is_refused_inside_it_and_a_note_elsewhere() {
+fn an_unregistered_projects_file_check_is_refused_inside_it_and_a_note_elsewhere() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["alpha", "gamma"]);
     let gamma = checkout(tmp.path(), "gamma", &[("README.md", "the marker-x1\n")], false);
@@ -118,7 +118,7 @@ fn r8_3_an_unregistered_projects_file_check_is_refused_inside_it_and_a_note_else
 
     let mut inside = Mcp::start(&db, &gamma);
     let reply = inside.call("remember", args.clone());
-    println!("R8.3 inside: {reply}");
+    println!("inside: {reply}");
     // The product names the installer of the OS it runs on: install.exe on Windows, install elsewhere.
     let installer = if cfg!(windows) { "install.exe" } else { "install" };
     let expected = format!(
@@ -130,7 +130,7 @@ fn r8_3_an_unregistered_projects_file_check_is_refused_inside_it_and_a_note_else
 
     let mut elsewhere = Mcp::start(&db, &alpha);
     let reply = elsewhere.call("remember", args);
-    println!("R8.3 elsewhere: {reply}");
+    println!("elsewhere: {reply}");
     assert!(reply.starts_with("stored 'gamma-rule'"), "{reply}");
     assert!(
         reply.contains("teeth: note - this file check could not be tried here because 'gamma' has no registered working copy on this machine; THOR tries it again"),
@@ -141,12 +141,12 @@ fn r8_3_an_unregistered_projects_file_check_is_refused_inside_it_and_a_note_else
     assert!(item.tags.contains(&"teeth:note".to_string()));
 }
 
-/// R8.4 as K8(d) resolves it: a writer's check that bites but would refuse
+/// A writer's check that bites but would refuse
 /// more than half of at least five real calls it reaches is refused, listing
-/// them and the two ways on; `accept_refusing` naming one keeps it (G8.14's
-/// mechanism), and a made-up call is refused.
+/// them and the two ways on; `accept_refusing` naming one of them keeps it, and a
+/// made-up call is refused.
 #[test]
-fn r8_4_a_check_refusing_most_real_calls_needs_the_writer_and_accept_refusing_keeps_it() {
+fn a_check_refusing_most_real_calls_needs_the_writer_and_accept_refusing_keeps_it() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let calls = [
@@ -164,11 +164,11 @@ fn r8_4_a_check_refusing_most_real_calls_needs_the_writer_and_accept_refusing_ke
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["origin"]);
     let reply = mcp.call("remember", args.clone());
-    println!("R8.4: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("REFUSED: your check would refuse 6 of the 6 real calls it reaches in the log"), "{reply}");
     assert!(reply.lines().next().unwrap().matches("'git push origin ").count() == 5 && reply.contains("and 1 more") && reply.contains("accept_refusing"), "{reply}");
     assert!(reply.contains("narrow the check"), "{reply}");
-    // F4: the narrower tooth THOR built from the text is named with it.
+    // The narrower tooth THOR built from the text is named with it.
     assert!(reply.contains("forbidden '--force' on 'git push' refuses 'git push --force'"), "{reply}");
     assert!(reply.contains("Hang it: check_kind forbidden, check_literals ['--force']"), "{reply}");
 
@@ -179,12 +179,12 @@ fn r8_4_a_check_refusing_most_real_calls_needs_the_writer_and_accept_refusing_ke
 
     args["accept_refusing"] = json!(["git push origin main"]);
     let reply = mcp.call("remember", args.clone());
-    println!("R8.4 accepted: {reply}");
+    println!("accepted: {reply}");
     assert!(reply.starts_with("stored 'force-origin'"), "{reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(reply.contains("refusing these real calls is accepted: git push origin main"), "{reply}");
 
-    // K8(d): one real call is no majority (it takes at least five) - the
+    // one real call is no majority (it takes at least five) - the
     // check is stored and the call it would refuse is listed, never hidden.
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
@@ -192,16 +192,16 @@ fn r8_4_a_check_refusing_most_real_calls_needs_the_writer_and_accept_refusing_ke
     let mut mcp = Mcp::start(&db, tmp.path());
     args.as_object_mut().unwrap().remove("accept_refusing");
     let reply = mcp.call("remember", args);
-    println!("R8.4 one call: {reply}");
+    println!("one call: {reply}");
     assert!(reply.starts_with("stored 'force-origin'") && reply.contains("would refuse 1, e.g. 'git push origin main'"), "{reply}");
 }
 
-/// G8.3 / G8.6: with only ordinary calls in the log, forbidden '--force'
+/// With only ordinary calls in the log, forbidden '--force'
 /// bites and lets them through (wired); a writer's check that reaches
 /// nothing, on a rule whose text builds nothing, is dropped into a note that
 /// quotes it and the form that failed.
 #[test]
-fn g8_3_and_g8_6_a_biting_check_is_wired_and_a_check_that_reaches_nothing_becomes_a_note() {
+fn a_biting_check_is_wired_and_a_check_that_reaches_nothing_becomes_a_note() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git push origin main"]);
@@ -213,7 +213,7 @@ fn g8_3_and_g8_6_a_biting_check_is_wired_and_a_check_that_reaches_nothing_become
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["--force"]);
     let reply = mcp.call("remember", args);
-    println!("G8.3: {reply}");
+    println!("{reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
 
     let mut reach = rule("readme-marker", "Keep the readme free of the marker-x1 line.", Some("demo"));
@@ -223,17 +223,17 @@ fn g8_3_and_g8_6_a_biting_check_is_wired_and_a_check_that_reaches_nothing_become
     reach["check_path"] = json!("README.md");
     reach["check_literal"] = json!("marker-x1");
     let reply = mcp.call("remember", reach);
-    println!("G8.3 note: {reply}");
+    println!("note: {reply}");
     assert!(reply.starts_with("stored 'readme-marker'"), "{reply}");
     assert!(reply.contains("teeth: note - your check (absent 'marker-x1' in README.md) was not stored"), "{reply}");
     assert!(get(&mut mcp, "readme-marker").check.is_none());
 }
 
-/// R8.5: a collapsed check is a whole-command ban, stored wired with
+/// A collapsed check is a whole-command ban, stored wired with
 /// the cleaner anchor as advice; the retired anchor-collapsed label is never
 /// written.
 #[test]
-fn r8_5_a_collapsed_check_is_stored_as_a_whole_command_ban() {
+fn a_collapsed_check_is_stored_as_a_whole_command_ban() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -242,7 +242,7 @@ fn r8_5_a_collapsed_check_is_stored_as_a_whole_command_ban() {
     args["check_kind"] = json!("forbidden");
     args["check_literals"] = json!(["--force"]);
     let reply = mcp.call("remember", args);
-    println!("R8.5: {reply}");
+    println!("{reply}");
     assert!(
         reply.contains(
             "teeth: wired, not proven - a whole-command ban: refuses 'git push --force x' (refused), lets 'echo git push --force', 'git --version' and 'git push' through. Advice: bind to 'git push' with the literal '--force' - THOR tried exactly that and it bites"
@@ -253,11 +253,11 @@ fn r8_5_a_collapsed_check_is_stored_as_a_whole_command_ban() {
     assert!(item.tags.contains(&"teeth:wired-not-proven".to_string()) && !item.tags.iter().any(|t| t == "teeth:anchor-collapsed"));
 }
 
-/// R8.6 / G8.4 (A4 through remember): a check whose literal the text never
+/// A check whose literal the text never
 /// names is refused with the sentence; named, it is wired - a glyph named by
 /// its code point.
 #[test]
-fn r8_6_and_g8_4_a_literal_must_be_named_in_the_rules_own_text() {
+fn a_literal_must_be_named_in_the_rules_own_text() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -285,18 +285,18 @@ fn r8_6_and_g8_4_a_literal_must_be_named_in_the_rules_own_text() {
     dash["check_kind"] = json!("forbidden");
     dash["check_literals"] = json!(["\u{2014}"]);
     let reply = mcp.call("remember", dash);
-    println!("G8.4 glyph: {reply}");
+    println!("glyph: {reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     assert!(reply.contains("writing 'U+2014' into a file (refused)") && reply.contains("writing an empty file (let through)"), "{reply}");
 }
 
-/// R8.7 / R8.8 / R8.9 (A5, K15, F4): a heavy rule with no check and a
+/// A heavy rule with no check and a
 /// no-literal reason, whose text composes the force-push tooth, is refused
 /// naming it and both exits; bound only to a moment, the refusal also names
 /// the command binding to add; a "legitimate call" that is THOR's own
 /// forbidden form is refused as a dispute.
 #[test]
-fn r8_7_to_r8_9_a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands_in() {
+fn a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands_in() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git push origin main"]);
@@ -305,7 +305,7 @@ fn r8_7_to_r8_9_a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands
     args["targets"] = command_target("git push");
     args["tags"] = json!(["no-literal:force pushing leaves no fixed text in the command"]);
     let reply = mcp.call("remember", args.clone());
-    println!("R8.7: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("REFUSED: THOR built a tooth from your own text and it bites: forbidden '--force' on 'git push' refuses 'git push --force'"), "{reply}");
     assert!(reply.contains("Hang it: check_kind forbidden, check_literals ['--force']"), "{reply}");
     assert!(reply.contains("legitimate_calls: ['git push --force <the rest of the real call>']"), "{reply}");
@@ -314,17 +314,17 @@ fn r8_7_to_r8_9_a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands
     let mut moment = heavy(rule("force-moment", "Never force-push: `git push --force` rewrites shared history.", Some("demo")));
     moment["moments"] = json!(["push"]);
     let reply = mcp.call("remember", moment);
-    println!("R8.8: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("REFUSED:") && reply.contains("and bind it to the command 'git push'"), "{reply}");
 
     args["legitimate_calls"] = json!(["git push --force"]);
     args["because"] = json!(WHY);
     let reply = mcp.call("remember", args);
-    println!("R8.9: {reply}");
+    println!("{reply}");
     assert!(reply.contains("'git push --force' is the forbidden form THOR built itself, not a legitimate call"), "{reply}");
 }
 
-/// G8.5: a valid dispute neutralises the tooth it names, and a rule
+/// A valid dispute neutralises the tooth it names, and a rule
 /// whose every forcing tooth is disputed is stored as a note by dispute,
 /// listed for the owner. This text composes THREE teeth - forbidden
 /// 'list-heads' on 'git bundle', and both polarities of '--mirror' on the
@@ -333,14 +333,14 @@ fn r8_7_to_r8_9_a_tooth_built_from_the_text_forces_and_a_reason_no_longer_stands
 /// dispute of one leaves the others forcing. A flag only in prose, away from
 /// the anchor, derives nothing.
 #[test]
-fn g8_5_a_valid_dispute_is_a_note_by_dispute_and_prose_derives_nothing() {
+fn a_valid_dispute_is_a_note_by_dispute_and_prose_derives_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
     let mut args = rule("bundle", "Prove a bundle with `git clone --mirror` plus fsck, never with `git bundle list-heads`.", Some("demo"));
     args["targets"] = command_target("git bundle");
     let reply = mcp.call("remember", args.clone());
-    println!("G8.5 red: {reply}");
+    println!("red: {reply}");
     assert!(reply.starts_with("REFUSED:") && reply.contains("forbidden 'list-heads' on 'git bundle'"), "{reply}");
     assert!(reply.contains("forbidden '--mirror' on 'git clone'") && reply.contains("requires '--mirror' after 'git clone' on 'git clone'"), "{reply}");
     assert!(reply.contains("Both polarities bite on the same fragment"), "{reply}");
@@ -348,12 +348,12 @@ fn g8_5_a_valid_dispute_is_a_note_by_dispute_and_prose_derives_nothing() {
     args["legitimate_calls"] = json!(["git bundle list-heads backup.bundle"]);
     args["because"] = json!(WHY);
     let reply = mcp.call("remember", args.clone());
-    println!("G8.5 one dispute: {reply}");
+    println!("one dispute: {reply}");
     assert!(reply.starts_with("REFUSED:") && !reply.contains("'list-heads' on 'git bundle' refuses"), "the disputed tooth is gone: {reply}");
 
     args["legitimate_calls"] = json!(["git bundle list-heads backup.bundle", "git clone --mirror origin.git backup.git", "git clone origin.git work"]);
     let reply = mcp.call("remember", args);
-    println!("G8.5: {reply}");
+    println!("{reply}");
     assert!(reply.starts_with("stored 'bundle'"), "{reply}");
     assert!(
         reply.contains("teeth: note by dispute - a tooth THOR built bites, and you named 'git bundle list-heads backup.bundle'"),
@@ -365,17 +365,18 @@ fn g8_5_a_valid_dispute_is_a_note_by_dispute_and_prose_derives_nothing() {
     let mut prose = rule("encoding", "Pass -Encoding when a script writes a file; cscript does the rest.", Some("demo"));
     prose["targets"] = command_target("cscript");
     let reply = mcp.call("remember", prose);
-    println!("G8.5 prose: {reply}");
+    println!("prose: {reply}");
     assert!(reply.starts_with("stored 'encoding'") && reply.contains("teeth: note"), "{reply}");
 }
-/// R8.10 / G8.6 (legit, listing forms): a requires check that refuses the
+
+/// A requires check that refuses the
 /// listing forms is not stored, and the refusal says so first. The text
-/// RECOMMENDS `git tag -a`, and the teeth it composes forbid it (A5, K22):
+/// RECOMMENDS `git tag -a`, and the teeth it composes forbid it:
 /// so the rule is refused with the tooth and both exits - here the writer
 /// names the real call that carries it, and it is stored as a note by
 /// dispute. An inner trigger that passes every listing form stays wired.
 #[test]
-fn r8_10_and_g8_6_a_check_refusing_a_listing_form_is_never_stored() {
+fn a_check_refusing_a_listing_form_is_never_stored() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     served(&db, OTHER_SESSION, &["git tag -l \"backup-checkpoint*\""]);
@@ -385,7 +386,7 @@ fn r8_10_and_g8_6_a_check_refusing_a_listing_form_is_never_stored() {
     args["check_kind"] = json!("requires");
     args["check_literals"] = json!(["git tag", "-a"]);
     let reply = mcp.call("remember", args.clone());
-    println!("R8.10: {reply}");
+    println!("{reply}");
     assert!(
         reply.starts_with("REFUSED: Your check (requires '-a' after 'git tag' on 'git tag') was not stored: it refuses 'git tag' and 'git tag -l' and 'git tag --list', which a check must let through."),
         "{reply}"
@@ -396,7 +397,7 @@ fn r8_10_and_g8_6_a_check_refusing_a_listing_form_is_never_stored() {
     args["legitimate_calls"] = json!(["git tag -a v1 -m release"]);
     args["because"] = json!(WHY);
     let reply = mcp.call("remember", args);
-    println!("R8.10 disputed: {reply}");
+    println!("disputed: {reply}");
     assert!(reply.starts_with("stored 'tag-annotated'") && reply.contains("teeth: note by dispute"), "{reply}");
     assert!(get(&mut mcp, "tag-annotated").check.is_none(), "the listing-refusing check is never stored");
 
@@ -405,6 +406,6 @@ fn r8_10_and_g8_6_a_check_refusing_a_listing_form_is_never_stored() {
     inner["check_kind"] = json!("requires");
     inner["check_literals"] = json!(["-p my-dev", "compose.dev.yml"]);
     let reply = mcp.call("remember", inner);
-    println!("G8.6 inner: {reply}");
+    println!("inner: {reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
 }

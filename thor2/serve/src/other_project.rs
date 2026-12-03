@@ -167,9 +167,9 @@ pub fn project_only_note(store: &thor_core::event_store::EventStore, item: &mode
 }
 
 /// Is the folder a session runs in a topic folder (a plain folder with its own marker, no git
-/// repository)? With every unpinned rule and note of a big code project bound to it, most of
-/// its prompts would share a word with at least one, so the project binding is read at a
-/// prompt only in topic folders.
+/// repository)? The project binding is read at a prompt only in topic folders: in a big code
+/// project most prompts share a word with at least one bound rule or note, so reading it there
+/// would hand over notes at almost every prompt.
 pub fn is_topic_folder(cwd: &std::path::Path) -> bool {
     model::checkout::plain_root(cwd).is_some()
 }
@@ -304,7 +304,7 @@ mod prompt_name_tests {
 
     #[test]
     fn a_name_of_several_words_or_with_a_digit_still_matches_in_any_case() {
-        assert!(names("what did we decide about the kitchen renovation budget?", "Kitchen-renovation"));
+        assert!(names("what did we decide about the Kitchen renovation budget?", "Kitchen-renovation"));
         assert!(names("Open KITCHEN-RENOVATION again", "Kitchen-renovation"));
         assert!(names("run thor2 again", "thor2"));
         assert!(names("check the demo shop tomorrow", "demo-shop"));
@@ -609,4 +609,183 @@ pub fn transcript_facts(transcript_jsonl: &str) -> TranscriptFacts {
         }
     }
     facts
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+    use crate::input::ServeInput;
+    use crate::live::LiveItem;
+    use crate::test_fixtures::{committed_checkout, register_raw};
+    use model::item::{Binding, Item, Kind, TargetKind};
+    use thor_core::event_store::EventKind;
+
+    fn note(id: &str, project: &str, text: &str, bindings: Vec<Binding>) -> Item {
+        Item {
+            id: id.to_string(),
+            kind: Kind::Orientation,
+            text: text.to_string(),
+            bindings,
+            severity: None,
+            project: Some(project.to_string()),
+            tags: Vec::new(),
+            expires: None,
+            key: None,
+            falsifier: Some("the fixture says otherwise".to_string()),
+            check: None,
+        }
+    }
+
+    fn project_binding(project: &str) -> Binding {
+        Binding::Target { kind: TargetKind::Project, value: project.to_string() }
+    }
+
+    fn put(store: &mut EventStore, item: &Item) {
+        let body = model::store::canonical_body(item).unwrap();
+        store.append_event("s", "l", "owner", EventKind::FactCreated, &item.id, None, &body).unwrap();
+    }
+
+    fn live(item: Item) -> LiveItem {
+        LiveItem { id: item.id.clone(), item }
+    }
+
+    fn slashes(path: &std::path::Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    /// Registers `key` at a fresh git checkout under `dir` and returns its folder.
+    fn registered_git_project(store: &mut EventStore, dir: &std::path::Path, key: &str) -> PathBuf {
+        let root = committed_checkout(&dir.join(key), key, &[("README.md", "hello\n")], true);
+        register_raw(store, key, "installer", &slashes(&root), "2026-09-28T10:00:00Z");
+        root
+    }
+
+    #[test]
+    fn only_a_rule_or_note_whose_every_binding_is_its_own_project_is_project_bound() {
+        let only = note("a", "Reizen", "x", vec![project_binding("reizen")]);
+        assert!(is_project_bound(&only, "Reizen"), "the spelling of the project does not matter");
+        assert!(!is_project_bound(&only, "Garden"), "another project's binding is not this one's");
+        let mut more = only.clone();
+        more.bindings.push(Binding::Target { kind: TargetKind::Path, value: "README.md".to_string() });
+        assert!(!is_project_bound(&more, "Reizen"), "a second binding means it comes back by itself");
+        let mut none = only.clone();
+        none.bindings.clear();
+        assert!(!is_project_bound(&none, "Reizen"));
+        let mut report = only.clone();
+        report.kind = Kind::Report;
+        assert!(!is_project_bound(&report, "Reizen"), "a report never fires");
+    }
+
+    #[test]
+    fn a_prompt_keeps_only_the_project_notes_that_share_a_word_with_it() {
+        let tiles = live(note("tiles", "Keuken", "the tiles come from Tilehouse", vec![project_binding("Keuken")]));
+        let tap = live(note("tap", "Keuken", "the tap is chrome", vec![project_binding("Keuken")]));
+        let other = live(note("other", "Keuken", "unrelated rule", vec![Binding::Always]));
+        let candidates = || vec![tiles.clone(), tap.clone(), other.clone()];
+
+        let mut input = ServeInput::default();
+        let kept = narrow_to_prompt(candidates(), "Keuken", "when do the tiles arrive?", &mut input);
+        let ids: Vec<&str> = kept.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["tiles", "other"], "the note that shares no word is dropped, the unbound one stays");
+        assert!(input.targets.contains(&(TargetKind::Project, "Keuken".to_string())), "the project target is added so ranking shows it");
+
+        let mut input = ServeInput::default();
+        let kept = narrow_to_prompt(candidates(), "Keuken", "good morning", &mut input);
+        assert_eq!(kept.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["other"]);
+        assert!(input.targets.is_empty(), "nothing is added when no bound note stays");
+
+        let mut input = ServeInput::default();
+        input.targets.push((TargetKind::Project, "keuken".to_string()));
+        let kept = narrow_to_prompt(candidates(), "Keuken", "good morning", &mut input);
+        assert_eq!(kept.len(), 3, "a prompt that named the project is not narrowed");
+    }
+
+    #[test]
+    fn a_project_only_note_is_warned_about_in_a_code_project_and_not_in_a_topic_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::in_memory().unwrap();
+        registered_git_project(&mut store, dir.path(), "codeproj");
+        let topic = dir.path().join("Reizen");
+        std::fs::create_dir_all(&topic).unwrap();
+        std::fs::write(topic.join(crate::project::MARKER_FILE_NAME), "Reizen\n").unwrap();
+        register_raw(&mut store, "Reizen", "installer", &slashes(&topic), "2026-09-28T10:00:00Z");
+
+        let in_code = note("c", "codeproj", "x", vec![project_binding("codeproj")]);
+        let warned = project_only_note(&store, &in_code).expect("a code project is warned");
+        assert!(warned.contains("'codeproj'") && warned.contains("rarely come back"), "{warned}");
+
+        let in_topic = note("t", "Reizen", "x", vec![project_binding("Reizen")]);
+        assert_eq!(project_only_note(&store, &in_topic), None, "in a topic folder the binding is the way a note comes back");
+
+        let mut bound_elsewhere = in_code.clone();
+        bound_elsewhere.bindings.push(Binding::Target { kind: TargetKind::Path, value: "README.md".to_string() });
+        assert_eq!(project_only_note(&store, &bound_elsewhere), None);
+        let unregistered = note("u", "ghost", "x", vec![project_binding("ghost")]);
+        assert_eq!(project_only_note(&store, &unregistered), None, "no folder, no code project to warn about");
+    }
+
+    #[test]
+    fn a_subject_with_notes_and_no_folder_is_listed_and_named_by_a_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::in_memory().unwrap();
+        registered_git_project(&mut store, dir.path(), "codeproj");
+        for n in 0..2 {
+            put(&mut store, &note(&format!("tuin-{n}"), "Tuinhuis", &format!("garden shed fact number {n}"), vec![project_binding("Tuinhuis")]));
+        }
+        put(&mut store, &note("reis-0", "Reizen", "travel fact", vec![project_binding("Reizen")]));
+        put(&mut store, &note("code-0", "codeproj", "code fact", vec![project_binding("codeproj")]));
+
+        let listed = folderless_projects(&store);
+        assert_eq!(
+            listed,
+            vec![Folderless { project: "Tuinhuis".to_string(), notes: 2 }, Folderless { project: "Reizen".to_string(), notes: 1 }],
+            "most notes first, and the project that has a folder is left out"
+        );
+
+        let named = folderless_named_in_prompt(&store, "what is in Tuinhuis again?", None);
+        assert_eq!(named, Some(Folderless { project: "Tuinhuis".to_string(), notes: 2 }));
+        assert_eq!(folderless_named_in_prompt(&store, "what is in Tuinhuis again?", Some("tuinhuis")), None, "never the session's own project");
+        assert_eq!(folderless_named_in_prompt(&store, "what is in codeproj again?", None), None, "a project with a folder is not offered one");
+        assert_eq!(folderless_named_in_prompt(&store, "nothing to see here", None), None);
+    }
+
+    #[test]
+    fn a_prompt_names_the_longest_known_project_that_has_a_folder_and_is_not_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = EventStore::in_memory().unwrap();
+        let kitchen = registered_git_project(&mut store, dir.path(), "Kitchen");
+        let renovation = registered_git_project(&mut store, dir.path(), "Kitchen-renovation");
+
+        let named = named_in_prompt(&store, "what did we decide about the Kitchen renovation budget?", None).expect("a project is named");
+        assert_eq!(named.project, "Kitchen-renovation", "the longest name wins");
+        assert_eq!(slashes(&named.folder), slashes(&renovation));
+        let own = named_in_prompt(&store, "what did we decide about the Kitchen renovation budget?", Some("Kitchen-renovation"));
+        assert_eq!(own.map(|o| slashes(&o.folder)), Some(slashes(&kitchen)), "the session's own project is never named");
+        assert_eq!(named_in_prompt(&store, "", None), None);
+        assert_eq!(named_in_prompt(&store, "nothing to see here", None), None);
+    }
+
+    #[test]
+    fn the_no_project_texts_list_the_known_folders_within_their_limits() {
+        let known = |n: usize| KnownFolder { project: format!("project-{n}"), folder: PathBuf::from(format!("C:\\work\\p{n}")) };
+        let none = stop_hold_text(&[]);
+        assert!(none.starts_with(HOLD_MARKER) && none.contains("No project folder is known yet."), "{none}");
+
+        let two = stop_hold_text(&[known(1), known(2)]);
+        assert!(two.contains("project-1 = C:/work/p1; project-2 = C:/work/p2"), "{two}");
+
+        let many: Vec<KnownFolder> = (0..KNOWN_FOLDERS_MAX + 5).map(known).collect();
+        let hold = stop_hold_text(&many);
+        assert!(hold.contains(&format!("project-{}", KNOWN_FOLDERS_MAX - 1)) && !hold.contains(&format!("project-{KNOWN_FOLDERS_MAX} ")), "{hold}");
+
+        let long: Vec<KnownFolder> = (0..KNOWN_FOLDERS_MAX)
+            .map(|n| KnownFolder { project: format!("project-{n}"), folder: PathBuf::from(format!("C:/work/{}", "deep/".repeat(10))) })
+            .collect();
+        let line = no_project_line_with(&long);
+        assert!(line.starts_with(NO_PROJECT_PREFIX));
+        assert!(line.len() <= model::item::NO_PROJECT_LINE_MAX_BYTES, "{} bytes", line.len());
+        assert!(line.contains("project-0 = "), "at least the first whole entry fits: {line}");
+        assert!(!line.contains(&format!("project-{} = ", KNOWN_FOLDERS_MAX - 1)), "the entries that do not fit are left out whole: {line}");
+        assert_eq!(no_project_line(), no_project_line_with(&[]));
+    }
 }

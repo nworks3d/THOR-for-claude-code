@@ -17,7 +17,7 @@ async fn a_heavy_orientation_with_no_check_is_tried_and_stored_as_a_note() {
     assert!(!reply.contains(model::store::NO_LITERAL_REASON_PREFIX), "no reason tag is asked for: {reply}");
 }
 
-/// G8.2 (note half): a rule with nothing in its text or anchors to build
+/// A rule with nothing in its text or anchors to build
 /// a tooth from is stored as a NOTE - the receipt says why, the stored
 /// item carries `teeth:note` and no check, and its severity is kept (a
 /// note still surfaces at its moment, ranked by it).
@@ -75,30 +75,7 @@ async fn a_file_check_with_no_registered_working_copy_is_stored_as_a_note_with_i
 #[tokio::test]
 async fn retracting_a_rule_whose_check_holds_warns_and_names_the_check() {
     let srv = server();
-    let args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "guarded-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
-        always: false,
-    };
+    let args = force_push_rule("guarded-1", "git push");
     let mut survivor = args.clone();
     survivor.id = "push-rules".to_string();
     survivor.text = "never force-push, the --force flag is refused".to_string();
@@ -127,30 +104,7 @@ async fn retracting_a_rule_whose_check_holds_warns_and_names_the_check() {
 #[tokio::test]
 async fn remember_with_a_reachable_forbidden_check_is_stored_wired_never_proven() {
     let srv = server();
-    let args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "proven-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
-        always: false,
-    };
+    let args = force_push_rule("proven-1", "git push");
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
     assert!(reply.starts_with("stored "), "{reply}");
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
@@ -188,30 +142,7 @@ async fn remember_is_proven_when_the_log_already_holds_a_real_refusal_under_the_
             "git push --force origin main",
         );
     }
-    let args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "real-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
-        always: false,
-    };
+    let args = force_push_rule("real-1", "git push");
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
     assert!(reply.contains("teeth: wired, not proven"), "a refusal from before the check vouches for nothing: {reply}");
     {
@@ -237,7 +168,7 @@ async fn remember_is_proven_when_the_log_already_holds_a_real_refusal_under_the_
     assert_eq!(model::store::current_verdict(&srv.store.lock().unwrap(), "real-1"), model::store::CurrentVerdict::RuleProven);
 }
 
-/// R8.5: an anchor that already carries the literal it forbids is a
+/// An anchor that already carries the literal it forbids is a
 /// WHOLE-COMMAND BAN, tried as one - its own call refused, a mention and
 /// the shorter anchor let through - and stored wired on the rule track,
 /// with the cleaner anchor printed as advice. The retired
@@ -245,30 +176,7 @@ async fn remember_is_proven_when_the_log_already_holds_a_real_refusal_under_the_
 #[tokio::test]
 async fn remember_with_a_collapsed_anchor_is_stored_as_a_whole_command_ban() {
     let srv = server();
-    let args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "collapsed-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push --force".to_string() }],
-        always: false,
-    };
+    let args = force_push_rule("collapsed-1", "git push --force");
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
     assert!(reply.starts_with("stored "), "{reply}");
     assert!(reply.contains("teeth: wired, not proven - a whole-command ban: refuses 'git push --force x'"), "{reply}");
@@ -291,30 +199,7 @@ async fn remember_with_a_collapsed_anchor_is_stored_as_a_whole_command_ban() {
 #[tokio::test]
 async fn remember_with_an_unreachable_forbidden_check_drops_it_and_stores_a_note() {
     let srv = server_knowing(&["p"]);
-    let mut args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "unreachable-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
-        always: false,
-    };
+    let mut args = force_push_rule("unreachable-1", "git push");
     args.project = Some("p".to_string());
     args.targets = vec![TargetArg { kind: "path".to_string(), value: "some/file.rs".to_string() }];
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
@@ -325,36 +210,13 @@ async fn remember_with_an_unreachable_forbidden_check_drops_it_and_stores_a_note
     assert!(item.tags.iter().any(|t| t == model::store::TEETH_NOTE_TAG));
 }
 
-/// G8.10 (PR box, MCP half): a revise that changes only the TEXT of a
+/// A revise that changes only the TEXT of a
 /// wired rule changes what a trial tried, so it reruns the trial - the old
 /// label is never carried, the new record is written with the revise.
 #[tokio::test]
 async fn revise_that_changes_only_text_reruns_the_trial_and_never_carries_the_old_label() {
     let srv = server();
-    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "stable-1".to_string(),
-        kind: "rule".to_string(),
-        text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push lands with no incident".to_string()),
-        check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
-        targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
-        always: false,
-    })).await;
+    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(force_push_rule("stable-1", "git push"))).await;
     assert!(reply.contains("teeth: wired, not proven"), "{reply}");
     let seq_before = model::store::history(&srv.store.lock().unwrap(), "stable-1").unwrap().len();
 
@@ -598,4 +460,33 @@ async fn remember_of_a_rule_gets_no_proposal() {
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
     assert!(reply.starts_with("stored 'pay-by-hand'"), "{reply}");
     assert!(!reply.contains("[THOR] This Report"), "{reply}");
+}
+
+/// An irreversible rule against `--force`, with a forbidden check, bound to the command
+/// `anchor` and carrying no reason tag.
+fn force_push_rule(id: &str, anchor: &str) -> RememberArgs {
+    RememberArgs {
+        because: None,
+        new_collection_named_by_owner: None,
+        legitimate_calls: vec![],
+        may_change: vec![],
+        accept_refusing: vec![],
+        id: id.to_string(),
+        kind: "rule".to_string(),
+        text: "never force-push with --force".to_string(),
+        severity: Some("irreversible".to_string()),
+        project: None,
+        tags: vec![],
+        expires: None,
+        key: None,
+        falsifier: Some("a force-push lands with no incident".to_string()),
+        check_kind: Some("forbidden".to_string()),
+        check_path: None,
+        check_literal: None,
+        check_literals: vec!["--force".to_string()],
+        check_exempt: vec![],
+        moments: vec![],
+        targets: vec![TargetArg { kind: "command".to_string(), value: anchor.to_string() }],
+        always: false,
+    }
 }

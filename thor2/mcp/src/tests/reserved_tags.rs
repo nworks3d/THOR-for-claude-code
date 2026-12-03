@@ -86,7 +86,7 @@ fn a_report_is_refused_when_the_installed_checker_reads_another_renderer_format(
     assert!(refuse_a_filing_the_checker_would_not_count(&report, || panic!("asked for a plain report")).is_ok());
 }
 
-/// R14.4: open points are written and closed by THOR itself. A
+/// Open points are written and closed by THOR itself. A
 /// remember carrying the tag `open-point` - or an `about:` or `blocker:`
 /// tag - is refused with the way on, and writes nothing; so is a revise
 /// that would put one on an existing item. A legacy open point already in
@@ -149,7 +149,7 @@ async fn remember_with_the_open_point_tag_is_refused() {
     assert!(reply.starts_with("retracted open-legacy-1"), "a legacy point is still closed by a retraction: {reply}");
 }
 
-/// R14.6: THOR's own open point closes itself; a retract of it
+/// THOR's own open point closes itself; a retract of it
 /// is refused and writes nothing - and so is a remember or a revise on
 /// its id.
 #[tokio::test]

@@ -39,7 +39,7 @@ const FORCE_PUSH: &str = "Never run `git push --force` on main.";
 // ------------------------------------------------------ literal_is_named
 
 #[test]
-fn g6_1_a_literal_inside_a_backtick_span_is_named() {
+fn a_literal_inside_a_backtick_span_is_named() {
     let text = "Never run `diskpart clean` on the data disk.";
     assert!(literal_is_named(text, "clean"));
     assert!(literal_is_named(text, "diskpart clean"));
@@ -48,7 +48,7 @@ fn g6_1_a_literal_inside_a_backtick_span_is_named() {
 }
 
 #[test]
-fn g6_1_a_glyph_is_named_by_its_code_point() {
+fn a_glyph_is_named_by_its_code_point() {
     let text = "Never write an em dash (U+2014) into any file.";
     assert!(literal_is_named(text, "\u{2014}"));
     assert!(literal_is_named("never write an em dash (u+2014) anywhere", "\u{2014}"), "case does not matter");
@@ -63,7 +63,7 @@ fn g6_1_a_glyph_is_named_by_its_code_point() {
 }
 
 #[test]
-fn g6_1_a_short_literal_must_stand_as_a_whole_word() {
+fn a_short_literal_must_stand_as_a_whole_word() {
     assert!(!literal_is_named("Always pass --all to git fetch.", "-a"), "'-a' is never named by '--all'");
     assert!(literal_is_named("Tag every release annotated: `git tag -a v1 -m msg`.", "-a"));
     assert!(!literal_is_named("Watch for the ghost of a call.", "gh"));
@@ -84,7 +84,7 @@ fn an_empty_literal_is_never_named() {
 }
 
 #[test]
-fn g6_4_a_mixed_literal_is_named_by_its_ascii_runs_and_code_points_in_order() {
+fn a_mixed_literal_is_named_by_its_ascii_runs_and_code_points_in_order() {
     let literal = "\u{2500}\u{2500} end";
     assert!(literal_is_named("Close each block with U+2500 U+2500 end.", literal));
     assert!(literal_is_named("Close each block with u+2500u+2500 end.", literal), "space between is optional");
@@ -97,7 +97,7 @@ fn g6_4_a_mixed_literal_is_named_by_its_ascii_runs_and_code_points_in_order() {
 // --------------------------------------------- check_names_its_literals
 
 #[test]
-fn r8_19_an_invented_literal_is_refused_in_these_words() {
+fn an_invented_literal_is_refused_in_these_words() {
     let item = rule("Never repartition the data disk.", vec![command("diskpart")], forbidden(&["zqxj-never-typed"]));
     assert_eq!(unnamed_literals(&item), vec!["zqxj-never-typed".to_string()]);
     let refusal = check_names_its_literals(&item, None).unwrap_err();
@@ -114,7 +114,7 @@ fn r8_19_an_invented_literal_is_refused_in_these_words() {
 }
 
 #[test]
-fn g6_1_a_set_kind_needs_every_literal_named() {
+fn a_set_kind_needs_every_literal_named() {
     let all = rule(FORCE_PUSH, vec![command("git push")], forbidden(&["--force"]));
     assert_eq!(check_names_its_literals(&all, None), Ok(()));
 
@@ -224,7 +224,7 @@ fn a_glyph_is_shown_by_its_code_point_never_as_the_glyph() {
 }
 
 #[test]
-fn f18_a_literal_too_long_to_name_gets_a_shorter_one_proposed() {
+fn a_literal_too_long_to_name_gets_a_shorter_one_proposed() {
     // Thirty box-drawing glyphs: naming them takes 209 characters.
     let line = "\u{2500}".repeat(30);
     assert!(naming_cost(&line) > A4_NAMING_BUDGET);
@@ -259,7 +259,7 @@ fn values(item: &Item) -> Vec<(String, CandidateSource)> {
 }
 
 #[test]
-fn g6_3_the_force_push_text_gives_its_span_its_flag_and_its_anchor() {
+fn the_force_push_text_gives_its_span_its_flag_and_its_anchor() {
     let item = rule(FORCE_PUSH, vec![command("git push")], None);
     assert_eq!(
         values(&item),
@@ -381,7 +381,7 @@ fn severity_lowered_is_a_weakening_on_every_rule() {
 }
 
 #[test]
-fn d16_a_kind_change_to_report_takes_the_rule_off_the_rule_track() {
+fn a_kind_change_to_report_takes_the_rule_off_the_rule_track() {
     let before = rule(FORCE_PUSH, vec![command("git push")], None);
     let mut after = before.clone();
     after.kind = Kind::Report;
@@ -478,7 +478,7 @@ fn force_push(text: &str) -> Item {
 /// refused, with the sentence and the one fix; the same rule naming it
 /// passes. The contains arm the same way.
 #[test]
-fn a4_refuses_a_declare_whose_literal_the_text_does_not_name() {
+fn a_declare_is_refused_when_the_text_does_not_name_its_literal() {
     let mut diskpart = base_rule();
     diskpart.text = "Never repartition the data disk.".to_string();
     diskpart.severity = Some(Severity::Irreversible);
@@ -490,7 +490,7 @@ fn a4_refuses_a_declare_whose_literal_the_text_does_not_name() {
     assert_eq!(err.fix, "put it in the text, or drop the check");
     diskpart.text = "Never run `diskpart clean` on the data disk.".to_string();
     diskpart.check = Some(Check::Forbidden { literals: vec!["clean".to_string()] });
-    declare(&diskpart).expect("G8.4: named in the text");
+    declare(&diskpart).expect("named in the text");
 
     let mut logging = base_rule();
     logging.text = "Log every request at info level.".to_string();
@@ -517,7 +517,7 @@ fn a_declare_with_two_problems_is_told_both_in_one_refusal() {
 /// an unrelated text edit, a pin) is not; a text change that unnames a
 /// literal that was named is refused with its own words.
 #[test]
-fn a4_on_revise_refuses_only_a_write_that_touches_the_check_or_its_naming() {
+fn a_revise_is_refused_only_when_it_touches_the_check_or_its_naming() {
     let named = force_push("Never run `git push --force` on main.");
     let mut changed = named.clone();
     changed.check = Some(Check::Forbidden { literals: vec!["--mirror".to_string()] });

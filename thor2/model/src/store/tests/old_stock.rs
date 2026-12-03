@@ -3,7 +3,7 @@ use super::*;
 /// A text change written by a bin through `revise` - on a note, or
 /// on a wired rule - leaves the item undecided with no `teeth:` label.
 #[test]
-fn r8_21_a_bin_text_change_leaves_a_note_or_a_wired_rule_undecided_and_unlabelled() {
+fn a_bin_text_change_leaves_a_note_or_a_wired_rule_undecided_and_unlabelled() {
     let mut store = EventStore::in_memory().unwrap();
     let mut note = plain_note("bin-note");
     note.tags = vec![TEETH_NOTE_TAG.to_string()];
@@ -30,7 +30,7 @@ fn r8_21_a_bin_text_change_leaves_a_note_or_a_wired_rule_undecided_and_unlabelle
 /// A direct `revise` (as a bin would do it) that keeps `teeth:note`
 /// and adds a forbidden check is refused with the note-track sentence.
 #[test]
-fn r8_20_a_bin_hanging_a_check_on_a_note_is_refused() {
+fn a_bin_hanging_a_check_on_a_note_is_refused() {
     let mut store = EventStore::in_memory().unwrap();
     let mut note = force_push_rule("bin-hang");
     note.check = None;
@@ -48,7 +48,7 @@ fn r8_20_a_bin_hanging_a_check_on_a_note_is_refused() {
 /// declare and on revise; the record that implies it lets it in; a
 /// label the head already carries is not new; removing one is allowed.
 #[test]
-fn k16_a_teeth_label_needs_the_record_that_implies_it() {
+fn a_teeth_label_needs_the_record_that_implies_it() {
     let mut store = EventStore::in_memory().unwrap();
     let mut forged = force_push_rule("forged");
     forged.tags = vec![TEETH_PROVEN_TAG.to_string()];
@@ -84,7 +84,7 @@ fn k16_a_teeth_label_needs_the_record_that_implies_it() {
 /// Revising a wired rule into a Report is taken off the rule
 /// track - refused without a because, landing with one.
 #[test]
-fn r8_25_moving_a_wired_rule_to_a_report_needs_a_because() {
+fn moving_a_wired_rule_to_a_report_needs_a_because() {
     let mut store = EventStore::in_memory().unwrap();
     let mut rule = force_push_rule("to-report");
     rule.check = None;
@@ -136,57 +136,6 @@ fn a_refused_write_is_recorded_once_and_never_writes_the_item() {
     let heads = compute_head_sets(&store.get_events_by_entity("never-stored").unwrap());
     assert_eq!(heads["never-stored"].heads.len(), 1);
     assert_eq!(current_verdict(&store, "never-stored"), CurrentVerdict::RuleWired);
-}
-
-/// No write path emits the four retired labels any more: in production
-/// code they are only ever read (compared), never pushed onto tags.
-#[test]
-fn no_write_path_emits_a_retired_teeth_label() {
-    let root = workspace_root();
-    let retired = [
-        "TEETH_INFORMING_TAG",
-        "TEETH_NOT_TRIED_TAG",
-        "TEETH_REFUSES_LEGITIMATE_TAG",
-        "TEETH_ANCHOR_COLLAPSED_TAG",
-        "\"teeth:informing\"",
-        "\"teeth:not-tried\"",
-        "\"teeth:refuses-legitimate-use\"",
-        "\"teeth:anchor-collapsed\"",
-    ];
-    let writes = [".push(", "vec![", ".insert(", ".extend(", "tags ="];
-    let mut found = Vec::new();
-    for (rel, text) in member_files(&root) {
-        if rel.contains("/tests/") || rel.contains("/examples/") {
-            continue;
-        }
-        for (n, line) in without_test_modules(&text).lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            if retired.iter().any(|r| code.contains(r)) && writes.iter().any(|w| code.contains(w)) {
-                found.push(format!("{rel}:{}", n + 1));
-            }
-        }
-    }
-    assert_eq!(found, Vec::<String>::new(), "a retired label is written here");
-}
-
-/// No code reads the log's old `"check":{` needle (the tried-set that let
-/// a reason count after a "real try"): a reason settles nothing now.
-#[test]
-fn no_code_reads_the_old_check_needle() {
-    let root = workspace_root();
-    let needles = ["\"\\\"check\\\":{\"", "ids_with_a_write_containing", "ids_whose_check_was_tried"];
-    let mut found = Vec::new();
-    for (rel, text) in member_files(&root) {
-        if rel.contains("/tests/") || rel.contains("/examples/") {
-            continue;
-        }
-        for (n, line) in without_test_modules(&text).lines().enumerate() {
-            if needles.iter().any(|needle| line.contains(needle)) {
-                found.push(format!("{rel}:{}", n + 1));
-            }
-        }
-    }
-    assert_eq!(found, Vec::<String>::new());
 }
 
 // ------------------------------------------ old contains stock

@@ -23,8 +23,17 @@ fn a_local_path_names_no_remote() {
     }
 }
 
+/// Points git's global config at an empty file for the whole test binary, so the rewrites
+/// `remote_urls` reads from the user's own `~/.gitconfig` never reach an expected list.
+fn without_the_users_git_config() {
+    static EMPTY: std::sync::OnceLock<tempfile::NamedTempFile> = std::sync::OnceLock::new();
+    let file = EMPTY.get_or_init(|| tempfile::NamedTempFile::new().unwrap());
+    std::env::set_var("GIT_CONFIG_GLOBAL", file.path());
+}
+
 #[test]
 fn remote_urls_come_from_the_config_file_alone() {
+    without_the_users_git_config();
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
     std::fs::write(
@@ -38,9 +47,10 @@ fn remote_urls_come_from_the_config_file_alone() {
 
 /// A remote rewritten with `url.<base>.insteadOf` is listed as written and
 /// as git reads it, so a clone reached through the rewritten address still
-/// matches the project that holds the other spelling (collect 16).
+/// matches the project that holds the other spelling.
 #[test]
 fn a_rewritten_remote_is_listed_as_git_reads_it_too() {
+    without_the_users_git_config();
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
     std::fs::write(
