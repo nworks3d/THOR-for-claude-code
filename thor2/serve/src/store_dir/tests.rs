@@ -398,8 +398,13 @@ fn update_json_loses_no_update_across_threads() {
         .map(|_| {
             let path = path.clone();
             std::thread::spawn(move || {
+                // An update that cannot take the lock in time is skipped with `WouldBlock`, never
+                // written without it, so it is tried again: no update that WAS written is lost.
                 for _ in 0..50 {
-                    update_json::<Counter, ()>(&path, |c| c.n += 1).unwrap();
+                    while let Err(e) = update_json::<Counter, ()>(&path, |c| c.n += 1) {
+                        assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}");
+                        std::thread::sleep(MS(20));
+                    }
                 }
             })
         })
@@ -410,6 +415,7 @@ fn update_json_loses_no_update_across_threads() {
     assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 100 })));
 }
 
+#[allow(clippy::permissions_set_readonly_false)] // the flag is what `cannot_be_written` reads, on a temp file
 #[test]
 fn a_memory_file_cannot_be_written_when_it_is_read_only_and_not_otherwise() {
     let dir = tempfile::tempdir().unwrap();

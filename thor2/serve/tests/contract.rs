@@ -37,7 +37,7 @@ fn rule_always(id: &str, project: Option<&str>) -> Item {
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: project.map(str::to_string),
-        // Gate ground 11 asks every heavy rule whether it can refuse. These
+        // The write gate asks every heavy rule whether it can refuse. These
         // fixtures exist to test DELIVERY, and a generic "standing rule N" has
         // no literal to catch, so the tag is the truthful answer.
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],

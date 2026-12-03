@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 
 /// Minutes of work that make the evaluation due: past the first threshold, as a long session is.
-const WORK_MINUTES: i64 = 2 * serve::usefulness::EVAL_FIRST_WORK_MINUTES as i64;
+const WORK_MINUTES: i64 = 2 * serve::usefulness::EVAL_FIRST_WORK_MINUTES;
 
 const S1: &str = "11111111-1111-4111-8111-111111111111";
 const S2: &str = "22222222-2222-4222-8222-222222222222";

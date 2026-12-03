@@ -426,6 +426,20 @@ mod tests {
         assert!(recording_on(&db));
     }
 
+    /// Calls `write` until it is not skipped: a change that cannot take the lock in time is
+    /// skipped with `WouldBlock`, never written without it, and a loaded machine can make a
+    /// writer wait that long. What the test pins is that no change that WAS written is lost.
+    fn until_written(write: impl Fn() -> std::io::Result<()>) {
+        for _ in 0..100 {
+            match write() {
+                Ok(()) => return,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(e) => panic!("the write failed: {e}"),
+            }
+        }
+        panic!("the write was skipped a hundred times in a row");
+    }
+
     /// Four writers of the one mode file (plan, switches, language, bug mode) never lose each
     /// other's keys.
     #[test]
@@ -439,7 +453,7 @@ mod tests {
                 let db = db.clone();
                 std::thread::spawn(move || {
                     for n in 0..KEYS_EACH {
-                        set_key(&db, &format!("key-{writer}-{n}"), "x").unwrap();
+                        until_written(|| set_key(&db, &format!("key-{writer}-{n}"), "x"));
                     }
                 })
             })

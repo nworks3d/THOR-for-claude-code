@@ -1,8 +1,7 @@
-//! The tidy step belongs to ONE conversation. Field finding: a conversation
-//! prepared for another subject was held for the same step, so two
-//! conversations were held at once. Only the owner is held; any other
-//! conversation gets at most one plain line and is never held; an owner quiet
-//! for 30 minutes is taken over; and the owner cannot leave without the
+//! The tidy step belongs to ONE conversation: a conversation prepared for
+//! another subject is not held for the same step. Only the owner is held; any
+//! other conversation gets at most one plain line and is never held; an owner
+//! quiet for the idle window is taken over; and the owner cannot leave without the
 //! evidence (the person's answer plus THOR's own tidy record).
 //! Isolated: HOME and USERPROFILE point at a throwaway folder.
 
@@ -107,7 +106,7 @@ fn proposal_shown() -> Vec<String> {
 }
 
 /// What the owner's session counts as quiet: the idle window and one minute more, in seconds.
-const QUIET_SECONDS: i64 = (model::store::EVALUATION_IDLE_MINUTES as i64 + 1) * 60;
+const QUIET_SECONDS: i64 = (model::store::EVALUATION_IDLE_MINUTES + 1) * 60;
 
 /// Sidecar files beside the store that the take-over reads (their names are private to `serve`).
 const WAITING_FILE: &str = "order-waiting.json";
