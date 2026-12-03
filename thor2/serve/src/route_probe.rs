@@ -1,8 +1,6 @@
-//! THE ROUTE PROBE (item 71): a rule bound to one route of a capability is
-//! silent on another. `fusion-geen-nieuwe-bodies-maken` was bound to an MCP
-//! tool and to the host `127.0.0.1:27182`; a PowerShell script that talked to
-//! the same host never reached it, because the host sat inside the script
-//! file and the command line named no host.
+//! THE ROUTE PROBE: a rule bound to one route of a capability is silent on another. A rule bound
+//! to an MCP tool and to a host is never reached by a script that talks to the same host, because
+//! the host sits inside the script file and the command line names no host.
 //!
 //! WHAT THIS DOES. For every live rule bound to a host (and every rule bound
 //! to a tool by name, with the hosts its own text names and the tool's own
@@ -28,7 +26,7 @@
 //! knowingly. It runs at `serve sweep` time only (not in doctor) on data THOR
 //! already keeps, so the hot path pays nothing.
 //!
-//! KNOWN LIMITS. A host read from a rule's own text can be something that is
+//! LIMITS. A host read from a rule's own text can be something that is
 //! no host at all (an e-mail address, a file extension). And a script that
 //! merely lives on a share named like the host is counted as talking to it.
 //! That is why doctor does not print this: it is a look someone asks for.
@@ -47,7 +45,7 @@ mod gaps;
 mod disk;
 mod lines;
 pub(crate) use rows::*;
-pub use gaps::*;
+pub(crate) use gaps::*;
 pub use disk::*;
 pub use lines::*;
 

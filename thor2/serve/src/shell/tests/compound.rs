@@ -280,5 +280,3 @@ fn spacing_or_quoting_a_word_does_not_hide_a_literal() {
         assert!(fb(&["docker exec"], PROD, c).1, "{c:?}");
     }
 }
-
-// ------------------------------------------------------------ token boundaries

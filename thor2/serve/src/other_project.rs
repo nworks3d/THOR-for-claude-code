@@ -117,7 +117,7 @@ pub fn named_in_prompt(store: &EventStore, prompt: &str, session_project: Option
         }
         let Ok(folder) = model::checkout::registered_checkout(store, Some(&name)) else { continue };
         // The longest name wins: "kitchen renovation" over "kitchen".
-        if best.as_ref().is_none_or(|b| fold(&b.project).len() < key.len()) {
+        if best.as_ref().is_none_or(|b| fold(&b.project).chars().count() < key.chars().count()) {
             best = Some(OtherProject { project: name, folder });
         }
     }
@@ -245,7 +245,9 @@ pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_proj
     let spans = PromptWords::of(prompt).spans;
     // Most prompts name no subject at all. Counting the notes of every subject reads every
     // note of the memory, so that is done only when the prompt holds the name of a known one
-    // (the kept names, `project::scopes_of`): every subject with notes is among them.
+    // (the kept names, `project::scopes_of`): every subject with notes is among them. Unlike
+    // `named_in_prompt`, a one-word name counts in any case: a subject that has notes and no
+    // folder is only offered a folder, which costs one sentence if it was a plain word.
     let names_a_subject = crate::project::scopes_of(store).iter().any(|(name, _)| {
         let key = fold(name);
         key.chars().count() >= 4 && spans.contains(&key)
@@ -261,7 +263,7 @@ pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_proj
                 && spans.contains(&key)
                 && !session_project.is_some_and(|own| model::checkout::same_project_name(own, &f.project))
         })
-        .max_by_key(|f| fold(&f.project).len())
+        .max_by_key(|f| fold(&f.project).chars().count())
 }
 
 /// The one plain line for the assistant about a subject that has notes and no folder.

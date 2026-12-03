@@ -137,5 +137,3 @@ fn a_target_binding_never_matches_a_different_kind() {
     };
     assert!(select(&[c], &input).is_empty(), "a Command binding must not answer a Path target");
 }
-
-// --------------------------------------------------------- ranking

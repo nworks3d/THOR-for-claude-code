@@ -1,19 +1,16 @@
 //! STOP WARNINGS REACH THE AGENT NEXT TURN.
 //!
-//! Since 2.5 a Stop notice that does not hold the turn - the Response
-//! Guard's warn tier, "running in session X", "report still owed" - goes out
-//! as `systemMessage` only: a line for the owner. It had to: at `Stop`, Claude
-//! Code reads `additionalContext` as feedback that continues the conversation,
-//! and a notice sent that way woke the model nine times in a row
-//! The price was that the agent never learned what the notice
-//! said.
+//! A Stop notice that does not hold the turn - the Response Guard's warn tier, "running in
+//! session X", "report still owed" - goes out as `systemMessage` only: a line for the owner. At
+//! `Stop`, Claude Code reads `additionalContext` as feedback that continues the conversation, and
+//! a notice sent that way would wake the model again and again. The price is that the agent never
+//! learns what the notice said.
 //!
-//! So each such notice is also queued here, once, and handed to the same
-//! session as context at its next `UserPromptSubmit` - the start of a turn the
-//! owner began, where context informs and wakes nothing. Bounded: at most
-//! `MAX_LINES` notices wait per session (the newest), each folded to one line
-//! of at most `LINE_MAX_CHARS` characters, and a notice already waiting is not
-//! queued twice. A sidecar beside the store, best effort like every other: a
+//! So each such notice is also queued here, once, and handed to the same session as context at
+//! its next `UserPromptSubmit` - the start of a turn the owner began, where context informs and
+//! wakes nothing. Bounded: at most `MAX_LINES` notices wait per session (the newest), each folded
+//! to one line of at most `LINE_MAX_CHARS` characters, and a notice already waiting is not queued
+//! twice. A sidecar beside the store, changed under its lock and best effort like every other: a
 //! sidecar that cannot be read or written loses a notice, never a turn.
 
 use std::collections::BTreeMap;
@@ -35,15 +32,7 @@ fn path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, FILE)
 }
 
-fn read(db: &Path) -> BTreeMap<String, Vec<String>> {
-    std::fs::read_to_string(path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn write(db: &Path, all: &BTreeMap<String, Vec<String>>) {
-    if let Ok(text) = serde_json::to_string(all) {
-        let _ = crate::store_dir::write(&path(db), text);
-    }
-}
+type Queues = BTreeMap<String, Vec<String>>;
 
 /// `text` on one line, at most `LINE_MAX_CHARS` characters.
 fn one_line(text: &str) -> String {
@@ -61,29 +50,29 @@ pub fn queue(db: &Path, session: &str, text: &str) {
     if line.is_empty() {
         return;
     }
-    let mut all = read(db);
-    let waiting = all.entry(session.to_string()).or_default();
-    if waiting.contains(&line) {
-        return;
-    }
-    waiting.push(line);
-    let skip = waiting.len().saturating_sub(MAX_LINES);
-    waiting.drain(..skip);
-    if all.len() > SESSIONS_KEPT {
-        let first = all.keys().next().cloned();
-        if let Some(first) = first.filter(|k| k != session) {
-            all.remove(&first);
+    let _ = crate::store_dir::update_json(&path(db), |all: &mut Queues| {
+        let waiting = all.entry(session.to_string()).or_default();
+        if waiting.contains(&line) {
+            return;
         }
-    }
-    write(db, &all);
+        waiting.push(line);
+        let skip = waiting.len().saturating_sub(MAX_LINES);
+        waiting.drain(..skip);
+        if all.len() > SESSIONS_KEPT {
+            let first = all.keys().next().cloned();
+            if let Some(first) = first.filter(|k| k != session) {
+                all.remove(&first);
+            }
+        }
+    });
 }
 
 /// Every notice waiting for `session`, oldest first, taken off the queue.
 pub fn take(db: &Path, session: &str) -> Vec<String> {
-    let mut all = read(db);
-    let Some(waiting) = all.remove(session) else { return Vec::new() };
-    write(db, &all);
-    waiting
+    if !std::fs::read_to_string(path(db)).is_ok_and(|text| text.contains(session)) {
+        return Vec::new();
+    }
+    crate::store_dir::update_json(&path(db), |all: &mut Queues| all.remove(session).unwrap_or_default()).unwrap_or_default()
 }
 
 /// The context block the next turn opens with.

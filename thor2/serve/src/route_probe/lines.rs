@@ -16,10 +16,11 @@ pub fn lines_listing(gaps: &[RouteGap], listed: usize) -> Vec<String> {
             _ => "If that route is meant to be covered:",
         };
         out.push(format!(
-            "route probe: rule '{}' is bound to {}, and {} real call(s) of the last 30 days run a script with that host or tool name in it, or write it into a script, without reaching the rule (example: {}). {}. {} {}",
+            "route probe: rule '{}' is bound to {}, and {} real call(s) of the last {} days run a script with that host or tool name in it, or write it into a script, without reaching the rule (example: {}). {}. {} {}",
             gap.rule,
             what,
             gap.calls,
+            crate::corpus::KEEP_DAYS,
             gap.example,
             gap.reach.words(),
             covered,
@@ -114,13 +115,15 @@ pub fn lines_for(db: &Path, store: &EventStore, now: i64, budget: Duration, in_s
         ));
     } else if stopped_at.is_some() {
         out.push(format!(
-            "route probe: stopped after {} second(s) before every real call of the last 30 days was checked, so the list may be incomplete{}",
+            "route probe: stopped after {} second(s) before every real call of the last {} days was checked, so the list may be incomplete{}",
             budget.as_secs(),
+            crate::corpus::KEEP_DAYS,
             if in_sweep { "" } else { " (run serve sweep for a longer look)" }
         ));
     } else if cut {
         out.push(format!(
-            "route probe: more than {CALLS_KEPT} real calls of the last 30 days name a host or a script, so only the newest were checked and the list may be incomplete"
+            "route probe: more than {CALLS_KEPT} real calls of the last {} days name a host or a script, so only the newest were checked and the list may be incomplete",
+            crate::corpus::KEEP_DAYS
         ));
     }
     out

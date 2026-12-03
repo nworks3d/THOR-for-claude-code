@@ -49,14 +49,14 @@ pub struct Book {
     pub nudged: BTreeMap<String, i64>,
 }
 
-pub fn load(db: &Path) -> Book {
-    std::fs::read_to_string(thor_core::sidecar::beside(db, FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+pub(crate) fn book_path(db: &Path) -> std::path::PathBuf {
+    thor_core::sidecar::beside(db, FILE)
 }
 
-pub(crate) fn save(db: &Path, book: &Book) {
-    if let Ok(text) = serde_json::to_string_pretty(book) {
-        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, FILE), text);
-    }
+/// The book as it is on disk, for a reader: an unreadable or damaged file reads as an empty book.
+/// Every change goes through `store_dir::update_json`, which sets a damaged file aside.
+pub fn load(db: &Path) -> Book {
+    std::fs::read_to_string(book_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 /// "2.5.0 (build <id>, renderer <n>)": which THOR this is.
@@ -123,20 +123,14 @@ pub fn retire_old_evidence(book: &mut Book, head: i64, version: &str) -> usize {
 /// Best effort: no store to open, nothing retired.
 pub fn retire_old_evidence_at(db: &Path) -> usize {
     let Ok(store) = crate::store_dir::open_existing(db) else { return 0 };
-    let head = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
-    let mut book = load(db);
-    let closed = retire_old_evidence(&mut book, head, &version_text());
-    save(db, &book);
-    closed
+    let Ok(head) = store.log_tip() else { return 0 };
+    crate::store_dir::update_json(&book_path(db), |book: &mut Book| retire_old_evidence(book, head, &version_text())).unwrap_or(0)
 }
 
 /// Record one finding at once, from a caller that knows the store (the
 /// installer, doctor, the sweep). Returns whether it is a new candidate.
 pub fn add(db: &Path, finding: Finding) -> bool {
-    let mut book = load(db);
-    let new = upsert(&mut book, finding, crate::time::now_unix(), &version_text());
-    save(db, &book);
-    new
+    crate::store_dir::update_json(&book_path(db), |book: &mut Book| upsert(book, finding, crate::time::now_unix(), &version_text())).unwrap_or(false)
 }
 
 // ----------------------------------------------------------------------- mode
@@ -173,25 +167,19 @@ pub fn bug_reports_off(db: &Path) -> bool {
 /// Switch bug reporting off. `read_mode` then answers `None`, which is the
 /// state in which THOR offers nothing at all.
 pub fn write_bug_reports_off(db: &Path) -> std::io::Result<()> {
-    let mut object = std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE))
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    object.insert("mode".to_string(), serde_json::Value::String("off".to_string()));
-    crate::store_dir::write_durable(&thor_core::sidecar::beside(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    set_mode_word(db, "off")
 }
 
 /// Write the mode. Called by the installer, never by a hook.
 pub fn write_mode(db: &Path, mode: Mode) -> std::io::Result<()> {
-    // The file also carries the plan (`serve::plan`): keep every other key.
-    let mut object = std::fs::read_to_string(thor_core::sidecar::beside(db, MODE_FILE))
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    object.insert("mode".to_string(), serde_json::Value::String(mode_word(mode).to_string()));
-    crate::store_dir::write_durable(&thor_core::sidecar::beside(db, MODE_FILE), serde_json::Value::Object(object).to_string())
+    set_mode_word(db, mode_word(mode))
+}
+
+/// The mode sidecar also carries the plan and the switches (`serve::plan`): every other key stays.
+fn set_mode_word(db: &Path, word: &str) -> std::io::Result<()> {
+    crate::plan::update_mode_file(db, |object| {
+        object.insert("mode".to_string(), serde_json::Value::String(word.to_string()));
+    })
 }
 
 // --------------------------------------------------------------------- panics
@@ -205,20 +193,29 @@ pub struct PanicRecord {
     pub location: String,
 }
 
+fn panic_path(db: &Path) -> std::path::PathBuf {
+    thor_core::sidecar::beside(db, PANIC_FILE)
+}
+
 pub(crate) fn read_panics(db: &Path) -> Vec<PanicRecord> {
-    std::fs::read_to_string(thor_core::sidecar::beside(db, PANIC_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(panic_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Remember that a hook panicked. Must itself never panic: every step is
-/// best effort.
-pub fn record_panic(db: &Path, event: &str, location: &str) {
-    let mut all = read_panics(db);
-    all.push(PanicRecord { at: crate::time::now_unix(), event: event.chars().take(40).collect(), location: location.chars().take(120).collect() });
-    let skip = all.len().saturating_sub(PANICS_KEPT);
-    all.drain(..skip);
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(&thor_core::sidecar::beside(db, PANIC_FILE), text);
+/// The recorded panics, taken off the panic file in the same locked step.
+pub(crate) fn take_panics(db: &Path) -> Vec<PanicRecord> {
+    if read_panics(db).is_empty() {
+        return Vec::new();
     }
+    crate::store_dir::update_json(&panic_path(db), |all: &mut Vec<PanicRecord>| std::mem::take(all)).unwrap_or_default()
 }
 
-// ----------------------------------------------------------------------- scan
+/// Remember that a hook panicked. Must itself never panic: a file that cannot be locked or
+/// written loses the record, nothing else.
+pub fn record_panic(db: &Path, event: &str, location: &str) {
+    let record = PanicRecord { at: crate::time::now_unix(), event: event.chars().take(40).collect(), location: location.chars().take(120).collect() };
+    let _ = crate::store_dir::update_json(&panic_path(db), |all: &mut Vec<PanicRecord>| {
+        all.push(record);
+        let skip = all.len().saturating_sub(PANICS_KEPT);
+        all.drain(..skip);
+    });
+}

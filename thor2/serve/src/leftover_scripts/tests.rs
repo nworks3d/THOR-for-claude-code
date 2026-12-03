@@ -147,7 +147,7 @@ fn a_script_in_thors_own_store_folder_is_not_noted_or_held() {
     // A note made by an older build is not held either.
     let mut book = Book::new();
     book.insert("s2".into(), SessionRecord { at: NOW, files: vec![own.display().to_string()], ..Default::default() });
-    write_book(&fx.db, &book);
+    std::fs::write(book_path(&fx.db), serde_json::to_string(&book).unwrap()).unwrap();
     assert_eq!(hold_reason(&fx.db, "s2", mtime(&own) + 3_600), None);
 }
 
@@ -500,13 +500,13 @@ fn writes_by_an_agent_and_the_turn_end_never_lose_each_others_changes() {
     assert_eq!(asked, 1, "first.py is asked about exactly once");
     let record = read_book(&fx.db).remove("s1").unwrap();
     assert_eq!(record.files.len(), 41, "no noted file is lost");
-    assert!(!fx.db.parent().unwrap().join(LOCK_FILE).exists(), "the lock is released");
+    assert!(!store_dir::lock_path_of(&book_path(&fx.db)).exists(), "the lock is released");
 }
 
 #[test]
 fn a_lock_left_by_a_dead_hook_does_not_stop_the_note() {
     let fx = fixture();
-    let lock = fx.db.parent().unwrap().join(LOCK_FILE);
+    let lock = store_dir::lock_path_of(&book_path(&fx.db));
     // A lock a hook that died left long ago (a foreign process id, a modified time an hour ago):
     // its age says the holder is gone, so the note takes it over and is written.
     std::fs::write(&lock, (std::process::id() + 1).to_string()).unwrap();

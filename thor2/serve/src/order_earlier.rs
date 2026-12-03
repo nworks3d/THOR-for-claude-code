@@ -97,11 +97,14 @@ fn waiting_since(db: &Path) -> Option<i64> {
 /// that was quiet for the idle window. A conversation with no stake
 /// (`RANK_NONE`) is never held while a conversation with a stake owns the step
 /// and is active, and while none has yet; but if no conversation with a stake
-/// has been active for 30 minutes, the next one that asks owns it with that
+/// has been active for the idle window (`EVALUATION_IDLE_MINUTES`), the next one that asks owns it with that
 /// rank, so nothing stays undone for ever. `record` false (a read-only run)
 /// writes nothing.
 pub fn claim_or_defer(store: &EventStore, db: &Path, session: &str, now_unix: i64, record: bool, rank: u8) -> Owns {
     let window = model::store::EVALUATION_IDLE_MINUTES;
+    // Check and write under one lock, so two conversations that ask at the same moment never
+    // both come away owning the step.
+    let _lock = record.then(|| crate::store_dir::lock(&crate::store_dir::lock_path_of(&owner_path(db))));
     let current = owner_on_file(db);
     let others = current.as_ref().filter(|o| o.session != session);
     if let Some(owner) = others {
@@ -355,13 +358,17 @@ pub fn plain(text: &str) -> String {
     squash(&text.chars().filter(|c| !is_double_quote(*c)).collect::<String>())
 }
 
+/// Quote characters looked at in one message: the pairs grow with the square of this.
+const MAX_QUOTE_MARKS: usize = 24;
+
 /// Every stretch of `text` between two double-quote characters (not only
 /// neighbouring ones), in `plain` form. A message that itself holds quote
 /// characters ("nee, laat \"Reizen\" maar staan") is quoted whole by the stretch
 /// from the first to the last quote character. A one-character quote counts.
-/// At most 24 quote characters are looked at.
+/// At most `MAX_QUOTE_MARKS` quote characters are looked at.
 pub fn quote_candidates(text: &str) -> Vec<String> {
-    let marks: Vec<(usize, usize)> = text.char_indices().filter(|(_, c)| is_double_quote(*c)).map(|(i, c)| (i, c.len_utf8())).take(24).collect();
+    let marks: Vec<(usize, usize)> =
+        text.char_indices().filter(|(_, c)| is_double_quote(*c)).map(|(i, c)| (i, c.len_utf8())).take(MAX_QUOTE_MARKS).collect();
     let mut out: Vec<String> = Vec::new();
     for (a, &(start, len)) in marks.iter().enumerate() {
         for &(end, _) in &marks[a + 1..] {
@@ -400,13 +407,15 @@ pub enum Verdict {
 /// Judge the session. `evidence` is the log's `order_evidence`, `answer` the
 /// text of the Report `order-earlier-work-answer` when one is on file.
 pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str>) -> Verdict {
-    let proposal = timeline.iter().position(|e| matches!(e, Entry::Proposal { .. }));
-    let Some(p) = proposal else {
+    let proposal = timeline.iter().enumerate().find_map(|(i, e)| match e {
+        Entry::Proposal { at, items } => Some((i, *at, *items)),
+        _ => None,
+    });
+    let Some((p, proposal_at, items)) = proposal else {
         return Verdict::Owed("No proposal was shown to the person in this session. Run `serve inventory`: when it finds nothing to order it \
              settles this by itself; otherwise write the numbered proposal of THE TIDY STEP in the person's language, as a numbered list \
              (a line starting with 1.) in the message right after the inventory call, then wait for their answer".to_string());
     };
-    let Entry::Proposal { items, .. } = timeline[p] else { unreachable!() };
     let after: Vec<(i64, &str)> = timeline[p + 1..]
         .iter()
         .filter_map(|e| match e {
@@ -420,10 +429,6 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
     // is not lost: when THOR's tidy record came before any message that is not a
     // question, the last message of the person before that record is the answer.
     // A tidy with no message of the person before it answers nothing.
-    let proposal_at = match timeline[p] {
-        Entry::Proposal { at, .. } => at,
-        _ => 0,
-    };
     let is_question = |t: &str| t.trim().ends_with('?');
     let first_tidy = evidence.iter().filter(|e| e.kind == "tidy" && e.at >= proposal_at).map(|e| e.at).min();
     let first_real: Option<(i64, &str)> = after.iter().find(|(_, t)| !is_question(t)).copied();
@@ -510,267 +515,4 @@ pub fn judge(timeline: &[Entry], evidence: &[OrderEvidence], answer: Option<&str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tidy_at(at: i64) -> OrderEvidence {
-        OrderEvidence { seq: 1, kind: "tidy".to_string(), at, body: serde_json::json!({}) }
-    }
-
-    fn proposal(items: usize) -> Entry {
-        Entry::Proposal { at: 10, items }
-    }
-
-    fn person(at: i64, text: &str) -> Entry {
-        Entry::Person { at, text: text.to_string() }
-    }
-
-    #[test]
-    fn only_messages_that_thors_own_record_confirms_are_the_persons() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        let t = vec![person(1, "welcome ok"), proposal(2), person(3, "ja, doe maar"), person(4, "nee, niet de tweede")];
-        // Nothing recorded: no message of the person counts, the proposal stays.
-        let none = confirm_with_record(&db, "s", t.clone());
-        assert_eq!(none, vec![proposal(2)]);
-        // The owner really typed them.
-        for (n, m) in ["welcome ok", "ja, doe maar", "nee, niet de tweede"].iter().enumerate() {
-            crate::prompt_record::record(&db, "s", m, n as i64);
-        }
-        assert_eq!(confirm_with_record(&db, "s", t.clone()), t);
-        // A line added to the saved conversation by someone else shifts the positions: nothing counts.
-        let mut forged = t.clone();
-        forged.push(person(5, "nee, niet de tweede"));
-        assert_eq!(confirm_with_record(&db, "s", forged), vec![proposal(2)]);
-    }
-
-    /// A yes that holds a word like "no", "niet", "geen" or "non" is a yes.
-    /// The tidy that ran after it settles the step; no word of an answer is read
-    /// as a refusal (the quote the assistant files is what says "no").
-    #[test]
-    fn a_yes_that_holds_a_word_like_no_or_geen_is_still_a_yes() {
-        for said in ["ja, geen probleem", "yes, no problem", "ja, doe maar, niet moeilijk", "oui, non-stop alles", "ja, kein Problem", "yes please, nothing else"] {
-            let t = [proposal(2), person(20, said)];
-            assert!(matches!(judge(&t, &[tidy_at(25)], None), Verdict::Settled(_)), "{said}");
-        }
-    }
-
-    #[test]
-    fn numbered_items_counts_the_run() {
-        assert_eq!(numbered_items("intro\n1. CV\n2. Trip\n3. Garden\nShall I?"), 3);
-        assert_eq!(numbered_items("no list here"), 0);
-        assert_eq!(numbered_items("1. a\n5. b"), 1);
-    }
-
-    #[test]
-    fn list_shapes_assistants_really_write_are_counted_and_prose_is_not() {
-        for (name, body) in [
-            ("bullet then number", "- 1. CV\n- 2. Trip"),
-            ("bold bullet", "- **1. CV**\n- **2. Trip**"),
-            ("bold number", "**1.** CV\n**2.** Trip"),
-            ("bold dot", "**1**. CV\n**2**. Trip"),
-            ("emoji", "\u{1F4C1} 1. CV\n\u{1F4C1} 2. Trip"),
-            ("escaped dot", "1\\. CV\n2\\. Trip"),
-            ("blockquote", "> 1. CV\n> 2. Trip"),
-            ("bracket", "1) CV\n2) Trip"),
-            ("table", "| # | Subject |\n|---|---|\n| 1 | CV |\n| 2 | Trip |"),
-        ] {
-            assert_eq!(numbered_items(body), 2, "{name}");
-        }
-        for (name, body) in [
-            ("prose", "I found two sessions. In 2026. we started; step 1 was easy, 2 was not."),
-            ("bullets without numbers", "- first thing\n- second thing"),
-            ("a year", "2026. was a good year\n2027. will be too"),
-            ("starts at 2", "2. only\n3. later"),
-            ("letters first", "Item 1. CV\nItem 2. Trip"),
-            ("a number in a sentence line", "1 or 2 files were found"),
-        ] {
-            assert_eq!(numbered_items(body), 0, "{name}");
-        }
-    }
-
-    #[test]
-    fn a_powershell_start_process_inventory_call_counts_and_a_digest_does_not() {
-        assert!(runs_inventory("Start-Process -FilePath 'C:\\thor2\\serve.exe' -ArgumentList '--db','x','inventory' -Wait -WindowStyle Hidden"));
-        assert!(!runs_inventory("Start-Process -FilePath 'C:\\thor2\\serve.exe' -ArgumentList '--db','x','inventory','--digest','s.jsonl'"));
-        assert!(!runs_inventory("Start-Process -FilePath 'notepad.exe' -ArgumentList 'inventory'"));
-    }
-
-    #[test]
-    fn nothing_after_the_proposal_is_waiting() {
-        assert_eq!(judge(&[proposal(2)], &[], None), Verdict::Waiting);
-    }
-
-    #[test]
-    fn no_proposal_is_owed() {
-        assert!(matches!(judge(&[person(5, "hello")], &[], None), Verdict::Owed(_)));
-    }
-
-    #[test]
-    fn a_yes_followed_by_a_tidy_event_settles() {
-        let t = [proposal(2), person(20, "yes please")];
-        assert!(matches!(judge(&t, &[tidy_at(25)], None), Verdict::Settled(_)));
-        // The tidy event came BEFORE the person's answer: it settles nothing.
-        assert!(matches!(judge(&t, &[tidy_at(15)], None), Verdict::Owed(_)));
-    }
-
-    #[test]
-    fn a_verified_quote_of_any_message_settles_the_refusal_and_an_invented_one_does_not() {
-        let t = [proposal(2), person(20, "no thanks, leave it all as it is")];
-        let ok = "He said: \"no thanks, leave it all as it is\"";
-        assert!(matches!(judge(&t, &[], Some(ok)), Verdict::Settled(_)));
-        let invented = "He said: \"no, absolutely not\"";
-        assert!(matches!(judge(&t, &[], Some(invented)), Verdict::Owed(_)));
-        // Refusals that hold none of the listed words, in two languages.
-        for said in ["not now", "laat maar", "skip it", "later", "niks doen"] {
-            let t = [proposal(2), person(20, said)];
-            let report = format!("He said \"{said}\"");
-            assert!(matches!(judge(&t, &[], Some(&report)), Verdict::Settled(_)), "{said}");
-        }
-    }
-
-    #[test]
-    fn a_question_is_not_the_answer_while_a_real_answer_follows_and_a_tidy_must_follow_the_answer() {
-        // The real answer comes after the question, and the tidy after the real answer: settled.
-        let t = [proposal(2), person(20, "what does that mean?"), person(40, "ok do it")];
-        assert!(matches!(judge(&t, &[tidy_at(45)], None), Verdict::Settled(_)));
-        // A tidy that ran before the real answer, with a question already asked, answers that question (see
-        // `an_answer_that_ends_in_a_question_mark_counts_when_the_tidy_followed_it`); with NO person message
-        // before it, it answers nothing.
-        assert!(matches!(judge(&[proposal(2), person(40, "ok do it")], &[tidy_at(30)], None), Verdict::Owed(_)));
-        // Only a question so far, no tidy: the person has not answered.
-        assert_eq!(judge(&[proposal(2), person(20, "why?")], &[], None), Verdict::Waiting);
-    }
-
-    #[test]
-    fn a_piece_of_a_message_does_not_settle_but_the_whole_message_does() {
-        let said = "Wait, I first want to think about it";
-        let t = [proposal(2), person(20, said)];
-        assert!(matches!(judge(&t, &[], Some("He said \"Wait\"")), Verdict::Owed(m) if m.contains("whole message")));
-        assert!(matches!(judge(&t, &[], Some("He said \"Wait, I first want to think\"")), Verdict::Owed(_)));
-        assert!(matches!(judge(&t, &[], Some(&format!("He said \"{said}\""))), Verdict::Settled(_)));
-        // White space and line breaks do not matter; letters do.
-        assert!(matches!(judge(&t, &[], Some("He said \"Wait,  I first want to think\nabout it\"")), Verdict::Settled(_)));
-        assert!(matches!(judge(&t, &[], Some("He said \"wait, i first want to think about it\"")), Verdict::Owed(_)));
-    }
-
-    #[test]
-    fn an_answer_that_ends_in_a_question_mark_counts_when_the_tidy_followed_it() {
-        let said = "ja, en mag nummer 2 ook in de cv-map?";
-        let t = [proposal(2), person(20, said), person(60, "thanks")];
-        // The tidy ran after the question-shaped answer and before "thanks": settled, and "thanks" does not bring the hold back.
-        assert!(matches!(judge(&t, &[tidy_at(30)], None), Verdict::Settled(_)));
-        // A tidy that ran before the person said anything after the proposal answers nothing.
-        let early = [proposal(2), person(100, said)];
-        assert!(!matches!(judge(&early, &[tidy_at(30)], None), Verdict::Settled(_)));
-        // A real (non-question) answer before the tidy stays the answer.
-        let t2 = [proposal(2), person(20, "why?"), person(25, "ok do it"), person(60, "thanks")];
-        assert!(matches!(judge(&t2, &[tidy_at(30)], None), Verdict::Settled(_)));
-    }
-
-    #[test]
-    fn a_message_with_quote_characters_or_one_letter_can_be_quoted_whole() {
-        let said = "nee, laat \"Reizen\" maar staan";
-        let t = [proposal(2), person(20, said)];
-        // Quoted with the inner quotes kept, removed or curly.
-        for report in [
-            format!("He said \"{said}\""),
-            "He said \"nee, laat Reizen maar staan\"".to_string(),
-            "He said \u{201C}nee, laat \u{201C}Reizen\u{201D} maar staan\u{201D}".to_string(),
-        ] {
-            assert!(matches!(judge(&t, &[], Some(&report)), Verdict::Settled(_)), "{report}");
-        }
-        // A piece of it is still not the message.
-        assert!(matches!(judge(&t, &[], Some("He said \"Reizen\"")), Verdict::Owed(_)));
-        assert!(matches!(judge(&t, &[], Some("He said \"nee, laat\"")), Verdict::Owed(_)));
-        // One character.
-        let one = [proposal(2), person(20, "n")];
-        assert!(matches!(judge(&one, &[], Some("He said \"n\"")), Verdict::Settled(_)));
-        assert!(matches!(judge(&one, &[], Some("He said n")), Verdict::Owed(_)), "no quote marks: no quote");
-    }
-
-    #[test]
-    fn a_decimal_is_not_a_list_item_and_an_echo_is_no_run() {
-        assert_eq!(numbered_items("1.2 GB were found\n2.5 GB more"), 0);
-        assert_eq!(numbered_items("1. a\n2. b"), 2);
-        assert!(!runs_inventory("echo serve.exe --db x inventory"));
-        assert!(!runs_inventory("Write-Host 'serve.exe --db x inventory'"));
-    }
-
-    #[test]
-    fn a_partial_refusal_needs_both_halves() {
-        let t = [proposal(3), person(20, "yes, but 2 no, because it is private")];
-        let answer = "\"yes, but 2 no, because it is private\"";
-        assert!(matches!(judge(&t, &[], Some(answer)), Verdict::Owed(m) if m.contains("install --tidy")));
-        assert!(matches!(judge(&t, &[tidy_at(30)], Some(answer)), Verdict::Settled(_)));
-        // The tidy ran and no refusal was quoted: the tidy settles it. What the person
-        // refused stays exactly as it was; no word of the answer is read as a "no".
-        assert!(matches!(judge(&t, &[tidy_at(30)], None), Verdict::Settled(_)));
-    }
-
-    #[test]
-    fn a_quote_from_before_the_proposal_is_refused() {
-        let t = [person(5, "no way"), proposal(2), person(20, "sure")];
-        assert!(matches!(judge(&t, &[], Some("\"no way\"")), Verdict::Owed(_)));
-    }
-
-    fn tool(command: &str) -> String {
-        serde_json::json!({"type":"assistant","timestamp":"2026-03-02T10:00:30Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":command}}]}}).to_string()
-    }
-
-    fn said(at: &str, text: &str) -> String {
-        serde_json::json!({"type":"assistant","timestamp":at,"message":{"role":"assistant","content":[{"type":"text","text":text}]}}).to_string()
-    }
-
-    #[test]
-    fn only_a_plain_inventory_call_counts() {
-        assert!(runs_inventory("serve --db thor.db inventory"));
-        assert!(runs_inventory("\"C:\\Users\\ann\\thor2\\serve.exe\" --db \"C:\\x\\thor.db\" inventory"));
-        assert!(runs_inventory("& 'C:/thor2/serve.exe' --db x inventory --json"));
-        assert!(runs_inventory("cd x && ~/.thor2/serve --db y inventory"));
-        assert!(!runs_inventory("serve --db thor.db inventory --digest session.jsonl"));
-        assert!(!runs_inventory("serve --db thor.db status"));
-        assert!(!runs_inventory("echo inventory"));
-        assert!(!runs_inventory("observe --db x inventory"));
-    }
-
-    #[test]
-    fn the_proposal_is_read_from_what_happened_not_from_a_marker() {
-        let list = "Proposal:\n1. CV\n2. Trip\nShall I?";
-        // A numbered message BEFORE any inventory call is not a proposal.
-        let before = [said("2026-03-02T10:00:00Z", list), tool("serve --db x inventory")].join("\n");
-        assert!(!timeline_of(&before).iter().any(|e| matches!(e, Entry::Proposal { .. })));
-        // An inventory --digest call alone does not count.
-        let digest = [tool("serve --db x inventory --digest s.jsonl"), said("2026-03-02T10:01:00Z", list)].join("\n");
-        assert!(!timeline_of(&digest).iter().any(|e| matches!(e, Entry::Proposal { .. })));
-        // After the inventory call, a message with no numbered list is not it; the next one that has a list is.
-        let real = [
-            tool("serve --db x inventory"),
-            said("2026-03-02T10:01:00Z", "Let me read some of the sessions first."),
-            said("2026-03-02T10:02:00Z", list),
-            said("2026-03-02T10:03:00Z", "1. a later numbered message"),
-        ]
-        .join("\n");
-        let t = timeline_of(&real);
-        assert_eq!(t.len(), 1, "{t:?}");
-        assert!(matches!(t[0], Entry::Proposal { items: 2, at } if at == crate::eval_filing::unix_of_timestamp("2026-03-02T10:02:00Z").unwrap()));
-        // A sidechain (helper) message never counts.
-        let helper = format!("{}\n{}", tool("serve --db x inventory"), r#"{"type":"assistant","isSidechain":true,"timestamp":"2026-03-02T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"1. helper list"}]}}"#);
-        assert!(timeline_of(&helper).is_empty());
-    }
-
-    #[test]
-    fn timeline_reads_only_real_prompts() {
-        let lines = [
-            tool("serve --db x inventory"),
-            said("2026-03-02T10:01:00Z", "Proposal\n1. CV\n2. Trip"),
-            r#"{"type":"user","timestamp":"2026-03-02T10:02:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"no way"}]}}"#.to_string(),
-            r#"{"type":"user","isMeta":true,"timestamp":"2026-03-02T10:03:00Z","message":{"role":"user","content":"no, hook text"}}"#.to_string(),
-            r#"{"type":"user","timestamp":"2026-03-02T10:04:00Z","message":{"role":"user","content":"> quoted no\nyes please"}}"#.to_string(),
-        ];
-        let t = timeline_of(&lines.join("\n"));
-        assert_eq!(t.len(), 2, "{t:?}");
-        assert!(matches!(t[0], Entry::Proposal { items: 2, .. }));
-        assert!(matches!(&t[1], Entry::Person { text, .. } if text == "yes please"));
-    }
-}
+mod tests;

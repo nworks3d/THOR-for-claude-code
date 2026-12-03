@@ -1,4 +1,4 @@
-//! Surface 4: OPZOEKEN (explicit lookup). NOT an injection channel: this is
+//! Surface 4: explicit lookup. NOT an injection channel: this is
 //! never called on a session start, a moment of action, or a prompt - only
 //! on an explicit search/key request. Two consequences follow directly from
 //! that, per CONTRACT.md:
@@ -56,13 +56,9 @@ mod tests;
 #[cfg(test)]
 mod code_search_tests;
 
-/// The shared ranking core (A1 cosine reorder; BM25 fusion
-/// Tested directly against synthetic vectors/texts - no
-/// store, no ONNX embedder needed, since `rank_literal_and_extras` takes
-/// plain ids, a vector map and a text map. This is the ONE ranking
-/// implementation both `search_best_effort_cached` (below) and the
-/// `recall_native`/`identifier_battery_eval` eval harnesses call, so a test
-/// here covers both.
+/// Tests of the shared ranking core (`rank_literal_and_extras`), directly against synthetic
+/// vectors and texts: no store and no ONNX embedder are needed, since it takes plain ids, a vector
+/// map and a text map. It is the ONE ranking implementation `search_best_effort_cached` calls.
 ///
 /// Most tests below pass `query = ""` and an empty `texts` map: an empty
 /// query tokenizes to zero terms, so `bm_norm` is 0.0 for every candidate

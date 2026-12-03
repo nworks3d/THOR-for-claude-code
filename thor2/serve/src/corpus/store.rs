@@ -22,14 +22,17 @@ pub(crate) fn append(path: &Path, lines: &[String], cap: u64, now: i64) {
         text.push_str(line);
         text.push('\n');
     }
-    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
-    if file.write_all(text.as_bytes()).is_err() {
-        return;
-    }
-    // Pruning here is the safety net only (a file a long way over its cap);
-    // the sweep's own pass keeps the files to their cap in the ordinary way.
-    if file.metadata().map(|m| m.len() > cap + cap / 4).unwrap_or(false) {
-        drop(file);
+    let over_cap = {
+        // Under the same lock as `prune_file`, so a prune's read-then-replace never swallows
+        // a line appended in between.
+        let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(path));
+        let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
+        if file.write_all(text.as_bytes()).is_err() {
+            return;
+        }
+        file.metadata().map(|m| m.len() > cap + cap / PRUNE_SLACK_DIVISOR).unwrap_or(false)
+    };
+    if over_cap {
         prune_file(path, cap, now);
     }
 }
@@ -56,7 +59,11 @@ pub fn prune_file(path: &Path, cap: u64, now: i64) {
     if crate::store_dir::is_held(path) {
         return;
     }
-    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(path));
+    let Ok(bytes) = std::fs::read(path) else { return };
+    // A line that is not valid text is kept with its bad bytes replaced: stopping there would
+    // drop every line after it.
+    let text = String::from_utf8_lossy(&bytes);
     let from = now - KEEP_DAYS * 86_400;
     // A call that two transcripts both hold (a resumed session copies the
     // lines before it) is kept once.
@@ -199,7 +206,7 @@ pub fn select_calls_until(
     for (line, len) in crate::attest::text_lines_with_len(std::io::BufReader::new(file)) {
         read_bytes += len;
         lines_read += 1;
-        if lines_read.is_multiple_of(512) && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines_read.is_multiple_of(u64::from(LINES_PER_CLOCK_CHECK)) && deadline.is_some_and(|d| Instant::now() >= d) {
             stopped = Some(ScanStopped { read_bytes, file_bytes, calls_seen });
             break;
         }
@@ -253,9 +260,7 @@ pub(crate) fn time_of_line(line: &str) -> Option<i64> {
 pub fn count_calls(db: &Path, now: i64) -> u64 {
     let Ok(file) = std::fs::File::open(calls_path(db)) else { return 0 };
     let from = now - KEEP_DAYS * 86_400;
-    std::io::BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
+    crate::attest::text_lines(std::io::BufReader::new(file))
         .filter(|l| l.starts_with("{\"k\":\"c\""))
         .filter(|l| time_of_line(l).is_none_or(|t| t >= from))
         .count() as u64
@@ -281,8 +286,7 @@ pub fn for_each_call_patched(
     let Ok(file) = std::fs::File::open(&path) else { return scanned };
     let needle = after.map(|id| format!("{{\"k\":\"c\",\"id\":{}", serde_json::Value::String(id.to_string())));
     let mut seen: HashSet<String> = HashSet::new();
-    for line in std::io::BufReader::new(file).lines() {
-        let Ok(line) = line else { break };
+    for line in crate::attest::text_lines(std::io::BufReader::new(file)) {
         if !line.starts_with("{\"k\":\"c\"") {
             continue;
         }
@@ -309,8 +313,7 @@ pub fn for_each_call_patched(
 pub(crate) fn patches_of(path: &Path) -> HashMap<String, CallRow> {
     let mut out: HashMap<String, CallRow> = HashMap::new();
     let Ok(file) = std::fs::File::open(path) else { return out };
-    for line in std::io::BufReader::new(file).lines() {
-        let Ok(line) = line else { break };
+    for line in crate::attest::text_lines(std::io::BufReader::new(file)) {
         if !line.starts_with("{\"k\":\"r\"") {
             continue;
         }
@@ -345,21 +348,18 @@ pub fn load_replies(db: &Path, now: i64) -> Vec<ReplyRow> {
     let Ok(file) = std::fs::File::open(replies_path(db)) else { return Vec::new() };
     // A reply that a live Stop recorded and a back-fill read again is one
     // reply: the same session, the same text, within two minutes.
-    let mut seen: Vec<(String, u64, i64)> = Vec::new();
-    std::io::BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
+    let mut seen: HashMap<(String, String), Vec<i64>> = HashMap::new();
+    crate::attest::text_lines(std::io::BufReader::new(file))
         .filter_map(|l| serde_json::from_str::<ReplyRow>(&l).ok())
         .filter(|r| r.t >= from)
         .filter(|r| {
-            let digest = r.reply.bytes().fold(14_695_981_039_346_656_037u64, |h, b| (h ^ u64::from(b)).wrapping_mul(1_099_511_628_211));
-            let twin = seen.iter().any(|(s, d, t)| *s == r.s && *d == digest && (t - r.t).abs() <= 120);
+            let times = seen.entry((r.s.clone(), crate::sweep::fnv(&r.reply))).or_default();
+            let twin = times.iter().any(|t| (t - r.t).abs() <= TWIN_REPLY_SECS);
             if !twin {
-                seen.push((r.s.clone(), digest, r.t));
+                times.push(r.t);
             }
             !twin
         })
         .collect()
 }
 
-// ------------------------------------------------------- reading a transcript

@@ -34,7 +34,7 @@ env:
   CARGO_TERM_COLOR: always
   # The programs a user actually needs. The rest of the tree is maintenance and
   # measurement tooling that only makes sense inside a checkout, so it is
-  # deliberately NOT shipped: apply_pins, fake_judge, import_noise,
+  # deliberately NOT shipped: fake_judge, import_noise,
   # repair_project, restore_attribution, verify.
   SHIPPED_BINS: install doctor serve mcp codeindex backup sync migrate backfill_teeth
 

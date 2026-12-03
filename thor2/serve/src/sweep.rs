@@ -3,12 +3,10 @@
 //! 30 days (`corpus`), through the very functions the hook uses
 //! (`guard_verdict::pre_tool_in`, `respond::guard_verdict_in_turn`).
 //!
-//! WHY. The owner's standard: THOR must work whatever kind of
-//! work is done, without him hunting for defects. Two one-off sweeps that day
-//! replayed 146,000 real calls and 6,600 real replies and found twelve rules
-//! with false blocks and 21 false answer-guard triggers that no review had
-//! shown. This module makes that sweep a check THOR runs itself: at every
-//! evaluation start, in `doctor`, at write time and as `serve sweep`.
+//! WHY. THOR must work whatever kind of work is done, without the owner hunting for defects.
+//! Rules that block calls which were fine, and answer-guard entries that fire on replies which
+//! were fine, show up only when they are tried against real calls and replies, so THOR runs that
+//! check itself: at every evaluation start, in `doctor`, at write time and as `serve sweep`.
 //!
 //! WHAT IT REPORTS, per rule: it would refuse K of N real calls; R of those
 //! ran fine. "Ran fine" is evidence, never a verdict - two heuristics, both
@@ -39,9 +37,9 @@
 //! TIME-BOXED: a run stops at its budget and the state says where it stopped;
 //! the next run - an evaluation, doctor, `serve sweep` - carries on from there.
 //!
-//! KNOWN LIMIT: the command arm of the hook names the FIRST rule that refuses
-//! a call, so a rule hidden behind another on the same call shows up when the
-//! first is fixed (a `requires` arm names them all).
+//! The command arm of the hook names the FIRST rule that refuses a call, so a rule hidden
+//! behind another on the same call shows up when the first is fixed (a `requires` arm names
+//! them all).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -64,3 +62,6 @@ pub use rows::*;
 pub use calls::*;
 pub use replies::*;
 pub use report::*;
+
+#[cfg(test)]
+mod tests;

@@ -45,3 +45,41 @@ fn a_text_is_cut_and_the_call_is_marked() {
     scrubbed(&serde_json::json!({"command": "ls"}), STRING_CLIP, &mut cut);
     assert!(!cut);
 }
+
+#[test]
+fn a_line_that_is_not_text_does_not_end_the_reading() {
+    let (_dir, db) = corpus_with_calls(2);
+    let mut bytes = std::fs::read(calls_path(&db)).unwrap();
+    bytes.extend_from_slice(b"{\"k\":\"c\",\"id\":\"bad\",\"t\":1800000000,\"tool\":\"\xff\xfe\"}\n");
+    bytes.extend_from_slice(b"{\"k\":\"c\",\"id\":\"after\",\"t\":1800000000,\"tool\":\"Bash\"}\n");
+    std::fs::write(calls_path(&db), bytes).unwrap();
+    assert_eq!(count_calls(&db, 1_800_000_100), 4, "the lines after the bad one are still counted");
+    prune_file(&calls_path(&db), CALLS_CAP_BYTES, 1_800_000_100);
+    assert_eq!(count_calls(&db, 1_800_000_100), 4, "a prune keeps the lines after the bad one");
+}
+
+#[test]
+fn appends_and_prunes_from_several_threads_lose_no_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lines.jsonl");
+    let now = 1_800_000_000;
+    let cap = 1_000_000;
+    let threads: Vec<_> = (0..4)
+        .map(|n| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for i in 0..25 {
+                    append(&path, &[format!("{{\"k\":\"c\",\"id\":\"t{n}-{i}\",\"t\":{now}}}")], cap, now);
+                    if i % 5 == 0 {
+                        prune_file(&path, cap, now);
+                    }
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let kept = std::fs::read_to_string(&path).unwrap().lines().count();
+    assert_eq!(kept, 100);
+}

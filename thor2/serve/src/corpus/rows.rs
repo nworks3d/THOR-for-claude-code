@@ -42,6 +42,22 @@ pub(crate) const MAX_ROW_BYTES: usize = 48 * 1024;
 pub const FIRST_READ_BYTES: u64 = 8 * 1024 * 1024;
 /// What one Stop spends reading transcripts for the corpus.
 pub const STOP_BUDGET_MS: u64 = 1_000;
+/// A reader looks at the clock once per this many lines: often enough to stop on time, rarely
+/// enough that the clock is not the cost.
+pub(crate) const LINES_PER_CLOCK_CHECK: u32 = 256;
+/// The buffer a transcript is read through.
+pub(crate) const READ_BUFFER_BYTES: usize = 256 * 1024;
+/// How much of a transcript the first read of a back-fill takes: more than a Stop's
+/// `FIRST_READ_BYTES`, because a back-fill has the time for it.
+pub(crate) const BACKFILL_FIRST_READ_BYTES: u64 = 256 * 1024 * 1024;
+/// A back-fill reads this many files, then saves its cursor, so a budget that ends mid-way loses
+/// nothing.
+pub(crate) const BACKFILL_FILES_PER_SAVE: usize = 40;
+/// Two copies of one reply (a live Stop and a back-fill) are one when they are this close in time.
+pub(crate) const TWIN_REPLY_SECS: i64 = 120;
+/// A file may run this far over its cap (a quarter of it) before an append prunes it; the sweep
+/// keeps files to their cap in the ordinary way, so this is only the safety net.
+pub(crate) const PRUNE_SLACK_DIVISOR: u64 = 4;
 
 /// A reply is cut here (and marked `cut`; a cut reply is never replayed).
 pub const REPLY_CLIP: usize = 24_000;

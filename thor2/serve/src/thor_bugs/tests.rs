@@ -238,6 +238,11 @@ fn rules_loosened_after_refusing_edits_of_one_file_are_not_a_command_pattern() {
     assert_eq!(found[0].key, "foo");
 }
 
+/// Put `book` on disk as it is.
+fn save(db: &Path, book: &Book) {
+    std::fs::write(book_path(db), serde_json::to_string(book).unwrap()).unwrap();
+}
+
 #[test]
 fn a_sweep_hit_becomes_a_candidate_through_the_hook_function() {
     let dir = tempfile::tempdir().unwrap();
@@ -287,11 +292,11 @@ fn a_hook_panic_is_noted_once_and_taken_off_the_panic_file() {
     record_panic(&fx.db, "hook", "serve/src/live.rs:3");
     record_panic(&fx.db, "hook", "serve/src/live.rs:3");
     let mut book = Book::default();
-    scan(&fx.db, &fx.store, &mut book, T0, "v");
+    scan(&fx.db, &fx.store, &mut book, T0, "v").unwrap();
     assert_eq!(book.candidates.len(), 1, "one place, one bug");
     assert_eq!(book.candidates[0].finding.signal, Signal::HookPanic);
     assert_eq!(book.candidates[0].seen, 2);
-    scan(&fx.db, &fx.store, &mut book, T0 + 1, "v");
+    scan(&fx.db, &fx.store, &mut book, T0 + 1, "v").unwrap();
     assert_eq!(book.candidates[0].seen, 2, "the panic file was emptied by the scan");
 }
 
@@ -300,7 +305,7 @@ fn a_held_store_directory_records_no_panic_and_no_candidate() {
     let fx = Fx::new();
     let _hold = crate::store_dir::hold(&fx.db);
     record_panic(&fx.db, "hook", "serve/src/live.rs:3");
-    save(&fx.db, &Book::default());
+    add(&fx.db, hook_launch_finding("Stop", 1));
     assert!(!fx.db.parent().unwrap().join(PANIC_FILE).exists());
     assert!(!fx.db.parent().unwrap().join(FILE).exists());
 }
@@ -450,7 +455,7 @@ fn a_candidate_that_will_not_be_offered_again_is_no_open_line() {
     fx.hook_fault("toolu-1", "SessionStart", 126, false);
     write_mode(&fx.db, Mode::Release).unwrap();
     let mut book = Book::default();
-    scan(&fx.db, &fx.store, &mut book, T0, "2.6.14 (build x)");
+    scan(&fx.db, &fx.store, &mut book, T0, "2.6.14 (build x)").unwrap();
     save(&fx.db, &book);
     assert!(open_line_at(&fx.db, T0 + 3_600).is_some(), "new and fresh: open");
     assert!(open_line_at(&fx.db, T0 + OPEN_NEW_FOR_SECONDS + 1).is_none(), "new for over a week: no longer open");
@@ -544,7 +549,7 @@ fn an_install_closes_every_older_candidate_and_only_new_evidence_raises_one_agai
     write_mode(&fx.db, Mode::Release).unwrap();
     let old_build = "2.5.0 (build old)";
     let mut book = Book::default();
-    scan(&fx.db, &fx.store, &mut book, T0, old_build);
+    scan(&fx.db, &fx.store, &mut book, T0, old_build).unwrap();
     assert_eq!(book.candidates.len(), 2, "the old build found both");
     book.candidates[1].status = Status::Presented;
     save(&fx.db, &book);

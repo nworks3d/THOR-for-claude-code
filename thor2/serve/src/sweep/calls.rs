@@ -1,13 +1,34 @@
 use super::*;
 
+/// Calls take this share of the budget; replies take what is left.
+const CALLS_SHARE_OF_BUDGET: f64 = 0.75;
+/// The corpus is pruned once a day.
+const PRUNE_EVERY_SECS: i64 = 86_400;
+
 /// Run the sweep: replay what is new (and what a changed rule reaches), until
-/// `opts.budget` is spent, keep the state, and report.
+/// `opts.budget` is spent, keep the state, and report. The state file is held under its lock for
+/// the whole run, so two runs never replay and save over each other. A run that cannot take the
+/// state (locked by another run, unreadable, not writable) reports the state as it was on disk
+/// and says why in `Report::state_error`.
 pub fn run(db: &Path, store: &EventStore, opts: &Opts) -> Report {
     let started = Instant::now();
+    let mut report = match crate::store_dir::update_json(&state_path(db), |state: &mut State| run_on(db, store, opts, state, started)) {
+        Ok(report) => report,
+        Err(e) => {
+            let mut report = build_report(store, &load_state(db));
+            report.state_error = Some(e.to_string());
+            report
+        }
+    };
+    report.took_ms = started.elapsed().as_millis();
+    report.recording_off = !crate::plan::recording_on(db);
+    report
+}
+
+fn run_on(db: &Path, store: &EventStore, opts: &Opts, state: &mut State, started: Instant) -> Report {
     let deadline = started + opts.budget;
-    let mut state = load_state(db);
     if state.v != STATE_VERSION {
-        state = State { v: STATE_VERSION, engine: crate::BUILD_ID.to_string(), full_at: opts.now, ..State::default() };
+        *state = State { v: STATE_VERSION, engine: crate::BUILD_ID.to_string(), full_at: opts.now, ..State::default() };
     } else if state.engine != crate::BUILD_ID || opts.full || opts.now - state.full_at > FULL_EVERY_SECS {
         // Everything is tried again - the engine may decide differently, a
         // project may have been registered - but what the sweep found stays
@@ -21,22 +42,18 @@ pub fn run(db: &Path, store: &EventStore, opts: &Opts) -> Report {
         state.replies.seen.clear();
         state.replies.fps.clear();
     }
-    if opts.now - state.pruned_at > 86_400 {
+    if opts.now - state.pruned_at > PRUNE_EVERY_SECS {
         corpus::prune(db, opts.now);
         state.pruned_at = opts.now;
     }
     let mut covered = Covered { complete: true, ..Covered::default() };
-    // Calls take three quarters of the time; replies what is left.
-    let calls_deadline = started + opts.budget.mul_f64(0.75);
+    let calls_deadline = started + opts.budget.mul_f64(CALLS_SHARE_OF_BUDGET);
     let rules = refusing_rules_of(store);
     sweep_calls(db, store, &rules, &mut state.calls, calls_deadline.min(deadline), opts.now, &mut covered);
     sweep_replies(db, &mut state.replies, deadline, opts.now, &mut covered);
     state.last_run = opts.now;
-    save_state(db, &state);
-    let mut report = build_report(store, &state);
+    let mut report = build_report(store, state);
     report.covered = covered;
-    report.took_ms = started.elapsed().as_millis();
-    report.recording_off = !crate::plan::recording_on(db);
     report
 }
 
@@ -311,5 +328,3 @@ pub(crate) fn main_pass(db: &Path, store: &EventStore, state: &mut CallState, de
         !hit.occ.is_empty()
     });
 }
-
-// ------------------------------------------------------------------- replies

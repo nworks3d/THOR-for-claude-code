@@ -26,11 +26,15 @@ pub struct ScopeEntry {
     /// orientations, the code lane rather than the library.
     ///
     /// Counted separately but never left out of the total, because the
-    /// catalogue and `in_scope` have to agree about how big a scope is.
-    /// before this field existed:
-    /// the catalogue announced 42 for a scope that opened to 54 items, and a
+    /// catalogue and `in_scope` have to agree about how big a scope is: a
     /// count that disagrees with the thing it counts is worse than no count.
     pub fireable: usize,
+}
+
+impl ScopeEntry {
+    fn new(scope: String) -> ScopeEntry {
+        ScopeEntry { scope, registers: Vec::new(), documents: 0, fireable: 0 }
+    }
 }
 
 /// Every address the memory can be asked for by name.
@@ -43,10 +47,8 @@ pub struct Catalog {
     pub unscoped: usize,
 }
 
-/// THE DOOR THAT WAS MISSING. 2
-/// `Lookup` items out of 3523, and neither had ever been served. Not because
-/// they were wrong - because `search` filters `Lookup` out by design (it
-/// answers only to its own exact key) and nothing could ask which keys exist.
+/// THE DOOR TO DISCOVER A REGISTER BY. `search` filters `Lookup` out by design (a register answers
+/// only to its own exact key), so without a catalogue nothing could ask which keys exist.
 /// A holder nobody can discover is a write-only holder.
 ///
 /// Read-only, and complete by construction: one pass over the live items, the
@@ -67,13 +69,7 @@ pub fn catalog(store: &EventStore) -> Catalog {
                 let scope = key.split_whitespace().next().unwrap_or(&key).to_string();
                 let rows: Vec<&str> = li.item.text.lines().filter(|l| !l.trim().is_empty()).collect();
                 let dates: Vec<String> = rows.iter().filter_map(|l| leading_date(l)).collect();
-                by_scope.entry(scope.clone()).or_insert_with(|| ScopeEntry {
-                    scope,
-                    registers: Vec::new(),
-                    documents: 0,
-                    fireable: 0,
-                });
-                let entry = by_scope.get_mut(key.split_whitespace().next().unwrap_or(&key)).expect("just inserted");
+                let entry = by_scope.entry(scope.clone()).or_insert_with(|| ScopeEntry::new(scope));
                 entry.registers.push(Register {
                     key,
                     id: li.id.clone(),
@@ -84,15 +80,7 @@ pub fn catalog(store: &EventStore) -> Catalog {
             }
             Kind::Report | Kind::Chunk => match li.item.project.as_deref() {
                 Some(p) if !p.trim().is_empty() => {
-                    by_scope
-                        .entry(p.to_string())
-                        .or_insert_with(|| ScopeEntry {
-                            scope: p.to_string(),
-                            registers: Vec::new(),
-                            documents: 0,
-                            fireable: 0,
-                        })
-                        .documents += 1;
+                    by_scope.entry(p.to_string()).or_insert_with(|| ScopeEntry::new(p.to_string())).documents += 1;
                 }
                 _ => unscoped += 1,
             },
@@ -101,15 +89,7 @@ pub fn catalog(store: &EventStore) -> Catalog {
             // holds them must say so rather than quietly leave them out.
             _ => match li.item.project.as_deref() {
                 Some(p) if !p.trim().is_empty() => {
-                    by_scope
-                        .entry(p.to_string())
-                        .or_insert_with(|| ScopeEntry {
-                            scope: p.to_string(),
-                            registers: Vec::new(),
-                            documents: 0,
-                            fireable: 0,
-                        })
-                        .fireable += 1;
+                    by_scope.entry(p.to_string()).or_insert_with(|| ScopeEntry::new(p.to_string())).fireable += 1;
                 }
                 _ => unscoped += 1,
             },
@@ -282,15 +262,11 @@ pub fn only_kind(hits: Vec<LookupHit>, kind: Kind) -> Vec<LookupHit> {
 
 /// `only_kind` for a SET of kinds, which is what a caller usually needs.
 ///
-/// WHY A SET, LEARNED IN USE. The first version took exactly one
-/// kind, and the first real consumer - a program steering a local model -
-/// broke two of its own checks on it: the fact that mattered there was an
-/// Orientation, not a Rule, so asking for rules hid it. They worked around it
-/// with two searches. That workaround is this filter's fault, not theirs: the
-/// distinction that matters is "everything that can fire at a moment" (Rule
-/// and Orientation) against the archive (Report and Chunk), and asking for
-/// that took two calls. An empty set keeps everything, so a caller can pass
-/// what it has without a branch.
+/// WHY A SET. The distinction a caller usually needs is "everything that can fire at a moment"
+/// (Rule and Orientation) against the archive (Report and Chunk), and a single kind forces two
+/// searches for it: a fact that matters is as likely an Orientation as a Rule, so asking for
+/// rules alone hides it. An empty set keeps everything, so a caller can pass what it has without
+/// a branch.
 pub fn only_kinds(hits: Vec<LookupHit>, kinds: &[Kind]) -> Vec<LookupHit> {
     if kinds.is_empty() {
         return hits;

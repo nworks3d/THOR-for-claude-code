@@ -27,16 +27,9 @@ pub(crate) fn is_expired(item: &Item, today: &str) -> bool {
     }
 }
 
-/// `search`, plus how many matches its own expiry rule held back.
-///
-/// Why: found by auditing the migration.
-/// `expires` was written, validated at the write gate, and read by NOTHING on
-/// any read path - the same stored-and-ignored shape as the project field.
-/// The live store holds 169 items carrying an expiry, 77 of them already
-/// past it, so a search returned settled and superseded answers ranked
-/// exactly like current ones. "Old facts coming back" is one of the two
-/// complaints this whole rebuild exists to answer, and the field meant to
-/// prevent it was inert.
+/// `search`, plus how many matches its own expiry rule held back: an item whose `expires` date has
+/// passed is a settled or superseded answer, and ranking it like a current one would bring old facts
+/// back.
 ///
 /// Held back, never deleted and never hidden: `get` still shows an expired
 /// item whole, `history` still walks it, and the count comes back with every

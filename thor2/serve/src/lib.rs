@@ -13,7 +13,7 @@
 //!    `ServeInput`, then the exact same select/cap/render pipeline as
 //!    surface 2. A prompt that resolves to nothing selects nothing; there is
 //!    no ranked fallback.
-//! 4. `lookup` - OPZOEKEN: an explicit search/key request, over every
+//! 4. `lookup` - an explicit search/key request, over every
 //!    project, with archive kinds (`Report`/`Chunk`) fully participating, plus
 //!    a code search (`lookup::search_code`) with the commit and any
 //!    working-copy drift carried on every hit. Never called on its own;
@@ -30,7 +30,7 @@
 //!    silently to the same plain text match `search` always did - `status`/
 //!    `doctor` are the ones that say which mode is active, never `lookup`
 //!    itself (see `semantic_paths::mode_line`).
-//! 5. `model::gate` - SCHRIJVEN: unchanged by this crate.
+//! 5. `model::gate` - the write side, untouched by this crate.
 //!
 //! `audit` is the odd one out by design: it is a query over declared items
 //! and their `ItemServed` history (`audit::audit_rows`), not a function of
@@ -39,7 +39,7 @@
 //! person asks for first ("how many of what, how much never fired").
 //!
 //! Two failure policies apply at the channel boundary, never inside these
-//! functions (R5): `hook` (see `bin/serve.rs`) fails open - silent, exit 0,
+//! functions: `hook` (see `bin/serve.rs`) fails open - silent, exit 0,
 //! no matter what goes wrong. `check`/`why`/`audit`/`status` are human-facing
 //! tools and are allowed to report an error plainly.
 //!
@@ -145,7 +145,6 @@ pub mod other_project;
 pub mod next_turn;
 pub mod notices;
 pub mod person_line;
-pub mod pins;
 pub mod plan;
 pub mod project;
 pub mod prompt;
@@ -240,34 +239,23 @@ pub struct Served {
     pub selection: render::Selection,
 }
 
-/// Surface 2 (moment of action): a real command/file about to happen,
-/// already turned into a `ServeInput` by the caller. `live::candidates_for`
-/// narrows the candidate pool to items whose binding could possibly match
-/// `input` BEFORE parsing them, through the `item_binding` projection, when
-/// that projection is current - see its own doc comment for why this can
-/// never change the answer, only how many items get parsed to reach it; it
-/// falls back to every live item otherwise. Decay is applied right after
-/// `rank::select`, before `all` is even captured - a decayed item is not
-/// merely withheld by the cap, it never applies here at all (see `decay`'s
-/// own doc comment).
+/// The moment of action: a real command or file about to happen, already turned into a
+/// `ServeInput` by the caller. `live::candidates_for` narrows the candidate pool to items whose
+/// binding could possibly match `input` before parsing them, through the `item_binding`
+/// projection when that projection is current (it can change how many items get parsed, never the
+/// answer), and falls back to every live item otherwise. Decay is applied right after
+/// `rank::select`, before `all` is captured: a decayed item is not merely withheld by the cap, it
+/// never applies here at all (see `decay`).
 pub fn serve(store: &EventStore, input: &input::ServeInput) -> Served {
     serve_with_decay(store, input, &decay::DecayContext::load(store))
 }
 
-/// `serve` above, for a caller that is about to serve MANY inputs against
-/// one unchanging store and can therefore load the decay context once
-/// instead of once per input.
-///
-/// WHY THIS EXISTS. `DecayContext::load` must not fold the
-/// whole event log twice; it now reads one pass over the verdict events only
-/// (`usefulness::mark_folds`). That is the right trade for a single hook call and the wrong one for a
-/// probe loop: `ops::health::crowding_line` serves every resolvable anchor
-/// in every checkout, and when it gained command anchors that same day the
-/// health check went from 1m20s to 2m38s on a 163k-event store - the added
-/// time was almost entirely re-folding a log that had not changed between
-/// probes. The answer is identical either way: `serve` itself is now this
-/// function with a freshly loaded context, so there is no second copy of
-/// the serving path to drift.
+/// `serve` for a caller that is about to serve MANY inputs against one unchanging store and so
+/// loads the decay context once instead of once per input. `DecayContext::load` reads one pass
+/// over the verdict events, the right cost for one hook call and a high one for a probe loop
+/// (`ops::health::crowding_line` serves every resolvable anchor in every checkout). The answer is
+/// identical either way: `serve` is this function with a freshly loaded context, so there is no
+/// second copy of the serving path to drift.
 pub fn serve_with_decay(
     store: &EventStore,
     input: &input::ServeInput,
@@ -287,7 +275,7 @@ pub fn serve_from_candidates(candidates: &[live::LiveItem], input: &input::Serve
     Served { all, selection }
 }
 
-/// Surface 3 (per prompt): the raw prompt text is resolved to a `ServeInput`
+/// The prompt: the raw prompt text is resolved to a `ServeInput`
 /// via `prompt::resolve` first - the ONLY difference from `serve()` above.
 /// A prompt that resolves to no moment and no declared target produces an
 /// empty `ServeInput`, and `rank::select` on an empty input selects nothing:
@@ -296,10 +284,7 @@ pub fn serve_from_candidates(candidates: &[live::LiveItem], input: &input::Serve
 pub fn serve_prompt(store: &EventStore, prompt_text: &str) -> Served {
     let candidates = live::live_items(store);
     let input = prompt::resolve(prompt_text, &candidates);
-    let decay = decay::DecayContext::load(store);
-    let all = decay::retain_live_at(rank::select(&candidates, &input), &decay, &input);
-    let selection = render::cap(all.clone());
-    Served { all, selection }
+    serve_from_candidates(&candidates, &input, &decay::DecayContext::load(store))
 }
 
 #[cfg(test)]

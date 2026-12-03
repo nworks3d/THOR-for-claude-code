@@ -201,18 +201,9 @@ pub struct State {
     pub replies: ReplyState,
 }
 
+/// The state as it is on disk, for a reader. A run changes it only through `run`, under the lock.
 pub fn load_state(db: &Path) -> State {
     std::fs::read_to_string(state_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-pub(crate) fn save_state(db: &Path, state: &State) {
-    let path = state_path(db);
-    if crate::store_dir::is_held(&path) {
-        return;
-    }
-    if let Ok(text) = serde_json::to_string(state) {
-        let _ = crate::store_dir::write(&path, text);
-    }
 }
 
 // --------------------------------------------------------------- the judge

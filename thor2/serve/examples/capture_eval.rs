@@ -12,11 +12,13 @@
 //! nothing here that could touch the live store or a copy of it.
 //!
 //! Run (from the `thor2` workspace root):
-//!   cargo run --example capture_eval
+//!   cargo run --release -p serve --example capture_eval            (the tuning sets)
+//!   cargo run --release -p serve --example capture_eval -- fresh   (the fresh hold-out sets)
 //!
-//! Both JSON paths, and the rulebook path, can be overridden via env vars
-//! (CAPTURE_EVAL_DECISIONS / CAPTURE_EVAL_NEAR_MISS / CAPTURE_EVAL_RULEBOOK)
-//! for pointing this at a different set without editing this file.
+//! The fresh sets are arrays of `{"id", "prompt", "class"}` objects, the tuning sets are plain
+//! strings (decisions) and `{"text", "class"}` objects (near misses); both shapes are read.
+//! Both JSON paths and the rulebook path can be overridden with CAPTURE_EVAL_DECISIONS /
+//! CAPTURE_EVAL_NEAR_MISS / CAPTURE_EVAL_RULEBOOK.
 
 use serde_json::Value;
 use serve::capture;
@@ -29,16 +31,18 @@ fn rulebook_path() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../guard-capture-rulebook.example.json")))
 }
 
+fn fresh() -> bool {
+    std::env::args().nth(1).as_deref() == Some("fresh")
+}
+
 fn decisions_path() -> PathBuf {
-    std::env::var("CAPTURE_EVAL_DECISIONS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/eval/capture-eval-decisions.json")))
+    let file = if fresh() { "capture-eval-fresh-decisions.json" } else { "capture-eval-decisions.json" };
+    std::env::var("CAPTURE_EVAL_DECISIONS").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval").join(file))
 }
 
 fn near_miss_path() -> PathBuf {
-    std::env::var("CAPTURE_EVAL_NEAR_MISS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/eval/capture-eval-near-miss.json")))
+    let file = if fresh() { "capture-eval-fresh-nearmiss.json" } else { "capture-eval-near-miss.json" };
+    std::env::var("CAPTURE_EVAL_NEAR_MISS").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("eval").join(file))
 }
 
 fn load_strings(path: &std::path::Path) -> Vec<String> {
@@ -47,7 +51,12 @@ fn load_strings(path: &std::path::Path) -> Vec<String> {
     v.as_array()
         .unwrap_or_else(|| panic!("{} is not a JSON array", path.display()))
         .iter()
-        .map(|x| x.as_str().unwrap_or_else(|| panic!("non-string entry in {}", path.display())).to_string())
+        .map(|x| {
+            x.as_str()
+                .or_else(|| x.get("prompt").and_then(Value::as_str))
+                .unwrap_or_else(|| panic!("entry is neither a string nor an object with a 'prompt' in {}", path.display()))
+                .to_string()
+        })
         .collect()
 }
 
@@ -64,7 +73,7 @@ fn load_near_miss(path: &std::path::Path) -> Vec<NearMiss> {
         .iter()
         .map(|x| NearMiss {
             class: x.get("class").and_then(|c| c.as_str()).unwrap_or("(no class)").to_string(),
-            text: x.get("text").and_then(|c| c.as_str()).unwrap_or("").to_string(),
+            text: x.get("text").or_else(|| x.get("prompt")).and_then(|c| c.as_str()).unwrap_or("").to_string(),
         })
         .collect()
 }
@@ -78,7 +87,7 @@ fn main() {
     let decisions = load_strings(&decisions_path());
     let near_miss = load_near_miss(&near_miss_path());
 
-    println!("Capture guard acceptance measurement (SPEC-ENFORCEMENT.md section 4)");
+    println!("Capture guard {} measurement (SPEC-ENFORCEMENT.md section 4)", if fresh() { "FRESH HOLD-OUT" } else { "acceptance" });
     println!("rulebook   : {} ({rule_count} rule(s))", rulebook_path.display());
     println!("decisions  : {} (n={})", decisions_path().display(), decisions.len());
     println!("near-miss  : {} (n={})", near_miss_path().display(), near_miss.len());
@@ -122,7 +131,7 @@ fn main() {
     let mut false_block_total = 0usize;
     let mut false_flag_any_tier_total = 0usize;
     let mut by_class: BTreeMap<String, (usize, usize)> = BTreeMap::new(); // class -> (false_block, total)
-    let mut false_block_examples: Vec<(String, String)> = Vec::new();
+    let mut false_block_examples: Vec<(String, String, String)> = Vec::new();
     for nm in &near_miss {
         let entry = by_class.entry(nm.class.clone()).or_insert((0, 0));
         entry.1 += 1;
@@ -131,7 +140,7 @@ fn main() {
                 false_block_total += 1;
                 false_flag_any_tier_total += 1;
                 entry.0 += 1;
-                false_block_examples.push((nm.class.clone(), nm.text.clone()));
+                false_block_examples.push((nm.class.clone(), nm.text.clone(), d.rule_id.clone()));
             }
             Some(_) => {
                 // warn tier: noise, not a turn-ending false BLOCK, but still
@@ -160,8 +169,8 @@ fn main() {
     if !false_block_examples.is_empty() {
         println!();
         println!("false-blocked near-miss prompts:");
-        for (class, text) in &false_block_examples {
-            println!("  [{class}] {text}");
+        for (class, text, rule_id) in &false_block_examples {
+            println!("  [{class}] (rule: {rule_id}) {text}");
         }
     }
 }

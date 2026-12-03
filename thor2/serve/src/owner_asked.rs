@@ -106,6 +106,8 @@ pub fn can_yield(store: &EventStore, rule_ids: &[String]) -> bool {
 const GRANTS_SUFFIX: &str = ".owner-asked.json";
 /// How long a refused call can still be let through, in seconds.
 pub const GRANT_WINDOW_SECS: i64 = 30 * 60;
+// `grant_note` tells the assistant this window is half an hour.
+const _: () = assert!(GRANT_WINDOW_SECS == 30 * 60);
 /// How many refused calls are kept per session.
 const KEPT_PER_SESSION: usize = 8;
 
@@ -126,20 +128,17 @@ fn grants_path(db: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Read, change and write the grants under their lock; sessions and calls past the window go.
+/// `None` when the file cannot be read or written, or the lock was not taken: nothing was
+/// persisted then, and no caller may act as if it was.
 fn update_grants<R>(db: &std::path::Path, now: i64, change: impl FnOnce(&mut Grants) -> R) -> Option<R> {
-    let path = grants_path(db);
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
-    let mut all: Grants = crate::store_dir::read_json_for_update(&path)?.unwrap_or_default();
-    let before = all.clone();
-    for calls in all.values_mut() {
-        calls.retain(|c| (0..=GRANT_WINDOW_SECS).contains(&(now - c.at)));
-    }
-    all.retain(|_, calls| !calls.is_empty());
-    let out = change(&mut all);
-    if all != before {
-        let _ = crate::store_dir::write(&path, serde_json::to_string(&all).ok()?);
-    }
-    Some(out)
+    crate::store_dir::update_json(&grants_path(db), |all: &mut Grants| {
+        for calls in all.values_mut() {
+            calls.retain(|c| (0..=GRANT_WINDOW_SECS).contains(&(now - c.at)));
+        }
+        all.retain(|_, calls| !calls.is_empty());
+        change(all)
+    })
+    .ok()
 }
 
 /// What one call is, for finding it again when it is repeated unchanged: its tool and input.
@@ -274,6 +273,27 @@ mod tests {
         let other = json!({ "command": "echo \"open the login page\" # owner asked:\n\"on the next line\"" });
         assert!(quotes_in(Some(&other)).is_empty(), "{:?}", quotes_in(Some(&other)));
         assert!(quotes_in(None).is_empty());
+    }
+
+    /// A grant that could not be written is no grant: `grant` says `false`, so nobody is told to
+    /// repeat a call that will be refused again. Writing over a read-only file fails on Windows,
+    /// which is the way to make a write fail here; elsewhere a rename replaces it.
+    #[cfg(windows)]
+    #[allow(clippy::permissions_set_readonly_false)] // the flag is the whole mode on Windows
+    #[test]
+    fn a_grant_that_could_not_be_kept_is_not_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        remember_refused(&db, "s1", "digest", 1_000);
+        let file = grants_path(&db);
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        assert!(!grant(&db, "s1", "the owner's words", 1_001), "the words could not be kept");
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        assert!(grant(&db, "s1", "the owner's words", 1_001), "writable again: kept");
     }
 
     #[test]

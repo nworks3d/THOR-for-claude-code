@@ -56,8 +56,8 @@ pub(crate) fn owned_provenance(p: codeindex::Provenance) -> CodeProvenance {
 
 /// Search the code index at `index_db_path` for `query`, provenance against
 /// the repository at `repo_path` on every answer. This is a human-facing
-/// lookup, not an injection surface, so R5's "read and inject never speaks"
-/// does not apply - a broken index or an unreachable repository is returned
+/// lookup, not an injection surface, so the fail-open rule of the hook
+/// surfaces does not apply - a broken index or an unreachable repository is returned
 /// as a plain `Err`, never swallowed.
 pub fn search_code(
     index_db_path: &std::path::Path,
@@ -133,9 +133,6 @@ pub fn where_used(
     })
 }
 
-/// What one file defines, in line order. `Ok(None)` means the index has never
-/// seen that path at all, which a caller must report as "not indexed" - a
-/// different answer from "this file defines nothing".
 /// `path` as the code index spells it: relative to the repository, with forward
 /// slashes. An absolute path inside `repo` (what an Edit call carries), written with
 /// either slash and in any case on a system that does not tell them apart, loses
@@ -152,6 +149,9 @@ pub fn repo_relative(repo: &std::path::Path, path: &str) -> String {
     relative.trim_start_matches("./").to_string()
 }
 
+/// What one file defines, in line order. `Ok(None)` means the index has never
+/// seen that path at all, which a caller must report as "not indexed" - a
+/// different answer from "this file defines nothing".
 pub fn outline(
     index_db_path: &std::path::Path,
     path: &str,

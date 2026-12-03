@@ -34,6 +34,9 @@ pub const FILE: &str = "changelog-flow.json";
 /// The file that remembers which session was already asked about which project.
 pub const ASKED_FILE: &str = "changelog-flow-asked.json";
 
+/// How many (session, project) pairs the asked file remembers; older ones are forgotten.
+const ASKED_KEPT: usize = 200;
+
 /// The tag every flow note carries, so they can be recognised.
 pub const TAG: &str = "changelog-flow";
 
@@ -105,20 +108,17 @@ pub fn set(db: &Path, project: &str, on: bool) -> Result<Change, String> {
         return Err("this project has no name to record an answer under".to_string());
     }
     let file = path(db);
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
-    let Some(existing) = crate::store_dir::read_json_for_update::<BTreeMap<String, String>>(&file) else {
-        return Err(format!("{} could not be read, so nothing was changed", file.display()));
-    };
-    let mut map = existing.unwrap_or_default();
     let word = if on { "on" } else { "off" };
-    let before = map.get(&key).cloned();
-    if before.as_deref() == Some(word) {
-        return Ok(Change::Unchanged);
-    }
-    map.insert(key, word.to_string());
-    let text = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
-    crate::store_dir::write_durable(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
-    Ok(if before.is_none() { Change::Recorded } else { Change::Switched })
+    let mut change = Change::Unchanged;
+    crate::store_dir::update_json_durable(&file, |map: &mut BTreeMap<String, String>| {
+        let before = map.get(&key).cloned();
+        if before.as_deref() != Some(word) {
+            map.insert(key.clone(), word.to_string());
+            change = if before.is_none() { Change::Recorded } else { Change::Switched };
+        }
+    })
+    .map_err(|e| format!("{} was not changed: {e}", file.display()))?;
+    Ok(change)
 }
 
 /// Whether `id` is one of the flow notes.
@@ -163,21 +163,21 @@ pub fn commit_line(project: &str, install: &str, db: &Path) -> String {
 pub fn ask_once_this_session(db: &Path, session_id: &str, project: &str, record: bool) -> bool {
     let file = thor_core::sidecar::beside(db, ASKED_FILE);
     let entry = format!("{session_id}\t{}", key_of(project));
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
-    let mut asked: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if asked.contains(&entry) {
-        return false;
+    let seen = |asked: &Vec<String>| asked.contains(&entry);
+    if !record {
+        let asked: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        return !seen(&asked);
     }
-    if record {
-        asked.push(entry);
-        // A few hundred sessions are plenty to remember; older ones are gone.
-        let skip = asked.len().saturating_sub(200);
-        asked.drain(..skip);
-        if let Ok(text) = serde_json::to_string(&asked) {
-            let _ = crate::store_dir::write(&file, text);
+    crate::store_dir::update_json(&file, |asked: &mut Vec<String>| {
+        if seen(asked) {
+            return false;
         }
-    }
-    true
+        asked.push(entry.clone());
+        let skip = asked.len().saturating_sub(ASKED_KEPT);
+        asked.drain(..skip);
+        true
+    })
+    .unwrap_or(true)
 }
 
 #[cfg(test)]

@@ -171,5 +171,3 @@ pub fn is_inside_with(home: &Path, p: &Path, system_folds_case: bool) -> bool {
     let n = norm_with(p, system_folds_case);
     n.starts_with(&format!("{h}/"))
 }
-
-// ----------------------------------------------------------------- secrets

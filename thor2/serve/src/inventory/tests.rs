@@ -22,6 +22,7 @@ fn inventory_of(folders: Vec<FolderInfo>) -> Inventory {
         loose_files: vec![],
         loose_files_left_out: 0,
         vanished: vec![],
+        snapshot_unreadable: false,
     }
 }
 
@@ -234,4 +235,20 @@ fn secrets_are_blanked() {
     let out = redact(&format!("use {token} now"));
     assert!(!out.contains(&token));
     assert!(out.contains("[secret removed]"));
+}
+
+/// A snapshot that cannot be read must not read as "no file vanished".
+#[test]
+fn an_unreadable_snapshot_stands_in_the_way_of_nothing_to_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    std::fs::write(snapshot_path(&db), "{ not a list").unwrap();
+    let mut inv = inventory_of(vec![]);
+    apply_snapshot(&mut inv, &db);
+    assert!(inv.snapshot_unreadable);
+    assert!(!inv.nothing_to_order());
+    let mut without = inventory_of(vec![]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    apply_snapshot(&mut without, &elsewhere.path().join("thor.db"));
+    assert!(without.nothing_to_order(), "no snapshot at all keeps today's behaviour");
 }

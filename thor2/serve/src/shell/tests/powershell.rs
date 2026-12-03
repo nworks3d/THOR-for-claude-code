@@ -172,5 +172,3 @@ fn a_real_install_exe_call_is_still_seen_as_the_program() {
     let segs = segments("$src=x install.exe", Dialect::Sh);
     assert_eq!(segs[0].program, "$src=x");
 }
-
-// ------------------------------------------ matcher fixes (guard builder W1)

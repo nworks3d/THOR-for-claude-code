@@ -40,13 +40,6 @@ pub(crate) fn revise_for(store: &EventStore, item: &Item, id: &str, extra: &(Tar
     )
 }
 
-/// The rules of `store` with a route in `calls` that their bindings never
-/// reach, most calls first. Pure: reads the store and the calls, changes
-/// neither.
-pub fn probe(store: &EventStore, calls: &[CallRow]) -> Vec<RouteGap> {
-    probe_within(store, calls, None).0
-}
-
 /// What the probe found for one rule and host: how many calls, and the newest
 /// one (its place in the calls and the script it ran).
 pub(crate) struct Found {

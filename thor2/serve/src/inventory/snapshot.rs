@@ -48,9 +48,19 @@ pub fn snapshot_loose_now(db: &Path, home: &Path) -> std::io::Result<usize> {
     Ok(paths.len())
 }
 
-/// The snapshot, `None` for a store seeded before it existed (2.6.11 or older).
+/// The snapshot, `None` for a store seeded before it existed or whose snapshot cannot be read.
 pub fn read_snapshot(db: &Path) -> Option<Vec<String>> {
-    std::fs::read_to_string(snapshot_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok())
+    load_snapshot(db).ok().flatten()
+}
+
+/// The snapshot: `Ok(None)` when there is none (a store seeded before it existed), `Err` when it
+/// is there but cannot be read.
+fn load_snapshot(db: &Path) -> Result<Option<Vec<String>>, ()> {
+    match std::fs::read_to_string(snapshot_path(db)) {
+        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|_| ()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 /// Every path a tidy run moved away from (the `from` of every move in every
@@ -94,10 +104,18 @@ pub(crate) fn snapshot_age(db: &Path) -> Option<std::time::Duration> {
 /// gone and that no tidy moved, within `VANISHED_COUNTS_FOR` of the install. A
 /// store with no snapshot keeps today's behaviour.
 pub fn apply_snapshot(inv: &mut Inventory, db: &Path) {
-    let Some(snapshot) = read_snapshot(db) else { return };
+    let snapshot = load_snapshot(db);
     if snapshot_age(db).is_some_and(|age| age > VANISHED_COUNTS_FOR) {
         return;
     }
+    let snapshot = match snapshot {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return,
+        Err(()) => {
+            inv.snapshot_unreadable = true;
+            return;
+        }
+    };
     let moved = moved_by_a_tidy(db);
     inv.vanished = snapshot.into_iter().filter(|p| !Path::new(p).exists() && !moved.contains(&norm(Path::new(p)))).collect();
     // A conversation without a folder whose temporary file vanished behind the
@@ -115,7 +133,7 @@ impl Inventory {
     /// subject folder already (or left no file behind that still exists), no file
     /// lies loose, and none that was loose has vanished.
     pub fn nothing_to_order(&self) -> bool {
-        self.folders.iter().all(|f| f.ordered || f.nothing_to_move) && self.loose_files.is_empty() && self.vanished.is_empty()
+        self.folders.iter().all(|f| f.ordered || f.nothing_to_move) && self.loose_files.is_empty() && self.vanished.is_empty() && !self.snapshot_unreadable
     }
 }
 

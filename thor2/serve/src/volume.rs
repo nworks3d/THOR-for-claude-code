@@ -52,6 +52,9 @@ fn append(db: &Path, line: String, now: i64) {
     if crate::store_dir::is_held(&file) {
         return;
     }
+    // One lock for the append and the prune, so a prune's read-then-replace never swallows a
+    // line appended in between.
+    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
     let opened = std::fs::OpenOptions::new().create(true).append(true).open(&file);
     let Ok(mut opened) = opened else { return };
     if writeln!(opened, "{line}").is_err() {
@@ -63,10 +66,14 @@ fn append(db: &Path, line: String, now: i64) {
     }
 }
 
+/// Cut the file to `KEEP_DAYS`. A line is kept or dropped by its time alone, so a line of a shape
+/// this build does not read (a newer build wrote it) is kept while it is young. The caller holds
+/// the file's lock.
 fn prune(file: &Path, now: i64) {
-    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let Ok(bytes) = std::fs::read(file) else { return };
+    let text = String::from_utf8_lossy(&bytes);
     let from = now - KEEP_DAYS * 24 * 3600;
-    let kept: Vec<&str> = text.lines().filter(|l| parse(l).is_some_and(|e| e.t >= from)).collect();
+    let kept: Vec<&str> = text.lines().filter(|l| crate::corpus::line_time(l).is_some_and(|t| t >= from)).collect();
     let _ = crate::store_dir::write_always(file, format!("{}\n", kept.join("\n")));
 }
 

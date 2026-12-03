@@ -91,6 +91,9 @@ pub struct Report {
     /// The user switched recording off (`install --set-recording off`): the
     /// corpus is not being kept, so an empty report means no data, not no finding.
     pub recording_off: bool,
+    /// Why this run could not keep its state (another run holds it, it cannot be read or
+    /// written): the lines are the state as it stood on disk, and this run's work is lost.
+    pub state_error: Option<String>,
     pub covered: Covered,
     pub took_ms: u128,
 }

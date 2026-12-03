@@ -147,12 +147,28 @@ fn mode_file(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, MODE_FILE)
 }
 
-fn read_object(db: &Path) -> serde_json::Map<String, Value> {
+type Object = serde_json::Map<String, Value>;
+
+fn read_object(db: &Path) -> Object {
     std::fs::read_to_string(mode_file(db))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default()
+}
+
+/// Change the mode sidecar under its lock, keeping every key `change` leaves alone: the plan, the
+/// bug mode, the switches and the language all live in this one file. A file that cannot be read
+/// right now, or whose lock is held past the wait, is an error and stays as it was; a file that
+/// cannot be parsed is set aside as `thor-mode.json.corrupt` (`store_dir::read_json_for_update`).
+pub(crate) fn update_mode_file(db: &Path, change: impl FnOnce(&mut Object)) -> std::io::Result<()> {
+    crate::store_dir::update_json_durable(&mode_file(db), change)
+}
+
+fn set_key(db: &Path, key: &str, word: &str) -> std::io::Result<()> {
+    update_mode_file(db, |object| {
+        object.insert(key.to_string(), Value::String(word.to_string()));
+    })
 }
 
 /// The plan and who said so, `None` when nothing was ever written.
@@ -172,10 +188,10 @@ pub fn current(db: &Path) -> Plan {
 /// Write the plan into the mode sidecar, keeping every other key (the bug
 /// nudge mode lives there too).
 pub fn write(db: &Path, plan: Plan, source: PlanSource) -> std::io::Result<()> {
-    let mut object = read_object(db);
-    object.insert("plan".to_string(), Value::String(plan.word().to_string()));
-    object.insert("plan_source".to_string(), Value::String(source.word().to_string()));
-    crate::store_dir::write(&mode_file(db), Value::Object(object).to_string())
+    update_mode_file(db, |object| {
+        object.insert("plan".to_string(), Value::String(plan.word().to_string()));
+        object.insert("plan_source".to_string(), Value::String(source.word().to_string()));
+    })
 }
 
 /// Whether the weekly check is on: yes unless the user switched it off
@@ -187,9 +203,7 @@ pub fn weekly_check_on(db: &Path) -> bool {
 
 /// Switch the weekly check on or off, keeping every other key of the sidecar.
 pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
-    let mut object = read_object(db);
-    object.insert("weekly_check".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
+    set_key(db, "weekly_check", if on { "on" } else { "off" })
 }
 
 /// Whether THOR keeps the real-call corpus (`serve::corpus`): yes unless the
@@ -203,9 +217,7 @@ pub fn recording_on(db: &Path) -> bool {
 /// Switch the real-call recording on or off, keeping every other key of the
 /// sidecar.
 pub fn set_recording(db: &Path, on: bool) -> std::io::Result<()> {
-    let mut object = read_object(db);
-    object.insert("recording".to_string(), Value::String(if on { "on" } else { "off" }.to_string()));
-    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
+    set_key(db, "recording", if on { "on" } else { "off" })
 }
 
 /// The language the owner chose for replies (`install --set-language`), or
@@ -220,16 +232,14 @@ pub fn reply_language(db: &Path) -> Option<String> {
 /// every other key of the sidecar. Setting what is already set writes the same
 /// bytes again.
 pub fn set_reply_language(db: &Path, code: Option<&str>) -> std::io::Result<()> {
-    let mut object = read_object(db);
-    match code {
+    update_mode_file(db, |object| match code {
         Some(c) => {
             object.insert("language".to_string(), Value::String(c.to_string()));
         }
         None => {
             object.remove("language");
         }
-    }
-    crate::store_dir::write_durable(&mode_file(db), Value::Object(object).to_string())
+    })
 }
 
 /// Install: settle the plan from `claude_json`. A plan the user already
@@ -369,6 +379,28 @@ mod tests {
         assert!(!recording_on(&db), "another switch keeps it");
         set_recording(&db, true).unwrap();
         assert!(recording_on(&db));
+    }
+
+    /// Six writers of the one mode file (plan, switches, language, bug mode) never lose each
+    /// other's keys.
+    #[test]
+    fn concurrent_writers_of_the_mode_file_lose_no_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let handles: Vec<_> = (0..6)
+            .map(|writer| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    for n in 0..15 {
+                        set_key(&db, &format!("key-{writer}-{n}"), "x").unwrap();
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        assert_eq!(read_object(&db).len(), 6 * 15, "every key survived");
     }
 
     #[test]

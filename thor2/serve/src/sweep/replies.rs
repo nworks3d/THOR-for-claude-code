@@ -1,5 +1,9 @@
 use super::*;
 
+/// How much of an entry's reminder must appear in the reason a reply was held for, to say the
+/// guard said that reminder at the time: the start is enough, the rest may be cut or reworded.
+const REMINDER_MATCH_CHARS: usize = 60;
+
 /// One entry of the answer rulebook.
 pub(crate) struct Entry {
     id: String,
@@ -144,7 +148,7 @@ pub(crate) fn sweep_replies(db: &Path, state: &mut ReplyState, deadline: Instant
                 delivered_clean: !row.held && !row.warn && row.b == crate::BUILD_ID,
             });
             hit.fired.insert(entry.id.clone(), how.to_string());
-            if !entry.reminder.is_empty() && row.why.contains(entry.reminder.chars().take(60).collect::<String>().as_str()) {
+            if !entry.reminder.is_empty() && row.why.contains(entry.reminder.chars().take(REMINDER_MATCH_CHARS).collect::<String>().as_str()) {
                 hit.said_then.retain(|e| e != &entry.id);
                 hit.said_then.push(entry.id.clone());
             }
@@ -169,8 +173,6 @@ pub(crate) fn sweep_replies(db: &Path, state: &mut ReplyState, deadline: Instant
     covered.replies_replayed += tried;
     covered.complete &= finished;
 }
-
-// -------------------------------------------------------------------- report
 
 /// The ids of the rules the LAST sweep flagged (would refuse real calls that
 /// ran fine), from the state on disk - nothing is run. Empty when no sweep ever

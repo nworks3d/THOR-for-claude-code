@@ -120,15 +120,10 @@ pub(crate) fn resolve_meaning_setup(
         by_id.insert(li.id.clone(), LookupHit { id: li.id, item: li.item });
     }
 
-    // Text for the BM25 leg of the literal-hit reorder - item TEXT ONLY, not
-    // tags, matching exactly the configuration validated in
-    // LANE-A-IDENTIFIER-BATTERY.md (an earlier draft of this line also
-    // joined in tags, which measurably changed the ranking versus what was
-    // tuned/verified: -3.6pp hold-out recall@1, caught by a same-run
-    // cross-check against that measurement's own reimplementation before
-    // shipping - see that doc's "what remains unverified" section). A
-    // literal hit that matched only via a TAG gets an empty BM25 document
-    // (contributes 0, not dropped - it still ranks on cosine); only the
+    // Text for the BM25 leg of the literal-hit reorder: item TEXT ONLY, not tags (joining tags in
+    // measurably changed the ranking against the configuration that was tuned). A literal hit that
+    // matched only via a TAG gets an empty BM25 document (contributes 0, not dropped - it still
+    // ranks on cosine); only the
     // literal hits need this at all, extras stay cosine-only.
     let texts: HashMap<String, String> =
         literal_ids.iter().filter_map(|id| by_id.get(id).map(|h| (id.clone(), h.item.text.clone()))).collect();

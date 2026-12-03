@@ -263,5 +263,3 @@ pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
         .map(str::to_string);
     LiteralLeg { text_hits, id_hits, stem_hits, first_id, withheld }
 }
-
-// ------------------------------------------------------- surface 4: catalogue

@@ -9,21 +9,8 @@ use super::*;
 /// hook left in the summary; the transcript does not say whether it held the
 /// turn or only warned, so such a reply counts as one THOR spoke about.
 pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Instant>, ctx: &FileCtx) -> std::io::Result<RepliesSlice> {
-    let mut handle = std::fs::File::open(file)?;
-    let len = handle.metadata()?.len();
-    let mut start = if from > len { 0 } else { from };
-    let mut skip_partial = false;
-    if start == 0 && len > max_bytes {
-        start = len - max_bytes;
-        skip_partial = true;
-    }
-    handle.seek(SeekFrom::Start(start))?;
-    let mut reader = std::io::BufReader::with_capacity(256 * 1024, handle);
+    let (mut reader, at) = open_at(file, from, max_bytes)?;
     let mut buf: Vec<u8> = Vec::new();
-    let mut at = start;
-    if skip_partial {
-        at += reader.read_until(b'\n', &mut buf)? as u64;
-    }
     let mut out = RepliesSlice { complete: true, ..Default::default() };
     // The turn so far: its first line (the prompt) and every line that holds a
     // tool call, as the Response Guard reads a transcript.
@@ -42,7 +29,7 @@ pub fn read_replies(file: &Path, from: u64, max_bytes: u64, deadline: Option<Ins
         }
         consumed += n as u64;
         lines += 1;
-        if lines.is_multiple_of(256) && deadline.is_some_and(|d| Instant::now() >= d) {
+        if lines.is_multiple_of(LINES_PER_CLOCK_CHECK) && deadline.is_some_and(|d| Instant::now() >= d) {
             out.complete = false;
             consumed = turn_start.unwrap_or(line_start);
             break;
@@ -150,7 +137,11 @@ pub fn backfill_replies(db: &Path, root: &Path, files: &[PathBuf], budget: Durat
             fallback: None,
             build: String::new(),
         };
-        let Ok(slice) = read_replies(file, known.off, 256 * 1024 * 1024, Some(deadline), &ctx) else { continue };
+        // A file that cannot be read leaves the pass incomplete, so it is tried again.
+        let Ok(slice) = read_replies(file, known.off, BACKFILL_FIRST_READ_BYTES, Some(deadline), &ctx) else {
+            complete = false;
+            continue;
+        };
         complete &= slice.complete;
         for row in &slice.replies {
             if let Ok(line) = serde_json::to_string(row) {
@@ -300,16 +291,16 @@ pub fn backfill(db: &Path, root: &Path, budget: Duration, now: i64) -> Backfille
         files.extend(found.into_iter().filter(|f| std::fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|m| m >= from)));
     }
     let mut out = Backfilled { files_total: files.len(), complete: true, ..Default::default() };
-    // In slices of 40 files, so the cursor is saved as it goes and a budget
-    // that ends mid-way loses nothing.
+    // In slices of files, so the cursor is saved as it goes and a budget that ends mid-way
+    // loses nothing.
     let deadline = Instant::now() + budget;
-    for chunk in files.chunks(40) {
+    for chunk in files.chunks(BACKFILL_FILES_PER_SAVE) {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             out.complete = false;
             break;
         }
-        let done = record_files(db, root, chunk, &FilesPass { fallback_project: None, build: "", first_read_bytes: 256 * 1024 * 1024, budget: left }, now);
+        let done = record_files(db, root, chunk, &FilesPass { fallback_project: None, build: "", first_read_bytes: BACKFILL_FIRST_READ_BYTES, budget: left }, now);
         out.files_read += done.files;
         out.calls += done.calls;
         if !done.complete {

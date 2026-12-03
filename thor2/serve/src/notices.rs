@@ -1,13 +1,12 @@
 //! Info lines a session start repeats only once a day per project.
 //!
-//! Field test 6: every start repeated "working copy... is
-//! registered at..." and "N open point(s)... are the owner's to read", about
-//! 250 characters of the 9,500-byte budget each time, with nothing for the
-//! agent to do about either. They are shown at most once per day per project;
-//! `doctor` has both whenever the owner wants them.
+//! Every start would repeat "working copy... is registered at..." and "N open point(s)... are the
+//! owner's to read", about 250 characters of the 9,500-byte budget each time, with nothing for the
+//! agent to do about either. They are shown at most once per day per project; `doctor` has both
+//! whenever the owner wants them.
 //!
-//! One small file beside the store, `info-notice-log.json`: `{"<project>\t<kind>":
-//! <unix time last shown>}`. Best effort like every sidecar: a file that cannot be
+//! One small file beside the store, `info-notice-log.json`: `{"<project>\t<kind>": <unix time
+//! last shown>}`. Changed under its lock; best effort like every sidecar: a file that cannot be
 //! read or written means the line is shown, never that it is lost.
 
 use std::collections::BTreeMap;
@@ -27,20 +26,21 @@ fn path(db: &Path) -> PathBuf {
 /// last shown a day or more ago (or in the future, a clock gone wrong). With
 /// `record`, a due line is stamped shown now, so the next start stays quiet.
 pub fn due(db: &Path, project: &str, kind: &str, now: i64, record: bool) -> bool {
-    let file = path(db);
-    let mut log: BTreeMap<String, i64> =
-        std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    type Log = BTreeMap<String, i64>;
     let key = format!("{project}\t{kind}");
-    if log.get(&key).is_some_and(|last| *last <= now && now - *last < QUIET_SECONDS) {
-        return false;
+    let quiet = |log: &Log| log.get(&key).is_some_and(|last| *last <= now && now - *last < QUIET_SECONDS);
+    if !record {
+        let log: Log = std::fs::read_to_string(path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        return !quiet(&log);
     }
-    if record {
-        log.insert(key, now);
-        if let Ok(text) = serde_json::to_string(&log) {
-            let _ = crate::store_dir::write(&file, text);
+    crate::store_dir::update_json(&path(db), |log: &mut Log| {
+        let due = !quiet(log);
+        if due {
+            log.insert(key.clone(), now);
         }
-    }
-    true
+        due
+    })
+    .unwrap_or(true)
 }
 
 #[cfg(test)]

@@ -107,5 +107,3 @@ fn a_global_relative_path_anchor_still_reaches_a_file_outside_the_session_root()
     input.targets = vec![(TargetKind::Path, foreign_file.to_string_lossy().into_owned())];
     assert_eq!(select(&[c], &input).len(), 1, "a global rule must keep reaching outside the session root");
 }
-
-// --------------------------------------------------------- eligibility

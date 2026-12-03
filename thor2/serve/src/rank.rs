@@ -196,12 +196,20 @@ pub fn places_of_trigger(item: &Item, trigger: &str) -> Vec<String> {
 /// The marker a route serving's trigger carries (`record_route_trigger`).
 const VIA_MARK: &str = " (via ";
 
+/// How much of a command a recorded trigger keeps; the route that follows it must still fit the
+/// length limit a recorded trigger is held to.
+const TRIGGER_COMMAND_CHARS: usize = 240;
+
 /// The trigger a fact reached through a script is recorded with: the command
 /// as typed, then which script and what it names.
 pub fn route_trigger(command: &str, via: &str) -> String {
     // The command is cut first so the route, which comes last, always survives
     // the length limit a recorded trigger is held to.
-    let command: String = if command.chars().count() > 240 { format!("{}...", command.chars().take(240).collect::<String>()) } else { command.to_string() };
+    let command: String = if command.chars().count() > TRIGGER_COMMAND_CHARS {
+        format!("{}...", command.chars().take(TRIGGER_COMMAND_CHARS).collect::<String>())
+    } else {
+        command.to_string()
+    };
     let command = command.as_str();
     match via.split_once(" names ") {
         Some((script, literal)) => format!("{command}{VIA_MARK}{script}, names {literal})"),
@@ -345,17 +353,20 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
         })
         .collect();
 
-    hits.sort_by(|a, b| {
-        // 0. A FACT REACHED ONLY THROUGH A SCRIPT COMES AFTER EVERY FACT THE CALL
-        //    ITSELF REACHES. The route is an inference, so it never takes a
-        //    direct fact's place, whatever its weight.
-        a.via.is_some()
-            .cmp(&b.via.is_some())
+    // The keys are computed once per hit (`sort_by_cached_key`): the closeness and the place
+    // checks are not cheap, and a comparator would run them on every comparison.
+    use std::cmp::Reverse;
+    hits.sort_by_cached_key(|hit| {
+        (
+            // 0. A FACT REACHED ONLY THROUGH A SCRIPT COMES AFTER EVERY FACT THE CALL
+            //    ITSELF REACHES. The route is an inference, so it never takes a
+            //    direct fact's place, whatever its weight.
+            hit.via.is_some(),
             // 1. IRREVERSIBLE KEEPS THE TOP BAND, always. Nothing lighter may
             //    displace a warning about something that cannot be undone, whatever
             //    else is true of it. This band is what makes the rest of this
             //    ordering safe to change at all.
-            .then_with(|| irreversible(&a.item).cmp(&irreversible(&b.item)))
+            !is_irreversible(&hit.item),
             // 2. THEN THE ONE ANCHORED AT WHAT YOU ARE TOUCHING. If severity decided
             //    everything and closeness were never consulted across bands, opening the
             //    busiest file would show general warnings about deploying and none of the
@@ -366,31 +377,27 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
             //    run (`git tag`) is read before the notes that only reach the
             //    call through the broad moment it maps to (commit); otherwise the
             //    notes bound to the command itself are never shown.
-            .then_with(|| {
-                let at_a_place = |r: &RankedItem| anchored_at_a_place(&r.item) || bound_to_this_command(&r.item, input, &commands);
-                at_a_place(b).cmp(&at_a_place(a))
-            })
+            Reverse(anchored_at_a_place(&hit.item) || bound_to_this_command(&hit.item, input, &commands)),
             // 2b. AND AMONG PLACES, THE EXACT ONE FIRST. Since a directory
             //     anchor reaches the files inside it (see
             //     `normalize::target_matches`), one rule about a whole tree
             //     could otherwise sit in front of the rule about the very file
             //     being touched. The broad one still reaches you; the precise
             //     one has only this place.
-            .then_with(|| at_this_exact_place(&b.item, input).cmp(&at_this_exact_place(&a.item, input)))
+            Reverse(at_this_exact_place(&hit.item, input)),
             // 3. Then weight, as before, among items equally close.
-            .then_with(|| severity_rank(a.item.severity).cmp(&severity_rank(b.item.severity)))
+            severity_rank(hit.item.severity),
             // 3b. AT EQUAL WEIGHT, THE RULE THAT CAN REFUSE BEFORE THE NOTE THAT
             //     CAN ONLY INFORM. Measured at command `Agent`: five notes
             //     applied, four fit, and the one with a refusing check (no
             //     severity) fell out behind an informing note of the same
             //     severity, on id order alone. Severity stays the first key.
-            .then_with(|| crate::sweep::can_refuse(&b.item).cmp(&crate::sweep::can_refuse(&a.item)))
-            .then_with(|| {
-                let ca = closeness(&a.item.text, &input.context);
-                let cb = closeness(&b.item.text, &input.context);
-                cb.cmp(&ca) // higher overlap first
-            })
-            .then_with(|| a.id.cmp(&b.id)) // deterministic, never length
+            Reverse(crate::sweep::can_refuse(&hit.item)),
+            // 4. Higher overlap with the context first.
+            Reverse(closeness(&hit.item.text, &input.context)),
+            // 5. Deterministic, never length.
+            hit.id.clone(),
+        )
     });
     // NO PLACE HOLDS MORE THAN THREE STARTER NOTES. A block shows four, so the
     // owner's own first rule at a place always fits only if THOR's own starter
@@ -423,8 +430,8 @@ fn is_starter_note(item: &Item) -> bool {
 
 /// A warning about something that cannot be undone. Its own key in the
 /// ordering, so nothing lighter can ever take its place - see `select`.
-fn irreversible(item: &Item) -> bool {
-    item.severity != Some(Severity::Irreversible)
+fn is_irreversible(item: &Item) -> bool {
+    item.severity == Some(Severity::Irreversible)
 }
 
 /// Is this item anchored at the very thing being touched, rather than at a

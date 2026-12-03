@@ -57,8 +57,11 @@ pub(crate) fn is_writer(tool: &str) -> bool {
     matches!(tool, "Write" | "Edit" | "MultiEdit")
 }
 
+/// How deep into a call's input a text is looked for.
+const TEXT_DEPTH_MAX: usize = 6;
+
 pub(crate) fn text_of(value: &serde_json::Value, out: &mut String, depth: usize) {
-    if depth > 6 {
+    if depth > TEXT_DEPTH_MAX {
         return;
     }
     match value {
@@ -86,8 +89,9 @@ pub(crate) fn norm_path(path: &str) -> String {
     flat.strip_prefix("./").unwrap_or(&flat).to_string()
 }
 
+/// An absolute path as `model::checkout::is_absolute_path` reads it, or one under the home folder.
 pub(crate) fn is_absolute(path: &str) -> bool {
-    path.starts_with('/') || path.starts_with('~') || path.as_bytes().get(1) == Some(&b':')
+    model::checkout::is_absolute_path(path) || path.starts_with('~')
 }
 
 /// What Write and Edit calls put on record, by full normalised path.
