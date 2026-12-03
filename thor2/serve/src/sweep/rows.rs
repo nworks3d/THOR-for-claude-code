@@ -63,12 +63,12 @@ impl Opts {
 }
 
 /// The refusing rules of the store by id, with their fingerprints.
-pub(crate) fn refusing_rules_of(store: &EventStore) -> BTreeMap<String, (String, bool)> {
-    crate::live::live_items(store)
+pub(crate) fn refusing_rules_of(store: &EventStore) -> anyhow::Result<BTreeMap<String, (String, bool)>> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| can_refuse(&li.item))
         .map(|li| (li.id, (fingerprint(&li.item), is_owner_approval(&li.item))))
-        .collect()
+        .collect())
 }
 
 /// What a run covered.

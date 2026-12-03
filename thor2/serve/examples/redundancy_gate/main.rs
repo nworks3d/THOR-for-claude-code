@@ -439,7 +439,7 @@ fn main() -> anyhow::Result<()> {
     let mut skipped_empty_item = 0usize;
     let mut scored: Vec<Scored> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         if !live.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry an anchor that matters here
         }

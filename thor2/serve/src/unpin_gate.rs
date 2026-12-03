@@ -301,7 +301,8 @@ fn names_as_a_token(reason: &str, id: &str) -> bool {
 /// Rule 4 makes the survivor "revised in the last 30 days", so it is protected afterwards.
 /// Returns the survivor's id, or what is missing for the nearest candidate named in the reason.
 fn fold_survivor(store: &EventStore, item: &Item, reason: &str, now: i64) -> Result<String, Option<String>> {
-    let candidates: Vec<String> = crate::live::live_items(store)
+    let live = crate::live::live_items(store).map_err(|e| Some(format!("the memory could not be read ({e:#})")))?;
+    let candidates: Vec<String> = live
         .into_iter()
         .filter(|li| li.id != item.id && is_pinned(&li.item.bindings) && names_as_a_token(reason, &li.id))
         .map(|li| li.id)
@@ -607,9 +608,15 @@ pub fn witness(db: &Path, payload: &serde_json::Value, now: i64) {
     // Only what THOR's own record of the owner's prompts confirms counts (`prompt_record`).
     let pairs = crate::prompt_record::confirmed_pairs(db, Some(session), owner_pairs(Path::new(transcript)));
     // The ids of the live notes: a question that names a second one is no question about this one.
-    let live_ids: Vec<String> = thor_core::event_store::EventStore::open_existing(db)
-        .map(|store| crate::live::live_items(&store).into_iter().map(|l| l.id).collect())
-        .unwrap_or_default();
+    // No store at all holds no notes. A store whose notes cannot be read leaves no record: the
+    // check would run on no notes.
+    let live_ids: Vec<String> = match thor_core::event_store::EventStore::open_existing(db) {
+        Ok(store) => match crate::live::live_items(&store) {
+            Ok(live) => live.into_iter().map(|l| l.id).collect(),
+            Err(_) => return,
+        },
+        Err(_) => Vec::new(),
+    };
     let tool_name = payload.get("tool_name").and_then(|v| v.as_str()).unwrap_or_default();
     if !owner_quote_matches_for(asked_by(tool_name, input), because, id, &pairs, &live_ids) {
         return;

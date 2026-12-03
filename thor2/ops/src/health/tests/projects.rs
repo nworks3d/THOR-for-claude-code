@@ -103,7 +103,7 @@ fn doctor_counts_the_projects_where_standing_rules_do_not_fit() {
     }
     let opened = EventStore::open_existing(&db).unwrap();
     let expected = serve::session_start::render_for_project(
-        &serve::session_start::DoctorStart::load(&opened, &db),
+        &serve::session_start::DoctorStart::load(&opened, &db).unwrap(),
         &db,
         Some("alpha"),
         serve::time::now_unix(),

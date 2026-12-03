@@ -89,8 +89,8 @@ pub struct DoctorStart {
 }
 
 impl DoctorStart {
-    pub fn load(store: &thor_core::event_store::EventStore, _db: &std::path::Path) -> Self {
-        DoctorStart { candidates: crate::live::always_candidates(store) }
+    pub fn load(store: &thor_core::event_store::EventStore, _db: &std::path::Path) -> anyhow::Result<Self> {
+        Ok(DoctorStart { candidates: crate::live::always_candidates(store)? })
     }
 }
 

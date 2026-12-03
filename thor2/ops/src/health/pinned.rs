@@ -19,7 +19,9 @@ pub fn pinned_line(db: &Path) -> String {
         return "pinned: log unreadable, not checked".to_string();
     };
     let (served, judged) = &*folded;
-    let live = live_items_of(&store, db);
+    let Ok(live) = live_items_of(&store, db) else {
+        return "pinned: log unreadable, not checked".to_string();
+    };
     let pinned: Vec<_> = live
         .iter()
         .filter(|li| li.item.kind.can_fire())
@@ -61,7 +63,11 @@ pub fn pinned_block_lines(db: &Path) -> Vec<String> {
         Ok(store) => store,
         Err(why) => return vec![not_checked("pinned block", &why)],
     };
-    let mut projects: Vec<String> = live_items_of(&store, db)
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return vec![not_checked("pinned block", &why)],
+    };
+    let mut projects: Vec<String> = live
         .iter()
         .filter(|li| li.item.kind.can_fire() && li.item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always)))
         .filter_map(|li| li.item.project.clone())

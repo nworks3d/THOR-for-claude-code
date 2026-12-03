@@ -97,8 +97,8 @@ pub(crate) fn gaps_of(store: &EventStore, rules: &Rules, calls: &[CallRow], foun
 pub(crate) type Rules = Vec<(String, Item, Vec<Lit>)>;
 
 /// The live rules that stand for at least one host or tool, with those.
-pub(crate) fn rules_of(store: &EventStore) -> Rules {
-    crate::live::live_items(store)
+pub(crate) fn rules_of(store: &EventStore) -> anyhow::Result<Rules> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
         .map(|li| {
@@ -106,7 +106,7 @@ pub(crate) fn rules_of(store: &EventStore) -> Rules {
             (li.id, li.item, lits)
         })
         .filter(|(_, _, lits)| !lits.is_empty())
-        .collect()
+        .collect())
 }
 
 /// Every host and tool word once, lowercase: what a call or a written file is

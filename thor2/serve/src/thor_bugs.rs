@@ -205,7 +205,9 @@ fn reconcile(book: &mut Book, store: &EventStore) {
     }
     let mut reported = std::collections::HashSet::new();
     let mut resolved = std::collections::HashSet::new();
-    for live in crate::live::live_items(store) {
+    // A log that cannot be read settles no candidate; the next scan tries again.
+    let Ok(live_items) = crate::live::live_items(store) else { return };
+    for live in live_items {
         for tag in &live.item.tags {
             if let Some(fp) = tag.strip_prefix(REPORT_TAG_PREFIX) {
                 reported.insert(fp.to_string());
@@ -267,11 +269,14 @@ fn pick(book: &Book, now: i64) -> Option<usize> {
 
 /// The names the scrubber must know: the memory's project names plus this
 /// machine's user and host names.
-fn known_for(store: &EventStore) -> Known {
+///
+/// `None` when the memory cannot be read: a write-up scrubbed without the project names would
+/// carry them out, so none is offered then.
+fn known_for(store: &EventStore) -> Option<Known> {
     let mut projects: Vec<String> =
-        crate::live::live_items(store).into_iter().filter_map(|l| l.item.project).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        crate::live::live_items(store).ok()?.into_iter().filter_map(|l| l.item.project).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     projects.retain(|p| p.chars().count() >= 3);
-    Known::gather(projects)
+    Some(Known::gather(projects))
 }
 
 /// THE NUDGE OF A SESSION'S FIRST PROMPT: at most one candidate per session,
@@ -313,8 +318,8 @@ fn nudge_in(db: &Path, mode: Mode, book: &mut Book, session: &str, now: i64) -> 
         book.last_scan_unix = now;
     }
     let chosen = pick(book, now);
-    let text = chosen.map(|i| {
-        let known = known_for(&store);
+    let text = chosen.and_then(|i| {
+        let known = known_for(&store)?;
         let c = &book.candidates[i];
         let w = WriteUp {
             fingerprint: &c.fingerprint,
@@ -328,7 +333,7 @@ fn nudge_in(db: &Path, mode: Mode, book: &mut Book, session: &str, now: i64) -> 
             fix_area: &c.finding.fix_area,
             version: &c.version,
         };
-        bug_report::nudge(&w, mode, &known)
+        Some(bug_report::nudge(&w, mode, &known))
     });
     if let Some(i) = chosen {
         let c = &mut book.candidates[i];

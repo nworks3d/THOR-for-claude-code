@@ -111,13 +111,13 @@ fn a_report_opens_the_memory_once_and_folds_the_live_items_once() {
     let _doctor_run = share_one_reading_of_the_log();
     let (first, second) = (open_store(&db).unwrap(), open_store(&db).unwrap());
     assert!(Rc::ptr_eq(&first, &second), "inside a report one handle is shared");
-    let items = live_items_of(&first, &db);
-    assert!(Rc::ptr_eq(&items, &live_items_of(&second, &db)), "and one fold of the live items");
+    let items = live_items_of(&first, &db).unwrap();
+    assert!(Rc::ptr_eq(&items, &live_items_of(&second, &db).unwrap()), "and one fold of the live items");
 
     // The log grew: the next fold is a new one, never the old.
     let mut writer = EventStore::open_existing(&db).unwrap();
     writer.append_event("s", "l", "hook", EventKind::ItemServed, "another-note", None, "{}").unwrap();
-    assert!(!Rc::ptr_eq(&items, &live_items_of(&first, &db)), "an appended log is folded again");
+    assert!(!Rc::ptr_eq(&items, &live_items_of(&first, &db).unwrap()), "an appended log is folded again");
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn the_served_and_judged_fold_and_the_live_items_are_made_once_for_a_report_and_
     let _report = share_one_reading_of_the_log();
     let first = served_and_judged_of(&store, &db).unwrap();
     assert!(Rc::ptr_eq(&first, &served_and_judged_of(&store, &db).unwrap()), "the unjudged and pinned lines get one fold");
-    assert!(Rc::ptr_eq(&live_items_of(&store, &db), &live_items_of(&store, &db)));
+    assert!(Rc::ptr_eq(&live_items_of(&store, &db).unwrap(), &live_items_of(&store, &db).unwrap()));
     assert_eq!(first.0.get("some-note"), Some(&3));
 
     drop(store);

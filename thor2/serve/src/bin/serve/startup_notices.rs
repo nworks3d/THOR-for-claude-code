@@ -82,7 +82,9 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     // recovery this scan is entitled to record - see `record_stale` for
     // the day a healed proof went on being reported as broken.
     let mut scanned_ids: Vec<String> = Vec::new();
-    for li in serve::live::live_items(store).iter().filter(|li| li.item.kind.can_fire()) {
+    // The start block already told the person the memory could not be read; this scan waits.
+    let Ok(live) = serve::live::live_items(store) else { return None };
+    for li in live.iter().filter(|li| li.item.kind.can_fire()) {
         if li.item.project.as_deref() != Some(project.as_str()) {
             continue;
         }

@@ -305,7 +305,7 @@ fn main() -> anyhow::Result<()> {
     let mut fireable_total = 0usize;
     let mut candidates: Vec<Candidate> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         let item = live.item;
         if !item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry a check (gate::declare ground 12)

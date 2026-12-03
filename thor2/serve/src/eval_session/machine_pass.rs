@@ -26,7 +26,7 @@ pub(crate) fn machine_pass_until(
     crate::trace::point("pass: corpus loaded");
     let mut compared = db.as_deref().map(teeth::read_matcher_tried).unwrap_or_default();
     let compared_before = compared.len();
-    let order = candidates(store, project, start, &compared);
+    let order = candidates(store, project, start, &compared)?;
     crate::trace::point("pass: candidates listed");
     let mut machine = MachinePass { box_secs, ..MachinePass::default() };
     for (place, candidate) in order.iter().enumerate() {

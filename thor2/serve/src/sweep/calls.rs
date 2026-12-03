@@ -48,7 +48,14 @@ fn run_on(db: &Path, store: &EventStore, opts: &Opts, state: &mut State, started
     }
     let mut covered = Covered { complete: true, ..Covered::default() };
     let calls_deadline = started + opts.budget.mul_f64(CALLS_SHARE_OF_BUDGET);
-    let rules = refusing_rules_of(store);
+    let rules = match refusing_rules_of(store) {
+        Ok(rules) => rules,
+        Err(error) => {
+            let mut report = build_report(store, state);
+            report.state_error = Some(format!("the memory could not be read, so nothing was replayed ({error:#})"));
+            return report;
+        }
+    };
     sweep_calls(db, store, &rules, &mut state.calls, calls_deadline.min(deadline), opts.now, &mut covered);
     sweep_replies(db, &mut state.replies, deadline, opts.now, &mut covered);
     state.last_run = opts.now;
@@ -147,7 +154,9 @@ pub(crate) fn replay_pending(
     covered: &mut Covered,
 ) -> bool {
     let Some(pending) = state.pending.clone() else { return true };
-    let items: HashMap<String, Item> = crate::live::live_items(store).into_iter().map(|li| (li.id, li.item)).collect();
+    // A log that cannot be read replays nothing; the pending replay stays for the next run.
+    let Ok(live) = crate::live::live_items(store) else { return false };
+    let items: HashMap<String, Item> = live.into_iter().map(|li| (li.id, li.item)).collect();
     let needs: Vec<Option<Vec<Vec<String>>>> = pending.rules.keys().filter_map(|id| items.get(id)).map(needles).collect();
     // A rule with no way to narrow it can reach any row.
     let reach_all = needs.iter().any(Option::is_none);

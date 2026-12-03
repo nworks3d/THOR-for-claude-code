@@ -221,9 +221,9 @@ pub struct Folderless {
 /// Every project with at least one live rule or note (a kind that can fire) and no
 /// registered folder that still resolves to it, most notes first, then by name.
 /// The spellings of one name (case, spaces, hyphens) are counted as one project.
-pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
+pub fn folderless_projects(store: &EventStore) -> anyhow::Result<Vec<Folderless>> {
     let mut counts: Vec<(String, usize)> = Vec::new();
-    for live in crate::live::live_items(store) {
+    for live in crate::live::live_items(store)? {
         let (true, Some(project)) = (live.item.kind.can_fire(), live.item.project.as_deref()) else { continue };
         match counts.iter_mut().find(|(name, _)| model::checkout::same_project_name(name, project)) {
             Some((_, n)) => *n += 1,
@@ -236,7 +236,7 @@ pub fn folderless_projects(store: &EventStore) -> Vec<Folderless> {
         .map(|(project, notes)| Folderless { project, notes })
         .collect();
     out.sort_by(|a, b| b.notes.cmp(&a.notes).then_with(|| a.project.cmp(&b.project)));
-    out
+    Ok(out)
 }
 
 /// The folderless project the prompt names (the same whole-word matching as
@@ -255,7 +255,10 @@ pub fn folderless_named_in_prompt(store: &EventStore, prompt: &str, session_proj
     if !names_a_subject {
         return None;
     }
+    // An unreadable memory names no subject here: the prompt's own read of the memory
+    // (`serve_prompt`) is what says so.
     folderless_projects(store)
+        .ok()?
         .into_iter()
         .filter(|f| {
             let key = fold(&f.project);

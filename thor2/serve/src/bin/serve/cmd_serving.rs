@@ -62,7 +62,7 @@ pub(crate) fn cmd_check(db_path: &Path, input: &ServeInput, json: bool) {
         return;
     }
     let store = open_store_or_die(db_path);
-    let served = serve::serve(&store, input);
+    let served = read_or_die(serve::serve(&store, input));
     let command = input.command.as_deref().unwrap_or("");
     if json {
         let shown_ids: std::collections::HashSet<&str> =
@@ -103,7 +103,7 @@ pub(crate) fn why_lines(all: &[RankedItem], shown_ids: &std::collections::HashSe
 
 pub(crate) fn cmd_why(db_path: &Path, input: &ServeInput, json: bool) {
     let store = open_store_or_die(db_path);
-    let served = serve::serve(&store, input);
+    let served = read_or_die(serve::serve(&store, input));
     let command = input.command.as_deref().unwrap_or("");
     let shown_ids: std::collections::HashSet<&str> =
         served.selection.shown.iter().map(|r| r.id.as_str()).collect();
@@ -128,7 +128,7 @@ pub(crate) fn cmd_why(db_path: &Path, input: &ServeInput, json: bool) {
 pub(crate) fn cmd_session_start(db_path: &Path, project: Option<&str>) {
     let store = open_store_or_die(db_path);
     println!("project: {}", project.unwrap_or("(none - global only)"));
-    let candidates = serve::live::always_candidates(&store);
+    let candidates = read_or_die(serve::live::always_candidates(&store));
     let items = session_start::select(&candidates, project);
     match session_start::render(&items) {
         Some(block) => println!("{block}"),
@@ -143,7 +143,7 @@ pub(crate) fn cmd_session_start(db_path: &Path, project: Option<&str>) {
 /// `hook`'s UserPromptSubmit branch does that.
 pub(crate) fn cmd_prompt(db_path: &Path, text: &str) {
     let store = open_store_or_die(db_path);
-    let candidates = serve::live::live_items(&store);
+    let candidates = read_or_die(serve::live::live_items(&store));
     let input = prompt::resolve(text, &candidates);
     if input.is_empty() {
         println!("nothing resolves - no moment and no declared target was named");

@@ -246,7 +246,7 @@ pub struct Served {
 /// answer), and falls back to every live item otherwise. Decay is applied right after
 /// `rank::select`, before `all` is captured: a decayed item is not merely withheld by the cap, it
 /// never applies here at all (see `decay`).
-pub fn serve(store: &EventStore, input: &input::ServeInput) -> Served {
+pub fn serve(store: &EventStore, input: &input::ServeInput) -> anyhow::Result<Served> {
     serve_with_decay(store, input, &decay::DecayContext::load(store))
 }
 
@@ -260,9 +260,9 @@ pub fn serve_with_decay(
     store: &EventStore,
     input: &input::ServeInput,
     decay: &decay::DecayContext,
-) -> Served {
-    let candidates = live::candidates_for(store, input);
-    serve_from_candidates(&candidates, input, decay)
+) -> anyhow::Result<Served> {
+    let candidates = live::candidates_for(store, input)?;
+    Ok(serve_from_candidates(&candidates, input, decay))
 }
 
 /// `serve_with_decay` for a caller that already holds the candidate pool
@@ -281,10 +281,10 @@ pub fn serve_from_candidates(candidates: &[live::LiveItem], input: &input::Serve
 /// empty `ServeInput`, and `rank::select` on an empty input selects nothing:
 /// there is no separate "silent" branch to maintain, it falls out of the
 /// same select every other surface uses.
-pub fn serve_prompt(store: &EventStore, prompt_text: &str) -> Served {
-    let candidates = live::live_items(store);
+pub fn serve_prompt(store: &EventStore, prompt_text: &str) -> anyhow::Result<Served> {
+    let candidates = live::live_items(store)?;
     let input = prompt::resolve(prompt_text, &candidates);
-    serve_from_candidates(&candidates, &input, &decay::DecayContext::load(store))
+    Ok(serve_from_candidates(&candidates, &input, &decay::DecayContext::load(store)))
 }
 
 #[cfg(test)]
@@ -325,7 +325,7 @@ mod tests {
         }
         let mut input = input::ServeInput::default();
         input.add_moment(Action::Configure);
-        let served = serve(&db, &input);
+        let served = serve(&db, &input).unwrap();
         assert_eq!(served.all.len(), 6);
         assert_eq!(served.selection.shown.len(), 4);
         assert_eq!(served.selection.withheld, 2);
@@ -367,8 +367,8 @@ mod tests {
 
         let mut input = input::ServeInput::default();
         input.add_moment(Action::Configure);
-        let fresh = serve(&db, &input);
-        let shared = serve_with_decay(&db, &input, &decay::DecayContext::load(&db));
+        let fresh = serve(&db, &input).unwrap();
+        let shared = serve_with_decay(&db, &input, &decay::DecayContext::load(&db)).unwrap();
 
         let ids = |s: &Served| s.selection.shown.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&fresh), ids(&shared));
@@ -407,9 +407,9 @@ mod tests {
         second.project = Some("another-project".to_string());
         assert_eq!(live::candidate_pool_key(&first), live::candidate_pool_key(&second), "the project is not part of the pool");
 
-        let pool = live::candidates_for(&db, &first);
+        let pool = live::candidates_for(&db, &first).unwrap();
         for input in [&first, &second] {
-            let direct = serve_with_decay(&db, input, &decay);
+            let direct = serve_with_decay(&db, input, &decay).unwrap();
             let pooled = serve_from_candidates(&pool, input, &decay);
             let ids = |s: &Served| (s.all.iter().map(|r| r.id.clone()).collect::<Vec<_>>(), s.selection.shown.iter().map(|r| r.id.clone()).collect::<Vec<_>>());
             assert_eq!(ids(&direct), ids(&pooled));

@@ -168,7 +168,7 @@ fn a_new_memory_has_the_flow_notes_and_off_leaves_them_selected_elsewhere_only()
 
     serve::changelog_flow::set(&db, "demo-shop", false).unwrap();
     let store = EventStore::open_read_only(&db).unwrap();
-    let candidates = serve::live::live_items(&store);
+    let candidates = serve::live::live_items(&store).unwrap();
     let decay = serve::decay::DecayContext::load(&store);
     let at_commit = |project: &str| {
         let mut input = serve::input::ServeInput { project: Some(project.to_string()), ..Default::default() };
@@ -193,7 +193,7 @@ fn the_release_notes_arrive_at_a_tag_and_a_release_and_no_place_holds_more_than_
     let seeded = ops::install::seed_working_contract(&db).unwrap();
     assert!(seeded.iter().all(|s| s.stored), "{:?}", seeded.iter().filter(|s| !s.stored).collect::<Vec<_>>());
     let store = EventStore::open_read_only(&db).unwrap();
-    let candidates = serve::live::live_items(&store);
+    let candidates = serve::live::live_items(&store).unwrap();
     let decay = serve::decay::DecayContext::load(&store);
     let at = |command: &str| {
         let mut input = serve::input::ServeInput::default();

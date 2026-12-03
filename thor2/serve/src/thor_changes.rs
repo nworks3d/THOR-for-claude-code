@@ -120,9 +120,9 @@ fn date_of(id: &str) -> String {
 }
 
 /// The well-formed THOR-CHANGE lines of every live evaluation report.
-pub fn entries(store: &EventStore) -> Vec<Entry> {
+pub fn entries(store: &EventStore) -> anyhow::Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for live in crate::live::live_items(store) {
+    for live in crate::live::live_items(store)? {
         let item = &live.item;
         let Some(project) = item.project.as_deref().filter(|_| gate::is_evaluation_report(item)) else { continue };
         for line in model::store::thor_change_lines(gate::agent_section(&item.text)) {
@@ -132,7 +132,7 @@ pub fn entries(store: &EventStore) -> Vec<Entry> {
         }
     }
     out.sort_by(|a, b| (&a.date, &a.report, &a.change).cmp(&(&b.date, &b.report, &b.change)));
-    out
+    Ok(out)
 }
 
 fn matches(a: &str, b: &str) -> bool {
@@ -184,7 +184,7 @@ fn update_done(db: &Path, change: impl FnOnce(&mut DoneBook) -> Result<(), Strin
 /// Mark the point `id` done, with what was done. The change text is taken from
 /// the point as it stands now, so a later line that matches it is recognised.
 pub fn mark_done(store: &EventStore, db: &Path, id: &str, note: &str, now: i64) -> Result<(), String> {
-    let all = gather_with(store, &DoneBook::new());
+    let all = gather_with(store, &DoneBook::new()).map_err(|e| format!("the memory could not be read ({e:#}), so nothing was changed"))?;
     let Some(point) = all.open.iter().find(|p| p.id == id) else {
         return Err(format!("no open point '{id}': list the points with the thor-changes command"));
     };
@@ -201,11 +201,11 @@ pub fn undo_done(db: &Path, id: &str) -> Result<(), String> {
 }
 
 /// The points of the store with `book` applied.
-pub fn gather_with(store: &EventStore, book: &DoneBook) -> Gathered {
+pub fn gather_with(store: &EventStore, book: &DoneBook) -> anyhow::Result<Gathered> {
     let mut open_entries = Vec::new();
     let mut done_entries: BTreeMap<&str, Vec<Entry>> = BTreeMap::new();
     let mut returned = 0;
-    for entry in entries(store) {
+    for entry in entries(store)? {
         match book.iter().find(|(_, d)| matches(&d.change, &entry.change)) {
             Some((id, done)) => {
                 if entry.date.as_str() > done.done_at.get(..10).unwrap_or_default() {
@@ -222,11 +222,11 @@ pub fn gather_with(store: &EventStore, book: &DoneBook) -> Gathered {
         .iter()
         .map(|(id, d)| (Point { id: id.clone(), change: d.change.clone(), entries: done_entries.remove(id.as_str()).unwrap_or_default() }, d.clone()))
         .collect();
-    Gathered { open, done, returned }
+    Ok(Gathered { open, done, returned })
 }
 
 /// The points of the store with the done book beside it applied.
-pub fn gather(store: &EventStore, db: &Path) -> Gathered {
+pub fn gather(store: &EventStore, db: &Path) -> anyhow::Result<Gathered> {
     gather_with(store, &load_done(db))
 }
 
@@ -293,7 +293,8 @@ fn counts(store: &EventStore, db: &Path, project: &str) -> Option<(usize, usize)
     if !is_maintainer(store, db, project) {
         return None;
     }
-    let gathered = gather(store, db);
+    // A memory that cannot be read lists no point; the session start says so on its own.
+    let gathered = gather(store, db).ok()?;
     let open = from_other_projects(&gathered, project);
     if open.is_empty() {
         return None;
@@ -386,7 +387,11 @@ fn render_point(point: &Point, done: Option<&Done>, db: &Path) -> String {
 /// `project` keeps only points that project wrote; `all` adds the done ones.
 /// Records which points were listed.
 pub fn listing(store: &EventStore, db: &Path, project: Option<&str>, all: bool) -> String {
-    let gathered = gather(store, db);
+    let gathered = match gather(store, db) {
+        Ok(gathered) => gathered,
+        Err(error) => return format!("The points could not be listed: the memory could not be read ({error:#}).
+"),
+    };
     let wanted = |p: &Point| project.is_none_or(|name| p.entries.iter().any(|e| model::checkout::same_project_name(&e.project, name)));
     let mut out = String::new();
     let mut shown = BTreeSet::new();

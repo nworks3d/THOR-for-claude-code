@@ -199,7 +199,11 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
         Ok(store) => store,
         Err(why) => return Some(not_checked("owner queue", &why)),
     };
-    let mut projects: Vec<String> = live_items_of(&store, db)
+    let live = match live_items_of(&store, db) {
+        Ok(live) => live,
+        Err(why) => return Some(not_checked("owner queue", &why)),
+    };
+    let mut projects: Vec<String> = live
         .iter()
         .filter(|li| model::store::is_machine_point(&store, &li.id).unwrap_or(true))
         .filter_map(|li| li.item.project.clone())
@@ -307,7 +311,11 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
     };
     let mut machine: Vec<String> = Vec::new();
     let mut legacy: Vec<String> = Vec::new();
-    let mut points: Vec<serve::live::LiveItem> = live_items_of(&store, db)
+    let all = match live_items_of(&store, db) {
+        Ok(all) => all,
+        Err(why) => return Some(not_checked("open points", &why)),
+    };
+    let mut points: Vec<serve::live::LiveItem> = all
         .iter()
         .filter(|li| li.item.kind == model::item::Kind::Report && li.item.tags.iter().any(|t| t == model::store::OPEN_POINT_TAG))
         .cloned()
@@ -374,7 +382,10 @@ pub fn answer_guard_line(db: &Path) -> Option<String> {
         )
     });
     let mut missing: Vec<String> = Vec::new();
-    let mut live = live_items_of(&store, db).to_vec();
+    let mut live = match live_items_of(&store, db) {
+        Ok(live) => live.to_vec(),
+        Err(why) => return Some(not_checked("answer guard", &why)),
+    };
     live.sort_by(|a, b| a.id.cmp(&b.id));
     for li in live.iter().filter(|li| li.item.kind.can_fire()) {
         for entry in li.item.tags.iter().filter_map(|t| t.strip_prefix(model::store::ANSWER_GUARD_TAG_PREFIX)) {

@@ -113,7 +113,7 @@ fn a_note_of_another_project_is_not_selected_for_this_one() {
         let body = model::store::canonical_body(&item).unwrap();
         store.append_event("fixture", &item.id, "fixture", EventKind::FactCreated, &item.id, None, &body).unwrap();
     }
-    let candidates = serve::live::live_items(&store);
+    let candidates = serve::live::live_items(&store).unwrap();
 
     let ranked_for = |project: Option<&str>| -> Vec<String> {
         let mut input = ServeInput::default();
@@ -122,7 +122,7 @@ fn a_note_of_another_project_is_not_selected_for_this_one() {
         serve::rank::select(&candidates, &input).into_iter().map(|r| r.id).collect()
     };
     let started_in = |project: Option<&str>| -> Vec<String> {
-        serve::session_start::select(&serve::live::always_candidates(&store), project).into_iter().map(|r| r.id).collect()
+        serve::session_start::select(&serve::live::always_candidates(&store).unwrap(), project).into_iter().map(|r| r.id).collect()
     };
 
     // The control: the owner's own project is served, so an empty answer below is the scoping's.

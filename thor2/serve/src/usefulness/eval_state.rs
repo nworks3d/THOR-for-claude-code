@@ -160,14 +160,14 @@ pub(crate) fn newest_project_of_session<'a>(all: &'a EvalDebtState, session_id: 
 /// `project::applies_to`'s "or global" rule: a report filed for one project
 /// must never silence a different project's own debt), carrying the
 /// `evaluation-report` tag - the membership `known_report_ids` records.
-pub(crate) fn evaluation_report_ids(store: &EventStore, project: Option<&str>) -> Vec<String> {
-    crate::live::live_items(store)
+pub(crate) fn evaluation_report_ids(store: &EventStore, project: Option<&str>) -> anyhow::Result<Vec<String>> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| li.item.kind == model::item::Kind::Report)
         .filter(|li| li.item.project.as_deref() == project)
         .filter(|li| li.item.tags.iter().any(|t| t == "evaluation-report"))
         .map(|li| li.id)
-        .collect()
+        .collect())
 }
 
 /// Refresh this project's own facts from `store` as it stands right now,
@@ -191,7 +191,8 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
     // reads the store and may take a while, and nothing in it depends on the
     // sidecar.
     let valid = crate::eval_filing::newest_valid_evaluation(store, project);
-    let known_ids = evaluation_report_ids(store, project);
+    // A log that cannot be read leaves the sidecar as it stands: it is not rewritten from nothing.
+    let Ok(known_ids) = evaluation_report_ids(store, project) else { return project_eval_state(db, project) };
     let (_lock, state) = lock_and_read_eval_debt_state(db);
     let readable = state.is_some();
     let mut all = state.unwrap_or_default();

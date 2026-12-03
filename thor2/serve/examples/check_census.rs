@@ -135,7 +135,7 @@ fn main() -> anyhow::Result<()> {
     let mut fails: Vec<CheckedItem> = Vec::new();
     let mut cannot_run: Vec<CheckedItem> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         if !live.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry a check (gate::declare ground 12)
         }

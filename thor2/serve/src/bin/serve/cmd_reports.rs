@@ -85,7 +85,7 @@ pub(crate) fn cmd_thor_changes(db_path: &Path, project: Option<&str>, all: bool,
 
 pub(crate) fn cmd_audit(db_path: &Path) {
     let store = open_store_or_die(db_path);
-    let rows = serve::audit::audit_rows(&store);
+    let rows = read_or_die(serve::audit::audit_rows(&store));
     println!("{:<28} {:<12} {:<13} {:>5}  last served", "id", "kind", "severity", "count");
     for row in &rows {
         let severity = row.item.severity.map(|s| format!("{s:?}")).unwrap_or_else(|| "none".to_string());

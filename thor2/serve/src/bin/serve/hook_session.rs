@@ -1,5 +1,13 @@
 use super::*;
 
+/// The one plain line a hook that cannot read the memory shows instead of any note: no rule or note
+/// can be shown or checked while the log is unreadable, and the assistant says so to the person.
+pub(crate) fn memory_unreadable_line(error: &anyhow::Error) -> String {
+    format!(
+        "[THOR] The memory could not be read ({error:#}), so no notes or rules are shown or checked until it can be. Tell the person in one plain sentence that the memory could not be read; nothing is needed from them."
+    )
+}
+
 /// The SessionStart event: the pinned start block and what goes with it.
 pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
     let HookCall { db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, .. } = call;
@@ -48,7 +56,12 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
         model::store::migrate_owner_approval(&mut store, &session_id);
     }
 
-    let candidates = serve::live::always_candidates(&store);
+    let candidates = match serve::live::always_candidates(&store) {
+        Ok(candidates) => candidates,
+        Err(error) => {
+            return Some(HookOutput::Context { event_name, block: memory_unreadable_line(&error), verdicts: Vec::new() });
+        }
+    };
     // A headless session (`claude -p`) is not served what is written for
     // the owner's interactive chat (`session_start::INTERACTIVE_ONLY_TAG`).
     let kind = session_kind(&payload);
@@ -172,6 +185,17 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     // dressed up as advice for every item shown.
     let for_assistant = decay_notice(&store, db_path, session_cwd.as_deref());
     Some(decay_output(event_name, block, for_assistant, serve::plan::reply_language(db_path).as_deref()))
+}
+
+/// What a prompt gets while the memory cannot be read: nothing from it, and the one plain line
+/// about that, once per session (a probe that records nothing says it without remembering).
+pub(crate) fn unreadable_at_prompt(db_path: &Path, session_id: &str, event_name: String, no_record: bool, error: &anyhow::Error) -> Option<HookOutput> {
+    let line = memory_unreadable_line(error);
+    let said = match no_record {
+        true => Some(line),
+        false => said_once_keyed(db_path, session_id, "memory-unreadable", line),
+    };
+    said.map(|block| HookOutput::Context { event_name, block, verdicts: Vec::new() })
 }
 
 /// The UserPromptSubmit event: what the memory has for the owner's typed prompt.
@@ -303,7 +327,10 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
     // first prompt of each context, within the same size limit as a session start.
     let eval_note = {
         serve::trace::point("prompt: before the overflow pins");
-        let overflow = serve::live::always_candidates(&store);
+        let overflow = match serve::live::always_candidates(&store) {
+            Ok(overflow) => overflow,
+            Err(error) => return unreadable_at_prompt(db_path, &session_id, event_name, no_record, &error),
+        };
         let (items, _) = session_start::split_for_session_start(
             session_start::select_overflow(&overflow, folder_project.as_deref()),
             session_kind(&payload).headless,
@@ -335,7 +362,10 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
         }
     };
     serve::trace::point("prompt: before every note is read");
-    let candidates = serve::live::live_items(&store);
+    let candidates = match serve::live::live_items(&store) {
+        Ok(candidates) => candidates,
+        Err(error) => return unreadable_at_prompt(db_path, &session_id, event_name, no_record, &error),
+    };
     let mut input = prompt::resolve(prompt_text, &candidates);
     input.project = folder_project.clone();
     // A subject's own notes (bound to its project, not pinned) come up at the prompts

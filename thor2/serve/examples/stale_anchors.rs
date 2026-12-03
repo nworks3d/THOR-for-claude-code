@@ -502,7 +502,7 @@ fn main() -> anyhow::Result<()> {
     let mut class_counts: HashMap<AnchorClass, usize> = HashMap::new();
     let mut sample: Vec<SampleRow> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         if !live.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry an anchor that matters here
         }

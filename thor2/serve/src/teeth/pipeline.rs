@@ -73,8 +73,12 @@ pub fn refuses_call_among(id: &str, item: &Item, command: &str, root: &Path, kno
 
 /// Every project the store holds a live item of: what the hook calls "a known
 /// project" when it reads where a command runs (`guard_verdict::segment_projects`).
+///
+/// A memory that cannot be read knows no project here: every trial that uses this list reads the
+/// store itself and reports that failure.
 pub fn known_projects(store: &EventStore) -> Vec<String> {
-    let mut projects: Vec<String> = crate::live::live_items(store).into_iter().filter_map(|li| li.item.project).collect();
+    let Ok(live) = crate::live::live_items(store) else { return Vec::new() };
+    let mut projects: Vec<String> = live.into_iter().filter_map(|li| li.item.project).collect();
     projects.sort();
     projects.dedup();
     projects

@@ -66,7 +66,14 @@ fn main() -> ExitCode {
         }
     };
     let corpus = serve::legit::Corpus::load(&store);
-    let ids: Vec<String> = serve::live::live_items(&store)
+    let live = match serve::live::live_items(&store) {
+        Ok(live) => live,
+        Err(error) => {
+            eprintln!("the memory could not be read: {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let ids: Vec<String> = live
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
         .filter(|li| cli.projects.is_empty() || cli.projects.iter().any(|p| li.item.project.as_deref() == Some(p.as_str())))

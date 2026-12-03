@@ -17,7 +17,7 @@
 //! it "is served only on an explicit request for its key" - a different
 //! door, `by_key` (in `lookup/by_key.rs`), never found by scanning text.
 
-use crate::live::live_items;
+use crate::live::{live_items, LiveItem};
 use model::item::{Item, Kind};
 use std::str::FromStr;
 #[cfg(feature = "semantic")]

@@ -192,23 +192,25 @@ pub(crate) fn shared_decay(db: &Path, checkouts: Option<&Path>, compute: impl Fn
 
 /// The live items of `store`, which is the memory at `db`: inside a report the first ask folds
 /// them and the later ones get that fold while the log's newest sequence number has not moved.
-pub(crate) fn live_items_of(store: &EventStore, db: &Path) -> Rc<Vec<serve::live::LiveItem>> {
-    let Ok(tip) = store.log_tip() else { return Rc::new(serve::live::live_items(store)) };
+pub(crate) fn live_items_of(store: &EventStore, db: &Path) -> Result<Rc<Vec<serve::live::LiveItem>>, String> {
+    let Ok(tip) = store.log_tip() else {
+        return serve::live::live_items(store).map(Rc::new).map_err(|e| format!("{e:#}"));
+    };
     let shared = LOG_READING.with(|r| match &r.borrow().items {
         Some((path, seq, items)) if path == db && *seq == tip => Some(items.clone()),
         _ => None,
     });
     if let Some(items) = shared {
-        return items;
+        return Ok(items);
     }
-    let items = Rc::new(serve::live::live_items(store));
+    let items = Rc::new(serve::live::live_items(store).map_err(|e| format!("{e:#}"))?);
     LOG_READING.with(|r| {
         let mut r = r.borrow_mut();
         if r.open > 0 {
             r.items = Some((db.to_path_buf(), tip, items.clone()));
         }
     });
-    items
+    Ok(items)
 }
 
 /// How often each item was served, and which items got a verdict (useful or noise).

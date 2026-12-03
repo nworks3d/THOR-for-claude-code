@@ -386,7 +386,7 @@ fn a_starter_note_is_served_at_its_own_moment() {
     let db = dir.path().join("thor.db");
     ensure_and_seed_store(&db).unwrap();
     let store = EventStore::open_read_only(&db).unwrap();
-    let live = serve::live::live_items(&store);
+    let live = serve::live::live_items(&store).unwrap();
     for item in workflow_starter_pack() {
         if item.id == OFF_TOPIC_NOTE_ID || item.id == FILES_IN_SUBJECT_FOLDER_NOTE_ID {
             assert_eq!(item.bindings, vec![model::item::Binding::Always], "the off-topic note is pinned, served at session start");

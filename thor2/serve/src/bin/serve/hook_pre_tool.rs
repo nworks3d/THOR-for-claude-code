@@ -229,7 +229,10 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
             break 'served sink_warning.map(|block| HookOutput::Context { event_name, block, verdicts: Vec::new() });
         }
         serve::trace::point("before the notes are chosen");
-        let served = serve::serve(&store, &input);
+        let served = match serve::serve(&store, &input) {
+            Ok(served) => served,
+            Err(error) => break 'served Some(HookOutput::Context { event_name, block: memory_unreadable_line(&error), verdicts: Vec::new() }),
+        };
         serve::trace::point("the notes were chosen");
         // WHAT THIS CONTEXT HAS NOT SEEN YET (one showing
         // per context): a fact already shown in full to this

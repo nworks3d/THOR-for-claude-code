@@ -108,12 +108,11 @@ impl StoreStatus {
 
 /// Fold `live_items` into per-kind counts, plus the audit crate's own
 /// never-fired count, the decay count, and how many fireable items still
-/// have no falsifier. Fails open like every other reader on this boundary: a broken log yields
-/// zero counts rather than an error (`live_items` and `DecayContext::load` degrade this way),
-/// except that an unreadable DELIVERY log is named in `delivery_log_error` instead of reading as
-/// "every item was never delivered".
-pub fn store_status(store: &EventStore) -> StoreStatus {
-    let items = live_items(store);
+/// have no falsifier. A log that cannot be read is an error, never zero counts. An unreadable
+/// DELIVERY log alone is named in `delivery_log_error` instead of reading as "every item was
+/// never delivered".
+pub fn store_status(store: &EventStore) -> anyhow::Result<StoreStatus> {
+    let items = live_items(store)?;
     let mut counts: Vec<KindCount> = ALL_KINDS.iter().map(|&kind| KindCount { kind, count: 0 }).collect();
     for live in &items {
         if let Some(row) = counts.iter_mut().find(|row| row.kind == live.item.kind) {
@@ -124,7 +123,7 @@ pub fn store_status(store: &EventStore) -> StoreStatus {
         Ok(stats) => (stats, None),
         Err(e) => (Default::default(), Some(e.to_string())),
     };
-    let rows = audit_rows_with(store, &stats);
+    let rows = audit_rows_with(store, &stats)?;
     let declared_never_fired = if delivery_log_error.is_some() { 0 } else { never_delivered_in(&rows).count() };
     let decay = DecayContext::load(store);
     let decayed = rows.iter().filter(|r| decay.is_stale(&r.item)).count();
@@ -143,7 +142,7 @@ pub fn store_status(store: &EventStore) -> StoreStatus {
         ServedNeverMarked { count: served_never_marked_count, marking_ever_happened };
     let missing_falsifier = rows.iter().filter(|r| r.item.falsifier.is_none()).count();
     let semantic_search = crate::semantic_paths::mode_line(None);
-    StoreStatus {
+    Ok(StoreStatus {
         counts,
         fireable_total: rows.len(),
         declared_never_fired,
@@ -152,7 +151,7 @@ pub fn store_status(store: &EventStore) -> StoreStatus {
         served_never_marked,
         missing_falsifier,
         semantic_search,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -208,7 +207,7 @@ mod tests {
     #[test]
     fn an_empty_store_reports_zero_for_every_kind() {
         let db = EventStore::in_memory().unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.counts.len(), 5, "every kind gets a row, even at zero");
         assert!(status.counts.iter().all(|row| row.count == 0));
         assert_eq!(status.fireable_total, 0);
@@ -216,13 +215,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_delivery_log_is_named_instead_of_counted_as_zero() {
+    fn an_unreadable_log_is_an_error_instead_of_counted_as_zero() {
         let mut db = EventStore::in_memory().unwrap();
         db.conn_mut().execute_batch("DROP TABLE event").unwrap();
-        let status = store_status(&db);
-        assert!(status.delivery_log_error.is_some());
-        assert!(status.never_fired_text().contains("could not be checked"), "{}", status.never_fired_text());
-        let readable = store_status(&EventStore::in_memory().unwrap());
+        let error = store_status(&db).unwrap_err();
+        assert!(format!("{error:#}").contains("could not be read"), "{error:#}");
+        let readable = store_status(&EventStore::in_memory().unwrap()).unwrap();
         assert_eq!(readable.never_fired_text(), "0");
     }
 
@@ -235,7 +233,7 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &item("look1", Kind::Lookup)).unwrap();
         store::declare(&mut db, "s", "l", "a", &item("chunk1", Kind::Chunk)).unwrap();
 
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         for row in &status.counts {
             assert_eq!(row.count, 1, "expected exactly one {:?}, got {}: {:?}", row.kind, row.count, status.counts);
         }
@@ -256,7 +254,7 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &fired).unwrap();
         crate::deliver::record_delivery(&mut db, "s", "l", "serve", "2026-08-02T00:00:00Z", &["fired".to_string()]);
 
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.fireable_total, 2);
         assert_eq!(status.declared_never_fired, 1);
     }
@@ -267,7 +265,7 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &item("rep1", Kind::Report)).unwrap();
         store::declare(&mut db, "s", "l", "a", &item("look1", Kind::Lookup)).unwrap();
         store::declare(&mut db, "s", "l", "a", &item("chunk1", Kind::Chunk)).unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.fireable_total, 0, "Report/Lookup/Chunk are archive, never fireable");
         assert_eq!(status.declared_never_fired, 0);
     }
@@ -284,7 +282,7 @@ mod tests {
                 &mut db, "s", "l", "serve", &format!("2026-08-0{}T00:00:00Z", i + 1), &["hot-1".to_string()],
             );
         }
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.served_never_marked.count, 1, "counted, so a person can look at it");
         assert_eq!(status.decayed, 0, "and never retired for it");
     }
@@ -313,7 +311,7 @@ mod tests {
                 &mut db, "s", "l", "serve", &format!("2026-08-0{}T00:00:00Z", i + 1), &["hot-1".to_string()],
             );
         }
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.served_never_marked.count, 1);
         assert!(
             !status.served_never_marked.marking_ever_happened,
@@ -338,7 +336,7 @@ mod tests {
         // actively-used store: real traffic, nothing marked, nothing has
         // crossed the bar yet either.
         crate::deliver::record_delivery(&mut db, "s", "l", "serve", "2026-08-03T00:00:00Z", &["warm-1".to_string()]);
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.served_never_marked.count, 0);
         assert!(!status.served_never_marked.marking_ever_happened);
         assert!(
@@ -370,7 +368,7 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &elsewhere).unwrap();
         crate::mark::record_useful(&mut db, "s", "l", "a", "2026-08-02T00:00:00Z", "marked-elsewhere", None).unwrap();
 
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.served_never_marked.count, 1, "hot-1 is still served repeatedly and never marked");
         assert!(
             status.served_never_marked.marking_ever_happened,
@@ -394,7 +392,7 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(store_status(&db).decayed, 1);
+        assert_eq!(store_status(&db).unwrap().decayed, 1);
     }
 
     /// The defect this guards against: `status` reporting a standing rule as
@@ -411,7 +409,7 @@ mod tests {
                 &mut db, "s", "l", "serve", &format!("2026-08-03T00:00:{:02}Z", i), &["pin-1".to_string()],
             );
         }
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.decayed, 0, "an Always-bound rule must never be reported as decayed");
     }
 
@@ -425,7 +423,7 @@ mod tests {
             );
         }
         crate::mark::record_useful(&mut db, "s", "l", "a", "2026-08-02T00:00:00Z", "marked-1", None).unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.decayed, 0, "a marked item must never count as decayed");
     }
 
@@ -446,7 +444,7 @@ mod tests {
         let mut db = EventStore::in_memory().unwrap();
         db.append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, "old-1", None, &pre_migration_rule_body("old-1"))
             .unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.missing_falsifier, 1);
         assert_eq!(status.fireable_total, 1, "a pre-migration item with no falsifier is still live and fireable");
     }
@@ -455,7 +453,7 @@ mod tests {
     fn missing_falsifier_is_zero_when_every_fireable_item_has_one() {
         let mut db = EventStore::in_memory().unwrap();
         store::declare(&mut db, "s", "l", "a", &item("has-one-1", Kind::Rule)).unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.missing_falsifier, 0);
     }
 
@@ -467,7 +465,7 @@ mod tests {
         // Orientation, the two kinds gate::declare actually requires it for.
         let mut db = EventStore::in_memory().unwrap();
         store::declare(&mut db, "s", "l", "a", &item("rep1", Kind::Report)).unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert_eq!(status.missing_falsifier, 0);
     }
 
@@ -479,7 +477,7 @@ mod tests {
         // status report must always name it - never an empty string that a
         // caller could mistake for "nothing to say".
         let db = EventStore::in_memory().unwrap();
-        let status = store_status(&db);
+        let status = store_status(&db).unwrap();
         assert!(status.semantic_search.starts_with("semantic search:"), "{}", status.semantic_search);
     }
 }

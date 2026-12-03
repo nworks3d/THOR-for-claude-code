@@ -79,7 +79,9 @@ fn decay_scan(db: &Path, checkouts: Option<&Path>) -> DecayCheck {
         return DecayCheck::NoCheckouts;
     };
 
-    let items = live_items_of(&store, db);
+    let Ok(items) = live_items_of(&store, db) else {
+        return DecayCheck::StoreUnreadable;
+    };
     let roots = checkout_roots(&store, &items, root);
     // A project can have two folders that both resolve to it (an outer folder
     // with the marker, and a repository nested inside it that is the

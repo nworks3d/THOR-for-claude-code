@@ -412,7 +412,10 @@ pub fn folderless_note(db: &Path) -> Option<String> {
         Ok(store) => store,
         Err(why) => return Some(not_checked("projects without a folder", &why)),
     };
-    let found = serve::other_project::folderless_projects(&store);
+    let found = match serve::other_project::folderless_projects(&store) {
+        Ok(found) => found,
+        Err(e) => return Some(not_checked("projects without a folder", &format!("{e:#}"))),
+    };
     if found.is_empty() {
         return None;
     }

@@ -39,6 +39,10 @@ pub struct Live<'a> {
     /// A replay cache keyed by the two lists a pool is read for.
     pools: std::cell::RefCell<HashMap<PoolKey, Pool>>,
     always: std::cell::RefCell<HashMap<Option<String>, Pool>>,
+    /// Why the store could not be read, once a read of it failed. A read that fails hands the
+    /// arms an empty pool, and an empty pool must never pass for "no rules": `read_failure` is
+    /// what turns it into a refusal (`judged_in`).
+    failure: std::cell::RefCell<Option<String>>,
 }
 
 impl<'a> Live<'a> {
@@ -52,7 +56,25 @@ impl<'a> Live<'a> {
             replay: false,
             pools: Default::default(),
             always: Default::default(),
+            failure: Default::default(),
         }
+    }
+
+    /// `read`'s items, or none and the reason noted when the store could not be read.
+    fn kept_or_noted(&self, read: anyhow::Result<Vec<LiveItem>>) -> Vec<LiveItem> {
+        read.unwrap_or_else(|error| {
+            self.failure.borrow_mut().get_or_insert_with(|| format!("{error:#}"));
+            Vec::new()
+        })
+    }
+
+    /// Why the memory could not be read, when any read this decision made failed, or when the
+    /// log's tip cannot be asked at all. `None`: every read worked.
+    pub fn read_failure(&self) -> Option<String> {
+        if let Err(error) = self.store.log_tip() {
+            self.failure.borrow_mut().get_or_insert_with(|| format!("the memory log could not be read ({error})"));
+        }
+        self.failure.borrow().clone()
     }
 
     /// `of`, for a replay of many calls against a store that does not change
@@ -76,7 +98,7 @@ impl<'a> Live<'a> {
         if let Some(known) = self.pools.borrow().get(&key) {
             return known.clone();
         }
-        let pool = std::rc::Rc::new(live::candidates_for(self.store, input));
+        let pool = std::rc::Rc::new(self.kept_or_noted(live::candidates_for(self.store, input)));
         self.pools.borrow_mut().insert(key, pool.clone());
         pool
     }
@@ -89,7 +111,7 @@ impl<'a> Live<'a> {
                 return known.clone();
             }
         }
-        let pool = std::rc::Rc::new(in_session_project(live::always_candidates(self.store), session_project));
+        let pool = std::rc::Rc::new(in_session_project(self.kept_or_noted(live::always_candidates(self.store)), session_project));
         if self.replay {
             self.always.borrow_mut().insert(key, pool.clone());
         }
@@ -135,7 +157,7 @@ impl<'a> Live<'a> {
 
     /// Every live item of the store (`live::live_items`).
     pub fn items(&self) -> &[LiveItem] {
-        self.items.get_or_init(|| live::live_items(self.store))
+        self.items.get_or_init(|| self.kept_or_noted(live::live_items(self.store)))
     }
 
     /// The live items that can refuse a call at all: the ones that fire and carry a check. The

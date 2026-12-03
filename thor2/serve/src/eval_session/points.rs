@@ -135,7 +135,9 @@ pub(crate) fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Op
         Blocker::NoWorkingCopy { .. } if blocker.is_global_rules() => {
             // The same judgement the trial and doctor use: a rule with no
             // project and an ABSOLUTE path is tried for real and holds nothing.
-            let still = crate::live::live_items(store).into_iter().any(|li| {
+            // A log that cannot be read lifts nothing: the point stays until it can be judged.
+            let Ok(live) = crate::live::live_items(store) else { return None };
+            let still = live.into_iter().any(|li| {
                 li.item.kind.can_fire()
                     && model::checkout::read_time_blocker(store, &li.item).is_some_and(|b| b.is_global_rules())
             });
@@ -149,7 +151,8 @@ pub(crate) fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Op
                 return Some("the working copy is no longer registered - the rules are held by that instead".to_string());
             };
             let branch = model::checkout::default_branch(&root);
-            let still = crate::live::live_items(store).into_iter().any(|li| {
+            let Ok(live) = crate::live::live_items(store) else { return None };
+            let still = live.into_iter().any(|li| {
                 let Some(check @ Check::Contains { path: p, literal }) = &li.item.check else { return false };
                 li.item.kind.can_fire()
                     && p == path
@@ -164,6 +167,7 @@ pub(crate) fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Op
                 return Some("the working copy is no longer registered - the rules are held by that instead".to_string());
             };
             anchor_full_rules(store, project, path, &root)
+                .ok()?
                 .is_empty()
                 .then(|| format!("{path} has room again, or no rule is held by it any more"))
         }
@@ -173,8 +177,8 @@ pub(crate) fn lifted(store: &EventStore, project: &str, blocker: &Blocker) -> Op
 /// The live rules of `project` whose check reads the full place `path` without
 /// being anchored to it, and that no fact there honestly gives way for (the
 /// Rule): the rules THOR's open point for that place holds.
-pub(crate) fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::path::Path) -> Vec<String> {
-    crate::live::live_items(store)
+pub(crate) fn anchor_full_rules(store: &EventStore, project: &str, path: &str, root: &std::path::Path) -> anyhow::Result<Vec<String>> {
+    Ok(crate::live::live_items(store)?
         .into_iter()
         .filter(|li| {
             li.item.kind.can_fire()
@@ -194,7 +198,7 @@ pub(crate) fn anchor_full_rules(store: &EventStore, project: &str, path: &str, r
                 }
         })
         .map(|li| li.id)
-        .collect()
+        .collect())
 }
 
 /// The session id THOR's own writes at a session start carry: no session's.
@@ -234,7 +238,7 @@ pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> 
             Some(reason) => model::store::retract_machine_point(store, eval_machine(), session, &point.id, &reason).is_ok(),
             None => {
                 let Ok(root) = project::registered_checkout(store, Some(project)) else { continue };
-                let rules = anchor_full_rules(store, project, &path, &root);
+                let Ok(rules) = anchor_full_rules(store, project, &path, &root) else { continue };
                 let carried_by = model::store::carriers_of(store, project, &path, i64::MAX);
                 let text = point_text(store, project, &blocker, &rules, true, &carried_by);
                 model::store::write_machine_point(store, eval_machine(), session, project, &blocker, &text).is_ok()

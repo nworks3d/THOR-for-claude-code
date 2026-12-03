@@ -51,7 +51,9 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     if let Some((id, _)) = newest_invalid_report(store, Some(project)) {
         return Some(format!("the report '{id}' does not count"));
     }
-    let ids = crate::usefulness::items_of_project(store, project);
+    let Ok(ids) = crate::usefulness::items_of_project(store, project) else {
+        return Some("the memory could not be read".to_string());
+    };
     let writes = store.events_of_kinds(model::store::ATTESTED_WRITE_KINDS, valid.report_seq).unwrap_or_default();
     for event in writes.iter().filter(|e| ids.contains(&e.entity_id)) {
         let events = store.get_events_by_entity(&event.entity_id).unwrap_or_default();
@@ -60,7 +62,8 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
             return Some(format!("'{}' was written at log seq {} outside an attested THOR call ({why})", event.entity_id, event.seq));
         }
     }
-    let rot = crate::live::live_items(store)
+    let Ok(live) = crate::live::live_items(store) else { return Some("the memory could not be read".to_string()) };
+    let rot = live
         .into_iter()
         .filter(|li| li.item.project.as_deref() == Some(project) && li.item.kind.can_fire())
         .find(|li| model::store::settlement(store, &li.id, None).is_owed());

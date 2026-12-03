@@ -94,8 +94,10 @@ pub(crate) fn reaches_a_block(store: &EventStore, id: &str, item: &model::item::
             }
             Binding::Always => continue,
         }
-        if serve::serve(store, &input).selection.shown.iter().any(|r| r.id == id) {
-            return true;
+        // A memory that cannot be read cannot say the item is crowded out: no debt is claimed.
+        match serve::serve(store, &input) {
+            Ok(served) if !served.selection.shown.iter().any(|r| r.id == id) => {}
+            _ => return true,
         }
     }
     false

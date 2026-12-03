@@ -137,7 +137,8 @@ pub(crate) fn turn_violation_snapshot(
         return;
     }
     let Some(root) = project::guard_root(store, cwd, folder_project, session_project) else { return };
-    let items = serve::turn_violation::rules(db_path, store);
+    // No snapshot is taken while the rules cannot be read; the guard refuses the call itself then.
+    let Ok(items) = serve::turn_violation::rules(db_path, store) else { return };
     serve::turn_violation::snapshot(db_path, session_id, &items, session_project, &root, time::now_unix());
 }
 
@@ -161,6 +162,15 @@ pub(crate) fn turn_violation_stop_check(
     let Some(root) = project::guard_root(&store, cwd, folder_project.as_deref(), session_project) else { return Default::default() };
     let items = serve::turn_violation::rules(db_path, &store);
     drop(store);
+    let items = match items {
+        Ok(items) => items,
+        // A turn that already ran cannot be taken back, and holding every turn end for a memory
+        // that stays unreadable would trap the session: the person is told, once per turn end.
+        Err(error) => {
+            let say = format!("[THOR] The memory could not be read ({error:#}), so this turn was not checked for text a rule forbids.");
+            return serve::turn_violation::Found { say: Some(say), ..Default::default() };
+        }
+    };
     let found = serve::turn_violation::stop_check(db_path, session_id, &items, session_project, &root);
     for id in &found.stood_aside {
         record_gate(db_path, session_id, actor, false, &format!("turn-violation:{id}"), "stop", None);

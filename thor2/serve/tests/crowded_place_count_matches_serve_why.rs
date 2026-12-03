@@ -39,7 +39,7 @@ fn a_path_bound_fact_counts_in_the_crowded_place_and_in_serve_why_alike() {
 
     let mut input = ServeInput::default();
     input.add_command(command);
-    let served = serve::serve(&store, &input);
+    let served = serve::serve(&store, &input).unwrap();
     let why = served.all.len();
 
     let places = model::store::outranked_places(&store, "p").unwrap();
@@ -92,7 +92,7 @@ fn a_readme_in_two_folders_is_two_places_in_the_count_as_in_serve_why() {
 
     let mut input = ServeInput { root: Some(root.clone()), project: Some("p".to_string()), ..Default::default() };
     input.add_file(&root.join("README.md").to_string_lossy());
-    let why = serve::serve(&store, &input).all.len();
+    let why = serve::serve(&store, &input).unwrap().all.len();
     assert_eq!(why, 5, "touching the README at the root serves the five facts bound to it, not the two of docs");
 
     let places = model::store::outranked_places(&store, "p").unwrap();

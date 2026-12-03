@@ -17,13 +17,13 @@ pub struct AuditRow {
 /// Every live item whose kind can fire, each paired with its serving stats
 /// (zeroed when it was never served). Sorted by id for a stable, diffable
 /// report.
-pub fn audit_rows(store: &EventStore) -> Vec<AuditRow> {
+pub fn audit_rows(store: &EventStore) -> anyhow::Result<Vec<AuditRow>> {
     audit_rows_with(store, &serving_stats(store))
 }
 
 /// `audit_rows` over serving stats the caller already has (or read with `try_serving_stats`).
-pub fn audit_rows_with(store: &EventStore, stats: &std::collections::HashMap<String, ServingStats>) -> Vec<AuditRow> {
-    let mut rows: Vec<AuditRow> = live_items(store)
+pub fn audit_rows_with(store: &EventStore, stats: &std::collections::HashMap<String, ServingStats>) -> anyhow::Result<Vec<AuditRow>> {
+    let mut rows: Vec<AuditRow> = live_items(store)?
         .into_iter()
         .filter(|li| li.item.kind.can_fire())
         .map(|li| AuditRow {
@@ -33,7 +33,7 @@ pub fn audit_rows_with(store: &EventStore, stats: &std::collections::HashMap<Str
         })
         .collect();
     rows.sort_by(|a, b| a.id.cmp(&b.id));
-    rows
+    Ok(rows)
 }
 
 /// The rows never delivered: declared, never served.
@@ -43,8 +43,8 @@ pub fn never_delivered_in(rows: &[AuditRow]) -> impl Iterator<Item = &AuditRow> 
 
 /// Just the ids never delivered, as a direct query rather than something read off the full report
 /// by eye.
-pub fn never_delivered(store: &EventStore) -> Vec<String> {
-    never_delivered_in(&audit_rows(store)).map(|r| r.id.clone()).collect()
+pub fn never_delivered(store: &EventStore) -> anyhow::Result<Vec<String>> {
+    Ok(never_delivered_in(&audit_rows(store)?).map(|r| r.id.clone()).collect())
 }
 
 #[cfg(test)]
@@ -75,7 +75,7 @@ mod tests {
     fn a_declared_item_never_served_is_a_query_result() {
         let mut db = EventStore::in_memory().unwrap();
         store::declare(&mut db, "s", "l", "a", &item("never", Kind::Rule)).unwrap();
-        assert_eq!(never_delivered(&db), vec!["never".to_string()]);
+        assert_eq!(never_delivered(&db).unwrap(), vec!["never".to_string()]);
     }
 
     #[test]
@@ -83,7 +83,7 @@ mod tests {
         let mut db = EventStore::in_memory().unwrap();
         store::declare(&mut db, "s", "l", "a", &item("fired", Kind::Rule)).unwrap();
         crate::deliver::record_delivery(&mut db, "s", "l", "serve", "2026-08-02T00:00:00Z", &["fired".to_string()]);
-        assert!(never_delivered(&db).is_empty());
+        assert!(never_delivered(&db).unwrap().is_empty());
     }
 
     #[test]
@@ -99,7 +99,7 @@ mod tests {
         lookup.bindings = vec![];
         lookup.key = Some("k".to_string());
         store::declare(&mut db, "s", "l", "a", &lookup).unwrap();
-        assert!(audit_rows(&db).is_empty());
+        assert!(audit_rows(&db).unwrap().is_empty());
     }
 
     #[test]
@@ -111,7 +111,7 @@ mod tests {
         let mut chunk = item("c1", Kind::Chunk);
         chunk.bindings = vec![];
         store::declare(&mut db, "s", "l", "a", &chunk).unwrap();
-        assert!(audit_rows(&db).is_empty());
+        assert!(audit_rows(&db).unwrap().is_empty());
     }
 
     #[test]
@@ -129,7 +129,7 @@ mod tests {
             it.text = text.to_string();
             store::declare(&mut db, "s", "l", "a", &it).unwrap();
         }
-        let rows = audit_rows(&db);
+        let rows = audit_rows(&db).unwrap();
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, vec!["a", "m", "z"]);
     }

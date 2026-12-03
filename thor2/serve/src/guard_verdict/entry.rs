@@ -46,7 +46,37 @@ pub fn pre_tool_in(
     judged
 }
 
+/// What a call is refused with while the memory cannot be read: the guard has no rules to judge
+/// by, and a call let through "because no rule objects" would be the rules silently gone. It
+/// names no rule, so the owner's own words cannot yield it (`owner_asked::can_yield`).
+fn unreadable_memory_verdict(failure: &str, tool_name: &str) -> Verdict {
+    Verdict {
+        rule_id: None,
+        target: tool_name.to_string(),
+        repeat: None,
+        reason: format!(
+            "THOR could not read its memory ({failure}), so it cannot check this call against the rules and refuses it. Nothing was done. Nothing is needed from the person to retry: the call goes through again as soon as the memory can be read."
+        ),
+    }
+}
+
 pub(crate) fn judged_in(
+    live: &Live,
+    tool_name: &str,
+    tool_input: Option<&Value>,
+    project: Option<&str>,
+    root: Option<&Path>,
+    cwd: Option<&Path>,
+    owner: Option<absent_guard::OwnerWords>,
+) -> Judgement {
+    let mut judged = judged_by_rules(live, tool_name, tool_input, project, root, cwd, owner);
+    if let Some(failure) = live.read_failure() {
+        judged.verdict = Some(unreadable_memory_verdict(&failure, tool_name));
+    }
+    judged
+}
+
+fn judged_by_rules(
     live: &Live,
     tool_name: &str,
     tool_input: Option<&Value>,

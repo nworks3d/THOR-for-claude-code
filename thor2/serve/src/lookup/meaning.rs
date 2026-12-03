@@ -29,9 +29,10 @@ pub fn search_best_effort(
     vectors_path: &Path,
     model_dir: Option<&Path>,
     query: &str,
-) -> Vec<LookupHit> {
+) -> anyhow::Result<Vec<LookupHit>> {
     let mut throwaway_cache = None;
-    search_best_effort_cached(store, vectors_path, model_dir, query, &mut throwaway_cache)
+    let leg = literal_leg(&live_items(store)?, query);
+    Ok(search_best_effort_cached(leg, vectors_path, model_dir, query, &mut throwaway_cache))
 }
 
 /// Everything both `search_best_effort_cached` and `explain_best_effort`
@@ -133,7 +134,9 @@ pub(crate) fn resolve_meaning_setup(
 
 /// Same as `search_best_effort`, except the caller supplies `embedder_cache`
 /// and keeps it alive across repeated calls instead of a fresh one going out
-/// of scope every time.
+/// of scope every time. It takes the literal leg the caller already built from
+/// one fold of the live items (`literal_leg`), so the caller reads the leg's own
+/// counts and folds the memory once.
 ///
 /// Why: (GAP 1, found auditing the MCP server):
 /// `search_best_effort` reloads the ONNX model from disk on every single
@@ -159,13 +162,12 @@ pub(crate) fn resolve_meaning_setup(
 /// rather than share the old one across the switch.
 #[cfg(feature = "semantic")]
 pub fn search_best_effort_cached(
-    store: &EventStore,
+    leg: LiteralLeg,
     vectors_path: &Path,
     model_dir: Option<&Path>,
     query: &str,
     embedder_cache: &mut Option<crate::embed::Embedder>,
 ) -> Vec<LookupHit> {
-    let leg = literal_leg(store, query);
     let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), embedder_cache) else {
         return leg.into_hits();
     };
@@ -198,6 +200,6 @@ pub fn search_best_effort_cached(
 /// (the CLI, in particular) compiles unchanged regardless of which build it
 /// is.
 #[cfg(not(feature = "semantic"))]
-pub fn search_best_effort(store: &EventStore, _vectors_path: &Path, _model_dir: Option<&Path>, query: &str) -> Vec<LookupHit> {
+pub fn search_best_effort(store: &EventStore, _vectors_path: &Path, _model_dir: Option<&Path>, query: &str) -> anyhow::Result<Vec<LookupHit>> {
     search(store, query)
 }

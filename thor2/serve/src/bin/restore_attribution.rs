@@ -180,7 +180,14 @@ fn main() -> ExitCode {
     // depends on --include-unresolved (see its own doc comment).
     let mut to_apply: Vec<(String, String)> = Vec::new();
     let mut skipped: BTreeMap<String, usize> = BTreeMap::new();
-    for live in serve::live::live_items(&store) {
+    let all_live = match serve::live::live_items(&store) {
+        Ok(live) => live,
+        Err(error) => {
+            eprintln!("the memory could not be read: {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for live in all_live {
         if live.item.project.is_some() || !live.item.kind.can_fire() {
             continue;
         }

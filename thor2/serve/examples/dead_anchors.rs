@@ -92,7 +92,7 @@ fn main() -> anyhow::Result<()> {
         listings.insert(key.clone(), relative_files(root));
     }
 
-    let items = serve::live::live_items(&store);
+    let items = serve::live::live_items(&store)?;
     let (mut fixable, mut gone) = (Vec::new(), Vec::new());
 
     for li in items.iter().filter(|li| li.item.kind.can_fire()) {

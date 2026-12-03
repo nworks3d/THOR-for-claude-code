@@ -102,13 +102,13 @@ pub struct ExplainAnswer {
 /// embed), every hit here is `literal` and `floor`/`cap` are both `None`.
 #[cfg(feature = "semantic")]
 pub fn explain_best_effort(
-    store: &EventStore,
+    items: &[LiveItem],
     vectors_path: &Path,
     model_dir: Option<&Path>,
     query: &str,
     explain_id: Option<&str>,
 ) -> ExplainAnswer {
-    let leg = literal_leg(store, query);
+    let leg = literal_leg(items, query);
     let mut embedder_cache = None;
     let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), &mut embedder_cache) else {
         let text_hits = leg.into_hits();
@@ -187,13 +187,13 @@ pub fn explain_best_effort(
 /// (`Literal`) or `NotACandidate`, never a fabricated floor/cap outcome.
 #[cfg(not(feature = "semantic"))]
 pub fn explain_best_effort(
-    store: &EventStore,
+    items: &[LiveItem],
     _vectors_path: &Path,
     _model_dir: Option<&Path>,
     query: &str,
     explain_id: Option<&str>,
 ) -> ExplainAnswer {
-    let hits = search(store, query);
+    let hits = literal_leg(items, query).into_hits();
     let target = explain_id.map(|id| {
         if hits.iter().any(|h| h.id == id) { ExplainedTarget::Literal } else { ExplainedTarget::NotACandidate }
     });

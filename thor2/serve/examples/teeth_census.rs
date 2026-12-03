@@ -183,7 +183,7 @@ fn main() -> anyhow::Result<()> {
     let mut answered = 0usize;
     let mut rows: Vec<serde_json::Value> = Vec::new();
 
-    for live in live_items(&store) {
+    for live in live_items(&store)? {
         if !live.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever be heavy in the sense teeth_line means
         }

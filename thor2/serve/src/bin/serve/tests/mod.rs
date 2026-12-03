@@ -15,4 +15,5 @@ mod resolve_session_id;
 mod search_explain;
 mod setup_debt;
 mod subagent_detection;
+mod unreadable_memory;
 mod valid_actor_label;

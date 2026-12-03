@@ -53,7 +53,7 @@ fn similar_changes_cluster_across_projects() {
         "THOR-CHANGE: show the open evaluation id in the Stop hold text | the hold named no id | filing goes right",
     );
     fx.report("eval-beta-2026-11-06", "beta", "THOR-CHANGE: retry the backup copy after a failed push | it failed twice | the copy is made");
-    let gathered = gather(&fx.store, &fx.db);
+    let gathered = gather(&fx.store, &fx.db).unwrap();
     assert_eq!(gathered.open.len(), 2, "{:?}", gathered.open);
     assert_eq!(gathered.open[0].entries.len(), 2, "the most often asked point comes first");
 }
@@ -64,7 +64,7 @@ fn count_and_projects_are_right() {
     fx.report("eval-alpha-2026-11-01", "alpha", ASK);
     fx.report("eval-beta-2026-11-05", "beta", ASK);
     fx.report("eval-beta-2026-11-09", "beta", &format!("{ASK}\nTHOR-CHANGE: none\nTHOR-CHANGE: broken | line"));
-    let gathered = gather(&fx.store, &fx.db);
+    let gathered = gather(&fx.store, &fx.db).unwrap();
     let point = &gathered.open[0];
     assert_eq!(gathered.open.len(), 1);
     assert_eq!(point.reports().len(), 3);
@@ -83,16 +83,16 @@ fn count_and_projects_are_right() {
 fn done_hides_and_counts_returners() {
     let mut fx = Fx::new();
     fx.report("eval-alpha-2026-11-01", "alpha", ASK);
-    let id = gather(&fx.store, &fx.db).open[0].id.clone();
+    let id = gather(&fx.store, &fx.db).unwrap().open[0].id.clone();
     let at = 1_794_000_000;
     mark_done(&fx.store, &fx.db, &id, "added the id to the hold", at).unwrap();
     let day = crate::time::iso8601_from_unix(at);
     assert!(day.starts_with("2026-11-0"), "{day}");
-    let gathered = gather(&fx.store, &fx.db);
+    let gathered = gather(&fx.store, &fx.db).unwrap();
     assert!(gathered.open.is_empty() && gathered.returned == 0);
     assert!(listing(&fx.store, &fx.db, None, false).contains("No THOR-CHANGE points are open"));
     fx.report("eval-gamma-2026-11-20", "gamma", ASK);
-    let gathered = gather(&fx.store, &fx.db);
+    let gathered = gather(&fx.store, &fx.db).unwrap();
     assert!(gathered.open.is_empty(), "a returning line stays hidden");
     assert_eq!(gathered.returned, 1);
     let text = listing(&fx.store, &fx.db, None, false);
@@ -105,11 +105,11 @@ fn done_hides_and_counts_returners() {
 fn undo_done_restores() {
     let mut fx = Fx::new();
     fx.report("eval-alpha-2026-11-01", "alpha", ASK);
-    let id = gather(&fx.store, &fx.db).open[0].id.clone();
+    let id = gather(&fx.store, &fx.db).unwrap().open[0].id.clone();
     mark_done(&fx.store, &fx.db, &id, "done", 1_794_000_000).unwrap();
-    assert!(gather(&fx.store, &fx.db).open.is_empty());
+    assert!(gather(&fx.store, &fx.db).unwrap().open.is_empty());
     undo_done(&fx.db, &id).unwrap();
-    assert_eq!(gather(&fx.store, &fx.db).open.len(), 1);
+    assert_eq!(gather(&fx.store, &fx.db).unwrap().open.len(), 1);
     assert!(undo_done(&fx.db, &id).is_err(), "nothing left to undo");
     assert!(mark_done(&fx.store, &fx.db, "tc-nothing", "x", 1).is_err());
 }
@@ -147,8 +147,8 @@ fn damaged_done_book_is_read_as_empty() {
     fx.report("eval-alpha-2026-11-01", "alpha", ASK);
     std::fs::write(thor_core::sidecar::beside(&fx.db, DONE_FILE), "{ not json \0\0").unwrap();
     assert!(load_done(&fx.db).is_empty());
-    assert_eq!(gather(&fx.store, &fx.db).open.len(), 1);
-    let id = gather(&fx.store, &fx.db).open[0].id.clone();
+    assert_eq!(gather(&fx.store, &fx.db).unwrap().open.len(), 1);
+    let id = gather(&fx.store, &fx.db).unwrap().open[0].id.clone();
     mark_done(&fx.store, &fx.db, &id, "after damage", 1_794_000_000).unwrap();
     assert_eq!(load_done(&fx.db).len(), 1, "the damaged file was set aside and the book started again");
 }

@@ -431,7 +431,7 @@ mod tests {
         };
         model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
         record_delivery(&mut store, "s", "l", "serve", "2026-08-02T12:00:00Z", &["x2".to_string()]);
-        let live = crate::live::live_items(&store);
+        let live = crate::live::live_items(&store).unwrap();
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].item, item);
     }

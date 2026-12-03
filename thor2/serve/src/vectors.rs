@@ -283,8 +283,8 @@ fn embed_rows(embedder: &mut Embedder, items: &[&LiveItem]) -> Result<Vec<Embedd
 /// The live items that get a vector: every one except `Lookup` - the same population
 /// `lookup::search` itself covers (any project, archive kinds `Report`/`Chunk` fully included;
 /// a lookup is a search, never an injection).
-fn embeddable_items(store: &EventStore) -> Vec<LiveItem> {
-    live_items(store).into_iter().filter(|li| li.item.kind != Kind::Lookup).collect()
+fn embeddable_items(store: &EventStore) -> Result<Vec<LiveItem>> {
+    Ok(live_items(store)?.into_iter().filter(|li| li.item.kind != Kind::Lookup).collect())
 }
 
 /// Rebuild the sidecar from scratch. Always a clean, whole-store re-embedding, never a partial
@@ -292,7 +292,7 @@ fn embeddable_items(store: &EventStore) -> Vec<LiveItem> {
 /// in one transaction only after every item embedded (`VectorStore::replace_all`). See `refresh`
 /// for the incremental complement that keeps a store fresh in between full rebuilds.
 pub fn build(store: &EventStore, model_dir: &Path, vectors_path: &Path) -> Result<usize> {
-    let candidates = embeddable_items(store);
+    let candidates = embeddable_items(store)?;
     let rows = if candidates.is_empty() {
         Vec::new()
     } else {
@@ -367,7 +367,7 @@ pub fn refresh(store: &EventStore, model_dir: &Path, vectors_path: &Path, budget
         }
     }
 
-    let live = embeddable_items(store);
+    let live = embeddable_items(store)?;
     let live_ids: std::collections::HashSet<&str> = live.iter().map(|li| li.id.as_str()).collect();
     let stored: HashMap<String, String> = vs.all_ids_and_hashes()?.into_iter().collect();
 
@@ -501,7 +501,7 @@ impl VectorsReport {
 
 pub fn report(store: &EventStore, vectors_path: &Path) -> Result<VectorsReport> {
     let vs = VectorStore::open(vectors_path)?;
-    let live = embeddable_items(store);
+    let live = embeddable_items(store)?;
     let stored: HashMap<String, String> = vs.all_ids_and_hashes()?.into_iter().collect();
     let live_ids: std::collections::HashSet<&str> = live.iter().map(|li| li.id.as_str()).collect();
 
