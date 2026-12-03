@@ -18,15 +18,30 @@ pub struct HookSpec {
 pub fn launch_problem(serve_exe: &Path) -> Option<String> {
     let mut command = std::process::Command::new(serve_exe);
     command.arg("--version");
-    thor_core::process::without_console_window(&mut command);
-    match command.output() {
+    launch_problem_of(&mut command, serve_exe, LAUNCH_TIME_LIMIT)
+}
+
+/// How long `serve --version` may take before the installer calls it hung.
+const LAUNCH_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `launch_problem` for an already built command, so a program that never answers does not
+/// hold the installer for ever.
+pub(crate) fn launch_problem_of(command: &mut std::process::Command, serve_exe: &Path, limit: std::time::Duration) -> Option<String> {
+    thor_core::process::without_console_window(command);
+    match thor_core::process::output_within(command, None, limit) {
+        Ok(thor_core::process::Finished::TimedOut) => Some(format!(
+            "{} did not answer within {} seconds when asked for its version, so a hook that calls it would hang too. \
+             An antivirus scanning the program is the usual cause: the assistant waits a minute and runs this again.",
+            serve_exe.display(),
+            limit.as_secs()
+        )),
         Err(e) => Some(format!(
             "{} could not be started ({e}). Windows or your antivirus is probably blocking it (Smart App Control and \
              Code Integrity do this to programs they do not know), or the file is damaged. THOR does not change that \
              setting: the assistant takes the person through the few clicks in Windows Security that allow the program (or downloads THOR again), then runs this again.",
             serve_exe.display()
         )),
-        Ok(out) if !out.status.success() => Some(format!(
+        Ok(thor_core::process::Finished::Done(out)) if !out.status.success() => Some(format!(
             "{} started but exited with {} when asked for its version, so a hook that calls it would fail too. The assistant \
              downloads THOR again (the install command does it), then runs this again.",
             serve_exe.display(),
@@ -44,13 +59,10 @@ pub fn launch_problem(serve_exe: &Path) -> Option<String> {
 /// (it tells the events apart by the JSON payload's `hook_event_name`, not by
 /// which command line ran it).
 ///
-/// The `--db` goes BEFORE the subcommand, because that is where `serve`'s CLI
-/// puts it (`serve --db <DB> hook`, a global option on the parser, not on the
-/// subcommand). This file had it the other way round and was
-/// caught the first time anyone actually RAN the command it writes: every hook
-/// would have exited with "unexpected argument '--db'". Hooks fail open by
-/// design, so nothing would have complained - the memory would simply never
-/// have spoken again, which is this project's own worst failure class.
+/// The `--db` goes BEFORE the subcommand, because that is where `serve`'s CLI puts it
+/// (`serve --db <DB> hook`, a global option on the parser, not on the subcommand). With it
+/// after, every hook would exit with "unexpected argument '--db'"; hooks fail open, so
+/// nothing would complain and the memory would simply never speak.
 pub fn standard_hooks(serve_exe: &str, db: &str) -> Vec<HookSpec> {
     let command = format!("\"{serve_exe}\" --db \"{db}\" hook");
     CONNECTION_EVENTS
@@ -104,7 +116,7 @@ pub(crate) fn stale_thor_command(group: &Value, exe: &str) -> Option<String> {
         if hook.get("type").and_then(Value::as_str) != Some("command") {
             continue;
         }
-        let command = hook.get("command").and_then(Value::as_str)?;
+        let Some(command) = hook.get("command").and_then(Value::as_str) else { continue };
         let Some(their_exe) = hook_exe(hook) else { continue };
         if Path::new(&their_exe).file_name() == Some(ours) && !Path::new(&their_exe).exists() {
             return Some(command.to_string());
@@ -117,12 +129,6 @@ pub(crate) fn stale_thor_command(group: &Value, exe: &str) -> Option<String> {
 pub(crate) fn words_are_serve_hook(words: &[String]) -> bool {
     let stem = words.first().and_then(|w| Path::new(w).file_stem()).and_then(|s| s.to_str()).unwrap_or_default();
     stem.eq_ignore_ascii_case("serve") && words.last().is_some_and(|w| w == "hook")
-}
-
-/// Whether one hook entry is THOR's own serve hook, wherever it points.
-#[cfg(test)]
-pub(crate) fn is_serve_hook_entry(hook: &Value) -> bool {
-    hook_words(hook).is_some_and(|words| words_are_serve_hook(&words))
 }
 
 /// The memory a backup hook names (the word after `--db`), flattened.
@@ -223,10 +229,9 @@ pub struct InstallReport {
 /// identifies "this is THOR's hook" without also depending on how a matcher
 /// happened to be phrased.
 ///
-/// "The same command" means the same program and the same arguments in ANY
-/// spelling of the paths: see `same_spelling`. this was a
-/// byte comparison, so running the installer with `C:/x/thor.db` over hooks
-/// written as `C:\x\thor.db` appended a duplicate of every hook.
+/// "The same command" means the same program and the same arguments in any spelling of the
+/// paths (see `same_spelling`), so running the installer with `C:/x/thor.db` over hooks
+/// written as `C:\x\thor.db` does not append a duplicate of every hook.
 pub(crate) fn group_has_command(group: &Value, command: &str) -> bool {
     group
         .get("hooks")

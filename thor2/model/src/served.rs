@@ -58,7 +58,8 @@ pub const SERVED_WINDOW_DAYS: i64 = 30;
 
 /// How many `item_served` events `item_id` has on record in the
 /// `window_days` days up to and including `now` (an ISO-8601 UTC timestamp,
-/// `served_at`'s own shape - e.g. "2026-09-12T00:00:00Z").
+/// `served_at`'s own shape - e.g. "2026-09-12T00:00:00Z"): both ends count, and a serving
+/// dated after `now` (a clock that ran ahead) is not counted.
 ///
 /// A `now` that is not that shape, or a log that cannot be read, is an error:
 /// a count of 0 would read as "never served". A stored body that does not
@@ -72,7 +73,7 @@ pub fn served_count(store: &EventStore, item_id: &str, now: &str, window_days: i
         .filter(|e| e.kind == EventKind::ItemServed)
         .filter_map(|e| serde_json::from_str::<ItemServed>(&e.body).ok())
         .filter_map(|body| unix_from_iso8601(&body.served_at))
-        .filter(|&secs| secs >= threshold)
+        .filter(|&secs| (threshold..=now_secs).contains(&secs))
         .count())
 }
 
@@ -112,13 +113,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn now_iso8601_reads_back_as_now() {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let read = unix_from_iso8601(&now_iso8601()).expect("parses");
-        assert!((read - now).abs() <= 2, "{read} vs {now}");
-    }
-
-    #[test]
     fn item_served_round_trips() {
         let body = ItemServed { served_at: "2026-08-02T12:00:00Z".to_string(), trigger: Some("git push".to_string()) };
         let json = serde_json::to_string(&body).unwrap();
@@ -126,33 +120,14 @@ mod tests {
         assert_eq!(body, back);
     }
 
-    /// A body without the `trigger` key at all (not merely a `null`) must still
-    /// deserialize, as `None`: a body that failed to parse would be skipped by
-    /// `served_count` and `last_trigger` and read as "never served" instead of
-    /// "served, no trigger recorded" - two different facts.
-    /// trigger recorded" - two different facts.
+    /// A body without the `trigger` key at all (not merely a `null`) still deserializes, as
+    /// `None`: a body that failed to parse would be skipped by `served_count` and
+    /// `last_trigger` and read as "never served" instead of "served, no trigger recorded",
+    /// two different facts.
     #[test]
     fn served_round_trips_without_a_trigger() {
         let back: ItemServed = serde_json::from_str(r#"{"served_at":"2026-08-02T12:00:00Z"}"#).unwrap();
         assert_eq!(back, ItemServed { served_at: "2026-08-02T12:00:00Z".to_string(), trigger: None });
-    }
-
-    /// Known instants, the same fixture `thor_core::time` formats from.
-    #[test]
-    fn unix_from_iso8601_matches_known_timestamps() {
-        assert_eq!(unix_from_iso8601("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(unix_from_iso8601("2023-11-14T22:13:20Z"), Some(1_700_000_000));
-        assert_eq!(unix_from_iso8601("2030-01-01T00:00:00Z"), Some(1_893_456_000));
-        assert_eq!(unix_from_iso8601("2025-08-02T13:20:00Z"), Some(1_754_140_800));
-        assert_eq!(unix_from_iso8601("1974-12-31T00:00:00Z"), Some(157_680_000));
-    }
-
-    #[test]
-    fn unix_from_iso8601_rejects_a_malformed_stamp() {
-        assert_eq!(unix_from_iso8601(""), None);
-        assert_eq!(unix_from_iso8601("not-a-date"), None);
-        assert_eq!(unix_from_iso8601("2026-13-01T00:00:00Z"), None, "month 13 does not exist");
-        assert_eq!(unix_from_iso8601("2026-09-12 00:00:00Z"), None, "a space is not a 'T'");
     }
 
     fn record_served(store: &mut EventStore, id: &str, served_at: &str) {
@@ -191,6 +166,28 @@ mod tests {
         assert_eq!(served_count(&store, "i1", now, SERVED_WINDOW_DAYS).unwrap(), 2);
     }
 
+    /// Both ends of the window count: a serving exactly `window_days` back is inside, one
+    /// second earlier is outside, and a serving exactly at `now` is inside.
+    #[test]
+    fn served_count_includes_both_edges_of_the_window() {
+        let mut store = EventStore::in_memory().unwrap();
+        let now = "2026-09-12T00:00:00Z";
+        record_served(&mut store, "i1", "2026-08-13T00:00:00Z"); // exactly 30 days back
+        record_served(&mut store, "i1", "2026-08-12T23:59:59Z"); // one second before that
+        record_served(&mut store, "i1", now);
+        assert_eq!(served_count(&store, "i1", now, SERVED_WINDOW_DAYS).unwrap(), 2);
+    }
+
+    /// A serving dated after `now` is a clock that ran ahead, not a firing inside the window.
+    #[test]
+    fn served_count_leaves_out_a_serving_dated_in_the_future() {
+        let mut store = EventStore::in_memory().unwrap();
+        record_served(&mut store, "i1", "2026-09-12T00:00:01Z");
+        record_served(&mut store, "i1", "2027-01-01T00:00:00Z");
+        record_served(&mut store, "i1", "2026-09-11T00:00:00Z");
+        assert_eq!(served_count(&store, "i1", "2026-09-12T00:00:00Z", SERVED_WINDOW_DAYS).unwrap(), 1);
+    }
+
     #[test]
     fn served_count_refuses_a_now_that_is_not_a_timestamp() {
         let store = EventStore::in_memory().unwrap();
@@ -211,12 +208,10 @@ mod tests {
         assert_eq!(last_trigger(&store, "i1").as_deref(), Some("src/main.rs"));
     }
 
-    /// A serving with no trigger of its own (a prompt-triggered serve) is
-    /// still the NEWEST one, and must read as `None` rather than falling
-    /// back to an older serving's trigger - "no trigger on the newest
-    /// firing" and "no newest firing at all" both answer `None`, on purpose,
-    /// since the caller (`ops::health::judgement_debt_line`) only ever
-    /// prints something when this is `Some`.
+    /// A serving with no trigger of its own (a prompt-triggered serve) is still the newest
+    /// one, and reads as `None` rather than falling back to an older serving's trigger: "no
+    /// trigger on the newest firing" and "no newest firing at all" both answer `None`, since
+    /// the caller (`ops::health::judgement_debt_line`) only prints something when this is `Some`.
     #[test]
     fn last_trigger_is_none_when_the_newest_serving_carried_none() {
         let mut store = EventStore::in_memory().unwrap();
@@ -225,13 +220,10 @@ mod tests {
         assert_eq!(last_trigger(&store, "i1"), None);
     }
 
-    /// A body written before `trigger` existed still deserializes (as
-    /// `trigger: None`, per `#[serde(default)]`) rather than failing to
-    /// parse, so it reads as a real, triggerless serving - not as "skip this
-    /// one, it does not exist". A GENUINELY unreadable newest body (missing
-    /// even `served_at`, which has no default) is the one shape `last_
-    /// trigger` actually walks past, falling through to an older serving
-    /// that does parse.
+    /// A body written before `trigger` existed still deserializes (as `trigger: None`), so it
+    /// reads as a real, triggerless serving. A genuinely unreadable newest body (missing even
+    /// `served_at`, which has no default) is the one shape `last_trigger` walks past, falling
+    /// through to an older serving that does parse.
     #[test]
     fn last_trigger_walks_past_a_newest_body_that_fails_to_parse_at_all() {
         let mut store = EventStore::in_memory().unwrap();

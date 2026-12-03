@@ -1,5 +1,10 @@
 use super::*;
 
+/// Whether one hook entry is THOR's own serve hook, wherever it points.
+fn is_serve_hook_entry(hook: &Value) -> bool {
+    hook_words(hook).is_some_and(|words| words_are_serve_hook(&words))
+}
+
 fn specs() -> Vec<HookSpec> {
     standard_hooks("C:\\fake\\serve.exe", "C:\\fake\\thor.db")
 }
@@ -573,4 +578,39 @@ fn a_foreign_hook_with_a_dead_path_is_still_not_ours_to_repoint() {
         format!("{:?}", written["hooks"]["SessionStart"]).contains("other-tool.exe"),
         "somebody else's hook must survive untouched"
     );
+}
+
+/// A group whose first hook carries no string command must not hide a stale THOR hook after
+/// it: the later hook is still examined and repointed.
+#[test]
+fn a_hook_without_a_command_does_not_hide_a_stale_one_after_it() {
+    let gone = "C:/thor2-gone-folder/serve.exe";
+    let stale = format!("\"{gone}\" --db \"C:/x/thor.db\" hook");
+    let group = json!({"hooks": [
+        {"type": "command"},
+        {"type": "command", "command": stale},
+    ]});
+    assert_eq!(stale_thor_command(&group, "C:/thor2-now/serve.exe"), Some(stale));
+}
+
+/// A program that never answers is reported instead of holding the installer for ever.
+#[test]
+fn a_program_that_never_answers_is_reported_as_hung() {
+    #[cfg(windows)]
+    let mut command = {
+        let mut c = std::process::Command::new("ping");
+        c.args(["-n", "30", "127.0.0.1"]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = std::process::Command::new("sleep");
+        c.arg("30");
+        c
+    };
+    let began = std::time::Instant::now();
+    let problem = launch_problem_of(&mut command, Path::new("serve"), std::time::Duration::from_millis(300))
+        .expect("a hung program is a problem");
+    assert!(problem.contains("did not answer"), "{problem}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(20), "the limit ended the wait");
 }

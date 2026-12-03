@@ -1,31 +1,22 @@
-//! A hand-made transcript is not a Claude Code transcript (the new-user).
+//! A hand-made transcript is not a Claude Code transcript.
 //!
-//! The testers of that run played Claude Code with a script: it wrote each `tool_use` line and
-//! each result, ran THOR's PreToolUse hook and threw its answer away. The evaluation hold then
-//! came back six times after the note was read (`get`), marked and the report filed, and
-//! `doctor` counted the marks as "outside an attested THOR call".
-//!
-//! That was no fault of THOR. A real session's transcript holds, between the call and its
-//! result, the two `attachment` lines Claude Code writes for the hook it ran; the hook's
-//! "write attested" marker is in the second one. Without them THOR cannot tell a call Claude
-//! Code made from a call a script made, so it attests nothing, and says why. Real transcripts
-//! (read, session 845e177b of the owner, 84 writes) attest every call of
-//! `mcp__thor__...`; the same session's calls with the attachment lines left out do not.
-//!
-//! These tests keep both halves true: the script-shaped transcript is not attested and the hold
-//! stays, the real shape is attested and the hold lifts, and a `get` that is not THOR's answer
-//! is no read of a note.
+//! A script that plays Claude Code writes each `tool_use` line and each result, runs THOR's
+//! PreToolUse hook and throws its answer away. A real session's transcript holds, between the
+//! call and its result, the two `attachment` lines Claude Code writes for the hook it ran; the
+//! hook's "write attested" marker is in the second one. Without them THOR cannot tell a call
+//! Claude Code made from a call a script made, so it attests nothing and says why, and the
+//! evaluation hold stays; with them the same calls are attested and the hold lifts.
 
 mod common;
+mod evaluation_support;
 
 use common::*;
+use evaluation_support::{REPORT, TLDR};
 use serde_json::json;
 
 use model::item::{Binding, Item, Kind};
 use thor_core::event_store::EventStore;
 
-const REPORT: &str = "eval-demo-2026-09-28";
-const TLDR: &str = "TLDR: evaluation of demo. Nothing to add.\nTHOR-CHANGE: none";
 const NOTE: &str = "pinned-by-script";
 
 fn pinned_note(s: &Session) {
@@ -54,6 +45,7 @@ fn scripted_call(s: &mut Session, mcp: &mut Mcp, tool: &str, args: serde_json::V
     let name = format!("mcp__thor__{tool}");
     s.line(json!({"type": "assistant", "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": id, "name": name, "input": args}]}}));
+    // The hook's answer is dropped on purpose: that is what the script this mimics did.
     let _ = s.hook(json!({
         "hook_event_name": "PreToolUse", "session_id": s.id, "cwd": s.cwd,
         "transcript_path": s.transcript, "tool_name": name, "tool_input": args, "tool_use_id": id

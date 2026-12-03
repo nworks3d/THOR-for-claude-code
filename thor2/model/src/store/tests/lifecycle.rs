@@ -1,10 +1,7 @@
 use super::*;
 
-/// THE MEASUREMENT ITSELF: a revise that leaves its bindings untouched,
-/// on an item the log shows was actually served at that very binding,
-/// gets a measured line instead of a guess - see `capacity_for_revise`'s
-/// own doc comment for the day a prediction and a 55-servings measurement
-/// disagreed about the same binding.
+/// A revise that leaves its bindings untouched, on an item the log shows was actually served
+/// at that very binding, gets a measured line instead of a guess (see `capacity_for_revise`).
 #[test]
 fn capacity_for_revise_reports_a_measured_line_when_served_and_bindings_are_unchanged() {
     let mut store = EventStore::in_memory().unwrap();
@@ -25,12 +22,9 @@ fn capacity_for_revise_reports_a_measured_line_when_served_and_bindings_are_unch
     }
 }
 
-/// FIELD DEFECT 6: THOR's machine pass said a rule standing on
-/// dashboard.html "can never reach a block" (6 heavier rivals) while the
-/// revise reply said "shown 1028 time(s)... not crowded out" - the log
-/// showed 432 servings at that very file. One rule now: an item that keeps
-/// every binding it stands on is answered by its servings, for the
-/// dead-on-arrival estimate exactly as for the crowded one.
+/// An item that keeps every binding it stands on is answered by its servings, for the
+/// dead-on-arrival estimate exactly as for the crowded one: the machine pass and the revise
+/// reply must not disagree about a file the log shows was served.
 #[test]
 fn capacity_for_revise_answers_a_dead_on_arrival_estimate_by_servings() {
     let mut store = EventStore::in_memory().unwrap();
@@ -54,9 +48,7 @@ fn capacity_for_revise_answers_a_dead_on_arrival_estimate_by_servings() {
     }
 }
 
-/// THE OTHER HALF: no servings on record at all, so there is nothing to
-/// measure - the ordinary prediction stands exactly as it did before this
-/// fix existed.
+/// With no servings on record there is nothing to measure, so the ordinary prediction stands.
 #[test]
 fn capacity_for_revise_keeps_the_prediction_when_never_served() {
     let mut store = EventStore::in_memory().unwrap();
@@ -160,8 +152,8 @@ fn archiving_keeps_the_words_and_drops_only_the_claim_to_fire() {
     );
 }
 
-/// An archived item stays in the live set. That is the whole difference
-/// from retracting: `lookup` must still find it.
+/// An archived item stays in the live set, as a Report. That is the whole difference from
+/// retracting: it can still be found.
 #[test]
 fn an_archived_item_is_still_live_and_findable() {
     let mut store = EventStore::in_memory().unwrap();
@@ -169,10 +161,10 @@ fn an_archived_item_is_still_live_and_findable() {
     declare(&mut store, "s1", "l1", "test", &item).unwrap();
     archive(&mut store, "s1", "l1", "test", "measured-thing", "anchor gone", None).unwrap();
 
-    assert!(
-        show(&store, "measured-thing").is_ok(),
-        "archiving must not remove the item - that is what retract is for"
-    );
+    let live = all_live_items(&store).unwrap();
+    let found = live.iter().find(|(id, _)| id == "measured-thing").expect("archiving must not remove the item");
+    assert_eq!(found.1.kind, Kind::Report, "it is kept, as a Report");
+    assert!(show(&store, "measured-thing").is_ok());
 }
 
 #[test]
@@ -204,11 +196,9 @@ fn archiving_refuses_a_rule_that_can_still_prove_itself() {
     assert_eq!(show(&store, "provable").unwrap().kind, Kind::Orientation);
 }
 
-/// The other half, and the reason `root` exists at all
-/// A check whose own file was deleted protects nothing, so
-/// refusing to archive it only kept 67 items alive that fire nowhere. With
-/// a root to judge against, a live check still refuses and a dead one gives
-/// way.
+/// A check whose own file was deleted protects nothing, so refusing to archive it would keep
+/// an item alive that fires nowhere. With a root to judge against, a live check still
+/// refuses and a dead one gives way.
 #[test]
 fn archiving_allows_a_check_whose_file_is_gone_but_not_one_that_is_there() {
     let dir = tempfile::tempdir().unwrap();
@@ -225,11 +215,9 @@ fn archiving_allows_a_check_whose_file_is_gone_but_not_one_that_is_there() {
     });
     legacy(&mut store, &dead);
 
-    assert!(
-        archive(&mut store, "s1", "l1", "test", "still-there", "tidying up", Some(dir.path()))
-            .is_err(),
-        "a check that can still inspect a real file is live protection"
-    );
+    let refused = archive(&mut store, "s1", "l1", "test", "still-there", "tidying up", Some(dir.path()))
+        .expect_err("a check that can still inspect a real file is live protection");
+    assert!(format!("{refused:?}").contains("check"), "the refusal names the check: {refused:?}");
     archive(&mut store, "s1", "l1", "test", "file-gone", "the tree it watched is gone", Some(dir.path()))
         .expect("a check pointing at nothing cannot block, so it must not block its own archive");
     assert_eq!(show(&store, "file-gone").unwrap().kind, Kind::Report);
@@ -337,14 +325,10 @@ fn archiving_refuses_a_reason_that_would_pollute_search() {
     ));
 }
 
-/// Why: one subject can live at several addresses at once, and nothing at
-/// write time says so. A register is reached ONLY by its key, and `by_key`
-/// answers with the first match - so a second register whose key differs
-/// by a capital or a hyphen is a whole collection that exists and can
-/// never be asked for.
-///
-/// The text check cannot catch this: two registers about one subject hold
-/// completely different rows, which is exactly what the texts below are.
+/// A register is reached only by its key and `by_key` answers with the first match, so a
+/// second register whose key differs by a capital or a hyphen would be a whole collection
+/// that can never be asked for. The text check cannot catch this: two registers about one
+/// subject hold completely different rows, which is what the texts below are.
 #[test]
 fn a_second_register_on_the_same_key_is_refused_however_it_is_spelled() {
     let mut store = EventStore::in_memory().unwrap();
@@ -417,15 +401,11 @@ fn revise_is_never_refused_by_the_near_duplicate_check() {
     assert_eq!(back.text, a.text, "the revise must have gone through with the now-duplicate text");
 }
 
-/// Why: `find_near_duplicate` reads the
-/// `head_state` projection (`live_items_from_projection`) instead of
-/// folding the whole log (`live_items_from_fold`) on every `declare`
-/// call. This pins that the fast path names exactly the same live
-/// candidates the fold would, across the cases that decide liveness: a
-/// plain live item, one whose head moved under a revise, a tombstoned
-/// one (must be absent from both), and a diverged one (must be absent
-/// from both) - so swapping the read strategy could never quietly
-/// change which items a new declaration is compared against.
+/// `find_near_duplicate` reads the `head_state` projection (`live_items_from_projection`)
+/// instead of folding the whole log (`live_items_from_fold`) on every `declare`. The fast path
+/// names exactly the same live candidates as the fold across the cases that decide liveness:
+/// a plain live item, one whose head moved under a revise, a tombstoned one and a diverged
+/// one (the last two absent from both).
 #[test]
 fn near_duplicate_projection_path_matches_the_fold_over_a_mixed_store() {
     let mut store = EventStore::in_memory().unwrap();

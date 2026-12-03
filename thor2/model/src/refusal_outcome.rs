@@ -84,12 +84,15 @@ pub fn fates(
     for e in events {
         let (item, set_at) = snapshots.last().cloned().unwrap_or((None, i64::MAX));
         match e.kind {
-            EventKind::FactCreated | EventKind::FactRevised => {
-                if let Ok(next) = parse_body(&e.body) {
+            EventKind::FactCreated | EventKind::FactRevised => match parse_body(&e.body) {
+                Ok(next) => {
                     let set_at = if item.as_ref().map(|i| &i.check) == Some(&next.check) { set_at } else { e.seq };
                     snapshots.push((Some(next), set_at));
                 }
-            }
+                // A write that cannot be read leaves the rule unknown: a refusal after it is
+                // not judged against the rule as it stood before that write.
+                Err(_) => snapshots.push((None, i64::MAX)),
+            },
             EventKind::FactRetracted => snapshots.push((None, i64::MAX)),
             _ => {}
         }
@@ -316,6 +319,20 @@ mod tests {
             write(4, "mcp", EventKind::FactRevised, &rule(None, None)),
         ];
         assert!(fate_of(&events)[0].probable_false_block());
+    }
+
+    #[test]
+    fn a_refusal_after_a_write_that_cannot_be_read_is_not_judged_against_the_rule_before_it() {
+        let events = [
+            write(1, "mcp", EventKind::FactCreated, &rule(forbid("--force"), None)),
+            event(2, "mcp", EventKind::FactRevised, "not a rule body".to_string()),
+            refusal(3),
+        ];
+        assert!(fate_of(&events).is_empty(), "the rule in force at the refusal is unknown");
+        let before = [events[0].clone(), refusal(2), event(3, "mcp", EventKind::FactRevised, "not a rule body".to_string())];
+        let got = fate_of(&before);
+        assert_eq!(got.len(), 1, "a refusal before the unreadable write is still judged");
+        assert_eq!(got[0].fate, Fate::Unchanged, "an unreadable revise is no weakening");
     }
 
     #[test]

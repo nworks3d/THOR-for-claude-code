@@ -15,6 +15,29 @@ fn pinned(id: &str) -> Item {
     item
 }
 
+/// The control for every test below: the same calls, with the same arguments, succeed on a
+/// readable store, so an error from an unreadable one comes from the log and not from the
+/// arguments.
+#[test]
+fn the_reads_below_succeed_on_a_readable_store() {
+    let store = EventStore::in_memory().unwrap();
+    pin_block(&store, &pinned("p1")).unwrap();
+    pin_exceptions(&store).unwrap();
+    standing_block_use(&store, &["thor2".to_string()], true, 3).unwrap();
+    outranked_places(&store, "thor2").unwrap();
+    evaluation_teeth_batch(&store, Some("thor2")).unwrap();
+    evaluation_judgement_list(&store, Some("rf"), "rf-session", 1).unwrap();
+    evaluation_judgement_candidates(&store, Some("rf"), "rf-session", 1).unwrap();
+    evaluation_reread_list(&store, Some("rf"), 0, 1).unwrap();
+    newest_evaluation_report_seq(&store, Some("rf")).unwrap();
+    tool_unpins(&store, 0, i64::MAX).unwrap();
+    attested_write_seqs(&store).unwrap();
+    judgement_debt_in_project(&store, Some("rf")).unwrap();
+    open_points(&store, Some("rf")).unwrap();
+    owner_queue(&store, "rf").unwrap();
+    store_wide_owner_queue(&store).unwrap();
+}
+
 #[test]
 fn the_pin_rules_report_an_unreadable_log_instead_of_letting_the_pin_through() {
     let store = unreadable(EventStore::in_memory().unwrap());

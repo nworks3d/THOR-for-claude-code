@@ -45,9 +45,8 @@ mod tests {
 
     #[test]
     fn a_bom_is_stripped_and_remembered() {
-        let dir = std::env::temp_dir().join(format!("thor-json-bom-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("s.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.json");
         std::fs::write(&path, "\u{feff}{\"a\":1}").unwrap();
         let (text, bom) = read_json_text(&path).unwrap();
         assert_eq!(text, "{\"a\":1}");
@@ -55,6 +54,5 @@ mod tests {
         assert_eq!(with_bom(text, bom), "\u{feff}{\"a\":1}");
         std::fs::write(&path, "{}").unwrap();
         assert_eq!(read_json_text(&path).unwrap(), ("{}".to_string(), false));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

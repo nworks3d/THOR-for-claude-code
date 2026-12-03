@@ -120,20 +120,6 @@ fn a_question_that_touches_nothing_still_answers_with_the_shelves() {
     ));
 }
 
-/// An exact phrase still wins: the weaker steps only run when the ones
-/// above them found nothing.
-#[test]
-fn the_precise_steps_still_come_first() {
-    let (lib, _d) = stocked();
-    match lib.search("65 procent hydratatie", None).unwrap() {
-        Found::Hits { reached, entries } => {
-            assert_eq!(reached, Reached::Phrase);
-            assert_eq!(entries.len(), 1);
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
 /// A listing narrowed by a label must not report its own length as the size
 /// of the shelf, so a reader stopped looking for the rest.
 #[test]

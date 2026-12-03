@@ -1,8 +1,7 @@
 use super::*;
 
-/// The TEETH sentence left out the rules tried again and
-/// left as they were, so "tried 36" listed parts that summed to 35. Every
-/// outcome the pass can record has a part in the sentence.
+/// Every outcome the pass can record has a part in the TEETH sentence, so the parts sum to
+/// the number tried (rules tried again and left as they were included).
 #[test]
 fn the_teeth_sentence_parts_add_up_to_the_number_tried() {
     let mut store = EventStore::in_memory().unwrap();
@@ -52,7 +51,6 @@ fn the_teeth_sentence_parts_add_up_to_the_number_tried() {
     assert!(line.contains("5 tried again and left as they were"), "{line}");
 }
 
-/// The machine section is a pure function of the log truncated at F.
 /// The filed report records what the false-block sweep found at the start,
 /// beside the proxy that cannot see it - and nothing when it found nothing.
 #[test]
@@ -171,12 +169,9 @@ fn machine_section_is_a_pure_function_of_the_log() {
     assert_ne!(render_machine_section(&store, &start, store.get_next_seq().unwrap() - 1), section, "a later F reads them");
 }
 
-/// An agent cleared a TRUE check with a because and the
-/// machine section said "0 weakenings", so the owner could only see it in
-/// the item's history. A check cleared, moved to another file or changed in
-/// the window by a write that is not THOR's own is listed and counted; THOR's
-/// own verdict clearing a check (a note by its trial) is the pass's, not a
-/// weakening to report.
+/// A check cleared, moved to another file or changed in the window by a write that is not
+/// THOR's own is listed and counted as a weakening; THOR's own verdict clearing a check (a
+/// note by its trial) is the pass's, not a weakening to report.
 #[test]
 fn a_check_cleared_or_moved_in_the_window_is_in_the_machine_section() {
     let mut store = EventStore::in_memory().unwrap();

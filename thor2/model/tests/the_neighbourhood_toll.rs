@@ -1,8 +1,4 @@
-//! Maintenance that lives beside the work is a suggestion, and an agent
-//! skips suggestions. Measured on this project more than once, and by the
-//! assistant that wrote this file, on the same day: it read four misfiring
-//! facts, said out loud that a tool existed for exactly that, and marked
-//! none of them.
+//! Maintenance that lives beside the work is a suggestion, and an agent skips suggestions.
 //!
 //! So the toll: you may not add a fact to a target that already holds one
 //! whose own proof has gone FALSE. It is not a reminder and there is no
@@ -37,8 +33,8 @@ fn anchored(id: &str, target: &str, check: Option<Check>) -> Item {
         falsifier: Some("the file stops being what this says it is".to_string()),
         check,
     };
-    // A rule's tooth is named in its own text (A4): these tests are about the
-    // toll, not about naming, so every literal the check carries is named.
+    // A rule's tooth is named in its own text: these tests are about the toll, not about
+    // naming, so every literal the check carries is named.
     let unnamed = model::gate::unnamed_literals(&item);
     if !unnamed.is_empty() {
         item.text = format!("{} ({})", item.text, unnamed.iter().map(|l| format!("'{l}'")).collect::<Vec<_>>().join(" "));
@@ -63,9 +59,8 @@ fn store_with(items: &[Item]) -> EventStore {
     s
 }
 
-/// Why: a fact being added right next to one whose
-/// proof has already gone false, so the target quietly accumulates rot while
-/// every individual write looks fine.
+/// A fact added right next to one whose proof has gone false would let the target quietly
+/// accumulate rot while every individual write looks fine.
 #[test]
 fn a_target_holding_a_fact_whose_proof_is_false_refuses_the_next_write() {
     let (_dir, root) = root_with("this file was rewritten and says nothing of the sort\n");
@@ -110,9 +105,8 @@ fn settling_the_neighbour_lets_the_write_through_unchanged() {
     assert!(store::show(&s, "the-new-one").is_ok());
 }
 
-/// Why: the toll turning into a global chore. A rotten
-/// fact on some OTHER target is not this write's business, and charging for
-/// it is how a gate teaches people to stop writing.
+/// A rotten fact on some other target is not this write's business: charging for it would
+/// teach people to stop writing.
 #[test]
 fn rot_on_a_different_target_is_not_this_writes_problem() {
     let (_dir, root) = root_with("nothing here\n");
@@ -128,10 +122,8 @@ fn rot_on_a_different_target_is_not_this_writes_problem() {
         .expect("a write must not pay for rot on a target it never touches");
 }
 
-/// Why: and the one that would make this whole idea
-/// backfire: charging people for the very act of maintenance. Correcting or
-/// removing a fact must never be tolled, or the cheapest way to satisfy the
-/// gate becomes to write nothing at all.
+/// Correcting or removing a fact is never tolled, or the cheapest way to satisfy the gate
+/// would be to write nothing at all.
 #[test]
 fn revising_and_retracting_are_never_tolled() {
     let (_dir, root) = root_with("this file was rewritten and says nothing of the sort\n");
@@ -155,18 +147,14 @@ fn revising_and_retracting_are_never_tolled() {
 
     // And the toll is still armed for a genuine new declaration.
     let fresh = anchored("brand-new", "noted.md", None);
-    assert!(
-        store::declare_in(&mut s, "t", "t", "t", &fresh, Some(&root)).is_err(),
-        "the toll must still be in force - otherwise this test proves nothing"
-    );
-    let _ = root;
+    let err = store::declare_in(&mut s, "t", "t", "t", &fresh, Some(&root))
+        .expect_err("the toll must still be in force - otherwise this test proves nothing");
+    assert!(err.to_string().contains("the-stale-one"), "{err}");
 }
 
-/// Why: the toll firing on every write made from the
-/// wrong directory. A check that cannot run says "I do not know", and 2.0's
-/// doctrine has always been that an unresolvable anchor is reported, never
-/// blocking. If this ever starts refusing, every session in an unrelated
-/// checkout stops being able to write anything.
+/// A check that cannot run says "I do not know": an unresolvable anchor is reported, never
+/// blocking. If this started refusing, every session in an unrelated checkout would stop
+/// being able to write anything.
 #[test]
 fn a_check_that_cannot_run_never_tolls_anything() {
     let dir = tempfile::tempdir().unwrap(); // deliberately EMPTY: no noted.md
@@ -235,12 +223,9 @@ fn a_write_with_no_target_binding_is_never_tolled() {
         .expect("a fact bound to an action shares no target and cannot be tolled");
 }
 
-/// Why: a path is only unique inside a project.
-/// `README.md` names a different file in every checkout, so a fact about one
-/// repository's README would otherwise hold a write to another's hostage -
-/// and its check, run against the wrong root, reports a failure that says
-/// nothing about the file being written. one revise
-/// after the first real checks were attached, before it could bite.
+/// A path is only unique inside a project. `README.md` names a different file in every
+/// checkout, so a fact about one repository's README must not hold a write to another's
+/// hostage: its check, run against the wrong root, says nothing about the file being written.
 #[test]
 fn rot_in_another_project_never_tolls_this_one() {
     let (_dir, root) = root_with("this file was rewritten and says nothing of the sort
@@ -274,10 +259,9 @@ fn rot_inside_the_same_project_still_tolls() {
 
     let mut fresh = anchored("also-here", "noted.md", None);
     fresh.project = Some("this-repo".to_string());
-    assert!(
-        store::declare_in(&mut s, "t", "t", "t", &fresh, Some(&root)).is_err(),
-        "within one project the toll must still fire"
-    );
+    let err = store::declare_in(&mut s, "t", "t", "t", &fresh, Some(&root))
+        .expect_err("within one project the toll must still fire");
+    assert!(err.to_string().contains("stale-here"), "{err}");
 }
 
 /// Belt and braces on the surface itself: the toll reports its findings as

@@ -1,7 +1,6 @@
-//! Three changes of the fifth round were only tested on their own, never through the real
-//! binaries. Here each runs the way a person's assistant meets it: the tool server (`mcp`) writes
-//! the rule, the real `serve hook` refuses a real call, a Stop records the refusal, and the
-//! reader answers.
+//! Three behaviours tested through the real binaries, the way a person's assistant meets
+//! them: the tool server (`mcp`) writes the rule, the real `serve hook` refuses a real call, a
+//! Stop records the refusal, and the reader answers.
 //!
 //! - A rule that really refused something is shown as proven by `get`, whatever label it was
 //!   stored with.

@@ -154,6 +154,17 @@ mod tests {
     }
 
     #[test]
+    fn the_base_is_compared_without_regard_to_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let twin = twin_file(dir.path(), "Claude_abc", "thor2/thor.db");
+        let shouted_base = PathBuf::from(dir.path().to_string_lossy().to_uppercase());
+        let given = shouted_base.join("thor2").join("thor.db");
+        assert!(!given.exists(), "the short path must not exist, or resolving stops before the comparison");
+        assert_eq!(resolve_in(&given, dir.path()), twin);
+        assert_eq!(logical_in(&twin, &shouted_base), Some(shouted_base.join("thor2").join("thor.db")));
+    }
+
+    #[test]
     fn a_path_outside_the_base_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         twin_file(dir.path(), "Claude_abc", "thor2/thor.db");

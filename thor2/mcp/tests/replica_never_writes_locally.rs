@@ -6,17 +6,10 @@
 //! divert exists for exactly that: on a replica every writing tool queues the
 //! CALL into the capture inbox and writes nothing locally.
 //!
-//! Why: by auditing the connector rather
-//! than by anything failing: four of the eight writing tools never diverted at
-//! all. `mark`, `pin`, `unpin` and `resolve` wrote straight into the replica's
-//! own log. `mark` is the one that mattered most in practice - every session is
-//! nudged to judge what it was served, so it is the write an away-from-the-desk
-//! agent makes most often, and it was forking the chain every time.
-//!
-//! Nothing failed loudly when that happened, which is why this is a structural
-//! test on the source and not a behavioural one: a new writing tool that
-//! forgets to divert must fail HERE, at the moment it is written, rather than
-//! on the day a shipment is refused.
+//! This is a structural test on the source and not a behavioural one: a writing tool that
+//! forgets to divert writes straight into the replica's own log, silently, and the shipment
+//! is refused only on the day it forks. A new writing tool that forgets to divert must fail
+//! HERE, at the moment it is written.
 
 use std::path::Path;
 
@@ -30,7 +23,8 @@ const WRITING_TOOLS: &[&str] =
 const READING_TOOLS: &[&str] =
     &["lookup", "get", "history", "status", "search_code", "where_used", "outline", "library"];
 
-/// The body of each `async fn <tool>` in this crate's tool files, keyed by name.
+/// The body of each `async fn <tool>` in this crate's tool files, keyed by name: from its
+/// declaration to the brace that closes it, so a helper after the last tool is not part of it.
 fn tool_bodies() -> std::collections::BTreeMap<String, String> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut bodies = std::collections::BTreeMap::new();
@@ -45,20 +39,19 @@ fn tool_bodies() -> std::collections::BTreeMap<String, String> {
             let declaration = line.strip_prefix("    ").map(|rest| rest.strip_prefix("pub(crate) ").unwrap_or(rest));
             if let Some(rest) = declaration.and_then(|d| d.strip_prefix("async fn ")) {
                 let name = rest.split(['(', ' ']).next().unwrap_or_default().to_string();
-                if let Some((prev, body)) = current.take() {
-                    bodies.insert(prev, body);
-                }
                 current = Some((name, String::new()));
-                continue;
             }
-            if let Some((_, body)) = current.as_mut() {
+            if let Some((name, body)) = current.as_mut() {
                 body.push_str(line);
                 body.push('\n');
+                // A tool function closes with a brace at the indent of the `impl` it sits in.
+                if line == "    }" {
+                    bodies.insert(std::mem::take(name), std::mem::take(body));
+                    current = None;
+                }
             }
         }
-        if let Some((prev, body)) = current {
-            bodies.insert(prev, body);
-        }
+        assert!(current.is_none(), "{name}: a tool function was never closed");
     }
     bodies
 }
@@ -153,4 +146,12 @@ fn a_tool_this_build_does_not_know_is_reported_as_unreplayable() {
         vec!["uit-de-toekomst"],
         "named once, however often it appears"
     );
+}
+
+/// A new tool is listed as writing or as reading, so the checks above cannot miss it.
+#[test]
+fn every_tool_is_listed_as_writing_or_reading() {
+    let known: std::collections::BTreeSet<String> = WRITING_TOOLS.iter().chain(READING_TOOLS).map(|t| t.to_string()).collect();
+    let found: std::collections::BTreeSet<String> = tool_bodies().into_keys().collect();
+    assert_eq!(found, known, "a tool function in src/tools_*.rs is in neither WRITING_TOOLS nor READING_TOOLS (or the other way round)");
 }

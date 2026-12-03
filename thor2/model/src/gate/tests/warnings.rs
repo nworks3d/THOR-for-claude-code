@@ -2,20 +2,17 @@ use super::*;
 
 // ------------------------------------------------------ write-time warnings
 //
-// Everything below tests `warnings`/`falsifier_warnings`/`check_warnings`,
-// never the private helpers directly - the same convention every test
-// above this section already follows for `declare`/`revise`/`build_check`.
-// No test here needs `declare` to also pass first: `warnings` is meant to
-// stand on its own, and several cases below deliberately build an item
-// `declare` would refuse for an unrelated reason, to prove this never
-// panics or gives a confusing answer on one.
+// Everything below tests `warnings`/`falsifier_warnings`/`check_warnings`, never the private
+// helpers directly, the same convention the other gate tests follow for `declare`/`revise`/
+// `build_check`. `warnings` stands on its own: several cases build an item `declare` would
+// refuse for an unrelated reason, to prove `warnings` never panics or gives a confusing
+// answer on one.
 
 // --------------------------------------------- falsifier restates the text
 
-/// Why: the degenerate case of a falsifier left
-/// stale after the text it guards changed - here, never rewritten at
-/// all. A falsifier that is word-for-word the text can never be false
-/// while the text is true, so it can never do a falsifier's one job.
+/// A falsifier left stale after the text it guards changed, here never rewritten at all. A
+/// falsifier that is word-for-word the text can never be false while the text is true, so it
+/// can never do a falsifier's one job.
 #[test]
 fn a_falsifier_identical_to_the_text_is_warned() {
     let mut item = base(Kind::Rule);
@@ -27,10 +24,8 @@ fn a_falsifier_identical_to_the_text_is_warned() {
     assert!(warnings[0].problem.contains("RELEASE.md"), "names the falsifier: {:?}", warnings[0]);
 }
 
-/// The realistic shape of the same defect: a falsifier reordered around
-/// the text's own words rather than left byte-identical, which is what a
-/// falsifier that was never really rewritten actually looks like in
-/// practice.
+/// The realistic shape of the same defect: a falsifier reordered around the text's own words
+/// rather than left byte-identical.
 #[test]
 fn a_falsifier_that_only_reorders_the_texts_own_words_is_warned() {
     let mut item = base(Kind::Orientation);
@@ -39,11 +34,8 @@ fn a_falsifier_that_only_reorders_the_texts_own_words_is_warned() {
     assert_eq!(falsifier_warnings(&item).len(), 1);
 }
 
-/// THE CASE THIS MUST NEVER MISFIRE ON: the default falsifier/text pair
-/// (`base`, above) that every other gate test builds on. If this
-/// warning ever fired on it, it would be noise on the single most common
-/// fixture in this whole suite - exactly the "cries wolf" failure mode
-/// the task that built this warning was told to avoid above all else.
+/// The default falsifier/text pair (`base`) that every other gate test builds on must never
+/// be warned: a warning on the most common fixture would be noise.
 #[test]
 fn a_falsifier_that_names_something_the_text_does_not_is_not_warned() {
     let mut item = base(Kind::Rule);
@@ -53,10 +45,8 @@ fn a_falsifier_that_names_something_the_text_does_not_is_not_warned() {
     assert!(falsifier_warnings(&item).is_empty());
 }
 
-/// A handful of the real falsifiers already used elsewhere in this test
-/// file, none of which may ever be flagged - a second, broader proof
-/// that a genuine contrastive falsifier (the only kind ground 10 wants)
-/// passes clean.
+/// A handful of falsifiers used elsewhere in these tests, none of which may be flagged: a
+/// genuine contrastive falsifier passes clean.
 #[test]
 fn other_real_falsifiers_already_used_in_this_file_are_never_warned() {
     for falsifier in [
@@ -70,10 +60,9 @@ fn other_real_falsifiers_already_used_in_this_file_are_never_warned() {
     }
 }
 
-/// Why: firing on a single coincidentally shared
-/// word. "changes" appears in both, and would be a 100% overlap if the
-/// evidence threshold did not first require at least three significant
-/// words in the falsifier itself.
+/// A single coincidentally shared word is no evidence: "changes" appears in both, and would
+/// be a 100% overlap if the evidence threshold did not first require at least three
+/// significant words in the falsifier itself.
 #[test]
 fn a_short_falsifier_below_the_evidence_threshold_is_not_warned() {
     let mut item = base(Kind::Orientation);
@@ -118,32 +107,30 @@ fn a_short_ordinary_literal_is_warned() {
 }
 
 #[test]
-fn a_seven_character_ordinary_literal_is_warned() {
-    let check = Check::Contains { path: "README.md".to_string(), literal: "lookups".to_string() };
+fn an_ordinary_literal_one_short_of_the_threshold_is_warned() {
+    let literal = "x".repeat(SHORT_LITERAL_WARNING_CHARS - 1);
+    let check = Check::Contains { path: "README.md".to_string(), literal };
     assert_eq!(check_warnings(&check).len(), 1);
 }
 
-/// THE BOUNDARY: the task's own threshold is "shorter than 8 characters"
-/// - exactly 8 must already be on the safe side of it.
+/// A literal of exactly the threshold length is already on the safe side of it.
 #[test]
-fn an_eight_character_ordinary_literal_is_not_warned() {
-    let check = Check::Contains { path: "README.md".to_string(), literal: "function".to_string() };
+fn an_ordinary_literal_of_exactly_the_threshold_is_not_warned() {
+    let literal = "x".repeat(SHORT_LITERAL_WARNING_CHARS);
+    let check = Check::Contains { path: "README.md".to_string(), literal };
     assert!(check_warnings(&check).is_empty());
 }
 
-/// Why: warning on the single most valuable literal
-/// this system has. Mirrors `a_single_punctuation_character_is_accepted`
-/// (ground 18) - a typography rule is a set of one-character literals,
-/// and this warning must never treat the shortest of them as a smell.
+/// A typography rule is a set of one-character literals, so a single punctuation character
+/// is never a length smell (the same literal the gate itself accepts).
 #[test]
 fn a_single_punctuation_character_literal_is_never_warned_for_length() {
     let check = Check::Absent { path: "docs/STYLE.md".to_string(), literal: "\u{2014}".to_string() };
     assert!(check_warnings(&check).is_empty());
 }
 
-/// Mirrors `a_whitespace_literal_is_still_accepted` (ground 13): a
-/// trailing-space or exact-indent check is deliberate content, never a
-/// smell just because it is short.
+/// A trailing-space or exact-indent check is deliberate content, never a smell just because
+/// it is short.
 #[test]
 fn a_whitespace_literal_is_never_warned_for_length() {
     let check = Check::Absent { path: "docs/STYLE.md".to_string(), literal: " \n".to_string() };
@@ -158,10 +145,8 @@ fn a_long_distinctive_literal_is_not_warned() {
 
 // --------------------------------------------------- filename/literal overlap
 
-/// THE CONCRETE REAL EXAMPLE: "RELEASE" checked for inside
-/// RELEASE-CHECKLIST.md. Also short enough (7 characters) to trip the
-/// length smell above at the same time - both fire, independently and
-/// correctly, on the one literal that is weak both ways.
+/// "RELEASE" checked for inside RELEASE-CHECKLIST.md is also short enough to trip the length
+/// smell, so both warnings fire, independently, on the one literal that is weak both ways.
 #[test]
 fn a_literal_matching_a_filename_token_is_warned() {
     let check =
@@ -202,9 +187,8 @@ fn a_literal_matching_the_whole_filename_stem_is_warned() {
     assert!(warnings[0].problem.contains("filename"), "{:?}", warnings[0]);
 }
 
-/// Why: reading a DIRECTORY segment as if it were
-/// the filename. Only the file's own base name counts - "settings.md"
-/// here, never the "configuration" directory it sits in.
+/// Only the file's own base name counts: "settings.md" here, never the "configuration"
+/// directory it sits in.
 #[test]
 fn a_literal_matching_only_a_directory_segment_is_not_warned() {
     let check =
@@ -256,10 +240,8 @@ fn forbidden_gets_the_short_literal_warning_but_never_a_filename_warning() {
     assert!(warnings[0].problem.contains("characters"), "{:?}", warnings[0]);
 }
 
-/// Why: one weak literal in a set hiding behind
-/// stronger ones. Every offending entry must be named, not just the
-/// first - mirrors `one_useless_entry_refuses_the_whole_set` (ground 18)
-/// for the refusal side.
+/// One weak literal in a set must not hide behind stronger ones: every offending entry is
+/// named, not just the first.
 #[test]
 fn absent_all_warns_once_per_offending_literal() {
     let check = Check::AbsentAll {
@@ -301,9 +283,8 @@ fn warnings_is_empty_for_a_clean_item() {
     assert!(warnings(&item).is_empty());
 }
 
-/// THE CORE DESIGN PROPERTY: a warning never blocks. An item that trips
-/// a warning must still pass `declare` cleanly - if this ever failed, a
-/// `Warning` would have quietly become a second `Refusal`.
+/// A warning never blocks: an item that trips one still passes `declare` cleanly, otherwise a
+/// `Warning` would have become a second `Refusal`.
 #[test]
 fn declare_still_succeeds_on_an_item_that_produces_warnings() {
     let mut item = base(Kind::Orientation);

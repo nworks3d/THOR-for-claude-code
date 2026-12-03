@@ -29,15 +29,32 @@ async fn a_mark_on_a_read_only_copy_fails_and_a_repeat_fails_the_same_way() {
 #[tokio::test]
 async fn every_writing_tool_on_a_read_only_copy_is_a_failed_call() {
     let (_dir, srv) = a_read_only_copy();
-    let (reply, failed) = called(srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("copy-note")))).await;
-    assert_eq!(reply, READ_ONLY_COPY_LINE);
-    assert!(failed);
-    let (reply, failed) = called(srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "x".into(), because: None }))).await;
-    assert_eq!(reply, READ_ONLY_COPY_LINE);
-    assert!(failed);
-    let (reply, failed) = called(srv.shelve(RawArgs::default(), Parameters(ShelveArgs { shelf: "eten".into(), ..Default::default() }))).await;
-    assert_eq!(reply, READ_ONLY_COPY_LINE);
-    assert!(failed);
+    let no_meta = || (Meta::new(), RawArgs::default());
+    let (m, r) = no_meta();
+    let remember = called(srv.remember(m, r, Parameters(base_remember("copy-note")))).await;
+    let (m, r) = no_meta();
+    let revise = called(srv.revise(m, r, Parameters(bare_revise("x")))).await;
+    let (m, r) = no_meta();
+    let retract = called(srv.retract(m, r, Parameters(RetractArgs { id: "x".into(), reason: "no longer true on this copy".into() }))).await;
+    let (m, r) = no_meta();
+    let pin = called(srv.pin(m, r, Parameters(PinArgs { id: "x".into(), because: None }))).await;
+    let (m, r) = no_meta();
+    let unpin = called(srv.unpin(m, r, Parameters(UnpinArgs { id: "x".into(), because: None }))).await;
+    let (m, r) = no_meta();
+    let resolve = called(srv.resolve(m, r, Parameters(ResolveArgs { id: "x".into(), keep: "a".into(), discard: vec!["b".into()], because: None }))).await;
+    let shelve = called(srv.shelve(RawArgs::default(), Parameters(ShelveArgs { shelf: "eten".into(), ..Default::default() }))).await;
+    for (tool, (reply, failed)) in [
+        ("remember", remember),
+        ("revise", revise),
+        ("retract", retract),
+        ("pin", pin),
+        ("unpin", unpin),
+        ("resolve", resolve),
+        ("shelve", shelve),
+    ] {
+        assert_eq!(reply, READ_ONLY_COPY_LINE, "{tool}");
+        assert!(failed, "{tool}: nothing was saved, so the call failed");
+    }
 }
 
 /// An inbox that cannot be written to (here: a folder where the file belongs) is a failed call

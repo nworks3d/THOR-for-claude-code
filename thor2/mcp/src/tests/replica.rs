@@ -29,10 +29,9 @@ async fn every_writing_tool_on_a_read_only_copy_answers_with_one_plain_line_and_
     assert_eq!(srv.store.lock().unwrap().get_all_events().unwrap().len(), before, "a copy's log is never appended to");
 }
 
-/// Why: a replica appending a remembered fact to its
-/// own log. Its chain would stop being a prefix of the authority's, and
-/// the very next shipment would be refused as a fork - with no way back
-/// except rebuilding the replica from scratch.
+/// A replica never appends a remembered fact to its own log: its chain would stop being a
+/// prefix of the authority's and the next shipment would be refused as a fork, with no way
+/// back except rebuilding the replica.
 #[tokio::test]
 async fn a_write_at_a_replica_is_queued_and_never_touches_its_own_log() {
     let dir = tempfile::tempdir().unwrap();
@@ -77,10 +76,10 @@ async fn a_captured_write_replays_into_the_authority_as_a_normal_item() {
     assert_eq!(item.kind, ItemKind::Rule);
 }
 
-/// The gate must not be skipped on the way in through the back door. A replica judges every ground it can
-/// on the spot - so the rule with no falsifier is refused right there and
-/// never queued - and a capture that still arrives with a problem (from
-/// an older replica) is refused at the drain with its reason kept.
+/// The gate is not skipped on the way in through the back door. A replica judges every
+/// ground it can on the spot, so a rule with no falsifier is refused there and never
+/// queued; a capture that still arrives with a problem (from an older replica) is refused
+/// at the drain with its reason kept.
 #[tokio::test]
 async fn a_capture_the_gate_refuses_is_reported_with_its_reason_not_swallowed() {
     let dir = tempfile::tempdir().unwrap();
@@ -132,12 +131,8 @@ async fn every_replayable_tool_has_a_replay_arm() {
 
 // ---- The neighbourhood toll, through the door the agent uses ---------
 //
-// `model::store` has nine tests for the toll itself. What none of those
-// can reach is the WIRING: a root resolved at startup, carried on the
-// server, handed to `declare_in` on every remember. That chain is
-// exactly where this project has been bitten before - a mechanism that
-// works perfectly while nothing calls it - so it gets its own test at
-// the surface an agent actually touches.
+// `model::store` tests the toll itself. These tests reach the wiring it cannot: a root
+// resolved at startup, carried on the server and handed to `declare_in` on every remember.
 
 fn anchored_args(id: &str) -> RememberArgs {
     let mut a = base_remember(id);
@@ -149,11 +144,10 @@ fn anchored_args(id: &str) -> RememberArgs {
     a
 }
 
-/// Why: the toll existing in the model crate and
-/// never once firing for the agent, because the root never made it from
-/// the process to the write. Silent, and indistinguishable from a store
-/// that simply has no rot in it. The stale fact is written straight into
-/// the log (the trial refuses a false check at the write).
+/// The toll fires for the agent's own `remember`: the root reaches the write, so a stale
+/// neighbour on the same target is named and the write is refused. Without the root the
+/// toll would stay silent, indistinguishable from a store with no rot in it. The stale fact
+/// is written straight into the log (the trial refuses a false check at the write).
 #[tokio::test]
 async fn the_toll_reaches_the_agents_own_remember() {
     let dir = tempfile::tempdir().unwrap();
@@ -188,12 +182,10 @@ fn stale_neighbour(id: &str) -> Item {
     }
 }
 
-/// The same call from a server that was never told where the code is
-/// must go straight through. Every session outside a checkout depends on
-/// that, and a toll firing there would make this memory unwritable from
-/// anywhere but one directory. The stale neighbour is written straight
-/// into the log: a check that is false is never written
-/// through remember at all.
+/// The same call from a server that was never told where the code is goes straight
+/// through: every session outside a checkout depends on that, and a toll firing there
+/// would make the memory unwritable from anywhere but one directory. The stale neighbour
+/// is written straight into the log, since a false check is never written through remember.
 #[tokio::test]
 async fn a_server_with_no_root_never_tolls_the_agent() {
     let srv = server();
@@ -202,9 +194,8 @@ async fn a_server_with_no_root_never_tolls_the_agent() {
     assert!(second.starts_with("stored "), "with no root there is nothing to check: {second}");
 }
 
-/// Why: pointing the drain at a replica by mistake.
-/// Replaying there would re-queue every capture into the file it came
-/// from, forever, while reporting progress.
+/// Replaying into a replica is refused: it would re-queue every capture into the file it
+/// came from, forever, while reporting progress.
 #[tokio::test]
 async fn replaying_into_a_replica_is_refused_rather_than_re_queued() {
     let dir = tempfile::tempdir().unwrap();
