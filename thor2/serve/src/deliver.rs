@@ -11,7 +11,44 @@
 //! non-zero.
 
 use model::served::ItemServed;
+use std::path::Path;
 use thor_core::event_store::{EventKind, EventStore};
+
+/// The file beside the store that counts the delivery records that could not be written.
+pub const WRITE_FAILURES_FILE: &str = "delivery-write-failures.json";
+
+/// How many delivery records (a firing, a refusal, a stand-aside) could not be written to the log,
+/// and when the last one failed. A failed write never stops the block already decided, so this
+/// count is the only trace of it.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WriteFailures {
+    pub count: u64,
+    pub last_unix: i64,
+}
+
+/// The failed delivery writes counted so far; nothing counted when the file is not there yet.
+pub fn write_failures(db: &Path) -> Result<WriteFailures, String> {
+    let path = thor_core::sidecar::beside(db, WRITE_FAILURES_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is damaged: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WriteFailures::default()),
+        Err(e) => Err(format!("{} cannot be read: {e}", path.display())),
+    }
+}
+
+/// Append one delivery record; a failed write is counted in `WRITE_FAILURES_FILE`, never raised.
+fn append_counting_failures(store: &mut EventStore, session_id: &str, lineage_id: &str, actor: &str, kind: EventKind, entity_id: &str, body: &str) {
+    if store.append_event(session_id, lineage_id, actor, kind, entity_id, None, body).is_ok() {
+        return;
+    }
+    let Some(db) = store.path() else { return };
+    // The counter itself cannot be counted: when it cannot be written either, nothing is left to try.
+    crate::store_dir::update_json(&thor_core::sidecar::beside(&db, WRITE_FAILURES_FILE), |failures: &mut WriteFailures| {
+        failures.count += 1;
+        failures.last_unix = crate::time::now_unix();
+    })
+    .ok();
+}
 
 /// What a likely secret is replaced by.
 pub const REDACTED: &str = "[redacted]";
@@ -150,7 +187,7 @@ fn append_served(
     trigger: Option<String>,
 ) {
     let Ok(body) = serde_json::to_string(&ItemServed { served_at: served_at.to_string(), trigger }) else { return };
-    let _ = store.append_event(session_id, lineage_id, actor, EventKind::ItemServed, id, None, &body);
+    append_counting_failures(store, session_id, lineage_id, actor, EventKind::ItemServed, id, &body);
 }
 
 /// `record_delivery_with_trigger`, keeping for each item the part of `trigger`
@@ -198,7 +235,7 @@ pub fn record_gate_outcome(store: &mut EventStore, outcome: &GateOutcome) {
         Err(_) => return,
     };
     let kind = if refused { EventKind::GateRefused } else { EventKind::GateStoodAside };
-    let _ = store.append_event(session_id, lineage_id, actor, kind, entity_id, None, &body);
+    append_counting_failures(store, session_id, lineage_id, actor, kind, entity_id, &body);
 }
 
 /// What the write guard did with one call, for `record_gate_outcome`.
@@ -225,7 +262,7 @@ pub struct GateOutcome<'a> {
 /// step (`crate::owner_asked`, which builds the body): one stood-aside event on the rule, by
 /// that module's own actor. Fail-silent, like every telemetry write here.
 pub fn record_owner_asked(store: &mut EventStore, session_id: &str, actor: &str, rule: &str, body: &str) {
-    let _ = store.append_event(session_id, session_id, actor, EventKind::GateStoodAside, rule, None, body);
+    append_counting_failures(store, session_id, session_id, actor, EventKind::GateStoodAside, rule, body);
 }
 
 /// COPY MODE twin of the delivery records: what `record_delivery*` would have
@@ -261,6 +298,28 @@ pub fn copy_telemetry_gate(db: &std::path::Path, session_id: &str, actor: &str, 
 mod tests {
     use super::*;
     use crate::serving::serving_stats;
+
+    #[test]
+    fn a_delivery_record_that_cannot_be_written_is_counted_not_silent() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let mut store = EventStore::new(&db).unwrap();
+        assert_eq!(write_failures(&db).unwrap(), WriteFailures::default(), "nothing failed yet");
+        store.conn_mut().execute_batch("DROP TABLE event").unwrap();
+        record_delivery(&mut store, "s", "l", "serve", "2026-08-02T12:00:00Z", &["x1".to_string(), "x2".to_string()]);
+        record_owner_asked(&mut store, "s", "owner-asked", "rule-1", "{}");
+        let failures = write_failures(&db).unwrap();
+        assert_eq!(failures.count, 3, "two firings and one stand-aside could not be written");
+        assert!(failures.last_unix > 0);
+    }
+
+    #[test]
+    fn a_damaged_failure_counter_is_reported_not_read_as_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        std::fs::write(dir.path().join(WRITE_FAILURES_FILE), "{ not json").unwrap();
+        assert!(write_failures(&db).is_err());
+    }
 
     #[test]
     fn recording_delivery_is_queryable_immediately_after_the_write() {
