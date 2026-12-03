@@ -220,7 +220,7 @@ fn a_declared_rule_scores_against_its_own_anchored_files_real_content() {
     store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
     let listing = build_listing(tmp.path());
-    let live = live_items(&db);
+    let live = live_items(&db).unwrap();
     assert_eq!(live.len(), 1);
     let anchor = components("STYLE.md");
     let entry = resolve_one(&listing, TargetKind::Path, &anchor).expect("STYLE.md must resolve");
