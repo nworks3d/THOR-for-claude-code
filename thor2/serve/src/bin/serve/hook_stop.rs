@@ -73,7 +73,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
                 // here, so the evaluation's machine section can say so.
                 if budget.allow(db_path, "hook faults", true) {
                     let more = || budget.allow(db_path, "hook faults", true);
-                    serve::attest::record_hook_faults_until(&mut store, &session_id, serve::claude_dirs::projects_dir().as_deref(), &more);
+                    serve::attest::record_hook_faults_until(&mut store, &session_id, serve::claude_dirs::projects_dir().as_deref(), &more, &serve::hook_faults::machine_was_stopping_near);
                     // Failures an earlier scan of ANY session held back, now settled.
                     serve::attest::record_held_hook_faults(&mut store);
                 }
@@ -119,6 +119,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             );
         }
     }
+    let transcript = StopTranscript::of(&payload);
     let already_fired = payload.get("stop_hook_active").and_then(|v| v.as_bool()).unwrap_or(false);
     // What the session is told when this Stop finished a cut-off pass.
     // It never replaces the Response Guard below - an early return here
@@ -233,7 +234,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
                 std::fs::read_to_string(respond::default_rulebook_path(db_path)).ok(),
                 serve::plan::reply_language(db_path).as_deref(),
             );
-            let (last_prompt, commands) = turn_view_from_payload(&payload);
+            let (last_prompt, commands) = transcript.turn_view();
             let verdict = respond::guard_verdict_in_turn(
                 rulebook_text.as_deref(),
                 msg,
@@ -340,7 +341,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             std::fs::read_to_string(respond::default_rulebook_path(db_path)).ok(),
             serve::plan::reply_language(db_path).as_deref(),
         );
-        let (last_prompt, commands) = turn_view_from_payload(&payload);
+        let (last_prompt, commands) = transcript.turn_view();
         let verdict = respond::guard_verdict_in_turn(
             rulebook_text.as_deref(),
             msg,
@@ -366,7 +367,12 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             };
             return Some(HookOutput::block(with_resumed(text)));
         }
-        let ignored = ignored_rules_notice(db_path, &session_id, no_record);
+        let ignored = ignored_rules_notice(db_path, &session_id, no_record).map(|notice| {
+            if !is_subagent {
+                serve::next_turn::queue(db_path, &session_id, &notice.for_the_assistant);
+            }
+            notice.for_the_person
+        });
         match (verdict.warn_reason, ignored) {
             (Some(warning), Some(line)) => Some(format!("{warning}\n\n{line}")),
             (warning, line) => warning.or(line),
@@ -505,7 +511,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // subagent, a copy or a session that records nothing, and the transcript is
     // read only when the folder belongs to no project.
     if !is_subagent && !copy && !no_record {
-        if let Some(reason) = no_project_stop_hold(db_path, &payload, &session_id, stop_root.as_deref(), stop_project.as_deref()) {
+        if let Some(reason) = no_project_stop_hold(db_path, &payload, &transcript, &session_id, stop_root.as_deref(), stop_project.as_deref()) {
             return hold(reason);
         }
     }

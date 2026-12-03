@@ -34,11 +34,12 @@ pub enum Hold {
     ActionStopped,
     StoreUnwritable,
     MemoryUnreadable,
+    RulesIgnored,
     Neutral,
 }
 
 /// Every kind, for the test that walks them.
-pub const ALL: [Hold; 17] = [
+pub const ALL: [Hold; 18] = [
     Hold::Setup,
     Hold::Order,
     Hold::Scripts,
@@ -55,6 +56,7 @@ pub const ALL: [Hold; 17] = [
     Hold::ActionStopped,
     Hold::StoreUnwritable,
     Hold::MemoryUnreadable,
+    Hold::RulesIgnored,
     Hold::Neutral,
 ];
 
@@ -237,6 +239,13 @@ pub fn line(hold: Hold, language: Option<&str>) -> &'static str {
             "THOR kann sein Gedächtnis gerade nicht lesen, daher wird nichts von dem geprüft, was in Ihren gespeicherten Notizen steht. Ihr Assistent macht weiter und sagt es Ihnen klar, falls das so bleibt. Sie müssen nichts tun.",
             "THOR ne peut pas lire sa mémoire pour le moment, donc rien de ce que disent vos notes enregistrées n'est vérifié. Votre assistant continue et vous le dit clairement si cela dure. Vous n'avez rien à faire.",
             "THOR no puede leer su memoria ahora, así que no se comprueba nada de lo que dicen tus notas guardadas. Tu asistente continúa y te lo dice con claridad si esto sigue así. No necesitas hacer nada.",
+        ],
+        Hold::RulesIgnored => [
+            "Some of the written instructions THOR keeps for your assistant are incomplete, so THOR skips them. Your assistant has been told which ones: nothing is needed from you.",
+            "Een paar van de geschreven instructies die THOR voor je assistent bewaart zijn onvolledig, dus THOR slaat ze over. Je assistent weet welke; je hoeft niets te doen.",
+            "Einige der schriftlichen Anweisungen, die THOR für Ihren Assistenten aufbewahrt, sind unvollständig, daher überspringt THOR sie. Ihr Assistent weiß, welche; Sie müssen nichts tun.",
+            "Certaines des instructions écrites que THOR garde pour votre assistant sont incomplètes, donc THOR les ignore. Votre assistant sait lesquelles ; vous n'avez rien à faire.",
+            "Algunas de las instrucciones escritas que THOR guarda para tu asistente están incompletas, así que THOR las omite. Tu asistente sabe cuáles; no necesitas hacer nada.",
         ],
         Hold::Neutral => [
             "THOR asks your assistant to finish one small thing first. Nothing is needed from you.",

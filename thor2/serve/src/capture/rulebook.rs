@@ -62,7 +62,7 @@ pub struct IgnoredRule {
 }
 
 impl IgnoredRule {
-    /// One plain line for the person: which rule, in which file, and why it does nothing.
+    /// The line for the assistant: which rule, in which file, and why it does nothing.
     pub fn line(&self) -> String {
         format!("[THOR] Rule {} in {} is ignored, because {}.", self.rule.id, self.file, self.rule.reason)
     }

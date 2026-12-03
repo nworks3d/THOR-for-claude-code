@@ -9,6 +9,8 @@ mod common;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
 #[path = "common/store.rs"]
 mod store;
 use store::store_with;
@@ -108,14 +110,19 @@ fn a_missing_rulebook_blocks_nothing_and_exits_zero() {
 
 // ------------------------------------------------------------- a rule that is ignored
 
-/// A rulebook entry that carries no reminder is dropped by the loader. The Stop says so once per
-/// session, in one plain line, and never holds the turn for it.
+/// A rulebook entry that carries no reminder is dropped by the loader. The Stop tells the person
+/// once per session in one short sentence of the recorded language, with no rule id and no file
+/// name, and never holds the turn for it. The detail (rule, file, reason) goes to the assistant
+/// at its next prompt.
 #[test]
 fn a_rule_that_is_ignored_is_named_once_per_session_and_never_blocks() {
-    let (_dir, db) = store_with(&[(
+    let (dir, db) = store_with(&[(
         "guard-response-rulebook.json",
         r#"[{"id":"broken-rule","any_of":["md5"]},{"id":"fine","any_of":["never-said"],"reminder":"x"}]"#,
     )]);
+    serve::plan::set_reply_language(&db, Some("nl")).unwrap();
+    let cwd = dir.path().join("no-project");
+    std::fs::create_dir_all(&cwd).unwrap();
     let say = |session: &str| {
         let payload = serde_json::json!({
             "hook_event_name": "Stop", "session_id": session, "stop_hook_active": false, "last_assistant_message": "klaar, alles staat erin.",
@@ -127,7 +134,16 @@ fn a_rule_that_is_ignored_is_named_once_per_session_and_never_blocks() {
     let v: serde_json::Value = serde_json::from_str(&first).unwrap_or_else(|e| panic!("a systemMessage was expected: {e}: {first}"));
     assert!(v.get("decision").is_none(), "the turn is never held for it: {first}");
     let line = v["systemMessage"].as_str().unwrap_or_default();
-    assert!(line.contains("broken-rule") && line.contains("guard-response-rulebook.json") && line.contains("no reminder text"), "{first}");
+    assert_eq!(line, serve::person_line::line(serve::person_line::Hold::RulesIgnored, Some("nl")), "{first}");
+    assert!(!line.contains("broken-rule") && !line.contains(".json") && !line.contains("no reminder text"), "the person gets no rule id, file or reason: {first}");
     assert!(say("ignored-1").trim().is_empty(), "the same session is told once");
-    assert!(say("ignored-2").contains("broken-rule"), "another session is told again");
+    assert!(say("ignored-2").contains("Een paar van de geschreven instructies"), "another session is told again");
+
+    let next = run_hook(&db, &prompt_payload::prompt_payload("ignored-1", &cwd, "something unrelated to anything"));
+    let next: serde_json::Value = serde_json::from_str(&next).unwrap();
+    let context = next["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default();
+    assert!(
+        context.contains("broken-rule") && context.contains("guard-response-rulebook.json") && context.contains("no reminder text"),
+        "the assistant learns which rule, which file and why: {context}"
+    );
 }
