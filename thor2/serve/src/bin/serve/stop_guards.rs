@@ -167,3 +167,29 @@ pub(crate) fn turn_violation_stop_check(
     }
     found
 }
+
+/// The Stop's one plain line about rules of the reply and capture rulebooks that are ignored (an
+/// entry with no reminder, a capture entry with no valid tier): the guard drops such an entry and
+/// carries on, so without this line nobody would learn that the rule does nothing. Told once per
+/// session; `None` when every rule loads, when this session was told already, or when nothing can
+/// be recorded (`no_record`). It never holds the turn: the caller shows it beside any other
+/// warning. The list itself is `capture::ignored_rules`.
+pub(crate) fn ignored_rules_notice(db_path: &Path, session_id: &str, no_record: bool) -> Option<String> {
+    if no_record {
+        return None;
+    }
+    let ignored = capture::ignored_rules(db_path);
+    if ignored.is_empty() {
+        return None;
+    }
+    let marker = thor_core::sidecar::beside(db_path, "ignored-rules-told.json");
+    let first_time = serve::store_dir::update_json(&marker, |told: &mut HashSet<String>| told.insert(session_id.to_string()));
+    match first_time {
+        Ok(true) => Some(ignored.iter().map(capture::IgnoredRule::line).collect::<Vec<_>>().join("\n")),
+        Ok(false) => None,
+        Err(e) => {
+            serve::trace::point(&format!("ignored rules: the once-per-session marker was not written: {e}"));
+            None
+        }
+    }
+}

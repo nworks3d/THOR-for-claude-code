@@ -129,3 +129,33 @@ fn a_missing_rulebook_blocks_nothing_and_exits_zero() {
     let out = run_hook(&db, &stop_payload(&msg, false));
     assert!(out.trim().is_empty(), "no rulebook = no block: {out}");
 }
+
+// ------------------------------------------------------------- a rule that is ignored
+
+/// A rulebook entry that carries no reminder is dropped by the loader. The Stop says so once per
+/// session, in one plain line, and never holds the turn for it.
+#[test]
+fn a_rule_that_is_ignored_is_named_once_per_session_and_never_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    thor_core::event_store::EventStore::new(&db).unwrap();
+    std::fs::write(
+        dir.path().join("guard-response-rulebook.json"),
+        r#"[{"id":"broken-rule","any_of":["md5"]},{"id":"fine","any_of":["never-said"],"reminder":"x"}]"#,
+    )
+    .unwrap();
+    let say = |session: &str| {
+        let payload = serde_json::json!({
+            "hook_event_name": "Stop", "session_id": session, "stop_hook_active": false, "last_assistant_message": "klaar, alles staat erin.",
+        })
+        .to_string();
+        run_hook(&db, &payload)
+    };
+    let first = say("ignored-1");
+    let v: serde_json::Value = serde_json::from_str(&first).unwrap_or_else(|e| panic!("a systemMessage was expected: {e}: {first}"));
+    assert!(v.get("decision").is_none(), "the turn is never held for it: {first}");
+    let line = v["systemMessage"].as_str().unwrap_or_default();
+    assert!(line.contains("broken-rule") && line.contains("guard-response-rulebook.json") && line.contains("no reminder text"), "{first}");
+    assert!(say("ignored-1").trim().is_empty(), "the same session is told once");
+    assert!(say("ignored-2").contains("broken-rule"), "another session is told again");
+}

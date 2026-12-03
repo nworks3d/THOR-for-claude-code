@@ -36,22 +36,40 @@ pub(crate) fn str_list(v: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Parse one rulebook entry into a `Rule`. `None` (entry dropped, fail-open, traced) when
-/// `reminder` is missing or not a string - the one field every rule must carry. `OptInRule`
-/// builds its base `Rule` through here too, so the two never read an entry differently.
-pub(crate) fn parse_one_rule(r: &Value) -> Option<Rule> {
+/// A rulebook entry the loader left out, and why. The guard never fails because of a bad entry,
+/// so this is the only place the entry's owner can learn that it is ignored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DroppedRule {
+    /// The entry's `id`, or `(no id)` when it has none.
+    pub id: String,
+    /// Why it is ignored, as a plain phrase that follows "because".
+    pub reason: &'static str,
+}
+
+/// The reason of an entry with no `reminder` text.
+pub const DROPPED_NO_REMINDER: &str = "it has no reminder text";
+/// The reason of a capture entry whose `tier` is missing or is not `block` or `warn`.
+pub const DROPPED_BAD_TIER: &str = "its tier is missing or is neither block nor warn";
+
+/// The `id` of a rulebook entry, for a message about it.
+pub(crate) fn entry_id(entry: &Value) -> String {
+    entry.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).unwrap_or("(no id)").to_string()
+}
+
+/// Parse one rulebook entry into a `Rule`, or say why it is left out: `reminder` is the one field
+/// every rule must carry, and it must be a string. `OptInRule` builds its base `Rule` through here
+/// too, so the two never read an entry differently.
+pub(crate) fn parse_one_rule(r: &Value) -> Result<Rule, DroppedRule> {
     let Some(reminder) = r.get("reminder").and_then(|v| v.as_str()) else {
-        crate::trace::point("rulebook: an entry without a reminder was dropped");
-        return None;
+        return Err(DroppedRule { id: entry_id(r), reason: DROPPED_NO_REMINDER });
     };
-    let reminder = reminder.to_string();
-    Some(Rule {
+    Ok(Rule {
         id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         all_of: str_list(r, "all_of"),
         any_of: str_list(r, "any_of"),
         none_of: str_list(r, "none_of"),
         min_chars: min_chars_of(r),
-        reminder,
+        reminder: reminder.to_string(),
     })
 }
 
@@ -64,10 +82,23 @@ pub(crate) fn min_chars_of(entry: &Value) -> usize {
 /// Parse the rulebook. Any malformed JSON yields no rules (fail-open): a broken
 /// rulebook silences the guard, never errors.
 pub fn parse_rules(text: &str) -> Vec<Rule> {
+    parse_rules_checked(text).0
+}
+
+/// `parse_rules` that also returns the entries it left out, with the reason.
+pub fn parse_rules_checked(text: &str) -> (Vec<Rule>, Vec<DroppedRule>) {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(text) else {
-        return vec![];
+        return (vec![], vec![]);
     };
-    arr.iter().filter_map(parse_one_rule).collect()
+    let mut rules = Vec::new();
+    let mut dropped = Vec::new();
+    for entry in &arr {
+        match parse_one_rule(entry) {
+            Ok(rule) => rules.push(rule),
+            Err(why) => dropped.push(why),
+        }
+    }
+    (rules, dropped)
 }
 
 /// Normalise the assistant's message into one lowercase haystack: collapse

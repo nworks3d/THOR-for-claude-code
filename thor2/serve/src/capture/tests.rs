@@ -665,3 +665,42 @@ fn the_quote_is_trimmed_to_200_chars() {
     let judge_decision = from_judge_verdict(JudgeVerdict::Block(long_tail)).unwrap();
     assert!(judge_decision.quote.chars().count() <= 200);
 }
+
+// ------------------------------------------------------------- rules that are ignored
+
+#[test]
+fn a_capture_entry_without_a_valid_tier_is_returned_with_its_reason() {
+    let text = r#"[
+      {"id":"ok","tier":"warn","any_of":["x"]},
+      {"id":"odd-tier","tier":"loud","any_of":["y"]},
+      {"any_of":["z"]}
+    ]"#;
+    let (rules, dropped) = parse_rulebook_checked(text);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(
+        dropped,
+        vec![
+            respond::DroppedRule { id: "odd-tier".to_string(), reason: respond::DROPPED_BAD_TIER },
+            respond::DroppedRule { id: "(no id)".to_string(), reason: respond::DROPPED_BAD_TIER },
+        ]
+    );
+}
+
+#[test]
+fn ignored_rules_reads_both_rulebooks_beside_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    assert!(ignored_rules(&db).is_empty(), "no rulebook files, nothing ignored");
+    std::fs::write(respond::default_rulebook_path(&db), r#"[{"id":"r1","any_of":["a"]}]"#).unwrap();
+    std::fs::write(default_rulebook_path(&db), r#"[{"id":"c1","tier":"nope"}]"#).unwrap();
+    let ignored = ignored_rules(&db);
+    assert_eq!(ignored.len(), 2);
+    assert_eq!(
+        ignored[0].line(),
+        "[THOR] Rule r1 in guard-response-rulebook.json is ignored, because it has no reminder text."
+    );
+    assert_eq!(
+        ignored[1].line(),
+        "[THOR] Rule c1 in guard-capture-rulebook.json is ignored, because its tier is missing or is neither block nor warn."
+    );
+}

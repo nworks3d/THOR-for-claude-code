@@ -200,12 +200,25 @@ fn flag(entry: &Value, key: &str) -> bool {
 /// JSON, or an entry missing `reminder`, drops that entry rather than
 /// erroring.
 pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
+    parse_opt_in_rules_checked(text).0
+}
+
+/// `parse_opt_in_rules` that also returns the entries it left out, with the reason.
+pub fn parse_opt_in_rules_checked(text: &str) -> (Vec<OptInRule>, Vec<DroppedRule>) {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(text) else {
-        return vec![];
+        return (vec![], vec![]);
     };
-    arr.iter()
+    let mut dropped = Vec::new();
+    let rules = arr
+        .iter()
         .filter_map(|r| {
-            let base = parse_one_rule(r)?;
+            let base = match parse_one_rule(r) {
+                Ok(base) => base,
+                Err(why) => {
+                    dropped.push(why);
+                    return None;
+                }
+            };
             let before = str_list(r, "before");
             let tier =
                 r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name).unwrap_or(Tier::Block);
@@ -269,7 +282,8 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
                 language_chosen,
             })
         })
-        .collect()
+        .collect();
+    (rules, dropped)
 }
 
 /// The byte offset (see this section's own doc comment for why that is the

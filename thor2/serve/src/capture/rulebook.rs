@@ -25,26 +25,63 @@ pub struct CaptureRule {
 /// never errors, and a rule this code cannot classify into a tier is dropped
 /// rather than guessed at.
 pub fn parse_rulebook(text: &str) -> Vec<CaptureRule> {
+    parse_rulebook_checked(text).0
+}
+
+/// `parse_rulebook` that also returns the entries it left out, with the reason.
+pub fn parse_rulebook_checked(text: &str) -> (Vec<CaptureRule>, Vec<respond::DroppedRule>) {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(text) else {
-        return vec![];
+        return (vec![], vec![]);
     };
-    arr.iter()
-        .filter_map(|r| {
-            let Some(tier) = r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name) else {
-                crate::trace::point("capture rulebook: an entry without a valid tier was dropped");
-                return None;
-            };
-            Some(CaptureRule {
-                id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                tier,
-                all_of: respond::str_list(r, "all_of"),
-                any_of: respond::str_list(r, "any_of"),
-                none_of: respond::str_list(r, "none_of"),
-                min_chars: respond::min_chars_of(r),
-                at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
-            })
-        })
-        .collect()
+    let mut rules = Vec::new();
+    let mut dropped = Vec::new();
+    for r in &arr {
+        let Some(tier) = r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name) else {
+            dropped.push(respond::DroppedRule { id: respond::entry_id(r), reason: respond::DROPPED_BAD_TIER });
+            continue;
+        };
+        rules.push(CaptureRule {
+            id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            tier,
+            all_of: respond::str_list(r, "all_of"),
+            any_of: respond::str_list(r, "any_of"),
+            none_of: respond::str_list(r, "none_of"),
+            min_chars: respond::min_chars_of(r),
+            at_sentence_start: r.get("at_sentence_start").and_then(|v| v.as_bool()).unwrap_or(false),
+        });
+    }
+    (rules, dropped)
+}
+
+/// A rule of one of the two rulebooks beside the store that is ignored, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredRule {
+    /// The rulebook's file name.
+    pub file: String,
+    pub rule: respond::DroppedRule,
+}
+
+impl IgnoredRule {
+    /// One plain line for the person: which rule, in which file, and why it does nothing.
+    pub fn line(&self) -> String {
+        format!("[THOR] Rule {} in {} is ignored, because {}.", self.rule.id, self.file, self.rule.reason)
+    }
+}
+
+/// Every rule that the reply rulebook and the capture rulebook beside the store leave out, read
+/// from the files as they are now. A file that does not exist or cannot be read is not a problem
+/// here (the built-in defaults apply). The Stop hook says it once per session
+/// (`bin/serve/stop_guards.rs`), and a health check can call this same function.
+pub fn ignored_rules(db: &Path) -> Vec<IgnoredRule> {
+    let mut out = Vec::new();
+    let mut read = |path: PathBuf, check: fn(&str) -> Vec<respond::DroppedRule>| {
+        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        out.extend(check(&text).into_iter().map(|rule| IgnoredRule { file: file.clone(), rule }));
+    };
+    read(respond::default_rulebook_path(db), |text| respond::parse_opt_in_rules_checked(text).1);
+    read(default_rulebook_path(db), |text| parse_rulebook_checked(text).1);
+    out
 }
 
 /// Adapt one `CaptureRule` into a `respond::Rule` so it can be run through
