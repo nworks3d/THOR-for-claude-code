@@ -106,15 +106,11 @@ fn a_non_matching_command_carrying_the_same_literal_is_never_blocked() {
     assert_not_blocked(&out);
 }
 
-/// Why: this test asserts that a
-/// SECOND, DIFFERENT commit message carrying a FRESH violation of the same
-/// rule went through, because the marker was keyed on the matched anchor
-/// ("git commit") alone. One refusal disarmed that rule for the rest of the
-/// session no matter what the next command carried - and this is the arm that
-/// covers shell work, where the irreversible rules are.
-///
-/// The file arm lost the same defect earlier this arm kept it
-/// until two independent reviews put it first, the same evening.
+/// A second, different commit message carrying a fresh violation of the same
+/// rule is refused too. The marker is keyed on the command, not on the matched
+/// anchor ("git commit") alone: one refusal must not disarm the rule for the
+/// rest of the session, and this is the arm that covers shell work, where the
+/// irreversible rules are.
 #[test]
 fn a_second_different_command_tripping_the_same_rule_is_refused_again() {
     let dir = tempfile::tempdir().unwrap();

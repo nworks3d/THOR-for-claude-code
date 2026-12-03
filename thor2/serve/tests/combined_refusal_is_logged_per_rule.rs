@@ -1,11 +1,11 @@
 //! A refusal that answers several rules in one message is still logged, once
 //! per rule.
 //!
-//! Field an Agent call tripped two `requires` rules and was refused
-//! with one combined "answer ALL of them" message. The message opens with a
-//! line about the count, not with `[THOR] rule <id>`, so the hook read no rule
-//! id out of it and wrote no `gate_refused` event at all: doctor never counted
-//! the refusal and the transcript check could never verify it.
+//! An Agent call that trips two `requires` rules is refused with one combined
+//! "answer ALL of them" message. The message opens with a line about the
+//! count, not with `[THOR] rule <id>`, so each rule id has to be read out of
+//! the rest of the message: doctor counts the refusal and the transcript check
+//! can verify it only when every rule has its own `gate_refused` event.
 
 mod common;
 #[path = "common/hook.rs"]
@@ -47,7 +47,7 @@ fn run_agent(db: &Path, cwd: &Path, prompt: &str) -> String {
         "tool_use_id": "toolu_demo_1",
         "tool_input": {"description": "demo", "prompt": prompt},
     });
-    hook::hook(db).run(payload).stdout_ok()
+    hook::run_hook(db, &payload.to_string())
 }
 
 fn refused_rules(db: &Path) -> Vec<(String, String)> {

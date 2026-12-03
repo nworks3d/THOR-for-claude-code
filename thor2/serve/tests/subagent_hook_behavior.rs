@@ -30,9 +30,7 @@ fn always_rule(id: &str) -> Item {
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: None,
-        // Gate ground 11: this file tests subagent hook behaviour, and a
-        // generic "standing rule N" has no literal to catch.
-        tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
+        tags: vec![],
         expires: None,
         key: None,
         falsifier: Some(format!("standing rule {id} turns out to be wrong")),
@@ -48,18 +46,12 @@ fn moment_rule(id: &str, action: intent::Action) -> Item {
         bindings: vec![Binding::Moment(action)],
         severity: Some(Severity::Irreversible),
         project: None,
-        // Same as always_rule above.
-        tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
+        tags: vec![],
         expires: None,
         key: None,
         falsifier: Some(format!("{id} turns out to be safe without checking first")),
         check: None,
     }
-}
-
-fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let ran = hook::hook(db_path).run(stdin_payload);
-    (ran.status, ran.stdout.into_bytes(), ran.stderr.into_bytes())
 }
 
 #[test]
@@ -71,28 +63,24 @@ fn the_owners_own_main_session_still_gets_the_standing_rules_block() {
         store::declare(&mut db, "s", "l", "a", &always_rule("g1")).unwrap();
     }
 
+    // No "agent_id": the one shape SessionStart arrives in. The `cwd` is the
+    // test's own folder, outside any repository, so the project is the same
+    // wherever the test runs.
     let payload = serde_json::json!({
         "session_id": "s1",
         "hook_event_name": "SessionStart",
-        // no "agent_id" at all - the ordinary shape, and (per the doc
-        // comment above) the ONLY shape SessionStart ever actually arrives
-        // in from Claude Code itself.
+        "cwd": dir.path().to_string_lossy(),
     })
     .to_string();
 
-    let (status, stdout, stderr) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    assert!(stderr.is_empty());
-    let out = String::from_utf8(stdout).unwrap();
+    let out = hook::run_hook(&db_path, &payload);
     assert!(out.contains("standing rule g1"), "the main session must still see it, got: {out}");
 }
 
-/// The narrow scope of the original fix this file tests (
-/// `render::FRAMING_LINE`), still real and still worth pinning: a subagent's
-/// own PreToolUse (moment of action) is untouched. Suppressing safety-
-/// relevant, command-specific facts for a subagent about to run something
-/// irreversible would be a regression, not a fix - `FRAMING_LINE` already
-/// makes this surface safe to read as background rather than an order.
+/// A subagent's own PreToolUse (moment of action) fires normally: hiding
+/// command-specific facts from a subagent about to run something irreversible
+/// would be a regression, and `render::FRAMING_LINE` already makes this
+/// surface safe to read as background rather than an order.
 #[test]
 fn a_subagents_moment_of_action_still_fires_normally() {
     let dir = tempfile::tempdir().unwrap();
@@ -105,16 +93,14 @@ fn a_subagents_moment_of_action_still_fires_normally() {
     let payload = serde_json::json!({
         "session_id": "s1",
         "hook_event_name": "PreToolUse",
+        "cwd": dir.path().to_string_lossy(),
         "agent_id": "a1dca2c0feb7f44fb",
         "tool_name": "Bash",
         "tool_input": { "command": "git push --force origin main" },
     })
     .to_string();
 
-    let (status, stdout, stderr) = run_hook(&db_path, &payload);
-    assert_eq!(status.code(), Some(0));
-    assert!(stderr.is_empty());
-    let out = String::from_utf8(stdout).unwrap();
+    let out = hook::run_hook(&db_path, &payload);
     assert!(out.contains("never push without checking first"), "expected the moment block, got: {out}");
     assert!(out.contains("Background facts about the owner's setup"), "expected the framing line, got: {out}");
 }

@@ -57,6 +57,8 @@ fn a_host_binding_is_reached_by_a_route_host_and_by_host_and_port_exactly() {
 
 #[test]
 fn a_tool_binding_is_reached_by_the_tool_suffix_and_by_no_shorter_one() {
+    // `short` ends in `execute`, a word with no underscore: a tool name has no suffix to be
+    // reached by unless it holds one, so the script's plain word `execute` does not reach it.
     let candidates = vec![
         fact("fusion", command("mcp__Autodesk_Fusion__fusion_mcp_execute")),
         fact("short", command("mcp__Autodesk_Fusion__execute")),

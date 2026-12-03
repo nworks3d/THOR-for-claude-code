@@ -16,12 +16,10 @@ fn is_silent_for_a_subagent_payload_on_the_same_store() {
     assert!(out.trim().is_empty(), "a subagent's Stop must never be held for the evaluation debt: {out}");
 }
 
-/// Case: subagent `PreToolUse` events accrue work
-/// for their own session (`usefulness::record_hook_event` runs
-/// unconditionally, subagent or not - see that function's own doc comment),
-/// but a subagent `Stop` still never blocks, however much that accrual has
-/// grown - proven by reading the sidecar directly after the `PreToolUse`
-/// call, then sending a `Stop` for the SAME session and confirming silence.
+/// Subagent `PreToolUse` events accrue work for their own session
+/// (`usefulness::record_hook_event` runs for a subagent too), but a subagent
+/// `Stop` never blocks, however much that accrual has grown: the sidecar is
+/// read after the `PreToolUse`, then a `Stop` for the same session is silent.
 #[test]
 fn subagent_pretooluse_events_accrue_work_but_a_subagent_stop_never_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -53,11 +51,11 @@ fn subagent_pretooluse_events_accrue_work_but_a_subagent_stop_never_blocks() {
     );
 }
 
-/// Case: zero items owed still fires once enough
-/// time has been worked - the item count is message context now, never a
-/// condition. Deliberately no `declare_owed_items` call at all.
+/// With zero items owed, THOR still settles the evaluation once enough time
+/// has been worked: the item count is message context, never a condition.
+/// Deliberately no `declare_owed_items` call at all.
 #[test]
-fn fires_with_zero_items_owed_once_worked_long_enough() {
+fn zero_items_owed_is_settled_by_thor_once_worked_long_enough() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -97,9 +95,8 @@ fn a_copy_never_holds_the_turn_for_an_evaluation() {
     assert!(!out.contains("evaluation"), "and must not nag about one: {out}");
 }
 
-/// Case: the session's first serving here was less
-/// than an hour ago -> silent, however long this project has gone without a
-/// report.
+/// A session that worked here less than an hour is not asked, however long
+/// this project has gone without a report.
 #[test]
 fn is_silent_when_the_session_has_worked_here_less_than_an_hour() {
     let dir = tempfile::tempdir().unwrap();
@@ -116,8 +113,8 @@ fn is_silent_when_the_session_has_worked_here_less_than_an_hour() {
     assert!(out.trim().is_empty(), "less than an hour worked here must never speak: {out}");
 }
 
-/// Case: "59 minutes silent" - one minute under
-/// the floor, however long this project has gone without a report.
+/// 59 minutes worked is one minute under the floor: silent, however long this
+/// project has gone without a report.
 #[test]
 fn is_silent_at_fifty_nine_minutes_worked() {
     let dir = tempfile::tempdir().unwrap();
@@ -134,13 +131,11 @@ fn is_silent_at_fifty_nine_minutes_worked() {
     assert!(out.trim().is_empty(), "59 minutes must not yet be enough: {out}");
 }
 
-/// Case: a session with no accrued work yet is
-/// silent - the gate against hijacking a session that has done nothing here
-/// at all. This is also exactly what a
-/// session's very FIRST hook event in a project looks like: `record_hook_
-/// event` resets a never-before-seen (project, session) pair's accrual to
-/// zero rather than crashing or guessing (`usefulness::accrue_session_
-/// work`'s own "the very first event is a reset to zero" behaviour).
+/// A session with no accrued work yet is silent: a session that has done
+/// nothing here is not pulled into the evaluation. This is also what a
+/// session's very first hook event in a project looks like:
+/// `usefulness::accrue_session_work` resets a never-seen (project, session)
+/// pair's accrual to zero.
 #[test]
 fn is_silent_for_a_session_with_no_accrued_work_yet() {
     let dir = tempfile::tempdir().unwrap();
@@ -158,9 +153,8 @@ fn is_silent_for_a_session_with_no_accrued_work_yet() {
     assert!(out.trim().is_empty(), "a session with no accrued work yet must not be hijacked into the evaluation: {out}");
 }
 
-/// Case: a report that still covers silences it
-/// for as long as it covers - proven across TWO separate fresh turns, not
-/// just the one Stop that immediately follows the report.
+/// A report that still covers silences the ask for as long as it covers,
+/// across two separate turns and not only the Stop right after the report.
 #[test]
 fn a_recently_seen_report_silences_it_for_as_long_as_it_covers() {
     let dir = tempfile::tempdir().unwrap();
@@ -180,8 +174,7 @@ fn a_recently_seen_report_silences_it_for_as_long_as_it_covers() {
     assert!(second.trim().is_empty(), "and every turn after it, for as long as it keeps covering: {second}");
 }
 
-/// Case: a report seen outside the coverage window
-/// does not silence the obligation.
+/// A report outside the coverage window does not silence the ask.
 #[test]
 fn a_report_outside_the_coverage_window_does_not_silence_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -201,7 +194,7 @@ fn a_report_outside_the_coverage_window_does_not_silence_it() {
     assert_eq!(v["decision"], "block", "{out}");
 }
 
-/// Part G: two days after a report, however long the work goes on (59 minutes
+/// Two days after a report, however long the work goes on (59 minutes
 /// or 10 hours), a small plan is not asked again: the rhythm is one
 /// evaluation per week.
 #[test]
@@ -272,8 +265,3 @@ fn on_max_rot_brings_the_ask_back_after_a_day() {
     let reason = v["reason"].as_str().unwrap();
     assert!(reason.contains("your plan is Max and something is wrong in this project, so the check runs daily"), "{reason}");
 }
-
-// ------------------------------------------------------------ repeat: fires
-//
-// Once a report covers the project, silence holds until the covering window
-// ends; the accrual restarts from whenever that report reset it.
