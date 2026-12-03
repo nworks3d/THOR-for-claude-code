@@ -288,7 +288,7 @@ impl Corpus {
 
     /// Where each session of the log worked, from the sidecar beside the store.
     /// The log keeps no folder for a call, so this is the one answer to "whose
-    /// project was it made in" - the project the session LAST worked in
+    /// project was it made in" - the project the session LAST worked in.
     /// Best effort: no sidecar, no answer.
     fn learn_session_projects(&mut self, store: &EventStore) {
         let Some(db) = store.path() else { return };
@@ -310,9 +310,9 @@ impl Corpus {
     /// Whether every session that made `call` is known to have last worked in a
     /// project other than `project`: a rule of `project` is then not what the
     /// hook would have applied to it, and the trial must not count it as one
-    /// that rule refuses
-    /// repositories counted against a project's push ban). A session this
-    /// corpus knows nothing about keeps its calls counted.
+    /// that rule refuses (a push made in another project's repositories does
+    /// not count against this project's push ban). A session this corpus knows
+    /// nothing about keeps its calls counted.
     pub fn made_elsewhere(&self, call: &RealCall, project: &str) -> bool {
         let own = model::normalize::normalize_project(Some(project));
         !call.sessions.is_empty()
@@ -526,7 +526,7 @@ mod tests {
         assert!(clean_forms("   ").is_empty());
     }
 
-    /// A trigger cut at 120 characters loses its last token,
+    /// A trigger cut at `TRIGGER_LIMIT` characters loses its last token,
     /// is marked cut, and is listed as a hit only on its visible part - it
     /// never counts as a call a check lets through, never stops forcing.
     #[test]
@@ -545,10 +545,10 @@ mod tests {
         assert!(!whole.cut && whole.text == "git push origin main");
     }
 
-    /// The log must not keep 120 characters of a call, or
-    /// most real `ssh ... docker exec ... sh -c "..."` calls were cut and the
-    /// trial could not see the literal. A call of a few hundred characters is
-    /// now recorded and read whole.
+    /// The log keeps more than `LEGACY_TRIGGER_LIMIT` characters of a call, so
+    /// a real `ssh ... docker exec ... sh -c "..."` call is not cut and the
+    /// trial can see the literal. A call of a few hundred characters is
+    /// recorded and read whole.
     #[test]
     fn a_call_of_a_few_hundred_characters_is_kept_whole() {
         let call = format!("ssh nas 'sudo docker exec app sh -c \"{}\"'", "echo hello && ".repeat(15));
@@ -566,7 +566,7 @@ mod tests {
     /// log, and a call of that length is still read as cut.
     #[test]
     fn a_trigger_an_older_build_cut_at_120_characters_is_still_cut() {
-        let old: String = format!("ssh nas 'docker exec app {}", "x".repeat(200)).chars().take(120).collect();
+        let old: String = format!("ssh nas 'docker exec app {}", "x".repeat(200)).chars().take(LEGACY_TRIGGER_LIMIT).collect();
         let mut store = EventStore::in_memory().unwrap();
         served_by_an_older_build(&mut store, S1, &old);
         let corpus = Corpus::load(&store);
@@ -610,8 +610,8 @@ mod tests {
     /// matcher: for every call here, a hit through `RealCall::hit` is exactly
     /// a refusal by the command guard itself (`absent_guard::
     /// find_command_violation`, what the hook runs per segment), and the
-    /// module source names `shell::segments` and `shell::literal_in` and
-    /// builds no tokenizer of its own.
+    /// module source calls `shell::segments` and `shell::literal_in` and
+    /// defines no segmenter or matcher of its own.
     #[test]
     fn the_corpus_segmenter_and_matcher_are_the_live_guards() {
         let item = Item {
@@ -646,6 +646,15 @@ mod tests {
         for call in corpus.calls() {
             let live = absent_guard::find_command_violation(&one, &call.text, Some(std::path::Path::new("."))).is_some();
             assert_eq!(call.hit("git push", "--force"), live, "corpus and live guard disagree on {:?}", call.text);
+        }
+
+        let source = include_str!("legit.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for call in ["shell::segments(", "shell::literal_in("] {
+            assert!(production.contains(call), "the corpus must read calls through {call}");
+        }
+        for own in ["fn segments(", "fn literal_in(", "fn tokenize", "fn split_command"] {
+            assert!(!production.contains(own), "the corpus must not define its own `{own}`");
         }
     }
 

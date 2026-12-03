@@ -340,4 +340,45 @@ mod tests {
         assert!(holds_quote(&db, Some("s1"), "two", 2));
         assert!(!holds_quote(&db, Some("s1"), "one", 2));
     }
+
+    #[test]
+    fn a_prompt_is_recorded_up_to_the_character_limit_and_not_beyond_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir);
+        // Words, not one long run of letters: a long run reads as a secret and is blanked.
+        let words = |n: usize| "word ".repeat(n / 5 + 1).chars().take(n).collect::<String>();
+        record(&db, "s1", &words(MAX_CHARS), 1);
+        record(&db, "s1", &format!("{}x", words(MAX_CHARS)), 2);
+        let kept = recent_keys(&db, Some("s1"), 5);
+        assert_eq!(kept.len(), 1, "only the prompt within the limit is recorded");
+        assert!(kept[0].starts_with("word word"), "{}", &kept[0][..20]);
+        assert!(is_recordable(&words(MAX_CHARS)) && !is_recordable(&words(MAX_CHARS + 1)));
+    }
+
+    #[test]
+    fn the_record_is_bounded_in_all_and_keeps_the_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir);
+        let sessions = KEPT_TOTAL / KEPT_PER_SESSION + 4;
+        for session in 0..sessions {
+            for n in 0..KEPT_PER_SESSION {
+                record(&db, &format!("s{session}"), &format!("message {n} of session {session}"), (session * KEPT_PER_SESSION + n) as i64);
+            }
+        }
+        let lines = std::fs::read_to_string(path_of(&db)).unwrap().lines().count();
+        assert_eq!(lines, KEPT_TOTAL, "the file never holds more than the total limit");
+        assert!(!has_any(&db, Some("s0")), "the oldest session was cut first");
+        assert!(has_any(&db, Some(&format!("s{}", sessions - 1))), "the newest is kept");
+    }
+
+    #[test]
+    fn a_record_rewritten_to_another_size_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir);
+        record(&db, "s1", "first message", 1);
+        assert_eq!(recent_keys(&db, Some("s1"), 5), vec!["first message".to_string()], "this read parses and keeps the file");
+        let line = serde_json::json!({ "session": "s1", "at": 2, "text": "a message written behind the hook" });
+        std::fs::write(path_of(&db), format!("{line}\n")).unwrap();
+        assert_eq!(recent_keys(&db, Some("s1"), 5), vec!["a message written behind the hook".to_string()], "a changed file is not read from the kept parse");
+    }
 }

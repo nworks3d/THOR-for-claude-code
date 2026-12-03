@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// FIELD TEST 13, D1: a tool server that would write a dead report is refused
+/// A tool server that would write a dead report is refused
 /// BEFORE it writes, with the plain fix, by comparing the renderer revision it
 /// renders with against the one the installed checker prints.
 #[test]
@@ -39,7 +39,8 @@ fn after_a_skew_the_session_is_told_to_restart_until_it_has_started_again() {
     main_transcript(&root, S1).prompt_context(&crate::eval_session::start_note(&start)).write();
     let (block, _) = machine_block_now(&fx, &start);
     let current = format!("; renderer {}", model::gate::MACHINE_RENDERER_REV);
-    let skewed = block.replacen(&current, "; renderer 1", 1).replacen("JUDGEMENT: 0 item(s)", "JUDGEMENT: no items", 1);
+    let older = format!("; renderer {}", model::gate::MACHINE_RENDERER_REV - 1);
+    let skewed = block.replacen(&current, &older, 1).replacen("JUDGEMENT: 0 item(s)", "JUDGEMENT: no items", 1);
     let sent = report("eval-fxp-2026-09-28", "fxp", "TLDR: nothing to add.");
     fx.filed_past(&sent, &format!("{skewed}{}", sent.text));
     let written = fx.stop();
@@ -82,7 +83,8 @@ fn another_sessions_newer_dead_report_does_not_hide_this_sessions_skew() {
     main_transcript(&root, S1).prompt_context(&crate::eval_session::start_note(&start)).write();
     let (block, _) = machine_block_now(&fx, &start);
     let current = format!("; renderer {}", model::gate::MACHINE_RENDERER_REV);
-    let skewed = block.replacen(&current, "; renderer 1", 1).replacen("JUDGEMENT: 0 item(s)", "JUDGEMENT: no items", 1);
+    let older = format!("; renderer {}", model::gate::MACHINE_RENDERER_REV - 1);
+    let skewed = block.replacen(&current, &older, 1).replacen("JUDGEMENT: 0 item(s)", "JUDGEMENT: no items", 1);
     let sent = report("eval-fxp-2026-09-28", "fxp", "TLDR: nothing to add.");
     fx.filed_past(&sent, &format!("{skewed}{}", sent.text));
     let mine = fx.stop();

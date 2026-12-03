@@ -54,12 +54,15 @@ const QUOTING_RULEBOOK: &str = r#"[
        "reminder_if_asked":"Over 1000 characters. Keep every item his own prompt asked for, test result included. {owner_request} Plain words."}
     ]"#;
 
+/// A hold that quotes a long prompt stays well under this size.
+const MAX_HOLD_BYTES: usize = 700;
+
 const TWO_ITEM_PROMPT: &str = "Maak het lettertype in de widget een keer laadbaar. Draai daarna alle tests. \
                                    Geef op het einde kort wat je veranderde en de echte testuitslag. Verder niets.";
 
-/// THE DEFECT: the hold said "give the test result and the
-/// count", so the agent dropped "what you changed", which the prompt also
-/// asked for. The hold now quotes the owner's own sentence instead.
+/// The hold quotes the owner's own sentence, so the agent does not drop a part of the
+/// request (here "what you changed") that a paraphrase such as "give the test result and
+/// the count" would leave out.
 #[test]
 fn the_hold_quotes_the_sentence_that_names_everything_the_owner_asked_for() {
     let long = "x".repeat(1200);
@@ -81,7 +84,7 @@ fn a_prompt_without_a_known_term_is_quoted_from_its_first_words() {
     let reason = v.block_reason.expect("long answer blocks");
     assert!(reason.contains("Leg uit hoe de cache werkt"), "{reason}");
     assert!(!reason.contains("{owner_request}"), "{reason}");
-    assert!(reason.len() < 700, "the quote is cut short: {} bytes", reason.len());
+    assert!(reason.len() < MAX_HOLD_BYTES, "the quote is cut short: {} bytes", reason.len());
 }
 
 /// The prompt's report request is its LAST sentence and shares no
@@ -132,8 +135,7 @@ fn a_dot_inside_a_file_name_does_not_cut_the_quoted_sentence() {
     assert!(reason.contains("Vertel kort in de testuitslag wat er in lib/pdf.js veranderde."), "{reason}");
 }
 
-/// THE SECOND ROUND (found when replaying real sessions): after a hold, Claude
-/// Code writes the hold's own text into the transcript as a user line
+/// After a hold, Claude Code writes the hold's own text into the transcript as a user line
 /// (`isMeta`, "Stop hook feedback:..."). It is not something the owner
 /// typed, and must never be read as his prompt - or the next hold would
 /// quote THOR's own words as his request.

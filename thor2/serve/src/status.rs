@@ -272,9 +272,8 @@ mod tests {
         assert_eq!(status.declared_never_fired, 0);
     }
 
-    /// A serving count is a number to look at, never a retirement. Pins the
-    /// split the falsification forced: the two numbers must not
-    /// be the same number again (see `crate::decay`).
+    /// A serving count is a number to look at, never a retirement: the count of
+    /// servings and the count of retired items are two numbers (see `crate::decay`).
     #[test]
     fn a_repeatedly_served_item_is_counted_but_never_retired() {
         let mut db = EventStore::in_memory().unwrap();

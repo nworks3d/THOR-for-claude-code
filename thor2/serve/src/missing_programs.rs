@@ -450,10 +450,75 @@ mod tests {
         assert!(used_by_sidecars(&db, &elsewhere, &|p| p.is_file()).is_empty());
     }
 
+    /// The Windows installer writes a hook as a program plus an argument list, not one line.
+    #[test]
+    fn a_hook_written_as_a_program_and_an_argument_list_is_read_like_a_command_line() {
+        let exec = serde_json::json!({"type": "command", "command": "C:/Users/a/thor2/serve.exe", "args": ["--db", "C:/x/thor.db", "hook"]});
+        assert_eq!(hook_command_line(&exec).as_deref(), Some("\"C:/Users/a/thor2/serve.exe\" \"--db\" \"C:/x/thor.db\" \"hook\""));
+        let shell = serde_json::json!({"type": "command", "command": "serve --db x hook"});
+        assert_eq!(hook_command_line(&shell).as_deref(), Some("serve --db x hook"), "shell form is returned as it is");
+        assert_eq!(hook_command_line(&serde_json::json!({"type": "command"})), None, "no command, no line");
+
+        let settings = serde_json::json!({"hooks": {
+            "SessionStart": [{"hooks": [exec]}],
+            "Stop": [{"hooks": [{"type": "command", "command": "C:/other/tool.exe", "args": ["--db", "y"]}]}],
+        }})
+        .to_string();
+        let mcp = r#"{"mcpServers":{"thor":{"command":"C:/Users/a/thor2/mcp.exe"},"other":{"command":"C:/z/serve.exe"}}}"#;
+        assert_eq!(
+            programs_called(Some(&settings), Some(mcp)).unwrap(),
+            vec![PathBuf::from("C:/Users/a/thor2/serve.exe"), PathBuf::from("C:/Users/a/thor2/mcp.exe")],
+            "other programs' hooks and servers are not ours"
+        );
+    }
+
+    #[test]
+    fn a_command_line_is_read_by_its_program_stem_and_environment_words() {
+        assert_eq!(program_stem("\"C:/thor2/Serve.exe\" --db x hook"), "serve");
+        assert_eq!(program_stem("/opt/thor2/sync ship"), "sync");
+        assert_eq!(program_stem(""), "");
+        assert_eq!(expand_env("plain/word"), Some("plain/word".to_string()));
+        assert_eq!(expand_env("%THOR_SURELY_UNSET_VARIABLE%/serve.exe"), None, "an unknown variable cannot be judged");
+        assert_eq!(expand_env("%unterminated"), None);
+        let path = std::env::var("PATH").expect("PATH is set");
+        assert_eq!(expand_env("%PATH%"), Some(path));
+    }
+
+    #[test]
+    fn a_scheduled_task_with_forward_slash_paths_is_followed_to_the_program() {
+        let xml = "<Task><Actions><Exec><Command>powershell.exe</Command><Arguments>-File \"C:/Users/a/thor2/ship-hourly.ps1\"</Arguments></Exec></Actions></Task>";
+        let script = |p: &Path| p.ends_with("ship-hourly.ps1").then(|| "& \"C:/Users/a/thor2/sync.exe\" ship".to_string());
+        let found = task_programs(xml, &script);
+        assert_eq!(found, vec![PathBuf::from("C:/Users/a/thor2/sync.exe"), PathBuf::from("C:/Users/a/thor2/ship-hourly.ps1")]);
+    }
+
+    #[test]
+    fn the_backup_sidecar_means_the_backup_program_is_expected() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let db = dir.path().join("thor.db");
+        std::fs::write(bin.join(if cfg!(windows) { "serve.exe" } else { "serve" }), b"x").unwrap();
+        std::fs::write(dir.path().join("backup-state.json"), b"{}").unwrap();
+        let expected = used_by_sidecars(&db, &bin, &|p| p.is_file());
+        assert_eq!(expected.iter().map(|p| p.file_stem().unwrap().to_string_lossy().to_string()).collect::<Vec<_>>(), vec!["backup"]);
+    }
+
     #[test]
     fn defender_history_lines_keep_only_thor_files() {
         let text = "file:_C:\\Users\\a\\thor2\\sync.exe\nfile:_C:\\Users\\a\\Downloads\\game.exe\nfile:_C:\\Users\\a\\thor2\\sync.exe\n";
         assert_eq!(parse_defender(text), vec!["sync.exe".to_string()]);
+        let in_thor_folder = "file:_C:\\Users\\a\\thor2\\helper.dll\nfile:_C:\\Users\\a\\Documents\\notes.txt";
+        assert_eq!(parse_defender(in_thor_folder), vec!["helper.dll".to_string()], "any file in a THOR folder counts");
+    }
+
+    #[test]
+    fn the_windows_advice_with_forward_slash_paths_offers_the_exclusion_for_the_program_folder() {
+        let line = words_for(&[PathBuf::from("C:/Users/a/thor2/sync.exe")], &["sync.exe".to_string()], true).unwrap();
+        for must in ["THOR program missing: C:/Users/a/thor2/sync.exe", "history names: sync.exe", "OFFER, never do it unasked", "Add-MpPreference -ExclusionPath"] {
+            assert!(line.contains(must), "missing '{must}' in: {line}");
+        }
+        assert!(line.contains("THOR program folder C:/Users/a/thor2."), "{line}");
     }
 
     #[cfg(windows)]

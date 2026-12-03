@@ -11,8 +11,7 @@ use thor_core::test_support::git::run as git;
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
 
-/// A reason tag as rules written carry it, naming what the
-/// rule is about. it answers nothing.
+/// A `no-literal:` reason tag naming what the rule is about; it decides nothing.
 fn no_literal(subject: &str) -> String {
     format!("no-literal:a change to {subject} leaves no fixed text in any call")
 }

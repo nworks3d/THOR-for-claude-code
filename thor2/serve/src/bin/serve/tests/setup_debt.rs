@@ -44,8 +44,8 @@ fn owner_setup_answers() -> Item {
     }
 }
 
-/// Why: until now the only thing asking a first
-/// session to walk the owner through setup was the note's own prose.
+/// While the setup note is live, the Stop hook holds the turn with a reason that
+/// walks the owner through setup.
 #[test]
 fn the_debt_appears_while_the_note_is_live() {
     let dir = tempfile::tempdir().unwrap();

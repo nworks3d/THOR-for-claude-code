@@ -9,8 +9,7 @@
 //! in any surface asks for a mark and an agent with work to do does not stop to press a button, so
 //! "never marked useful" is a constant, not a signal about the item. The rule would degenerate into
 //! a timer that retires the MOST relevant items first, because firing often is what relevance looks
-//! like; in practice it silenced four rules about not testing a write path against the real store.
-//! A higher threshold only delays that, and a nudge asking agents to mark things relies on a
+//! like. A higher threshold only delays that, and a nudge asking agents to mark things relies on a
 //! behaviour nobody can count on. An explicit NEGATIVE signal - the reader saying "this did not
 //! belong here" - is a real observation, where the absence of a positive one is not. The counters
 //! stay, and `status`/`doctor` report "served N times, never marked" as something to look at, never
@@ -45,9 +44,9 @@ pub const STALE_AFTER_SERVINGS: usize = 5;
 ///
 /// TWO: a second noise judgement is where a fact starts costing a slot. One stray judgement
 /// means "not here, this time" - a rule can fire once in the wrong place and still be right. A
-/// second means the reader has seen it fire wrongly twice, which is a pattern. In the one ledger
-/// measured, 135 of 182 noise judgements were a single mark, so a threshold of one would retire
-/// nearly four times as much on a signal that has not repeated itself.
+/// second means the reader has seen it fire wrongly twice, which is a pattern. Most noise
+/// judgements are a single mark, so a threshold of one would retire far more on a signal that has
+/// not repeated itself.
 pub const NOISE_MARKS_BEFORE_STALE: usize = 2;
 
 /// Noise marks at this many DIFFERENT places say a note is wrong in general, not
@@ -180,16 +179,12 @@ impl DecayContext {
     /// unpin, and that is the owner's own act (the evaluation re-reads a pinned
     /// note and has it confirmed or rewritten, never unpinned).
     ///
-    /// MEASURED, ON THE FIRST REAL DAY, so this is not a
-    /// precaution: the owner runs several Claude Code sessions at once, and
-    /// every one of them fires SessionStart. His first restart on 2.0 opened
-    /// four sessions inside ten seconds, so all thirteen of his standing
-    /// rules spent four of their five allowed servings in one go and decayed
-    /// out of the injection surfaces before he had used the tool once.
-    /// Raising the threshold would only have moved that failure a restart or
-    /// two out (CONTRACT.md R9: a compensating knob is a reported design
-    /// failure, not a fix). The modelling error was treating a pin as
-    /// something that still has to earn its place.
+    /// The owner runs several Claude Code sessions at once, and every one of
+    /// them fires SessionStart, so standing rules are served several times
+    /// within seconds of one restart. A threshold on servings would only move
+    /// that failure a restart or two out (CONTRACT.md R9: a compensating knob
+    /// is a reported design failure, not a fix). A pin does not have to earn
+    /// its place.
     ///
     /// A rule whose check can refuse is never hidden either. The write guard
     /// refuses with it whether or not decay shows it, so hiding it would
@@ -280,8 +275,7 @@ impl DecayContext {
 /// `serve::guard_verdict`'s `file_write`/`command`/`requires`, which the
 /// hook runs) is not a fourth one: it decides whether a write is
 /// REFUSED outright, and it must never route its own candidate pool through
-/// this function. Investigated against another memory server's
-/// own rule ("an agent cannot write its own success story"): `mark::
+/// this function: an agent cannot write its own success story. `mark::
 /// record_noise` is callable by the very agent a block just refused, and
 /// `NOISE_MARKS_BEFORE_STALE` calls to it is all `is_stale` above needs. Had
 /// the guard's candidate pool ever been taken through `retain_live`, two

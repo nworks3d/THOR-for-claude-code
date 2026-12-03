@@ -1,6 +1,6 @@
 //! Command anchors that never fired, and why a call cannot reach them.
 //!
-//! WHY THIS EXISTS. A Rule or Orientation bound to a Target of kind `command`
+//! A Rule or Orientation bound to a Target of kind `command`
 //! fires on two surfaces. At a real call it fires only when a call's simple
 //! command STARTS with the anchor (`shell::anchor_reaches`), or - for a call
 //! that is not a shell command - when the call's WHOLE tool name equals it
@@ -11,9 +11,8 @@
 //! an anchor that is a stored sentence, a tool's short name, a fragment without
 //! its program ("push --all") or a program that is gone ("thor.exe import") -
 //! and when the owner never types it either, the rule never fires and nothing
-//! says so. A field review of one store found about 205 such items, and a
-//! second look found that 33 of 37 global prose anchors DID fire when their
-//! phrase was typed: so this module only ever says "never fired", never "dead".
+//! says so. Many global prose anchors do fire when their phrase is typed, so
+//! this module only ever says "never fired", never "dead".
 //! `doctor` counts them (`command anchors never fired`) and the write gate says
 //! so in a note when a new anchor is of this kind (never a refusal: a rule
 //! waiting for a tool that does not exist yet, or for a phrase the owner will
@@ -437,8 +436,13 @@ mod tests {
 
     /// A folder holding one fake program, `realtool`.
     fn bin_with_realtool() -> tempfile::TempDir {
+        bin_with_program("realtool")
+    }
+
+    /// A folder holding one fake program called `program`.
+    fn bin_with_program(program: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        let name = if cfg!(windows) { "realtool.exe" } else { "realtool" };
+        let name = if cfg!(windows) { format!("{program}.exe") } else { program.to_string() };
         let file = dir.path().join(name);
         std::fs::write(&file, b"x").unwrap();
         #[cfg(unix)]
@@ -491,15 +495,7 @@ mod tests {
     fn a_program_that_shadows_a_tool_name_is_a_program() {
         let store = EventStore::in_memory().unwrap();
         let corpus = Corpus::load(&store);
-        let dir = tempfile::tempdir().unwrap();
-        let name = if cfg!(windows) { "lookup.exe" } else { "lookup" };
-        let file = dir.path().join(name);
-        std::fs::write(&file, b"x").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let dir = bin_with_program("lookup");
         let judge = Judge::with_dirs(&corpus, &tails(), vec![dir.path().to_path_buf()]);
         assert_eq!(judge.judge("lookup"), None);
     }

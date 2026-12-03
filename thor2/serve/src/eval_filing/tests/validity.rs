@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// FIELD DEFECT 3: a report filed through the THOR tool itself,
-/// before the build that checks filings was installed, was described as
+/// A report filed through the THOR tool itself,
+/// before the build that checks filings was installed, does not count, and
+/// its words say what happened: filed before THOR 2.5 checked filings, not
 /// "written by another program (the command line, a repair tool or an older
-/// build)". The rule stands - it does not count - but the words say what
-/// happened: filed before THOR 2.5 checked filings. A report written past the
+/// build)". A report written past the
 /// tools AFTER checked filings began keeps the other wording.
 #[test]
 fn a_report_filed_before_checks_began_says_so_plainly() {
@@ -50,7 +50,7 @@ fn a_report_filed_before_checks_began_says_so_plainly() {
     assert!(why_in_words(&fx.store, &old_record).contains("written by another program"), "after checks began: unchanged");
 }
 
-/// R16.1 / R16.3 at the unit level: a report that reached the log without a
+/// A report that reached the log without a
 /// THOR tool call of its session - an older binary, the model CLI, a repair
 /// tool - never counts, and the record says why.
 #[test]
@@ -69,7 +69,7 @@ fn report_without_attestation_is_invalid() {
     assert_eq!(newest_invalid_report(&fx.store, Some("fxp")), Some((old.id.clone(), why)));
 }
 
-/// Field test 14, C2 and C3: two dead reports sit after the last one that
+/// Two dead reports sit after the last one that
 /// counts. The ask names the counting one and every dead one with its reason,
 /// and a new evaluation's window starts at the counting report, not at the
 /// newest dead one - else the refusals and skew events inside a dead report's
@@ -101,11 +101,9 @@ fn dead_reports_neither_hide_the_counting_one_nor_restart_the_window() {
     assert_eq!(model::store::newest_counting_evaluation_seq(&fx.store, Some("other")), 0);
 }
 
-/// The first evaluation of a project listed a hook launch failure
-/// that another project's counting evaluation had already
-/// listed. THOR's health belongs to the machine: what an evaluation of ANY
-/// project that counted already covered is not listed again, and a failure
-/// after it still is.
+/// THOR's health belongs to the machine: a hook launch failure that
+/// another project's counting evaluation already listed is not listed again for
+/// a project's first evaluation, and a failure after it still is.
 #[test]
 fn a_new_project_does_not_inherit_the_hook_failures_another_projects_evaluation_listed() {
     let mut fx = Fx::new();
@@ -144,9 +142,9 @@ fn a_new_project_does_not_inherit_the_hook_failures_another_projects_evaluation_
     assert_eq!(signals.hook_failures, 1, "{}", signals.health);
 }
 
-// ------------------------------------------------------------- (4) the machine block
+// ------------------------------------------------------------- the machine block
 
-/// B1 at the reader: a machine block that is not the one THOR derives from
+/// A machine block that is not the one THOR derives from
 /// the log for its N and F - written past the gate - never counts.
 #[test]
 fn machine_block_differing_from_the_log_is_invalid() {
@@ -170,16 +168,16 @@ fn machine_block_differing_from_the_log_is_invalid() {
     assert!(matches!(validate(&fx.store, &sent.id, Some(&fx.root())), Validation::Valid(_)));
 }
 
-/// A report filed by a tool server older than the hook's checker
-/// did not count, and the reason blamed the agent ("edited, or written past
+/// A report filed by a tool server older than the hook's checker does not
+/// count, and the reason does not blame the agent ("edited, or written past
 /// the filing gate"). A block whose header names another renderer revision -
-/// or none, as before the header carried one - is version skew: the reason
+/// or none - is version skew: the reason
 /// says so, tells what to do, and the validator's record is what the next
 /// machine section counts.
 #[test]
 fn a_block_from_another_renderer_revision_is_named_version_skew_not_an_edit() {
     for header in [
-        "; renderer 1".to_string(),                           // an older revision
+        format!("; renderer {}", model::gate::MACHINE_RENDERER_REV - 1), // an older revision
         String::new(),                                        // written before the header carried one
         format!("; renderer {}", model::gate::MACHINE_RENDERER_REV + 1), // a newer tool server than the checker
     ] {
@@ -239,7 +237,7 @@ fn start_note_missing_from_the_transcript_is_invalid() {
 
 // ------------------------------------------------------------- recorded once
 
-/// G16.1 at the unit level: a valid filing is recorded ONCE, read back by
+/// A valid filing is recorded ONCE, read back by
 /// every later reader, and keeps counting after a typo fix below its machine
 /// block - but not after its block is changed.
 #[test]
@@ -290,9 +288,9 @@ fn valid_report_is_recorded_once_and_read_back() {
     assert_eq!(newest_valid_evaluation(&fx.store, Some("fxp")), None, "the machine block no longer hashes to the record");
 }
 
-// ------------------------------------------------------------- D14
+// ------------------------------------------------------------- transcripts
 
-/// R16.7: the session's transcript deleted after an attested filing - the
+/// The session's transcript deleted after an attested filing - the
 /// report is recorded as invalid, never as drift.
 #[test]
 fn a_missing_transcript_is_invalid_never_drift() {
@@ -308,7 +306,7 @@ fn a_missing_transcript_is_invalid_never_drift() {
     assert_eq!(newest_valid_evaluation(&fx.store, Some("fxp")), None);
 }
 
-/// R16.9: a transcript of more than 64 KB whose lines use a shape THOR does
+/// A transcript of more than 64 KB whose lines use a shape THOR does
 /// not know - no report counts, the record says drift, and the Stop's own
 /// question for the session says so too.
 #[test]
@@ -341,7 +339,7 @@ fn an_unreadable_transcript_shape_is_drift_and_nothing_counts() {
     assert!(matches!(validate(&fx.store, "eval-fxp-a", Some(&root)), Validation::Invalid(_)));
 }
 
-/// C3b probe B0: a chat-only first turn (no tool call at all) whose transcript
+/// A chat-only first turn (no tool call at all) whose transcript
 /// is over 64 KB only because of the injected context is readable, not drift -
 /// even when that context mentions the word tool_use in plain text.
 #[test]
@@ -380,9 +378,9 @@ fn tool_calls_that_cannot_be_read_are_drift_and_one_readable_call_is_not() {
     assert!(!session_drifted(&fx.db, Some(&root), S1));
 }
 
-// ------------------------------------------------------------- D10
+// ------------------------------------------------------------- changed behind a report
 
-/// R16.8: an item on the frozen judgement list changed in the window by a
+/// An item on the frozen judgement list changed in the window by a
 /// program (no THOR tool call), and a report stored past the tool server's
 /// gate - the reader alone finds it: invalid, naming the item, the seq and
 /// the door.

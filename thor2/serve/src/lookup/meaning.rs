@@ -84,7 +84,19 @@ pub(crate) fn resolve_meaning_setup(
     }
     let embedder = embedder_cache.as_mut()?;
     let query_vec = embedder.embed_one(query).ok()?;
+    meaning_setup_from(candidates, &vs, query_vec, text_hits)
+}
 
+/// The part of `resolve_meaning_setup` that needs no model: the query's own vector and the
+/// opened sidecar are given, so a test can supply a hand-made query vector instead of loading
+/// the ONNX embedder.
+#[cfg(feature = "semantic")]
+pub(crate) fn meaning_setup_from(
+    candidates: &[LookupHit],
+    vs: &crate::vectors::VectorStore,
+    query_vec: Vec<f32>,
+    text_hits: &[LookupHit],
+) -> Option<MeaningSetup> {
     let already: HashSet<&str> = text_hits.iter().map(|h| h.id.as_str()).collect();
     // The same expiry rule the text side applies. Without this an item that
     // text search correctly held back could walk straight back in through the
@@ -166,7 +178,15 @@ pub fn search_best_effort_cached(
     embedder_cache: &mut Option<crate::embed::Embedder>,
 ) -> Vec<LookupHit> {
     let leg = literal_leg(store, query);
-    let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), embedder_cache) else {
+    let setup = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), embedder_cache);
+    meaning_answer(query, leg, setup)
+}
+
+/// The answer of `search_best_effort_cached` once the meaning setup is resolved (`None`: the
+/// literal hits alone).
+#[cfg(feature = "semantic")]
+pub(crate) fn meaning_answer(query: &str, leg: LiteralLeg, setup: Option<MeaningSetup>) -> Vec<LookupHit> {
+    let Some(setup) = setup else {
         return leg.into_hits();
     };
 

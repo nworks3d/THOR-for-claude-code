@@ -12,7 +12,7 @@ fn report(id: &str, text: &str) -> Item {
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec![],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some("2099-01-01".to_string()),
         key: None,
         falsifier: None,
         check: None,
@@ -73,8 +73,7 @@ fn refuses_a_vector_sidecar_with_a_mismatched_model_id() {
     );
 }
 
-/// Why: (GAP 1): the MCP server keeps ONE cache slot
-/// for the life of the process and passes the SAME `&mut
+/// The MCP server keeps ONE cache slot for the life of the process and passes the SAME `&mut
 /// Option<Embedder>` to every `lookup` call - a second call sharing that
 /// slot must behave exactly like the first, never fight over it, corrupt
 /// it, or diverge in its answer. This reuses the same hermetic
@@ -151,12 +150,9 @@ fn report_expiring(id: &str, expires: &str, subject: &str) -> Item {
     }
 }
 
-/// Why: found by auditing the migration
-/// `expires` was written and validated at the write gate
-/// and read by NOTHING: the live store held 169 items with an expiry, 77
-/// already past it, and every one came back from a search ranked exactly
-/// like a current answer. "Old facts coming back" is one of the two
-/// complaints this rebuild exists to answer.
+/// `expires` is read by search: an item past its expiry is held back instead of
+/// coming back ranked like a current answer, and the caller is told how many
+/// were held back.
 #[test]
 fn an_expired_report_is_held_back_from_search() {
     let mut db = EventStore::in_memory().unwrap();
@@ -199,14 +195,29 @@ fn a_malformed_expiry_expires_nothing() {
 
 // ------------------------------------------------- explain_best_effort
 
-/// The real per-user semantic model, when this machine actually has one -
-/// same stance as `serve/src/vectors.rs`'s own `require_model`: a missing
-/// model is a normal, supported setup, never a failure, so a test that
-/// needs a genuine cosine number skips itself rather than fail or
-/// fabricate one.
-fn require_model() -> Option<std::path::PathBuf> {
-    let dir = crate::semantic_paths::default_model_dir()?;
-    crate::semantic_paths::model_present(&dir).then_some(dir)
+/// The query's vector, made by hand instead of by the ONNX embedder: a unit vector along one
+/// axis. `vector_at_cosine` plants every stored vector at an exact cosine to it, so these tests
+/// pick the floor and cap outcomes precisely and run on any machine, model or not.
+fn query_vector() -> Vec<f32> {
+    let mut vector = vec![0.0f32; crate::semantic_paths::DIM];
+    vector[1] = 1.0;
+    vector
+}
+
+/// `explain_best_effort` with the hand-made query vector in place of the embedder.
+fn explain(db: &EventStore, vectors_path: &std::path::Path, explain_id: Option<&str>) -> ExplainAnswer {
+    let leg = literal_leg(db, EXPLAIN_QUERY);
+    let vs = crate::vectors::VectorStore::open(vectors_path).unwrap();
+    let setup = meaning_setup_from(&leg.candidates, &vs, query_vector(), leg.ranked());
+    explain_answer(EXPLAIN_QUERY, leg, setup, explain_id)
+}
+
+/// `search_best_effort` with the hand-made query vector in place of the embedder.
+fn search_by_meaning(db: &EventStore, vectors_path: &std::path::Path) -> Vec<LookupHit> {
+    let leg = literal_leg(db, EXPLAIN_QUERY);
+    let vs = crate::vectors::VectorStore::open(vectors_path).unwrap();
+    let setup = meaning_setup_from(&leg.candidates, &vs, query_vector(), leg.ranked());
+    meaning_answer(EXPLAIN_QUERY, leg, setup)
 }
 
 /// A unit vector whose cosine similarity to `query_vec` is EXACTLY
@@ -235,26 +246,18 @@ fn vector_at_cosine(query_vec: &[f32], target_cosine: f32) -> Vec<f32> {
 
 const EXPLAIN_QUERY: &str = "espresso machine descaling schedule";
 
-/// Why: nothing on the plain search surface says
-/// whether a hit was found by TEXT or only by MEANING, so a caller can
-/// never tell a real match from a semantic guess - and showing a cosine
-/// for a literal hit would misleadingly suggest the floor/cap applies to
-/// it, which it never does (see `rank_literal_and_extras`'s own doc
-/// comment: extras are a semantic-only door).
+/// Explain says whether a hit was found by TEXT or only by MEANING. A literal
+/// hit carries no cosine, because the floor and cap never apply to it (extras
+/// are a semantic-only door, see `rank_literal_and_extras`).
 #[test]
 fn explain_reports_a_literal_hit_as_literal_and_a_semantic_only_hit_as_meaning() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping explain_reports_a_literal_hit_as_literal_and_a_semantic_only_hit_as_meaning: no per-user semantic model present");
-        return;
-    };
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &report("literal-hit", &format!("the {EXPLAIN_QUERY} is posted on the fridge"))).unwrap();
     store::declare(&mut db, "s", "l", "a", &report("meaning-hit", "the neighborhood cat prefers the porch with morning sun")).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let vectors_path = dir.path().join("v.db");
-    let mut embedder = crate::embed::Embedder::load(&model_dir).unwrap();
-    let query_vec = embedder.embed_one(EXPLAIN_QUERY).unwrap();
+    let query_vec = query_vector();
     {
         let mut vs = crate::vectors::VectorStore::open(&vectors_path).unwrap();
         vs.set_model_id(crate::semantic_paths::MODEL_ID).unwrap();
@@ -265,7 +268,7 @@ fn explain_reports_a_literal_hit_as_literal_and_a_semantic_only_hit_as_meaning()
         .unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
+    let answer = explain(&db, &vectors_path, None);
     let literal = answer.hits.iter().find(|h| h.id == "literal-hit").expect("the literal hit must be present");
     assert!(literal.literal, "the text-matching item must be marked literal");
     assert_eq!(literal.similarity, None, "a literal hit must never carry a cosine in the explain output");
@@ -275,23 +278,18 @@ fn explain_reports_a_literal_hit_as_literal_and_a_semantic_only_hit_as_meaning()
     assert!(meaning.similarity.is_some(), "a meaning hit must carry its cosine");
 }
 
-/// THE WHOLE POINT: an item below `MIN_SIMILARITY` never became a
+/// An item below `MIN_SIMILARITY` never became a
 /// candidate at all, and a caller asking why it is missing must be told
 /// exactly that, with the floor's own value - not a bare "not found"
 /// indistinguishable from a typo'd id.
 #[test]
 fn explain_of_a_named_id_below_the_floor_says_so_and_names_the_floor() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping explain_of_a_named_id_below_the_floor_says_so_and_names_the_floor: no per-user semantic model present");
-        return;
-    };
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &report("far-away", "a library card expires after three years of no renewal")).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let vectors_path = dir.path().join("v.db");
-    let mut embedder = crate::embed::Embedder::load(&model_dir).unwrap();
-    let query_vec = embedder.embed_one(EXPLAIN_QUERY).unwrap();
+    let query_vec = query_vector();
     let below_floor = MIN_SIMILARITY - 0.1;
     {
         let mut vs = crate::vectors::VectorStore::open(&vectors_path).unwrap();
@@ -299,7 +297,7 @@ fn explain_of_a_named_id_below_the_floor_says_so_and_names_the_floor() {
         vs.upsert_batch(&[("far-away".to_string(), "h1".to_string(), vector_at_cosine(&query_vec, below_floor))]).unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("far-away"));
+    let answer = explain(&db, &vectors_path, Some("far-away"));
     match answer.target {
         Some(ExplainedTarget::BelowFloor { similarity, floor }) => {
             assert!((similarity - below_floor).abs() < 0.01, "expected the planted cosine back: {similarity}");
@@ -310,21 +308,15 @@ fn explain_of_a_named_id_below_the_floor_says_so_and_names_the_floor() {
     assert!(answer.hits.iter().all(|h| h.id != "far-away"), "an item below the floor must never appear in the ranking itself");
 }
 
-/// THE OTHER HALF: an item that DID clear the floor but lost to more
+/// An item that DID clear the floor but lost to more
 /// than `MAX_SEMANTIC_EXTRA` other candidates is missing for a
 /// completely different reason, and the two must never be reported as
 /// the same thing.
 #[test]
 fn explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_outscorers() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_outscorers: no per-user semantic model present");
-        return;
-    };
     // Genuinely distinct sentences, never a templated "strong candidate
     // N": model::store::find_near_duplicate's Jaccard check compares
-    // same-kind items lexically, and a templated set risks tripping it -
-    // see this workspace's own DISTINCT_TEXTS convention
-    // (serve/tests/why_hint_matches_the_parser.rs and others).
+    // same-kind items lexically, and a templated set risks tripping it.
     const STRONG_TEXTS: [&str; MAX_SEMANTIC_EXTRA] = [
         "a bicycle chain needs oil after riding through rain",
         "the community garden assigns plots by a spring lottery",
@@ -345,8 +337,7 @@ fn explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_o
 
     let dir = tempfile::tempdir().unwrap();
     let vectors_path = dir.path().join("v.db");
-    let mut embedder = crate::embed::Embedder::load(&model_dir).unwrap();
-    let query_vec = embedder.embed_one(EXPLAIN_QUERY).unwrap();
+    let query_vec = query_vector();
     let strong_cosine = MIN_SIMILARITY + 0.4;
     let cut_target_cosine = MIN_SIMILARITY + 0.1;
     {
@@ -359,7 +350,7 @@ fn explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_o
         vs.upsert_batch(&rows).unwrap();
     }
 
-    let answer = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, Some("cut-target"));
+    let answer = explain(&db, &vectors_path, Some("cut-target"));
     match answer.target {
         Some(ExplainedTarget::CutByCap { similarity, cap, outscored_by }) => {
             assert!((similarity - cut_target_cosine).abs() < 0.01, "expected the planted cosine back: {similarity}");
@@ -371,18 +362,11 @@ fn explain_of_a_named_id_above_the_floor_but_beyond_the_cap_says_so_and_counts_o
     assert!(answer.hits.iter().all(|h| h.id != "cut-target"), "an item cut by the cap must never appear in the ranking itself");
 }
 
-/// THE DIVERGENCE PROOF: `explain_best_effort` must never be a second,
-/// possibly-drifting ranking implementation - it has to return exactly
-/// what `search_best_effort` returns, in exactly the same order, for the
-/// same query (see this file's own "surface 4: meaning" note on the
-/// divergence trap a hand-mirrored copy of this ranking caused once
-/// already).
+/// `explain_best_effort` is not a second ranking implementation: it returns
+/// exactly what `search_best_effort` returns, in the same order, for the same
+/// query.
 #[test]
 fn explain_path_and_plain_search_best_effort_agree_on_ids_and_order() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping explain_path_and_plain_search_best_effort_agree_on_ids_and_order: no per-user semantic model present");
-        return;
-    };
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &report("literal-hit", &format!("the {EXPLAIN_QUERY} is on the fridge"))).unwrap();
     store::declare(&mut db, "s", "l", "a", &report("meaning-hit-a", "a bicycle chain needs oil after riding through rain")).unwrap();
@@ -390,8 +374,7 @@ fn explain_path_and_plain_search_best_effort_agree_on_ids_and_order() {
 
     let dir = tempfile::tempdir().unwrap();
     let vectors_path = dir.path().join("v.db");
-    let mut embedder = crate::embed::Embedder::load(&model_dir).unwrap();
-    let query_vec = embedder.embed_one(EXPLAIN_QUERY).unwrap();
+    let query_vec = query_vector();
     {
         let mut vs = crate::vectors::VectorStore::open(&vectors_path).unwrap();
         vs.set_model_id(crate::semantic_paths::MODEL_ID).unwrap();
@@ -403,30 +386,24 @@ fn explain_path_and_plain_search_best_effort_agree_on_ids_and_order() {
         .unwrap();
     }
 
-    let plain = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY);
-    let explained = explain_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY, None);
+    let plain = search_by_meaning(&db, &vectors_path);
+    let explained = explain(&db, &vectors_path, None);
     let plain_ids: Vec<&str> = plain.iter().map(|h| h.id.as_str()).collect();
     let explained_ids: Vec<&str> = explained.hits.iter().map(|h| h.id.as_str()).collect();
     assert_eq!(explained_ids, plain_ids, "one ranking, not two");
     assert!(plain_ids.contains(&"meaning-hit-a"), "the fixture must actually exercise the meaning leg: {plain_ids:?}");
 }
 
-/// THE PRECONDITION `meaning_only_note` relies on: a query that matches
-/// nothing literally can still be answered entirely by meaning search -
-/// proving the scenario the note describes is real, not hypothetical.
+/// A query that matches nothing literally can still be answered entirely by
+/// meaning search, which is the scenario `meaning_only_note` describes.
 #[test]
 fn search_best_effort_can_answer_from_meaning_alone_when_nothing_matches_literally() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping search_best_effort_can_answer_from_meaning_alone_when_nothing_matches_literally: no per-user semantic model present");
-        return;
-    };
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &report("meaning-only", "a violin string flattens in pitch as the room cools")).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let vectors_path = dir.path().join("v.db");
-    let mut embedder = crate::embed::Embedder::load(&model_dir).unwrap();
-    let query_vec = embedder.embed_one(EXPLAIN_QUERY).unwrap();
+    let query_vec = query_vector();
     {
         let mut vs = crate::vectors::VectorStore::open(&vectors_path).unwrap();
         vs.set_model_id(crate::semantic_paths::MODEL_ID).unwrap();
@@ -434,6 +411,6 @@ fn search_best_effort_can_answer_from_meaning_alone_when_nothing_matches_literal
     }
 
     assert!(search(&db, EXPLAIN_QUERY).is_empty(), "the fixture must not match literally at all");
-    let hits = search_best_effort(&db, &vectors_path, Some(&model_dir), EXPLAIN_QUERY);
+    let hits = search_by_meaning(&db, &vectors_path);
     assert_eq!(hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), vec!["meaning-only"]);
 }

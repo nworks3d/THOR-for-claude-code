@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// `super::try_start` over an empty transcripts folder: no result depends on the Claude Code
+/// sessions of whoever runs the tests.
+fn try_start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Result<Started, StartRefused> {
+    let transcripts = tempfile::tempdir().unwrap();
+    let end = Instant::now() + start_box();
+    let began = try_begin_until(db, store, session_id, project, started_by, Some(transcripts.path()), Some(end))?;
+    let decided = decide_by(store, began.start, end);
+    Ok(Started { start: with_fired(store, decided), fresh: began.fresh })
+}
+
+fn start(db: &Path, store: &mut EventStore, session_id: &str, project: &str, started_by: &str) -> Option<Started> {
+    try_start(db, store, session_id, project, started_by).ok()
+}
+
 fn names() -> Vec<String> {
     vec![EVAL_COMMAND_NAME.to_string(), "t-eval".to_string(), "my-eval".to_string()]
 }
@@ -120,13 +134,12 @@ fn a_second_start_keeps_the_first_start() {
     assert!(!again.fresh);
     assert_eq!(again.start, first.start, "the start never moves while the evaluation is open");
     assert_eq!(start_records(&store).len(), 2, "no second record: still the start and its batch record");
-    // ONE PROJECT, ONE EVALUATION: "sess" is active (its start
-    // is a minute old), so another session starts none beside it.
+    // "sess" is active (its start is a minute old), so another session starts none beside it.
     assert_eq!(start(&db, &mut store, "other-sess", "p", "skill"), None, "another session starts none beside it");
     assert_eq!(start_records(&store).len(), 2, "nothing written for the refused start");
 }
 
-/// THE HARD LIMIT: work that runs past the end of the start is not waited for,
+/// Work that runs past the end of the start is not waited for,
 /// and work that finishes before it is returned as it is.
 #[test]
 fn a_pass_that_runs_past_the_end_is_not_waited_for() {
@@ -135,13 +148,14 @@ fn a_pass_that_runs_past_the_end_is_not_waited_for() {
     let began = try_begin_until(&db, &mut store, "sess", "p", "skill", None, None).unwrap();
     assert!(!began.start.frozen.decided(), "a begun start has no batch yet");
 
-    let slow = Instant::now();
-    let none = run_bounded(&db, began.start.clone(), Instant::now() + Duration::from_millis(300), |_, start| {
-        std::thread::sleep(Duration::from_secs(5));
+    // The slow pass cannot finish until released: an empty answer proves the caller came back first.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let none = run_bounded(&db, began.start.clone(), Instant::now() + Duration::from_millis(300), move |_, start| {
+        let _ = held.recv_timeout(Duration::from_secs(20));
         start
     });
     assert!(none.is_none(), "the limit came first: nothing comes back");
-    assert!(slow.elapsed() < Duration::from_secs(3), "it did not wait for the slow pass: {:?}", slow.elapsed());
+    let _ = release.send(());
 
     let quick = run_bounded(&db, began.start.clone(), Instant::now() + Duration::from_secs(30), |_, start| start);
     assert_eq!(quick, Some(began.start), "an answer in time comes back");
@@ -221,8 +235,7 @@ fn noted_rule(store: &mut EventStore, id: &str, binding: model::item::Binding) {
     crate::teeth::fixture::decide(store, id);
 }
 
-/// FIELD DEFECT 1: two sessions evaluated one project at once,
-/// with overlapping frozen lists. Now a second session's start is refused
+/// Two sessions never evaluate one project at once: a second session's start is refused
 /// while the first one's session is active - whatever the first start's
 /// age - and the refusal names that session and how long it has been
 /// quiet.
@@ -248,7 +261,7 @@ fn a_second_session_starts_no_evaluation_beside_an_active_one() {
     assert!(still_open(&store, &a), "A's evaluation stands");
 }
 
-/// FIELD DEFECT 1, the other half: once the running evaluation's session
+/// Once the running evaluation's session
 /// has been quiet for 30 minutes, a new start takes over - the old one is
 /// closed as SUPERSEDED, never voided for the work it did.
 #[test]
@@ -287,9 +300,8 @@ fn owed_rule(store: &mut EventStore, id: &str, project: Option<&str>) {
     store.append_event("legacy", id, "migration", EventKind::FactCreated, id, None, &body).unwrap();
 }
 
-/// FIELD TEST 12, R3: the TEETH sentence said "old rule(s) of this project"
-/// and counted the rules with no project too. It now says how many of the
-/// rules tried have no project, and the parts add up to the whole.
+/// The TEETH sentence says how many of the rules tried have no project instead of counting
+/// them as "old rule(s) of this project", and the parts add up to the whole.
 #[test]
 fn the_teeth_sentence_counts_the_rules_with_no_project_apart() {
     let dir = tempfile::tempdir().unwrap();
@@ -320,9 +332,8 @@ fn the_teeth_sentence_is_unchanged_when_every_rule_tried_has_a_project() {
     assert_eq!(old.projectless, 0);
 }
 
-/// FIELD DEFECT 4: the start note said "`get` shows where it
-/// fired" and nothing showed it. Each judgement item now carries this
-/// session's last distinct places, the part around its own anchor first.
+/// Each judgement item carries this session's last distinct places where it fired,
+/// the part around its own anchor first.
 #[test]
 fn the_start_note_shows_where_each_item_fired_in_this_session() {
     let dir = tempfile::tempdir().unwrap();
@@ -383,10 +394,8 @@ fn a_prompt_firing_in_the_start_note_carries_a_short_blanked_excerpt_of_the_prom
     assert!(note.contains("(prompt) ram") && !note.contains("how much RAM"), "{note}");
 }
 
-/// FIELD TEST 2, defect 1: an evaluation started by an older
-/// build carries no frozen places, and its note said "where it fired was
-/// not recorded" for every item although the log held each firing. The
-/// places are now computed at read time from the log, the same way the
+/// An evaluation started by an older build carries no frozen places; the
+/// places are computed at read time from the log, the same way the
 /// start freezes them.
 #[test]
 fn a_start_from_an_older_build_shows_where_each_item_fired_at_read_time() {
@@ -456,7 +465,7 @@ fn a_long_judgement_list_is_cut_to_the_cap() {
     );
     assert!(note.contains(&format!("{} more wait for the next evaluation", n - cap)), "the start note says how many still wait: {note}");
     assert!(note.contains("fired here 40 time(s); last at: 'make t0 --new' | 'make t0 --old'"), "{note}");
-    assert!(!note.contains(&format!("fx-long-{cap:02}")), "the sixth owed item is not on this evaluation's list: {note}");
+    assert!(!note.contains(&format!("fx-long-{cap:02}")), "the first owed item past the cap is not on this evaluation's list: {note}");
 }
 
 /// File a report for `session`'s open evaluation of "p" the way Claude
@@ -574,7 +583,7 @@ fn the_retired_handover_sidecar_is_deleted_and_never_read() {
     assert!(!retired_handover_path(&db).exists());
 }
 
-/// D10: an evaluation whose list was changed behind it is closed as
+/// An evaluation whose list was changed behind it is closed as
 /// void by eval-machine - once - and the next start signal of the session
 /// writes a fresh start with a fresh list, never the void one again.
 #[test]
@@ -719,9 +728,7 @@ fn the_short_evaluation_line_asks_the_question() {
     assert!(nothing_to_do_line(&started.start.frozen).is_some_and(|l| !l.contains("THOR-CHANGE")), "the nothing-to-do path asks nothing");
 }
 
-/// a second evaluation of a project on the same day
-/// was told `eval-<project>-<date>`, which the first one's report already
-/// held. The start now freezes the first FREE id and every text names it.
+/// A second evaluation of a project on the same day is told the first FREE report id.
 #[test]
 fn a_second_evaluation_on_the_same_day_is_told_the_next_free_report_id() {
     let dir = tempfile::tempdir().unwrap();
@@ -763,9 +770,7 @@ fn a_second_evaluation_on_the_same_day_is_told_the_next_free_report_id() {
     assert!(nothing_to_do_line(&second).unwrap().contains(&format!("id: \"{plain}\",")));
 }
 
-/// an item that fired in another session only at
-/// its session start, or on a typed prompt, showed a place that gave the
-/// evaluator nothing to judge, so every one was skipped.
+/// An item that fired in another session only at its session start, or on a typed prompt, says what to judge.
 #[test]
 fn an_item_that_fired_elsewhere_at_session_start_or_on_a_prompt_says_what_to_judge() {
     let place = |trigger: &str| model::store::Firings {

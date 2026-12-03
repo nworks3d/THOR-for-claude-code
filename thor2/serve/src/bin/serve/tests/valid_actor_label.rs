@@ -1,9 +1,8 @@
 use super::*;
 
-/// THE LEAK THIS CLOSES: `serve hook --actor teeth-eval` stamped
-/// every event it recorded with a name only THOR may use. Refused now
-/// with the store's sentence; the hook's own default and an ordinary
-/// probe name still pass.
+/// `serve hook --actor teeth-eval` would stamp every event it recorded with a
+/// name only THOR may use, so it is refused with the store's sentence; the hook's
+/// own default and an ordinary probe name still pass.
 #[test]
 fn a_reserved_actor_is_refused_before_the_hook_runs() {
     for name in ["teeth-eval", "eval-machine", "installer", "attester", "teeth-write"] {

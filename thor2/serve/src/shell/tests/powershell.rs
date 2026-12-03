@@ -1,9 +1,8 @@
 use super::*;
 
-/// The measured false refusal (33 and 35 of 289 real
-/// `Start-Process` calls): the `)` that closed `@( ... )` ended the command,
-/// so the flags after the array stood in another segment and two rules that
-/// require them refused a call that carries exactly what they ask for.
+/// The `)` that closes `@( ... )` does not end the command: the flags after the array stay in
+/// the same segment, so a rule that requires them does not refuse a call that carries exactly
+/// what it asks for.
 #[test]
 fn a_flag_after_a_powershell_array_is_still_a_flag_of_its_command() {
     let hidden = &["-WindowStyle", "-NoNewWindow"];
@@ -79,10 +78,9 @@ fn a_deep_nest_of_powershell_word_groups_never_crashes() {
 
 // ------------------------------------------------ a path word in a command anchor
 
-/// FIELD TEST 12, R4: an anchor is written once with forward slashes
-/// (`node tools/push.mjs`), and a Windows caller types the same file with
-/// backslashes, or with a leading `.\`. The call was read word for word, so
-/// neither fired nor was refused. Measured with `serve why`.
+/// An anchor is written once with forward slashes (`node tools/push.mjs`), and a
+/// Windows caller types the same file with backslashes, or with a leading `.\`;
+/// the call is not read word for word, so the anchor is reached either way.
 #[test]
 fn a_backslash_or_dot_slash_spelling_of_the_anchors_path_word_reaches_it() {
     let anchor = "node tools/push.mjs";
@@ -128,12 +126,11 @@ fn a_forbidden_check_on_the_anchor_refuses_the_backslash_spelling() {
     }
 }
 
-// ------------------------------------------- PowerShell assignments (FT14 H2)
+// ------------------------------------------- PowerShell assignments
 
-/// The measured false block: a PowerShell line that only
-/// ASSIGNS a path ending in `install.exe` was read as running `install.exe`,
-/// because `$src='...install.exe'` is one word and `is_assignment` knew only
-/// the sh spelling.
+/// A PowerShell line that only ASSIGNS a path ending in `install.exe` runs nothing:
+/// `$src='...install.exe'` is one word, and `is_assignment` knows the PowerShell spelling
+/// as well as the sh one.
 #[test]
 fn a_powershell_assignment_of_an_install_exe_path_runs_nothing() {
     for cmd in [

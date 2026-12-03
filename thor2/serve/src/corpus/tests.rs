@@ -22,16 +22,18 @@ fn corpus_with_calls(n: usize) -> (tempfile::TempDir, PathBuf) {
     (dir, db)
 }
 
+/// The clock is read only every `LINES_PER_CLOCK_CHECK` lines, so the file holds many times that.
 #[test]
 fn a_scan_past_its_deadline_stops_and_says_where() {
-    let (_dir, db) = corpus_with_calls(5000);
+    let many = LINES_PER_CLOCK_CHECK as usize * 20;
+    let (_dir, db) = corpus_with_calls(many);
     let now = 1_800_000_100;
     let (rows, _, _, stopped) = select_calls_until(&db, now, 100_000, &|_| true, Some(Instant::now()));
     let stop = stopped.expect("the deadline had passed");
-    assert!(rows.len() < 5000 && stop.calls_seen < 5000, "{} rows, {stop:?}", rows.len());
+    assert!(rows.len() < many && stop.calls_seen < many as u64, "{} rows, {stop:?}", rows.len());
     assert!(stop.calls_in_all() >= stop.calls_seen);
     let (rows, total, _, stopped) = select_calls_until(&db, now, 100_000, &|_| true, None);
-    assert_eq!((rows.len(), total, stopped), (5000, 5000, None), "no deadline reads it all");
+    assert_eq!((rows.len(), total, stopped), (many, many as u64, None), "no deadline reads it all");
 }
 
 #[test]

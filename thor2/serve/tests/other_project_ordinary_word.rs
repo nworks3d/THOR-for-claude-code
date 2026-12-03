@@ -10,24 +10,20 @@ mod register;
 use register::register_project as register;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
-use model::item::{Binding, Item, Kind, Severity};
+use model::item::{Binding, Item, Severity};
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
 
 fn rule_for(project: &str) -> Item {
     Item {
-        id: format!("{project}-rule"),
-        kind: Kind::Rule,
-        text: format!("standing rule for {project}"),
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: Some(project.to_string()),
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
-        expires: None,
-        key: None,
-        falsifier: Some(format!("the standing rule for {project} turns out to be wrong")),
-        check: None,
+        ..rules::rule_item(&format!("{project}-rule"), &format!("standing rule for {project}"))
     }
 }
 

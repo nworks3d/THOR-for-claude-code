@@ -11,6 +11,8 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 #[path = "common/source_walk.rs"]
@@ -27,17 +29,11 @@ const TOOL: &str = "mcp__Autodesk_Fusion__fusion_mcp_execute";
 
 fn item(id: &str, kind: Kind, text: &str, binding: Binding, check: Option<Check>) -> Item {
     Item {
-        id: id.to_string(),
         kind,
-        text: text.to_string(),
         bindings: vec![binding],
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the place turns out to need no warning".to_string()),
         check,
+        ..rules::rule_item(id, text)
     }
 }
 

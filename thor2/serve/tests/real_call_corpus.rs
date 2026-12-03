@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const SESSION: &str = "0a0a0a0a-1111-4222-8333-444444444444";
-const NOW: i64 = 1_791_000_000; //
+/// A fixed "now" (September 2026) the fixture transcripts are dated against.
+const NOW: i64 = 1_791_000_000;
 
 fn at(secs_before_now: i64) -> String {
     // `unix_of_timestamp` reads the fraction away; the date is what matters.

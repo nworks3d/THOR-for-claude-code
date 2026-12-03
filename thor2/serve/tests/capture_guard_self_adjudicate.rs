@@ -72,13 +72,11 @@ fn subagent_stop_payload(session_id: &str) -> String {
     .to_string()
 }
 
-/// Why: (two defects, proven together since they share
-/// one scenario): (1) self mode is not actually the default when nothing at
-/// all is configured - the whole point of this task; (2) even once selected,
-/// self mode never actually blocks an owed, unpaid capture. No mode config,
-/// no judge config, no rulebook file: the compiled-in narrow trigger default
-/// must still fire on this prompt, and self-adjudicate mode must still block
-/// once, quoting the exact matched phrase.
+/// Self mode is the default when nothing at all is configured, and it blocks an
+/// owed, unpaid capture. No mode config, no judge config, no rulebook file: the
+/// compiled-in narrow trigger default must still fire on this prompt, and
+/// self-adjudicate mode must still block once, quoting the exact matched
+/// phrase.
 #[test]
 fn the_default_mode_blocks_once_on_an_owed_capture_with_nothing_configured_at_all() {
     let dir = bare_fixture();
@@ -93,9 +91,8 @@ fn the_default_mode_blocks_once_on_an_owed_capture_with_nothing_configured_at_al
     assert!(reason.contains("NEW durable decision"), "must be the self-adjudicate message, not the judge one: {reason}");
 }
 
-/// Why: the same flag keeps blocking turn end every
-/// time Stop happens to run again, instead of spending its one block and
-/// then staying quiet.
+/// A flag spends its one block and then stays quiet, however often Stop runs
+/// again.
 #[test]
 fn self_adjudicate_mode_never_blocks_twice_for_the_same_flag() {
     let dir = bare_fixture();
@@ -110,9 +107,9 @@ fn self_adjudicate_mode_never_blocks_twice_for_the_same_flag() {
     assert!(second.trim().is_empty(), "a flag that already blocked once must never block again: {second}");
 }
 
-/// Why: a decision the owner stated IS recorded
-/// remember/revise landed before Stop), but self-adjudicate mode still
-/// blocks and asks the assistant to re-litigate something it already did.
+/// A decision the owner stated that IS recorded (a remember/revise landed
+/// before Stop) does not block in self-adjudicate mode: the assistant is not
+/// asked to re-litigate something it already did.
 #[test]
 fn a_paid_debt_never_blocks_even_in_self_adjudicate_mode() {
     let dir = bare_fixture();
@@ -146,9 +143,8 @@ fn a_paid_debt_never_blocks_even_in_self_adjudicate_mode() {
     assert!(stop_out.trim().is_empty(), "a paid debt must not block turn end in self-adjudicate mode either: {stop_out}");
 }
 
-/// Why: self-adjudicate mode is supposed to cost
-/// "nothing beyond one extra reply" - no external process, no model call.
-/// Proven with a sentinel: even with mode EXPLICITLY forced to `self` AND a
+/// Self-adjudicate mode costs "nothing beyond one extra reply" - no external
+/// process, no model call. Proven with a sentinel: even with mode EXPLICITLY forced to `self` AND a
 /// real, working judge command configured (one that would write a sentinel
 /// file the instant it is invoked, exactly like `judge_transport.rs`'s own
 /// proof), self mode must never touch it.
@@ -173,11 +169,9 @@ fn self_adjudicate_mode_never_spawns_a_process() {
     assert_eq!(v["decision"], "block", "self mode must still block on its own rulebook signal: {stop_out}");
 }
 
-/// Why: a real, usable judge transport silently gets
-/// ignored in favor of the new self-adjudicate default. With NO explicit mode
-/// config at all, a configured judge
-/// technique) must still win - every deployment that only ever wrote
-/// `guard-judge-config.json`, before mode selection existed, must keep
+/// A real, usable judge transport is not ignored in favor of the self-adjudicate
+/// default. With NO explicit mode config at all, a configured judge must still
+/// win - a deployment that only ever wrote `guard-judge-config.json` keeps
 /// working unchanged.
 #[test]
 fn a_configured_judge_still_wins_over_self_mode() {
@@ -201,13 +195,11 @@ fn a_configured_judge_still_wins_over_self_mode() {
     assert!(v["reason"].as_str().unwrap().contains("judge"), "must be the JUDGE reason, not self-adjudicate's: {stop_out}");
 }
 
-/// Why: `off` is supposed to be a full kill switch - not
-/// "the judge is skipped" or "self mode is skipped", but nothing at all,
-/// anywhere the capture guard could otherwise act. Proven against a marker
-/// crafted directly with an ACTUAL, unpaid, judge-decided Block (the
-/// strongest signal this guard can ever produce) so this is not merely "off
-/// happens to have nothing to block yet" - both C2 (Stop) and C3
-/// (PreToolUse, mirror sink) must ignore it completely.
+/// `off` is a full kill switch: nothing at all, anywhere the capture guard could
+/// otherwise act. Proven against a marker crafted directly with an ACTUAL,
+/// unpaid, judge-decided Block (the strongest signal this guard can produce), so
+/// it is not merely "off happens to have nothing to block yet" - both the Stop
+/// and the PreToolUse (mirror sink) must ignore it completely.
 #[test]
 fn off_mode_never_blocks_anything() {
     let dir = tempfile::tempdir().unwrap();
@@ -235,12 +227,10 @@ fn off_mode_never_blocks_anything() {
     assert!(sink_out.trim().is_empty(), "off mode must never block a mirror-sink write either: {sink_out}");
 }
 
-/// Why: a subagent's own delegated task prompt (full of
-/// "always"/"never"/"from now on", written by an orchestrating agent, not
-/// the owner) gets flagged and blocked by self-adjudicate mode exactly like
-/// the owner's own prompt would - the subagent gate (`payload_is_from_a_
-/// subagent`, `serve/src/bin/serve.rs`) must hold regardless of which mode
-/// is active.
+/// A subagent's own delegated task prompt (full of "always"/"never"/"from now
+/// on", written by an orchestrating agent, not the owner) is never flagged or
+/// blocked: the subagent gate (`payload_is_from_a_subagent`,
+/// `serve/src/bin/serve.rs`) holds whichever mode is active.
 #[test]
 fn a_subagent_is_never_blocked_in_self_adjudicate_mode() {
     let dir = bare_fixture();
@@ -250,11 +240,13 @@ fn a_subagent_is_never_blocked_in_self_adjudicate_mode() {
     run_hook(&db, &subagent_prompt_payload("sub1", dir.path(), "from now on always run the linter first"));
 
     let marker_path = dir.path().join("capture-owed.json");
-    if marker_path.exists() {
-        let text = std::fs::read_to_string(&marker_path).unwrap();
-        let markers: std::collections::HashMap<String, serde_json::Value> =
-            serde_json::from_str(&text).unwrap_or_default();
-        assert!(!markers.contains_key("sub1"), "a subagent's own prompt must never be flagged: {text}");
+    match std::fs::read_to_string(&marker_path) {
+        Ok(text) => {
+            let markers: std::collections::HashMap<String, serde_json::Value> =
+                serde_json::from_str(&text).expect("the marker file holds JSON");
+            assert!(!markers.contains_key("sub1"), "a subagent's own prompt must never be flagged: {text}");
+        }
+        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "no marker file is the other acceptable state: {e}"),
     }
 
     let stop_out = run_hook(&db, &subagent_stop_payload("sub1"));

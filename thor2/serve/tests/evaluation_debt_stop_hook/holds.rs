@@ -65,7 +65,7 @@ fn falls_back_to_the_generic_note_when_no_eval_file_exists() {
     assert!(!reason.contains("no evaluation routine is installed"), "{reason}");
 }
 
-/// Case: a store where BOTH the evaluation and the
+/// A store where BOTH the evaluation and the
 /// judgement debt are due shows the evaluation first - since an evaluation
 /// settles the judgement debt anyway. Every owed item is served under the
 /// real session here, on purpose - unlike every other test in this file -
@@ -94,8 +94,7 @@ fn both_debts_due_shows_the_evaluation_first() {
     assert!(!reason.contains("Judge ALL"), "the judgement debt's own per-item text must not also appear: {reason}");
 }
 
-/// Case: "blocks on the Stop of a new turn again
-/// and again while no report exists" - three separate, fresh turns (each
+/// Three separate, fresh turns (each
 /// its own `stop_hook_active: false` payload) with no report ever filed
 /// must ALL block, each naming one more ask than the last - the
 /// once-per-session wall does not apply to this debt.
@@ -123,8 +122,8 @@ fn blocks_on_the_stop_of_a_new_turn_again_and_again_while_no_report_exists() {
     }
 }
 
-/// Case: "does not block twice in the same turn
-/// (stop_hook_active)". The first Stop of a turn blocks; a RETRY of that
+/// The evaluation does not block twice in the same turn
+/// (`stop_hook_active`). The first Stop of a turn blocks; a RETRY of that
 /// same turn (`stop_hook_active: true`, `retry_stop_payload`) must not -
 /// this debt adds no loop-safety mechanism of its own, it relies entirely
 /// on `hook_once`'s own top-of-`Stop`-arm handling of the flag, which never
@@ -153,10 +152,10 @@ fn does_not_block_twice_in_the_same_turn() {
     assert!(retry.contains("does not hold the turn again (nothing was done since the last hold)"), "{retry}");
 }
 
-/// FIELD DEFECT 2: both sessions did their evaluation work INSIDE
-/// the turn the ask held, then ended it meaning to "file next turn" - and the
-/// Stop of a held turn (`stop_hook_active`) let both go silently, so no next
-/// turn ever came. Now the evaluation the session owes holds that Stop again
+/// A session that did its evaluation work INSIDE
+/// the turn the ask held is not let go at the Stop of that held turn
+/// (`stop_hook_active`) as if it could "file next turn": the evaluation the
+/// session owes holds that Stop again
 /// once the session did something since the hold, says to file in this very
 /// turn, and lets go only after nothing more is done.
 #[test]
@@ -238,9 +237,8 @@ fn the_hold_names_the_first_free_report_id() {
     assert!(taken.contains(&format!("id {plain}-2 and your own plain summary")), "{taken}");
 }
 
-/// FIELD DEFECT 2, the void half: a filing refused as void promised "the next
-/// Stop starts a fresh evaluation", and the Stop of the held turn let the
-/// session go silently. Now that Stop starts the fresh evaluation it promised
+/// A filing refused as void promises "the next Stop starts a fresh
+/// evaluation": the Stop of the held turn starts that fresh evaluation
 /// and holds the turn with its start note.
 #[test]
 fn a_voided_evaluation_starts_the_fresh_one_inside_the_held_turn() {
@@ -270,10 +268,9 @@ fn a_voided_evaluation_starts_the_fresh_one_inside_the_held_turn() {
     assert!(again.contains(&fresh.id), "its start note rides with the hold: {again}");
 }
 
-/// FIELD DEFECT 1 through the real hook: S1 started the project's evaluation
+/// Through the real hook: S1 started the project's evaluation
 /// 90 minutes ago and worked a minute ago. S2's Stop is due, yet it starts no
-/// second evaluation - one line names S1 - however old S1's start is (the old
-/// one-hour exemption let the second start happen). Once S1 has been quiet
+/// second evaluation - one line names S1 - however old S1's start is. Once S1 has been quiet
 /// for 30 minutes, S2's Stop takes the evaluation over and S1's is closed as
 /// superseded, never voided.
 #[test]
@@ -314,8 +311,8 @@ fn one_project_runs_one_evaluation_and_a_quiet_one_is_taken_over() {
     assert_eq!(s1_start.frozen.void, None, "superseded, never voided");
 }
 
-/// Case: "the ask counter increments per blocked
-/// turn and resets when a report is seen" - proven end to end: three fresh
+/// The ask counter increments per blocked
+/// turn and resets when a report is seen - proven end to end: three fresh
 /// turns each name the next count on the sidecar itself, then a filed
 /// report resets `asked_count`/`first_asked_since_report` back to
 /// zero/`None` (doctor reads the identical fields - see `ops::health`'s own
@@ -353,5 +350,3 @@ fn the_ask_counter_increments_per_turn_and_resets_once_a_report_is_seen() {
     assert_eq!(state.asked_count, 0, "a newly filed report must reset the ask counter");
     assert_eq!(state.first_asked_since_report, None, "and clear the first-asked clock");
 }
-
-// ------------------------------------------------------------- silences

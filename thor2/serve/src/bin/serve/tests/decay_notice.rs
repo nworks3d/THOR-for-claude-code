@@ -34,16 +34,11 @@ fn rule_with_check(store: &mut EventStore, id: &str, project: &str, literal: &st
     model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
 }
 
-/// Why: and it is a mechanism defect rather than a
-/// bug. This scan is the only thing that looks at EVERY fact of a
-/// project, including ones whose file nobody touched all session. It used
-/// to print a count and stop there, while the two Stop-time guards that
-/// actually make somebody act only ever saw files written during the
-/// turn. So the thing that could find rot could not ask, and the things
-/// that ask could not see it - which is why a session only worked on
-/// staleness when the owner raised it himself. Recording into the same
-/// sidecar `serve::stale_guard` already reads is what turns the finding
-/// into a question.
+/// This scan is the only thing that looks at EVERY fact of a project, including
+/// ones whose file nobody touched all session, while the two Stop-time guards
+/// only see files written during the turn. A proof that comes out false is
+/// therefore recorded into the sidecar `serve::stale_guard` reads, so the Stop
+/// guard turns the finding into a question.
 #[test]
 fn a_proof_that_comes_out_false_is_handed_to_the_stop_guard() {
     let (dir, root) = checkout("Some-Project");
@@ -95,13 +90,10 @@ fn anchored_rule(store: &mut EventStore, id: &str, project: &str, path: &str, ta
     model::store::declare(store, "t", "t", "t", &item).expect("fixture must store");
 }
 
-/// Why: Two rules anchored at
-/// the gitignored `firmware/src/secrets.h` carry the `deliberate-anchor`
-/// tag: the file is SUPPOSED to be absent, the anchor is there so the rule
-/// fires the moment someone touches it. Doctor's decay line skips them,
-/// but this session-start line did not, so every session in that project
-/// was told "2 anchor(s) point at a file that is not there" while doctor
-/// said "decay: none".
+/// Rules anchored at a gitignored file such as `firmware/src/secrets.h` carry
+/// the `deliberate-anchor` tag: the file is SUPPOSED to be absent and the anchor
+/// is there so the rule fires when someone touches it. Doctor's decay line and
+/// this session-start line both skip them.
 #[test]
 fn a_deliberately_dead_anchor_is_not_decay() {
     let (dir, root) = checkout("Some-Project");
@@ -131,12 +123,10 @@ fn an_untagged_dead_anchor_still_counts_once() {
     assert!(notice.contains("Some-Project: 1 note(s) point at a file that has moved or gone"), "{notice}");
 }
 
-/// Why: doctor's decay line counts a dead DIRECTORY
-/// anchor as well as a dead file anchor; this
-/// session-start line counted only files, so a project whose directory
-/// had gone was told nothing while doctor said it was rotten. An anchor
-/// at a directory that still exists is not decay, and the deliberate-
-/// anchor tag skips a Dir anchor the same way it skips a Path one.
+/// A dead DIRECTORY anchor counts as decay like a dead file anchor, as in
+/// doctor's decay line. An anchor at a directory that still exists is not decay,
+/// and the deliberate-anchor tag skips a Dir anchor the same way it skips a
+/// Path one.
 #[test]
 fn a_dead_directory_anchor_counts_like_a_dead_file() {
     let (dir, root) = checkout("Some-Project");

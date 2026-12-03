@@ -303,10 +303,8 @@ mod tests {
         }
     }
 
-    /// Why: 305 fireable items carry an
-    /// anchor with a space in it, and this surface compared each token of the
-    /// prompt against the whole value - so not one of them could ever resolve
-    /// here, however plainly the prompt named it.
+    /// An anchor with a space in it resolves when the prompt names it: the prompt is
+    /// compared by phrase, not token by token against the whole anchor value.
     #[test]
     fn a_multi_word_anchor_resolves_when_the_prompt_names_it() {
         let items = vec![target_item("legering", TargetKind::Command, "Aluminium 6061")];
@@ -336,19 +334,33 @@ mod tests {
 
     /// A prompt is cut into words once, not once per anchor: 200,000 characters of text that is
     /// all breaks, against thousands of multi-word anchors, took 10 to 14 seconds in a release
-    /// build. Here the same size must resolve within seconds even unoptimised, and the anchors
-    /// still resolve where the prompt names them.
+    /// build. Four times the text must cost well under sixteen times the time (a cost that
+    /// grows with the square of the text would show 16), and the anchors still resolve where
+    /// the prompt names them.
     #[test]
     fn a_huge_non_ascii_prompt_resolves_in_linear_time() {
         let items: Vec<LiveItem> = (0..3000)
             .map(|i| target_item(&format!("legering-{i}"), TargetKind::Command, &format!("aluminium {i}")))
             .collect();
-        let mut prompt = "\u{20ac}".repeat(200_000);
-        prompt.push_str(" welke boutmaat voor aluminium 2999 geldt");
-        let started = std::time::Instant::now();
-        let input = resolve(&prompt, &items);
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-        assert_eq!(input.targets.len(), 1, "only the anchor the prompt names");
+        let prompt_of = |breaks: usize| {
+            let mut prompt = "\u{20ac}".repeat(breaks);
+            prompt.push_str(" welke boutmaat voor aluminium 2999 geldt");
+            prompt
+        };
+        let best_of_three = |prompt: &str| {
+            (0..3)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    let input = resolve(prompt, &items);
+                    assert_eq!(input.targets.len(), 1, "only the anchor the prompt names");
+                    started.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let small = best_of_three(&prompt_of(50_000));
+        let large = best_of_three(&prompt_of(200_000));
+        assert!(large < small.max(std::time::Duration::from_millis(5)) * 10, "4x the text took {large:?} against {small:?}");
     }
 
     #[test]
@@ -418,6 +430,12 @@ mod tests {
         assert!(without_negated("Alleen op dev, niets deployen of pushen.").contains("Alleen op dev"));
         assert!(!without_negated("don't git push --force").contains("push"));
         assert!(!without_negated("no deploy today").contains("deploy"));
+    }
+
+    #[test]
+    fn a_curly_apostrophe_negator_blanks_like_a_straight_one() {
+        assert!(!without_negated("don\u{2019}t git push --force").contains("push"));
+        assert!(without_negated("Don\u{2019}T touch it. Now git push it.").contains("git push"), "the full stop still ends it");
     }
 
     #[test]

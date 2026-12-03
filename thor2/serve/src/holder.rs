@@ -161,8 +161,61 @@ mod tests {
         assert!(matches!(holder_of(&store, &db, "alpha", "s2", now), Holder::Other { ref session, .. } if session == "s1"));
         assert_eq!(holder_of(&store, &db, "alpha", "s1", now), Holder::Me, "the holder itself is never kept out");
         assert_eq!(holder_of(&store, &db, "beta", "s2", now), Holder::Me, "a lease is per project");
-        // An hour later s1 has been quiet longer than the idle window.
-        let later = now + 3600;
+        // Past the idle window s1 has been quiet too long to hold the project.
+        let later = now + (model::store::EVALUATION_IDLE_MINUTES + 5) * 60;
         assert_eq!(holder_of(&store, &db, "alpha", "s2", later), Holder::Me);
+    }
+
+    /// A session active on the log `minutes_ago` minutes before `now`.
+    fn active(store: &mut EventStore, session: &str, now: i64, minutes_ago: i64) {
+        crate::deliver::record_delivery(
+            store,
+            session,
+            session,
+            crate::usefulness::ASSISTANT_DELIVERY_ACTOR,
+            &crate::time::iso8601_from_unix(now - minutes_ago * 60),
+            &["x".to_string()],
+        );
+    }
+
+    #[test]
+    fn the_session_that_runs_the_open_evaluation_is_the_holder_whatever_a_lease_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let mut store = EventStore::new(&db).unwrap();
+        let now = crate::time::now_unix();
+        crate::attest::fixture::quiet_start_at(&mut store, "s1", "alpha", now - 600);
+        active(&mut store, "s2", now, 1);
+        claim(&db, "alpha", "s2", now);
+        assert_eq!(holder_of(&store, &db, "alpha", "s1", now), Holder::Me, "its own open evaluation beats another session's lease");
+    }
+
+    #[test]
+    fn another_sessions_open_evaluation_holds_while_that_session_is_active_and_not_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let mut store = EventStore::new(&db).unwrap();
+        let now = crate::time::now_unix();
+        crate::attest::fixture::quiet_start_at(&mut store, "s1", "alpha", now - 600);
+        active(&mut store, "s1", now, 2);
+        match holder_of(&store, &db, "alpha", "s2", now) {
+            Holder::Other { session, idle_minutes, why } => {
+                assert_eq!((session.as_str(), why), ("s1", "runs the project's evaluation"));
+                assert!((1..=3).contains(&idle_minutes), "{idle_minutes}");
+            }
+            Holder::Me => panic!("an active evaluation holds the project"),
+        }
+        assert_eq!(holder_of(&store, &db, "beta", "s2", now), Holder::Me, "another project is not held");
+        let much_later = now + (model::store::EVALUATION_IDLE_MINUTES + 5) * 60;
+        assert_eq!(holder_of(&store, &db, "alpha", "s2", much_later), Holder::Me, "a quiet holder is taken over");
+    }
+
+    #[test]
+    fn the_holder_line_names_the_holder_the_reason_and_the_takeover_time() {
+        let line = holder_line("alpha", "s1", 7, "runs the project's evaluation");
+        for part in ["Session s1 runs the project's evaluation of 'alpha'", "7 minute(s)", "not held for it"] {
+            assert!(line.contains(part), "missing {part:?} in {line}");
+        }
+        assert!(line.contains(&format!("quiet for {} minutes", model::store::EVALUATION_IDLE_MINUTES)), "{line}");
     }
 }

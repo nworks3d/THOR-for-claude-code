@@ -110,7 +110,15 @@ pub fn explain_best_effort(
 ) -> ExplainAnswer {
     let leg = literal_leg(store, query);
     let mut embedder_cache = None;
-    let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), &mut embedder_cache) else {
+    let setup = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), &mut embedder_cache);
+    explain_answer(query, leg, setup, explain_id)
+}
+
+/// The answer of `explain_best_effort` once the meaning setup is resolved (`None`: the meaning leg
+/// could not run).
+#[cfg(feature = "semantic")]
+pub(crate) fn explain_answer(query: &str, leg: LiteralLeg, setup: Option<MeaningSetup>, explain_id: Option<&str>) -> ExplainAnswer {
+    let Some(setup) = setup else {
         let text_hits = leg.into_hits();
         let target = explain_id.map(|id| {
             if text_hits.iter().any(|h| h.id == id) { ExplainedTarget::Literal } else { ExplainedTarget::NotACandidate }

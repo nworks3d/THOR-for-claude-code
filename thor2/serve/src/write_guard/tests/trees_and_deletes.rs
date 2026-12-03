@@ -15,6 +15,8 @@ fn copying_or_extracting_a_whole_tree_into_a_protected_folder_is_refused() {
         "robocopy C:\\scratch\\empty C:\\data\\store /PURGE",
         "xcopy C:\\s C:\\data\\store /E /Y",
         "rsync -a src/ C:/data/store/",
+        "rsync -a src C:/data/store",
+        "rsync -a --delete src/ C:/data/store/",
         "tar -xf a.tar -C C:/data/store",
         "tar -C C:/data/store -xzf a.tgz",
         "tar xf a.tar --directory=C:/data/store",
@@ -52,6 +54,7 @@ fn copying_or_extracting_a_whole_tree_into_a_protected_folder_is_refused() {
         "git clone https://example.test/r.git C:/scratch/r",
         "git clone https://example.test/r.git",
         "rsync -a C:/data/store/ C:/scratch/copy/",
+        "rsync -a src/ C:/scratch/out/",
     ] {
         assert!(!shell(command), "{command}");
     }

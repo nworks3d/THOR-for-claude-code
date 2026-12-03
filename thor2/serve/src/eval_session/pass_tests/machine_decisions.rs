@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// EV's `machine_pass_writes_one_verdict_per_rule`, restated per K1: every
-/// old rule the machine can decide gets exactly ONE write - a `fact_revised`
+/// Every old rule the machine can decide gets exactly ONE write - a `fact_revised`
 /// by `teeth-eval` carrying its trial record - and a rule it cannot decide
 /// gets none. The totals and every item's outcome are in the start record.
 #[test]
@@ -44,7 +43,7 @@ fn machine_pass_applies_one_write_per_decided_rule() {
     assert_eq!(fx.machine_writes("co").len(), 1);
 }
 
-/// G14.2 (K8): a requires check on 'git tag' that fired on 'git tag -l'
+/// A requires check on 'git tag' that fired on 'git tag -l'
 /// earlier. The listing form is one THOR builds itself, the check refuses it,
 /// so the machine clears the check and the because names 'git tag -l'.
 #[test]
@@ -71,7 +70,7 @@ fn real_call_corpus_names_git_tag_l() {
     assert!(write.body.contains("'git tag -l'"), "the because on the log names it: {}", write.body);
 }
 
-/// G14.1: a contains check whose literal really sits in the file is proven
+/// A contains check whose literal really sits in the file is proven
 /// by the machine pass - through THOR's own calls, never by writing the file.
 #[test]
 fn contains_is_proven_without_touching_the_file() {
@@ -116,7 +115,7 @@ pub(crate) fn unregistered_gamma(fx: &mut Fx) {
     fx.legacy(&rule("g-cmd", "Never run `git push --force` on main.", vec![cmd("git push")], forbidden(&["--force"]), Some("gamma")));
 }
 
-/// G14.4: a project with no registered working copy - ONE machine point
+/// A project with no registered working copy - ONE machine point
 /// holding all its file-check rules, written by `eval-machine`, with the
 /// exact command that clears it; none of them in the agent's batch, and the
 /// filing is not refused for them.
@@ -404,7 +403,7 @@ fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     assert!(model::store::open_points(&fx.store, Some("beta")).unwrap().is_empty(), "the old point is closed");
 }
 
-/// G14.4, second half, and R14.5: once the folder is registered, the next
+/// Once the folder is registered, the next
 /// start closes the point itself - reason 'the working copy is registered
 /// now' - and tries those rules for real; no carried point remains.
 #[test]
@@ -435,7 +434,7 @@ fn point_is_retracted_by_the_machine_when_its_subject_settles() {
     assert!(err.contains("'g-file-2'") && !err.contains("'g-file-0'"), "{err}");
 }
 
-/// K9: a rule-track contains check whose literal was not committed when it
+/// A rule-track contains check whose literal was not committed when it
 /// was tried is tried again at every start - and proven once it is. One
 /// whose file did not change is left alone.
 #[test]
@@ -471,7 +470,7 @@ fn an_uncommitted_contains_is_retried_at_the_start() {
     assert_eq!(fx.machine_writes("co").len(), 2);
 }
 
-/// F10: `begin` writes the start record - judgement list and open points, no
+/// `begin` writes the start record - judgement list and open points, no
 /// batch - before the pass runs at all; every write of the pass lands after
 /// it, and the batch record last.
 #[test]

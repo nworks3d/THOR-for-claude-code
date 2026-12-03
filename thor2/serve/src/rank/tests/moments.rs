@@ -37,16 +37,13 @@ fn a_lookup_answers_only_its_own_key_never_a_moment_or_target() {
 
 #[test]
 fn an_item_bound_only_to_always_is_never_selected_by_moment_or_prompt_select() {
-    // The defect this test names: `Always` must not fire on ANY input
-    // here (session start serves such items),
-    // which meant the "moment of action" and "session start" surfaces
-    // silently served the same items - exactly the overlap CONTRACT.md's
-    // five-surfaces rule forbids. `Always` is exclusively surface 1's now
-    // (see `crate::session_start`); this input DOES match the item's
-    // kind/eligibility, so if this test ever goes green for the wrong
-    // reason, `an_item_bound_to_both_always_and_a_real_moment_still_fires_through_the_moment`
-    // right below catches it (proves the same item DOES fire through a
-    // real binding).
+    // `Always` must not fire on ANY input here (session start serves such
+    // items): otherwise the "moment of action" and "session start" surfaces
+    // would serve the same items, the overlap CONTRACT.md's five-surfaces rule
+    // forbids. `Always` belongs to surface 1 alone (see `crate::session_start`).
+    // This input DOES match the item's kind/eligibility, and
+    // `an_item_bound_to_both_always_and_a_real_moment_still_fires_through_the_moment`
+    // below proves the same item fires through a real binding.
     let mut c = base("x1", Kind::Rule);
     c.item.bindings = vec![Binding::Always];
     let hits = select(&[c], &input_matching_base());
@@ -70,30 +67,8 @@ fn an_item_bound_to_both_always_and_a_real_moment_still_fires_through_the_moment
 fn a_moment_binding_only_fires_on_its_own_action() {
     let mut c = base("x2", Kind::Orientation);
     c.item.bindings = vec![Binding::Moment(Action::Push)];
-    let miss = ServeInput {
-        moments: vec![Action::Commit],
-        targets: vec![],
-        context: String::new(),
-        project: None,
-        command: None,
-        file: None,
-        root: None,
-        shell_call: false,
-        dialect: Default::default(),
-        routes: vec![],
-    };
+    let miss = ServeInput { moments: vec![Action::Commit], ..Default::default() };
     assert!(select(&[c.clone_for_test()], &miss).is_empty());
-    let hit = ServeInput {
-        moments: vec![Action::Push],
-        targets: vec![],
-        context: String::new(),
-        project: None,
-        command: None,
-        file: None,
-        root: None,
-        shell_call: false,
-        dialect: Default::default(),
-        routes: vec![],
-    };
+    let hit = ServeInput { moments: vec![Action::Push], ..Default::default() };
     assert_eq!(select(&[c], &hit).len(), 1);
 }

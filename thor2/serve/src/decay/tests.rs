@@ -94,25 +94,37 @@ fn the_second_noise_judgement_retires_it() {
     assert!(called_noise("i1", NOISE_MARKS_BEFORE_STALE).is_stale(&bound("i1")));
 }
 
-/// Why: measured on the first real day.
-/// Decay must not retire on a SERVING count with no mark of usefulness.
-/// Zero marks occur in real use, so that was a timer, and it retired the
-/// most-used rules first - four `prod_data` rules, one of them
-/// irreversible, were gone after one day. Firing often is what relevance
-/// looks like. A serving count must never retire anything again.
+/// A store in which `id` was delivered in `sessions` different sessions and nobody judged it.
+fn served_and_never_judged(id: &str, sessions: usize) -> DecayContext {
+    let mut store = EventStore::in_memory().unwrap();
+    for n in 0..sessions {
+        let session = format!("s{n}");
+        crate::deliver::record_delivery(
+            &mut store,
+            &session,
+            &session,
+            crate::usefulness::ASSISTANT_DELIVERY_ACTOR,
+            "2026-08-01T00:00:00Z",
+            &[id.to_string()],
+        );
+    }
+    DecayContext::load(&store)
+}
+
+/// Decay must not retire on a SERVING count with no mark of usefulness: firing often is what
+/// relevance looks like, so the most-used rules would go first.
 #[test]
 fn a_serving_count_alone_never_retires_anything() {
-    let decay = DecayContext { ever_marked_useful: HashSet::new(), noise: HashMap::new(), flow_off: HashSet::new() };
+    let decay = served_and_never_judged("hot-1", NOISE_MARKS_BEFORE_STALE * 50);
     assert!(
         !decay.is_stale(&bound("hot-1")),
         "served constantly, never marked either way - that says nothing bad about it"
     );
 }
 
-/// THE OTHER DEFECT, same day: the owner runs several sessions at once,
-/// so one restart spent four of five allowed servings on every standing
-/// rule and all thirteen decayed out before he had used the tool. A pin
-/// is already a mark of usefulness; it comes down by an unpin.
+/// The owner runs several sessions at once, so one restart serves every standing
+/// rule several times. A pin is already a mark of usefulness; it comes down by an
+/// unpin.
 #[test]
 fn a_pinned_rule_never_decays_however_often_it_is_called_noise() {
     assert!(
@@ -121,7 +133,7 @@ fn a_pinned_rule_never_decays_however_often_it_is_called_noise() {
     );
 }
 
-/// Built from real events, in order, because ORDER is now the whole
+/// Built from real events, in order, because ORDER is the whole
 /// point: a mark of usefulness clears the noise recorded BEFORE it.
 fn judged(id: &str, verdicts: &[bool]) -> DecayContext {
     let mut store = EventStore::in_memory().unwrap();
@@ -184,7 +196,7 @@ fn noise_n(store: &mut EventStore, id: &str, n: usize) {
 }
 
 /// The control: nothing changes the rule, so two noise marks still retire
-/// a plain note. Fix 1 must not weaken decay for an unrevised note.
+/// a plain note: a revision check must not weaken decay for an unrevised note.
 #[test]
 fn an_unrevised_plain_note_with_two_noise_marks_still_decays() {
     let mut store = EventStore::in_memory().unwrap();
@@ -370,9 +382,13 @@ fn a_rule_whose_check_cannot_refuse_still_decays() {
     assert!(called_noise("informs", NOISE_MARKS_BEFORE_STALE).is_stale(&item));
 }
 
+/// Noise called on one item says nothing about another that nobody judged.
 #[test]
 fn an_item_nobody_judged_is_never_stale() {
     assert!(!DecayContext::empty().is_stale(&bound("never-judged")));
+    let decay = judged("noisy", &vec![false; NOISE_MARKS_BEFORE_STALE * 3]);
+    assert!(decay.is_stale(&bound("noisy")), "the fixture's judged item does retire");
+    assert!(!decay.is_stale(&bound("never-judged")), "the one nobody judged stays");
 }
 
 #[test]
