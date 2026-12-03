@@ -286,8 +286,7 @@ fn a_start_is_filed_under_the_spelling_the_memory_already_has() {
 #[test]
 fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
     let mut fx = Fx::new();
-    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan
-")], true);
+    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan\n")], true);
     fx.register("alpha", &alpha);
     let occupants = ["plan-guard-a", "plan-guard-b", "plan-guard-c", "plan-guard-d"];
     for id in occupants {
@@ -340,8 +339,7 @@ fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
 #[test]
 fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_exits() {
     let mut fx = Fx::new();
-    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan
-")], true);
+    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan\n")], true);
     fx.register("alpha", &alpha);
     let occupants = ["plan-note-a", "plan-note-b", "plan-note-c", "plan-note-d"];
     for id in occupants {

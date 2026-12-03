@@ -1,7 +1,7 @@
 //! Record that a served item actually helped - a deliberate, explicit action
 //! by whoever consumed it, never an automatic side effect of delivery (that
 //! is `deliver::record_delivery`'s job). Unlike delivery telemetry, marking
-//! is a "write and declare" action (R5): a person or agent is asking THOR to
+//! is a "write and declare" action: a person or agent is asking THOR to
 //! remember this, so a failure here is surfaced, never swallowed.
 //!
 //! This is the write half of the decay doctrine (`crate::decay`): an item
@@ -25,8 +25,7 @@ use thor_core::event_store::{Event, EventKind, EventStore};
 /// string, is refused before anything is appended - a mark is a verdict, and a
 /// verdict under a THOR name would be read as THOR's own.
 ///
-/// `att` is the tool server's stamp of the call that makes the verdict (step
-/// 12), spliced onto the body as `"att"`: only a verdict whose call a Stop then
+/// `att` is the tool server's stamp of the call that makes the verdict, spliced onto the body as `"att"`: only a verdict whose call a Stop then
 /// verifies as an attested THOR call clears judgement debt (`usefulness::
 /// served_since_last_verdict`). `None` - the `serve mark` CLI, a test - writes
 /// the verdict all the same, and it clears nothing.

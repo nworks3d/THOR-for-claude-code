@@ -64,10 +64,8 @@ pub(super) fn item_with_absent_all_check(id: &str, check_path: &str, literals: &
 #[test]
 fn a_moment_bound_rule_does_not_refuse_a_write_to_a_file_its_check_never_names() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("NOTES.md"), "# notes
-").unwrap();
-    std::fs::write(dir.path().join("OTHER.md"), "# other
-").unwrap();
+    std::fs::write(dir.path().join("NOTES.md"), "# notes\n").unwrap();
+    std::fs::write(dir.path().join("OTHER.md"), "# other\n").unwrap();
 
     // Absolute, exactly as the hook payload delivers a written path.
     let notes = dir.path().join("NOTES.md").to_string_lossy().to_string();

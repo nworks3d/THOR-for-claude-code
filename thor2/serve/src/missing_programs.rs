@@ -1,11 +1,9 @@
 //! A THOR program that something calls but that is not on disk.
 //!
-//! Why: On Windows Defender quarantined THOR's
-//! sync program as a false positive. The hourly ship task then failed for two
-//! days and nothing said why, because nothing checked that the program a hook,
-//! the tool server entry or a scheduled task calls is actually there. This
-//! reads those places and names every THOR program that is missing, with the
-//! most likely cause (an antivirus) and the steps to get it back.
+//! An antivirus (Windows Defender, as a false positive) can quarantine one of THOR's programs. The
+//! hook, the tool server entry or the scheduled task that calls it then fails with no other
+//! message. This reads those places and names every THOR program that is missing, with the most
+//! likely cause and the steps to get it back.
 //!
 //! Pure where it can be: the readers take text, the check takes an `exists`
 //! answer, and only `defender_names` runs a program (read-only, no window).

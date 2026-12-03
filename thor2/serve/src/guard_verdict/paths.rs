@@ -224,6 +224,5 @@ pub(crate) fn tool_call_fields(input: &Value) -> String {
             tokens.push(token);
         }
     }
-    tokens.join("
-")
+    tokens.join("\n")
 }

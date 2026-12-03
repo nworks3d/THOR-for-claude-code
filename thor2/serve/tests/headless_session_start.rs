@@ -218,8 +218,7 @@ fn this_projects_facts_come_first_then_heavy_ones_then_what_was_shown_lately_amo
         dir.path().join("volume-log.jsonl"),
         format!(
             "{}
-{}
-",
+{}\n",
             serde_json::json!({ "t": now - 3_000, "k": "show", "s": "sess-a", "i": ["zz-recent"], "r": 0 }),
             serde_json::json!({ "t": now - 3_000, "k": "show", "s": "sess-elsewhere", "i": ["aa-light-29"], "r": 0 }),
         ),

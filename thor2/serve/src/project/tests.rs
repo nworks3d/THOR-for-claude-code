@@ -160,8 +160,7 @@ fn the_one_zero_marker_name_still_names_the_project() {
     let dir = tempdir();
     let repo = dir.path().join("acetone smoother");
     fs::create_dir_all(repo.join(".git")).unwrap();
-    fs::write(repo.join(".thor"), "Acetone-Smoother
-").unwrap();
+    fs::write(repo.join(".thor"), "Acetone-Smoother\n").unwrap();
     assert_eq!(
         resolve_project(&repo).as_deref(),
         Some("Acetone-Smoother"),
@@ -176,10 +175,8 @@ fn the_two_zero_marker_name_wins_when_both_exist() {
     let dir = tempdir();
     let repo = dir.path().join("repo");
     fs::create_dir_all(repo.join(".git")).unwrap();
-    fs::write(repo.join(".thor"), "old-key
-").unwrap();
-    fs::write(repo.join(MARKER_FILE_NAME), "new-key
-").unwrap();
+    fs::write(repo.join(".thor"), "old-key\n").unwrap();
+    fs::write(repo.join(MARKER_FILE_NAME), "new-key\n").unwrap();
     assert_eq!(resolve_project(&repo).as_deref(), Some("new-key"));
 }
 
@@ -198,8 +195,7 @@ fn a_linked_worktree_resolves_to_the_repository_it_belongs_to() {
     let wt = dir.path().join("hungry-wright-171e5d");
     fs::create_dir_all(&wt).unwrap();
     let gitdir = main.join(".git").join("worktrees").join("hungry-wright-171e5d");
-    fs::write(wt.join(".git"), format!("gitdir: {}
-", gitdir.display())).unwrap();
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
 
     assert_eq!(git_root(&wt).as_deref(), Some(main.as_path()), "the main repo, not the worktree");
     assert_eq!(
@@ -215,14 +211,12 @@ fn a_worktree_inherits_its_repositorys_marker() {
     let dir = tempdir();
     let main = dir.path().join("checkout-dir");
     fs::create_dir_all(main.join(".git").join("worktrees").join("slug")).unwrap();
-    fs::write(main.join(".thor"), "Real-Project
-").unwrap();
+    fs::write(main.join(".thor"), "Real-Project\n").unwrap();
 
     let wt = dir.path().join("slug");
     fs::create_dir_all(&wt).unwrap();
     let gitdir = main.join(".git").join("worktrees").join("slug");
-    fs::write(wt.join(".git"), format!("gitdir: {}
-", gitdir.display())).unwrap();
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
 
     assert_eq!(resolve_project(&wt).as_deref(), Some("Real-Project"));
 }
@@ -256,8 +250,7 @@ fn an_unrecognised_git_file_falls_back_to_the_directory_itself() {
     let dir = tempdir();
     let odd = dir.path().join("odd-checkout");
     fs::create_dir_all(&odd).unwrap();
-    fs::write(odd.join(".git"), "something entirely different
-").unwrap();
+    fs::write(odd.join(".git"), "something entirely different\n").unwrap();
     assert_eq!(resolve_project(&odd).as_deref(), Some("odd-checkout"));
 }
 
