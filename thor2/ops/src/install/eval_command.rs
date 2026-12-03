@@ -51,11 +51,10 @@ pub fn doctor_invocation(bin_dir: &Path, db: &Path, windows: bool) -> String {
 }
 
 /// The `allowed-tools` entry that pre-approves running `doctor` from the eval
-/// command's own frontmatter (`{{THOR_DOCTOR_ALLOW}}` in `eval-command.
-/// example.md`) - an evaluation command
-/// pre-approves Bash only per command, never a bare `Bash` that would let any
-/// shell command through unasked during an evaluation, including a wrong or
-/// whispered one (see this file's own `EVAL_COMMAND_TEMPLATE` doc comment).
+/// command's own frontmatter (`{{THOR_DOCTOR_ALLOW}}` in `eval-command.example.md`). The
+/// command pre-approves Bash only per command, never a bare `Bash` that would let any shell
+/// command through unasked during an evaluation (see this file's own `EVAL_COMMAND_TEMPLATE`
+/// doc comment).
 ///
 /// FORWARD SLASHES EVEN ON WINDOWS, unlike `doctor_invocation` above:
 /// Claude Code reads a `Bash(...)` entry as a glob pattern matched against

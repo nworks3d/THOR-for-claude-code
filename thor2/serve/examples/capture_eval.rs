@@ -71,11 +71,23 @@ fn load_near_miss(path: &std::path::Path) -> Vec<NearMiss> {
     v.as_array()
         .unwrap_or_else(|| panic!("{} is not a JSON array", path.display()))
         .iter()
-        .map(|x| NearMiss {
-            class: x.get("class").and_then(|c| c.as_str()).unwrap_or("(no class)").to_string(),
-            text: x.get("text").or_else(|| x.get("prompt")).and_then(|c| c.as_str()).unwrap_or("").to_string(),
+        .enumerate()
+        .map(|(i, x)| {
+            let class = x.get("class").and_then(Value::as_str);
+            let text = x.get("text").or_else(|| x.get("prompt")).and_then(Value::as_str);
+            match (class, text) {
+                (Some(class), Some(text)) => NearMiss { class: class.to_string(), text: text.to_string() },
+                _ => fail(&format!("entry {i} of {} has no 'class' and a 'text' or 'prompt' string", path.display())),
+            }
         })
         .collect()
+}
+
+/// A measurement that cannot run says so and exits non-zero, so a script never reads an empty
+/// input as a result.
+fn fail(message: &str) -> ! {
+    eprintln!("capture_eval: {message}");
+    std::process::exit(1);
 }
 
 fn main() {
@@ -83,9 +95,15 @@ fn main() {
     let rulebook_text = std::fs::read_to_string(&rulebook_path)
         .unwrap_or_else(|e| panic!("could not read rulebook at {}: {e}", rulebook_path.display()));
     let rule_count = capture::parse_rulebook(&rulebook_text).len();
+    if rule_count == 0 {
+        fail(&format!("the rulebook at {} holds no rules", rulebook_path.display()));
+    }
 
     let decisions = load_strings(&decisions_path());
     let near_miss = load_near_miss(&near_miss_path());
+    if decisions.is_empty() || near_miss.is_empty() {
+        fail("a prompt set is empty, so no rate can be measured");
+    }
 
     println!("Capture guard {} measurement (SPEC-ENFORCEMENT.md section 4)", if fresh() { "FRESH HOLD-OUT" } else { "acceptance" });
     println!("rulebook   : {} ({rule_count} rule(s))", rulebook_path.display());

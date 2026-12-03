@@ -127,6 +127,10 @@ fn main() -> anyhow::Result<()> {
     let db = PathBuf::from(db);
     let root = PathBuf::from(root);
 
+    if !root.is_dir() {
+        eprintln!("check_census: CHECK_CENSUS_ROOT {} is not a directory, so every check would read as cannot-run", root.display());
+        std::process::exit(1);
+    }
     let store = EventStore::open_existing(&db)?;
 
     let mut fireable_count = 0usize;

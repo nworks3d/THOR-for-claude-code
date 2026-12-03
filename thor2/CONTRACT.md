@@ -155,7 +155,7 @@ readable a panel finds it. None measures an outcome.
 
 - **1.0 is frozen.** No commit in the 1.0 tree, no
   replacement of the running binary, no rewrite of the hooks. The live store is
-  read-only; this sandbox works on a copy. A defect found in 1.0 is written to
-  `FINDINGS-1.0.md` and becomes a test case for 2.0, not a patch.
+  read-only; this sandbox works on a copy. A defect found in 1.0 becomes a test
+  case for 2.0, not a patch.
 - **The seed is real private memory.** It never leaves this folder. No remote, no
   branch of the public repo, no push path.

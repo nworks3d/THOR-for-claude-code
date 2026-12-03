@@ -10,6 +10,10 @@ pub(crate) const EM_DASH: char = '\u{2014}';
 /// confusable" and as a should-pass "similar-but-different character".
 pub(crate) const EN_DASH: char = '\u{2013}';
 
+/// The project every seeded rule belongs to and every simulated call runs in. The write gate
+/// refuses a global rule that names one repository's source file, so the corpus uses a project.
+pub(crate) const PROJECT: &str = "guard-acceptance";
+
 // ------------------------------------------------------------- fixture I/O
 
 pub(crate) fn write_file(root: &Path, rel: &str, content: &str) {
@@ -54,7 +58,7 @@ pub(crate) fn content_rule(id: &str, path: &str, literal: &str, severity: Severi
         text: text.to_string(),
         bindings: vec![Binding::Target { kind: TargetKind::Path, value: path.to_string() }],
         severity: Some(severity),
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
@@ -70,7 +74,7 @@ pub(crate) fn location_rule(id: &str, kind: TargetKind, path: &str, text: &str, 
         text: text.to_string(),
         bindings: vec![Binding::Target { kind, value: path.to_string() }],
         severity: Some(Severity::Irreversible),
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
@@ -86,7 +90,7 @@ pub(crate) fn prose_only_content_rule(id: &str, path: &str, text: &str, falsifie
         text: text.to_string(),
         bindings: vec![Binding::Target { kind: TargetKind::Path, value: path.to_string() }],
         severity: Some(Severity::HouseStyle),
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
@@ -102,7 +106,7 @@ pub(crate) fn prose_only_location_rule(id: &str, kind: TargetKind, path: &str, t
         text: text.to_string(),
         bindings: vec![Binding::Target { kind, value: path.to_string() }],
         severity: Some(Severity::Irreversible),
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
@@ -125,7 +129,7 @@ pub(crate) fn location_rule_with_severity(
         text: text.to_string(),
         bindings: vec![Binding::Target { kind, value: path.to_string() }],
         severity,
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
@@ -141,35 +145,12 @@ pub(crate) fn content_rule_with_check(id: &str, path: &str, check: Check, severi
         text: text.to_string(),
         bindings: vec![Binding::Target { kind: TargetKind::Path, value: path.to_string() }],
         severity: Some(severity),
-        project: None,
+        project: Some(PROJECT.to_string()),
         tags: vec![],
         expires: None,
         key: None,
         falsifier: Some(falsifier.to_string()),
         check: Some(check),
-    }
-}
-
-pub(crate) fn location_rule_mismatched_anchor(
-    id: &str,
-    kind: TargetKind,
-    binding_path: &str,
-    check_path: &str,
-    text: &str,
-    falsifier: &str,
-) -> Item {
-    Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: text.to_string(),
-        bindings: vec![Binding::Target { kind, value: binding_path.to_string() }],
-        severity: Some(Severity::Irreversible),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some(falsifier.to_string()),
-        check: Some(Check::PathExists { path: check_path.to_string() }),
     }
 }
 
@@ -236,29 +217,13 @@ pub(crate) fn case(
     Case { id, category, tool_name, tool_input, expect_block, note: note.into() }
 }
 
-/// The real decision, composed exactly the way
-/// `serve::guard_verdict::file_write` composes its first two arms (see this file's own module doc
-/// comment): `file_path` and `content` are both read from `tool_input`
-/// first (a payload that resolves neither - the wrong tool, a missing
-/// field - short-circuits the WHOLE guard, location half included, exactly
-/// as the real caller does), then the location prohibition is tried before
-/// the content one, and only a location miss ever falls through to content.
-/// Never touches the once-per-session marker file (see this file's own
-/// module doc comment for why that is deliberately out of scope here).
+/// The real decision: `serve::guard_verdict::file_write`, the hook's whole file guard (all five
+/// arms), asked for one simulated call in the project every seeded rule belongs to. The refusal
+/// text when it refuses, `None` when it lets the call through. Never touches the once-per-session
+/// marker file (see this file's own module doc comment for why that is out of scope here).
 pub(crate) fn decide(store: &EventStore, root: &Path, tool_name: &str, tool_input: &serde_json::Value) -> Option<String> {
     let file_path = tool_input.get("file_path").and_then(|v| v.as_str())?;
-    let content = absent_guard::proposed_content(tool_name, Some(tool_input))?.into_owned();
-
-    let mut location_input = ServeInput::default();
-    location_input.add_target(TargetKind::Path, file_path);
-    location_input.add_target(TargetKind::Dir, file_path);
-    let location_candidates = live::candidates_for(store, &location_input).expect("the fixture memory could not be read");
-
-    absent_guard::find_location_violation(&location_candidates, file_path, Some(root)).or_else(|| {
-        let mut input = ServeInput::default();
-        input.add_file(file_path);
-        let candidates = live::candidates_for(store, &input).expect("the fixture memory could not be read");
-        let ranked = rank::select(&candidates, &input);
-        absent_guard::find_violation(&ranked, file_path, &content, Some(root))
-    })
+    serve::guard_verdict::file_write(store, tool_name, Some(file_path), Some(tool_input), Some(PROJECT), Some(root), None)
+        .verdict
+        .map(|verdict| verdict.reason)
 }

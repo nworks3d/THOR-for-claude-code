@@ -350,11 +350,11 @@ impl RefusalsApart {
                 let mut sessions = self.not_claude_code.clone();
                 sessions.sort();
                 sessions.dedup();
-                let shown: Vec<&str> = sessions.iter().take(5).map(String::as_str).collect();
+                let shown: Vec<&str> = sessions.iter().take(SESSIONS_NAMED).map(String::as_str).collect();
                 out.push(format!(
                     "  {n} refusals from sessions that are not Claude Code sessions ({}{}) - not counted",
                     shown.join(", "),
-                    if sessions.len() > 5 { ", ..." } else { "" }
+                    if sessions.len() > SESSIONS_NAMED { ", ..." } else { "" }
                 ));
             }
         }
@@ -481,6 +481,9 @@ pub(crate) fn refusals_apart(store: &EventStore, active: &std::collections::Hash
 
 /// How many days back "taken off the rule track" looks.
 pub(crate) const TAKEN_OFF_DAYS: i64 = 30;
+
+/// How many sessions a count of refusals from outside Claude Code names before it stops.
+const SESSIONS_NAMED: usize = 5;
 
 /// Every Rule or Orientation taken off the rule track in the last
 /// `TAKEN_OFF_DAYS` days - retracted, archived, or revised to a kind that

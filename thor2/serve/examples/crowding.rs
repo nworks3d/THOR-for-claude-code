@@ -33,9 +33,11 @@
 //!   CROWD_DB=<copy> CROWD_CHECKOUTS=<dir of checkouts> \
 //!     cargo run --release -p serve --example crowding
 
+#[path = "example_support/mod.rs"]
+mod example_support;
 use model::item::{Binding, TargetKind};
 use serve::input::ServeInput;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 
@@ -50,17 +52,7 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
 
-    let mut roots: BTreeMap<String, PathBuf> = Default::default();
-    if let Ok(entries) = std::fs::read_dir(&checkouts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    roots.insert(key, path);
-                }
-            }
-        }
-    }
+    let roots = example_support::checkout_roots(&checkouts);
 
     // Every distinct anchor worth probing, and who claims it.
     let mut anchors: BTreeMap<(String, String), BTreeSet<String>> = Default::default();
@@ -70,7 +62,7 @@ fn main() -> anyhow::Result<()> {
         let Some(root) = roots.get(&project) else { continue };
         for binding in &li.item.bindings {
             let Binding::Target { kind: TargetKind::Path, value } = binding else { continue };
-            if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+            if model::checkout::is_absolute_path(value) {
                 continue;
             }
             if !root.join(value.replace('\\', "/")).exists() {
@@ -81,6 +73,9 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    if anchors.is_empty() {
+        example_support::die("no path anchor of a live rule resolves inside a checkout, so there is nothing to probe");
+    }
     println!("probing {} distinct anchor(s) across {} checkout(s)\n", anchors.len(), roots.len());
 
     let mut reachable: HashSet<String> = Default::default();
@@ -94,13 +89,8 @@ fn main() -> anyhow::Result<()> {
     for (project, path) in anchors.keys() {
         let mut input = ServeInput::default();
         input.add_file(path);
-        // WITHOUT THIS the probe is worthless and looks fine. `rank::select`
-        // filters on the input's own project (`project::applies_to`), so an
-        // empty one lets only GLOBAL items through: the first run of this
-        // tool reported 26 eligible items across 225 anchors and almost no
-        // crowding, because every project-scoped fact was silently filtered
-        // out. Caught by running the same probe from the real checkout by
-        // hand and getting 14 where the tool said 0.
+        // `rank::select` filters on the input's own project (`project::applies_to`); without
+        // it only GLOBAL items would be probed and every project-scoped fact filtered out.
         input.project = Some(project.clone());
         let served = serve::serve(&store, &input)?;
 
@@ -168,10 +158,6 @@ fn main() -> anyhow::Result<()> {
         println!("  {all:>3} apply, {shown} shown  [{project}] {path}");
     }
 
-    let mut by_id: HashMap<&str, ()> = Default::default();
-    for id in &invisible {
-        by_id.insert(id.as_str(), ());
-    }
     std::fs::write("crowding-invisible.json", serde_json::to_string_pretty(&invisible)?)?;
     println!("\nwrote crowding-invisible.json ({} id(s))", invisible.len());
     Ok(())

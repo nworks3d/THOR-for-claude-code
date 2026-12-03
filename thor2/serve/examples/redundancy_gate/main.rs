@@ -1,5 +1,4 @@
-//! R8's own redundancy gate: the script CONTRACT.md requires and that has
-//! never actually been run since serving changed. Quoted verbatim from
+//! R8's own redundancy gate: the script `CONTRACT.md` requires. Quoted verbatim from
 //! `CONTRACT.md`:
 //!
 //!   ## R8 - The redundancy gate runs before anything ships
@@ -433,6 +432,10 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
     let listing = build_listing(&root);
+    if !root.is_dir() || listing.files.is_empty() {
+        eprintln!("redundancy_gate: REDUNDANCY_ROOT {} is not a directory with files in it, so no anchor could resolve", root.display());
+        std::process::exit(1);
+    }
 
     let mut skipped_no_resolve = 0usize;
     let mut skipped_no_document = 0usize;

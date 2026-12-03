@@ -41,6 +41,10 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    if global_fireable == 0 {
+        eprintln!("global_source_refs: {} holds no live global rule or orientation, so there is nothing to count", db.display());
+        std::process::exit(1);
+    }
     println!("live global rules/orientations: {global_fireable}");
     println!("of those, anchored at a source-file PATH: {anchored}");
     println!("of those, the gate would refuse today: {}", hits.len());

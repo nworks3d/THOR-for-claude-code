@@ -1,11 +1,10 @@
 //! Read-only census: of every live Rule/Orientation that carries at least one
 //! Path or Dir Target binding, how many have every one of those anchors still
 //! resolving on disk, and how many have at least one that resolves to
-//! nothing. A census of the live store found 2703 of 2974 fireable items have
-//! never once fired (see `serve::status`/`serve::audit`); part of that is
-//! items still waiting for their moment, part is items anchored to a file
-//! that no longer exists. Those are not waiting, they are demonstrably stale.
-//! This tool measures the second group.
+//! nothing. Fireable items that never fire are partly items still waiting for
+//! their moment (see `serve::status`/`serve::audit`) and partly items anchored
+//! to a file that no longer exists. Those are not waiting, they are
+//! demonstrably stale. This tool measures the second group.
 //!
 //! Read-only. STALE_ANCHOR_DB must point at a COPY of a store, never the live
 //! one. This never writes, creates, migrates or repairs anything in the store
@@ -498,6 +497,10 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
     let listing = build_listing(&root);
+    if !root.is_dir() || listing.files.is_empty() {
+        eprintln!("stale_anchors: STALE_ANCHOR_ROOT {} is not a directory with files in it, so every anchor would read as stale", root.display());
+        std::process::exit(1);
+    }
 
     let mut class_counts: HashMap<AnchorClass, usize> = HashMap::new();
     let mut sample: Vec<SampleRow> = Vec::new();

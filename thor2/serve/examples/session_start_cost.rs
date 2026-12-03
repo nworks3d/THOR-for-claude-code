@@ -1,12 +1,8 @@
-//! Read-only cost measurement for surface 1 (SESSION START). Nobody has
-//! measured what `serve::session_start`'s block currently costs: its own doc
-//! comment says it is "full, never capped, never ranked" - the sibling
-//! moment/prompt surfaces are capped at `render::MAX_ITEMS` (4) and
-//! `render::MAX_BLOCK_CHARS` (1200), a budget `render.rs`'s own module doc
-//! comment argues for in detail, and session start never got that same
-//! discipline even though it is the one surface that fires at every single
-//! session start. This tool measures the block; it does not decide anything
-//! about it - no recommendation, no verdict, just the numbers.
+//! Read-only cost measurement for surface 1 (SESSION START). The block of
+//! `serve::session_start` is "full, never capped, never ranked", while the
+//! sibling moment/prompt surfaces are capped at `render::MAX_ITEMS` and
+//! `render::MAX_BLOCK_CHARS`. This tool measures the block; it does not
+//! decide anything about it - no recommendation, no verdict, just the numbers.
 //!
 //! RUNS THE REAL PIPELINE, not an approximation of it. In order:
 //!   1. `serve::live::always_candidates` - the candidate pool.
@@ -113,9 +109,21 @@ struct CapRow {
     ids_beyond_cap: Vec<String>,
 }
 
+/// The rendered block of `items`. No items render nothing, which is a real zero; an item list
+/// that renders nothing is a failed render and stops the run instead of printing a measurement.
+fn render_block(items: &[RankedItem]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    session_start::render(items).unwrap_or_else(|| {
+        eprintln!("session_start_cost: render produced no block for {} item(s)", items.len());
+        std::process::exit(1);
+    })
+}
+
 fn cap_row(items: &[RankedItem], cap: usize) -> CapRow {
     let shown = items.len().min(cap);
-    let block_chars = session_start::render(&items[..shown]).map(|b| b.chars().count()).unwrap_or(0);
+    let block_chars = render_block(&items[..shown]).chars().count();
     let ids_beyond_cap = items[shown..].iter().map(|r| r.id.clone()).collect();
     CapRow { shown, block_chars, ids_beyond_cap }
 }
@@ -138,7 +146,7 @@ fn main() -> anyhow::Result<()> {
     let decay = DecayContext::load(&store);
     let items = decay::retain_live(session_start::select(&candidates, project.as_deref()), &decay);
 
-    let block = session_start::render(&items).unwrap_or_default();
+    let block = render_block(&items);
     let block_chars = block.chars().count();
     let (median, largest) = text_length_stats(&items);
     let est_tokens = block_chars as f64 / CHARS_PER_TOKEN_ESTIMATE;

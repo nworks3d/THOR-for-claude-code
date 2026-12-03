@@ -18,11 +18,10 @@
 /// publish, delete, deploy, install), so it arrives right before the step it is about, once
 /// per context.
 ///
-/// HELPER-AGENT MODE IS NOT IN THE PACK. Its two notes (`helper_mode_notes`)
-/// are seeded into a new memory beside the pack (it is ON
-/// a helper costs a fixed start-up context and the user cannot steer it
-/// halfway, so `install --set-helpers off` retracts them, with the three
-/// helper notes of the starting set).
+/// HELPER-AGENT MODE IS NOT IN THE PACK. Its notes (`helper_mode_notes`) are seeded into a
+/// new memory beside the pack, because a helper costs a fixed start-up context and the user
+/// cannot steer it halfway. `install --set-helpers off` retracts them, with the three
+/// helper notes of the starting set.
 ///
 /// SEVERITY. None carries one, like the notes in `working_contract`. A note
 /// called costly or irreversible with no check is listed by doctor as
@@ -37,12 +36,10 @@
 /// `-WindowStyle`, `-NoNewWindow`, `ms-settings:`, `windowsdefender:`,
 /// `control.exe`, `.cpl`, `http://`, `https://` or `file:///`) and
 /// `scheduled-task-not-interactive` (`forbidden` `/it` on `schtasks /create`).
-/// Both checks were tried through the real guard over a large record of real tool calls. The
-/// first refused only calls that were probes of the rule itself (once `file:///` was an
-/// answer), and the second refused none. The match is on words, so `/it` also refuses a
-/// forward-slash path segment `/it/`, and a `$p = Start-Process ...` assignment is not seen by
-/// the guard at all (a miss, never a false block). Every other note carries no check, because
-/// the candidate checks tried for them (a ban on --no-verify, "names a model", "says
+/// Both checks are tried through the real guard when a note is stored. The match is on words,
+/// so `/it` also refuses a forward-slash path segment `/it/`, and a `$p = Start-Process ...`
+/// assignment is not seen by the guard at all (a miss, never a false block). Every other note
+/// carries no check, because the candidate checks tried for them (a ban on --no-verify, "names a model", "says
 /// subagent", "names a working folder or says read-only", "start a process hidden", a ban on
 /// staging .env files, a force-push ban) each refused legitimate calls. A new user must never
 /// get a false block from a note they did not write, so every one of these stays a note.

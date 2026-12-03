@@ -40,11 +40,10 @@ pub(crate) struct Probe {
 /// Probes anchors the way the runtime would serve them (`serve_with_decay`),
 /// for the crowding report.
 ///
-/// A store with hundreds of anchors needs thousands of probes (17 s of the
-/// health check on a 270k-event store), and almost none of that was ranking:
-/// a probe read and parsed its candidate pool (9 ms) and built its input by
-/// parsing the command or path (about 2 ms), and neither depends on the
-/// project being probed. The pool depends only on the input's moments and
+/// A store with hundreds of anchors needs thousands of probes, and almost none of
+/// that cost is ranking: a probe reads and parses its candidate pool and builds its
+/// input by parsing the command or path, and neither depends on the project being
+/// probed. The pool depends only on the input's moments and
 /// target kinds (`live::candidate_pool_key`) and the input only on the anchor,
 /// so each is built once and reused. The ranking is `serve_from_candidates`,
 /// the same code `serve_with_decay` runs.
@@ -109,11 +108,9 @@ pub(crate) fn project_crowding_text(
 ) -> String {
     // Every distinct anchor that resolves, and the pool it stands for.
     let mut anchors: std::collections::BTreeSet<(String, String)> = Default::default();
-    // Every distinct COMMAND binding value of a live item whose project
-    // resolves to one of the checkouts above - probed the same way a Path
-    // anchor is, just below, but with nothing on disk to check for existence
-    // against: a command is text a Rule/Orientation names, never a file this
-    // function could look up.
+    // Every distinct COMMAND binding value of a live item whose project resolves to one of the
+    // checkouts above. A command is probed the same way a Path anchor is, with nothing on disk
+    // to check for existence against: it is text a Rule/Orientation names, never a file.
     // Probing files only would miss a crowd at a command: `serve why --command ...` can show
     // more items applying than are shown.
     let mut command_anchors: std::collections::BTreeSet<(String, String)> = Default::default();
@@ -147,9 +144,8 @@ pub(crate) fn project_crowding_text(
     );
     let mut worst: Option<(usize, String, String)> = None;
     // Where each item lost, so the ones that never win anywhere can be NAMED
-    // and folded. Same reason as the decay line: "185 items are invisible" is
-    // a number nobody can act on, and the loop that produced it is the only
-    // place that ever knew which 185.
+    // and folded. Same reason as the decay line: a bare count of invisible items
+    // is a number nobody can act on, and this loop is the only place that knows which ones.
     let mut lost_at: std::collections::BTreeMap<String, String> = Default::default();
     for (project, path) in &anchors {
         let probe = prober.probe(false, path, project);

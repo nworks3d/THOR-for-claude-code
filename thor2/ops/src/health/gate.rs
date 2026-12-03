@@ -14,9 +14,7 @@ pub(crate) const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_AC
 /// whoever it refused, a stand-aside is visible to nobody, so a gate that stood down too
 /// easily would otherwise go unnoticed.
 ///
-/// Reads history, so the numbers are lifetime totals for this store, not for
-/// this session. That is the useful frame: "this memory has refused 40
-/// writes" is the sentence that says whether 2.0 works.
+/// Reads history, so the numbers are lifetime totals for this store, not for this session.
 pub fn gate_line(db: &Path) -> String {
     let mut text = gate_counts(db);
     text.push_str(&delivery_write_failures_line(db));

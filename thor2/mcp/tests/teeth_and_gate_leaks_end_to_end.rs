@@ -3,9 +3,13 @@
 //! compiled `mcp` binary over its own stdio protocol - the same door an
 //! assistant uses.
 //!
-//! The rule these tests hold every call to: more real teeth, or a clear
-//! proof a rule cannot have one - never a label that only satisfies a count
-//! or a gate.
+//! The rule these tests hold every shortcut to: more real teeth, or a clear proof a rule
+//! cannot have one - never a label that only satisfies a count or a gate. The shortcuts are a
+//! literal no command carries stored as a proven guard, a reason that fits any rule answering
+//! the teeth question, a bulk "informing" label lifting the report gate, a report of another
+//! project counted as this one's, a heavy rule losing its severity or being retracted on no
+//! reason about itself, a verdict on an item that never fired, and an open point vanishing by
+//! revising its tag away.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

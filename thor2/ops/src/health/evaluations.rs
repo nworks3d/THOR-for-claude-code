@@ -125,8 +125,9 @@ const REPORTS_LISTED: usize = 5;
 /// How many characters of a note's text an open-point line shows.
 const TEXT_EXCERPT_CHARS: usize = 100;
 
-/// At most this many sessions' transcripts are read for the cross-check. The sessions are taken in the order the sidecar and the
-/// log name them, so a project with more sessions than this is cross-checked on only the first ones.
+/// At most this many sessions' transcripts are read for the cross-check. The sessions are taken
+/// in the order the sidecar and the log name them, so a project with more sessions than this is
+/// cross-checked on only the first ones, and the line says how many were left out.
 pub(crate) const WORK_CLOCK_SESSIONS_READ: usize = 40;
 
 /// THE WORK CLOCK CROSS-CHECK: the project's clock in the
@@ -169,6 +170,7 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
             sessions.push(id);
         }
     }
+    let sessions_cut = sessions.len().saturating_sub(WORK_CLOCK_SESSIONS_READ);
     let lines: Vec<serve::attest::TimedLine> = sessions
         .iter()
         .take(WORK_CLOCK_SESSIONS_READ)
@@ -180,10 +182,15 @@ pub fn work_clock_line_in(db: &Path, project: Option<&str>, root: Option<&Path>)
     let sidecar = state.work.accrued_secs / 60;
     let transcripts = serve::attest::minutes_in(&lines, project, Some(since));
     ((sidecar - transcripts).abs() > WORK_CLOCK_TOLERANCE_MINUTES).then(|| {
+        let cut = if sessions_cut == 0 {
+            String::new()
+        } else {
+            format!("; only the first {WORK_CLOCK_SESSIONS_READ} sessions were read, {sessions_cut} more were not")
+        };
         format!(
             "work clock of '{project}': the work clock sidecar says {sidecar} min, the transcripts say {transcripts} min \
              (since its last valid evaluation, or the last {} days) - the sidecar is a file any local process can write; \
-             the Stop hook takes the larger of the two, and the weekly floor reads the log only",
+             the Stop hook takes the larger of the two, and the weekly floor reads the log only{cut}",
             serve::usefulness::EVAL_FLOOR_DAYS
         )
     })

@@ -1,12 +1,11 @@
 //! Read-only census: prints the exact population `serve::status::store_status`
 //! folds into `served_never_marked` - fireable items (`Kind::can_fire`, i.e.
 //! `Rule`/`Orientation`) served at least `decay::STALE_AFTER_SERVINGS` times
-//! and never once marked useful. On the real store that population is 121
-//! items (see `serve::status`'s own doc comment on `ServedNeverMarked`); a
-//! bare count is not enough for the review that has to happen next - each of
-//! the 121 is where a rule that keeps firing without ever helping would hide,
-//! and they need to be looked at one by one. This prints the population
-//! itself, one line per item, sorted so the heaviest servers come first.
+//! and never once marked useful. A bare count is not enough for the review
+//! that follows: each item is where a rule that keeps firing without ever
+//! helping would hide, and they need to be looked at one by one. This prints
+//! the population itself, one line per item, sorted so the heaviest servers
+//! come first.
 //!
 //! THE DEFINITION IS REUSED, NOT RE-DERIVED. `main` below computes exactly
 //! what `serve::status::store_status` computes for `served_never_marked_count`
@@ -28,7 +27,7 @@
 //! too.
 //!
 //! SNU_DB never falls back to a default path: unset, this prints why and
-//! exits before opening anything - no store open, no read of any kind.
+//! exits non-zero before opening anything - no store open, no read of any kind.
 //!
 //! BINDING SORT. An item's `bindings` is a list, not a single value, and a
 //! real item can carry more than one sort at once (for example `Always` and a
@@ -100,12 +99,12 @@ fn sorted_counts(labels: impl Iterator<Item = String>) -> Vec<(String, usize)> {
 
 fn main() -> anyhow::Result<()> {
     let Ok(db_path) = std::env::var("SNU_DB") else {
-        println!(
+        eprintln!(
             "SNU_DB is not set. Set it to the path of a COPY of a store (never the live \
              thor.db) - this tool refuses to run without one and never falls back to a \
              default path."
         );
-        return Ok(());
+        std::process::exit(1);
     };
     let db = PathBuf::from(db_path);
     let store = EventStore::open_existing(&db)?;

@@ -36,19 +36,13 @@ fn main() -> anyhow::Result<()> {
     let project = std::env::var("PROOF_PROJECT").expect("set PROOF_PROJECT");
     let root = PathBuf::from(std::env::var("PROOF_ROOT").expect("set PROOF_ROOT"));
 
+    if !root.is_dir() {
+        eprintln!("proof_candidates: PROOF_ROOT {} is not a directory", root.display());
+        std::process::exit(1);
+    }
     let store = EventStore::open_existing(&db)?;
     let (mut has_proof, mut unanchorable, mut outside) = (0usize, 0usize, 0usize);
     let (mut anchored, mut anchor_gone) = (Vec::new(), Vec::new());
-
-    /// An anchor that names somewhere else on the machine entirely (a drive
-    /// letter, a UNC share). It may well exist, but not INSIDE the checkout,
-    /// and a check resolves relative to the root and refuses to escape it -
-    /// so a proof on one is impossible, not merely absent. The health check
-    /// skips these for the same reason; counting them as candidates put 15
-    /// NAS-share paths on a shortlist nobody could ever act on.
-    fn points_outside(value: &str) -> bool {
-        value.contains(':') || value.starts_with('/') || value.starts_with("\\\\")
-    }
 
     for li in serve::live::live_items(&store)?.iter().filter(|li| li.item.kind.can_fire()) {
         if li.item.project.as_deref() != Some(project.as_str()) {
@@ -71,14 +65,13 @@ fn main() -> anyhow::Result<()> {
             unanchorable += 1;
             continue;
         }
-        if paths.iter().all(|p| points_outside(p)) {
+        if paths.iter().all(|p| model::checkout::is_absolute_path(p)) {
             outside += 1;
             continue;
         }
-        let paths: Vec<&String> = paths.into_iter().filter(|p| !points_outside(p)).collect();
+        let paths: Vec<&String> = paths.into_iter().filter(|p| !model::checkout::is_absolute_path(p)).collect();
         // `exists`, not `is_file`: an anchor may legitimately name a
-        // DIRECTORY, and calling those dead would contradict the health
-        // check, which uses exists too. Caught by the two disagreeing.
+        // DIRECTORY, and the health check uses exists too.
         let live: Vec<&&String> = paths.iter().filter(|p| root.join(p.replace('\\', "/")).exists()).collect();
         let row = serde_json::json!({
             "id": li.id,
@@ -95,6 +88,10 @@ fn main() -> anyhow::Result<()> {
     }
 
     let total = has_proof + anchored.len() + anchor_gone.len() + unanchorable + outside;
+    if total == 0 {
+        eprintln!("proof_candidates: no fireable item belongs to the project {project}; check PROOF_PROJECT and PROOF_DB");
+        std::process::exit(1);
+    }
     println!("{project}: {total} fireable item(s)");
     println!("  already carry a proof : {has_proof}");
     println!("  SHORTLIST (anchored at a file that exists, no proof yet) : {}", anchored.len());
