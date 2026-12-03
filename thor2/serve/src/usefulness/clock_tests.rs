@@ -330,7 +330,7 @@ fn debt_nobody_can_be_handed_is_not_rot() {
         serve_to(&mut store, &format!("old-{i}"), "fx-global");
     }
     valid_evaluation(&mut store, root.path(), "fxp", 2);
-    let owed = judgement_debt_named(&store, Some("fxp"));
+    let owed = judgement_debt_named(&store, Some("fxp")).unwrap();
     assert_eq!(owed.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), vec!["fx-global"], "fixture sanity: the debt is owed");
     assert_eq!(crate::eval_filing::project_rot(&store, "fxp"), None, "dormant debt: not rot");
 
@@ -360,7 +360,7 @@ fn debt_nobody_can_be_handed_is_not_rot() {
     // it: notes fire every day, so otherwise the daily check would never go back to weekly.
     assert_eq!(crate::eval_filing::project_rot(&store, "fxp"), None, "the backlog of verdicts is no rot");
     // doctor's own count is untouched: the verdict is still owed
-    assert_eq!(judgement_debt_counts(&store, Some("fxp")).1, 1);
+    assert_eq!(judgement_debt_counts(&store, Some("fxp")).unwrap().1, 1);
 }
 
 // ------------------------------------------------- a silenced note owes no verdict
@@ -395,11 +395,11 @@ fn a_note_silenced_everywhere_owes_no_verdict() {
     for i in 0..model::store::JUDGEMENT_DEBT_AFTER {
         serve_at(&mut store, &format!("s-{i}"), "fx-quiet", "fixture-alpha run");
     }
-    assert_eq!(judgement_debt_counts(&store, Some("fxp")), (1, 1), "fixture sanity: owed before it was silenced");
+    assert_eq!(judgement_debt_counts(&store, Some("fxp")).unwrap(), (1, 1), "fixture sanity: owed before it was silenced");
     noise(&mut store, "fx-quiet", None);
     noise(&mut store, "fx-quiet", None);
-    assert_eq!(judgement_debt_counts(&store, Some("fxp")), (0, 0));
-    assert!(judgement_debt_named(&store, Some("fxp")).is_empty());
+    assert_eq!(judgement_debt_counts(&store, Some("fxp")).unwrap(), (0, 0));
+    assert!(judgement_debt_named(&store, Some("fxp")).unwrap().is_empty());
 }
 
 /// Silenced at the place it fired: owes nothing; fired at a new place: owed again.
@@ -413,10 +413,10 @@ fn a_note_silenced_at_every_place_it_fired_owes_nothing_until_it_fires_somewhere
     }
     noise(&mut store, "fx-place", Some("command:fixture-alpha"));
     noise(&mut store, "fx-place", Some("command:fixture-alpha"));
-    assert_eq!(judgement_debt_counts(&store, Some("fxp")), (0, 0), "silenced at its only place");
+    assert_eq!(judgement_debt_counts(&store, Some("fxp")).unwrap(), (0, 0), "silenced at its only place");
     serve_at(&mut store, "s-new", "fx-place", "fixture-beta run");
     for i in 0..model::store::JUDGEMENT_DEBT_AFTER {
         serve_at(&mut store, &format!("t-{i}"), "fx-place", "fixture-beta run");
     }
-    assert_eq!(judgement_debt_counts(&store, Some("fxp")), (1, 1), "it fired at a place that is not silenced");
+    assert_eq!(judgement_debt_counts(&store, Some("fxp")).unwrap(), (1, 1), "it fired at a place that is not silenced");
 }

@@ -39,14 +39,14 @@ fn an_unattested_verdict_clears_no_debt() {
     let mut store = EventStore::in_memory().unwrap();
     declare_rule(&mut store, "fx-rule");
     fired(&mut store, "fx-rule", 41);
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&41));
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&41));
     crate::mark::record_useful(&mut store, "cli", "cli", "cli", "2026-09-28T01:00:00Z", "fx-rule", None).unwrap();
     let side = model::store::Att { args_sha256: "0".repeat(64), ..Default::default() };
     crate::mark::record_useful(&mut store, SESSION, "mcp", "mcp", "2026-09-28T01:00:01Z", "fx-rule", Some(&side))
         .unwrap();
     crate::attest::record_write_verifications_in(&mut store, SESSION, Some(root.path()));
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&41), "no unattested verdict resets the count");
-    assert_eq!(unattested_verdicts(&store), 2);
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&41), "no unattested verdict resets the count");
+    assert_eq!(unattested_verdicts(&store).unwrap(), 2);
     assert_eq!(model::store::judgement_debt_in_project(&store, None).unwrap(), vec!["fx-rule".to_string()], "the model mirror agrees");
 }
 
@@ -58,13 +58,13 @@ fn an_attested_verdict_clears_it_from_the_verifying_stop() {
     let mut store = EventStore::in_memory().unwrap();
     fired(&mut store, "fx-rule", 41);
     attested_mark_unverified(&mut store, root.path(), SESSION, "fx-rule", false, "toolu_V1");
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&41), "not verified yet");
-    assert_eq!(unattested_verdicts(&store), 1);
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&41), "not verified yet");
+    assert_eq!(unattested_verdicts(&store).unwrap(), 1);
     crate::attest::record_write_verifications_in(&mut store, SESSION, Some(root.path()));
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&0), "cleared from the verifying Stop");
-    assert_eq!(unattested_verdicts(&store), 0);
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&0), "cleared from the verifying Stop");
+    assert_eq!(unattested_verdicts(&store).unwrap(), 0);
     fired(&mut store, "fx-rule", 3);
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&3));
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&3));
     attested_mark(&mut store, root.path(), SESSION, "fx-rule", true, "toolu_V2");
-    assert_eq!(served_since_last_verdict(&store).get("fx-rule"), Some(&0), "a noise verdict clears it the same way");
+    assert_eq!(served_since_last_verdict(&store).unwrap().get("fx-rule"), Some(&0), "a noise verdict clears it the same way");
 }
