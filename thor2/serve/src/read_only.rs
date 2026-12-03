@@ -218,6 +218,18 @@ mod tests {
     }
 
     #[test]
+    fn long_sed_options_and_git_global_options_are_read_around() {
+        for command in ["sed --in-place s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "git.exe push", "git -c user.name=x commit -m x", "git --no-pager push"] {
+            assert!(!read_only(command), "{command} writes");
+        }
+        for command in ["sed --quiet 1p f", "git.exe status", "git -c core.pager=cat log", "git --no-pager diff", "git --git-dir x --work-tree y show"] {
+            assert!(read_only(command), "{command} only reads");
+        }
+        let segs = segments("git -c core.pager=cat --no-pager log", Dialect::Sh);
+        assert_eq!(readers_of(&segs), vec!["git log"]);
+    }
+
+    #[test]
     fn a_redirect_to_the_bit_bucket_or_a_descriptor_still_only_reads() {
         // A real call: `2>/dev/null` is no write.
         let field = r#"cd /c/work/acme-app; ls docker-compose*; grep -n "container_name\|^  [a-z0-9-]*:$\|profiles" docker-compose.dev.yml; grep -rn "tailscale-dev\|mainsail-dev" --include=* -I . 2>/dev/null | grep -v "^./node_modules\|CHANGELOG" | head -30; sed -n 520,560p files/deploy.sh"#;

@@ -383,7 +383,7 @@ fn a_rule_whose_check_cannot_refuse_still_decays() {
 #[test]
 fn an_item_nobody_judged_is_never_stale() {
     assert!(!DecayContext::empty().is_stale(&bound("never-judged")));
-    let decay = judged("noisy", &vec![false; NOISE_MARKS_BEFORE_STALE * 3]);
+    let decay = judged("noisy", &[false; NOISE_MARKS_BEFORE_STALE * 3]);
     assert!(decay.is_stale(&bound("noisy")), "the fixture's judged item does retire");
     assert!(!decay.is_stale(&bound("never-judged")), "the one nobody judged stays");
 }
