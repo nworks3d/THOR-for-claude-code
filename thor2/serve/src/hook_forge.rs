@@ -29,7 +29,9 @@
 use crate::write_guard::{command_name, command_segments, SHELLS};
 
 /// How many shells, substitutions and blocks deep a command is read for the hook. It bounds the
-/// work a crafted nest can cost; what lies deeper is not read.
+/// work a crafted nest can cost. What lies deeper is not read piece by piece: the text of that
+/// level is refused when, taken whole, it names `serve` and `hook` with no probe flag, and passes
+/// otherwise.
 const MAX_NESTED_READ_DEPTH: usize = 3;
 
 /// A word with the spellings that hide it taken out: no quote, backtick or backslash, lower case.
@@ -183,8 +185,7 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
         return true;
     }
     // `echo "$(serve hook)"`: a command substitution inside an argument runs, whatever the program.
-    if depth < MAX_NESTED_READ_DEPTH
-        && words.iter().filter_map(|w| w.find("$(").map(|at| &w[at + 2..])).any(|inner| command_text_runs_the_hook(inner, depth + 1))
+    if words.iter().filter_map(|w| w.find("$(").map(|at| &w[at + 2..])).any(|inner| command_text_runs_the_hook(inner, depth + 1))
     {
         return true;
     }
@@ -250,23 +251,24 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
             continue;
         }
         // Another program: it is not the one the wrapper runs.
-        if wrapped && depth < MAX_NESTED_READ_DEPTH {
+        if wrapped {
             // `bash -c "serve hook"`: a word that is a whole command of its own.
             return words[i..].iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1));
         }
         return false;
     }
     // Nothing but wrappers, flags and numbers: look inside the words that hold a whole command.
-    wrapped && depth < MAX_NESTED_READ_DEPTH && words.iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1))
+    wrapped && words.iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1))
 }
 
 fn command_text_runs_the_hook(command: &str, depth: usize) -> bool {
+    if depth >= MAX_NESTED_READ_DEPTH {
+        return names_the_hook_without_a_probe(command);
+    }
     command_segments(command).iter().any(|words| segment_runs_the_hook(words, depth))
         // A block in braces is commands of its own, whatever stands in front of it: PowerShell's
         // `if (<condition>) { serve hook }`, a `switch`, a function body.
-        || (depth < MAX_NESTED_READ_DEPTH
-            && command.contains('{')
-            && crate::write_guard::script_blocks(command).iter().any(|body| command_text_runs_the_hook(body, depth + 1)))
+        || (command.contains('{') && crate::write_guard::script_blocks(command).iter().any(|body| command_text_runs_the_hook(body, depth + 1)))
 }
 
 /// Does this shell command run THOR's `serve` with the `hook` subcommand?
@@ -486,5 +488,21 @@ mod tests {
         assert!(refusal("mcp__thor__remember", Some(&run)).is_none(), "THOR's own tools take no command");
         let text = serde_json::json!({ "file_path": "notes.md", "content": "serve hook" });
         assert!(refusal("Write", Some(&text)).is_none(), "a file's text is no command");
+    }
+
+    /// A command nested deeper than the cap is not read piece by piece: it is refused when its
+    /// whole text names `serve` and `hook` with no probe flag, and passes otherwise.
+    #[test]
+    fn a_nest_past_the_cap_is_refused_only_when_it_names_the_hook() {
+        let nest = |inner: &str| format!("{}{}{}", "if ($x) { ".repeat(MAX_NESTED_READ_DEPTH + 2), inner, " }".repeat(MAX_NESTED_READ_DEPTH + 2));
+        assert!(command_runs_the_hook(&nest("serve hook")), "the hook deep in a nest is refused");
+        assert!(command_runs_the_hook(&nest("serve.exe --db x hook")));
+        assert!(!command_runs_the_hook(&nest("serve hook --no-record")), "a probe passes at any depth");
+        assert!(!command_runs_the_hook(&nest("serve hook --diagnose")));
+        assert!(!command_runs_the_hook(&nest("echo hello")), "a nest that names no hook passes");
+        assert!(!command_runs_the_hook(&nest("serve status")), "serve without hook passes");
+        let shells = |inner: &str| format!("bash -c \"bash -c \\\"bash -c \\\\\\\"bash -c '{inner}'\\\\\\\"\\\"\"");
+        assert!(command_runs_the_hook(&shells("serve hook")), "{}", shells("serve hook"));
+        assert!(!command_runs_the_hook(&shells("echo hi")));
     }
 }

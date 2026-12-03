@@ -2,7 +2,7 @@ use super::*;
 
 /// The PreToolUse event (and the safe default for any event name the hook does not know): the guards, then the notes bound to the tool call.
 pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
-    let HookCall { db_path, actor, no_record, copy, remember_shown, payload, uncut_pieces, session_id, event_name, session_cwd, folder_project, session_project, hook_work, .. } = call;
+    let HookCall { db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, session_project, hook_work, .. } = call;
     // Surface 2 (PreToolUse, and the safe default for any event name
     // this hook does not otherwise recognise).
     let tool_input = payload.get("tool_input");
@@ -68,20 +68,16 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
     }
     // No shell command runs THOR's own hook by hand: that would write a line into the record
     // of what the owner typed that he never typed (`serve::hook_forge`).
-    // Both guards read the call as it was cut, and every piece of a command that was too
-    // long to be read whole.
     serve::trace::point("before the wall");
     let protected = serve::write_guard::Protected::current(db_path)
         .and_name_lock_in_store(&[serve::unpin_gate::PROTECTED_FILE, serve::prompt_record::FILE]);
-    for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
-        if let Some(reason) = serve::hook_forge::refusal(tool_name, input) {
-            return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
-        }
-        // The files only Claude Code and THOR write (saved conversations, the memory's folder,
-        // THOR's programs): no call may write to them (`serve::write_guard`).
-        if let Some(reason) = serve::write_guard::refusal(&protected, tool_name, input, payload.get("cwd").and_then(|c| c.as_str())) {
-            return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
-        }
+    if let Some(reason) = serve::hook_forge::refusal(tool_name, tool_input) {
+        return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+    }
+    // The files only Claude Code and THOR write (saved conversations, the memory's folder,
+    // THOR's programs): no call may write to them (`serve::write_guard`).
+    if let Some(reason) = serve::write_guard::refusal(&protected, tool_name, tool_input, payload.get("cwd").and_then(|c| c.as_str())) {
+        return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
     }
     // A probe (`--no-record`) writes nothing, the record of the owner's go included: a
     // probe that hook_forge lets through must not be a way to leave one.
@@ -134,27 +130,24 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         let note = serve::owner_asked::grant_note(confirmed.is_some(), waiting);
         return Some(HookOutput::Context { event_name: event_name.clone(), block: note.to_string(), verdicts: Vec::new() });
     }
-    // The rules that refuse read every piece of a too long command as well.
-    for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
-        if let Some(reason) = pre_tool_guard_block(
-            &store,
-            db_path,
-            &session_id,
-            tool_name,
-            input,
-            session_project.as_deref(),
-            guard_root.as_deref(),
-            session_cwd.as_deref(),
-            actor,
-            payload.get("tool_use_id").and_then(|v| v.as_str()),
-            Some(&owner_words),
-            tool_input,
-        ) {
-            return Some(HookOutput::Decision(serde_json::json!({
-                "decision": "block",
-                "reason": reason,
-            })));
-        }
+    if let Some(reason) = pre_tool_guard_block(
+        &store,
+        db_path,
+        &session_id,
+        tool_name,
+        tool_input,
+        session_project.as_deref(),
+        guard_root.as_deref(),
+        session_cwd.as_deref(),
+        actor,
+        payload.get("tool_use_id").and_then(|v| v.as_str()),
+        Some(&owner_words),
+        tool_input,
+    ) {
+        return Some(HookOutput::Decision(serde_json::json!({
+            "decision": "block",
+            "reason": reason,
+        })));
     }
 
     serve::trace::point("after the rules");
