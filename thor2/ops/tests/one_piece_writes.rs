@@ -237,7 +237,7 @@ fn production_code(dir: &Path, out: &mut Vec<(String, Vec<(usize, String)>)>) {
 const NOT_A_REPLACEMENT: [(&str, &str, &str); 3] = [
     ("core/src/file_write.rs", "std::fs::write(&temp, contents)?;", "the temporary file that is renamed over the target"),
     ("ops/src/pull.rs", "std::fs::copy(db, staged)", "the staging copy that a pull swaps in when it is done"),
-    ("ops/src/tidy.rs", "std::fs::copy(from, to)?;", "a move across drives into a place where nothing is, checked and undone when it does not match"),
+    ("ops/src/tidy.rs", "std::fs::copy(from, to)", "a move across drives into a place where nothing is, checked and undone when it does not match"),
 ];
 
 #[test]
