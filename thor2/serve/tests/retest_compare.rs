@@ -86,8 +86,8 @@ fn decided_long_ago(store: &mut EventStore, item: &Item, verdict: RecordedVerdic
     store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
 }
 
-/// The field case b-559c4de06b30d8d3: a ban on `git` whose built forms are
-/// only partly refused. This build puts it on the note track.
+/// A ban on `git` whose built forms are only partly refused: this build puts
+/// it on the note track.
 fn partly_refused_ban(id: &str) -> Item {
     rule(
         id,

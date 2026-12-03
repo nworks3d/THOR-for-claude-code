@@ -623,4 +623,58 @@ mod tests {
         assert!(text.contains("rule-25") && text.contains("false"), "the changed rule is shown, not the start of the file: {text}");
         assert!(!text.contains("rule-0"), "{text}");
     }
+
+    #[test]
+    fn more_changed_files_than_a_report_holds_are_counted_not_listed() {
+        let (dir, db) = fixture();
+        let changed = MAX_LINES + 2;
+        let name = |n: usize| dir.path().join(format!("guard-extra-{n:02}.json"));
+        for n in 0..changed {
+            std::fs::write(name(n), "[]").unwrap();
+        }
+        session_start_lines(&db, true);
+        for n in 0..changed {
+            std::fs::write(name(n), "[1]").unwrap();
+        }
+        let lines = session_start_lines(&db, true);
+        let listed = lines.iter().filter(|l| l.starts_with("[THOR] The setting file guard-extra-")).count();
+        assert_eq!(listed, MAX_LINES, "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains(&format!("... and {} more setting file(s)", changed - MAX_LINES))), "{lines:?}");
+        assert!(lines.last().unwrap().contains("did not ask"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_stop_keeps_only_the_newest_remembered_changes() {
+        let seen = |n: usize| Seen { sha256: format!("hash-{n}"), excerpt: String::new(), text: String::new() };
+        let now: BTreeMap<String, Seen> = (0..MAX_PENDING + 5).map(|n| (format!("guard-f{n:03}.json"), seen(n))).collect();
+        let mut pending = Vec::new();
+        note_into(&mut pending, &BTreeMap::new(), &now);
+        assert_eq!(pending.len(), MAX_PENDING);
+        assert_eq!(pending.first().unwrap().0, "guard-f005.json", "the oldest five are dropped");
+        assert_eq!(pending.last().unwrap().0, format!("guard-f{:03}.json", MAX_PENDING + 4));
+    }
+
+    #[test]
+    fn a_file_over_the_size_limit_is_hashed_and_not_quoted() {
+        let (dir, db) = fixture();
+        let big = dir.path().join("guard-big.json");
+        let small = dir.path().join("guard-small.json");
+        // Lines of short words: a long run of one letter would be blanked as a secret.
+        let of_len = |n: u64| -> Vec<u8> { (0..n).map(|i| if i % 4 == 3 { b'\n' } else { b'a' }).collect() };
+        std::fs::write(&big, of_len(MAX_TEXT_BYTES + 1)).unwrap();
+        std::fs::write(&small, of_len(MAX_TEXT_BYTES)).unwrap();
+        let seen = snapshot(&db);
+        assert_eq!(seen["guard-big.json"].sha256.len(), 64);
+        assert!(seen["guard-big.json"].text.is_empty() && seen["guard-big.json"].excerpt.is_empty(), "too big to quote");
+        assert_eq!(seen["guard-small.json"].text.len(), MAX_TEXT_BYTES as usize, "the limit itself is still kept");
+    }
+
+    #[test]
+    fn the_watch_holds_no_more_files_than_its_limit() {
+        let (dir, db) = fixture();
+        for n in 0..MAX_FILES + 6 {
+            std::fs::write(dir.path().join(format!("guard-many-{n:03}.json")), "[]").unwrap();
+        }
+        assert_eq!(snapshot(&db).len(), MAX_FILES);
+    }
 }

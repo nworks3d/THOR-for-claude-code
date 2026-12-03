@@ -7,7 +7,7 @@
 //! 2. a derived overlap key: how many distinctive words of the ACTUAL input
 //!    (never the item's own declared tags) the item's text also contains.
 //! 3. never sentence length - see `ranking_never_falls_back_to_sentence_length`
-//!    below for the defect this refuses to reintroduce. The final tiebreaker
+//!    in the ranking tests, which pins that. The final tiebreaker
 //!    is the item's own id, which is arbitrary but never a length-shaped bias.
 
 use crate::input::ServeInput;
@@ -121,13 +121,11 @@ fn binding_matches_directly(binding: &Binding, input: &ServeInput, item_project:
         // input carries a whole invocation ("gh repo edit x --visibility
         // public"). `target_matches` compares those as paths - equality or a
         // segment suffix - so a real, argument-bearing command essentially
-        // never matched, and every fact anchored to a command was silent at
-        // the exact moment it was written for. Reproduced against the real
-        // store on the rule guarding repo visibility.
+        // never matched, and every fact anchored to a command would be silent
+        // at the exact moment it was written for.
         //
-        // The guard arm had already solved this and said so in its own doc
-        // comment; the serving path simply never used it. This is that one
-        // definition, not a second one - `absent_guard::command_anchor_names`,
+        // This is the guard arm's definition, not a second one -
+        // `absent_guard::command_anchor_names`,
         // an anchor reaching ANY segment of the command (`serve::shell`), read
         // in the sh dialect. `commands` holds each Command target already cut
         // into its segments (`command_segments`), once per call, not once per
@@ -388,10 +386,10 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
             // 3. Then weight, as before, among items equally close.
             severity_rank(hit.item.severity),
             // 3b. AT EQUAL WEIGHT, THE RULE THAT CAN REFUSE BEFORE THE NOTE THAT
-            //     CAN ONLY INFORM. Measured at command `Agent`: five notes
-            //     applied, four fit, and the one with a refusing check (no
-            //     severity) fell out behind an informing note of the same
-            //     severity, on id order alone. Severity stays the first key.
+            //     CAN ONLY INFORM: with more notes than slots, the one with a
+            //     refusing check must not fall out behind an informing note of
+            //     the same severity on id order alone. Severity stays the first
+            //     key.
             Reverse(crate::sweep::can_refuse(&hit.item)),
             // 4. Higher overlap with the context first.
             Reverse(closeness(&hit.item.text, &input.context)),
@@ -401,10 +399,9 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
     });
     // NO PLACE HOLDS MORE THAN THREE STARTER NOTES. A block shows four, so the
     // owner's own first rule at a place always fits only if THOR's own starter
-    // notes leave one free. `git tag` is the case that found it: it is a commit
-    // moment AND the command the changelog-flow notes are bound to, so three
-    // flow notes and three commit notes met there and the fourth slot went to
-    // the commit notes. The first three (the ones anchored at the command come
+    // notes leave one free. `git tag` is a commit moment AND the command the
+    // changelog-flow notes are bound to, so three flow notes and three commit
+    // notes meet there. The first three (the ones anchored at the command come
     // first) stay; the owner's own notes are never counted or cut.
     let mut starters = 0;
     hits.retain(|h| {

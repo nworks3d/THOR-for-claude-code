@@ -3,6 +3,8 @@
 //! through the real compiled `serve hook` binary, which starts the real `serve decide-evaluation`.
 
 mod common;
+#[path = "common/checkout.rs"]
+mod checkout;
 #[path = "common/hook.rs"]
 mod hook;
 
@@ -21,10 +23,7 @@ impl Sandbox {
     }
 
     fn project_dir(&self, project: &str) -> PathBuf {
-        let dir = self.home.path().join("checkouts").join(project);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-        dir
+        checkout::marker_checkout(&self.home.path().join("checkouts"), project)
     }
 }
 
@@ -107,7 +106,7 @@ fn due_store(sandbox: &Sandbox) -> (tempfile::TempDir, PathBuf, PathBuf) {
     (dir, db, cwd)
 }
 
-/// THE STOP DOES NOT WAIT: the first Stop answers with one plain line, a program starts the
+/// The first Stop answers with one plain line, a program starts the
 /// evaluation and decides it, and the next Stop shows the note with the lists it froze.
 #[test]
 fn the_stop_holds_with_one_line_and_the_worker_starts_the_evaluation() {
@@ -123,15 +122,11 @@ fn the_stop_holds_with_one_line_and_the_worker_starts_the_evaluation() {
 
     // The worker writes the start and takes its marker away (a counted wait, not an open one).
     let marker = thor_core::sidecar::beside(&db, serve::eval_worker::MARKER_FILE);
-    let mut finished = false;
-    for _ in 0..600 {
-        if starts_created(&db) == 1 && !marker.exists() {
-            finished = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !(starts_created(&db) == 1 && !marker.exists()) {
+        assert!(std::time::Instant::now() < deadline, "the worker started the evaluation and finished");
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(finished, "the worker started the evaluation and finished");
 
     let store = EventStore::open_existing(&db).unwrap();
     let start = model::store::open_evaluation_start(&store, "s1", "proj").expect("the evaluation is open");
@@ -149,6 +144,9 @@ fn the_stop_holds_with_one_line_and_the_worker_starts_the_evaluation() {
 }
 
 /// A probe starts nothing: no worker, no marker, no start record, no hold.
+/// The Stop writes the worker's marker and says "preparing it in a background
+/// program" before it returns, so a probe that leaves neither started no worker;
+/// the full Stop of the test above is the control that both appear.
 #[test]
 fn a_probe_starts_no_worker() {
     let sandbox = Sandbox::new();
@@ -156,10 +154,5 @@ fn a_probe_starts_no_worker() {
     let out = run_hook(&db, &["--no-record"], stop("s1", &cwd), &sandbox);
     assert!(!out.contains("preparing it in a background program"), "{out}");
     assert!(!thor_core::sidecar::beside(&db, serve::eval_worker::MARKER_FILE).exists());
-    // A worker would be spawned detached, so give it a bounded window to show up.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while starts_created(&db) == 0 && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
     assert_eq!(starts_created(&db), 0);
 }

@@ -94,7 +94,7 @@ fn the_frozen_list_is_a_window_and_counts_and_the_note_names_the_command() {
             ("please always answer me in short sentences", 30),
             ("yes", 20),
             ("keep every commit message plain and short", 10),
-            ("an old message that is long enough but too old", 60 * 24 * 9),
+            ("an old message that is long enough but too old", 60 * 24 * (crate::said::FIRST_WINDOW_DAYS + 2)),
         ],
     );
     let start = said.begin(&mut fx, S1, "demo");

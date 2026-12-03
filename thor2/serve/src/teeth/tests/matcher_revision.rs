@@ -4,11 +4,18 @@ use super::*;
 
 // ------------------------------------------------------ the matcher revision
 
-/// Run `body` with this thread's matcher revision standing in for `rev`.
+/// Run `body` with this thread's matcher revision standing in for `rev`; the
+/// override is cleared even when `body` panics.
 fn under_matcher(rev: &str, body: impl FnOnce()) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            MATCHER_REV_OVERRIDE.with(|r| *r.borrow_mut() = None);
+        }
+    }
     MATCHER_REV_OVERRIDE.with(|r| *r.borrow_mut() = Some(rev.to_string()));
+    let _reset = Reset;
     body();
-    MATCHER_REV_OVERRIDE.with(|r| *r.borrow_mut() = None);
 }
 
 /// A comment, a blank line or a reindent is no change of behaviour and must
@@ -22,7 +29,8 @@ fn the_matcher_revision_follows_code_not_comments() {
     assert_ne!(matcher_rev_of(&[base]), matcher_rev_of(&[changed]));
     assert_ne!(matcher_rev_of(&[base, "x"]), matcher_rev_of(&["x", base]), "the order of the sources counts");
     assert_eq!(matcher_rev_of(&[base]).len(), 12);
-    assert_eq!(matcher_rev(), matcher_rev(), "one build, one revision");
+    let build = matcher_rev();
+    assert!(build.len() == 12 && build.chars().all(|c| c.is_ascii_hexdigit()), "a build's revision is 12 hex characters: {build}");
 }
 
 /// Every verdict a trial writes names the matcher that decided it.
@@ -127,31 +135,51 @@ fn a_requires_trial_accepts_the_absolute_path_answer() {
     assert!(matches!(t.outcome, Outcome::Rule { .. }), "{:?}\n{}", t.outcome, receipt(&t));
 }
 
+/// The production `.rs` files under `dir`, test files and `tests` folders left out.
+fn production_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if name != "tests" {
+                production_sources(&path, found);
+            }
+            continue;
+        }
+        let is_test_file = name == "tests.rs" || name.ends_with("_tests.rs");
+        if path.extension().is_some_and(|e| e == "rs") && !is_test_file {
+            found.push(path);
+        }
+    }
+}
+
 /// The matcher revision is a hash of `MATCHER_SOURCES`, so a production file
 /// split off `model/src/shell/`, `serve/src/rank/` or `serve/src/guard_verdict/`
-/// and left out of that list would change what a call is refused for without
-/// changing the revision. Every non-test `.rs` file in those folders must be named there.
+/// (at any depth) and left out of that list would change what a call is refused
+/// for without changing the revision. Every non-test `.rs` file in those
+/// folders must be named there.
 #[test]
 fn every_matcher_file_on_disk_is_in_the_matcher_sources() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let list = include_str!("../matcher.rs");
     let mut missing = Vec::new();
+    let mut scanned = 0;
     for (folder, include_prefix) in [
         ("../model/src/shell", "../../../model/src/shell/"),
         ("src/rank", "../rank/"),
         ("src/guard_verdict", "../guard_verdict/"),
     ] {
-        for entry in std::fs::read_dir(manifest.join(folder)).unwrap().flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            let is_test_file = name == "tests.rs" || name.ends_with("_tests.rs");
-            if path.is_dir() || path.extension().is_none_or(|e| e != "rs") || is_test_file {
-                continue;
-            }
-            if !list.contains(&format!("include_str!(\"{include_prefix}{name}\")")) {
-                missing.push(format!("{folder}/{name}"));
+        let root = manifest.join(folder);
+        let mut files = Vec::new();
+        production_sources(&root, &mut files);
+        scanned += files.len();
+        for path in files {
+            let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            if !list.contains(&format!("include_str!(\"{include_prefix}{relative}\")")) {
+                missing.push(format!("{folder}/{relative}"));
             }
         }
     }
+    assert!(scanned > 0, "the scan found no matcher source at all");
     assert!(missing.is_empty(), "add these files to MATCHER_SOURCES in serve/src/teeth/matcher.rs: {missing:?}");
 }

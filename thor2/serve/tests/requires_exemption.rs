@@ -63,11 +63,12 @@ impl Fx {
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         std::fs::write(self.transcript(), text).unwrap();
     }
-    /// A transcript whose owner messages were all typed: the hook recorded each prompt.
+    /// A transcript whose owner messages were all typed: each prompt goes through
+    /// the UserPromptSubmit hook, which records it.
     fn write_typed_transcript(&self, lines: &[serde_json::Value]) {
         self.write_transcript(lines);
         for text in lines.iter().filter_map(|l| serve::attest::owner_text(&l.to_string())) {
-            serve::prompt_record::record(&self.db(), SESSION, &text, 0);
+            self.type_prompt(&text);
         }
     }
     fn hook(&self, payload: serde_json::Value) -> String {
@@ -246,9 +247,9 @@ fn a_message_only_in_the_saved_conversation_leaves_no_record_and_nothing_can_run
         "a line found only in the saved conversation counts for nothing"
     );
     // Running THOR's hook by hand would forge the record: a shell command that does it is refused.
-    let forge = fx.call("Bash", serde_json::json!({"command": "echo payload | serve.exe --db x hook"}));
+    let forge = fx.call("Bash", serde_json::json!({"command": format!("echo payload | serve{} --db x hook", std::env::consts::EXE_SUFFIX)}));
     assert!(blocked(&forge) && forge.contains("runs THOR's own hook"), "{forge}");
-    let reading = fx.call("Bash", serde_json::json!({"command": "serve.exe --db x status"}));
+    let reading = fx.call("Bash", serde_json::json!({"command": format!("serve{} --db x status", std::env::consts::EXE_SUFFIX)}));
     assert!(!blocked(&reading), "{reading}");
     // And a prompt the owner really types is recorded.
     fx.type_prompt(message);

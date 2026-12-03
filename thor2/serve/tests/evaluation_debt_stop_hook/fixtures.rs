@@ -1,9 +1,11 @@
 use super::*;
 
+#[path = "../common/checkout.rs"]
+mod checkout;
+
 /// A comfortably-sized backlog for the message's own "N item(s) currently
-/// owe a verdict here" context line - no longer tied to any threshold the
-/// evaluation debt itself gates on (see this file's own module doc comment
-/// for why the ceiling is gone).
+/// owe a verdict here" context line. The evaluation debt gates on no
+/// threshold of it.
 pub(crate) const OWED_CONTEXT_COUNT: usize = 12;
 
 pub(crate) const AFTER: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
@@ -40,14 +42,12 @@ impl Sandbox {
     }
 
     /// A real, empty directory with no marker and no `.git` anywhere above
-    /// it (it lives under the OS temp directory, never inside this
-    /// repository), so `project::resolve_project` reliably resolves it to
-    /// `None` - the deliberate stand-in for "global", used instead of
-    /// simply omitting `cwd` from a payload, which would instead inherit
-    /// wherever `cargo test` itself was invoked from (inside this very
-    /// repository, and so a REAL project). This is also the fixture for "no
-    /// project at all", which is a checkout the evaluation debt must never
-    /// speak in - see this file's own module doc comment.
+    /// it (it lives in the sandbox home), so `project::resolve_project`
+    /// resolves it to `None`: the stand-in for "global", used instead of
+    /// omitting `cwd` from a payload, which would inherit the folder
+    /// `cargo test` runs in (inside this repository, so a real project).
+    /// It is also the fixture for "no project at all", a checkout the
+    /// evaluation debt never speaks in.
     pub(crate) fn global_cwd(&self) -> PathBuf {
         let dir = self.home.path().join("no-project-cwd");
         std::fs::create_dir_all(&dir).unwrap();
@@ -55,18 +55,12 @@ impl Sandbox {
     }
 
     /// A real, empty directory carrying a `.thor-project` marker naming
-    /// `project` - so a payload's own `cwd` resolves to a REAL, named
-    /// project (`project::resolve_project`). Needed by every test that
-    /// expects the evaluation debt to actually fire: `model::gate`'s
-    /// ground 21 refuses a Report with no project at all except one exempt
-    /// id, so "global" is not an option for those, and the debt itself
-    /// never speaks for a checkout with no project regardless of whether a
-    /// report is ever filed.
+    /// `project`, so a payload's own `cwd` resolves to a named project. Every
+    /// test that expects the evaluation debt to fire needs one: the write gate
+    /// refuses a Report with no project, and the debt never speaks for a
+    /// checkout with no project.
     pub(crate) fn project_dir(&self, project: &str) -> PathBuf {
-        let dir = self.home.path().join("checkouts").join(project);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-        dir
+        checkout::marker_checkout(&self.home.path().join("checkouts"), project)
     }
 }
 
@@ -78,11 +72,10 @@ impl Sandbox {
 pub(crate) fn isolated_serve() -> &'static Path {
     static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     COPY.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("isolated-serve");
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("isolated-serve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let copy = dir.join(format!("serve{}", std::env::consts::EXE_SUFFIX));
         let original = env!("CARGO_BIN_EXE_serve");
-        let _ = std::fs::remove_file(&copy);
         if std::fs::hard_link(original, &copy).is_err() {
             std::fs::copy(original, &copy).unwrap();
         }
@@ -94,10 +87,9 @@ pub(crate) fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
     hook::hook_program(isolated_serve(), db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout_clean()
 }
 
-/// A Stop payload with an EMPTY last assistant message (the Response Guard
-/// has nothing to say), `stop_hook_active: false` (the FIRST Stop of a new
-/// turn), and an explicit `cwd` - see this file's own module doc comment
-/// for why every payload here names one deliberately.
+/// A Stop payload with an empty last assistant message (the Response Guard
+/// has nothing to say), `stop_hook_active: false` (the first Stop of a new
+/// turn) and an explicit `cwd`, so the Stop resolves to a known project.
 pub(crate) fn stop_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
         "hook_event_name": "Stop",
@@ -109,14 +101,10 @@ pub(crate) fn stop_payload(session_id: &str, cwd: &Path) -> String {
     .to_string()
 }
 
-/// The identical shape as `stop_payload`, except `stop_hook_active: true` -
-/// Claude Code's own signal that a Stop hook already held this turn once
-/// and this is a retry within the SAME turn. Needed by `does_not_block_
-/// twice_in_the_same_turn` below: this debt relies entirely on `hook_once`'s
-/// own top-of-`Stop`-arm handling of this flag (`bin/serve/hook_entry.rs`'s
-/// `already_fired` branch) for its "at most once per turn" safety, adding
-/// no second copy of the mechanism itself, so this is the one payload shape
-/// that actually exercises it.
+/// The shape of `stop_payload` with `stop_hook_active: true`: Claude Code's
+/// signal that a Stop hook already held this turn once and this is a retry
+/// within the same turn. The debt relies on `hook_once`'s `already_fired`
+/// branch (`bin/serve/hook_entry.rs`) for "at most once per turn".
 pub(crate) fn retry_stop_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
         "hook_event_name": "Stop",
@@ -128,10 +116,9 @@ pub(crate) fn retry_stop_payload(session_id: &str, cwd: &Path) -> String {
     .to_string()
 }
 
-/// The same shape as `stop_payload`, plus `agent_id` - Claude Code's own
-/// documented signal (per `payload_is_from_a_subagent`'s doc comment in
-/// `serve/payload.rs`) that a Stop payload arrived from inside a Task-tool subagent
-/// rather than the owner's own main session.
+/// The shape of `stop_payload` plus `agent_id`, Claude Code's signal (see
+/// `payload_is_from_a_subagent` in `serve/payload.rs`) that a Stop payload
+/// comes from inside a Task-tool subagent rather than the owner's main session.
 pub(crate) fn subagent_stop_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
         "hook_event_name": "Stop",
@@ -145,10 +132,9 @@ pub(crate) fn subagent_stop_payload(session_id: &str, cwd: &Path) -> String {
     .to_string()
 }
 
-/// A `PreToolUse` payload from inside a subagent - the identical `agent_id`
-/// signal as `subagent_stop_payload` above, on the event type the work
-/// accrual (`usefulness::record_hook_event`) runs on unconditionally,
-/// subagent or not (see that function's own doc comment).
+/// A `PreToolUse` payload from inside a subagent: the `agent_id` signal of
+/// `subagent_stop_payload` on the event type the work accrual
+/// (`usefulness::record_hook_event`) runs on for a subagent too.
 pub(crate) fn subagent_pretooluse_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
         "hook_event_name": "PreToolUse",
@@ -162,29 +148,21 @@ pub(crate) fn subagent_pretooluse_payload(session_id: &str, cwd: &Path) -> Strin
     .to_string()
 }
 
-/// Declares `n` never-judged rules, scoped to `project` (`None` for
-/// global), and serves each one `AFTER` times under a throwaway fixture
-/// session id, so all `n` sit in this checkout's own judgement debt - feeds
-/// the evaluation debt's own message, "N item(s) currently owe a verdict
-/// here", never a condition for it to speak any more. Returns the ids.
+/// Declares `n` never-judged rules, scoped to `project` (`None` for global),
+/// and serves each one `AFTER` times under a throwaway fixture session id, so
+/// all `n` sit in this checkout's judgement debt and feed the message "N
+/// item(s) currently owe a verdict here". Returns the ids.
 ///
-/// TARGET-BOUND, EACH ON ITS OWN UNIQUE COMMAND ANCHOR - never `Binding::
-/// Always`, since `judgement_debt_counts` (and so this debt's own owed
-/// count) excludes pinned items an all-pinned fixture here
-/// would silently stop testing the evaluation debt at all. A `Command`
-/// target, not `Path`: ground 19 (`model::gate`) refuses a GLOBAL item
-/// anchored at a source file, and a unique value per item (rather than one
-/// shared anchor) keeps every one of them clear of `model::item::MAX_ITEMS`
-/// crowding regardless of how large `n` is.
+/// Each rule is bound to its own unique `Command` target, never to
+/// `Binding::Always`: pinned items are left out of the owed count, and a
+/// `Command` anchor (not a `Path`) is accepted for a global item. A unique
+/// value per item keeps every one clear of `model::item::MAX_ITEMS` crowding.
 ///
-/// NEVER SERVED UNDER A REAL SESSION ID HERE - only under the throwaway
-/// "fixture" one, which feeds the OWED COUNT (`judgement_debt_counts`,
-/// unscoped by session) but is never anyone's `served_ids_in_session`. A
-/// test that also needs THIS session to have accrued work in the project
-/// uses `seed_session_work` below instead of serving one of these owed
-/// items directly - serving an OWED item under the real session would also
-/// satisfy `judgement_debt`'s own per-item "seen" filter and make it a
-/// second, unwanted contender for most of the tests below.
+/// They are served only under the throwaway "fixture" session, which feeds
+/// the owed count (`judgement_debt_counts`, unscoped by session) but is
+/// nobody's `served_ids_in_session`. A test that needs a real session to have
+/// accrued work uses `seed_session_work` instead: serving an owed item under
+/// the real session would make it a second contender of `judgement_debt`.
 pub(crate) fn declare_owed_items(store: &mut EventStore, n: usize, project: Option<&str>) -> Vec<String> {
     let label = project.unwrap_or("global");
     let mut ids = Vec::with_capacity(n);
@@ -204,9 +182,7 @@ pub(crate) fn declare_owed_items(store: &mut EventStore, n: usize, project: Opti
             check: None,
         };
         model::store::declare(store, "fixture", "fixture", "fixture", &item).unwrap();
-        // Decided by THOR's trial (a note): the teeth question
-        // asks about every rule without a verdict, whatever its weight, and
-        // these fixtures are about the judgement and evaluation debts.
+        // Decided by THOR's trial (a note), so the teeth question does not ask about it.
         serve::teeth::fixture::decide(store, &id);
         for i in 0..AFTER {
             serve::deliver::record_delivery_with_trigger(store, &serve::deliver::nth_session("fixture", i), "fixture", serve::usefulness::ASSISTANT_DELIVERY_ACTOR, "2026-09-08T00:00:00Z", std::slice::from_ref(&id), Some("git push origin main"));
@@ -216,27 +192,18 @@ pub(crate) fn declare_owed_items(store: &mut EventStore, n: usize, project: Opti
     ids
 }
 
-/// Seed this (project, session) pair's own accrued-work sidecar entry
-/// directly, with `minutes` worth of work already accrued: how long a
-/// session has worked here comes from hook-event accrual
-/// (`serve::usefulness::SessionWorkState`/`record_hook_event`).
+/// Seeds this (project, session) pair's accrued-work sidecar entry with
+/// `minutes` of work already accrued (`serve::usefulness::SessionWorkState`).
 ///
-/// THE ANCHOR IS BUILT FROM THE LITERAL "now" this process reads right now,
-/// `minutes` in the past. That is safe because `accrue_session_work`
-/// re-derives its own answer from a FRESH wall-clock read inside the real
-/// hook subprocess and `session_work_reset_needed` reads no calendar day:
-/// only whether there is an anchor yet and whether a newer report was seen.
+/// The anchor is `minutes` before the "now" this process reads. That is safe
+/// because `accrue_session_work` re-reads the clock inside the hook
+/// subprocess and `session_work_reset_needed` looks only at whether an anchor
+/// exists and whether a newer report was seen. A `last_event_unix` a few
+/// milliseconds ahead of the subprocess clock is harmless: a negative gap
+/// leaves the seeded total untouched.
 ///
-/// A seed `last_event_unix` that lands slightly in the FUTURE relative to
-/// the real subprocess's own clock (a few milliseconds of test overhead) is
-/// harmless: `accrue_session_work` only ever ADDS a gap when it is positive
-/// and under `EVAL_PAUSE_MINUTES`, so a negative gap just leaves the seeded
-/// total untouched, which is exactly what a fixture asking for an EXACT
-/// accrued total needs anyway.
-///
-/// Reads the sidecar first and merges in, rather than overwriting the whole
-/// file, so another session's own accrual for the same project is never
-/// clobbered.
+/// The sidecar is read first and merged into, so another session's accrual
+/// for the same project is kept.
 pub(crate) fn seed_session_work(db: &Path, project: Option<&str>, session_id: &str, minutes: i64) {
     seed_session_work_bare(db, project, session_id, minutes);
     if let Some(project) = project {
@@ -244,14 +211,15 @@ pub(crate) fn seed_session_work(db: &Path, project: Option<&str>, session_id: &s
     }
 }
 
-/// One rule owing a verdict, so the project's evaluation has something on its list: an evaluation with nothing on any list is settled by THOR itself and holds no turn. Declared once per project.
+/// One rule owing a verdict, so the project's evaluation has something on its
+/// list: an evaluation with nothing on any list is settled by THOR itself and
+/// holds no turn. Declared once per project.
 pub(crate) fn listed_item(db: &Path, project: &str) {
     let mut store = EventStore::new(db).unwrap();
     if model::store::show(&store, &format!("owed-{project}-00")).is_ok() {
         return;
     }
-    let ids = declare_owed_items(&mut store, 1, Some(project));
-    let _ = ids;
+    declare_owed_items(&mut store, 1, Some(project));
 }
 
 /// The sidecar seeding alone, with nothing on the project's lists.
@@ -267,12 +235,11 @@ pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_i
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
             // A session that worked here this long has ended a turn here
-            // before: its first Stop in the project is never held (Q10).
+            // before: its first Stop in the project is never held.
             stops: 1,
         },
     );
-    // The project's own clock: never below what any one of
-    // its sessions accrued, so a seeded session carries the project with it.
+    // The project's own clock is never below what one of its sessions accrued.
     if entry.work.accrued_secs < minutes * 60 {
         entry.work = serve::usefulness::SessionWorkState {
             anchor_unix: Some(now - minutes * 60),
@@ -285,25 +252,22 @@ pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_i
     std::fs::write(serve::usefulness::eval_debt_state_path(db), serde_json::to_string(&all).unwrap()).unwrap();
 }
 
-/// Seed the sidecar as though THOR started tracking this project
-/// `hours_ago` hours before the real "now" - drives the sidecar-backed
-/// `tracking_since` field (not read by the predicate, still written) through the exact same production write `bin/serve.rs`'s Stop
-/// arm itself uses (`usefulness::update_eval_debt_state`). Kept only for
-/// the "no project at all" tests below, which care about whether the
-/// sidecar is touched AT ALL by a no-project Stop, never about which
-/// particular field a pre-existing entry happens to carry.
+/// Seeds the sidecar as though THOR started tracking this project
+/// `hours_ago` hours before now, through the production write of the Stop arm
+/// (`usefulness::update_eval_debt_state`). Only the "no project at all" tests
+/// use it: they check whether a no-project Stop touches the sidecar at all.
 pub(crate) fn seed_tracking_since(store: &EventStore, db: &Path, project: Option<&str>, hours_ago: i64) {
     let since = serve::time::now_unix() - hours_ago * 3600;
     serve::usefulness::update_eval_debt_state(store, db, project, since);
 }
 
-/// A VALID evaluation report of `project`, filed at unix time `seen` as far
-/// as its transcript tells, and validated the way a Stop validates it (step
-/// 16) - the only way to give the project a covering report at an exact
-/// instant: `last_evaluation_seen` comes from the log, and a
-/// Stop overwrites whatever the sidecar says with it. Filed by an evaluating
-/// session of its own (`EVALUATOR`), which saw none of the fixture's
-/// firings, so its frozen judgement list is empty.
+/// A valid evaluation report of `project`, filed at unix time `seen` as far
+/// as its transcript tells, and validated the way a Stop validates it. This is
+/// the way to give the project a covering report at an exact instant:
+/// `last_evaluation_seen` comes from the log and a Stop overwrites the
+/// sidecar's copy with it. It is filed by an evaluating session of its own
+/// (`EVALUATOR`), which saw none of the fixture's firings, so its frozen
+/// judgement list is empty.
 pub(crate) fn seed_valid_report(db: &Path, project: &str, seen: i64, id: &str) {
     let mut store = EventStore::open_existing(db).unwrap();
     let transcripts = tempfile::tempdir().unwrap();
@@ -315,53 +279,40 @@ pub(crate) fn seed_valid_report(db: &Path, project: &str, seen: i64, id: &str) {
 /// session has a transcript THOR reads).
 pub(crate) const EVALUATOR: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
 
-/// An instant `usefulness::eval_report_covers` will always agree still
-/// covers, relative to the real "now" - regardless of what wall-clock hour
-/// the test suite happens to run at.
+/// An instant `usefulness::eval_report_covers` agrees still covers, relative
+/// to the real "now", whatever hour the suite runs at.
 ///
-/// FOUR HOURS, NOT ONE - MEASURED WHY. Several tests in this file seed this
-/// alongside `seed_session_work(..., serve::usefulness::
-/// EVAL_REPEAT_WORK_MINUTES + 1)`, whose own anchor lands
-/// `EVAL_REPEAT_WORK_MINUTES + 1` (181) minutes - about three hours - before
-/// "now". `session_work_reset_needed` resets the accrual the instant a
-/// report is seen AFTER that anchor (`last_evaluation_seen` strictly later
-/// than `anchor_unix`), so an offset shorter than the accrual it is paired
-/// with silently zeroes the very accrual the test means to prove: measured
-/// directly, one hour here against a three-hour accrual reset it to zero
-/// and turned a "fires" test into a false silence with no visible error
-/// beyond the eventual assertion failure. Four hours clears the longest
-/// accrual this file seeds with room to spare, while staying comfortably
-/// inside `usefulness::EVAL_REPORT_COVERS_HOURS`.
+/// It is four hours back because tests seed it next to
+/// `seed_session_work(.., EVAL_REPEAT_WORK_MINUTES + 1)`, whose anchor is about
+/// three hours back. `session_work_reset_needed` resets the accrual when a
+/// report is seen after the anchor, so a shorter offset would zero the
+/// accrual the test means to prove. Four hours clears the longest accrual
+/// seeded here and stays inside `usefulness::EVAL_REPORT_COVERS_HOURS`.
 pub(crate) fn recently_covered() -> i64 {
     serve::time::now_unix() - 4 * 3600
 }
 
-/// The mirror of `recently_covered` above: an instant safely OUTSIDE
-/// `usefulness::EVAL_REPORT_COVERS_HOURS`, so a fixture can prove the "does
-/// not cover any more" branch regardless of wall-clock time.
+/// The mirror of `recently_covered`: an instant outside the covering window,
+/// for the "does not cover any more" branch.
 pub(crate) fn no_longer_covered() -> i64 {
     serve::time::now_unix() - (serve::usefulness::EVAL_WEEKLY_DAYS * 24 + 1) * 3600
 }
 
-/// Settles the judgement debt `declare_owed_items` creates, by giving every
-/// id it returns a plain "useful" verdict - the "Judge what fired" step of
-/// `eval-command.example.md`, in miniature. Needed by any
-/// test that both creates owed items for a project AND then files that
-/// SAME project's evaluation report: `model::store`'s own evaluation-filing
-/// gate now refuses to declare a live `evaluation-report` while real
-/// judgement debt remains, so `declare_report` below would otherwise be
-/// refused for the exact reason this whole rebuild exists - see that
-/// gate's own doc comment (`model::store::check_evaluation_report_filing`).
+/// Settles the judgement debt `declare_owed_items` creates by giving every id
+/// a "useful" verdict, the "Judge what fired" step of `eval-command.example.md`
+/// in miniature. A test that creates owed items for a project and then files
+/// that project's evaluation report needs it: the filing gate refuses a live
+/// `evaluation-report` while judgement debt remains
+/// (`model::store::check_evaluation_report_filing`).
 pub(crate) fn pay_down_judgement_debt(store: &mut EventStore, ids: &[String]) {
     for id in ids {
         serve::mark::record_useful(store, "fixture", "fixture", "fixture", "2026-09-17T00:00:00Z", id, None).unwrap();
     }
 }
 
-/// A live evaluation-report Report, correctly tagged and scoped - the exact
-/// shape `eval-command.example.md`'s own final step now writes with
-/// `remember`. `model::gate`'s ground 21 refuses a Report with no project
-/// at all (except one exempt id), so this always needs a real project.
+/// A live evaluation-report Report, tagged and scoped the way the last step of
+/// `eval-command.example.md` writes it with `remember`. The write gate refuses
+/// a Report with no project (except one exempt id), so it needs a real project.
 pub(crate) fn declare_report(store: &mut EventStore, id: &str, project: &str) {
     let item = Item {
         id: id.to_string(),
@@ -376,19 +327,15 @@ pub(crate) fn declare_report(store: &mut EventStore, id: &str, project: &str) {
         falsifier: None,
         check: None,
     };
-    // Filed the way Claude Code files one: through THOR's remember
-    // tool, for a quiet evaluation of the project, by the shared fixture -
-    // in an evaluating session of its own, which saw none of the fixture's
-    // firings (its frozen judgement list is empty) - and validated the way
-    // the next Stop validates it.
+    // Filed through THOR's remember tool by the shared fixture, in an evaluating
+    // session of its own with an empty frozen judgement list, and validated the
+    // way the next Stop validates it.
     let transcripts = tempfile::tempdir().unwrap();
     serve::eval_filing::fixture::valid_filing(store, transcripts.path(), EVALUATOR, &item, "toolu_fixture_report");
 }
 
-/// The exact shape `ops::install::working_contract` seeds the real setup
-/// note as - written out by hand (`serve/tests` has no dependency on `ops`) -
-/// copied from `setup_debt_stop_hook.rs`'s own `declare_setup_note` for the
-/// regression test below, which needs setup_debt to still fire first.
+/// The shape `ops::install::working_contract` seeds the real setup note as,
+/// written out by hand because `serve/tests` has no dependency on `ops`.
 pub(crate) fn declare_setup_note(store: &mut EventStore) {
     let item = Item {
         id: model::store::SETUP_NOTE_ID.to_string(),
@@ -408,9 +355,4 @@ pub(crate) fn declare_setup_note(store: &mut EventStore) {
     model::store::declare(store, "install", "install", "install-fixture", &item).unwrap();
 }
 
-// ------------------------------------------------------------- fires
-//
-// Every test below is scoped to a REAL project (`Sandbox::project_dir`),
-// never `Sandbox::global_cwd`: a checkout with no project can never file
-// the report that would silence this debt, so it must never be asked in
-// the first place - see the "silences: no project at all" section below.
+

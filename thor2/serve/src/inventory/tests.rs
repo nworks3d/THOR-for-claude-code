@@ -33,10 +33,10 @@ fn a_listing_with_every_folder_in_order_says_nothing_to_order() {
     let text = render_text(&inventory_of(vec![folder(true)]));
     assert!(text.contains(NOTHING_TO_ORDER_LINE), "{text}");
     let text = render_text(&inventory_of(vec![folder(true), folder(false)]));
-    assert!(!text.contains("Nothing to order"), "a folder that is not in order is something to order: {text}");
+    assert!(!text.contains(NOTHING_TO_ORDER_LINE), "a folder that is not in order is something to order: {text}");
     let mut loose = inventory_of(vec![folder(true)]);
     loose.vanished.push("C:/Users/ann/Desktop/cv.md".to_string());
-    assert!(!render_text(&loose).contains("Nothing to order"));
+    assert!(!render_text(&loose).contains(NOTHING_TO_ORDER_LINE));
     assert!(render_text(&inventory_of(vec![])).contains("Nothing to order: no earlier sessions found."));
 }
 

@@ -2,14 +2,12 @@
 
 use super::*;
 
-/// THE EXACT ANSWER that was wrongly blocked (FALSE BLOCK B, reported by
-/// the owner from other sessions,): five real commit
-/// shas named after the plural "commits" (the rule's own escape said
-/// "commit " - singular, trailing space - so it never matched), and two
-/// real files with no line number attached. `none_of_patterns` must let
-/// this through on the shas alone.
+/// An answer naming five real commit shas after the plural "commits" (the
+/// rule's escape is the singular "commit ", so the word alone does not match)
+/// and two real files with no line number passes: `none_of_patterns` lets it
+/// through on the shas alone.
 #[test]
-fn false_block_b_a_checked_claim_naming_real_commit_shas_now_passes() {
+fn a_checked_claim_naming_real_commit_shas_passes() {
     let msg = "Business gecheckt met bewijs: git log in de business-repo toont commits a2770f8e \
                     (plaatkeuze naast filament, met clienttests), be1e8b3b (tab Fleet maintenance plus \
                     proxy-fix), 0dca539b (1.0.24), 9b3d5132 (onbekende plaat blokkeert dispatch niet), \
@@ -44,7 +42,7 @@ fn no_repository(_: &[String]) -> Option<HashSet<String>> {
     None
 }
 
-/// THE ESCAPE THIS CLOSES: a claim of having verified something, backed by
+/// A claim of having verified something, backed by
 /// a citation nobody opened - a line the file does not have, or a file
 /// that is not there - is held once the caller can look, and the reason
 /// names the citation that did not count.
@@ -118,8 +116,8 @@ fn held_by_digit_repository(msg: &str) -> Option<String> {
     guard_verdict(Some(EVIDENCE_RULEBOOK), msg, "", false, Some(&lookup)).block_reason
 }
 
-/// THE FLAKE: a real sha whose first eight characters are
-/// all digits was not looked up at all, so "commit 12345678" never counted.
+/// A real sha whose first eight characters are all digits is looked up like
+/// any other, so "commit 12345678" counts.
 #[test]
 fn a_real_commit_written_as_eight_digits_counts_when_it_is_named_as_a_commit() {
     for msg in [
@@ -144,8 +142,8 @@ fn a_bare_run_of_digits_is_still_not_a_commit() {
     assert!(held_by_digit_repository("Verified: the 12345678 commit has the fix").is_some());
 }
 
-/// THE ESCAPE THIS CLOSES: the word "commit" and a typed sha let a claim
-/// through by their shape; now only a commit the repository has counts.
+/// The word "commit" and a typed sha do not let a claim through by their
+/// shape: only a commit the repository has counts.
 #[test]
 fn a_commit_counts_only_when_the_repository_has_it() {
     assert!(!held("Verified: commit a2770f8e has the fix."));
@@ -168,8 +166,8 @@ fn without_a_repository_a_sha_and_the_word_commit_count_by_their_shape() {
     }
 }
 
-/// THE ESCAPE THIS CLOSES: "line " and "regel " counted anywhere, even
-/// inside another word; now only a line number a named file really has.
+/// "line " and "regel " do not count anywhere, even inside another word: only
+/// a line number a named file really has.
 #[test]
 fn a_line_number_counts_only_when_a_named_file_has_that_line() {
     assert!(!held("Verified: line 3 of src/real.rs has the fix."));
@@ -189,8 +187,7 @@ fn a_line_number_needs_its_file_on_the_same_line_of_the_answer() {
     assert!(held("See src/real.rs.\nVerified: line 3 has the fix."));
 }
 
-/// THE ESCAPE THIS CLOSES: ".rs:" matched a file name followed by a colon
-/// with no line at all.
+/// ".rs:" does not match a file name followed by a colon with no line at all.
 #[test]
 fn an_extension_with_a_colon_counts_only_inside_a_citation_that_checked_out() {
     assert!(held("Verified: src/real.rs: the fix is there."));
@@ -219,7 +216,8 @@ fn own_claim_held(msg: &str) -> bool {
     guard_verdict(Some(OWN_CLAIMS_RULEBOOK), msg, "", false, None).block_reason.is_some()
 }
 
-/// Why: in the shapes a report takes.
+/// Another party's reported or quoted words do not fire, in the shapes a
+/// report takes.
 #[test]
 fn another_partys_reported_or_quoted_words_do_not_fire() {
     for msg in [
@@ -274,10 +272,9 @@ fn without_own_claims_only_a_report_still_fires() {
     }
 }
 
-/// The owner's `claim-no-access-without-checking` rule as narrowed on
-/// The bare "geen toegang" is gone, only first-person forms
-/// remain. (The repo ships no copy of this rule in its example rulebook,
-/// so this is an inline copy of the live rule.)
+/// A narrowed `claim-no-access-without-checking` rule: the bare "geen
+/// toegang" is gone and only first-person forms remain. (The repo ships no copy
+/// of this rule in its example rulebook, so this is an inline copy.)
 const NARROWED_NO_ACCESS_RULEBOOK: &str = r#"[
       {"id":"claim-no-access-without-checking","own_claims_only":true,
        "any_of":["kan ik van hieruit niet","geen tailnet","geen nas-toegang","heb ik geen toegang",
@@ -291,8 +288,7 @@ fn narrowed_no_access_held(msg: &str) -> bool {
     guard_verdict(Some(NARROWED_NO_ACCESS_RULEBOOK), msg, "", false, None).block_reason.is_some()
 }
 
-/// FALSE FIRE a sentence about a third party's
-/// permission scope ("De assistent... geen toegang tot...") is not the
+/// A sentence about a third party's permission scope ("De assistent... geen toegang tot...") is not the
 /// assistant claiming it cannot reach something.
 #[test]
 fn a_third_partys_permission_scope_does_not_fire_the_no_access_rule() {

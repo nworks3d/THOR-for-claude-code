@@ -1,19 +1,19 @@
 //! A `requires` trigger that sits inside a URL or a path, the way a real
-//! command carries it - the live guard and the write-time proof must see it
-//! the same way.
+//! command carries it: the live guard and the write-time proof see it the same way.
 //!
-//! THE PHANTOM TOOTH THIS PINS DOWN. A rule bound to `curl -s
-//! http://<host>:3002/health` with the trigger "/health" came back wired at
-//! write time and could never refuse the one call it was written for: the
-//! live guard matched the trigger only as a word of its own, and inside the
-//! URL it is glued to the port, while the proof appended the trigger as a
-//! separate word and so always found it. Both now use one matcher, and a path
-//! separator counts as the boundary it is.
+//! A rule bound to `curl -s http://<host>:3002/health` with the trigger
+//! "/health" is wired at write time only if the live guard refuses the call it
+//! was written for. Inside the URL the trigger is glued to the port, so both
+//! the guard and the proof use one matcher in which a path separator counts as
+//! the word boundary it is.
 
 mod common;
 #[path = "common/named.rs"]
 mod named;
 use named::named;
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
+use bash_payload::bash_payload;
 #[path = "common/hook.rs"]
 mod hook;
 
@@ -45,14 +45,7 @@ fn fixture(dir: &Path, binding: &str) -> PathBuf {
 }
 
 fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
-    let payload = serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": "s1",
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Bash",
-        "tool_input": {"command": command},
-    });
-    hook::hook(db).run(payload).stdout_ok()
+    hook::hook(db).run(bash_payload("s1", cwd, command)).stdout_ok()
 }
 
 fn blocked(out: &str) -> bool {
@@ -100,9 +93,9 @@ fn the_proof_says_wired_only_when_the_live_guard_refuses_the_real_call() {
     assert!(blocked(&out), "wired must mean the real call is refused: {out}");
 }
 
-/// The phantom itself: a binding whose URL ends in a longer endpoint carries
-/// the trigger text but never the trigger, so no real call on it can ever be
-/// refused - and the proof must say so instead of calling it wired.
+/// A binding whose URL ends in a longer endpoint carries the trigger text but
+/// never the trigger, so no real call on it can be refused, and the proof says
+/// so instead of calling it wired.
 #[test]
 fn the_proof_never_calls_a_trigger_the_live_guard_cannot_see_wired() {
     let binding = "curl -s http://10.0.0.5:3002/healthz";

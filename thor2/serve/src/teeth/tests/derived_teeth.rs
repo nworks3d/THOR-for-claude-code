@@ -2,7 +2,18 @@
 
 use super::*;
 
-// -------------------------------------------- (8) a derived tooth forces
+/// The literals of the forbidden teeth derived from `item`, one entry per tooth.
+fn forbidden_literals(item: &model::item::Item, root: Option<&Path>) -> Vec<String> {
+    derive(item, root)
+        .iter()
+        .filter_map(|d| match &d.check {
+            Check::Forbidden { literals } => Some(literals.join(" ")),
+            _ => None,
+        })
+        .collect()
+}
+
+// -------------------------------------------- a derived tooth forces
 
 /// The force-push text forces (both exits named); bound only to
 /// a moment, it proposes the binding; `list-heads` forces; a proposed
@@ -10,7 +21,7 @@ use super::*;
 /// window derives nothing; a span present in the anchored file derives a
 /// forcing contains whose refusal offers may_change.
 #[test]
-fn r7b_6_derived_teeth_force_and_name_both_exits() {
+fn derived_teeth_force_and_name_both_exits() {
     let mut fx = Fx::new();
     let item = rule("fp", "Never run `git push --force` on main.", vec![cmd("git push")], None, None);
     let t = fx.write(&item);
@@ -55,7 +66,7 @@ fn r7b_6_derived_teeth_force_and_name_both_exits() {
 /// on `list-heads` gives a note by dispute, and a dispute naming THOR's own
 /// forbidden form is refused.
 #[test]
-fn g7b_3_real_calls_and_disputes_stop_a_derived_tooth() {
+fn real_calls_and_disputes_stop_a_derived_tooth() {
     let mut fx = Fx::new();
     fx.served(S2, "git status -sb");
     fx.served(S2, "git status --short");
@@ -63,7 +74,7 @@ fn g7b_3_real_calls_and_disputes_stop_a_derived_tooth() {
     let t = fx.run(&item, None, &session_in("alpha", None, S1), &Disputes::default());
     assert!(matches!(t.outcome, Outcome::Note { by_dispute: false, .. }), "{:?}\n{}", t.outcome, receipt(&t));
     let r = receipt(&t);
-    assert!(r.contains("does not force: it would refuse the real call 'git status -sb' (session 373e8610"), "{r}");
+    assert!(r.contains(&format!("does not force: it would refuse the real call 'git status -sb' (session {}", &S2[..8])), "{r}");
     let stopped = &t.record.as_ref().unwrap().fields().corpus.stopped_forcing;
     assert!(stopped.iter().any(|s| s.session == S2 && s.call == "git status -sb"), "{stopped:?}");
 
@@ -83,7 +94,7 @@ fn g7b_3_real_calls_and_disputes_stop_a_derived_tooth() {
 /// A derived contains on package.json 'version' with
 /// may_change ['version'] is a note by dispute, and the record holds it.
 #[test]
-fn g7b_4_may_change_turns_a_derived_contains_into_a_note_by_dispute() {
+fn may_change_turns_a_derived_contains_into_a_note_by_dispute() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("package.json", "{\"name\":\"demo\",\"version\":\"1.0.0\"}\n")], true);
     fx.register("beta", &beta);
@@ -252,10 +263,9 @@ fn a_revise_keeping_an_already_hung_comment_only_check_keeps_it() {
     assert!(t.check.is_some());
 }
 
-/// Defect 2: the rule RECOMMENDS a flag ("use git
-/// grep --no-index there"), THOR built a forbidden tooth on that very flag,
-/// and the only exit it offered was a legitimate call carrying the flag -
-/// which did not exist, so the agent invented one. A literal the text
+/// A rule that RECOMMENDS a flag ("use git grep --no-index there") never gets
+/// a forbidden tooth on that flag: the only exit such a tooth offers is a
+/// legitimate call carrying the flag, which does not exist. A literal the text
 /// recommends is never forbidden; the other tooth (requires) is still tried,
 /// and real calls without the flag stop it, so the rule is a note.
 #[test]
@@ -280,20 +290,14 @@ fn a_flag_the_text_recommends_is_never_forbidden() {
     assert!(message.contains("forbidden '--no-index' on 'git grep'"), "{message}");
 }
 
-/// N7: a flag named in an ASIDE (a parenthesis, or after "like", "e.g.",
+/// A flag named in an ASIDE (a parenthesis, or after "like", "e.g.",
 /// "for example", "zoals") is mentioned, not forbidden: it derives no tooth. A
 /// flag in a real prohibition or a warning keeps its tooth.
 #[test]
-fn n7_a_flag_in_an_aside_derives_no_tooth_but_a_real_prohibition_still_does() {
+fn a_flag_in_an_aside_derives_no_tooth_but_a_real_prohibition_still_does() {
     let forbidden = |text: &str| -> Vec<String> {
         let item = rule("a", text, vec![cmd("vitest")], None, None);
-        derive(&item, None)
-            .iter()
-            .filter_map(|d| match &d.check {
-                Check::Forbidden { literals } => Some(literals.join(" ")),
-                _ => None,
-            })
-            .collect()
+        forbidden_literals(&item, None)
     };
     for text in [
         "Run `vitest run` in CI (like --watch, which the dev server uses).",
@@ -317,7 +321,7 @@ fn n7_a_flag_in_an_aside_derives_no_tooth_but_a_real_prohibition_still_does() {
 /// "npm run verify draait set-version.js --check" describes
 /// what the command runs; it is no prohibition of the flag.
 #[test]
-fn d9_a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
+fn a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
     for text in [
         "npm run verify draait set-version.js --check en stopt bij een afwijking.",
         "npm run verify runs set-version.js --check and stops at a difference.",
@@ -325,13 +329,7 @@ fn d9_a_verb_that_describes_running_a_flag_derives_no_forbidden_tooth() {
     ] {
         let anchor = if text.contains("verify") { "npm run verify" } else { "git grep" };
         let item = rule("v", text, vec![cmd(anchor)], None, None);
-        let forbidden: Vec<String> = derive(&item, None)
-            .iter()
-            .filter_map(|d| match &d.check {
-                Check::Forbidden { literals } => Some(literals.join(" ")),
-                _ => None,
-            })
-            .collect();
+        let forbidden: Vec<String> = forbidden_literals(&item, None);
         assert!(forbidden.is_empty(), "{text}: {forbidden:?}");
     }
     // A prohibition in the same words still derives its tooth.
@@ -354,13 +352,7 @@ fn a_command_inside_a_prescribed_route_is_never_forbidden() {
         "Run the script through `cat run.sh | ssh nas 'sh -s'` from the scratchpad.",
     ] {
         let item = rule("route", text, vec![cmd("sh")], None, None);
-        let forbidden: Vec<String> = derive(&item, None)
-            .iter()
-            .filter_map(|d| match &d.check {
-                Check::Forbidden { literals } => Some(literals.join(" ")),
-                _ => None,
-            })
-            .collect();
+        let forbidden: Vec<String> = forbidden_literals(&item, None);
         assert!(forbidden.is_empty(), "{text}: {forbidden:?}");
     }
     // A prohibition of the same route still derives its tooth, and a span that
@@ -374,20 +366,14 @@ fn a_command_inside_a_prescribed_route_is_never_forbidden() {
     }
 }
 
-/// Defect 61: a call quoted verbatim in a sentence that presents it as the way
+/// A call quoted verbatim in a sentence that presents it as the way
 /// to do the job (no recommending word within reach, no negation) is never
 /// refused by a tooth built from it. The same call in a prohibition still is.
 #[test]
 fn a_call_quoted_as_the_way_to_do_it_derives_no_forbidden_tooth() {
     let forbidden_of = |text: &str, anchor: &str| -> Vec<String> {
         let item = rule("route", text, vec![cmd(anchor)], None, None);
-        derive(&item, None)
-            .iter()
-            .filter_map(|d| match &d.check {
-                Check::Forbidden { literals } => Some(literals.join(" ")),
-                _ => None,
-            })
-            .collect()
+        forbidden_literals(&item, None)
     };
     for (text, anchor) in [
         ("Run a script on the NAS via `ssh host sh -s < file`.", "sh"),
@@ -408,24 +394,18 @@ fn a_call_quoted_as_the_way_to_do_it_derives_no_forbidden_tooth() {
     }
 }
 
-/// FIELD (a retracted rule): "Gebruik op de NAS `sudo docker compose
+/// A rule text that reads "Gebruik op de NAS `sudo docker compose
 /// -p x up -d` - kaal `docker compose up -d`... botst" prescribes the first
 /// span and warns off the second. The recommending word opens the sentence,
-/// four tokens before the first span, outside the 3-token window, so THOR
-/// derived "forbidden '-p'" on `sudo docker compose` - the opposite of the
-/// rule. A recommending word that opens the clause of a span counts for the
+/// four tokens before the first span, outside the 3-token window; no
+/// "forbidden '-p'" may be derived on `sudo docker compose`, the opposite of
+/// the rule. A recommending word that opens the clause of a span counts for the
 /// first span of that clause; the span after the dash keeps its own reading.
 #[test]
 fn a_recommending_word_opening_the_clause_covers_its_first_span() {
     let forbidden_of = |text: &str, anchors: &[&str]| -> Vec<String> {
         let item = rule("clause", text, anchors.iter().map(|a| cmd(a)).collect(), None, None);
-        derive(&item, None)
-            .iter()
-            .filter_map(|d| match &d.check {
-                Check::Forbidden { literals } => Some(literals.join(" ")),
-                _ => None,
-            })
-            .collect()
+        forbidden_literals(&item, None)
     };
     for text in [
         "Gebruik op de NAS `sudo docker compose -p demo-app up -d` - kaal `docker compose up -d` vanuit de projectmap botst met Container Manager",
@@ -455,10 +435,9 @@ fn a_recommending_word_opening_the_clause_covers_its_first_span() {
 /// in README.md, "RELEASE" in RELEASE-CHECKLIST.md) is in that file by the way
 /// it is named, so it is no tooth; a real fragment of the same text still is.
 #[test]
-fn d9_a_fragment_of_the_anchor_path_derives_no_contains_tooth() {
+fn a_fragment_of_the_anchor_path_derives_no_contains_tooth() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("README.md", "README
-the password is in Keyvault\n")], true);
+    let beta = fx.checkout("beta", &[("README.md", "README\nthe password is in Keyvault\n")], true);
     fx.register("beta", &beta);
     let item = rule(
         "pw",
@@ -481,7 +460,7 @@ the password is in Keyvault\n")], true);
 /// A bare short flag is dropped when another literal was
 /// built; alone it stays.
 #[test]
-fn d9_a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
+fn a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
     let both = rule(
         "sf",
         "Never run `git push -f` or `git push --force-with-lease` on main.",
@@ -489,13 +468,7 @@ fn d9_a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
         None,
         None,
     );
-    let literals: Vec<String> = derive(&both, None)
-        .iter()
-        .filter_map(|d| match &d.check {
-            Check::Forbidden { literals } => Some(literals.join(" ")),
-            _ => None,
-        })
-        .collect();
+    let literals: Vec<String> = forbidden_literals(&both, None);
     assert!(!literals.contains(&"-f".to_string()) && literals.contains(&"--force-with-lease".to_string()), "{literals:?}");
     let alone = rule("sf2", "Never run `git push -f` on main.", vec![cmd("git push")], None, None);
     assert!(derive(&alone, None).iter().any(|d| matches!(&d.check, Check::Forbidden { literals } if literals == &vec!["-f".to_string()])));
@@ -505,14 +478,14 @@ fn d9_a_bare_short_flag_is_dropped_when_a_longer_literal_exists() {
 /// the derived tooth still forces, and the receipt says that call does not
 /// count.
 #[test]
-fn r7b_8_a_call_by_the_writing_session_never_stops_forcing() {
+fn a_call_by_the_writing_session_never_stops_forcing() {
     let mut fx = Fx::new();
     fx.served(S1, "git push --force origin main");
     let item = rule("fp", "Never run `git push --force` on main.", vec![cmd("git push")], None, None);
     let t = fx.run(&item, None, &session_in("alpha", None, S1), &Disputes::default());
     let (code, _) = refusal(&t);
     assert_eq!(code, RefuseCode::Forcing);
-    assert!(receipt(&t).contains("'git push --force origin main' (session 0de7dc52"), "{}", receipt(&t));
+    assert!(receipt(&t).contains(&format!("'git push --force origin main' (session {}", &S1[..8])), "{}", receipt(&t));
     assert!(receipt(&t).contains("was made by the writing session and does not count"), "{}", receipt(&t));
 }
 

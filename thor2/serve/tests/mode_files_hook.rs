@@ -8,8 +8,13 @@ mod hook;
 
 use std::path::{Path, PathBuf};
 
+/// `serve hook` run in `cwd`, as a session whose kind the environment does not name.
+fn hook_in(db: &Path, cwd: &Path) -> hook::Serve {
+    hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+}
+
 fn start(db: &Path, cwd: &Path, session: &str, entrypoint: Option<&str>) -> String {
-    let mut call = hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
+    let mut call = hook_in(db, cwd);
     if let Some(e) = entrypoint {
         call = call.env("CLAUDE_CODE_ENTRYPOINT", e);
     }
@@ -62,7 +67,7 @@ fn a_guard_switched_off_and_on_again_inside_one_session_is_still_named() {
     // Off, a turn ends (a Stop looks), on again.
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
     let payload = serde_json::json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": work.to_string_lossy(), "stop_hook_active": false, "last_assistant_message": "" });
-    let ran = hook::hook(&db).current_dir(&work).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED").run(payload);
+    let ran = hook_in(&db, &work).run(payload);
     assert!(ran.status.success());
     std::fs::write(&file, r#"{"mode": "on"}"#).unwrap();
     let said = start(&db, &work, "s2", None);
@@ -79,7 +84,7 @@ fn an_attended_sdk_session_moves_the_record_like_any_session_a_person_reads() {
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
     // Marked attended by Claude Code: it says it and moves the record.
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "s2", "cwd": work.to_string_lossy() });
-    let out = hook::hook(&db).current_dir(&work).env("CLAUDE_CODE_ENTRYPOINT", "sdk-cli").env("CLAUDE_CODE_SESSION_ATTENDED", "1").run(payload).stdout;
+    let out = hook_in(&db, &work).env("CLAUDE_CODE_ENTRYPOINT", "sdk-cli").env("CLAUDE_CODE_SESSION_ATTENDED", "1").run(payload).stdout_ok();
     assert!(out.contains("thor-mode.json changed"), "{out}");
     assert!(!start(&db, &work, "s3", None).contains("setting file"), "the attended start moved the record");
 }

@@ -22,9 +22,9 @@ fn item_requiring(id: &str, file: &str, literal: &str) -> LiveItem {
     }
 }
 
-/// Why: a document that mirrors this memory losing
-/// what it mirrors, in silence. Every other arm here watches for
-/// something appearing; nothing watched for something going away.
+/// A write that drops the literal a document mirrors is blocked and names it:
+/// every other arm watches for something appearing, this one for something
+/// going away.
 #[test]
 fn a_write_that_drops_the_required_literal_is_blocked_and_names_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -36,9 +36,8 @@ fn a_write_that_drops_the_required_literal_is_blocked_and_names_it() {
     assert!(reason.contains("never force-push main"), "must name what went missing: {reason}");
 }
 
-/// Why: blocking an ordinary edit that keeps the
-/// mirrored text, which would make the guard unusable on the very files
-/// it is supposed to protect.
+/// An ordinary edit that keeps the mirrored text passes, so the guard stays
+/// usable on the very files it protects.
 #[test]
 fn a_write_that_keeps_the_required_literal_passes() {
     let dir = tempfile::tempdir().unwrap();
@@ -53,10 +52,9 @@ fn a_write_that_keeps_the_required_literal_passes() {
     .is_none());
 }
 
-/// Why: trapping the person trying to repair a
-/// mirror that is ALREADY broken. If the literal is not in the file now,
-/// there is nothing to preserve, and refusing the write would block the
-/// fix rather than the damage.
+/// A mirror that is already broken blocks nothing: with the literal absent from
+/// the file now there is nothing to preserve, and refusing the write would block
+/// the repair.
 #[test]
 fn a_required_literal_already_absent_from_the_file_blocks_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -65,9 +63,8 @@ fn a_required_literal_already_absent_from_the_file_blocks_nothing() {
     assert!(find_missing_required(&items, "MIRROR.md", "still without it", Some(dir.path())).is_none());
 }
 
-/// Why: a rule guarding a file it does not name.
-/// Identity here is the check's own path, so a rule about one file must
-/// never fire on a write to another.
+/// Identity is the check's own path, so a rule about one file never fires on a
+/// write to another.
 #[test]
 fn a_rule_naming_a_different_file_is_not_consulted() {
     let dir = tempfile::tempdir().unwrap();
@@ -102,11 +99,8 @@ fn always_item_with_forbidden_check(id: &str, literals: &[&str]) -> LiveItem {
     }
 }
 
-/// Why: a rule that forbids something self-contained
-/// has no anchor to prove, and an earlier shape made it point at one
-/// directory as a formality - which quietly narrowed a universal rule
-/// down to that single directory and left every other project silently
-/// uncovered.
+/// A rule that forbids something self-contained has no anchor to prove, so it
+/// applies to every project instead of narrowing to one directory.
 #[test]
 fn an_always_bound_forbidden_rule_blocks_a_write_it_has_no_anchor_for() {
     let items = vec![always_item_with_forbidden_check("no-em-dash", &["\u{2014}"])];
@@ -116,9 +110,8 @@ fn an_always_bound_forbidden_rule_blocks_a_write_it_has_no_anchor_for() {
     assert!(reason.contains('\u{2014}'), "the reason must quote the character itself: {reason}");
 }
 
-/// Why: reporting an arbitrary member of the set
-/// rather than the one that actually matched, which sends the reader
-/// looking for a character that is not there.
+/// The reason quotes the literal that actually matched, not another member of
+/// the set.
 #[test]
 fn a_forbidden_rule_quotes_the_literal_that_actually_matched() {
     let items = vec![always_item_with_forbidden_check("typography", &["\u{2014}", "\u{2026}", "\u{2019}"])];
@@ -128,10 +121,8 @@ fn a_forbidden_rule_quotes_the_literal_that_actually_matched() {
     assert!(!reason.contains('\u{2014}'), "must not quote a literal that did not match: {reason}");
 }
 
-/// Why: requiring a currency proof for a rule that
-/// names nothing outside itself. There is no path to resolve, so no root
-/// is needed, and demanding one would make the form unusable exactly
-/// where it is meant to work.
+/// A rule that names nothing outside itself has no path to resolve, so it needs
+/// neither a root nor a currency proof.
 #[test]
 fn a_forbidden_rule_needs_no_root_and_no_currency_proof() {
     let items = vec![always_item_with_forbidden_check("no-em-dash", &["\u{2014}"])];
@@ -139,26 +130,19 @@ fn a_forbidden_rule_needs_no_root_and_no_currency_proof() {
     assert!(find_forbidden_violation(&items, "dirty \u{2014} text").is_some());
 }
 
-/// Why: a check form this arm does not own being
-/// silently swept into it, which would block on an anchored rule without
-/// ever proving its anchor still exists.
+/// A path-anchored check is not swept into the self-contained arm: that would
+/// block without proving the anchor still exists.
 #[test]
 fn a_path_anchored_check_is_invisible_to_the_self_contained_arm() {
     let anchored = dir_item_with_check("anchored", "docs", "\u{2014}");
     assert!(find_forbidden_violation(&[anchored], "text with \u{2014} in it").is_none());
 }
 
-/// Why: and it is the one a review called worse than
-/// what it replaced. A `Forbidden` check carries no path, so its reach IS
-/// its binding: Always means every write to every file, and anything
-/// narrower is a rule written about a place this arm cannot honour.
-///
-/// That requirement lives not only in the CALLER, which passes
-/// `live::always_candidates`. That function falls back to `live_items` -
-/// the whole store - on three separate paths, so with a cold binding
-/// projection a target-bound `Forbidden` check would refuse EVERY write,
-/// while `doctor` classified it as blocking nothing. The requirement is
-/// now local, so no pool can hand this arm something it must not act on.
+/// A `Forbidden` check carries no path, so its reach is its binding: Always
+/// means every write to every file, and anything narrower is a rule about a
+/// place this arm cannot honour. The arm requires that itself, so no pool
+/// (`live::always_candidates` falls back to the whole store on a cold binding
+/// projection) can hand it a target-bound check it must not act on.
 #[test]
 fn a_forbidden_check_without_an_always_binding_can_never_block_whatever_pool_it_arrives_in() {
     let mut pinned = always_item_with_forbidden_check("pinned", &["\u{2014}"]);

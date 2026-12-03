@@ -20,47 +20,25 @@ pub(super) fn item_with_check(id: &str, check_path: &str, literal: &str) -> Rank
     }
 }
 
-/// The set-form counterpart to `item_with_check` above: a live Rule
-/// carrying a `Check::AbsentAll` forbidding every one of `literals`
-/// together, anchored to `check_path` via a `Path` target - same shape
-/// otherwise, so a test built from this differs from one built from
-/// `item_with_check` only in the check it carries.
+/// The set-form counterpart to `item_with_check`: the same rule carrying a
+/// `Check::AbsentAll` that forbids every one of `literals` together.
 pub(super) fn item_with_absent_all_check(id: &str, check_path: &str, literals: &[&str]) -> RankedItem {
-    RankedItem {
-        id: id.to_string(),
-        item: Item {
-            id: id.to_string(),
-            kind: Kind::Rule,
-            text: format!("{id}: keep this file clean"),
-            bindings: vec![Binding::Target { kind: TargetKind::Path, value: check_path.to_string() }],
-            severity: Some(Severity::HouseStyle),
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some(format!("{id} turns out not to matter")),
-            check: Some(Check::AbsentAll {
-                path: check_path.to_string(),
-                literals: literals.iter().map(|s| s.to_string()).collect(),
-            }),
-        },
-        via: None,
-    }
+    let mut ranked = item_with_check(id, check_path, "");
+    ranked.item.check = Some(Check::AbsentAll {
+        path: check_path.to_string(),
+        literals: literals.iter().map(|s| s.to_string()).collect(),
+    });
+    ranked
 }
 
 // --------------------------------------------------------------- block
 
-/// Why: An item reaches this pool either because
-/// a TARGET matched the file, or because a MOMENT matched - and moments are
-/// derived from the path, so a filename carrying the word "prod" is enough
-/// (`prod_data` fired 47 times in one session on filenames alone,
-/// The check's path was a currency proof only, so a rule whose
-/// check named ONE file would refuse a write to any OTHER file that
-/// happened to trigger the same moment.
-///
-/// A moment-only match now has to land inside the file the check itself
-/// names. A target-matched item is unaffected: its binding already said
-/// this file.
+/// An item reaches this pool either because a TARGET matched the file or
+/// because a MOMENT matched, and moments are derived from the path, so a
+/// filename carrying the word "prod" is enough. The check's path is a
+/// currency proof only, so a moment-only match has to land inside the file
+/// the check itself names; a target-matched item is unaffected, its binding
+/// already said this file.
 #[test]
 fn a_moment_bound_rule_does_not_refuse_a_write_to_a_file_its_check_never_names() {
     let dir = tempfile::tempdir().unwrap();
@@ -85,12 +63,11 @@ fn a_moment_bound_rule_does_not_refuse_a_write_to_a_file_its_check_never_names()
         "the file the check actually names must still be protected"
     );
 
-    // THE MIXED-BINDING HOLE. An item can carry a Target binding
-    // AND reach this pool through a Moment - because a Dir or Command
-    // target, or a Path target naming a DIFFERENT file, cannot match the
-    // Path target a file touch builds. Asking "does it carry a target"
-    // therefore let exactly those shapes skip the scope check. The question
-    // now asked is whether a Path binding actually names THIS file.
+    // Mixed bindings: an item can carry a Target binding AND reach this pool
+    // through a Moment, because a Dir or Command target, or a Path target naming
+    // a different file, cannot match the Path target a file touch builds. The
+    // scope question is whether a Path binding actually names THIS file, not
+    // whether the item carries a target.
     let anchored_elsewhere = item_with_check("t1", "NOTES.md", "forbidden");
     assert_eq!(
         find_violation(&[anchored_elsewhere], &other, content, Some(dir.path())),
@@ -110,10 +87,8 @@ fn a_moment_bound_rule_does_not_refuse_a_write_to_a_file_its_check_never_names()
     );
 }
 
-/// Why: a write containing the forbidden literal
-/// into the anchored file goes through unblocked, or blocks with a
-/// message that cannot be traced back to which rule fired or where the
-/// text actually is.
+/// A write containing the forbidden literal into the anchored file is blocked,
+/// with a message that names the rule that fired and quotes where the text is.
 #[test]
 fn a_forbidden_literal_in_the_proposed_write_is_blocked_and_names_the_rule_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -136,11 +111,9 @@ fn a_forbidden_literal_in_the_proposed_write_is_blocked_and_names_the_rule_and_q
     );
 }
 
-/// Why: the guard blocks whatever file the caller
-/// happens to be writing, regardless of which file the rule is actually
-/// anchored to - proven here by running the SAME matching pipeline
-/// (`live::candidates_for` + `rank::select`) surface 2 itself uses, for
-/// a file the item is not bound to at all.
+/// The guard does not block whatever file the caller writes: the matching
+/// pipeline of surface 2 (`live::candidates_for` + `rank::select`) puts a rule
+/// anchored to NOTES.md in the pool for NOTES.md and leaves it out for OTHER.md.
 #[test]
 fn a_forbidden_literal_written_to_a_different_file_is_not_blocked() {
     let dir = tempfile::tempdir().unwrap();
@@ -151,31 +124,35 @@ fn a_forbidden_literal_written_to_a_different_file_is_not_blocked() {
     item.text.push_str(" - never write forbidden into it");
     model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
-    let mut input = crate::input::ServeInput::default();
-    input.add_file("OTHER.md");
-    let candidates = crate::live::candidates_for(&db, &input);
-    let ranked = crate::rank::select(&candidates, &input);
-    assert!(ranked.is_empty(), "fixture sanity: an unrelated file must not even match the binding");
-
+    let pool_for = |file: &str| {
+        let mut input = crate::input::ServeInput::default();
+        input.add_file(file);
+        let candidates = crate::live::candidates_for(&db, &input);
+        crate::rank::select(&candidates, &input)
+    };
     let content = "this text contains the forbidden word too";
-    assert_eq!(find_violation(&ranked, "NOTES.md", content, Some(dir.path())), None);
+
+    let other = pool_for("OTHER.md");
+    assert!(other.is_empty(), "an unrelated file does not even match the binding: {other:?}");
+    let notes = pool_for("NOTES.md");
+    assert!(
+        find_violation(&notes, "NOTES.md", content, Some(dir.path())).is_some(),
+        "control: the anchored file's own pool refuses the same content"
+    );
 }
 
 // ------------------------------- root- and project-scope-aware reach
 //
 // A rule scoped to project "The-AI-memory-bible", bound to
-// `Target{Path, "README.md"}` with a forbidden-literal check, refused an
-// Edit of a cloned FOREIGN repository's own README.md, sitting under a
-// scratch directory entirely outside the project. `reached_by_path`
-// compared by bare suffix with no notion of a root, so the anchor
-// matched every path on the machine ending in "/readme.md". These three
-// tests run the exact same shape end to end through `find_violation`,
-// never just `scoped_target_matches` in isolation - see that function's
-// own test module above for the unit-level rules.
+// `Target{Path, "README.md"}` with a forbidden-literal check, does not refuse
+// an Edit of a cloned foreign repository's own README.md under a scratch
+// directory outside the project: `reached_by_path` resolves the anchor against
+// the project root instead of comparing a bare suffix. These three tests run
+// that shape end to end through `find_violation`; the unit-level rules are in
+// the `scoped_target_matches` tests.
 
-/// The repro itself: the foreign clone's own README.md must no longer be
-/// blocked, with the forbidden literal genuinely present in the write -
-/// proving the reach is refused, not that the content happened to miss.
+/// A foreign clone's own README.md is not blocked, with the forbidden literal
+/// genuinely present in the write: the reach is refused, not the content missed.
 #[test]
 fn find_violation_no_longer_blocks_a_foreign_clones_same_named_file_outside_the_project_root() {
     let root = tempfile::tempdir().unwrap();
@@ -194,9 +171,9 @@ fn find_violation_no_longer_blocks_a_foreign_clones_same_named_file_outside_the_
     );
 }
 
-/// The other half of the same fix: the identical rule still refuses the
-/// REAL file, inside the root it is actually scoped to - the fix narrows
-/// reach, it does not blind the rule to its own project.
+/// The identical rule still refuses the real file, inside the root it is
+/// scoped to: the root narrows the reach, it does not blind the rule to its
+/// own project.
 #[test]
 fn find_violation_still_blocks_the_same_anchor_for_the_real_file_inside_the_root() {
     let root = tempfile::tempdir().unwrap();
@@ -212,11 +189,10 @@ fn find_violation_still_blocks_the_same_anchor_for_the_real_file_inside_the_root
     assert!(reason.contains("readme-rule"), "{reason}");
 }
 
-/// A GLOBAL rule's relative anchor keeps its old, root-blind suffix
-/// reach outside the root - there is no root to resolve it against, and
-/// a global rule about "README.md" is meant everywhere, not only inside
-/// one checkout. Same foreign-clone shape as the project-scoped case
-/// above, `item.project` simply left unset.
+/// A global rule's relative anchor keeps its root-blind suffix reach outside
+/// the root: there is no root to resolve it against, and a global rule about
+/// "README.md" is meant everywhere. Same foreign-clone shape as the
+/// project-scoped case above, `item.project` left unset.
 #[test]
 fn find_violation_still_blocks_a_global_rules_relative_anchor_outside_the_root() {
     let root = tempfile::tempdir().unwrap();
@@ -232,10 +208,9 @@ fn find_violation_still_blocks_a_global_rules_relative_anchor_outside_the_root()
     assert!(reason.contains("readme-rule"), "{reason}");
 }
 
-/// Why: an item with prose describing a rule but no
-/// machine-runnable check ever blocks anything, however well its text
-/// happens to match what is being written - only a real `Check::Absent`
-/// may ever cause a block.
+/// An item with prose describing a rule but no machine-runnable check never
+/// blocks, however well its text matches what is written: only a real
+/// `Check::Absent` can cause a block.
 #[test]
 fn an_item_with_prose_but_no_check_never_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -247,9 +222,8 @@ fn an_item_with_prose_but_no_check_never_blocks() {
     assert_eq!(find_violation(&[ranked_item], "NOTES.md", content, Some(dir.path())), None);
 }
 
-/// Why: a rule anchored to a file that has since
-/// been deleted or renamed still blocks, on the strength of a currency
-/// claim that is no longer provable.
+/// A rule anchored to a file that has since been deleted or renamed never
+/// blocks: its currency claim is no longer provable.
 #[test]
 fn a_rule_whose_anchored_path_no_longer_exists_never_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -269,11 +243,9 @@ fn no_resolvable_root_means_currency_can_never_be_proven_so_nothing_blocks() {
     assert_eq!(find_violation(&ranked, "NOTES.md", content, None), None);
 }
 
-/// Why:: a check of the
-/// `Contains` or `PathExists` form is silently treated like an `Absent`
-/// check and blocks anyway - even though the literal genuinely is
-/// present in the proposed content, only the `Absent`/`AbsentAll` forms
-/// may ever cause a block; `Contains`/`PathExists` are ignored entirely.
+/// A check of the `Contains` or `PathExists` form is not treated like an
+/// `Absent` check: although the literal is present in the proposed content,
+/// only the `Absent`/`AbsentAll` forms can cause a block.
 #[test]
 fn a_check_of_another_form_never_blocks_even_if_it_would_otherwise_match() {
     let dir = tempfile::tempdir().unwrap();
@@ -314,10 +286,8 @@ fn quoting_context_around_a_multi_byte_character_never_panics_on_a_char_boundary
 // first_literal_fails_for_absent_all` test guards against on the model
 // side) would be caught here on the guard side too.
 
-/// Why: a set-carrying rule never blocks at all (the
-/// set form is silently treated like the four ignored check kinds), or it
-/// blocks but reports the wrong literal when the FIRST one in the list is
-/// the one actually present.
+/// A set-carrying rule blocks when the first literal of the list is the one
+/// present, and reports that literal.
 #[test]
 fn a_set_carrying_rule_blocks_on_the_first_literal_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -348,10 +318,8 @@ fn a_set_carrying_rule_blocks_on_a_middle_literal_and_quotes_it() {
     assert!(!reason.contains("forbidden-three"), "{reason}");
 }
 
-/// Why: a naive implementation that only ever checks
-/// the FIRST literal in the list (a copy-paste of the plain `Absent` arm
-/// that forgot to loop over the rest) would miss a violation sitting in
-/// the last position.
+/// A violation in the last position of the list is caught too: the guard
+/// loops over every literal, not only the first.
 #[test]
 fn a_set_carrying_rule_blocks_on_the_last_literal_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -366,9 +334,8 @@ fn a_set_carrying_rule_blocks_on_the_last_literal_and_quotes_it() {
     assert!(!reason.contains("forbidden-two"), "{reason}");
 }
 
-/// Why: a set-carrying rule blocks even though NONE
-/// of its literals is actually present - the mirror image of the three
-/// tests above, proving this never over-fires.
+/// A set-carrying rule does not block when none of its literals is present:
+/// the mirror image of the three tests above.
 #[test]
 fn a_set_carrying_rule_whose_literals_are_all_absent_does_not_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -377,15 +344,29 @@ fn a_set_carrying_rule_whose_literals_are_all_absent_does_not_block() {
         vec![item_with_absent_all_check("r13", "STYLE.md", &["forbidden-one", "forbidden-two", "forbidden-three"])];
     let content = "this text carries none of the forbidden words";
 
-    assert_eq!(find_violation(&ranked, "NOTES.md", content, Some(dir.path())), None);
+    assert_eq!(find_violation(&ranked, "STYLE.md", content, Some(dir.path())), None);
+}
+
+/// The same path and rule do block once a literal is present, so the
+/// no-block test above is not vacuous.
+#[test]
+fn a_set_carrying_rule_blocks_the_same_path_once_one_literal_is_present() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("STYLE.md"), b"# style\n").unwrap();
+    let ranked =
+        vec![item_with_absent_all_check("r14", "STYLE.md", &["forbidden-one", "forbidden-two", "forbidden-three"])];
+
+    let clean = "this text carries none of the forbidden words";
+    assert_eq!(find_violation(&ranked, "STYLE.md", clean, Some(dir.path())), None);
+    let dirty = "this text carries forbidden-two after all";
+    assert!(find_violation(&ranked, "STYLE.md", dirty, Some(dir.path())).is_some());
 }
 
 // ----------------------------------------------------------- payload
 
-/// Why: a payload missing the field this guard
-/// needs (or carrying the wrong type there, or naming a tool this guard
-/// has no notion of) is treated as empty content, or panics, instead of
-/// simply allowing the call through in silence.
+/// A payload missing the field this guard needs (or carrying the wrong type
+/// there, or naming a tool this guard has no notion of) allows the call through
+/// in silence: no content, no panic.
 #[test]
 fn an_unparseable_or_missing_payload_allows_silently() {
     let write_missing = serde_json::json!({ "file_path": "a.md" });
@@ -414,11 +395,9 @@ fn write_reads_content_and_edit_reads_new_string() {
 
 // ------------------------------------------------ content_after_write
 
-/// Why: the "must remain" arm was fed
-/// the replacement fragment, so a small edit to a guarded file could
-/// never contain the guarded literal and was always refused. Caught by
-/// the guard refusing a two-word comment correction in the very file it
-/// guards.
+/// The "must remain" arm is fed the whole file after the edit, not the
+/// replacement fragment: a small edit to a guarded file can still contain the
+/// guarded literal, so a two-word comment correction is not refused.
 #[test]
 fn an_edit_resolves_to_the_whole_file_not_to_its_replacement_fragment() {
     let dir = tempfile::tempdir().unwrap();

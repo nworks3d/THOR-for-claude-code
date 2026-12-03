@@ -190,4 +190,41 @@ mod tests {
         assert!(line.starts_with("[THOR] This Report holds 1 sentence(s)"), "{line}");
         assert!(line.contains("project:\"shop\""), "{line}");
     }
+
+    #[test]
+    fn at_most_three_sentences_are_proposed() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = (1..=MAX_PROPOSALS + 2).map(|n| format!("From now on invoice batch {n} goes out on Friday.")).collect::<Vec<_>>().join(" ");
+        let found = candidates(&store_in(&dir), None, &text, None);
+        assert_eq!(found.len(), MAX_PROPOSALS);
+        assert_eq!(found[0], "From now on invoice batch 1 goes out on Friday.", "the first ones are kept");
+    }
+
+    #[test]
+    fn a_long_sentence_is_shown_cut_and_a_sentence_at_the_limit_whole() {
+        let at_limit = "a".repeat(SHOWN_CHARS);
+        assert_eq!(shown(&at_limit), at_limit);
+        let over = "a".repeat(SHOWN_CHARS + 1);
+        assert_eq!(shown(&over), format!("{}...", "a".repeat(SHOWN_CHARS)));
+    }
+
+    #[test]
+    fn a_report_without_a_project_names_this_project_in_the_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut item = report("From now on invoices go out on Friday.", &[]);
+        item.project = None;
+        let line = proposal_line(&store_in(&dir), None, &item, None).unwrap();
+        assert!(line.contains("project:\"<this project>\""), "{line}");
+    }
+
+    #[test]
+    fn a_sentence_echoes_a_message_from_the_share_of_its_words_on_up() {
+        let messages = vec!["alpha beta gamma zeta eta theta".to_string()];
+        // Three of five words are in the message: exactly the share.
+        assert!(echoes_an_owner_message("alpha beta gamma delta epsilon.", &messages));
+        // Two of five are not enough.
+        assert!(!echoes_an_owner_message("alpha beta delta epsilon iota.", &messages));
+        // Fewer than the minimum number of words never echoes, however well they match.
+        assert!(!echoes_an_owner_message("alpha beta gamma zeta.", &messages));
+    }
 }

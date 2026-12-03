@@ -3,13 +3,12 @@
 //! tried against what really happened (`sweep`) instead of against the few
 //! forms its writer thought of.
 //!
-//! WHY IT EXISTS. Two one-off sweeps replayed 146,000 real calls
-//! through the guard and 6,600 real replies through the Response Guard. They
-//! found 12 rules that refused calls which were fine and 21 answer-guard
-//! triggers that were false - none of which a review of reports had shown. A
-//! check that has to be run by hand is a check that is not run. This module
-//! is the half that keeps the material by itself; `sweep` is the half that
-//! tries the rules against it.
+//! WHY IT EXISTS. Replaying real calls through the guard and real replies
+//! through the Response Guard finds rules that refuse calls which are fine and
+//! answer-guard triggers that are false, which a review of reports does not
+//! show. A check that has to be run by hand is a check that is not run. This
+//! module is the half that keeps the material by itself; `sweep` is the half
+//! that tries the rules against it.
 //!
 //! WHAT IS KEPT. `real-calls.jsonl`, one line per tool call: the tool, its
 //! input (every text redacted the way the log redacts a command,

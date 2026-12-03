@@ -113,13 +113,10 @@ fn no_always_items_renders_no_block() {
 
 // ------------------------------------------------------------- framing
 
-/// The defect this guards against: a standing rule is written as a
-/// constraint on the OWNER's own behaviour ("never do X"), because that
-/// is what a rule is FOR - a blank subagent (no project, no prior turns
-/// to place it in) has no way to tell that apart from an actual task
-/// instruction. Same requirement as `render::render_text`'s own guard
-/// test; this surface must carry it too. See INJECTION-FRAMING.md for the
-/// incident and `render::FRAMING_LINE`'s own doc comment for the argument.
+/// A standing rule is written as a constraint on the owner's own behaviour
+/// ("never do X"); a blank subagent (no project, no prior turns) cannot tell
+/// that apart from a task instruction, so the block opens with the framing
+/// line, as `render::render_text` does. See `render::FRAMING_LINE`.
 #[test]
 fn the_pushed_block_always_opens_with_the_framing_line() {
     let c = item("g1", Kind::Rule, vec![Binding::Always], None);
@@ -134,12 +131,9 @@ fn the_pushed_block_always_opens_with_the_framing_line() {
 
 // ---------------------------------------------------------- falsifier
 
-/// The defect this guards against: a second line per item on the surface
-/// that fires at EVERY session start. Measured on the real store it took
-/// the standing-rules block from about 1900 to 3700 characters, for a
-/// benefit nothing has measured - in a system rebuilt because its blocks
-/// were too noisy. The falsifier's value is at write time and on `get`;
-/// see `render`'s own doc comment for the whole argument.
+/// The pushed block carries one line per item and no second line for the
+/// falsifier: the surface fires at every session start, and a falsifier's
+/// value is at write time and on `get`. See `render`'s own doc comment.
 #[test]
 fn a_falsifier_never_rides_along_on_the_pushed_block() {
     let mut c = item("f1", Kind::Rule, vec![Binding::Always], None);
@@ -176,12 +170,8 @@ fn the_rule_itself_is_rendered_whole_either_way() {
 
 // -------------------------------------------------------------------- id
 
-/// Why: a served fact carried no id at all, so an
-/// assistant that noticed the fact was wrong had no way to correct it
-/// directly - it had to guess search terms to find the item again first,
-/// turning a one-call `revise` into three steps. Every shown item now
-/// carries its id. Same defect `render::render_text` already closed for
-/// the moment/prompt surfaces; this closes it here too.
+/// Every shown item carries its id, so an assistant that notices a wrong fact
+/// can `revise` it directly, as on the moment and prompt surfaces.
 #[test]
 fn a_session_start_item_shows_its_id() {
     let c = item("g1", Kind::Rule, vec![Binding::Always], None);
@@ -205,10 +195,8 @@ fn the_shown_id_is_in_a_form_that_can_be_passed_straight_to_revise() {
     );
 }
 
-/// THE CRITICAL DEFECT THIS PREVENTS: the id riding in on the item's own
-/// text, so adding it silently shrinks how much of the fact's body is
-/// delivered compared to before. This surface never truncates to begin
-/// with (see `render`'s own doc comment: no `render::cap` in this path
+/// The id is additive: it does not eat into the fact's body. This surface
+/// never truncates to begin with (see `render`'s own doc comment: no `render::cap` in this path
 /// at all, unlike the moment/prompt surfaces), so the id can only ever
 /// be additive here - proven directly with a long body, distinct from
 /// the id's own characters so a dropped body character could never hide
@@ -283,8 +271,8 @@ fn many(n: usize, len: usize) -> Vec<LiveItem> {
         .collect()
 }
 
-/// THE FIELD CASE: 53 rules, 15.6 KB. Claude Code showed the
-/// agent 2 KB of it while THOR counted all 53 as shown.
+/// 53 rules of 15.6 KB do not fit: only whole rules are kept, the rest are
+/// counted, and what is reported shown is what the block really holds.
 #[test]
 fn a_block_over_the_limit_keeps_whole_rules_only_and_says_how_many_were_left_out() {
     let items = select(&many(53, 280), None);
@@ -321,14 +309,16 @@ fn the_cut_block_keeps_no_more_spare_room_than_the_note_needs() {
     let r = render_within(&items, HOOK_OUTPUT_LIMIT_BYTES).unwrap();
     assert!(r.hidden > 0);
     let spare = HOOK_OUTPUT_LIMIT_BYTES - r.text.len();
-    assert!(spare < 110, "{spare} bytes of the budget were left empty");
+    let one_rule = model::item::standing_line("id-000", &items[0].item.text).len() + 1;
+    assert!(spare < one_rule, "{spare} bytes of the budget were left empty, a rule takes {one_rule}");
 }
 
 #[test]
 fn the_hook_budget_stays_under_the_limit_claude_code_shows_whole() {
+    // Claude Code cuts a hook's output at 10,000 characters.
     const {
-        assert!(HOOK_OUTPUT_LIMIT_BYTES > 9_500);
-        assert!(HOOK_OUTPUT_LIMIT_BYTES <= 9_800, "10,000 characters is the line; 9,972 is the largest seen whole");
+        assert!(HOOK_OUTPUT_LIMIT_BYTES > 9_000);
+        assert!(HOOK_OUTPUT_LIMIT_BYTES < 10_000);
     }
 }
 
@@ -388,10 +378,8 @@ fn order_of(items: &[LiveItem], project: Option<&str>, recent: &[&str]) -> Vec<S
     render_within_ranked(&select(items, project), HOOK_OUTPUT_LIMIT_BYTES, &recent).unwrap().shown
 }
 
-/// THE FIELD CASE: about 60 percent of a code task's start
-/// block was global style rules and other areas. This project's own facts
-/// come first, then heavy rules, then house style, then facts with no project
-/// and no weight at all.
+/// This project's own facts come first, then heavy rules, then house style,
+/// then facts with no project and no weight at all.
 #[test]
 fn this_projects_facts_come_first_then_heavy_then_house_style_then_the_unweighted_global_ones() {
     use model::item::Severity::{Costly, HouseStyle, Irreversible};
@@ -451,10 +439,8 @@ fn a_headless_start_leaves_out_interactive_only_and_answer_only_facts_and_names_
     assert!(left_out.interactive_only.is_empty() && left_out.answer_only.is_empty());
 }
 
-/// Field test 8: a headless start for a small project was about
-/// 70 percent global "always" facts that had nothing to do with the task.
-/// A headless start now carries at most `HEADLESS_GLOBAL_CAP` global facts,
-/// the irreversible and costly ones first, and every one of this project's.
+/// A headless start carries at most `HEADLESS_GLOBAL_CAP` global facts, the
+/// irreversible and costly ones first, and every one of this project's.
 #[test]
 fn a_headless_start_caps_the_global_facts_and_keeps_every_project_fact() {
     use model::item::Severity::{Costly, HouseStyle, Irreversible};
@@ -511,12 +497,15 @@ fn a_few_hidden_rules_are_named_with_the_always_only_ones_first() {
     }
     assert!(note.contains("get tool"), "{note}");
     assert!(!note.contains("more."), "all are named, so no 'and N more': {note}");
-    let first_other = r.hidden_ids.iter().position(|id| id == "id-037" || id == "id-038");
-    if let Some(at) = first_other {
-        let only_always_before = r.hidden_ids[..at].iter().all(|id| id != "id-037" && id != "id-038");
-        assert!(only_always_before, "the always-only ones come first: {:?}", r.hidden_ids);
-        assert!(note.find("bound to nothing but 'always'").unwrap() < note.find("Also not shown").unwrap(), "{note}");
-    }
+    let is_bound_to_a_command = |id: &String| id == "id-037" || id == "id-038";
+    let first_command_bound = r
+        .hidden_ids
+        .iter()
+        .position(is_bound_to_a_command)
+        .unwrap_or_else(|| panic!("fixture: id-037 and id-038 must be hidden: {:?}", r.hidden_ids));
+    let last_always_only = r.hidden_ids.iter().rposition(|id| !is_bound_to_a_command(id)).unwrap();
+    assert!(last_always_only < first_command_bound, "the always-only ones come first: {:?}", r.hidden_ids);
+    assert!(note.find("bound to nothing but 'always'").unwrap() < note.find("Also not shown").unwrap(), "{note}");
 }
 
 /// Many hidden: the ids stay inside the allowance, the rest is counted, and

@@ -26,7 +26,7 @@ pub(crate) fn long_reply_stop(session_id: &str, cwd: &Path, retry: bool) -> Stri
     .to_string()
 }
 
-/// NEW-1, the ask: a session that is due (not its first Stop, ten minutes of
+/// A session that is due (not its first Stop, ten minutes of
 /// its own) answers long without a TLDR. The Stop holds the turn with the
 /// guard's reason AND the evaluation ask with its start note, in one block;
 /// the retry of that turn holds nothing.
@@ -50,10 +50,9 @@ fn a_response_guard_block_carries_the_evaluation_ask() {
     assert_eq!(serve::usefulness::project_eval_state(&db, Some("fxp")).asked_count, 1, "asked once, counted once");
 }
 
-/// NEW-1, the count: a fresh session's first Stop is held by the guard (and
-/// is free of the ask, Q10) - it is still counted, so the session's next
-/// Stop is its second and is asked. the guard's block left the
-/// count at zero and the next Stop was "the first" again.
+/// A fresh session's first Stop is held by the guard (and is free of the
+/// ask). It is still counted, so the session's next Stop is its second and is
+/// asked.
 #[test]
 fn a_stop_held_by_the_response_guard_still_counts() {
     let dir = tempfile::tempdir().unwrap();
@@ -73,15 +72,8 @@ fn a_stop_held_by_the_response_guard_still_counts() {
     assert!(is_block(&second) && second.contains("TLDR") && second.contains("Run the THOR evaluation"), "{second}");
 }
 
-// ----------------------------------------------------------------
-//
-// C3 B2 L86: a short task session was held at its very first Stop by the
-// teeth question (rules with no current verdict from THOR's trial), work it
-// never touched. That hold now has the evaluation ask's own gates (F14,
-// Q10): never a session's first Stop in the project, and only once the
-// session has ten minutes of its own work there. And the setup, capture and
-// crowding blocks no longer starve the evaluation ask: it rides with them,
-// the way it rides with the Response Guard's block.
+// The setup, capture and crowding blocks carry the evaluation ask the way the
+// Response Guard's block does.
 
 /// A main session's `SessionStart` in `cwd`: it records where the log stood,
 /// the mark the crowding question reads what this session wrote by.
@@ -206,12 +198,3 @@ fn a_crowding_block_carries_the_evaluation_ask() {
     let state = serve::usefulness::project_eval_state(&db, Some("fxp"));
     assert_eq!((state.asked_count, state.sessions[&s].stops), (1, 2), "asked once, the Stop counted once");
 }
-
-// ---------------------------------------------------------------------------
-// A notice that does not hold the turn must never wake the model.
-// (session 615bdf12): the void notice said "this Stop
-// does not hold the turn again" and was delivered with exit 0, yet Claude
-// Code ended every Stop by answering it again, 9 times, until it overrode.
-// Cause: the notice went out with `hookSpecificOutput.additionalContext`,
-// which at Stop "continues the conversation" - a hold in everything but name.
-// ---------------------------------------------------------------------------

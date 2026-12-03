@@ -1,13 +1,7 @@
 use super::*;
 
-/// Why: measured on the live store.
-/// Session start scoped by project; this surface did not. The store holds
-/// 136 moment-bound rules owned by one business project against 66 for
-/// another and 74 global, so every action in every project drew from the
-/// whole pile and four slots decided the rest. Caught in the act: writing
-/// a Dockerfile for a NAS drew rules about a website's dev directory, an
-/// admin HTTP route and a production database wipe. Each rule correct,
-/// none of them about the work in hand.
+/// The moment surface scopes by project as session start does: a rule owned
+/// by another project never takes one of the four slots here.
 #[test]
 fn another_projects_rule_never_reaches_this_projects_moment() {
     let hits = select(&[owned_by("other", Some("acme-shop"))], &in_project(Some("thor")));
@@ -42,25 +36,15 @@ fn an_unresolvable_project_gets_the_global_tier_only() {
 
 // -------------------------------------------------- root-aware reach
 //
-// Why: measured in a real session: a
-// Rule scoped to a project, anchored at a repo-relative "README.md",
-// reached a foreign clone's own README.md sitting entirely outside the
-// project - `binding_matches` compared by bare suffix
-// (`model::normalize::target_matches`) with no notion of a root at all.
-// See `absent_guard::scoped_target_matches`'s own doc comment for the
-// three rules `select` now applies through it, and that function's own
-// test module for the unit-level cases (docs/README.md, Dir containment,
-// absolute anchors, no root resolved).
+// A rule scoped to a project and anchored at a repo-relative "README.md" does
+// not reach a foreign clone's own README.md outside the project:
+// `binding_matches` resolves the anchor against the session root through
+// `absent_guard::scoped_target_matches`, whose own tests hold the unit-level
+// cases (docs/README.md, Dir containment, absolute anchors, no root).
 //
-// THE FIXTURE DEFECT THIS ALSO FIXES: two of the three tests below used
-// to build `input.root`/`input.targets` from a hand-typed Windows
-// literal (`PathBuf::from("C:/repo")`, `"C:/elsewhere/scratch/
-// README.md"`), which is only actually rooted per `Path::has_root`/
-// `PathBuf::join` on Windows - "thor2 / linux (default)" went red on
-// commit 0c9aea8 over exactly this. See `scoped_target_matches_tests`'s
-// own module comment in `absent_guard.rs` for the full mechanism; every
-// root/target path below now comes from a real `tempfile::tempdir()`
-// instead.
+// Every root and target path below comes from a real `tempfile::tempdir()`,
+// never a hand-typed Windows literal such as `C:/repo`, which is rooted per
+// `Path::has_root` on Windows only.
 
 #[test]
 fn a_project_scoped_relative_path_anchor_never_reaches_a_file_outside_the_session_root() {
@@ -78,8 +62,8 @@ fn a_project_scoped_relative_path_anchor_never_reaches_a_file_outside_the_sessio
     );
 }
 
-/// The same rule still reaches the exact file inside its own root - the
-/// fix narrows reach, it does not blind the rule to its own project.
+/// The same rule still reaches the exact file inside its own root: the root
+/// narrows reach, it does not blind the rule to its own project.
 #[test]
 fn a_project_scoped_relative_path_anchor_still_reaches_the_exact_file_inside_the_session_root() {
     let root = tempfile::tempdir().unwrap();
@@ -91,10 +75,9 @@ fn a_project_scoped_relative_path_anchor_still_reaches_the_exact_file_inside_the
     assert_eq!(select(&[c], &input).len(), 1, "the rule must still reach its own project's own file");
 }
 
-/// A GLOBAL rule's relative anchor keeps its old, root-blind suffix reach
-/// outside the session root - there is no root to resolve it against,
-/// and a global rule about "README.md" is meant everywhere, not only
-/// inside one checkout.
+/// A GLOBAL rule's relative anchor keeps its root-blind suffix reach outside
+/// the session root: there is no root to resolve it against, and a global
+/// rule about "README.md" is meant everywhere, not only inside one checkout.
 #[test]
 fn a_global_relative_path_anchor_still_reaches_a_file_outside_the_session_root() {
     let root = tempfile::tempdir().unwrap();

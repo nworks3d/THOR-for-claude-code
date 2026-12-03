@@ -1,37 +1,13 @@
 use super::*;
 
-/// Why: "thor2 / linux (default)" went
-/// red on commit 0c9aea8 (six tests, exit 101) while the identical suite
-/// stayed green on Windows - not because `scoped_target_matches` behaves
-/// differently per platform, but because these tests must not stand in
-/// for "an absolute path" with a hand-typed Windows literal like
-/// `Path::new("C:/repo")`. This function decides "absolute or not" via
-/// `Path::has_root` and resolves a relative anchor via `PathBuf::join`,
-/// both of which parse their argument against the CURRENT platform's
-/// path grammar, exactly like `model::check::resolve_within_root`
-/// already has to account for. `has_root()` on "C:/repo" is `true` on
-/// Windows (prefix "C:" plus a root) and `false` on Linux, where a drive
-/// letter means nothing and the whole string is just two ordinary
-/// components, "C:" and "repo" - never rooted at all. Two consequences
-/// follow purely from that one platform-dependent boolean, and both are
-/// silent: (1) an item_value meant to trip the function's own
-/// `has_root()` early return (an "absolute anchor") instead falls
-/// through to the root-relative branch on Linux; (2) `root.join(that_
-/// same_literal)` REPLACES on Windows (a genuinely absolute path always
-/// does) but APPENDS on Linux (the literal is merely relative there),
-/// producing a doubled path like "C:/repo/C:/repo/README.md" that exists
-/// on neither platform. That doubled path still happens to start with
-/// the root's own text, which trips `path_is_or_contains` into the
-/// wrong branch too - the function under test was never wrong; only a
-/// literal that is not a real path on every platform was. Every fixture
-/// below that stands for a genuine absolute location now comes from
-/// `tempfile::tempdir()`, which is native-format and actually rooted on
-/// whichever platform runs the suite. `with_no_root_resolved_behaviour_
-/// is_unchanged` and `a_non_path_kind_is_unaffected_by_root_or_project`
-/// are untouched on purpose: both return before this function ever
-/// calls `has_root()`/`join` on their literal, so it is never parsed as
-/// a `Path` at all, only ever compared as an opaque string - there is no
-/// platform-dependent branch left in either one to fix.
+/// Fixtures that stand for an absolute location come from
+/// `tempfile::tempdir()`, never a hand-typed literal such as
+/// `Path::new("C:/repo")`: `scoped_target_matches` decides "absolute or not"
+/// with `Path::has_root` and resolves a relative anchor with `PathBuf::join`,
+/// and both parse their argument against the current platform's path grammar
+/// (`C:/repo` is rooted on Windows and two ordinary components on Linux). The
+/// tests that return before the function parses a literal compare it as an
+/// opaque string and keep their literals.
 ///
 /// Rule 1, and the consequence the function's own doc comment states
 /// plainly: a relative `Path` anchor resolved against the root must
@@ -72,8 +48,7 @@ fn a_relative_path_anchor_no_longer_matches_a_same_named_file_in_a_different_dir
 /// path (`C:/repo/deploy/...`), which never starts with a bare relative
 /// anchor (`deploy`). Resolving both against the same root is what makes
 /// a repo-relative `Dir` anchor reach a real, absolute touched file at
-/// all - proven by reverting this function to a bare `target_matches`
-/// call, which fails exactly this test.
+/// all.
 #[test]
 fn a_relative_dir_anchor_still_reaches_a_nested_file_inside_the_root() {
     let root = tempfile::tempdir().unwrap();
@@ -100,8 +75,7 @@ fn a_relative_dir_anchor_still_reaches_a_nested_file_inside_the_root() {
     );
 }
 
-/// Rule 2, the defect's own shape at this function's level: a
-/// relative anchor is relative to a root the touched file is not even
+/// Rule 2: a relative anchor is relative to a root the touched file is not even
 /// in, so a PROJECT-SCOPED item can never reach it there.
 #[test]
 fn a_relative_anchor_on_a_project_scoped_item_never_reaches_a_file_outside_the_root() {
@@ -137,8 +111,8 @@ fn a_relative_anchor_on_a_global_item_still_reaches_outside_the_root() {
     ));
 }
 
-/// "Absolute anchors compare as today" - proven two ways: (1) a project
-/// root must never turn a project-scoped item's own exact, absolute
+/// Absolute anchors compare as they always did, two ways: (1) a project
+/// root never turns a project-scoped item's own exact, absolute
 /// anchor into a non-match just because it sits outside that root (Rule
 /// 2 is about RELATIVE anchors only, decided via `Path::has_root` before
 /// project scope is even consulted); (2) the SUFFIX reach an absolute

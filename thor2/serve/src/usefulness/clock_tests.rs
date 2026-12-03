@@ -1,5 +1,4 @@
-//! (B8, cadence, D13): the project's work clock, the cadence switch
-//! and the weekly floor.
+//! The project's work clock, the cadence switch and the weekly floor.
 
 use super::*;
 use model::item::{Binding, Item, Kind, TargetKind};
@@ -43,7 +42,7 @@ fn valid_evaluation(store: &mut EventStore, root: &Path, project: &str, days_ago
 
 // ------------------------------------------------------------ the clock
 
-/// B8: two sessions working side by side in one project advance the
+/// Two sessions working side by side in one project advance the
 /// project's clock once - every gap is measured from the PROJECT's previous
 /// event, whichever session made it - while each session keeps its own.
 #[test]
@@ -57,8 +56,12 @@ fn project_clock_counts_parallel_sessions_once() {
     assert_eq!(state.work.accrued_secs, 5 * MIN, "the project: five one-minute gaps, counted once");
     assert_eq!(state.sessions[S1].accrued_secs, 4 * MIN, "S1's own: two two-minute gaps");
     assert_eq!(state.sessions[S2].accrued_secs, 4 * MIN, "S2's own: two two-minute gaps");
-    // Two sessions one after the other add up (R17.1 in miniature): 40
-    // minutes of S1, then 25 of S2, is 65 minutes of project work.
+}
+
+/// Two sessions one after the other add up: 40 minutes of S1, then 25 of S2,
+/// is 65 minutes of project work, though neither session alone passes an hour.
+#[test]
+fn project_clock_adds_up_sessions_that_follow_each_other() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     for i in 0..=20 {
@@ -149,8 +152,8 @@ fn an_old_sidecar_starts_the_project_clock_from_its_largest_session() {
 fn the_shipped_cadence_follows_the_plan() {
     assert_eq!(cadence_for(crate::plan::Plan::Small), EvalCadence::Weekly);
     assert_eq!(cadence_for(crate::plan::Plan::Max), EvalCadence::WeeklyUnlessRot);
-    assert!(!eval_debt_owed(EvalCadence::Weekly, 61, Some(NOW - 2 * DAY), NOW, false));
-    assert!(eval_debt_owed(EvalCadence::Weekly, 61, Some(NOW - 8 * DAY), NOW, false));
+    assert!(!eval_debt_owed(EvalCadence::Weekly, EVAL_FIRST_WORK_MINUTES + 1, Some(NOW - 2 * DAY), NOW, false));
+    assert!(eval_debt_owed(EvalCadence::Weekly, EVAL_FIRST_WORK_MINUTES + 1, Some(NOW - 8 * DAY), NOW, false));
 }
 
 /// WeeklyUnlessRot on a clean project: a two-day-old valid evaluation keeps
@@ -160,9 +163,9 @@ fn the_shipped_cadence_follows_the_plan() {
 fn weekly_mode_is_quiet_for_a_clean_project() {
     let weekly = EvalCadence::WeeklyUnlessRot;
     assert!(!eval_debt_owed(weekly, 600, Some(NOW - 2 * DAY), NOW, false), "no repeat in weekly mode");
-    assert!(eval_debt_owed(weekly, 61, Some(NOW - 8 * DAY), NOW, false));
-    assert!(!eval_debt_owed(weekly, 59, Some(NOW - 8 * DAY), NOW, false), "still an hour of work first");
-    assert!(eval_debt_owed(weekly, 61, None, NOW, false), "never evaluated: due after an hour");
+    assert!(eval_debt_owed(weekly, EVAL_FIRST_WORK_MINUTES + 1, Some(NOW - 8 * DAY), NOW, false));
+    assert!(!eval_debt_owed(weekly, EVAL_FIRST_WORK_MINUTES - 1, Some(NOW - 8 * DAY), NOW, false), "still an hour of work first");
+    assert!(eval_debt_owed(weekly, EVAL_FIRST_WORK_MINUTES + 1, None, NOW, false), "never evaluated: due after an hour");
 
     // End to end on a store: a valid evaluation two days old, nothing owed -
     // both plans are quiet.
@@ -185,8 +188,8 @@ fn weekly_mode_is_quiet_for_a_clean_project() {
 #[test]
 fn weekly_mode_goes_daily_on_rot_on_max_only() {
     let weekly = EvalCadence::WeeklyUnlessRot;
-    assert!(eval_debt_owed(weekly, 61, Some(NOW - 2 * DAY), NOW, true));
-    assert!(!eval_debt_owed(weekly, 61, Some(NOW - 10 * 3600), NOW, true), "inside a day even rot waits");
+    assert!(eval_debt_owed(weekly, EVAL_FIRST_WORK_MINUTES + 1, Some(NOW - 2 * DAY), NOW, true));
+    assert!(!eval_debt_owed(weekly, EVAL_FIRST_WORK_MINUTES + 1, Some(NOW - 10 * 3600), NOW, true), "inside a day even rot waits");
 
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
@@ -207,7 +210,7 @@ fn weekly_mode_goes_daily_on_rot_on_max_only() {
 
 // -------------------------------------------------------- the weekly floor
 
-/// D13: the floor reads the log only - no sidecar is even consulted. Served
+/// The floor reads the log only - no sidecar is even consulted. Served
 /// items of the project from a Claude Code session in the last seven days,
 /// and no valid evaluation in seven days, make it due; activity only older
 /// than that, activity only from a session that is not Claude Code's, or a
@@ -248,7 +251,7 @@ fn the_weekly_floor_reads_the_log_only() {
     valid_evaluation(&mut store, root.path(), "fxp", 3);
     served(&mut store, S1, 1);
     assert!(!weekly_floor_due(&store, "fxp", now), "a valid evaluation three days old");
-    let mut store = EventStore::new(&tempfile::tempdir().unwrap().path().join("thor.db")).unwrap();
+    let mut store = EventStore::new(&dir.path().join("second.db")).unwrap();
     model::store::declare(&mut store, "fixture", "fixture", "fixture", &rule("fx-rule", "fxp")).unwrap();
     valid_evaluation(&mut store, root.path(), "fxp", 8);
     served(&mut store, S2, 1);
@@ -273,7 +276,7 @@ fn a_write_is_dated_by_the_served_item_before_it() {
     assert!(any && sessions.contains(S1), "written after an event of yesterday: {sessions:?}");
 }
 
-/// Part G, the rot signals THOR keeps beside the store: an open THOR bug
+/// The rot signals THOR keeps beside the store: an open THOR bug
 /// candidate is rot on any project (and ends once the candidate is reported),
 /// and a sweep that never ran flags nothing.
 #[test]
