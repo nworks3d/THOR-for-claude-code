@@ -567,3 +567,30 @@ fn a_trigger_names_the_binding_it_reached() {
     assert_eq!(crate::rank::resolve_place(&item, "command:git push").unwrap(), "command:git push");
     assert!(crate::rank::resolve_place(&item, "src/zzz.rs").unwrap_err().contains("command:git push"));
 }
+
+/// The session start, the overflow pins and the doctor's standing block select pinned notes only, and
+/// decay never retires a pinned note, so none of them filters through `retain_live`.
+#[test]
+fn what_the_session_start_selects_is_never_retired_by_decay() {
+    let overflow = {
+        let mut item = pinned("over-1");
+        item.tags.push(model::store::OVERFLOW_PIN_TAG.to_string());
+        item
+    };
+    let candidates: Vec<crate::live::LiveItem> = [pinned("pin-1"), overflow, bound("moment-1")]
+        .into_iter()
+        .map(|item| crate::live::LiveItem { id: item.id.clone(), item })
+        .collect();
+    let mut noise = HashMap::new();
+    for id in ["pin-1", "over-1", "moment-1"] {
+        noise.insert(id.to_string(), NoiseTally::placeless(NOISE_MARKS_BEFORE_STALE * 50));
+    }
+    let decay = DecayContext { ever_marked_useful: HashSet::new(), noise, flow_off: HashSet::new() };
+    let selected = crate::session_start::select(&candidates, None);
+    let selected_overflow = crate::session_start::select_overflow(&candidates, None);
+    assert_eq!(selected.len() + selected_overflow.len(), 2, "only the pinned notes are selected");
+    for ranked in selected.iter().chain(&selected_overflow) {
+        assert!(!decay.is_stale(&ranked.item), "{} is pinned, so decay must not retire it", ranked.id);
+    }
+    assert!(decay.is_stale(&bound("moment-1")), "a note bound to a place does decay, which is why the surfaces that select those filter");
+}

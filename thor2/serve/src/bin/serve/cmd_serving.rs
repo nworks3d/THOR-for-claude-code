@@ -129,8 +129,7 @@ pub(crate) fn cmd_session_start(db_path: &Path, project: Option<&str>) {
     let store = open_store_or_die(db_path);
     println!("project: {}", project.unwrap_or("(none - global only)"));
     let candidates = serve::live::always_candidates(&store);
-    let decay = DecayContext::load(&store);
-    let items = serve::decay::retain_live(session_start::select(&candidates, project), &decay);
+    let items = session_start::select(&candidates, project);
     match session_start::render(&items) {
         Some(block) => println!("{block}"),
         None => println!("(no standing rules apply)"),

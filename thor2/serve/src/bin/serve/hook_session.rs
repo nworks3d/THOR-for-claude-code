@@ -49,12 +49,11 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     }
 
     let candidates = serve::live::always_candidates(&store);
-    let decay = DecayContext::load(&store);
     // A headless session (`claude -p`) is not served what is written for
     // the owner's interactive chat (`session_start::INTERACTIVE_ONLY_TAG`).
     let kind = session_kind(&payload);
     let (items, left_out) = session_start::split_for_session_start(
-        serve::decay::retain_live(session_start::select(&candidates, folder_project.as_deref()), &decay),
+        session_start::select(&candidates, folder_project.as_deref()),
         kind.headless,
     );
     if !no_record {
@@ -307,9 +306,8 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
     let eval_note = {
         serve::trace::point("prompt: before the overflow pins");
         let overflow = serve::live::always_candidates(&store);
-        let decay = DecayContext::load(&store);
         let (items, _) = session_start::split_for_session_start(
-            serve::decay::retain_live(session_start::select_overflow(&overflow, folder_project.as_deref()), &decay),
+            session_start::select_overflow(&overflow, folder_project.as_deref()),
             session_kind(&payload).headless,
         );
         let fresh = serve::repeat::unseen(db_path, &reader, &items);
