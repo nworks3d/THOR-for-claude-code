@@ -199,7 +199,7 @@ mod tests {
             severity: None,
             project: None,
             tags: vec![format!("source:{source}")],
-            expires: Some("2027-01-01".to_string()),
+            expires: Some(crate::test_fixtures::FAR_FUTURE_EXPIRY.to_string()),
             key: None,
             falsifier: None,
             check: None,
@@ -381,7 +381,7 @@ mod tests {
         let cases: Vec<(&str, Item)> = vec![
             ("text_over_char_limit", Item { text: "x".repeat(model::gate::MAX_TEXT_CHARS + 1), ..good_rule("mig-ground-1") }),
             ("archive_kind_with_a_binding", Item { bindings: vec![Binding::Always], ..good_report("mig-ground-2", "fixture-e") }),
-            ("expires_on_a_kind_that_never_expires", Item { expires: Some("2027-01-01".to_string()), ..good_rule("mig-ground-3") }),
+            ("expires_on_a_kind_that_never_expires", Item { expires: Some(crate::test_fixtures::FAR_FUTURE_EXPIRY.to_string()), ..good_rule("mig-ground-3") }),
             (
                 "target_empty_value",
                 Item { bindings: vec![Binding::Target { kind: TargetKind::Path, value: String::new() }], ..good_rule("mig-ground-5") },

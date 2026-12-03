@@ -184,6 +184,10 @@ pub mod write_guard;
 pub mod usefulness;
 #[cfg(test)]
 pub(crate) mod test_fixtures;
+/// The expiry date every test fixture Report carries: far enough away that no
+/// test ever meets an expired fixture, and one name for it across the crate.
+#[cfg(any(test, feature = "test-support"))]
+pub const FAR_FUTURE_EXPIRY: &str = "2999-12-31";
 #[cfg(feature = "semantic")]
 pub mod vectors;
 pub mod volume;
