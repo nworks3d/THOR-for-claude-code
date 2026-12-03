@@ -315,3 +315,25 @@ fn after_a_compaction_the_first_tool_call_carries_the_owners_last_messages_once(
     let prompt = hook("UserPromptSubmit", serde_json::json!({ "prompt": "the question is still the same" }));
     assert!(prompt.contains("just summarized") && prompt.contains("not the same print again"), "{prompt}");
 }
+
+/// A start after a compaction on a healthy store says nothing to the person: everything THOR
+/// adds at a session start is written for the assistant (`additionalContext`), and the person's
+/// own channel (`systemMessage`) stays empty unless something needs doing.
+#[test]
+fn a_compact_start_on_a_healthy_store_shows_the_person_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("store.db");
+    std::fs::write(dir.path().join(".thor-project"), "healthy-test\n").unwrap();
+    seed_store(&db_path, "g5");
+
+    for source in ["compact", "startup", "resume"] {
+        let payload = session_start_payload(serde_json::json!({"source": source, "cwd": dir.path().to_string_lossy()}));
+        let (status, stdout, stderr) = run_hook(&db_path, &payload);
+        assert_eq!(status.code(), Some(0));
+        assert!(stderr.is_empty(), "{source}: {}", String::from_utf8_lossy(&stderr));
+        let json: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+        let person = json.get("systemMessage").and_then(|m| m.as_str()).unwrap_or("");
+        assert!(person.is_empty(), "{source}: the person was shown {person:?}");
+        assert!(json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("standing rule g5"), "{source}");
+    }
+}
