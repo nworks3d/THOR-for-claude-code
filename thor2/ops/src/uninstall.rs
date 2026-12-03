@@ -534,6 +534,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "crowding-debt-state.json",
     "debt-holders.json",
     "decay-notice.stamp",
+    "delivery-write-failures.json",
     "eval-ask-cache.json",
     "eval-command-names.txt",
     "eval-debt-state.json",

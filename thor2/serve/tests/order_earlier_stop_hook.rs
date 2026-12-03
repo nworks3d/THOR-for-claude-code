@@ -330,6 +330,8 @@ fn a_tidy_run_after_the_persons_yes_settles_it_but_not_before_their_answer() {
     t2.extend(proposal_lines("2026-03-02T10:03:00Z"));
     t2.push(person("2026-03-02T10:04:00Z", "yes please, all of it"));
     f.write_transcript(&t2);
+    // The whole conversation was replaced by one of the same length: forget where the last read stopped.
+    std::fs::remove_file(f.db().parent().unwrap().join(serve::transcript_cursor::FILE_NAME)).unwrap();
     assert!(f.stop().is_null());
     assert!(!f.live(ORDER_NOTE_ID));
     // And once settled the hold is gone for good.
