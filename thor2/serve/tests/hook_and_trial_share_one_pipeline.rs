@@ -13,7 +13,7 @@
 //! Three things are held here:
 //! - the compiled `serve hook --no-record` prints exactly the golden output
 //!   for every case, and there is a golden file for every case and a case for
-//!   every golden file;
+//!   every golden file (an orphan golden file fails the comparison too);
 //! - `guard_verdict::pre_tool`, called directly on the same store with the
 //!   same payload, refuses exactly where the golden output refuses, names the
 //!   same rule, and words it the same (a held hook call keeps no marker, so
@@ -57,10 +57,11 @@ fn golden_files(dir: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// Run every case through the compiled hook and compare with the golden files
-/// in `golden`. Returns one line per case that differs (named first), one per
-/// case without a golden file, and one per golden file without a case.
-fn differential(golden: &Path) -> Vec<String> {
+/// Run every case through the compiled hook (only the case whose golden file is
+/// named `only`, when given) and compare with the golden files in `golden`.
+/// Returns one line per case that differs (named first), one per case without a
+/// golden file, and one per golden file without a case.
+fn differential(golden: &Path, only: Option<&str>) -> Vec<String> {
     let base = tempfile::Builder::new().prefix("hookgolden").tempdir().unwrap();
     let payloads = base.path().join("payloads");
     let mut problems = Vec::new();
@@ -70,6 +71,9 @@ fn differential(golden: &Path) -> Vec<String> {
             let name = case.file_name();
             assert_eq!(case.fixture, fixture.name, "{name}: a case runs against the fixture it names");
             assert!(cases.insert(name.clone()), "two cases share the golden file name {name}");
+            if only.is_some_and(|only| only != name) {
+                continue;
+            }
             let (code, stdout, stderr) = fixtures::run_hook(serve_exe(), &fixture.db, &payloads, case);
             if !stderr.is_empty() {
                 problems.push(format!("{name}: the hook wrote to stderr: {stderr}"));
@@ -90,7 +94,7 @@ fn differential(golden: &Path) -> Vec<String> {
 
 #[test]
 fn the_hook_prints_exactly_what_the_golden_files_record() {
-    let problems = differential(&golden_dir());
+    let problems = differential(&golden_dir(), None);
     assert!(
         problems.is_empty(),
         "the hook no longer says what its golden files record. \
@@ -174,7 +178,8 @@ fn pre_tool_decides_exactly_what_the_hook_printed() {
 }
 
 /// The control of the comparison: one that still passes with a golden file
-/// changed would be comparing the pipeline with itself.
+/// changed would be comparing the pipeline with itself. Only the changed
+/// file's case is run, which is all the control needs.
 #[test]
 fn one_changed_golden_byte_is_named() {
     let copy = tempfile::tempdir().unwrap();
@@ -191,7 +196,7 @@ fn one_changed_golden_byte_is_named() {
     bytes[middle] ^= 0x01;
     std::fs::write(&path, bytes).unwrap();
 
-    let problems = differential(copy.path());
+    let problems = differential(copy.path(), Some(&changed));
     assert_eq!(problems.len(), 1, "exactly the changed case must differ: {problems:#?}");
     assert!(problems[0].starts_with(&format!("{changed}: differs")), "the difference must name {changed}: {problems:#?}");
 }

@@ -2,11 +2,10 @@
 //! that EVERYTHING was checked ("Ik heb alles nagekeken: de cijfers kloppen")
 //! when the reply does not say what was covered.
 //!
-//! Why: (observed in three test sessions): the
-//! assistant passed on a helper's report and wrote that it had checked
-//! everything after ONE partial look. `checked-claim-needs-evidence` stays
-//! quiet there, because the turn did contain one command. This rule does not
-//! ask whether the turn looked at something; it asks whether the claim is
+//! A reply that passes on a helper's report and says everything was checked
+//! after ONE partial look is held. `checked-claim-needs-evidence` stays quiet
+//! there, because the turn did contain one command. This rule does not ask
+//! whether the turn looked at something; it asks whether the claim is
 //! absolute and unscoped. It is judged through the guard's own
 //! `guard_verdict` against the rulebook exactly as shipped.
 
@@ -90,9 +89,9 @@ fn an_ordinary_reply_is_left_alone() {
     assert!(!held("Nagekeken: het bestand is 12 KB groot en eindigt op een nieuwe regel."));
 }
 
-/// The shapes the first real-reply replay held wrongly: a state
-/// the assistant promises to check later, a claim that names what it covers,
-/// and a status line whose list label already says what it is about.
+/// Replies that are not an absolute claim: a state the assistant promises to
+/// check later, a claim that names what it covers, and a status line whose
+/// list label already says what it is about.
 #[test]
 fn a_future_or_conditional_mention_is_not_a_claim() {
     for message in [

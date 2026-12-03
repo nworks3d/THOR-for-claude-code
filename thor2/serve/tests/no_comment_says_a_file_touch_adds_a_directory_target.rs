@@ -1,21 +1,16 @@
-//! A guard against one defect class: a comment that describes a mechanism the
-//! code does not have, believed by the next reader and relied on to justify a
-//! change.
+//! No source comment of the workspace claims that a file touch adds a
+//! directory target.
 //!
-//! The claim it pins: a comment in `model/src/store/mod.rs` once said that
-//! "every serving surface builds its input with `ServeInput::add_file`, which
-//! adds a Path target AND a Dir target for the same touch". `add_file` pushes one
-//! target, a Path, and a crowding rule that decides a REFUSAL was built on the
-//! sentence. So the code must keep not adding a Dir target, and no comment may
-//! say it does.
-//!
-//! Nothing here checks prose in general - that is not mechanisable. The code
-//! half runs `add_file` and reads the targets it produced; the prose half reads
-//! every crate's source.
+//! `ServeInput::add_file` pushes one target, a Path, and the crowding rules of
+//! `model::store` decide a REFUSAL on that fact. So the code half runs
+//! `add_file` and reads the targets it produced, and the prose half reads
+//! every crate's source for the one sentence that says otherwise ("a path
+//! target and a dir target for the same touch"). Prose in general is not
+//! checked: that is not mechanisable.
 
 #[path = "common/source_walk.rs"]
 mod source_walk;
-use source_walk::rs_files;
+use source_walk::{rs_files, WORKSPACE_CRATES};
 
 use model::item::TargetKind;
 use serve::input::ServeInput;
@@ -41,7 +36,7 @@ fn add_file_adds_a_path_target_and_no_directory_target() {
     assert!(kinds.contains(&&TargetKind::Path), "add_file must add a Path target: {:?}", input.targets);
     assert!(
         !kinds.contains(&&TargetKind::Dir),
-        "add_file adds a Dir target. That is a real design change, not a tidy-up: every crowding          decision in model::store assumes it does not, and a Dir-bound item is unservable at a file          touch because of it. Revisit pool_rivals and capacity in the same change, then update this          test on purpose. Targets were: {:?}",
+        "add_file adds a Dir target. That is a real design change, not a tidy-up: every crowding decision in model::store assumes it does not, and a Dir-bound item is unservable at a file touch because of it. Revisit pool_rivals and capacity in the same change, then update this test on purpose. Targets were: {:?}",
         input.targets
     );
 }
@@ -53,7 +48,7 @@ fn add_file_adds_a_path_target_and_no_directory_target() {
 fn no_comment_claims_a_touch_adds_a_directory_target() {
     let mut files = Vec::new();
     let root = workspace_root();
-    for crate_dir in ["core", "intent", "model", "serve", "codeindex", "mcp", "ops"] {
+    for crate_dir in WORKSPACE_CRATES {
         files.extend(rs_files(&root.join(crate_dir)));
     }
     assert!(!files.is_empty(), "the workspace crates must be readable");
@@ -67,7 +62,7 @@ fn no_comment_claims_a_touch_adds_a_directory_target() {
     for file in &files {
         let src = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{} must be readable: {e}", file.display()));
         // This file itself quotes the claim, on purpose, to name it.
-        if file.file_name().is_some_and(|n| n == "a_comment_never_claims_what_the_code_does_not_do.rs") {
+        if file.file_name().is_some_and(|n| n == "no_comment_says_a_file_touch_adds_a_directory_target.rs") {
             continue;
         }
         let flat = src

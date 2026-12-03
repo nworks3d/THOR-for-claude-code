@@ -3,18 +3,19 @@
 //! unit on token boundaries, and judges each segment under the project it
 //! runs in.
 //!
-//! Why: measured on the owner's own transcripts
-//! A rule bound to `docker exec` refused only the bare
-//! `docker exec <container> node -e ...`, and let the same call through
-//! after `cd /srv &&`, behind `ssh host "..."`, in `$(...)`, in a loop or
-//! under `sudo -u root` - about half of the real calls it was written for.
-//! Commit trailers fed on a heredoc passed every attribution rule. And a
-//! literal matched anywhere, so `--force` refused `--force-with-lease`.
+//! A rule bound to `docker exec` refuses the call after `cd /srv &&`, behind
+//! `ssh host "..."`, in `$(...)`, in a loop or under `sudo -u root`, not only
+//! the bare `docker exec <container> node -e ...`. Commit trailers fed on a
+//! heredoc meet every attribution rule. A literal matches on token boundaries
+//! only, so `--force` never refuses `--force-with-lease`.
 //!
-//! RED = the hook prints a block naming the rule and the literal; GREEN = no
-//! decision on stdout. Every fixture rule is stored through the real write
-//! gate. The hook runs with `--no-record`, so no case leaves a marker that
-//! changes the wording of the next.
+//! RED = a block naming the rule and the literal; GREEN = no decision. Every
+//! fixture rule is stored through the real write gate. Each case is judged in
+//! process by `guard_verdict::pre_tool`; the first case of every fixture also
+//! goes through the real compiled `serve hook --no-record` and must get the
+//! same decision, so the door itself is exercised once per test. A case that
+//! reads the hook's own output (a served rule, the hook wall, a very deep
+//! nest) is spawned.
 
 mod common;
 #[path = "common/rules.rs"]
@@ -25,13 +26,12 @@ mod checkout;
 #[path = "common/named.rs"]
 mod named;
 use named::named;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod serve_hook;
 
 use model::item::{Binding, Check, Item, Severity, TargetKind};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn rule(id: &str, anchors: &[&str], project: Option<&str>, check: Check) -> Item {
     Item {
@@ -57,6 +57,8 @@ struct Fixture {
     db: PathBuf,
     alpha: PathBuf,
     beta: PathBuf,
+    /// Whether the real hook has already been compared with the in-process verdict.
+    door_checked: Cell<bool>,
 }
 
 /// A store holding `items` (through the real write gate) beside two
@@ -73,33 +75,44 @@ fn fixture(items: &[Item]) -> Fixture {
         model::store::declare(&mut store, "door", "door", "door-fixture", &named(item))
             .unwrap_or_else(|e| panic!("the write gate refused fixture {}: {e:?}", item.id));
     }
-    Fixture { _tmp: tmp, db, alpha, beta }
+    Fixture { _tmp: tmp, db, alpha, beta, door_checked: Cell::new(false) }
 }
 
-/// Run the hook on one call; returns stdout. The payload goes through a file,
-/// never inline.
+const SESSION: &str = "door-session";
+
+/// Run the real `serve hook --no-record` on one call; returns stdout.
 fn hook(fx: &Fixture, cwd: &Path, tool: &str, command: &str) -> String {
     let payload = serde_json::json!({
         "hook_event_name": "PreToolUse",
-        "session_id": "door-session",
+        "session_id": SESSION,
         "cwd": cwd.to_string_lossy(),
         "tool_name": tool,
         "tool_input": {"command": command},
     });
-    let file = fx.db.with_file_name(format!("payload-{}.json", std::process::id()));
-    std::fs::write(&file, payload.to_string()).unwrap();
-    let out = serve_command()
-        .arg("--db")
-        .arg(&fx.db)
-        .arg("hook")
-        .arg("--no-record")
-        .stdin(Stdio::from(std::fs::File::open(&file).unwrap()))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .expect("spawn serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    serve_hook::hook(&fx.db).arg("--no-record").run(payload).stdout_ok()
+}
+
+/// The reason `guard_verdict::pre_tool` refuses the call with, resolving the
+/// session's project and root the way the hook does before it asks.
+fn judged(fx: &Fixture, cwd: &Path, tool: &str, command: &str) -> Option<String> {
+    let store = thor_core::event_store::EventStore::open_read_only(&fx.db).unwrap();
+    let folder = serve::project::resolve_project(cwd);
+    let project = serve::project::session_project(&fx.db, SESSION, Some(cwd));
+    let root = serve::project::guard_root(&store, Some(cwd), folder.as_deref(), project.as_deref());
+    let input = serde_json::json!({ "command": command });
+    let judgement = serve::guard_verdict::pre_tool(&store, tool, Some(&input), project.as_deref(), root.as_deref(), Some(cwd), None);
+    judgement.verdict.map(|v| v.reason)
+}
+
+/// The refusal reason of a call: judged in process, and for the first call of
+/// a fixture also run through the real hook, which must say the same.
+fn refusal(fx: &Fixture, cwd: &Path, tool: &str, command: &str) -> Option<String> {
+    let reason = judged(fx, cwd, tool, command);
+    if !fx.door_checked.replace(true) {
+        let out = hook(fx, cwd, tool, command);
+        assert_eq!(block_reason(&out), reason, "the hook and pre_tool must decide alike on {command:?}\n{out}");
+    }
+    reason
 }
 
 fn block_reason(out: &str) -> Option<String> {
@@ -107,19 +120,33 @@ fn block_reason(out: &str) -> Option<String> {
     (v.get("decision") == Some(&serde_json::json!("block"))).then(|| v["reason"].as_str().unwrap_or("").to_string())
 }
 
-fn red(fx: &Fixture, cwd: &Path, tool: &str, command: &str, id: &str, literal: &str) {
-    let out = hook(fx, cwd, tool, command);
-    let reason = block_reason(&out).unwrap_or_else(|| panic!("must be refused: {command:?}\n{out}"));
+fn assert_red(reason: Option<String>, command: &str, id: &str, literal: &str) {
+    let reason = reason.unwrap_or_else(|| panic!("must be refused: {command:?}"));
     assert!(reason.contains(&format!("[THOR] rule {id} ")), "must name {id}: {reason}");
     assert!(reason.contains(literal), "must name the matched {literal:?}: {reason}");
 }
 
+fn red(fx: &Fixture, cwd: &Path, tool: &str, command: &str, id: &str, literal: &str) {
+    assert_red(refusal(fx, cwd, tool, command), command, id, literal);
+}
+
 fn green(fx: &Fixture, cwd: &Path, tool: &str, command: &str) {
+    let reason = refusal(fx, cwd, tool, command);
+    assert!(reason.is_none(), "must pass: {command:?}\n{reason:?}");
+}
+
+/// `red` through the real hook alone, for a call too deep to judge on a test thread.
+fn red_by_hook(fx: &Fixture, cwd: &Path, tool: &str, command: &str, id: &str, literal: &str) {
+    assert_red(block_reason(&hook(fx, cwd, tool, command)), command, id, literal);
+}
+
+/// `green` through the real hook alone.
+fn green_by_hook(fx: &Fixture, cwd: &Path, tool: &str, command: &str) {
     let out = hook(fx, cwd, tool, command);
     assert!(block_reason(&out).is_none(), "must pass: {command:?}\n{out}");
 }
 
-// ------------------------------------------------------------------ 5a
+// ---------------------------------------------------- compound shapes
 
 #[test]
 fn the_prod_container_rule_reaches_every_compound_shape() {
@@ -308,9 +335,8 @@ fn an_anchor_written_with_quotes_still_reaches_its_own_command() {
     red(&fx, &a, "Bash", "cd /srv && bws run -- 'node server.js' --watch", "door-quoted", "--watch");
 }
 
-/// The measured false block before the door, in a neutral form: the
-/// upload rule refused a PowerShell line whose `gh release view` was only a
-/// look, because a LATER command of the line named the release folder.
+/// The upload rule never refuses a PowerShell line whose `gh release view` is
+/// only a look, even when a LATER command of the line names the release folder.
 #[test]
 fn the_upload_rule_no_longer_refuses_a_look_followed_by_a_local_copy() {
     let fx = fixture(&[rule("door-upload", &["gh release"], None, forbidden(&["target/release", "target\\release"]))]);
@@ -326,7 +352,7 @@ fn the_upload_rule_no_longer_refuses_a_look_followed_by_a_local_copy() {
     red(&fx, &a, "Bash", "gh release upload v1 ./target/release/tool.exe", "door-upload", "target/release");
 }
 
-// ------------------------------------------------------------------ 5b
+// ------------------------------------------------ requires rules
 
 #[test]
 fn a_requires_rule_reaches_the_compound_and_ssh_shapes() {
@@ -376,7 +402,7 @@ fn a_pure_help_call_is_never_refused_by_a_requires_rule() {
     green(&fx, &a, "Bash", "install -m 644 a b");
 }
 
-// ------------------------------------------------------------------ 5c
+// ------------------------------------------------ per-segment project
 
 #[test]
 fn a_segment_run_in_another_checkout_is_judged_by_that_checkouts_rules() {
@@ -424,18 +450,14 @@ fn a_segment_run_in_another_checkout_is_judged_by_that_checkouts_rules() {
     );
 }
 
-/// The stated price of keeping a `cd` from being an exit, pinned: a command
-/// whose effect depends on its folder, run in a folder of no known project,
-/// is judged under the session's project. A scratch repository is a real one
-/// here (`git init` makes a `.git`, and its folder name then resolves as a
-/// project of its own), and so is a folder whose marker names a project this
-/// store has never heard of: neither is a project the memory knows, so
-/// neither silences alpha's rules - alpha's irreversible container rule still
-/// refuses there. the price is lower for `git` alone, which
-/// acts on the repository that holds its folder: a push in such a repository
-/// is not a push of alpha (a scratch repository, or another repository the
-/// memory knows nothing of). A folder in no repository at all keeps the
-/// session's project for git too.
+/// A command whose effect depends on its folder, run in a folder of no known
+/// project, is judged under the session's project. A scratch repository counts
+/// as such a folder (its `.git` makes its folder name resolve as a project of
+/// its own), and so does a folder whose marker names a project this store has
+/// never heard of: neither silences alpha's rules, and alpha's irreversible
+/// container rule still refuses there. `git` alone acts on the repository that
+/// holds its folder, so a push in such a repository is not a push of alpha. A
+/// folder in no repository at all keeps the session's project for git too.
 #[test]
 fn the_stated_price_a_folder_of_no_known_project_is_judged_under_the_session() {
     let fx = fixture(&[
@@ -466,17 +488,19 @@ fn the_stated_price_a_folder_of_no_known_project_is_judged_under_the_session() {
         );
     }
     // A push run in gamma's repository is not alpha's, known or not - and gamma's own rules apply once known.
+    let gamma = stranger.to_string_lossy().replace('\\', "/");
+    green(&fx, &a, "Bash", &format!("cd {gamma} && git push --force origin main"));
     let mut store = thor_core::event_store::EventStore::open_existing(&fx.db).unwrap();
-    model::store::declare(&mut store, "door", "door", "door-fixture", &named(&rule("gamma-note", &["make"], Some("gamma"), forbidden(&["--gamma"]))))
+    model::store::declare(&mut store, "door", "door", "door-fixture", &named(&rule("gamma-no-force", &["git push"], Some("gamma"), forbidden(&["--force"]))))
         .unwrap();
     drop(store);
-    green(&fx, &a, "Bash", &format!("cd {} && git push -q origin main", stranger.to_string_lossy().replace('\\', "/")));
+    green(&fx, &a, "Bash", &format!("cd {gamma} && git push -q origin main"));
+    red(&fx, &a, "Bash", &format!("cd {gamma} && git push --force origin main"), "gamma-no-force", "--force");
 }
 
 /// A `cd` that did not take effect never moves a command out of the
-/// session's project - the measured exit: `(cd../beta) && git
-/// push` pushed alpha, was judged as run in beta, and alpha's push ban only
-/// advised. A `cd` in a subshell ends with it, a `cd` in a pipeline or sent
+/// session's project: `(cd ../beta) && git push` pushes alpha, so alpha's push
+/// ban refuses it. A `cd` in a subshell ends with it, a `cd` in a pipeline or sent
 /// to the background never takes effect, a `cd` after `&&`/`||` or inside an
 /// `if` or a loop may not have run, and a `cd` into a folder that is not
 /// there fails and leaves the command where it was. Each keeps alpha's rule.
@@ -514,9 +538,8 @@ fn a_cd_that_did_not_take_effect_never_moves_a_command_out_of_the_session() {
 }
 
 /// The place a `cd` names travels with what runs there, into a wrapper too,
-/// and ends with the subshell it was typed in: the measured false block was
-/// `(cd //nas-share/... && ls) && git reset --hard`, refused although the
-/// reset runs outside the share.
+/// and ends with the subshell it was typed in: `(cd //nas-share/... && ls) &&
+/// git reset --hard` is not refused, because the reset runs outside the share.
 #[test]
 fn the_place_of_a_cd_reaches_into_a_wrapper_and_ends_with_its_subshell() {
     let fx = fixture(&[rule("door-place", &["git reset"], None, forbidden(&["acme-prod", "nas-share"]))]);
@@ -542,26 +565,24 @@ fn a_crafted_nest_never_crashes_the_hook() {
     let a = fx.alpha.clone();
     let bad = "docker exec acme-prod node -e 1";
     let nest = format!(": {}{}", "$(".repeat(20_000), ")".repeat(20_000));
-    red(&fx, &a, "Bash", &format!("{bad}; {nest}"), "door-prod", "acme-prod node -e");
-    red(&fx, &a, "Bash", &format!("{nest}; {bad}"), "door-prod", "acme-prod node -e");
-    red(&fx, &a, "Bash", &format!("{bad}; : {}{}", "<(".repeat(20_000), ")".repeat(20_000)), "door-prod", "acme-prod node -e");
+    red_by_hook(&fx, &a, "Bash", &format!("{bad}; {nest}"), "door-prod", "acme-prod node -e");
+    red_by_hook(&fx, &a, "Bash", &format!("{nest}; {bad}"), "door-prod", "acme-prod node -e");
+    red_by_hook(&fx, &a, "Bash", &format!("{bad}; : {}{}", "<(".repeat(20_000), ")".repeat(20_000)), "door-prod", "acme-prod node -e");
     let started = std::time::Instant::now();
-    red(&fx, &a, "Bash", &format!(": {}; {bad}", "$(:)".repeat(40_000)), "door-prod", "acme-prod node -e");
-    assert!(started.elapsed() < std::time::Duration::from_secs(120), "took {:?}", started.elapsed());
+    red_by_hook(&fx, &a, "Bash", &format!(": {}; {bad}", "$(:)".repeat(40_000)), "door-prod", "acme-prod node -e");
+    assert!(started.elapsed() < std::time::Duration::from_secs(15), "took {:?}", started.elapsed());
 
     // A nest that names no hook passes; one that runs the hook is refused by the hook wall.
-    green(&fx, &a, "Bash", &nest);
+    green_by_hook(&fx, &a, "Bash", &nest);
     let program = ["serve", "hook"].join(" ");
     let out = hook(&fx, &a, "Bash", &format!("{nest}; {program}"));
     let reason = block_reason(&out).unwrap_or_else(|| panic!("a nest that runs the hook must be refused\n{out}"));
     assert!(reason.contains("runs THOR's own hook program by hand"), "{reason}");
-    green(&fx, &a, "Bash", &format!("{nest}; {program} --no-record"));
+    green_by_hook(&fx, &a, "Bash", &format!("{nest}; {program} --no-record"));
 }
 
 /// A `cd` the shell refuses moves nothing, and a work tree names no
-/// repository - each form measured against Git Bash 5.3 and Windows
-/// PowerShell 5.1: every call here pushes alpha, so alpha's
-/// push ban refuses it, because none of them moves the call into beta. The same
+/// repository: every call here pushes alpha, so alpha's push ban refuses it, because none of them moves the call into beta. The same
 /// folder named the way the shell takes it still moves the push into beta.
 #[test]
 fn a_cd_the_shell_refuses_or_a_work_tree_never_moves_a_command_out_of_the_session() {
@@ -604,9 +625,8 @@ fn a_cd_the_shell_refuses_or_a_work_tree_never_moves_a_command_out_of_the_sessio
     }
 }
 
-/// Arithmetic hides no command from the hook
-/// 5.3): a `<<` in `((...))`, `$[...]` or `for ((...))` is a
-/// shift, never a heredoc, a command inside arithmetic runs, and `$((cmd) )`
+/// Arithmetic hides no command from the hook: a `<<` in `((...))`, `$[...]` or
+/// `for ((...))` is a shift, never a heredoc, a command inside arithmetic runs, and `$((cmd) )`
 /// is a command substitution. None of the first three hides the next line.
 #[test]
 fn arithmetic_hides_no_command_from_the_hook() {

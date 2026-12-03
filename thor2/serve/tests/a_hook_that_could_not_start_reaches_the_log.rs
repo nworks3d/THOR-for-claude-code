@@ -7,12 +7,9 @@ mod common;
 #[path = "common/hook.rs"]
 mod hook;
 
-
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "3f2ac470-767e-4df0-9ef3-2b89ed671524";
-
-
 
 #[test]
 fn the_stop_hook_writes_a_launch_failure_of_its_session_to_the_log_once() {
@@ -71,44 +68,57 @@ fn run_event(db: &std::path::Path, home: &std::path::Path, event: &str, session:
     assert!(ran.status.success(), "the hook must always exit 0");
 }
 
-/// A session whose transcript ends on a failure of THOR's own hook that is a few seconds old: the
-/// Stop of that session holds it back (too young to settle). Returns the home folder, the store and
-/// the moment (unix seconds) from which a later hook call finds it settled.
-fn a_session_ending_on_a_young_failure() -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf, i64) {
-    let home = tempfile::tempdir().unwrap();
-    let project = home.path().join(".claude").join("projects").join("C--Users-someone-dev-demo");
-    std::fs::create_dir_all(&project).unwrap();
-    // One second old: it settles 8 seconds after its time, which leaves the first hook calls 7
-    // seconds to finish before it settles, also on a machine busy with other builds.
-    let at = serve::time::now_unix() - 1;
-    let failure = serde_json::json!({
-        "attachment": {
-            "type": "hook_non_blocking_error",
-            "hookName": "Stop",
-            "toolUseID": "toolu-last-1",
-            "hookEvent": "Stop",
-            "stderr": "serve.exe: Permission denied",
-            "stdout": "",
-            "exitCode": 126,
-            "command": "\"C:\\Users\\someone\\thor2\\bin\\serve.exe\" --db \"C:\\Users\\someone\\thor2\\thor.db\" hook",
-            "durationMs": 1316
-        },
-        "type": "attachment",
-        "timestamp": serve::time::iso8601_from_unix(at),
-        "sessionId": SESSION,
-    });
-    std::fs::write(project.join(format!("{SESSION}.jsonl")), failure.to_string() + "\n").unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    drop(EventStore::new(&db).unwrap());
-    // The session's own Stop: the failure is too young to settle and is held back.
-    run_event(&db, home.path(), "Stop", SESSION);
-    let faults = || {
-        let store = EventStore::open_existing(&db).unwrap();
-        model::store::hook_faults_in(&store.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap()).len()
-    };
-    assert_eq!(faults(), 0, "held back, not recorded yet");
-    (home, dir, db, at + 8)
+/// Seconds after its own time that a failure of the last line of a session settles.
+const SETTLES_AFTER_SECS: i64 = 8;
+
+/// How many times a scenario is built again when the machine was too busy for its first calls
+/// to run while the failure was still young.
+const ATTEMPTS: usize = 5;
+
+/// A session whose transcript ends on a failure of THOR's own hook that is a second old: the Stop of
+/// that session holds it back (too young to settle). `while_young` runs right after, and what it
+/// returns is handed back with the home folder, the store and the moment (unix seconds) from which a
+/// later hook call finds the failure settled. The scenario counts only when the clock was still
+/// before that moment after `while_young`, so a busy machine builds it again instead of failing.
+fn a_session_ending_on_a_young_failure<T>(
+    while_young: impl Fn(&std::path::Path, &std::path::Path) -> T,
+) -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf, i64, T) {
+    for _ in 0..ATTEMPTS {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join(".claude").join("projects").join("C--Users-someone-dev-demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let at = serve::time::now_unix() - 1;
+        let failure = serde_json::json!({
+            "attachment": {
+                "type": "hook_non_blocking_error",
+                "hookName": "Stop",
+                "toolUseID": "toolu-last-1",
+                "hookEvent": "Stop",
+                "stderr": "serve.exe: Permission denied",
+                "stdout": "",
+                "exitCode": 126,
+                "command": "\"C:\\Users\\someone\\thor2\\bin\\serve.exe\" --db \"C:\\Users\\someone\\thor2\\thor.db\" hook",
+                "durationMs": 1316
+            },
+            "type": "attachment",
+            "timestamp": serve::time::iso8601_from_unix(at),
+            "sessionId": SESSION,
+        });
+        std::fs::write(project.join(format!("{SESSION}.jsonl")), failure.to_string() + "\n").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        drop(EventStore::new(&db).unwrap());
+        // The session's own Stop: the failure is too young to settle and is held back.
+        run_event(&db, home.path(), "Stop", SESSION);
+        let held_back = faults_of_session(&db);
+        let seen = while_young(home.path(), &db);
+        let settled_at = at + SETTLES_AFTER_SECS;
+        if serve::time::now_unix() < settled_at {
+            assert_eq!(held_back, 0, "held back, not recorded yet");
+            return (home, dir, db, settled_at, seen);
+        }
+    }
+    panic!("the machine was too busy to run two hook calls within {SETTLES_AFTER_SECS} seconds, {ATTEMPTS} times in a row");
 }
 
 fn wait_until(unix: i64) {
@@ -126,9 +136,11 @@ fn faults_of_session(db: &std::path::Path) -> usize {
 /// ANOTHER session, through the real hook binary.
 #[test]
 fn a_held_back_failure_is_recorded_when_another_session_starts() {
-    let (home, _dir, db, settled_at) = a_session_ending_on_a_young_failure();
-    run_event(&db, home.path(), "SessionStart", OTHER);
-    assert_eq!(faults_of_session(&db), 0, "a start while it is still too young finds nothing");
+    let (home, _dir, db, settled_at, found_while_young) = a_session_ending_on_a_young_failure(|home, db| {
+        run_event(db, home, "SessionStart", OTHER);
+        faults_of_session(db)
+    });
+    assert_eq!(found_while_young, 0, "a start while it is still too young finds nothing");
     wait_until(settled_at);
     run_event(&db, home.path(), "SessionStart", OTHER);
     assert_eq!(faults_of_session(&db), 1, "the start of another session recorded it for the session that never stopped again");
@@ -139,7 +151,7 @@ fn a_held_back_failure_is_recorded_when_another_session_starts() {
 /// The same, found by the Stop of another session.
 #[test]
 fn a_held_back_failure_is_recorded_at_the_stop_of_another_session() {
-    let (home, _dir, db, settled_at) = a_session_ending_on_a_young_failure();
+    let (home, _dir, db, settled_at, ()) = a_session_ending_on_a_young_failure(|_, _| ());
     wait_until(settled_at);
     run_event(&db, home.path(), "Stop", OTHER);
     assert_eq!(faults_of_session(&db), 1, "the Stop of another session recorded it");

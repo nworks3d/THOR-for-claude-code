@@ -8,7 +8,6 @@ mod common;
 mod serve_bin;
 use serve_bin::serve_command;
 
-
 fn is_build_id(id: &str) -> bool {
     id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit())
 }

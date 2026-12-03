@@ -1,12 +1,10 @@
-//! R5, tested against the REAL compiled binary, not just the library
-//! function: a corrupt store must make `serve hook` print nothing to stdout
-//! and exit 0. This is the boundary test CONTRACT.md's R5 asks for - "a
-//! corrupt store makes the hook exit 0 and print nothing".
+//! The hook fails open, tested against the REAL compiled binary, not just the
+//! library function: a corrupt store makes `serve hook` print nothing to
+//! stdout and exit 0.
 
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
-
 
 fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
     let ran = hook::hook(db_path).run(stdin_payload);
@@ -34,10 +32,9 @@ fn a_corrupt_store_makes_the_hook_exit_0_and_print_nothing() {
     let (status, stdout, stderr) = run_hook(&db_path, &payload);
     assert_eq!(status.code(), Some(0), "hook must exit 0 even against a corrupt store");
     assert!(stdout.is_empty(), "hook must print zero bytes to stdout on failure, got: {:?}", stdout);
-    // stderr is not part of the R5 contract (only "no byte on stdout and exit
-    // 0" is), but the panic hook installed in cmd_hook also suppresses it -
-    // recorded here as an observed fact, not a separate requirement.
-    assert!(stderr.is_empty(), "observed: stderr was also silent, got: {:?}", stderr);
+    // The contract is "no byte on stdout and exit 0"; the panic hook installed
+    // in cmd_hook also keeps stderr silent, which this pins too.
+    assert!(stderr.is_empty(), "stderr must stay silent too, got: {:?}", stderr);
 }
 
 #[test]
@@ -83,9 +80,7 @@ fn the_same_binary_does_print_a_block_when_nothing_is_wrong() {
             bindings: vec![model::item::Binding::Moment(intent::Action::Push)],
             severity: Some(model::item::Severity::Irreversible),
             project: None,
-            // Gate ground 11: this test is about the hook failing open, and the
-            // rule is bound to a moment with no literal to catch.
-            tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
+            tags: vec![],
             expires: None,
             key: None,
             falsifier: Some("a force-push to main lands clean with nobody reverting it".to_string()),

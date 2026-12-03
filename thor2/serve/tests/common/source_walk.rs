@@ -1,6 +1,11 @@
 //! The Rust source files of a folder, for the tests that read the code itself.
 
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
+
+/// The crates of the workspace, by folder name.
+pub const WORKSPACE_CRATES: [&str; 8] = ["core", "intent", "model", "serve", "codeindex", "library", "mcp", "ops"];
 
 /// Every `.rs` file under `dir`, nested folders included (a `target` folder is skipped), in a stable order.
 pub fn rs_files(dir: &Path) -> Vec<PathBuf> {

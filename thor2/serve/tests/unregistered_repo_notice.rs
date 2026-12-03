@@ -11,9 +11,16 @@ mod hook;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
 
+/// The home folder of one test: beside the store folder, so no test shares it with another.
+fn home_of(db: &Path) -> PathBuf {
+    let home = db.parent().and_then(Path::parent).expect("the store sits in a folder of the test").join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
 fn start(db: &Path, cwd: &Path, session: &str) -> String {
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": session, "cwd": cwd.to_string_lossy() });
-    hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).context_ok()
+    hook::hook(db).home(&home_of(db)).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).context_ok()
 }
 
 fn register(db: &Path, key: &str, root: &Path) {

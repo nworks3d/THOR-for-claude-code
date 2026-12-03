@@ -1,12 +1,10 @@
-//! What this pins down: the CHANGELOG and the evaluation-filing refusal
-//! both tell a user to run the teeth backfill, but the release left the
-//! program out of the bundle (`SHIPPED_BINS` in the release workflow), and
-//! the text called it `backfill-teeth` while Cargo builds `backfill_teeth`.
-//! A user following the instruction found nothing to run, and would not have
-//! found it under that name either.
+//! The CHANGELOG and the evaluation-filing refusal both tell a user to run the
+//! teeth backfill, so the program must be in the release bundle
+//! (`SHIPPED_BINS` in the release workflow) and every text must call it by the
+//! name Cargo builds, `backfill_teeth`, never `backfill-teeth`.
 //!
 //! Reads the repository's own files, the same technique
-//! `a_comment_never_claims_what_the_code_does_not_do.rs` uses, plus the
+//! `no_comment_says_a_file_touch_adds_a_directory_target.rs` uses, plus the
 //! built binary itself, so the name is checked where a user meets it.
 
 mod common;
