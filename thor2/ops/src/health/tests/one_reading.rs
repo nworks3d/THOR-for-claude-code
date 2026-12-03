@@ -136,3 +136,27 @@ fn the_report_and_the_gate_share_one_decay_scan() {
     let _ = gate_verdict(&db, Some(dir.path()), None);
     assert_eq!(scans() - started, 1, "outside a shared reading a gate scans for itself");
 }
+
+#[test]
+fn the_served_and_judged_fold_and_the_live_items_are_made_once_for_a_report_and_again_once_the_log_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = a_memory_with_history(dir.path());
+    let store = open_store(&db).unwrap();
+
+    let alone = served_and_judged_of(&store, &db).unwrap();
+    assert!(!Rc::ptr_eq(&alone, &served_and_judged_of(&store, &db).unwrap()), "outside a report nothing is shared");
+
+    let _report = share_one_reading_of_the_log();
+    let first = served_and_judged_of(&store, &db).unwrap();
+    assert!(Rc::ptr_eq(&first, &served_and_judged_of(&store, &db).unwrap()), "the unjudged and pinned lines get one fold");
+    assert!(Rc::ptr_eq(&live_items_of(&store, &db), &live_items_of(&store, &db)));
+    assert_eq!(first.0.get("some-note"), Some(&3));
+
+    drop(store);
+    let mut writer = EventStore::open_existing(&db).unwrap();
+    writer.append_event("s", "l", "hook", EventKind::ItemServed, "some-note", None, "{}").unwrap();
+    let store = open_store(&db).unwrap();
+    let again = served_and_judged_of(&store, &db).unwrap();
+    assert!(!Rc::ptr_eq(&first, &again), "a log that grew is folded again");
+    assert_eq!(again.0.get("some-note"), Some(&4));
+}

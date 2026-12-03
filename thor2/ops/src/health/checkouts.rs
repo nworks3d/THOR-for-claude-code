@@ -48,14 +48,13 @@ pub(crate) fn nearest_repo_root(start_dir: &Path) -> Option<std::path::PathBuf> 
 /// (`<root>/<group>/<repo>`), whose anchors would read as dead while `serve why` resolves them.
 /// A registered folder outside `root` is left to the scan: `--checkouts` still bounds what
 /// doctor measures.
-pub(crate) fn checkout_roots(store: &EventStore, root: &Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
+pub(crate) fn checkout_roots(store: &EventStore, live: &[serve::live::LiveItem], root: &Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
     let mut roots = scanned_roots(root);
-    let projects: std::collections::BTreeSet<String> =
-        serve::live::live_items(store).into_iter().filter_map(|li| li.item.project).collect();
+    let projects: std::collections::BTreeSet<&str> = live.iter().filter_map(|li| li.item.project.as_deref()).collect();
     for project in projects {
-        if let Ok(registered) = serve::project::registered_checkout(store, Some(&project)) {
+        if let Ok(registered) = serve::project::registered_checkout(store, Some(project)) {
             if is_under(root, &registered) {
-                roots.insert(project, registered);
+                roots.insert(project.to_string(), registered);
             }
         }
     }

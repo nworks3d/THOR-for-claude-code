@@ -245,12 +245,12 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// file, usually a different checkout - never a disagreement, see `model::
 /// check::Outcome`'s own doc comment), and this says nothing about whether
 /// the two checks could ever coexist in principle. That structural question
-/// - can they NEVER both hold, regardless of the file's content - is GROUND
-///   29's own job (`model::gate::opposing_literals`), refused at write time;
-///   this line answers a narrower, purely empirical one about right now, and
-///   on purpose does NOT feed the write gate either way: a false alarm here is
-///   exactly as expensive as one at write time, and this signal is read
-///   from the file as it stands today, never proven the way GROUND 29's
+/// - can they NEVER both hold, regardless of the file's content - is the
+///   write gate's own job (`model::gate::opposing_literals`), refused at write
+///   time; this line answers a narrower, purely empirical one about right now,
+///   and on purpose does NOT feed the write gate either way: a false alarm
+///   here is exactly as expensive as one at write time, and this signal is
+///   read from the file as it stands today, never proven the way the
 ///   structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
@@ -262,16 +262,11 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// SILENT AT ZERO, the same convention `judgement_debt_line` above already
 /// uses: a store with nothing disagreeing is not a finding, and a permanent
 /// "0 pairs" line on every quiet run would be exactly the noise that trains
-/// a reader to stop reading this report. Also silent (never a separate error
-/// line) when the store cannot be opened or `checkouts` was not given - the
-/// same fails-open stance `judgement_debt_line` takes; decay/crowding/
-/// orphan-projects above already say, once, whether `--checkouts` was
-/// resolved at all, so a fourth line repeating that would only be noise.
-///
-/// before this line existed:
-/// 0 same-file pairs disagree right now - see `serve/examples/
-/// check_contradictions.rs`'s own phase-1 report for the full count this was
-/// built from (357 checked items, 323 naming a file, 265 same-file pairs).
+/// a reader to stop reading this report. Silent too when `checkouts` was not
+/// given: decay, crowding and the project-keys line already say, once, whether
+/// `--checkouts` was resolved at all. When the store cannot be opened the line
+/// says so (`not_checked`). `serve/examples/check_contradictions.rs` lists every
+/// pair.
 pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String> {
     let store = match open_store(db) {
         Ok(store) => store,
@@ -279,10 +274,11 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     };
     let root = checkouts?;
 
-    let roots = checkout_roots(&store, root);
+    let live = live_items_of(&store, db);
+    let roots = checkout_roots(&store, &live, root);
 
     let mut by_file: std::collections::BTreeMap<(String, String), Vec<model::item::Check>> = Default::default();
-    for li in live_items_of(&store, db).iter() {
+    for li in live.iter() {
         if !li.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry a check (gate::declare ground 12)
         }

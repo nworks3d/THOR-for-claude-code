@@ -10,6 +10,7 @@ mod evaluations;
 mod gate_and_refusals;
 mod gate_verdict;
 mod identity_and_spellings;
+mod ignored_rules;
 mod judgement_debt;
 mod launch_and_skew;
 mod note_hygiene;
@@ -23,6 +24,7 @@ mod ship_and_backup;
 mod store_lines;
 mod summary_problems;
 mod teeth;
+mod unreadable;
 mod work_clock;
 
 fn rule(id: &str) -> Item {

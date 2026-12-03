@@ -15,9 +15,10 @@ pub fn pinned_line(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "pinned: store unreadable, not checked".to_string();
     };
-    let Ok((served, judged)) = super::judgement::served_and_judged(&store) else {
+    let Ok(folded) = served_and_judged_of(&store, db) else {
         return "pinned: log unreadable, not checked".to_string();
     };
+    let (served, judged) = &*folded;
     let live = live_items_of(&store, db);
     let pinned: Vec<_> = live
         .iter()

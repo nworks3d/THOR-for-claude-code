@@ -107,6 +107,9 @@ pub(crate) struct LogReading {
     /// The live items folded from the log: the memory file, the log's newest sequence number
     /// when they were folded, and the items.
     pub(crate) items: Option<(PathBuf, i64, Rc<Vec<serve::live::LiveItem>>)>,
+    /// How often each item was served and which got a verdict, folded from the event kinds: the
+    /// memory file, the log's newest sequence number when they were folded, and the fold.
+    pub(crate) judged: Option<(PathBuf, i64, Rc<ServedAndJudged>)>,
     /// The decay of every project under one `--checkouts` folder (`decay_check`).
     pub(crate) decay: Option<(PathBuf, Option<PathBuf>, Rc<DecayCheck>)>,
 }
@@ -140,6 +143,7 @@ impl Drop for OneReadingOfTheLog {
                 r.latest = None;
                 r.store = None;
                 r.items = None;
+                r.judged = None;
                 r.decay = None;
             }
         });
@@ -205,6 +209,31 @@ pub(crate) fn live_items_of(store: &EventStore, db: &Path) -> Rc<Vec<serve::live
         }
     });
     items
+}
+
+/// How often each item was served, and which items got a verdict (useful or noise).
+pub(crate) type ServedAndJudged = (std::collections::HashMap<String, usize>, std::collections::HashSet<String>);
+
+/// `served_and_judged` of `store`, which is the memory at `db`: inside a report the first ask
+/// folds the event kinds and the later ones get that fold while the log's newest sequence number
+/// has not moved.
+pub(crate) fn served_and_judged_of(store: &EventStore, db: &Path) -> anyhow::Result<Rc<ServedAndJudged>> {
+    let tip = store.log_tip()?;
+    let shared = LOG_READING.with(|r| match &r.borrow().judged {
+        Some((path, seq, folded)) if path == db && *seq == tip => Some(folded.clone()),
+        _ => None,
+    });
+    if let Some(folded) = shared {
+        return Ok(folded);
+    }
+    let folded = Rc::new(super::judgement::served_and_judged(store)?);
+    LOG_READING.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.open > 0 {
+            r.judged = Some((db.to_path_buf(), tip, folded.clone()));
+        }
+    });
+    Ok(folded)
 }
 
 /// The line for a check that could not run because the memory could not be read: never an empty
