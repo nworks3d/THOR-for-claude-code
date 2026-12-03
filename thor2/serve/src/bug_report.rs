@@ -452,6 +452,8 @@ mod tests {
     fn nothing_in_the_nudge_is_longer_than_a_hook_context_can_carry() {
         let evidence: Vec<String> = (0..5).map(|i| format!("evidence line {i} {}", "x".repeat(250))).collect();
         let text = nudge(&write_up(&evidence), Mode::Test, &known());
-        assert!(text.len() < 6_000, "{}", text.len());
+        // The nudge shares the context of a hook output with every other note of the start.
+        let share = model::item::HOOK_OUTPUT_LIMIT_BYTES * 2 / 3;
+        assert!(text.len() < share, "{} bytes of a share of {share}", text.len());
     }
 }

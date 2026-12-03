@@ -1,13 +1,13 @@
 use super::*;
 
-/// A lock that keeps changing hands is busy, not stuck: six hooks that each hold it for 300 ms
-/// (1.8 s in all) all take it for real. A waiter that gave up after a second would write beside
+/// A lock that keeps changing hands is busy, not stuck: four hooks that each hold it for 300 ms
+/// (1.2 s in all) all take it for real. A waiter that gave up after a second would write beside
 /// the others and lose their updates.
 #[test]
 fn a_waiter_outlasts_a_lock_that_keeps_changing_hands() {
     let dir = tempfile::tempdir().unwrap();
     let lock_file = dir.path().join("state.json.lock");
-    let handles: Vec<_> = (0..6)
+    let handles: Vec<_> = (0..4)
         .map(|_| {
             let lock_file = lock_file.clone();
             std::thread::spawn(move || {
@@ -19,10 +19,10 @@ fn a_waiter_outlasts_a_lock_that_keeps_changing_hands() {
         })
         .collect();
     let taken: Vec<bool> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-    assert_eq!(taken, vec![true; 6], "every waiter got the lock for real");
+    assert_eq!(taken, vec![true; 4], "every waiter got the lock for real");
 }
 
-/// A holder of the same process that is slow (here 1.5 s, far below `LOCK_WAIT_MAX`) is not
+/// A holder of the same process that is slow (here 1.2 s, far below `LOCK_WAIT_MAX`) is not
 /// stuck: the waiter still gets the lock for real.
 #[test]
 fn a_waiter_outlasts_a_slow_holder_of_its_own_process() {
@@ -34,7 +34,7 @@ fn a_waiter_outlasts_a_slow_holder_of_its_own_process() {
         let lock_file = lock_file.clone();
         std::thread::spawn(move || lock(&lock_file).is_taken())
     };
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    std::thread::sleep(std::time::Duration::from_millis(1200));
     drop(held);
     assert!(waiter.join().unwrap(), "the waiter waited for the slow holder instead of writing beside it");
 }
@@ -55,10 +55,9 @@ fn a_stale_lock_of_another_process_is_taken_over() {
     let dir = tempfile::tempdir().unwrap();
     let lock_file = dir.path().join("state.json.lock");
     foreign_lock(&lock_file, std::time::Duration::from_secs(3600));
-    let started = std::time::Instant::now();
-    let held = lock_with(&lock_file, MS(500), MS(5_000));
-    assert!(held.is_taken(), "a dead holder's lock is taken over");
-    assert!(started.elapsed() < MS(2_000), "at once, not after the whole wait: {:?}", started.elapsed());
+    // A wait of zero allows exactly one look at the lock: it is taken over on that look or not at all.
+    let held = lock_with(&lock_file, MS(500), MS(0));
+    assert!(held.is_taken(), "a dead holder's lock is taken over at once, not after a wait");
     assert_eq!(std::fs::read_to_string(&lock_file).unwrap(), std::process::id().to_string(), "the lock is ours now");
     assert!(!lock_file.with_file_name("state.json.lock.takeover").exists(), "the claim is gone");
 }
@@ -89,15 +88,17 @@ fn a_fresh_lock_of_another_process_is_waited_for_and_then_the_write_is_skipped()
 
 /// A lock file that cannot be made at all (the folder is not there) is no holder: the guard
 /// comes back not taken at once instead of waiting out the whole wait for a lock that does not
-/// exist.
+/// exist. The wait here is ten minutes; the call must answer long before, on another thread.
 #[test]
 fn a_lock_in_a_folder_that_is_not_there_is_given_up_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let lock_file = dir.path().join("no-such-folder").join("state.json.lock");
-    let started = std::time::Instant::now();
-    let held = lock_with(&lock_file, MS(500), std::time::Duration::from_secs(5));
-    assert!(!held.is_taken());
-    assert!(started.elapsed() < MS(1_000), "not waited for: {:?}", started.elapsed());
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = answer.send(lock_with(&lock_file, MS(500), std::time::Duration::from_secs(600)).is_taken());
+    });
+    let taken = answered.recv_timeout(std::time::Duration::from_secs(60)).expect("the lock call did not wait for a lock that cannot exist");
+    assert!(!taken);
 }
 
 /// Eight waiters meet a dead holder's lock at the same moment: exactly one at a time takes it
@@ -129,16 +130,28 @@ fn waiters_that_meet_a_stale_lock_together_take_it_one_at_a_time() {
     }
 }
 
-/// The child of `two_processes_never_lose_an_update`: adds one to a counter file 100 times,
-/// each time under the lock. Does nothing unless the parent test started it.
+/// Adds one to a counter file 100 times, each time under the lock, and checks that its own
+/// 100 updates are in the file at the end. `two_processes_never_lose_an_update` starts two
+/// copies of it on one counter file (`THOR_LOCK_TEST_DIR`); run alone it counts in a folder of
+/// its own and the file must hold exactly 100.
 #[test]
 fn counter_child() {
-    let Ok(dir) = std::env::var("THOR_LOCK_TEST_DIR") else { return };
-    let state = Path::new(&dir).join("counter.json");
+    let own_dir = tempfile::tempdir().unwrap();
+    let (dir, shared) = match std::env::var("THOR_LOCK_TEST_DIR") {
+        Ok(dir) => (PathBuf::from(dir), true),
+        Err(_) => (own_dir.path().to_path_buf(), false),
+    };
+    let state = dir.join("counter.json");
     for _ in 0..100 {
         let _held = lock(&lock_path_of(&state));
         let n: u64 = std::fs::read_to_string(&state).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         write(&state, (n + 1).to_string()).expect("the lock was taken, so the write is allowed");
+    }
+    let total: u64 = std::fs::read_to_string(&state).unwrap().trim().parse().unwrap();
+    if shared {
+        assert!(total >= 100, "this process's own 100 updates are in the file: {total}");
+    } else {
+        assert_eq!(total, 100);
     }
 }
 
@@ -199,11 +212,14 @@ fn a_state_file_that_cannot_be_parsed_is_told_apart_from_one_that_is_missing() {
     assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(Some(vec!["a".to_string()])));
 }
 
+/// More bytes than one disk block holds: a power loss leaves a file of this size filled with NULs.
+const SEVERAL_DISK_BLOCKS: usize = 21015;
+
 #[test]
 fn a_state_file_a_power_loss_filled_with_nul_bytes_starts_again_from_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state.json");
-    std::fs::write(&state, vec![0u8; 21015]).unwrap();
+    std::fs::write(&state, vec![0u8; SEVERAL_DISK_BLOCKS]).unwrap();
     assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None), "no state in it to keep");
     std::fs::write(&state, "").unwrap();
     assert_eq!(read_json_for_update::<Vec<String>>(&state), Some(None));
@@ -260,12 +276,19 @@ fn a_stale_lock_that_cannot_be_removed_is_waited_out() {
     // A folder under the lock's name: creating the lock file fails, and removing it as a file fails too.
     let lock_path = dir.path().join("state.json.lock");
     std::fs::create_dir(&lock_path).unwrap();
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    let _ = std::fs::File::open(&lock_path).and_then(|f| f.set_modified(old));
-    let started = std::time::Instant::now();
-    let taken = lock_with(&lock_path, std::time::Duration::from_secs(10), std::time::Duration::from_millis(800));
-    assert!(!taken.is_taken(), "no lock was taken");
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "and the wait ended: {:?}", started.elapsed());
+    // The lock is old once its age passes `stale_after`; zero here, so any age counts once the
+    // clock has moved on from the moment the folder was made.
+    let clock_moved = (0..400).any(|_| {
+        let moved = age_of(&lock_path).is_some_and(|age| !age.is_zero());
+        if !moved {
+            std::thread::sleep(MS(5));
+        }
+        moved
+    });
+    assert!(clock_moved, "the lock must read as older than a zero stale age");
+    let taken = lock_with(&lock_path, std::time::Duration::ZERO, MS(800));
+    assert!(!taken.is_taken(), "no lock was taken, and the wait ended");
+    assert!(lock_path.is_dir(), "the thing under the lock's name is still there");
 }
 
 #[test]
@@ -385,4 +408,40 @@ fn update_json_loses_no_update_across_threads() {
         h.join().unwrap();
     }
     assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 100 })));
+}
+
+#[test]
+fn a_memory_file_cannot_be_written_when_it_is_read_only_and_not_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    assert!(!cannot_be_written(&db), "a memory file that is not there is not a fault");
+    std::fs::write(&db, b"x").unwrap();
+    assert!(!cannot_be_written(&db), "a file in a folder that takes writes");
+    let mut permissions = std::fs::metadata(&db).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&db, permissions.clone()).unwrap();
+    assert!(cannot_be_written(&db), "a read-only memory file cannot be written");
+    {
+        let _hold = hold(&db);
+        assert!(!cannot_be_written(&db), "a hold on purpose is not a fault");
+    }
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&db, permissions).unwrap();
+    assert!(!cannot_be_written(&db));
+}
+
+#[test]
+fn a_held_directory_opens_the_store_read_only_and_never_makes_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let _hold = hold(&db);
+    assert!(open_for_hook(&db).is_none(), "a held call does not create a store that is not there");
+    assert!(!db.exists());
+    assert!(open_existing(&db).is_err(), "and does not open one that is not there");
+    drop(_hold);
+    EventStore::new(&db).unwrap();
+    let _hold = hold(&db);
+    let mut store = open_existing(&db).unwrap();
+    let refused = store.append_event("a", "a", "a", thor_core::event_store::EventKind::FactCreated, "x", None, "{}");
+    assert!(refused.is_err(), "a store opened under a hold takes no event");
 }

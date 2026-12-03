@@ -1,8 +1,6 @@
-#![cfg(test)]
-
 use super::*;
 
-/// G14.5 (K20): a note that kept its check pending because its project had
+/// A note that kept its check pending because its project had
 /// no working copy - once the project is registered and the file holds the
 /// literal, the start hangs the check itself, and lists it as hung.
 #[test]
@@ -45,7 +43,7 @@ fn a_pending_check_is_hung_when_it_bites() {
     assert!(start_note(&second).contains("pending checks hung: 'g-rule'"), "{}", start_note(&second));
 }
 
-/// X9: a rule the trial puts on the rule track, at a binding full of heavier
+/// A rule the trial puts on the rule track, at a binding full of heavier
 /// rivals - the apply is refused for capacity, nothing is written, and the
 /// rule is the agent's ("crowded": fold it, or move it to a narrower anchor).
 #[test]
@@ -54,7 +52,7 @@ fn a_capacity_refusal_on_apply_needs_the_agent() {
     let mut light = rule("light", "Never run `git push --force` on main.", vec![cmd("git push")], forbidden(&["--force"]), Some("beta"));
     light.severity = None;
     fx.legacy(&light);
-    for n in 0..4 {
+    for n in 0..model::item::MAX_ITEMS {
         fx.legacy(&rule(&format!("heavy-{n}"), &format!("Heavy rival {n} of the push."), vec![cmd("git push")], None, Some("beta")));
     }
     let start = fx.start(S1, "beta");
@@ -68,7 +66,7 @@ fn a_capacity_refusal_on_apply_needs_the_agent() {
     assert!(call.contains("20+ characters"), "{call}");
 }
 
-/// Q24 at the machine pass: an old contains check whose text does not name
+/// At the machine pass, an old contains check whose text does not name
 /// its literal, and that bites in the registered working copy, is decided by
 /// the machine with the fragment it guards in the record - it is not handed
 /// to the agent. The store takes that mark from THOR's retest only, so this
@@ -98,7 +96,9 @@ fn an_old_contains_check_is_decided_by_the_machine() {
 pub(crate) fn old_anchor_full_point(fx: &mut Fx) -> (String, Blocker) {
     let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan\n")], true);
     fx.register("alpha", &alpha);
-    for id in ["plan-guard-a", "plan-guard-b", "plan-guard-c", "plan-guard-d"] {
+    for n in 0..model::item::MAX_ITEMS {
+        let id = format!("plan-guard-{n}");
+        let id = id.as_str();
         let mut guard = rule(id, &format!("files/PLAN.md keeps `the plan` ({id})."), vec![path("files/PLAN.md")], contains("files/PLAN.md", "the plan"), Some("alpha"));
         guard.severity = Some(model::item::Severity::Costly);
         fx.legacy(&guard);
@@ -110,7 +110,7 @@ pub(crate) fn old_anchor_full_point(fx: &mut Fx) -> (String, Blocker) {
     fx.start(S1, "alpha");
     let blocker = Blocker::AnchorFull { path: "files/PLAN.md".to_string() };
     let id = model::store::machine_point_id("alpha", &blocker);
-    let old = "THOR's own open point: files/PLAN.md already holds 4 live fact(s). Nothing needs doing from a session. The owner decides which fact gives way.";
+    let old = &format!("THOR's own open point: files/PLAN.md already holds {} live fact(s). Nothing needs doing from a session. The owner decides which fact gives way.", model::item::MAX_ITEMS);
     model::store::write_machine_point(&mut fx.store, eval_machine(), S1, "alpha", &blocker, old).unwrap();
     (id, blocker)
 }
@@ -142,7 +142,6 @@ fn the_housekeeping_at_a_session_start_carries_no_sessions_id() {
     assert!(events.len() > before, "the refresh must have written");
     for event in &events[before..] {
         assert_eq!(event.session_id, MACHINE_SESSION, "seq {} carries a session's id", event.seq);
-        assert_ne!(event.session_id, S2);
         assert_eq!(event.actor, "eval-machine");
     }
 }
@@ -151,7 +150,7 @@ fn the_housekeeping_at_a_session_start_carries_no_sessions_id() {
 fn an_old_full_place_point_whose_place_has_room_is_closed_at_the_next_session_start() {
     let mut fx = Fx::new();
     let (id, _) = old_anchor_full_point(&mut fx);
-    model::store::retract(&mut fx.store, "s", "l", "a", "plan-guard-d", "fixture: folded into 'plan-guard-a' about files/PLAN.md", None).unwrap();
+    model::store::retract(&mut fx.store, "s", "l", "a", &format!("plan-guard-{}", model::item::MAX_ITEMS - 1), "fixture: folded into 'plan-guard-0' about files/PLAN.md", None).unwrap();
 
     let done = refresh_old_anchor_full_points(&mut fx.store, "alpha").unwrap();
     assert_eq!(done, vec![id.clone()]);
@@ -204,7 +203,7 @@ pub(crate) fn decided_long_ago(fx: &mut Fx, item: &Item, verdict: model::store::
     fx.store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
 }
 
-/// The field case b-559c4de06b30d8d3: a ban whose built forms are only partly
+/// A ban whose built forms are only partly
 /// refused. The current matcher puts it on the note track.
 pub(crate) fn partly_refused_ban(id: &str) -> Item {
     rule(
@@ -238,6 +237,7 @@ fn a_verdict_an_older_matcher_made_is_tried_again_once_and_writes_nothing() {
     assert_eq!(crate::teeth::decided_by(&fx.store, "subj"), Some(Some("old-matcher".to_string())));
 
     let events_before = fx.machine_writes("fp").len() + fx.machine_writes("subj").len();
+    let history_before = fx.store.get_events_by_entity("fp").unwrap().len();
     let second = fx.start(S2, "beta");
     for id in ["fp", "subj"] {
         assert_eq!(outcome_of(&second, id), MachineOutcome::Unchanged, "{id}: the same kind of verdict");
@@ -245,6 +245,7 @@ fn a_verdict_an_older_matcher_made_is_tried_again_once_and_writes_nothing() {
         assert_eq!(item_of(&second, id).seq, None, "{id}: nothing was written");
     }
     assert_eq!(fx.machine_writes("fp").len() + fx.machine_writes("subj").len(), events_before, "no write at all");
+    assert_eq!(fx.store.get_events_by_entity("fp").unwrap().len(), history_before, "the rule's history did not grow");
     assert_eq!(model::store::current_verdict(&fx.store, "fp"), CurrentVerdict::RuleWired);
     assert_eq!(model::store::current_verdict(&fx.store, "subj"), CurrentVerdict::Note);
     let tried = crate::teeth::read_matcher_tried(&fx.db);
@@ -269,21 +270,6 @@ fn a_verdict_an_older_matcher_made_is_tried_again_once_and_writes_nothing() {
         let tried = crate::teeth::read_matcher_tried(&fx.db);
         assert!(tried.contains("fp"), "{tried:?}");
     });
-}
-
-/// The machine pass's stamp-free refresh is no door at all: the rules it
-/// compared are not rewritten, so no THOR-actor write lands on an evaluation's
-/// frozen lists and nothing is left for the weakening readers to skip.
-#[test]
-fn an_unchanged_rule_compared_with_a_newer_matcher_leaves_the_history_alone() {
-    let mut fx = Fx::new();
-    fx.legacy(&rule("fp", "Never run `git push --force` on main.", vec![cmd("git push")], forbidden(&["--force"]), Some("beta")));
-    under_matcher("old-matcher", || {
-        fx.start(S1, "beta");
-    });
-    let history_before = fx.store.get_events_by_entity("fp").unwrap().len();
-    fx.start(S2, "beta");
-    assert_eq!(fx.store.get_events_by_entity("fp").unwrap().len(), history_before, "history did not grow");
 }
 
 /// A rule that bit when an older build tried it and that this build would

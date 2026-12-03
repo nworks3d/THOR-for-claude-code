@@ -48,15 +48,14 @@ fn declare_report(store: &mut EventStore, id: &str, project: &str) {
         falsifier: None,
         check: None,
     };
-    // Filed through THOR's remember tool, the way Claude Code files one
-    // And validated the way the next Stop validates it (step
-    // 16) - by the shared fixture.
+    // Filed through THOR's remember tool, the way Claude Code files one, and validated the way
+    // the next Stop validates it, by the shared fixture.
     let transcripts = tempfile::tempdir().unwrap();
     let session = serve::attest::fixture::SESSION;
     serve::eval_filing::fixture::valid_filing(store, transcripts.path(), session, &item, "toolu_fixture_report");
 }
 
-/// Field test 14, C2: the ask names every report on file that does not
+/// The ask names every report on file that does not
 /// count, each with its reason, and the last one that does - an agent took
 /// a dead report for a counted one when only the newest dead one was named.
 #[test]
@@ -79,7 +78,7 @@ fn the_ask_names_every_dead_report_and_the_last_one_that_counts() {
     assert!(text.ends_with("The evaluation is still owed.\n\n"), "{text}");
 }
 
-/// Field test 15, collect 19b: the ask counts what the evaluation can list
+/// The ask counts what the evaluation can list
 /// (what fired in the asked session or in another session of the project)
 /// apart from what is owed but not on the list, and says which is which.
 #[test]
@@ -99,8 +98,9 @@ fn the_ask_counts_the_verdict_list_apart_from_what_is_owed_but_not_listed() {
     let (_dir, _db, mut store) = new_store();
     owe_project(&mut store, 7, Some("thor"));
     let capped = verdict_list_words(&store, "thor", "never-in-the-room");
-    assert!(capped.starts_with("5 item(s) will be on this evaluation's verdict list"), "{capped}");
-    assert!(capped.contains("2 more item(s) of this project owe a verdict but are not on this list"), "{capped}");
+    let listed = model::store::judgement_list_cap(7);
+    assert!(capped.starts_with(&format!("{listed} item(s) will be on this evaluation's verdict list")), "{capped}");
+    assert!(capped.contains(&format!("{} more item(s) of this project owe a verdict but are not on this list", 7 - listed)), "{capped}");
     assert!(capped.ends_with("need nothing from you now."), "{capped}");
 
     // Global items that fired only in sessions that never worked in the
@@ -112,7 +112,7 @@ fn the_ask_counts_the_verdict_list_apart_from_what_is_owed_but_not_listed() {
     assert!(unreachable.contains("3 more item(s) of this project owe a verdict but are not on this list"), "{unreachable}");
 }
 
-/// Field test 14, C5: a line is said to a session once, then not again
+/// A line is said to a session once, then not again
 /// until the line itself changes.
 #[test]
 fn a_line_is_said_once_per_session_until_it_changes() {
@@ -184,30 +184,22 @@ fn seed_eval_state(db: &Path, project: Option<&str>, state: usefulness::ProjectE
     std::fs::write(usefulness::eval_debt_state_path(db), serde_json::to_string(&all).unwrap()).unwrap();
 }
 
-/// An instant `usefulness::eval_report_covers` will always agree still
-/// covers, relative to the real "now" - replaces the retired
-/// `start_of_today_utc` (seventh rewrite the UTC-calendar-
-/// day rule it measured against is gone, and reusing it under the new
-/// rolling window would be wrong at least once a day, whenever the test
-/// suite happened to run within `usefulness::EVAL_REPORT_COVERS_HOURS`
-/// of real UTC midnight). One hour ago is comfortably inside the window
-/// regardless of wall-clock time.
+/// An instant `usefulness::eval_report_covers` always agrees still covers, relative to the
+/// real "now": one hour ago is comfortably inside the rolling window whatever the wall-clock
+/// time.
 fn recently_covered() -> i64 {
     time::now_unix() - 3600
 }
 
-/// The mirror of `recently_covered` above: an instant safely OUTSIDE
-/// `usefulness::EVAL_REPORT_COVERS_HOURS`, so a fixture can prove the
-/// "does not cover any more" branch regardless of wall-clock time.
+/// The mirror of `recently_covered`: an instant safely OUTSIDE the window a report covers, so
+/// a fixture can prove the "does not cover any more" branch whatever the wall-clock time.
 fn no_longer_covered() -> i64 {
     time::now_unix() - (usefulness::EVAL_WEEKLY_DAYS * 24 + 1) * 3600
 }
 
 /// A `SessionWorkState` fixture carrying `minutes` worth of accrued work
-/// - `evaluation_debt` reads accrued seconds directly from this struct
-///   (`usefulness`'s own "evaluation debt" section), rather than measuring
-///   wall-clock elapsed time from a served item, so a test only needs to build one of these directly instead of
-///   making real wall-clock time pass.
+/// - `evaluation_debt` reads accrued seconds directly from this struct, so a test builds one
+///   instead of making real wall-clock time pass.
 fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
     usefulness::SessionWorkState {
         anchor_unix: Some(time::now_unix()),
@@ -219,33 +211,15 @@ fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
 
 // --------------------------------------------------------- evaluation_debt
 //
-// (fourth rewrite, `usefulness`'s own "evaluation
-// debt" section) from a rolling 24-hour window measured against
-// `tracking_since`/`last_evaluation_seen` to a UTC calendar day measured
-// against `last_evaluation_seen` alone - `seed_eval_state` writes that
-// field directly.: the UTC
-// calendar day gave way to a rolling `usefulness::EVAL_REPORT_COVERS_
-// HOURS`-hour window (`usefulness::eval_report_covers`); `recently_
-// covered`/`no_longer_covered` build a fixture instant safely inside or
-// outside that window, relative to the REAL wall clock this function
-// reads - simpler than the retired `start_of_today_utc`, which had to
-// dodge a real calendar-day boundary this rule no longer has.
-// "how long has this session
-// worked here" moved from a store-derived timestamp
-// (`session_first_served_in_project`, retired) to `work_minutes` above,
-// a plain `usefulness::SessionWorkState` fixture handed straight to
-// `evaluation_debt` - the accrual mechanism itself (`accrue_session_
-// work`/`record_hook_event`) has its own, separate unit tests in
-// `usefulness::session_work_tests`; this module only proves what
-// `evaluation_debt` does once handed a particular accrued total.
+// `seed_eval_state` writes the sidecar fields directly; `recently_covered`/`no_longer_covered`
+// build an instant inside or outside the window a report covers; `work_minutes` is the accrued
+// work handed straight to `evaluation_debt` (the accrual itself has its own tests in
+// `usefulness::session_work_tests`).
 //
-// EVERY "FIRES" CASE BELOW IS SCOPED TO A REAL PROJECT (`Some("thor")`):
-// a checkout with no project can never file the Report that silences
-// this debt (`model::gate`'s ground 21, `NO_SCOPE_PROBLEM`), so it must
-// never be asked regardless of report history or time worked - see
-// `is_silent_for_a_checkout_with_no_project_regardless_of_report_
-// history_or_time_worked` and `the_identical_case_with_a_project_still_
-// fires` below for the corrected pair: the exact same fixture, once
+// Every "fires" case is scoped to a real project (`Some("thor")`): a checkout with no project
+// can never file the Report that silences this debt, so it is never asked, whatever the report
+// history or the time worked. `is_silent_for_a_checkout_with_no_project_regardless_of_report_history_or_time_worked`
+// and `the_identical_case_with_a_project_still_fires` are the pair: the same fixture, once
 // proving `None` is always silent, once proving `Some("thor")` fires.
 
 #[test]
@@ -258,11 +232,12 @@ fn fires_when_no_report_has_ever_been_seen_and_the_session_has_worked_here_long_
     assert!(asked.contains("This project has not had an evaluation yet"), "{asked}");
     assert!(asked.contains("This session has worked here for"), "{asked}");
     assert!(asked.contains("minute(s)"), "{asked}");
-    assert!(asked.contains("5 item(s) will be on this evaluation's verdict list"), "{asked}");
-    assert!(asked.contains("7 more item(s) of this project owe a verdict but are not on this list"), "{asked}");
+    let listed = model::store::judgement_list_cap(12);
+    assert!(asked.contains(&format!("{listed} item(s) will be on this evaluation's verdict list")), "{asked}");
+    assert!(asked.contains(&format!("{} more item(s) of this project owe a verdict but are not on this list", 12 - listed)), "{asked}");
     assert!(asked.contains("It has been asked 1 time(s)"), "{asked}");
     assert!(asked.contains("A turn cannot end until the evaluation report for this project is filed"), "{asked}");
-    assert!(asked.contains("After that it is quiet for 7 day(s)"), "{asked}");
+    assert!(asked.contains(&format!("After that it is quiet for {} day(s)", usefulness::EVAL_WEEKLY_DAYS)), "{asked}");
 }
 
 /// The ask itself no longer carries a batch computed live - a
@@ -304,10 +279,8 @@ fn the_ask_carries_no_live_batch_and_the_start_note_says_what_the_machine_decide
     assert!(note.contains("a. THE BATCH - no rule needs a fix from you"), "{note}");
 }
 
-/// Case: zero items owed must still fire once
-/// enough time has been worked - the item count is context in the
-/// message now, never a condition. Deliberately no `owe_project` call
-/// at all.
+/// Zero items owed still fires once enough time has been worked: the item count is context in
+/// the message, never a condition. Deliberately no `owe_project` call at all.
 #[test]
 fn fires_with_zero_items_owed_once_worked_long_enough_with_no_report() {
     let (_dir, db, store) = new_store();
@@ -316,13 +289,10 @@ fn fires_with_zero_items_owed_once_worked_long_enough_with_no_report() {
     assert!(asked.contains("No item is on this evaluation's verdict list"), "{asked}");
 }
 
-/// THE NO-PROJECT GUARD (`no evaluation is asked outside a project,
-/// where no report can be filed`), proven at the pure-function level: a
-/// real backlog, a report seen yesterday (never today), 90 minutes
-/// accrued this session - stays silent for `None`. A checkout with no
-/// project can never file the Report that would silence this (ground
-/// 21, `NO_SCOPE_PROBLEM`, in `model::gate`), so it must never be asked
-/// regardless of report history or how well-worked it looks.
+/// No evaluation is asked outside a project, where no report can be filed: a real backlog, a
+/// report seen yesterday, 90 minutes accrued this session, and still silent for `None`. A
+/// checkout with no project can never file the Report that would silence the ask (the write
+/// gate refuses a report with no scope).
 #[test]
 fn is_silent_for_a_checkout_with_no_project_regardless_of_report_history_or_time_worked() {
     let (_dir, db, mut store) = new_store();
@@ -356,8 +326,7 @@ fn the_identical_case_with_a_project_still_fires() {
     );
 }
 
-/// Case: less than an hour accrued -> silent,
-/// however long this project has gone without a report.
+/// Less than an hour accrued is silent, however long this project has gone without a report.
 #[test]
 fn silent_when_the_session_has_worked_here_less_than_an_hour() {
     let (_dir, db, mut store) = new_store();
@@ -369,23 +338,19 @@ fn silent_when_the_session_has_worked_here_less_than_an_hour() {
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(30)), None);
 }
 
-/// Case: a report that still covers silences the
-/// FIRST obligation, however long the session has worked - as long as
-/// accrued work has not yet also crossed the REPEAT threshold (see the
-/// repeat-ask tests further below for that boundary).
+/// A report that still covers silences the ask, however long the session has worked.
 #[test]
 fn a_recently_seen_report_silences_it() {
     let (_dir, db, store) = new_store();
     seed_eval_state(&db, Some("thor"), usefulness::ProjectEvalState {
         last_evaluation_seen: Some(recently_covered()),
+        last_evaluation_report_id: Some("eval-thor-2026-09-17".to_string()),
         ..Default::default()
     });
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(90)), None);
 }
 
-/// Case: a report seen more than
-/// `usefulness::EVAL_REPORT_COVERS_HOURS` ago no longer covers, and does
-/// not silence the obligation.
+/// A report seen longer ago than the window it covers no longer silences the ask.
 #[test]
 fn a_report_outside_the_coverage_window_does_not_silence_it() {
     let (_dir, db, store) = new_store();
@@ -399,14 +364,9 @@ fn a_report_outside_the_coverage_window_does_not_silence_it() {
     );
 }
 
-/// THE DELIBERATE BEHAVIOUR CHANGE from the retired `tracking_since`
-/// grace period: a project THOR has NEVER tracked before (no sidecar at
-/// all) now fires the very first time a session has worked here long
-/// enough, exactly like any other project with no report ever seen -
-/// `tracking_since` no longer gates anything (this file's own
-/// "evaluation debt" section, fourth rewrite), so there is no first-day
-/// grace period left to grant. Before this rewrite this fixture was
-/// silent (`tracking_since` of `None` read as "not yet stale").
+/// A project THOR has never tracked before (no sidecar at all) fires the first time a session
+/// has worked here long enough, like any other project with no report ever seen: there is no
+/// first-day grace period.
 #[test]
 fn fires_with_no_sidecar_at_all_once_enough_time_is_worked() {
     let (_dir, db, store) = new_store();
@@ -418,7 +378,7 @@ fn fires_with_no_sidecar_at_all_once_enough_time_is_worked() {
     );
 }
 
-/// Case: a session that has accrued no work at
+/// A session that has accrued no work at
 /// all yet is silent - `eval_debt_owed` reads zero minutes the same as
 /// "not yet an hour", never as a crash or a guess. Mirrors what a
 /// session's very first hook event in a project would actually hand
@@ -465,10 +425,7 @@ fn a_different_projects_report_history_never_counts_toward_this_one() {
     );
 }
 
-/// Case: "the ask counter increments per
-/// blocked turn... and doctor shows it" - the message-building half:
-/// with two asks already on record, the THIRD ask (this one) must name
-/// itself as the third, not repeat "1".
+/// With two asks already on record, the THIRD ask (this one) names itself as the third, not "1".
 #[test]
 fn the_message_names_the_ask_count_including_this_ask_and_when_first_asked() {
     let (_dir, db, mut store) = new_store();
@@ -484,20 +441,8 @@ fn the_message_names_the_ask_count_including_this_ask_and_when_first_asked() {
 
 // ------------------------------------------------- evaluation_debt: rhythm
 //
-// Part G: ONE evaluation per week per project; on Max, daily
-// while rot is found. There is no repeat ask any more, whatever the work
-// after a report.
-
-#[test]
-fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
-    let (_dir, db, store) = new_store();
-    seed_eval_state(&db, Some("thor"), usefulness::ProjectEvalState {
-        last_evaluation_seen: Some(recently_covered()),
-        last_evaluation_report_id: Some("eval-thor-2026-09-17".to_string()),
-        ..Default::default()
-    });
-    assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(90)), None);
-}
+// ONE evaluation per week per project; on Max, daily while rot is found. There is no repeat
+// ask, whatever the work after a report.
 
 /// The 3-hour re-ask is gone: hours of work after a report, with a real
 /// backlog, still ask nothing on a small plan or on Max.
@@ -529,9 +474,9 @@ fn a_small_plan_asks_after_a_week_and_says_it_is_weekly() {
         ..Default::default()
     });
     let asked = evaluation_debt(&store, &db, Some("thor"), &work_minutes(90)).expect("a week-old report on a small plan is due");
-    assert!(asked.contains("The last evaluation report ('eval-thor-2026-09-17') was filed 7 days ago"), "{asked}");
+    assert!(asked.contains(&format!("The last evaluation report ('eval-thor-2026-09-17') was filed {} days ago", usefulness::EVAL_WEEKLY_DAYS)), "{asked}");
     assert!(asked.contains("your plan is a smaller one, so this check runs once a week at most"), "{asked}");
-    assert!(asked.contains("After that it is quiet for 7 day(s)"), "{asked}");
+    assert!(asked.contains(&format!("After that it is quiet for {} day(s)", usefulness::EVAL_WEEKLY_DAYS)), "{asked}");
 }
 
 /// The switch on Max: with rot (a backlog of owed verdicts) a two-day-old
@@ -552,7 +497,7 @@ fn rot_makes_max_daily_and_never_changes_a_small_plan() {
     let work = work_minutes(90);
     let asked = evaluation_debt(&store, &db, Some("thor"), &work).expect("Max with rot is due after a day");
     assert!(asked.contains("your plan is Max and something is wrong in this project, so the check runs daily"), "{asked}");
-    assert!(asked.contains("After that it is quiet for 1 day(s)"), "{asked}");
+    assert!(asked.contains(&format!("After that it is quiet for {} day(s)", usefulness::EVAL_ROT_RECHECK_HOURS / 24)), "{asked}");
 
     serve::plan::write(&db, serve::plan::Plan::Small, serve::plan::PlanSource::Confirmed).unwrap();
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work), None, "a small plan stays weekly whatever is found");

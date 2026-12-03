@@ -252,9 +252,9 @@ mod tests {
         write(dir.path(), "absent-guard-blocked.json", r#"{"old":["a#1"],"live":["b#2"]}"#);
         write(dir.path(), "absent-guard-command-blocked.json", r#"{"old":["bash#1"]}"#);
         write(dir.path(), "stale-guard-blocked.json", r#"["old","live"]"#);
-        // "old" was last seen 100 days ago, "live" a day ago and ran a long time before that.
-        touch(&db, "old", now - 100 * DAY);
-        touch(&db, "live", now - 100 * DAY);
+        // "old" was last seen more than KEEP_DAYS ago, "live" a day ago and ran a long time before that.
+        touch(&db, "old", now - (KEEP_DAYS + 10) * DAY);
+        touch(&db, "live", now - (KEEP_DAYS + 10) * DAY);
         touch(&db, "live", now - DAY);
         let removed = prune_if_due(&db, now);
         assert_eq!(removed, 5, "one entry of old in each of the five files");
@@ -268,8 +268,10 @@ mod tests {
         // The pruning runs once a day: a second call the same day does nothing.
         write(dir.path(), "session-watermark.json", r#"{"live":20,"stale-again":5}"#);
         assert_eq!(prune_if_due(&db, now + 3_600), 0);
-        // 91 days later the unknown session, unused since, goes too.
-        assert!(prune_if_due(&db, now + 91 * DAY) >= 1);
+        // KEEP_DAYS and a day later the unknown session, unused since, goes too, with "live":
+        // one entry of "live" in each of the four files that still hold it.
+        assert_eq!(prune_if_due(&db, now + (KEEP_DAYS + 1) * DAY), 4);
+        assert_eq!(read(dir.path(), "session-watermark.json"), serde_json::json!({"stale-again":5}));
     }
 
     /// The open of the store only looks at the newest rows, so the daily upkeep checks the whole
@@ -295,6 +297,32 @@ mod tests {
         assert!(broken(&db), "fixture sanity");
         prune_if_due(&db, 1_800_000_000);
         assert!(!broken(&db), "healed by the daily upkeep");
+    }
+
+    /// A held folder (a measurement run or a copy) changes nothing beside the store: the daily
+    /// upkeep leaves a hole in the search index alone.
+    #[test]
+    fn a_held_folder_is_not_healed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        {
+            let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+            for i in 0..30 {
+                store
+                    .append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, &format!("e{i}"), None, &format!("gamma delta fact {i}"))
+                    .unwrap();
+            }
+            store.conn().execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')", []).unwrap();
+            store.conn().execute("INSERT INTO event_fts(rowid, body_ch) SELECT seq, body_ch FROM event WHERE seq <> 12", []).unwrap();
+        }
+        let broken = |db: &Path| {
+            let store = thor_core::event_store::EventStore::open_existing(db).unwrap();
+            thor_core::event_store::verify_fts_projection(store.conn()).is_err()
+        };
+        assert!(broken(&db), "fixture sanity");
+        let _hold = store_dir::hold(&db);
+        heal_search_index(&db);
+        assert!(broken(&db), "a held folder is left as it is");
     }
 
     #[test]

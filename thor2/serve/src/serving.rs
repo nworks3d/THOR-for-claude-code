@@ -71,6 +71,20 @@ mod tests {
         assert_eq!(stats["x1"].last_served_at.as_deref(), Some("2026-08-02T00:00:00Z"));
     }
 
+    /// A served event whose body cannot be read still counts as a firing, but has no time.
+    #[test]
+    fn a_delivery_with_an_unreadable_body_counts_without_a_time() {
+        let mut store = EventStore::in_memory().unwrap();
+        crate::deliver::record_delivery(&mut store, "s", "l", "serve", "2026-08-01T00:00:00Z", &["x1".to_string()]);
+        store.append_event("s", "l", "serve", EventKind::ItemServed, "x2", None, "not json").unwrap();
+        store.append_event("s", "l", "serve", EventKind::ItemServed, "x1", None, "{\"served_at\": 5}").unwrap();
+        let stats = serving_stats(&store);
+        assert_eq!(stats["x2"], ServingStats { times_served: 1, last_served_at: None });
+        assert_eq!(stats["x1"].times_served, 2, "the unreadable one is counted");
+        assert_eq!(stats["x1"].last_served_at.as_deref(), Some("2026-08-01T00:00:00Z"), "and never replaces a real time");
+        assert_eq!(try_serving_stats(&store).unwrap().len(), 2);
+    }
+
     #[test]
     fn an_item_never_served_has_no_entry() {
         let store = EventStore::in_memory().unwrap();

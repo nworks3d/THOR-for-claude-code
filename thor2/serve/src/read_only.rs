@@ -218,6 +218,35 @@ mod tests {
     }
 
     #[test]
+    fn sed_in_place_is_a_write_in_every_spelling() {
+        for command in ["sed --in-place s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "sed -i.bak s/a/b/ f", "sed -ie s/a/b/ f"] {
+            assert!(!read_only(command), "{command} edits the file");
+        }
+        for command in ["sed -n 1,5p f", "sed -e s/a/b/ f", "sed --expression=s/a/b/ f"] {
+            assert!(read_only(command), "{command} only reads");
+        }
+    }
+
+    #[test]
+    fn git_global_options_and_the_exe_suffix_do_not_hide_the_subcommand() {
+        for command in [
+            "git.exe status",
+            "git -c core.pager=cat log -3",
+            "git --no-pager log -3",
+            "git -C /some/repo -c a=b diff --stat",
+            "git --git-dir /some/repo/.git log",
+            "git --work-tree /some/repo status",
+        ] {
+            assert!(read_only(command), "{command} only reads");
+        }
+        for command in ["git.exe push", "git -c core.pager=cat commit -m x", "git --no-pager push", "git -C /some/repo checkout x", "git --no-pager"] {
+            assert!(!read_only(command), "{command} is not a read");
+        }
+        let segs = segments("git -c a=b --no-pager log -3 && git.exe status", Dialect::Sh);
+        assert_eq!(readers_of(&segs), vec!["git log", "git status"]);
+    }
+
+    #[test]
     fn a_redirect_to_the_bit_bucket_or_a_descriptor_still_only_reads() {
         // A real call: `2>/dev/null` is no write.
         let field = r#"cd /c/work/acme-app; ls docker-compose*; grep -n "container_name\|^  [a-z0-9-]*:$\|profiles" docker-compose.dev.yml; grep -rn "tailscale-dev\|mainsail-dev" --include=* -I . 2>/dev/null | grep -v "^./node_modules\|CHANGELOG" | head -30; sed -n 520,560p files/deploy.sh"#;

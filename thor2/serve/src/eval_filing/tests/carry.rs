@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::*;
 
 /// Three evaluations of a project with no registered working copy, filed by
@@ -34,7 +32,7 @@ fn carry_is_counted_from_validator_events_per_subject() {
     assert_eq!(model::store::carried_by_valid_evaluations(&fx.store, "fxp", "fxp", i64::MAX), 2, "{third:?}");
 }
 
-/// R16.4 (spec intent): THOR's own point closed and written again for the
+/// THOR's own point closed and written again for the
 /// same subject - the next start re-creates it - keeps its carry, because
 /// the carry is counted per subject from the validator's records. A retract
 /// of the point from outside THOR is refused at the store's fence (the only
@@ -59,7 +57,7 @@ fn retract_and_refile_does_not_reset_the_carry() {
     assert_eq!(model::store::carried_by_valid_evaluations(&fx.store, "fxp", "fxp", i64::MAX), 1);
 }
 
-/// B5: the third start of a project whose subject two valid evaluations
+/// The third start of a project whose subject two valid evaluations
 /// carried puts the point in the OWNER QUEUE - its text and the start note
 /// say the owner decides and name every carrying session with its date -
 /// and the third filing is not refused for it.
