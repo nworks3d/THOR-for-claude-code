@@ -2,9 +2,14 @@
 //! never waits on the readings, the start record and the pass over the old rules. End to end
 //! through the real compiled `serve hook` binary, which starts the real `serve decide-evaluation`.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
@@ -27,7 +32,7 @@ impl Sandbox {
 }
 
 fn run_hook(db: &Path, args: &[&str], payload: serde_json::Value, sandbox: &Sandbox) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", sandbox.home.path()).env("USERPROFILE", sandbox.home.path());
     cmd.env_remove(serve::eval_worker::PREPARE_ENV);
@@ -162,6 +167,10 @@ fn a_probe_starts_no_worker() {
     let out = run_hook(&db, &["--no-record"], stop("s1", &cwd), &sandbox);
     assert!(!out.contains("preparing it in a background program"), "{out}");
     assert!(!thor_core::sidecar::beside(&db, serve::eval_worker::MARKER_FILE).exists());
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // A worker would be spawned detached, so give it a bounded window to show up.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while starts_created(&db) == 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert_eq!(starts_created(&db), 0);
 }

@@ -12,26 +12,18 @@
 //! another project's rule stays silent, and the rule still refuses inside
 //! its own project - and a global rule refuses everywhere.
 
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
-}
+use std::process::Stdio;
 
 fn blocked(out: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
@@ -187,9 +179,9 @@ fn a_global_forbidden_command_rule_still_refuses_in_every_project() {
 // ------------------------------------------------ a session that drifts
 //
 // D4: the guards use the session's project (`project::session_project`) -
-// the folder's own, else the project the session last worked in. Before,
-// they used the folder's answer alone, so one `cd` into a folder of no
-// project switched off every guard of the project the session was working in.
+// the folder's own, else the project the session last worked in. One `cd`
+// into a folder of no project therefore never switches off a guard of the
+// project the session was working in.
 // These tests cover the guards that read only the text of a call; the
 // path-anchored half (the root after a drift is the project's registered
 // checkout, `project::guard_root`) is
@@ -200,7 +192,10 @@ const SESSION: &str = "5f0c3a2e-8d41-4b7a-9e0f-2c6d8b1a7e53";
 /// The work clock stamps whole seconds, so two projects touched in the same
 /// second tie; a switch waits for the next one.
 fn next_second() {
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let from = serve::time::now_unix();
+    while serve::time::now_unix() == from {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 fn two_projects_with_push_rules(dir: &Path) -> PathBuf {
@@ -627,7 +622,7 @@ fn a_push_naming_another_repository_under_the_home_folder_is_not_the_sessions() 
     let alpha = repo(tmp.path(), "alpha");
     std::fs::create_dir_all(tmp.path().join("other-repo").join(".git")).unwrap();
     let payload = bash("s-59h", &alpha, "git -C ~/other-repo push origin main");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&db)
         .arg("hook")

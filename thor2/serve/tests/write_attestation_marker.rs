@@ -7,9 +7,14 @@
 //! (`serve::attest::verify_write`). Any other tool, and a call the hook
 //! blocks, never gets it.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::EventStore;
@@ -17,7 +22,7 @@ use thor_core::event_store::EventStore;
 const SESSION: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

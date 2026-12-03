@@ -15,9 +15,14 @@
 //! sandbox. The payloads that must prove the judgement behaviour alone name a
 //! no-project `cwd` (the evaluation ask is never made outside a project).
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
@@ -43,7 +48,7 @@ impl Sandbox {
 }
 
 fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("HOME", sandbox.home.path()).env("USERPROFILE", sandbox.home.path());
     cmd.env(serve::eval_worker::PREPARE_ENV, "inline");

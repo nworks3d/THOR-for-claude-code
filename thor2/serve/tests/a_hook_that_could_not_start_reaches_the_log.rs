@@ -3,8 +3,13 @@
 //! session's transcript and nothing in THOR. The next Stop that does run reads
 //! it and writes it to the log, once, through the real compiled `serve hook`.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use thor_core::event_store::EventStore;
 
@@ -18,7 +23,7 @@ fn run_stop(db: &std::path::Path, home: &std::path::Path) {
         "last_assistant_message": "",
     })
     .to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -88,7 +93,7 @@ fn run_event(db: &std::path::Path, home: &std::path::Path, event: &str, session:
         "source": "startup",
     })
     .to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

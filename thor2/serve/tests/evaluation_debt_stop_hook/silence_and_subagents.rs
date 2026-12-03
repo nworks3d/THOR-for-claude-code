@@ -16,7 +16,7 @@ fn is_silent_for_a_subagent_payload_on_the_same_store() {
     assert!(out.trim().is_empty(), "a subagent's Stop must never be held for the evaluation debt: {out}");
 }
 
-/// Case named in the build brief: subagent `PreToolUse` events accrue work
+/// Case: subagent `PreToolUse` events accrue work
 /// for their own session (`usefulness::record_hook_event` runs
 /// unconditionally, subagent or not - see that function's own doc comment),
 /// but a subagent `Stop` still never blocks, however much that accrual has
@@ -53,7 +53,7 @@ fn subagent_pretooluse_events_accrue_work_but_a_subagent_stop_never_blocks() {
     );
 }
 
-/// Case named in the build brief: zero items owed still fires once enough
+/// Case: zero items owed still fires once enough
 /// time has been worked - the item count is message context now, never a
 /// condition. Deliberately no `declare_owed_items` call at all.
 #[test]
@@ -97,7 +97,7 @@ fn a_copy_never_holds_the_turn_for_an_evaluation() {
     assert!(!out.contains("evaluation"), "and must not nag about one: {out}");
 }
 
-/// Case named in the build brief: the session's first serving here was less
+/// Case: the session's first serving here was less
 /// than an hour ago -> silent, however long this project has gone without a
 /// report.
 #[test]
@@ -116,7 +116,7 @@ fn is_silent_when_the_session_has_worked_here_less_than_an_hour() {
     assert!(out.trim().is_empty(), "less than an hour worked here must never speak: {out}");
 }
 
-/// Case named in the build brief: "59 minutes silent" - one minute under
+/// Case: "59 minutes silent" - one minute under
 /// the floor, however long this project has gone without a report.
 #[test]
 fn is_silent_at_fifty_nine_minutes_worked() {
@@ -134,9 +134,9 @@ fn is_silent_at_fifty_nine_minutes_worked() {
     assert!(out.trim().is_empty(), "59 minutes must not yet be enough: {out}");
 }
 
-/// Case named in the build brief: a session with no accrued work yet is
+/// Case: a session with no accrued work yet is
 /// silent - the gate against hijacking a session that has done nothing here
-/// at all. Since the fifth rewrite, this is also exactly what a
+/// at all. This is also exactly what a
 /// session's very FIRST hook event in a project looks like: `record_hook_
 /// event` resets a never-before-seen (project, session) pair's accrual to
 /// zero rather than crashing or guessing (`usefulness::accrue_session_
@@ -158,7 +158,7 @@ fn is_silent_for_a_session_with_no_accrued_work_yet() {
     assert!(out.trim().is_empty(), "a session with no accrued work yet must not be hijacked into the evaluation: {out}");
 }
 
-/// Case named in the build brief: a report that still covers silences it
+/// Case: a report that still covers silences it
 /// for as long as it covers - proven across TWO separate fresh turns, not
 /// just the one Stop that immediately follows the report.
 #[test]
@@ -180,7 +180,7 @@ fn a_recently_seen_report_silences_it_for_as_long_as_it_covers() {
     assert!(second.trim().is_empty(), "and every turn after it, for as long as it keeps covering: {second}");
 }
 
-/// Case named in the build brief: a report seen outside the coverage window
+/// Case: a report seen outside the coverage window
 /// does not silence the obligation.
 #[test]
 fn a_report_outside_the_coverage_window_does_not_silence_it() {
@@ -275,7 +275,5 @@ fn on_max_rot_brings_the_ask_back_after_a_day() {
 
 // ------------------------------------------------------------ repeat: fires
 //
-// (fifth rewrite, `serve::usefulness`'s own "evaluation
-// debt" section): once a report already exists for today, `EVAL_FIRST_WORK_
-// MINUTES` no longer applies at all - only `EVAL_REPEAT_WORK_MINUTES`,
-// measured from whenever that report reset the accrual, does.
+// Once a report covers the project, silence holds until the covering window
+// ends; the accrual restarts from whenever that report reset it.

@@ -6,39 +6,31 @@
 //! that bit and would now be a note) without `--allow-demote`, skip a rule
 //! because it already has a verdict, or touch a rule that has none.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use model::store::{CurrentVerdict, RecordedVerdict, TrialCorpus, TrialDisputes, TrialFields};
 use thor_core::event_store::{EventKind, EventStore};
 
-fn git(dir: &Path, hooks: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .arg("-c")
-        .arg(format!("core.hooksPath={}", hooks.display()))
-        .args(args)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
-/// A real checkout named `name` under `root`, with `README.md` committed. Its
-/// hooks path is an empty folder, so no shared hook acts on it.
+/// A real checkout named `name` under `root`, with `README.md` committed. Git
+/// runs in the test sandbox, so no shared hook acts on it.
 fn checkout(root: &Path, name: &str) -> PathBuf {
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let hooks = root.join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    git(&dir, &hooks, &["init", "-q", "-b", "main"]);
-    git(&dir, &hooks, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    git(&dir, &hooks, &["config", "user.email", "fixture@example.invalid"]);
-    git(&dir, &hooks, &["config", "user.name", "fixture"]);
+    git(&dir, &["init", "-q", "-b", "main"]);
     std::fs::write(dir.join("README.md"), "x marks it\n").unwrap();
-    git(&dir, &hooks, &["add", "README.md"]);
-    git(&dir, &hooks, &["commit", "-q", "-m", "readme"]);
+    git(&dir, &["add", "README.md"]);
+    git(&dir, &["commit", "-q", "-m", "readme"]);
     dir
 }
 
@@ -176,7 +168,7 @@ fn fixture() -> Fixture {
 }
 
 fn serve(f: &Fixture, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_serve")).current_dir(&f.scratch).arg("--db").arg(&f.db).args(args).output().expect("serve runs")
+    serve_command().current_dir(&f.scratch).arg("--db").arg(&f.db).args(args).output().expect("serve runs")
 }
 
 fn stdout(out: &Output) -> String {
@@ -294,7 +286,7 @@ fn compare_promotes_a_note_whose_check_now_bites() {
     register(&mut store, "gamma", &gamma);
     drop(store);
 
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_serve")).current_dir(&scratch).arg("--db").arg(&db).args(args).output().unwrap();
+    let run = |args: &[&str]| serve_command().current_dir(&scratch).arg("--db").arg(&db).args(args).output().unwrap();
     let before = events(&db).len();
     let out = run(&["retest", "--all", "--compare"]);
     let text = stdout(&out);

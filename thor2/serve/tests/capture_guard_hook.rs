@@ -20,9 +20,18 @@
 //! copied from a real session, per this workspace's own stance on test
 //! fixtures.
 
-use std::io::Write;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
+use prompt_payload::prompt_payload;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
+
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 /// The fallback rulebook - only ever reachable here when no judge config is
 /// written for a given test, or the judge produces no verdict.
@@ -37,23 +46,6 @@ const CAPTURE_RULEBOOK: &str = r#"[
    "any_of":["i would prefer","ik wil liever"],
    "none_of":["any_of","?"]}
 ]"#;
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -76,29 +68,6 @@ fn configure_fake_judge(dir: &Path, mode_args: &[&str]) {
         "timeout_ms": 5000,
     });
     std::fs::write(dir.join("guard-judge-config.json"), config.to_string()).unwrap();
-}
-
-fn prompt_payload(session_id: &str, cwd: &Path, text: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "prompt": text,
-    })
-    .to_string()
-}
-
-fn stop_payload(session_id: &str) -> String {
-    // last_assistant_message deliberately empty: the Response Guard has
-    // nothing to say either way, so this proves the capture check on its
-    // own, not a Response Guard match riding along.
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
 }
 
 fn pretool_write_payload(session_id: &str, cwd: &Path, file_path: &str) -> String {
@@ -138,20 +107,33 @@ fn c1_records_and_c2_blocks_on_a_judge_block_verdict() {
     assert!(reason.contains("judge"), "must name the judge as the source: {reason}");
 }
 
+/// The control of the "never blocks" tests: the same prompt, judged by a judge that answers BLOCK
+/// in a store of its own, is held at Stop. Without it an empty answer proves nothing, because a
+/// Stop that never ran the capture guard is empty too.
+fn assert_a_judge_that_blocks_holds_the_stop() {
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    configure_fake_judge(dir.path(), &["block", "from now on always run the linter first"]);
+    run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
+    let stop_out = run_hook(&db, &stop_payload("s1"));
+    assert!(stop_out.contains(r#""decision":"block""#), "control: a judge that says BLOCK must hold the stop: {stop_out}");
+}
+
 /// With NO judge configured at all, the same prompt that would block
 /// outright now only ever reaches the fallback rulebook - which is
 /// warn-only, so Stop must never block, even though the rulebook rule itself
 /// is tagged "block" in its own JSON.
 ///
-/// Pinned to `mode: judge` explicitly (OPTION4-IMPLEMENTATION.md): with no
-/// judge configured, self-adjudicate is now the DEFAULT, and self mode WOULD
-/// block once on this exact prompt (that is its whole point) - so this test
-/// forces judge mode to keep testing its own specific, still-real property:
-/// the JUDGE-mode fallback rulebook can only ever warn, never block. Self
+/// Pinned to `mode: judge` explicitly: with no judge configured,
+/// self-adjudicate is the DEFAULT, and self mode blocks once on this exact
+/// prompt (that is its whole point) - so this test forces judge mode to test
+/// its own property: the JUDGE-mode fallback rulebook can only ever warn,
+/// never block. Self
 /// mode's own "blocks once when owed" behavior has its own test in
 /// `capture_guard_self_adjudicate.rs`.
 #[test]
 fn with_no_judge_configured_the_fallback_rulebook_never_blocks() {
+    assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
     std::fs::write(dir.path().join("guard-capture-mode.json"), r#"{"mode":"judge"}"#).unwrap();
@@ -204,6 +186,7 @@ fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_stan
 /// store-sequence check governs, not the judge.
 #[test]
 fn recording_the_decision_before_stop_pays_the_debt_even_with_a_judge_configured_to_block() {
+    assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
     configure_fake_judge(dir.path(), &["block", "from now on always run the linter first"]);
@@ -286,31 +269,43 @@ fn c3_warns_provisionally_then_blocks_once_stop_confirms_it() {
 /// Safety-model test 9, in wiring form: the marker says a capture is owed,
 /// but the store it must be checked against cannot be read (corrupt file) -
 /// so whether the debt was paid can never be proven, and the invariant
-/// (SPEC-ENFORCEMENT.md 1.1/1.2) says that must be ALLOW, never BLOCK. No
-/// judge config is even needed here: the store failure short-circuits
-/// before classification would ever be attempted.
+/// (SPEC-ENFORCEMENT.md 1.1/1.2) says that must be ALLOW, never BLOCK. The
+/// same marker beside a readable store, with a judge that says BLOCK, is held:
+/// that control shows the silence is the store's.
 #[test]
 fn a_fact_whose_currency_cannot_be_proven_never_blocks() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    // A store that exists as a file but is not a readable SQLite database.
-    std::fs::write(&db, b"not a sqlite database, just garbage bytes").unwrap();
     // A real, well-formed, already-judged, unpaid block-tier marker for this
     // session - crafted directly so this test does not depend on C1/C2
     // (which would themselves need a working store).
-    let marker = serde_json::json!({
-        "s1": {
-            "prompt": "from now on always run the linter first",
-            "tier": "block",
-            "quote": "from now on always run the linter first",
-            "seq_at_flag": 0,
-            "blocked_once": false,
-            "rule_id": "judge",
-            "house_style": false,
-        }
-    });
-    std::fs::write(dir.path().join("capture-owed.json"), marker.to_string()).unwrap();
+    let stop_with_a_marker_beside = |store: &dyn Fn(&Path)| {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        store(&db);
+        let marker = serde_json::json!({
+            "s1": {
+                "prompt": "from now on always run the linter first",
+                "tier": "block",
+                "quote": "from now on always run the linter first",
+                "seq_at_flag": 0,
+                "blocked_once": false,
+                "rule_id": "judge",
+                "house_style": false,
+            }
+        });
+        std::fs::write(dir.path().join("capture-owed.json"), marker.to_string()).unwrap();
+        // Judge mode with a judge that says BLOCK: only the unreadable store can keep the Stop open.
+        std::fs::write(dir.path().join("guard-capture-mode.json"), r#"{"mode":"judge"}"#).unwrap();
+        configure_fake_judge(dir.path(), &["block", "from now on always run the linter first"]);
+        run_hook(&db, &stop_payload("s1"))
+    };
 
-    let out = run_hook(&db, &stop_payload("s1"));
+    // The control: beside a readable store the same marker blocks, so the silence below is the unreadable store's.
+    let held = stop_with_a_marker_beside(&|db| {
+        thor_core::event_store::EventStore::new(db).unwrap();
+    });
+    assert!(held.contains(r#""decision":"block""#), "control: an unpaid marker beside a readable store must block: {held}");
+
+    // A store that exists as a file but is not a readable SQLite database.
+    let out = stop_with_a_marker_beside(&|db| std::fs::write(db, b"not a sqlite database, just garbage bytes").unwrap());
     assert!(out.trim().is_empty(), "currency cannot be proven against a corrupt store: must ALLOW, got: {out}");
 }

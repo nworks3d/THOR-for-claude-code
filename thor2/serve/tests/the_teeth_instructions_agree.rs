@@ -3,21 +3,23 @@
 //! Stop hook's teeth question, the fields remember and revise really take,
 //! and the receipts THOR's own trial writes.
 //!
-//! What this pins down: the routine
-//! told an agent that a justified `no-literal` tag settles a heavy rule while
-//! the Stop hook said it did not; an agent that followed one was held by the
-//! other, and the cheapest way out of both was a label. THOR
-//! tries every rule when it is written and a reason tag answers nothing, so
-//! every text an agent reads must say that, name the three outcomes by the
-//! words the trial writes, and name only arguments the door accepts.
+//! What this pins down: two texts that disagree about the trial send an agent
+//! in a circle, and the cheapest way out of both is a label. THOR tries every
+//! rule when it is written and a reason tag answers nothing, so every text an
+//! agent reads must say that, name the three outcomes by the words the trial
+//! writes, and name only arguments the door accepts.
 //!
-//! The evaluation routine
-//! says the same: THOR tries the old rules itself, the agent handles only the
-//! frozen batch and the frozen A4 list with the call the start note gives, a
-//! reason settles nothing, and the report is filed with the THOR tool alone.
+//! The evaluation routine says the same: THOR tries the old rules itself, the
+//! agent handles only the frozen batch and the frozen A4 list with the call the
+//! start note gives, a reason settles nothing, and the report is filed with the
+//! THOR tool alone.
 //!
 //! Reads the repository's own files, the same technique
 //! `a_comment_never_claims_what_the_code_does_not_do.rs` uses.
+
+#[path = "common/source_walk.rs"]
+mod source_walk;
+use source_walk::rs_files;
 
 use std::path::{Path, PathBuf};
 
@@ -48,39 +50,12 @@ fn read_eval_session() -> String {
 /// The text of every file of the store module (`model/src/store/`, its tests
 /// included), joined in path order.
 fn read_store() -> String {
-    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                collect(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    collect(&thor2().join("model/src/store"), &mut files);
-    files.sort();
-    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+    rs_files(&thor2().join("model/src/store")).iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
-/// The text of the serve binary: its root file and every file of its module
-/// folder (`serve/src/bin/serve/`, its tests included), joined in path order.
-fn read_serve_bin() -> String {
-    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                collect(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    let mut files = vec![thor2().join("serve/src/bin/serve.rs")];
-    collect(&thor2().join("serve/src/bin/serve"), &mut files);
-    files.sort();
-    files.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
+/// The text of every source file of the serve crate, joined in path order.
+fn read_serve_src() -> String {
+    rs_files(&thor2().join("serve/src")).iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
 /// The text of the trial's code: `serve/src/teeth.rs` and the files beside it in
@@ -172,15 +147,15 @@ fn the_three_arguments_are_real_fields_on_both_doors_and_trial_check_is_gone() {
 }
 
 /// A reason tag answers nothing: AGENTS.md, the seeded note and the
-/// evaluation's start note (where the rule upkeep is asked no
-/// Stop holds a turn for it any more) all say so, and the start note sends an
-/// agent to the trial instead of asking for a quoted call.
+/// evaluation's start note (where the rule upkeep is asked; no Stop holds a
+/// turn for it) all say so, and the start note sends an agent to the trial
+/// instead of asking for a quoted call.
 #[test]
 fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
     let section = agents_teeth_section();
     let seeds = read("ops/src/install/contract_notes.rs");
     let note = read_eval_session();
-    let hook = read_serve_bin();
+    let serve_src = read_serve_src();
     assert!(section.contains("A `no-literal:` tag answers nothing"), "AGENTS.md must say a reason answers nothing");
     assert!(seeds.contains("A no-literal tag answers nothing."), "the seeded note must say a reason answers nothing");
     assert!(
@@ -191,8 +166,8 @@ fn a_reason_tag_answers_nothing_in_every_text_an_agent_reads() {
         note.contains("mcp__thor__revise(id: \\\"{id}\\\", <the change its line names>"),
         "and name the write tool's door to the trial"
     );
-    assert!(!hook.contains("fn teeth_debt"), "no Stop asks about the rules the trial has not decided any more");
-    assert!(!hook.contains("QUOTES the legitimate call"), "nothing may ask for a reason that answers nothing");
+    assert!(!serve_src.contains("fn teeth_debt"), "no Stop asks about the rules the trial has not decided");
+    assert!(!serve_src.contains("QUOTES the legitimate call"), "nothing may ask for a reason that answers nothing");
     assert!(seeds.contains("Every rule is tried when written."), "the seeded note must say every rule is tried");
 }
 
@@ -299,19 +274,16 @@ fn agents_md_gives_the_numbers_the_evaluation_really_uses() {
 
 #[test]
 fn neither_sends_an_agent_to_a_bulk_relabel() {
-    let refusal = read("model/src/store/filing_report.rs");
-    let start = refusal.find("fn check_evaluation_report_filing").expect("the filing gate exists");
-    let end = start + refusal[start..].find("\n}\n").expect("the function ends");
-    assert!(
-        !refusal[start..end].contains("backfill_teeth"),
-        "the filing refusal must send a writer to real work, never to a pass that labels in bulk"
-    );
+    let store = thor2().join("model/src/store");
+    let sources: Vec<PathBuf> = rs_files(&store).into_iter().filter(|p| !p.starts_with(store.join("tests"))).collect();
+    assert!(sources.iter().any(|p| p.ends_with("filing_report.rs")), "the filing refusal's file is among the store sources");
+    let naming_it: Vec<&PathBuf> = sources.iter().filter(|p| std::fs::read_to_string(p).unwrap().contains("backfill_teeth")).collect();
+    assert!(naming_it.is_empty(), "a refusal must send a writer to real work, never to a pass that labels in bulk: {naming_it:?}");
 }
 
-/// A dispute needs its reason (7 of 11 disputes one pass saved
-/// were wrong). Both doors take `because`, and AGENTS.md, the routine and the
-/// start note all say that the three arguments need it, with the same length
-/// the door enforces.
+/// A dispute needs its reason. Both doors take `because`, and AGENTS.md, the
+/// routine and the start note all say that the three arguments need it, with
+/// the same length the door enforces.
 #[test]
 fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     let mcp = read("mcp/src/args.rs");
@@ -332,7 +304,7 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     }
 }
 
-/// The signals of the field audit (a DEMOTION line, the disputes to
+/// The signals of the evaluation (a DEMOTION line, the disputes to
 /// verify, the refusal outcomes, THOR's health) are each described in the
 /// routine in the words the start note and the machine section really print:
 /// the two exits of a demotion with the retest command and the narrowing
@@ -345,6 +317,7 @@ fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     let routine = routine();
     let note = read_eval_session();
     let model = read_store();
+    let filing_reply = read("mcp/src/filing.rs");
     for (phrase, why) in [
         ("A DEMOTION in the batch", "the demotion bullet"),
         ("`retest --id '<id>' --apply`", "exit (a), the retest command in the pre-approved form"),
@@ -356,12 +329,13 @@ fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
         ("notes by dispute written in the window", "the window lists are told apart from item c"),
         ("`restored-from:<id>`", "a retracted rule is restored under a new id"),
         ("SIGNALS BEFORE YOU FILE", "section 3 of the start note"),
-        ("in full", "the filing reply prints the machine section in full"),
+        ("THOR prints it in full in the reply to your filing", "the filing reply prints the machine section in full"),
         ("a text revise changes neither", "a revised report still counts"),
     ] {
         assert!(routine.contains(phrase), "the routine must explain {why} (missing '{phrase}')");
     }
     for (phrase, where_) in [
+        ("THOR's machine section of this report, in full", &filing_reply),
         ("3. SIGNALS BEFORE YOU FILE", &note),
         ("TWO EXITS", &note),
         ("one shorter than {min}", &note),
@@ -376,7 +350,7 @@ fn the_routine_explains_every_new_evaluation_signal_in_the_words_thor_prints() {
     }
 }
 
-/// THE PINNED RE-READ AND THE DYNAMIC CAP: AGENTS.md, the routine,
+/// The pinned re-read and the dynamic cap: AGENTS.md, the routine,
 /// the docs, the start note and the filing refusal all say the same things, with
 /// the code's own numbers: at most `EVALUATION_REREAD_LIST` pinned notes, none
 /// within `REREAD_MIN_DAYS` days, settled by a useful mark or a rewrite, never
@@ -430,7 +404,7 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
     );
 }
 
-/// THE OWNER'S RULE FOR UNPINNING: every text that tells an agent
+/// The owner's rule for unpinning: every text that tells an agent
 /// about the unpin tool gives the same numbers the gate really uses.
 #[test]
 fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {

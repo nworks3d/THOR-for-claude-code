@@ -12,6 +12,11 @@
 //! one-time exercise recorded here so the claim "this test can fail" is
 //! itself checked, not asserted.
 
+mod common;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
@@ -134,13 +139,7 @@ struct TestRepo {
 impl TestRepo {
     fn init() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let run = |args: &[&str]| {
-            let out = std::process::Command::new("git").arg("-C").arg(dir.path()).args(args).output().expect("git must be on PATH");
-            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-        };
-        run(&["init", "--quiet"]);
-        run(&["config", "user.email", "test@example.invalid"]);
-        run(&["config", "user.name", "contract tests"]);
+        git(dir.path(), &["init", "--quiet"]);
         TestRepo { dir }
     }
 
@@ -149,17 +148,9 @@ impl TestRepo {
     }
 
     fn commit(&self, message: &str) -> String {
-        let out = std::process::Command::new("git").arg("-C").arg(self.dir.path()).args(["add", "-A"]).output().unwrap();
-        assert!(out.status.success());
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(self.dir.path())
-            .args(["commit", "--quiet", "-m", message])
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        let out = std::process::Command::new("git").arg("-C").arg(self.dir.path()).args(["rev-parse", "HEAD"]).output().unwrap();
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
+        git(self.dir.path(), &["add", "-A"]);
+        git(self.dir.path(), &["commit", "--quiet", "-m", message]);
+        git(self.dir.path(), &["rev-parse", "HEAD"])
     }
 
     fn path(&self) -> &std::path::Path {

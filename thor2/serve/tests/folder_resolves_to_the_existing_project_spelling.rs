@@ -6,11 +6,16 @@
 //! scope, or "belonged to no project"
 //! Runs the real `serve` hook.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn note(id: &str, text: &str, project: &str) -> Item {
@@ -36,7 +41,7 @@ fn session_start(db: &Path, cwd: &Path) -> String {
         "source": "startup",
         "cwd": cwd.to_string_lossy(),
     });
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env_remove("CLAUDE_CODE_ENTRYPOINT");
     let mut child = cmd.spawn().unwrap();
@@ -128,7 +133,7 @@ fn the_kept_project_names_follow_the_memory() {
     let folder = fresh.path().join("Acme tool tracking");
     std::fs::create_dir_all(folder.join(".git")).unwrap();
     let payload = serde_json::json!({ "session_id": "5e1f0c3a-0000-4000-8000-0000000000aa", "hook_event_name": "SessionStart", "source": "startup", "cwd": folder.to_string_lossy() });
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(&fresh_db).arg("hook").arg("--no-record").current_dir(&folder).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());

@@ -7,11 +7,16 @@
 //! and reads it back through the same functions the Stop hook uses. The names
 //! in it are neutral: nothing here is a real user, host or project.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use serde_json::json;
 use serve::corpus::{self, CallRow, FileCtx};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 const SESSION: &str = "0a0a0a0a-1111-4222-8333-444444444444";
@@ -312,7 +317,7 @@ fn backfill_reads_every_recent_transcript_once() {
 }
 
 fn hook(fx: &Fx, payload: serde_json::Value) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(fx.db())
         .arg("hook")

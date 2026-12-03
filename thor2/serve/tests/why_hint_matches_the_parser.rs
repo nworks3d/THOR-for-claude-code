@@ -15,11 +15,16 @@
 //! compiled parser actually accepts both forms, and running exactly what the
 //! hint says reproduces the same items `check` already knew were withheld.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use intent::Action;
 use model::item::{Binding, Item, Kind, TargetKind};
 use model::store;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use thor_core::event_store::EventStore;
 
 /// Five genuinely different sentences, never a templated "fixture rule named
@@ -87,7 +92,7 @@ fn declare_moment_rule(store: &mut EventStore, id: &str, text: &str, action: Act
 }
 
 fn run_why(db: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_serve"))
+    serve_command()
         .arg("--db")
         .arg(db)
         .arg("why")
@@ -155,7 +160,7 @@ fn the_ids_named_in_the_withheld_line_are_the_items_why_lists() {
         }
     }
 
-    let check_out = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let check_out = serve_command()
         .arg("--db")
         .arg(&db)
         .arg("check")

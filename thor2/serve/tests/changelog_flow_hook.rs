@@ -4,28 +4,19 @@
 //! other note is); with "on", and in another project, they are served. A folder
 //! that is not a code project is never asked.
 
-use std::io::Write as _;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 const FLOW_NOTE: &str = "changelog-with-every-user-visible-change";
 const OTHER_NOTE: &str = "an-ordinary-commit-note";
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
-}
 
 fn commit_payload(session_id: &str, cwd: &Path) -> String {
     serde_json::json!({
@@ -73,8 +64,7 @@ fn store_with_the_two_notes(dir: &Path) -> PathBuf {
 fn git_project(parent: &Path, name: &str) -> PathBuf {
     let dir = parent.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let out = Command::new("git").arg("-C").arg(&dir).args(["init", "--quiet"]).output().expect("git must be on PATH");
-    assert!(out.status.success());
+    git(&dir, &["init", "--quiet"]);
     dir
 }
 

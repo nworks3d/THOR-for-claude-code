@@ -1,85 +1,136 @@
 //! "May an item owned by project X be served to a session in project Y" is
-//! decided in exactly one place: `serve::project::applies_to`. This test
-//! fails if a second copy of that comparison appears anywhere in the crate.
+//! decided in exactly one place: `serve::project::applies_to`. Two tests hold
+//! it: the comparison is not written out a second time anywhere in the crate,
+//! and the surfaces really apply it - a note owned by another project is not
+//! selected for a session in this one, by the moment-of-action ranking or by
+//! the session start.
 //!
-//! Why: there was exactly one copy -
-//! written inline in `session_start::select` - and the moment-of-action
-//! surface simply did not have it. Not a wrong comparison: a MISSING one, in
-//! the surface that fires on every tool call. Measured on the live store, 136
-//! moment-bound rules owned by one project competed for four slots inside
-//! every other project. Two implementations of one rule may disagree; one
-//! implementation and one omission is the same class and harder to see,
-//! because the surface that has it looks correct.
+//! Two implementations of one rule may disagree; one implementation and one
+//! omission is the same class and harder to see, because the surface that has
+//! it looks correct. The property "there is no second way of doing this" is not
+//! one an ordinary unit test observes, so the first test reads the source (its
+//! comments removed); the second runs the selections themselves.
 //!
 //! Same instrument, same reason, as `single_project_resolution.rs`,
-//! `single_normalization.rs` and `model/tests/single_can_fire_definition.rs`:
-//! the property is "there is no second way of doing this", which no ordinary
-//! unit test can observe.
+//! `single_normalization.rs` and `model/tests/single_can_fire_definition.rs`.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+#[path = "common/source_walk.rs"]
+mod source_walk;
+use source_walk::rs_files;
+#[path = "common/uncommented.rs"]
+mod uncommented;
+use uncommented::without_comments;
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
+use intent::Action;
+use model::item::{Binding, Item, Kind, Severity};
+use serve::input::ServeInput;
+use std::path::Path;
+use thor_core::event_store::{EventKind, EventStore};
+
+/// The spellings of the project-scope comparison written out by hand, found in
+/// `code` (comments removed) with its white space dropped: an `is_none()` test or
+/// an `== None` test joined with `||` to an equality, and the `match` form that
+/// answers `true` for `None` and compares the owner for `Some`, all within a few
+/// characters of the word project or owner.
+fn hand_written_scope_comparisons(code: &str) -> Vec<String> {
+    let squeezed: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut found = Vec::new();
+    for opener in [".is_none()||", "==None||", "None=>true,Some("] {
+        for (at, _) in squeezed.match_indices(opener) {
+            let mut from = at.saturating_sub(40);
+            while !squeezed.is_char_boundary(from) {
+                from -= 1;
             }
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
+            let window: String = squeezed[from..].chars().take(40 + opener.len() + 80).collect();
+            let after_opener = &window[window.find(opener).unwrap() + opener.len()..];
+            if after_opener.contains("==") && (window.contains("project") || window.contains("owner")) {
+                found.push(window);
+            }
         }
     }
+    found
+}
+
+#[test]
+fn the_detector_sees_the_spellings_of_the_comparison() {
+    let spellings = [
+        "item.project.is_none() || item.project.as_deref() == session_project",
+        "project.is_none() ||\n    project == Some(owner)",
+        "owner == None || owner == Some(project)",
+        "match item_project {\n None => true,\n Some(owner) => session_project == Some(owner),\n}",
+    ];
+    for spelling in spellings {
+        let found = hand_written_scope_comparisons(spelling);
+        assert!(!found.is_empty(), "the detector must see this spelling: {spelling}");
+    }
+    assert!(hand_written_scope_comparisons("let a = project.is_none();").is_empty());
 }
 
 /// The comparison itself, spelled out by hand, is what must not reappear.
-/// Anything of the shape `project.is_none() || project == <something>` is a
-/// second implementation of `applies_to`.
 #[test]
 fn the_project_scope_comparison_is_written_out_exactly_once() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
+    let files = rs_files(&root.join("src"));
+    assert!(!files.is_empty(), "expected to find serve's source files");
 
     let mut offenders = Vec::new();
-    for path in &files {
-        let Ok(text) = fs::read_to_string(path) else { continue };
-        for (n, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.starts_with("//") || line.starts_with("///") {
-                continue;
-            }
-            // The hand-written form this rule replaced.
-            let hand_written = line.contains("project.is_none()")
-                && (line.contains("project.as_deref() ==") || line.contains("project =="));
-            if hand_written && !path.ends_with("project.rs") {
-                offenders.push(format!("{}:{}", path.display(), n + 1));
-            }
+    for path in files.iter().filter(|p| !p.ends_with("project.rs")) {
+        let code = without_comments(&std::fs::read_to_string(path).unwrap());
+        for spelling in hand_written_scope_comparisons(&code) {
+            offenders.push(format!("{}: {spelling}", path.display()));
         }
     }
 
     assert!(
         offenders.is_empty(),
-        "the project-scope comparison must live only in project::applies_to, \
-         found a second hand-written copy at: {offenders:?}"
+        "the project-scope comparison must live only in project::applies_to, found a second hand-written copy at: {offenders:?}"
     );
 }
 
-/// And both injection surfaces must actually reach it. A surface that simply
-/// never calls it is the omission this whole test file exists for.
+fn note_of(id: &str, project: &str, binding: Binding) -> Item {
+    Item {
+        id: id.to_string(),
+        kind: Kind::Rule,
+        text: format!("{id} belongs to project {project}"),
+        bindings: vec![binding],
+        severity: Some(Severity::HouseStyle),
+        project: Some(project.to_string()),
+        tags: vec![],
+        expires: None,
+        key: None,
+        falsifier: Some("the fixture note turns out to matter".to_string()),
+        check: None,
+    }
+}
+
+/// A note owned by `alpha`, bound to the push moment, and one bound to every session: served to
+/// a session in `alpha`, and to none in another project or in no project.
 #[test]
-fn every_injection_surface_calls_the_one_rule() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for surface in ["src/rank.rs", "src/session_start.rs"] {
-        let text = fs::read_to_string(root.join(surface))
-            .unwrap_or_else(|e| panic!("cannot read {surface}: {e}"));
-        assert!(
-            text.contains("project::applies_to"),
-            "{surface} is an injection surface and must scope through \
-             project::applies_to - a surface without it serves every \
-             project's rules in every project"
-        );
+fn a_note_of_another_project_is_not_selected_for_this_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = EventStore::new(&dir.path().join("thor.db")).unwrap();
+    for item in [note_of("alpha-push-note", "alpha", Binding::Moment(Action::Push)), note_of("alpha-standing-note", "alpha", Binding::Always)] {
+        let body = model::store::canonical_body(&item).unwrap();
+        store.append_event("fixture", &item.id, "fixture", EventKind::FactCreated, &item.id, None, &body).unwrap();
+    }
+    let candidates = serve::live::live_items(&store);
+
+    let ranked_for = |project: Option<&str>| -> Vec<String> {
+        let mut input = ServeInput::default();
+        input.add_moment(Action::Push);
+        input.project = project.map(str::to_string);
+        serve::rank::select(&candidates, &input).into_iter().map(|r| r.id).collect()
+    };
+    let started_in = |project: Option<&str>| -> Vec<String> {
+        serve::session_start::select(&serve::live::always_candidates(&store), project).into_iter().map(|r| r.id).collect()
+    };
+
+    // The control: the owner's own project is served, so an empty answer below is the scoping's.
+    assert_eq!(ranked_for(Some("alpha")), ["alpha-push-note"], "the ranking must serve the note to its own project");
+    assert_eq!(started_in(Some("alpha")), ["alpha-standing-note"], "the session start must serve the note to its own project");
+
+    for other in [Some("beta"), None] {
+        assert!(ranked_for(other).is_empty(), "the ranking served another project's note to {other:?}");
+        assert!(started_in(other).is_empty(), "the session start served another project's note to {other:?}");
     }
 }

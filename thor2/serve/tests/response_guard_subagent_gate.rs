@@ -45,9 +45,12 @@
 //! blinded a whole hook. Each test below proves its own gate independently,
 //! the same way the code decides it independently.
 
-use std::io::Write;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 const BLOCK_TIER_RULEBOOK: &str = r#"[
   {"id":"hard-block","tier":"block","owner_reading_only":true,
@@ -76,43 +79,17 @@ const MALFORMED_OWNER_READING_ONLY_RULEBOOK: &str = r#"[
    "reminder":"owner_reading_only is a string here, not a bool"}
 ]"#;
 
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
-
 /// A real, empty directory with no marker and no `.git` anywhere above it,
-/// so `project::resolve_project` reliably resolves it to `None` for every
-/// payload in this file - alongside the evaluation debt's
-/// own fourth rewrite (see `judgement_debt_excludes_pinned_stop_hook.rs`'s
-/// own module doc comment for the identical reasoning): without this, a
-/// payload would resolve to wherever `cargo test` itself was invoked from -
-/// inside this very repository, and so a REAL project - and this file's own
-/// fixtures serve items far enough in the past to clear the evaluation
-/// debt's own minutes-worked floor, which would otherwise fire before ever
-/// reaching the debt each test below actually means to prove. A single
-/// shared path under the OS temp directory, not a fresh one per test: every
-/// test in this file wants the identical no-project resolution and nothing
-/// here ever writes INTO this directory, so sharing it (idempotently
-/// created - `create_dir_all` succeeds when the directory already exists,
-/// safe under parallel test threads) is simpler than threading a `cwd`
-/// parameter through eleven call sites for no behavioural difference.
+/// so `project::resolve_project` resolves it to `None` for every payload in
+/// this file. Without it a payload would resolve to wherever `cargo test` was
+/// invoked from - inside this repository, so a REAL project - and this file's
+/// fixtures serve items far enough in the past to clear the evaluation debt's
+/// minutes-worked floor, which would then fire before the debt each test means
+/// to prove. One directory per test binary, created fresh under the OS temp
+/// folder and removed with the process's temp folder; nothing writes into it.
 fn no_project_cwd() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join("thor-response-guard-subagent-gate-fixture-cwd");
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| tempfile::tempdir().unwrap()).path().to_path_buf()
 }
 
 fn session_start_payload(session_id: &str) -> String {

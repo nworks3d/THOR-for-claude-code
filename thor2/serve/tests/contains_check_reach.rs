@@ -8,38 +8,17 @@
 //! files/watch.sh that loses the literal. A rule bound Always, or to a
 //! command, is never looked at for a write.
 
-use std::io::Write as _;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/write_payload.rs"]
+mod write_payload;
+use write_payload::write_payload;
+
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
-}
-
-fn write_payload(session_id: &str, cwd: &Path, file_path: &Path, content: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Write",
-        "tool_input": { "file_path": file_path.to_string_lossy(), "content": content },
-    })
-    .to_string()
-}
 
 fn is_block(out: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(out).ok().is_some_and(|v| v["decision"] == "block")

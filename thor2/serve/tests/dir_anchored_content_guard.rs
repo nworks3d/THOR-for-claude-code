@@ -20,37 +20,15 @@
 //! landed; if either ever goes silent again, the same class of rule has
 //! gone dead again.
 
-use std::io::Write as _;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/write_payload.rs"]
+mod write_payload;
+use write_payload::write_payload;
+
 use std::path::Path;
-use std::process::{Command, Stdio};
-
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
-
-fn write_payload(session_id: &str, cwd: &Path, file_path: &Path, content: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Write",
-        "tool_input": { "file_path": file_path.to_string_lossy(), "content": content },
-    })
-    .to_string()
-}
 
 /// A real store with one live Rule anchored to the DIRECTORY `thor2`
 /// (relative to `dir`), carrying a still-current `Check::Absent` forbidding

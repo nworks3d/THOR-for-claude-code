@@ -16,16 +16,25 @@
 //! teeth_box`) while the filing gate read tags, open points and probe events,
 //! so the two could disagree about the same rule in the same turn.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
 
 fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -138,18 +147,6 @@ fn three_answers(db: &Path, session: &str, cwd: &Path) -> (BTreeSet<String>, BTr
     (stop, batch, filing)
 }
 
-fn git(dir: &Path, hooks: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .arg("-c")
-        .arg(format!("core.hooksPath={}", hooks.display()))
-        .args(args)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
 #[test]
 fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
     let tmp = tempfile::tempdir().unwrap();
@@ -191,14 +188,9 @@ fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
     // uncommitted edit then takes its literal out of the working tree while
     // the default branch still has it (the working tree differs).
     std::fs::remove_file(checkout.join(".thor-project")).unwrap();
-    let hooks = tmp.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    git(&checkout, &hooks, &["init", "-q", "-b", "main"]);
-    git(&checkout, &hooks, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    git(&checkout, &hooks, &["config", "user.email", "fixture@example.invalid"]);
-    git(&checkout, &hooks, &["config", "user.name", "fixture"]);
-    git(&checkout, &hooks, &["add", "NOTES.md", "OTHER.md"]);
-    git(&checkout, &hooks, &["commit", "-q", "-m", "fixture"]);
+    git(&checkout, &["init", "-q", "-b", "main"]);
+    git(&checkout, &["add", "NOTES.md", "OTHER.md"]);
+    git(&checkout, &["commit", "-q", "-m", "fixture"]);
     std::fs::write(checkout.join("OTHER.md"), "mid-edit\nplain line\n").unwrap();
     let mut store = EventStore::open_existing(&db).unwrap();
     let record = Item {

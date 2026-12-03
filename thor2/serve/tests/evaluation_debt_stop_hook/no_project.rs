@@ -1,13 +1,13 @@
 use super::*;
 
-/// Case named in the build brief: "no project silent" - proven even with a
+/// Case: "no project silent" - proven even with a
 /// pre-existing sidecar entry (seeded through the real, unchanged
 /// `update_eval_debt_state` write) and 61 minutes of serving in that
 /// session: stays silent, and leaves the sidecar file byte-for-byte exactly
 /// as `seed_tracking_since` left it - not reset, not bumped, not touched at
-/// all. This is also the shape a sidecar written before the third rewrite
-/// Could still carry on a real machine - proving that legacy
-/// entry is inert, never acted on again.
+/// all. This is also the shape a sidecar written by an older build can still
+/// carry on a real machine - proving that legacy entry is inert, never acted
+/// on again.
 #[test]
 fn is_silent_for_a_checkout_with_no_project_even_with_a_pre_existing_sidecar_entry_and_enough_time_worked() {
     let dir = tempfile::tempdir().unwrap();

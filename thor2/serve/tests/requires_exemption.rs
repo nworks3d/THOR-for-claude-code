@@ -7,9 +7,14 @@
 //! rule that needs the owner's go says the owner can change it himself, and the
 //! hook leaves the record that lets the tool server accept his quoted message.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
@@ -74,7 +79,7 @@ impl Fx {
     /// The hook run with Claude Code's own environment markers (`CLAUDE_CODE_ENTRYPOINT`,
     /// `CLAUDE_CODE_SESSION_ATTENDED`); with none given, neither is set.
     fn hook_in(&self, payload: serde_json::Value, env: &[(&str, &str)]) -> String {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
         cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");

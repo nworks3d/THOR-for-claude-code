@@ -6,13 +6,18 @@
 //! Evidence here means: the record of the owner's prompts (`owner-prompts.jsonl`), the record of the
 //! setting files (`mode-files-seen.json`, `mode-files-pending.json`) and the start of an evaluation.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn run_hook(db: &Path, flags: &[&str], payload: serde_json::Value) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").args(flags);
     cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
@@ -95,7 +100,7 @@ fn a_no_record_run_leaves_the_whole_store_folder_as_it_was() {
 
 /// `serve` run with exactly these arguments and the payload on stdin.
 fn run_args(args: &[String], payload: serde_json::Value) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.args(args);
     cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");

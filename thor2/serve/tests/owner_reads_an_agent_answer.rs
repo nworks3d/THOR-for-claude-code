@@ -11,9 +11,14 @@
 //! so the call never counts toward an assistant session's upkeep or judgement
 //! debt, and needs a way to say "the owner reads this one".
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const RULEBOOK: &str = r#"[
   {"id":"owner-style","tier":"block","owner_reading_only":true,
@@ -24,7 +29,7 @@ const RULEBOOK: &str = r#"[
 const BREACH: &str = "Here is an owner style breach in the answer.";
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

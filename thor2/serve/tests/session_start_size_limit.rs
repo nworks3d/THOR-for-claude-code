@@ -5,10 +5,15 @@
 //! most 9,500 bytes in the block, say how many rules did not fit, and record as
 //! served exactly the rules that are in the block.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn standing_rule(i: usize) -> Item {
@@ -29,7 +34,7 @@ fn standing_rule(i: usize) -> Item {
 
 fn run_session_start(db: &std::path::Path, cwd: &std::path::Path, session: &str) -> serde_json::Value {
     let payload = serde_json::json!({ "session_id": session, "hook_event_name": "SessionStart", "cwd": cwd.to_string_lossy() });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -277,7 +282,7 @@ fn compact_start(db: &std::path::Path, dir: &std::path::Path, session: &str) -> 
     let cwd = dir.join("workdir");
     std::fs::create_dir_all(&cwd).unwrap();
     let payload = serde_json::json!({ "session_id": session, "hook_event_name": "SessionStart", "source": "compact", "cwd": cwd.to_string_lossy() });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")

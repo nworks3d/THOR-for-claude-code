@@ -7,14 +7,23 @@
 //! `name.ext:NN`, so an answer could claim to have verified something, type a
 //! file name and a line number nobody opened, and pass.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const SHIPPED_RULEBOOK: &str = include_str!("../../guard-response-rulebook.example.json");
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(db)
         .arg("hook")
@@ -121,18 +130,6 @@ fn without_a_working_directory_a_citation_counts_by_its_shape() {
 // (anywhere: "pipeline " carries "line "), on any typed sha-shaped token, and on a
 // bare "name.rs:" with no line at all.
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .expect("git must be on PATH");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
-
 /// The fixture's working directory made a git repository with one commit.
 fn fixture_in_git(tmp: &Path) -> (PathBuf, PathBuf, String) {
     let (db, work) = fixture(tmp);
@@ -216,7 +213,7 @@ fn a_line_number_counts_only_when_a_named_file_has_that_line() {
 fn without_a_git_repository_a_sha_is_judged_by_its_shape() {
     let tmp = tempfile::tempdir().unwrap();
     let (db, work) = fixture(tmp.path());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
+    let mut child = serve_command()
         .arg("--db")
         .arg(&db)
         .arg("hook")

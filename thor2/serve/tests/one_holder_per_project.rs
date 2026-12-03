@@ -12,9 +12,14 @@
 //! holds a turn (no Stop holds one for a judgement or the rule upkeep), so it
 //! is the only thing that takes the lease.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use thor_core::event_store::EventStore;
 
@@ -40,7 +45,7 @@ impl Fx {
         self.dir.path().join("alpha")
     }
     fn hook(&self, payload: &str) -> String {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
         cmd.env(serve::eval_worker::PREPARE_ENV, "inline");

@@ -11,26 +11,18 @@
 //! overriding it); this file is narrower and specifically about the
 //! transport's own failure modes.
 
-use std::io::Write;
-use std::path::Path;
-use std::process::{Command, Stdio};
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
+use hook::run_hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
+use prompt_payload::prompt_payload;
+#[path = "common/stop_payload.rs"]
+mod stop_payload;
+use stop_payload::stop_payload;
 
-fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_serve"))
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
-}
+use std::path::Path;
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -54,24 +46,16 @@ fn judge_config(dir: &Path, args: &[&str], timeout_ms: u64) {
     std::fs::write(dir.join("guard-judge-config.json"), config.to_string()).unwrap();
 }
 
-fn prompt_payload(session_id: &str, cwd: &Path, text: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "prompt": text,
-    })
-    .to_string()
-}
-
-fn stop_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string()
+/// The control of every "never blocks" test below: the same prompt, judged by a judge that
+/// answers BLOCK, is held at Stop. Without it an empty answer proves nothing, because a
+/// Stop that never reached the judge at all is empty too.
+fn assert_a_judge_that_blocks_holds_the_stop() {
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    judge_config(dir.path(), &["block", "from now on always run the linter first"], 5000);
+    run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
+    let stop_out = run_hook(&db, &stop_payload("s1"));
+    assert!(stop_out.contains(r#""decision":"block""#), "control: a judge that says BLOCK must hold the stop: {stop_out}");
 }
 
 /// Why: no judge config file exists at all (the quiet,
@@ -79,17 +63,14 @@ fn stop_payload(session_id: &str) -> String {
 /// error") and, with no fallback rulebook either, Stop must neither block
 /// nor produce any error output.
 ///
-/// Pinned to `mode: judge` explicitly (OPTION4-IMPLEMENTATION.md): since
-/// self-adjudicate is now the DEFAULT whenever no judge is configured, this
-/// exact scenario (no judge config, no on-disk rulebook) would otherwise now
-/// go through self-adjudicate mode instead - and self mode's own compiled-in
-/// narrow trigger default WOULD fire on this exact prompt and block once, by
-/// design (see `capture_guard_self_adjudicate.rs`). This test's own point was
-/// always narrower than that: the JUDGE transport's own missing-config
-/// fail-open behavior, still a real, still-tested property - so it forces
-/// judge mode to keep testing exactly that, undisturbed by the new default.
+/// Pinned to `mode: judge` explicitly: self-adjudicate is the DEFAULT whenever
+/// no judge is configured, and self mode's compiled-in narrow trigger fires on
+/// this exact prompt and blocks once, by design (see
+/// `capture_guard_self_adjudicate.rs`). This test is about the JUDGE
+/// transport's own missing-config fail-open behavior, so it forces judge mode.
 #[test]
 fn a_missing_judge_config_never_blocks_and_never_errors() {
+    assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
     std::fs::write(dir.path().join("guard-capture-mode.json"), r#"{"mode":"judge"}"#).unwrap();
@@ -103,13 +84,14 @@ fn a_missing_judge_config_never_blocks_and_never_errors() {
 /// Why: a judge command that runs long past its
 /// configured timeout is waited on anyway, either blocking the turn forever
 /// or eventually returning a stale/late verdict that gets treated as real.
-/// The command here sleeps for 5 seconds; timeout_ms is 200 - the whole hook
+/// The command here sleeps for a minute; timeout_ms is 200 - the whole hook
 /// call must return well under the sleep duration, and never block.
 #[test]
 fn a_judge_command_that_times_out_never_blocks() {
+    assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
-    judge_config(dir.path(), &["sleep", "5000", "block", "should never be read"], 200);
+    judge_config(dir.path(), &["sleep", "60000", "block", "should never be read"], 200);
 
     run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
 
@@ -119,7 +101,7 @@ fn a_judge_command_that_times_out_never_blocks() {
 
     assert!(stop_out.trim().is_empty(), "a timed-out judge call must never block turn end: {stop_out}");
     assert!(
-        elapsed < std::time::Duration::from_millis(4000),
+        elapsed < std::time::Duration::from_secs(30),
         "the hook must return once its configured timeout elapses, not wait for the slow command: took {elapsed:?}"
     );
 }
@@ -130,6 +112,7 @@ fn a_judge_command_that_times_out_never_blocks() {
 /// verdict at all".
 #[test]
 fn a_judge_answer_that_does_not_parse_never_blocks() {
+    assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
     judge_config(dir.path(), &["garbage"], 5000);

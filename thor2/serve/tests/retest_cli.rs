@@ -6,38 +6,30 @@
 //! line or from the folder it runs in, write anything for a rule that is
 //! blocked or needs the agent, or ever stamp an event `teeth-probe`.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+#[path = "common/git.rs"]
+mod git;
+use git::git;
+
+use serve_bin::serve_command;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
 
-fn git(dir: &Path, hooks: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .arg("-c")
-        .arg(format!("core.hooksPath={}", hooks.display()))
-        .args(args)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
 /// A real checkout named `name` under `root`, with `NOTES.md` committed on
-/// `main`. Its hooks path is an empty folder, so no shared hook acts on it.
+/// `main`. Git runs in the test sandbox, so no shared hook acts on it.
 fn checkout(root: &Path, name: &str) -> PathBuf {
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let hooks = root.join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    git(&dir, &hooks, &["init", "-q", "-b", "main"]);
-    git(&dir, &hooks, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    git(&dir, &hooks, &["config", "user.email", "fixture@example.invalid"]);
-    git(&dir, &hooks, &["config", "user.name", "fixture"]);
+    git(&dir, &["init", "-q", "-b", "main"]);
     std::fs::write(dir.join("NOTES.md"), "keep me\nsecond line keep me\nplain line\n").unwrap();
-    git(&dir, &hooks, &["add", "NOTES.md"]);
-    git(&dir, &hooks, &["commit", "-q", "-m", "notes"]);
+    git(&dir, &["add", "NOTES.md"]);
+    git(&dir, &["commit", "-q", "-m", "notes"]);
     dir
 }
 
@@ -154,7 +146,7 @@ fn fixture() -> Fixture {
 }
 
 fn serve_in(db: &Path, cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_serve")).current_dir(cwd).arg("--db").arg(db).args(args).output().expect("serve runs")
+    serve_command().current_dir(cwd).arg("--db").arg(db).args(args).output().expect("serve runs")
 }
 
 fn stdout(out: &Output) -> String {

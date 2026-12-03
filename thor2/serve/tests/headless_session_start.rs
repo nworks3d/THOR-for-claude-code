@@ -9,11 +9,16 @@
 //! beside the point, so the start block puts the facts this project's own
 //! sessions were shown lately first.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use model::item::{Binding, Item, Kind, Severity, TargetKind};
 use model::store;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn always(id: &str, text: &str, severity: Option<Severity>, tags: &[&str]) -> Item {
@@ -35,7 +40,7 @@ fn always(id: &str, text: &str, severity: Option<Severity>, tags: &[&str]) -> It
 }
 
 fn hook(db: &Path, cwd: &Path, entrypoint: Option<&str>, payload: serde_json::Value) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+    let mut cmd = serve_command();
     cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(entrypoint) = entrypoint {
@@ -178,10 +183,6 @@ fn ids_in(block: &str) -> Vec<String> {
     block.lines().filter_map(|l| l.strip_prefix("- [")).filter_map(|l| l.split_once(']').map(|(id, _)| id.to_string())).collect()
 }
 
-fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
-}
-
 /// Writes `item` straight to the log, past the write gate: these fixtures build
 /// a store that ALREADY overflows the session start block (as an older store
 /// did), which the gate now refuses to create.
@@ -207,7 +208,7 @@ fn this_projects_facts_come_first_then_heavy_ones_then_what_was_shown_lately_amo
         store_overflowing(&mut s, &bulky("zz-heavy", Some(Severity::Irreversible), None));
         store_overflowing(&mut s, &bulky("zz-costly-here", Some(Severity::Costly), Some("sample-quote-repo")));
     }
-    let now = now_unix();
+    let now = serve::time::now_unix();
     std::fs::write(
         dir.path().join("eval-debt-state.json"),
         serde_json::json!({ "sample-quote-repo": { "sessions": { "sess-a": { "last_event_unix": now - 3_600 } } } }).to_string(),
@@ -292,7 +293,7 @@ fn register_raw(store: &mut EventStore, key: &str, root: &str) {
         check: None,
     };
     let body = store::canonical_body(&item).unwrap();
-    let at = serve::time::iso8601_from_unix(now_unix() - 2 * 86_400);
+    let at = serve::time::iso8601_from_unix(serve::time::now_unix() - 2 * 86_400);
     let body = format!(
         "{},\"root\":{},\"root_at\":{}}}",
         &body[..body.len() - 1],

@@ -8,9 +8,14 @@
 //! and lets the call through, writing it down for his list. A quote that is not a whole message
 //! of his, a rule that needs his go-word and the wall around THOR's own files do not yield.
 
+mod common;
+#[path = "common/serve_bin.rs"]
+mod serve_bin;
+use serve_bin::serve_command;
+
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::EventStore;
@@ -100,7 +105,7 @@ impl Fx {
             "tool_use_id": "toolu_asked_1",
             "tool_input": input,
         });
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_serve"));
+        let mut cmd = serve_command();
         cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
         let mut child = cmd.spawn().expect("spawn serve");
