@@ -30,8 +30,8 @@
 //!    whole-command ban and is tried as one.
 //! 5. THE WRITER'S CHECK BITES - its forbidden form is refused and every
 //!    clean form THOR builds is let through - so it is a rule, unless it
-//!    would refuse more than half of at least 5 real calls it reaches
-//!   Then the writer narrows it, or names one listed call in
+//!    would refuse more than half of at least 5 real calls it reaches:
+//!    then the writer narrows it, or names one listed call in
 //!    `accept_refusing`.
 //! 6. It does not bite (no reach, or it refuses a clean form): it is not
 //!    stored, and a tooth THOR builds from the rule's own text (`derive`)
