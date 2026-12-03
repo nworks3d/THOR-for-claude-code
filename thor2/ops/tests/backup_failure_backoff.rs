@@ -126,3 +126,54 @@ fn the_backup_goes_to_the_nas_remote_by_itself_and_doctor_names_it() {
     assert!(!ok3);
     assert!(err3.contains("no remote named 'vault'"), "{err3}");
 }
+
+/// As the SessionStart hook runs it (`--quiet`), a good copy and a skipped one
+/// print nothing, while the manual form keeps saying what it did.
+#[test]
+fn the_quiet_hook_prints_nothing_when_all_is_well_and_the_manual_form_still_talks() {
+    let sandbox = Sandbox::new();
+    let nas = sandbox.home().join("nas-share").join("acme-backup.git");
+    let work = sandbox.home().join("acme-backup");
+    std::fs::create_dir_all(nas.parent().unwrap()).unwrap();
+    sandbox.git_ok(sandbox.home(), &["init", "--bare", nas.to_str().unwrap()]);
+    sandbox.git_ok(sandbox.home(), &["clone", nas.to_str().unwrap(), work.to_str().unwrap()]);
+    sandbox.git_ok(&work, &["checkout", "-b", "main"]);
+    sandbox.git_ok(&work, &["config", "user.email", "test@example.invalid"]);
+    sandbox.git_ok(&work, &["config", "user.name", "Test"]);
+    sandbox.git_ok(&work, &["commit", "--allow-empty", "-m", "initial"]);
+    sandbox.git_ok(&work, &["push", "-u", "origin", "main"]);
+    let db = sandbox.home().join("thor.db");
+    let mut store = EventStore::new(&db).unwrap();
+    store.append_event("s", "l", "act", EventKind::FactCreated, "e1", None, "body").unwrap();
+    drop(store);
+
+    let (ok, out, err) = run_backup(&sandbox, &db, &work, &["--quiet"]);
+    assert!(ok, "{out} {err}");
+    assert_eq!(out, "", "a good copy says nothing as a hook");
+    assert_eq!(err, "");
+
+    let (ok2, out2, _) = run_backup(&sandbox, &db, &work, &["--quiet"]);
+    assert!(ok2 && out2.is_empty(), "a skipped copy says nothing as a hook: {out2}");
+
+    let (ok3, out3, _) = run_backup(&sandbox, &db, &work, &[]);
+    assert!(ok3 && out3.contains("skipping"), "the manual form still says what it did: {out3}");
+}
+
+/// A failing quiet run still speaks on stderr, stays silent on the retry inside
+/// the back-off, and the failure still reaches a person through the health
+/// summary that the session start reads from the same state.
+#[test]
+fn the_quiet_hook_still_reports_a_failure_and_doctor_names_it() {
+    let (sandbox, db, work) = broken_backup_setup();
+
+    let (ok, out, err) = run_backup(&sandbox, &db, &work, &["--quiet"]);
+    assert!(!ok && err.contains("backup failed"), "{err}");
+    assert_eq!(out, "");
+
+    let (ok2, out2, _) = run_backup(&sandbox, &db, &work, &["--quiet"]);
+    assert!(ok2 && out2.is_empty(), "inside the back-off the quiet hook says nothing: {out2}");
+
+    let doctor = sandbox.command(env!("CARGO_BIN_EXE_doctor")).arg("--db").arg(&db).output().unwrap();
+    let text = String::from_utf8_lossy(&doctor.stdout).to_string();
+    assert!(text.contains("PROBLEM: the safety copy of the memory has been failing since"), "{text}");
+}

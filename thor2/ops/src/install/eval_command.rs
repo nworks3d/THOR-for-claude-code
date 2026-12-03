@@ -264,7 +264,9 @@ pub(crate) fn read_eval_routine_template(db: &Path) -> Option<String> {
 pub(crate) fn write_eval_routine_record(db: &Path, hash: &str) {
     let record = EvalRoutineRecord { hash: hash.to_string(), template: Some(eval_template_identity()) };
     if let Ok(json) = serde_json::to_string(&record) {
-        let _ = serve::store_dir::write_always(&eval_routine_record_path(db), json);
+        if let Err(e) = serve::store_dir::write_always(&eval_routine_record_path(db), json) {
+            eprintln!("note: could not save the routine's record ({e}); the next install keeps a copy of the routine first");
+        }
     }
 }
 

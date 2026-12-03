@@ -58,11 +58,25 @@ pub fn default_repo(db: &Path) -> PathBuf {
 
 /// The hook that runs the backup at every session start (the program itself
 /// debounces to once a day and backs off after a failure).
+/// It runs with `--quiet`: a hook prints nothing when all is well (a failure reaches the person
+/// through the session start's own line, which reads the backup's state file).
 pub fn hook_spec(backup_exe: &str, db: &str, repo: &str) -> HookSpec {
     HookSpec {
         event: "SessionStart",
         matcher: None,
-        command: format!("\"{backup_exe}\" --db \"{db}\" --repo \"{repo}\""),
+        command: format!("\"{backup_exe}\" --db \"{db}\" --repo \"{repo}\" {QUIET_FLAG}"),
+    }
+}
+
+/// The flag that makes the backup program print nothing when all is well.
+const QUIET_FLAG: &str = "--quiet";
+
+/// `command`, a backup hook command line, in the form `hook_spec` writes: with `--quiet`.
+pub fn with_quiet(command: &str) -> String {
+    if command_words(command).iter().any(|w| w == QUIET_FLAG) {
+        command.to_string()
+    } else {
+        format!("{} {QUIET_FLAG}", command.trim_end())
     }
 }
 

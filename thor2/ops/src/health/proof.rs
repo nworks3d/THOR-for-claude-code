@@ -131,8 +131,8 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     }
     bare.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
     let bare: Vec<Rot> = bare.into_iter().map(|(_, r)| r).collect();
-    // THE NEW POPULATION, since gate ground 11 (continued, command) started
-    // asking a heavy Command-anchored fact the SHARPER question
+    // The command-anchored population: the gate asks a heavy Command-anchored
+    // fact the SHARPER question
     // (`model::gate::command_teeth_answer`) instead of the plain one just
     // above (`model::store::teeth_answer`): how many answered it with
     // `no-catch-on-command:<why>`. Counted separately, never folded into
@@ -205,7 +205,7 @@ pub(crate) fn can_refuse(item: &model::item::Item) -> bool {
         Some(model::item::Check::Forbidden { .. }) => always || command,
         // A `requires` check reaches wherever its Command target says (see
         // `absent_guard::find_requires_violation`) - never through Always,
-        // which the gate refuses outright for this check kind (ground 23):
+        // which the gate refuses outright for this check kind:
         // there is no content match left to narrow it with, so an
         // Always-bound one would either never fire or fire on everything,
         // and neither is a shape the store can hold any more. `command`

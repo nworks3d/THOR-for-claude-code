@@ -58,6 +58,18 @@ struct Cli {
     /// one can read (`thor_core::backup::BackupResult::from_word`).
     #[arg(long)]
     outcome: bool,
+    /// For the SessionStart hook: print nothing when all is well, so a person does not see the
+    /// backup's status lines at every start of a conversation. A failure is still printed to
+    /// the error output and recorded where the session start reads it (`backup-state.json`).
+    #[arg(long)]
+    quiet: bool,
+}
+
+/// Print one status line, unless this is the quiet hook form.
+fn say(cli: &Cli, line: impl std::fmt::Display) {
+    if !cli.quiet {
+        println!("{line}");
+    }
 }
 
 /// Bring the personal library back from `folder/library.jsonl`, when the backup holds one and
@@ -146,9 +158,12 @@ fn main() -> ExitCode {
     // is where the failure is named.
     if !cli.force {
         if let Some(left) = ops::backup_state::backoff_left_at(&cli.db, now) {
-            println!(
-                "backup: the last attempt failed, next try in {} min (run with --force to try now; doctor names the reason)",
-                left.div_ceil(60)
+            say(
+                &cli,
+                format!(
+                    "backup: the last attempt failed, next try in {} min (run with --force to try now; doctor names the reason)",
+                    left.div_ceil(60)
+                ),
             );
             return ExitCode::SUCCESS;
         }
@@ -163,7 +178,7 @@ fn main() -> ExitCode {
                 let mut f = std::fs::File::create(out_dir.join("library.jsonl")).map_err(|e| e.to_string())?;
                 lib.export_jsonl(&mut f)
             }) {
-            Ok(n) => println!("library: {n} line(s) exported"),
+            Ok(n) => say(&cli, format!("library: {n} line(s) exported")),
             // Never let this stop the event-log backup: half a backup beats
             // none, and the failure is printed rather than swallowed.
             Err(e) => eprintln!("library: NOT exported ({e}) - the event log backup still runs"),
@@ -173,7 +188,7 @@ fn main() -> ExitCode {
     // The owner's reply rulebook travels too, so a copy made from this backup
     // tidies replies the same way. Plain file copy; a failure never stops the backup.
     match ops::pull::carry_rulebook(&cli.db, &repo.join(&cli.subdir)) {
-        Ok(true) => println!("reply rulebook: carried in the backup"),
+        Ok(true) => say(&cli, "reply rulebook: carried in the backup"),
         Ok(false) => {}
         Err(e) => eprintln!("reply rulebook: NOT carried ({e}) - the event log backup still runs"),
     }
@@ -203,9 +218,9 @@ fn main() -> ExitCode {
                 eprintln!("WARNING: the backup went well, but its state could not be saved ({e}); doctor may name the copy as old");
             }
             if local_only {
-                println!("{done}");
+                say(&cli, &done);
             } else {
-                println!("{done} (to {remote_name})");
+                say(&cli, format!("{done} (to {remote_name})"));
             }
             if cli.outcome {
                 println!("outcome: {}", done.result.word());
@@ -216,7 +231,7 @@ fn main() -> ExitCode {
             // doc comment for why it prints nothing at all when this machine
             // was never the one doing the shipping.
             if let Some(ship) = ops::health::ship_line(&cli.db) {
-                println!("{ship}");
+                say(&cli, ship);
             }
             ExitCode::SUCCESS
         }
