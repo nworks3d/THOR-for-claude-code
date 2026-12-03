@@ -214,8 +214,8 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // started again from nothing, which `serve` does without a word.
     let aside = state_files_set_aside(db, serve::time::now_unix());
     if !aside.is_empty() {
-        let shown: Vec<&str> = aside.iter().take(3).map(String::as_str).collect();
-        let more = if aside.len() > 3 { format!(" and {} more", aside.len() - 3) } else { String::new() };
+        let shown: Vec<&str> = aside.iter().take(SET_ASIDE_NAMED).map(String::as_str).collect();
+        let more = if aside.len() > SET_ASIDE_NAMED { format!(" and {} more", aside.len() - SET_ASIDE_NAMED) } else { String::new() };
         lines.push(format!(
             "  PROBLEM: {} file(s) THOR keeps beside your memory were damaged and set aside in the last {SET_ASIDE_DAYS} days: {}{more}. THOR started each one again from nothing and kept the damaged one next to it. Next step: ask your assistant to look at the kept file and say whether anything was lost.",
             aside.len(),
@@ -333,6 +333,9 @@ pub(crate) fn plain_summary(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_
 
 /// How long a state file that was set aside stays a PROBLEM of the short summary.
 pub const SET_ASIDE_DAYS: i64 = 7;
+
+/// How many damaged files the set-aside problem line names before "and N more".
+const SET_ASIDE_NAMED: usize = 3;
 
 /// The state files THOR keeps beside the memory that could not be read and were set aside
 /// as `<name>.corrupt` (`serve::store_dir::read_json_for_update`), by the name they were set

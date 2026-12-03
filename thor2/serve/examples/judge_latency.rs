@@ -5,12 +5,9 @@
 //!
 //! This does NOT estimate, simulate, or otherwise fabricate a latency number.
 //! If no judge config exists on this machine, or the configured command
-//! cannot even be spawned, this prints that plainly and reports latency as
-//! UNMEASURED - see `JUDGE-TRANSPORT.md`'s own latency section for exactly
-//! that outcome, run on this machine, there is no
-//! `ANTHROPIC_API_KEY` and no `claude` CLI here, so nothing was measured.
-//! This harness exists so the number can be produced the moment a real
-//! transport is configured, without writing a new tool at that time.
+//! cannot even be spawned, this prints that plainly, reports latency as
+//! UNMEASURED and exits non-zero, so a script can tell "did not run" from a
+//! measurement.
 //!
 //! Run (from the `thor2` workspace root):
 //!   cargo run -p serve --example judge_latency
@@ -63,6 +60,11 @@ fn percentile(sorted_ms: &[u128], p: f64) -> u128 {
     sorted_ms[rank - 1]
 }
 
+/// Nothing could be measured: the run ends with a non-zero exit code.
+fn unmeasured() -> ! {
+    std::process::exit(1);
+}
+
 fn main() {
     let config_path = config_path();
     let prompt = prompt_text();
@@ -81,14 +83,14 @@ fn main() {
         println!("on this machine to measure. This harness is ready to produce a real min/median/p95/max");
         println!("the moment a working `guard-judge-config.json` (or a path passed via");
         println!("JUDGE_LATENCY_CONFIG) points at a real, spawnable command.");
-        return;
+        unmeasured();
     };
     let Some(config) = judge::parse_judge_config(&config_text) else {
         println!("The config file at that path is not a usable judge config (missing/empty 'command',");
         println!("or not valid JSON).");
         println!();
         println!("LATENCY: UNMEASURED. Same reason as a missing config: nothing to call.");
-        return;
+        unmeasured();
     };
     println!("command  : {} {:?} (timeout_ms {})", config.command, config.args, config.timeout_ms);
     println!();
@@ -122,7 +124,7 @@ fn main() {
         println!("LATENCY: UNMEASURED. A config file exists and parses, but the configured command");
         println!("itself is not reachable/working on this machine right now, so there is no real");
         println!("round trip to report a number for.");
-        return;
+        unmeasured();
     }
 
     let mut sorted = wall_clock_ms.clone();

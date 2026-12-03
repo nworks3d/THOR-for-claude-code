@@ -99,11 +99,12 @@ pub(crate) fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i6
         .collect()
 }
 
-/// How long doctor waits for the Windows event log before it reports nothing.
-#[cfg(windows)]
 /// How many of the newest code-integrity events one reading asks Windows for.
+#[cfg(windows)]
 const EVENT_LOG_MAX_EVENTS: u32 = 500;
 
+/// How long doctor waits for the Windows event log before it reports nothing.
+#[cfg(windows)]
 const EVENT_LOG_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The times of Windows Code Integrity block events (event 3077) naming a
@@ -170,7 +171,7 @@ pub fn hook_failures_words(faults: &[serve::hook_faults::Scanned], blocks: &[i64
     let mut out = String::new();
     if !parts.is_empty() {
         out = format!(
-            "{}. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that you restart Claude Code once.",
+            "{}. THOR cannot change Windows security settings itself. The assistant takes the person through the few clicks in Windows Security (or the antivirus) that allow the program; after that the person needs to restart Claude Code once.",
             parts.join("; ")
         );
     }

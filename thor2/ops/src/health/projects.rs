@@ -1,11 +1,8 @@
 use super::*;
 
-/// The project key a working-copy record id names (`project-<key>-opened-by-install`, or
-/// `-root-by-install`: the shapes `model::store::project_opened_id` and `project_root_id` write).
-pub(crate) fn project_key_of_record(id: &str) -> Option<&str> {
-    id.strip_prefix("project-")
-        .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")))
-}
+/// The reader of the working-copy record ids (`project-<key>-opened-by-install`, or
+/// `-root-by-install`) lives with their writers in `model::store`.
+pub(crate) use model::store::project_key_of_record;
 
 /// Component 6: which mode surface 4's meaning search (feature `semantic`)
 /// runs in right now - the exact same line `serve status` prints (see

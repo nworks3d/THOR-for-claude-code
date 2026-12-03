@@ -198,9 +198,13 @@ pub fn refuse_reserved_actor(actor: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+const PROJECT_ID_PREFIX: &str = "project-";
+const PROJECT_OPENED_SUFFIX: &str = "-opened-by-install";
+const PROJECT_ROOT_SUFFIX: &str = "-root-by-install";
+
 /// The id of project `key`'s working-copy record, written by the installer.
 pub fn project_opened_id(key: &str) -> String {
-    format!("project-{key}-opened-by-install")
+    format!("{PROJECT_ID_PREFIX}{key}{PROJECT_OPENED_SUFFIX}")
 }
 
 /// The id the installer registers a working copy under when the project's
@@ -208,7 +212,14 @@ pub fn project_opened_id(key: &str) -> String {
 /// tombstone can never be revised, so the registration needs a record of its
 /// own.
 pub fn project_root_id(key: &str) -> String {
-    format!("project-{key}-root-by-install")
+    format!("{PROJECT_ID_PREFIX}{key}{PROJECT_ROOT_SUFFIX}")
+}
+
+/// The project key a working-copy record id names: the inverse of `project_opened_id` and
+/// `project_root_id`. `None` for any other id.
+pub fn project_key_of_record(id: &str) -> Option<&str> {
+    id.strip_prefix(PROJECT_ID_PREFIX)
+        .and_then(|rest| rest.strip_suffix(PROJECT_OPENED_SUFFIX).or_else(|| rest.strip_suffix(PROJECT_ROOT_SUFFIX)))
 }
 
 /// The one actor allowed to write any event on `entity_id`, when the id is
@@ -224,8 +235,10 @@ pub fn project_root_id(key: &str) -> String {
 /// - `teeth-a4-cutoff` (`A4_CUTOFF_ID`): only `retest` - THOR's record of the
 ///   one point before which a contains check counts as old stock.
 pub fn reserved_id_owner(entity_id: &str) -> Option<&'static str> {
-    let project_record = entity_id.starts_with("project-")
-        && (entity_id.ends_with("-opened-by-install") || entity_id.ends_with("-root-by-install"));
+    // Looser than `project_key_of_record` on purpose: any id of this shape is THOR's, even one
+    // with no key between prefix and suffix.
+    let project_record = entity_id.starts_with(PROJECT_ID_PREFIX)
+        && (entity_id.ends_with(PROJECT_OPENED_SUFFIX) || entity_id.ends_with(PROJECT_ROOT_SUFFIX));
     if project_record {
         return Some(INSTALLER_ACTOR);
     }

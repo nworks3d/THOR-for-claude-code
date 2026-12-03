@@ -3,13 +3,11 @@
 //! HOLLOW - built so they can never actually catch a violation, which makes
 //! them worse than no check at all, because a hollow check still reads as
 //! "provable" on `doctor`'s own `provable rules` line (see `ops::health::
-//! proof_line`) while blocking nothing. Measured on a real repository: of 127
-//! checks none failed and no path was dead, but 20 were hollow - 11 where the
-//! literal is a word lifted straight from the FILENAME (a `path_exists` in
-//! disguise), 5 where the literal is six characters or fewer, 3 where the
-//! literal is common enough to hit 25+ times, and 3 where the literal exists
-//! ONLY inside a comment, never in the real code a person would actually
-//! change. This tool answers the same question for a whole store at once.
+//! proof_line`) while blocking nothing. A check is hollow when its literal is
+//! a word lifted straight from the FILENAME (a `path_exists` in disguise), is
+//! six characters or fewer, is common enough to hit 25+ times, or exists ONLY
+//! inside a comment, never in the real code a person would actually change.
+//! This tool answers that question for a whole store at once.
 //!
 //! SCOPE - only `Check::Contains`. `PathExists`, `Absent`, `AbsentAll` and
 //! `Forbidden` are different shapes of proof with different failure modes
@@ -47,9 +45,8 @@
 //! An item with no project at all, or whose project resolves to no checkout
 //! under CHECK_LINT_CHECKOUTS, is reported as UNRESOLVED, never guessed at
 //! and never silently dropped - see "UNRESOLVED" below. A directory that
-//! cannot be read at all (a bad CHECK_LINT_CHECKOUTS path) degrades to an
-//! empty set of checkouts rather than an error, the same fails-open stance
-//! `dead_anchors.rs` takes on the identical read.
+//! cannot be read at all (a bad CHECK_LINT_CHECKOUTS path), or holds no
+//! project, ends the run with a message and a non-zero exit code.
 //!
 //! Neither variable falls back to a default path. Either one missing and
 //! this prints why and exits before opening anything - no store open, no
@@ -201,10 +198,12 @@
 //!   CHECK_LINT_CHECKOUTS=<path to a directory of per-project checkouts> \
 //!   cargo run --release -p serve --example check_lint
 
+#[path = "../example_support/mod.rs"]
+mod example_support;
 use model::check::{run, Outcome, MAX_CHECK_FILE_BYTES};
 use model::item::Check;
 use serve::live::live_items;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
 
@@ -271,14 +270,12 @@ impl Unresolved {
 
 /// A literal this short is plausible almost anywhere by pure chance - see
 /// the "too-short" bullet in this file's own "CLASSIFICATION" doc comment.
-/// Matches the measured example this tool was built from ("INSERT", six
-/// characters, matched 7 times in a file including inside "INSERT OR
-/// REPLACE" and guarded nothing).
+/// A word like "INSERT" (six characters) also appears inside "INSERT OR
+/// REPLACE" and guards nothing.
 const TOO_SHORT_MAX_CHARS: usize = 6;
 
 /// A literal occurring at least this many times is background noise, not a
-/// specific claim - see the "too-common" bullet above. Matches the measured
-/// example ("setTimeout", 35 hits).
+/// specific claim - see the "too-common" bullet above.
 const TOO_COMMON_MIN_HITS: usize = 25;
 
 /// `stem` split on every non-ASCII-alphanumeric character, uppercased - the
@@ -529,22 +526,10 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
 
-    // Same per-project checkout resolution as ops::health::decay_line and
-    // serve/examples/dead_anchors.rs - see this file's own "PROJECT
-    // RESOLUTION" doc comment. A checkouts directory that cannot be read at
-    // all degrades to an empty map rather than an error, the same fails-open
-    // stance dead_anchors.rs takes on this identical read.
-    let mut roots: BTreeMap<String, PathBuf> = BTreeMap::new();
-    if let Ok(entries) = std::fs::read_dir(&checkouts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    roots.insert(key, path);
-                }
-            }
-        }
-    }
+    // Same per-project checkout resolution as ops::health::decay_line - see this file's own
+    // "PROJECT RESOLUTION" doc comment. A checkouts directory that cannot be read, or holds no
+    // project, ends the run.
+    let roots = example_support::checkout_roots(&checkouts);
 
     let mut fireable_total = 0usize;
     let mut with_check_total = 0usize;

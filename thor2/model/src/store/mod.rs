@@ -1,7 +1,7 @@
 //! The write port into `core`: an item is stored as canonical JSON in the
 //! body of an event, and nothing here ever composes or parses a prose
-//! footer (see `FINDINGS-1.0.md` F1; `model/tests/no_footer_calls.rs`
-//! enforces this by grepping this crate's own source).
+//! footer (`model/tests/no_footer_calls.rs` enforces this by grepping this
+//! crate's own source).
 //!
 //! Two failure policies, as the workspace design note requires. This module is the "write and
 //! declare" side: a refusal or an error reaches the caller, and a gate that cannot read the log

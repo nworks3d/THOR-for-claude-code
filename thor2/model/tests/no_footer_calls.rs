@@ -34,7 +34,7 @@ fn model_never_calls_core_footer() {
         assert!(
             !text.contains("footer::"),
             "{} calls into core::footer - the model layer must never parse or compose the prose \
-             footer (see FINDINGS-1.0.md F1): every metadata field belongs in a typed Item field, \
+             footer: every metadata field belongs in a typed Item field, \
              stored as canonical JSON",
             file.display()
         );

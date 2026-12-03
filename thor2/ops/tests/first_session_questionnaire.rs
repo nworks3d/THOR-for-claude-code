@@ -424,7 +424,8 @@ fn a_fresh_store_holds_the_list_under_its_key_and_the_setup_note_points_at_it() 
     let claude = dir.path().join("claude.json");
     std::fs::write(&claude, r#"{"oauthAccount":{"organizationRateLimitTier":"default_claude_max_20x"}}"#).unwrap();
     ops::install::ensure_store(&db).unwrap();
-    let seeded = ops::install::seed_working_contract_with(&db, Some(&claude)).unwrap();
+    let paths = ops::questionnaire::Paths { db: Some(db.clone()), ..Default::default() };
+    let seeded = ops::install::seed_working_contract_at(&db, Some(&claude), &paths).unwrap();
     assert!(seeded.iter().all(|s| s.stored), "refused: {:?}", seeded.iter().filter(|s| !s.stored).collect::<Vec<_>>());
 
     let store = thor_core::event_store::EventStore::open_read_only(&db).unwrap();

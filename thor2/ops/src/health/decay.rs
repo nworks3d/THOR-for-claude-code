@@ -22,8 +22,8 @@ pub(crate) enum DecayCheck {
 }
 
 /// How many rotted items the decay line names before it stops. Enough that a
-/// normal repair session needs no second surface, small enough that a sweep
-/// of 128 does not bury every other line in the report - and whatever it
+/// normal repair session needs no second surface, small enough that a long
+/// sweep does not bury every other line in the report - and whatever it
 /// holds back, it says so out loud rather than reading as the whole list.
 pub(crate) const NAMES_AT_MOST: usize = 20;
 
@@ -96,8 +96,7 @@ fn decay_scan(db: &Path, checkouts: Option<&Path>) -> DecayCheck {
         let Some(base) = roots.get(project) else { continue };
         // An anchor on something DELIBERATELY absent is not decay. A rule
         // guarding a gitignored secrets file is anchored there exactly so it
-        // fires the moment that file appears; counting it as rot is what got
-        // six of them swept into the archive.
+        // fires the moment that file appears.
         if li.item.tags.iter().any(|t| t == model::store::DELIBERATE_ANCHOR_TAG) {
             continue;
         }

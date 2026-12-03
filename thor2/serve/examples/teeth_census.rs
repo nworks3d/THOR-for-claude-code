@@ -8,20 +8,11 @@
 //!
 //! WHY THIS EXISTS. `doctor` already prints a `teeth` line: "N of M rule(s)
 //! marked irreversible or costly can actually refuse something." That is a
-//! COUNT, and a count alone answers nothing for the one person who actually
-//! has to act on it - a new owner staring at "14 of 205" has no way to find
-//! out WHICH 205, let alone which of the other 191 to write a check for
-//! first. The count was also independently checked by hand: a SQL query
-//! written directly against the store found only 59 live heavy items -
-//! fewer than a third of `teeth_line`'s 205. A count cannot arbitrate
-//! between two counts; only a list, built through the exact same fold
-//! `teeth_line` itself runs, can. See this file's own `main` for that
-//! fold, and see the tool's own run output for which of 205/59 the live
-//! store actually backs - a hand SQL query is exactly the shortcut
-//! `check_census.rs`'s own header already warns against taking, for the
-//! same reason: it is a second, independent reimplementation of "what is
-//! live", and the one place that question is allowed to be answered is
-//! `serve::live::live_items`.
+//! COUNT, and a count alone does not tell an owner WHICH rules to write a
+//! check for first. This prints the list, built through the exact same fold
+//! `teeth_line` itself runs: a hand-written SQL query against the store is a
+//! second, independent reimplementation of "what is live", and the one place
+//! that question is answered is `serve::live::live_items`.
 //!
 //! WHAT "ANSWERED" MEANS. A heavy item is more than a claim nothing can
 //! catch a violation of in exactly two ways: it carries a machine-runnable
@@ -93,17 +84,12 @@ use thor_core::event_store::EventStore;
 /// above the write gate's own length bar. The one definition this file
 /// uses, so the printed `"answered"` field and the summary counts on stderr
 /// can never disagree about which items count.
-/// A heavy item anchored to a command answers with its own, sharper tag
-/// So a census that only knows the
-/// generic one reports a correctly answered item as unanswered.
 fn is_answered(item: &Item) -> bool {
     if item.check.is_some() {
         return true;
     }
-    // A heavy item anchored to a COMMAND answers with its own, sharper tag
-    // A census that only knows the generic
-    // answer reports such an item as unanswered forever, which is the opposite
-    // of what this census is for.
+    // A heavy item anchored to a COMMAND answers with its own, sharper tag, so both tag
+    // families count.
     item.tags.iter().any(|tag| {
         matches!(
             teeth_answer(tag).or_else(|| model::gate::command_teeth_answer(tag)),
@@ -120,8 +106,10 @@ fn is_answered(item: &Item) -> bool {
 /// drift from whatever `Check` actually serialises as.
 fn check_kind(check: &Check) -> String {
     match serde_json::to_value(check) {
-        Ok(serde_json::Value::Object(map)) => map.into_iter().next().map(|(k, _)| k).unwrap_or_default(),
-        _ => String::new(),
+        Ok(serde_json::Value::Object(map)) => {
+            map.into_iter().next().map(|(k, _)| k).unwrap_or_else(|| "unknown".to_string())
+        }
+        _ => "unknown".to_string(),
     }
 }
 

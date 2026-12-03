@@ -120,7 +120,7 @@ fn the_long_line_about_hooks_names_the_failure_and_the_next_step() {
     assert_eq!(
         failed.line().as_deref(),
         Some(
-            "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that you restart Claude Code once."
+            "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. The assistant takes the person through the few clicks in Windows Security (or the antivirus) that allow the program; after that the person needs to restart Claude Code once."
         )
     );
     assert_eq!(HookFailures::default().line(), None);

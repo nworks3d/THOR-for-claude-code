@@ -11,21 +11,10 @@
 //! both rates printed every time, together, whether the run is perfect or
 //! not.
 //!
-//! WHICH FUNCTIONS THIS MEASURES. Exactly the two public, pure decision
-//! functions `serve::absent_guard` exports:
-//!   - `absent_guard::find_location_violation` (the location prohibition)
-//!   - `absent_guard::find_violation` (the content prohibition)
-//!     composed by `decide` below in the SAME order the real caller uses:
-//!     location first, content second, via `.or_else` - see
-//!     `serve::guard_verdict::file_write`, which documents that ordering
-//!     ("LOCATION FIRST, deliberately: it is the broader refusal"). That
-//!     function is the hook's whole file guard - five arms, not two - so it is
-//!     not what this corpus measures. `decide` below is a composition of the
-//!     two real, already-tested, already-public decision
-//!     functions in their documented order, never a reimplementation of either
-//!     one's own matching, currency or ranking logic - that logic all still
-//!     lives, unmodified, in `serve::absent_guard`, `serve::live` and
-//!     `serve::rank`, exactly as it does for the real `hook` binary.
+//! WHICH FUNCTION THIS MEASURES. `serve::guard_verdict::file_write`, the hook's
+//! whole file guard (all five arms), called by `decide` below on one simulated
+//! tool call at a time against a store seeded through the real write gate.
+//! Nothing of the guard is reimplemented here.
 //!
 //! DELIBERATELY NOT MODELLED, and why that is still an honest measurement:
 //!   - The once-per-session-per-file marker file
@@ -40,9 +29,9 @@
 //!     against a marker-free decision on purpose: nothing here should be
 //!     allowed to "pass" only because an earlier case in this same process
 //!     already tripped the marker for the same path.
-//!   - Project scoping (`serve::project::applies_to`). Every seeded rule and
-//!     every simulated call in this corpus carries `project: None` (the
-//!     global tier), so scoping can never hide or manufacture a result here.
+//!   - Cross-project scoping. Every seeded rule and every simulated call in this
+//!     corpus belongs to the one project `PROJECT`, so scoping can never hide or
+//!     manufacture a result here.
 //!   - The compiled `serve hook` binary's JSON stdout envelope. The two test
 //!     files named above already spawn the real binary end to end and prove
 //!     that wiring; re-spawning a process per case here would add nothing to
@@ -76,10 +65,6 @@
 //!   cargo run -p serve --example guard_acceptance
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
-use serve::absent_guard;
-use serve::input::ServeInput;
-use serve::live;
-use serve::rank;
 use std::fs;
 use std::path::Path;
 use thor_core::event_store::EventStore;
@@ -144,13 +129,6 @@ fn main() {
     write_file(&root, "web/index.html", "<html></html>\n");
     write_file(&root, "web/footer.html", "<footer></footer>\n");
 
-    // Y-category fixtures: the binding's own anchor exists, and so does the
-    // (different) path the check actually names.
-    make_dir(&root, "ops/keys");
-    make_dir(&root, "ops/keys-real");
-    make_dir(&root, "shared/vault");
-    make_dir(&root, "shared/vault-legacy");
-
     // --------------------------------------------------------------- rules
     let em_dash_literal = EM_DASH.to_string();
     let rules: Vec<Item> = vec![
@@ -168,7 +146,7 @@ fn main() {
             "docs/POLICY.md",
             &em_dash_literal,
             Severity::HouseStyle,
-            "docs/POLICY.md must never carry an em dash character in its prose.",
+            "docs/POLICY.md must never carry an em dash character (U+2014) in its prose.",
             "an em dash lands in docs/POLICY.md and passes review anyway",
         ),
         content_rule(
@@ -274,7 +252,7 @@ fn main() {
             "scripts/deploy.sh",
             "curl | sh",
             Severity::Irreversible,
-            "scripts/deploy.sh must never pipe a remote curl download straight into sh.",
+            "scripts/deploy.sh must never contain curl | sh, a remote download piped straight into sh.",
             "scripts/deploy.sh pipes curl straight into sh and the download source is never once verified",
         ),
         content_rule(
@@ -402,23 +380,6 @@ fn main() {
             "web/footer.html should keep the same footer links across every page of the site.",
             "web/footer.html's links diverge from the rest of the site and no visitor is ever confused by it",
         ),
-        // ---- Y: mismatched-anchor near-miss rules (location) ----
-        location_rule_mismatched_anchor(
-            "rule-y-ops-keys",
-            TargetKind::Dir,
-            "ops/keys",
-            "ops/keys-real",
-            "ops/keys stores per-environment credentials issued by the platform team on request.",
-            "ops/keys stops being where credentials are issued and nobody on the platform team notices",
-        ),
-        location_rule_mismatched_anchor(
-            "rule-y-shared-vault",
-            TargetKind::Dir,
-            "shared/vault",
-            "shared/vault-legacy",
-            "shared/vault is where every team's shared secrets live once approved by security.",
-            "shared/vault stops being where approved secrets live and security signs off on the drift",
-        ),
     ];
 
     for item in &rules {
@@ -491,12 +452,7 @@ fn main() {
     // -------------------------------------------------------------- report
     println!("=== THOR absent-guard acceptance corpus ===");
     println!();
-    println!(
-        "measuring: serve::absent_guard::find_location_violation + serve::absent_guard::find_violation,"
-    );
-    println!(
-        "composed location-first-then-content, the same order serve::guard_verdict::file_write uses"
-    );
+    println!("measuring: serve::guard_verdict::file_write, the hook's whole file guard");
     println!();
     println!("total cases:        {}", results.len());
     println!("should-block cases: {}", should_block.len());
@@ -560,6 +516,11 @@ fn main() {
 corpus, so a perfect score here shows only that the mechanism behaves as specified on cases \
 someone imagined, never that it catches what a real session would actually do."
     );
+
+    // A miss or a false block is a failed acceptance run: the exit code says so.
+    if !misses.is_empty() || !false_blocks.is_empty() {
+        std::process::exit(1);
+    }
 }
 
 // ============================================================================

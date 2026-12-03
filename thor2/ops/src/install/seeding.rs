@@ -12,20 +12,14 @@ use super::*;
 /// is worth seeing, not hiding.
 pub fn seed_working_contract(db: &Path) -> anyhow::Result<Vec<SeededItem>> {
     let claude_json = default_user_mcp_path();
-    seed_working_contract_with(db, claude_json.as_deref())
-}
-
-/// `seed_working_contract` with Claude Code's state file named, so a test can
-/// say what the first-session list shows for the plan.
-pub fn seed_working_contract_with(db: &Path, claude_json: Option<&Path>) -> anyhow::Result<Vec<SeededItem>> {
     let paths = crate::questionnaire::Paths { db: Some(db.to_path_buf()), ..Default::default() };
-    seed_working_contract_at(db, claude_json, &paths)
+    seed_working_contract_at(db, claude_json.as_deref(), &paths)
 }
 
-/// `seed_working_contract_with` and the real paths of this install (the
-/// installer program, the store, Claude Code's settings file and the file of
-/// the tool server), which the first-session lookup carries so an assistant
-/// that never saw AGENTS.md has every path it needs.
+/// `seed_working_contract` with Claude Code's state file named (what the first-session list
+/// shows for the plan) and the real paths of this install (the installer program, the store,
+/// Claude Code's settings file and the file of the tool server), which the first-session
+/// lookup carries so an assistant that never saw AGENTS.md has every path it needs.
 pub fn seed_working_contract_at(
     db: &Path,
     claude_json: Option<&Path>,

@@ -55,6 +55,30 @@ required-features = ["semantic"]
 name = "backfill_teeth"
 path = "src/bin/backfill_teeth.rs"
 
+# Examples are built but their #[test] fns are not run unless the example says test = true.
+# These five carry unit tests, so `cargo test -p serve` runs them.
+[[example]]
+name = "check_contradictions"
+test = true
+
+[[example]]
+name = "stale_anchors"
+test = true
+
+[[example]]
+name = "teeth_census"
+test = true
+
+[[example]]
+name = "check_lint"
+path = "examples/check_lint/main.rs"
+test = true
+
+[[example]]
+name = "redundancy_gate"
+path = "examples/redundancy_gate/main.rs"
+test = true
+
 [dev-dependencies]
 serve = { path = ".", features = ["test-support"] }
 thor-core = { path = "../core", features = ["test-support"] }

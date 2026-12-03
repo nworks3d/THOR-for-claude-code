@@ -1,11 +1,7 @@
 //! Read-only analysis: which LIVE Rule/Orientation checks (see
 //! `model::item::Check`, `model::check::run`) contradict another live
-//! item's own check, on the SAME file. PHASE 1 of the contradiction-
-//! detection work - this only measures and reports, it writes nothing to
-//! the store and refuses nothing at write time. Whether a write-gate ground
-//! is worth building on top of this depends entirely on what this run finds
-//! on the owner's real store (see this project's own session report for
-//! those numbers and the judgement made on each flagged pair).
+//! item's own check, on the SAME file. It only measures and reports: it
+//! writes nothing to the store and refuses nothing at write time.
 //!
 //! THE IDEA. A note may carry a machine-runnable check alongside its prose
 //! falsifier. Two notes whose checks cannot both hold at once, or whose
@@ -101,6 +97,8 @@
 //!   CHECK_CONTRADICTIONS_CHECKOUTS=<path to a directory of per-project checkouts> \
 //!   cargo run -p serve --example check_contradictions
 
+#[path = "example_support/mod.rs"]
+mod example_support;
 use model::check::{named_path, run, Outcome};
 use model::item::{Check, Kind};
 use model::normalize::{normalize_project, normalize_target};
@@ -159,12 +157,8 @@ fn describe_check(check: &Check) -> String {
 /// `model::gate::opposing_literals` (GROUND 29) rather than keeping a
 /// second, driftable definition of the same rule here: this census must
 /// never disagree with what the write gate would actually refuse today, the
-/// same reasoning `duplicate_pairs.rs` already gives for calling `model::
+/// same reasoning `duplicate_pairs.rs` gives for calling `model::
 /// store`'s own near-duplicate primitives instead of re-deriving them.
-/// Before GROUND 29 existed this file carried its own copy (`positive_
-/// literals`/`negative_literals`/`shared_literals`/`direct_opposition`),
-/// which is exactly what phase 1 of this work measured; GROUND 29's own doc
-/// comment now carries that measurement as its evidence.
 fn direct_opposition<'a>(a: &'a Check, b: &'a Check) -> Vec<String> {
     model::gate::opposing_literals(a, b)
 }
@@ -285,22 +279,10 @@ fn main() -> anyhow::Result<()> {
 
     let store = EventStore::open_existing(&db)?;
 
-    // Same per-project checkout resolution as ops::health::decay_line and
-    // serve/examples/check_lint/main.rs - see this file's own "PROJECT
-    // RESOLUTION" doc comment. A checkouts directory that cannot be read at
-    // all degrades to an empty map rather than an error, the same fails-open
-    // stance those tools take on this identical read.
-    let mut roots: BTreeMap<String, PathBuf> = BTreeMap::new();
-    if let Ok(entries) = std::fs::read_dir(&checkouts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    roots.insert(key, path);
-                }
-            }
-        }
-    }
+    // Same per-project checkout resolution as ops::health::decay_line - see this file's own
+    // "PROJECT RESOLUTION" doc comment. A checkouts directory that cannot be read, or holds no
+    // project, ends the run.
+    let roots = example_support::checkout_roots(&checkouts);
 
     let mut fireable_total = 0usize;
     let mut candidates: Vec<Candidate> = Vec::new();

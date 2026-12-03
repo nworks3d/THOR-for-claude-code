@@ -24,6 +24,8 @@
 //!   DEAD_ANCHOR_DB=<copy of thor.db> DEAD_ANCHOR_CHECKOUTS=<dir of checkouts> \
 //!     cargo run --release -p serve --example dead_anchors
 
+#[path = "example_support/mod.rs"]
+mod example_support;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
@@ -42,13 +44,7 @@ fn relative_files(root: &Path) -> Vec<String> {
             // Build output and version control carry tens of thousands of
             // files that no anchor is ever about, and walking them dwarfs
             // the rest of this tool's runtime.
-            // `.claude` holds leftover git worktrees: whole stale copies of
-            // the tree, at whatever layout they were cut at. Indexing them
-            // makes every file that has since MOVED look like it is still in
-            // its old place, and a repair built on that would point live
-            // anchors into a throwaway checkout. when the
-            // census proposed repointing docs/OPTIONAL-FEATURES.md at a
-            // worktree copy instead of the docs/1.0/ it had just moved to.
+            // `.claude` holds stale worktree copies of the tree.
             if name == ".git" || name == ".claude" || name == "target" || name == "node_modules" {
                 continue;
             }
@@ -75,17 +71,7 @@ fn main() -> anyhow::Result<()> {
 
     // Same project resolution as `ops::health::decay_line`, so the totals
     // below can be compared with `doctor` directly.
-    let mut roots: BTreeMap<String, PathBuf> = Default::default();
-    if let Ok(entries) = std::fs::read_dir(&checkouts) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    roots.insert(key, path);
-                }
-            }
-        }
-    }
+    let roots = example_support::checkout_roots(&checkouts);
 
     let mut listings: BTreeMap<String, Vec<String>> = Default::default();
     for (key, root) in &roots {
@@ -103,7 +89,7 @@ fn main() -> anyhow::Result<()> {
             else {
                 continue;
             };
-            if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+            if model::checkout::is_absolute_path(value) {
                 continue;
             }
             let normalised = value.replace('\\', "/");

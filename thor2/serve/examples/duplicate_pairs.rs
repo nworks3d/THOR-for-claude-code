@@ -2,12 +2,9 @@
 //! same fact told twice?
 //!
 //! WHY THIS EXISTS. `model::store::declare` refuses a near-duplicate on the
-//! way IN, and has done so for a while. Nothing ever looked at the pairs that
-//! were already there when that rule arrived, or that entered before it. They
-//! cost twice: two items say one thing, and a block shows at most a handful,
-//! so a duplicate takes a slot a different fact could have had. Measured
-//! 66 of 225 anchors have more applying than the block can show,
-//! and 257 items are eligible at their own anchor and never once shown.
+//! way IN, so nothing looks at pairs that entered before that rule. They cost
+//! twice: two items say one thing, and a block shows at most a handful, so a
+//! duplicate takes a slot a different fact could have had.
 //!
 //! ONE DEFINITION, NOT A SECOND ONE. It calls `model::store`'s own
 //! `normalize_for_comparison`, `word_set` and `jaccard_similarity`, at the
@@ -55,6 +52,10 @@ fn main() -> anyhow::Result<()> {
         })
         .collect();
 
+    if prepared.is_empty() {
+        eprintln!("duplicate_pairs: {} holds no live rule or orientation, so there is nothing to compare", db.display());
+        std::process::exit(1);
+    }
     println!("comparing {} fireable item(s) pairwise\n", prepared.len());
 
     let mut refusable = Vec::new();
