@@ -148,8 +148,12 @@ pub(crate) fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String
     // asking a command rule's refusals; do it once, and only if one is asked.
     let projects = std::cell::OnceCell::new();
     let known = || projects.get_or_init(|| serve::teeth::known_projects(&store)).clone();
+    let mut unreadable = 0usize;
     for id in refused {
-        let Ok(own) = store.get_events_by_entity(id) else { continue };
+        let Ok(own) = store.get_events_by_entity(id) else {
+            unreadable += 1;
+            continue;
+        };
         let verdicts = model::store::recorded_refusal_verdicts(&own);
         let is_real = |e: &thor_core::event_store::Event, item: &model::item::Item, since: i64| {
             at.get(&e.seq).is_none_or(|t| *t >= horizon)
@@ -168,8 +172,10 @@ pub(crate) fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String
             (at.get(&f.refusal_seq).copied(), f, call)
         }));
     }
+    let unreadable_line = (unreadable > 0)
+        .then(|| format!("refusal outcomes: the history of {unreadable} refused rule(s) could not be read, so their refusals are not counted below"));
     if all.is_empty() {
-        return Vec::new();
+        return unreadable_line.into_iter().collect();
     }
     let mut probable: Vec<_> = all.iter().filter(|(_, f, _)| f.probable_false_block()).map(|(_, f, call)| (f, call)).collect();
     // The rules that refused the most calls first, so the few that are listed
@@ -205,6 +211,7 @@ pub(crate) fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String
         line.push_str(" --full lists them all, the rules that refused the most calls first.");
     }
     let mut out = vec![line];
+    out.extend(unreadable_line);
     for (f, call) in probable.iter().take(shown) {
         let how = match &f.fate {
             Fate::Weakened(labels) => format!("weakened ({labels})"),

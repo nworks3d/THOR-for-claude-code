@@ -453,7 +453,7 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
                     (Some(exe), Some(repo)) => {
                         ops::backup_setup::hook_spec(&exe.display().to_string(), &db.display().to_string(), &repo).command
                     }
-                    _ => command,
+                    _ => ops::backup_setup::with_quiet(&command),
                 };
                 HookSpec { event: "SessionStart", matcher: None, command }
             })
@@ -462,7 +462,7 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
             match install_hooks(&settings, &specs) {
                 Ok(report) if report.results.iter().any(|(_, o)| *o == HookOutcome::Replaced) => {
                     restart_because.push("the backup's connection in Claude Code's settings changed");
-                    println!("+ moved the backup's connection to this folder's backup program, so the daily copy keeps running");
+                    println!("+ moved the backup's connection to this folder's backup program and made it quiet at the start of a conversation, so the daily copy keeps running");
                 }
                 Ok(report) if report.results.iter().any(|(_, o)| *o == HookOutcome::Upgraded) => {
                     restart_because.push("the backup's connection in Claude Code's settings changed");

@@ -193,7 +193,7 @@ pub(crate) fn set_backup_only(db: Option<PathBuf>, settings: Option<PathBuf>, wo
     // Another backup already wired for this memory (somebody's own, pointing
     // elsewhere) is not ours to replace or to double up beside.
     match backup_hooks_for(&settings, &db) {
-        Ok(existing) if existing.iter().any(|c| !ops::install::same_spelling(c, &spec.command)) => {
+        Ok(existing) if existing.iter().any(|c| !ops::install::same_spelling(&ops::backup_setup::with_quiet(c), &spec.command)) => {
             eprintln!(
                 "NOTHING WAS CHANGED: a backup is already wired for this memory ({}). To choose again, remove it first with: install --set-backup off --db \"{}\"",
                 existing[0],
@@ -249,8 +249,8 @@ pub(crate) fn set_backup_only(db: Option<PathBuf>, settings: Option<PathBuf>, wo
         }
     }
     match prove(&backup_exe, &db, &repo) {
-        Ok(line) => {
-            println!("+ first copy made now, to prove it works: {}", ops::backup_setup::plain_proof(&line, &repo));
+        Ok(proof) => {
+            println!("+ first copy made now, to prove it works: {}", ops::backup_setup::plain_proof(proof.result, &repo));
             ExitCode::SUCCESS
         }
         Err(reason) => {

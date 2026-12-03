@@ -31,6 +31,8 @@ pub fn report(
     lines.push(dead_moment_bindings_line(db));
     // Silent at zero: a store with no secret in a note has nothing to say.
     lines.extend(secrets_in_notes_line(db));
+    // Silent unless a rule of the reply or capture rulebook is dropped.
+    lines.extend(ignored_rules_lines(db));
     lines.push(command_anchors_never_fired_line(db, full));
     lines.push(code_index_line(index_db, repo));
     lines.push(replica_line(db, replica));
@@ -89,8 +91,8 @@ pub fn report(
     lines.extend(answer_guard_line(db));
     // Silent unless two live checks on the same file actually disagree right
     // now - see `contradiction_line`'s own doc comment for how this differs
-    // from GROUND 29 (`model::gate::opposing_literals`), which refuses a
-    // structural opposition at write time and never runs here.
+    // from `model::gate::opposing_literals`, which refuses a structural
+    // opposition at write time and never runs here.
     lines.extend(contradiction_line(db, checkouts));
     // Silent unless a THOR bug candidate is waiting (`serve::thor_bugs`); the
     // full report also says the mode once a candidate or a mode exists.
@@ -110,7 +112,7 @@ pub fn thor_changes_line(db: &Path, checkout_project: Option<&str>) -> Option<St
     serve::thor_changes::doctor_line(&store, db, checkout_project?)
 }
 
-/// THE TEST SIGNAL (part G): whether the evaluation has to run the
+/// THE TEST SIGNAL: whether the evaluation has to run the
 /// project's tests again, from the real-call corpus (`serve::test_signal`).
 /// `None` outside a project: there is no project whose tests it could name.
 pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<String> {

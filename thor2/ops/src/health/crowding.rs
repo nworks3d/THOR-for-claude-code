@@ -8,14 +8,15 @@ pub fn crowding_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String 
         return "crowding: pass --checkouts <dir> to see how many facts never win a place".to_string();
     };
 
-    let roots = checkout_roots(&store, root);
+    let live = live_items_of(&store, db);
+    let roots = checkout_roots(&store, &live, root);
     // Loaded ONCE for every probe below - see `serve::serve_with_decay`'s own
     // doc comment for the day this loop's own command anchors doubled this
     // line's runtime by re-folding an unchanging log per probe.
     let decay = serve::decay::DecayContext::load(&store);
     let mut prober = Prober::new(&store, &decay);
-    let mut text = project_crowding_text(&store, &roots, &mut prober, full);
-    let global = global_crowding_lines(&store, &roots, &mut prober, full);
+    let mut text = project_crowding_text(&live, &roots, &mut prober, full);
+    let global = global_crowding_lines(&live, &roots, &mut prober, full);
     if !global.is_empty() {
         text.push('\n');
         text.push_str(&global.join("\n"));
@@ -89,7 +90,7 @@ impl<'a> Prober<'a> {
 /// its own anchors, in its own project. A GLOBAL item is not probed here -
 /// see `global_crowding_lines`.
 pub(crate) fn project_crowding_text(
-    store: &EventStore,
+    live: &[serve::live::LiveItem],
     roots: &std::collections::BTreeMap<String, std::path::PathBuf>,
     prober: &mut Prober,
     full: bool,
@@ -104,7 +105,7 @@ pub(crate) fn project_crowding_text(
     // Probing files only would miss a crowd at a command: `serve why --command ...` can show
     // more items applying than are shown.
     let mut command_anchors: std::collections::BTreeSet<(String, String)> = Default::default();
-    for li in serve::live::live_items(store).iter().filter(|li| li.item.kind.can_fire()) {
+    for li in live.iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.clone() else { continue };
         let Some(base) = roots.get(&project) else { continue };
         for binding in &li.item.bindings {
@@ -197,7 +198,7 @@ pub(crate) fn project_crowding_text(
     // grind needs - while the count of them is still said out loud, so the
     // list getting shorter can never be mistaken for the crowd getting
     // smaller.
-    let judged_crowded: std::collections::HashSet<String> = serve::live::live_items(store)
+    let judged_crowded: std::collections::HashSet<String> = live
         .iter()
         .filter(|li| li.item.tags.iter().any(|t| t == model::store::CROWDED_ON_PURPOSE_TAG))
         .map(|li| li.id.clone())
@@ -235,12 +236,11 @@ pub(crate) fn project_crowding_text(
 /// Reported as its own line group, so the project-scoped numbers keep their meaning. Empty
 /// when no global item is outranked anywhere.
 pub(crate) fn global_crowding_lines(
-    store: &EventStore,
+    live: &[serve::live::LiveItem],
     roots: &std::collections::BTreeMap<String, std::path::PathBuf>,
     prober: &mut Prober,
     full: bool,
 ) -> Vec<String> {
-    let live = serve::live::live_items(store);
     // (is_command, anchor) -> the global items bound to it.
     let mut anchors: std::collections::BTreeMap<(bool, String), std::collections::BTreeSet<String>> = Default::default();
     for li in live.iter().filter(|li| li.item.kind.can_fire() && li.item.project.is_none()) {

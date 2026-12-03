@@ -5,9 +5,8 @@
 /// agent starts with the working experience of the person who built it,
 /// without having to learn it the same hard way.
 ///
-/// WHAT IS IN HERE AND WHAT IS NOT. Everything below was rewritten generic:
-/// no names, hosts, machines, clients, languages or paths of the owner it was
-/// learnt from. A habit that only holds for one person's setup (a preferred
+/// WHAT IS IN HERE AND WHAT IS NOT. Everything below is generic: no names,
+/// hosts, machines, clients, languages or paths of one owner. A habit that only holds for one person's setup (a preferred
 /// reply length, a commit identity, a NAS, a "no AI attribution" policy) is
 /// NOT here, and neither is a habit THOR already ships by another route (the
 /// post-compaction reminder, the honesty notes in `working_contract`).

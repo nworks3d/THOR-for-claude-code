@@ -1,12 +1,11 @@
 use super::*;
 
 /// How many live items are bound ONLY to a moment nothing in `serve` ever
-/// fires - the shape `model::gate::declare`'s ground 25 now refuses to ADD,
-/// but a real store can still hold from before that ground existed: the
-/// write gate protects only NEW writes, and says nothing about what is
-/// already on disk.
+/// fires - the shape the write gate (`model::gate::declare`) refuses to ADD,
+/// but a real store can still hold: the gate protects only NEW writes, and
+/// says nothing about what is already on disk.
 ///
-/// Why this line exists: ground 25 refuses a new item bound only to `Answer`/`ClaimDone`
+/// Why this line exists: the gate refuses a new item bound only to `Answer`/`ClaimDone`
 /// (`intent::from_draft`'s two products, which nothing in `serve` outside its tests fires), but
 /// an item that already is bound that way fires exactly as silently. This line turns that
 /// silence into a worklist: the owner decides what each one should re-bind to (a judgement

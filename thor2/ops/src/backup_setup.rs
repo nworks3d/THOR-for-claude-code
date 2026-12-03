@@ -27,6 +27,7 @@ use serve::missing_programs::hook_command_line;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use thor_core::backup::BackupResult;
 
 /// What the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,11 +58,25 @@ pub fn default_repo(db: &Path) -> PathBuf {
 
 /// The hook that runs the backup at every session start (the program itself
 /// debounces to once a day and backs off after a failure).
+/// It runs with `--quiet`: a hook prints nothing when all is well (a failure reaches the person
+/// through the session start's own line, which reads the backup's state file).
 pub fn hook_spec(backup_exe: &str, db: &str, repo: &str) -> HookSpec {
     HookSpec {
         event: "SessionStart",
         matcher: None,
-        command: format!("\"{backup_exe}\" --db \"{db}\" --repo \"{repo}\""),
+        command: format!("\"{backup_exe}\" --db \"{db}\" --repo \"{repo}\" {QUIET_FLAG}"),
+    }
+}
+
+/// The flag that makes the backup program print nothing when all is well.
+const QUIET_FLAG: &str = "--quiet";
+
+/// `command`, a backup hook command line, in the form `hook_spec` writes: with `--quiet`.
+pub fn with_quiet(command: &str) -> String {
+    if command_words(command).iter().any(|w| w == QUIET_FLAG) {
+        command.to_string()
+    } else {
+        format!("{} {QUIET_FLAG}", command.trim_end())
     }
 }
 
@@ -239,30 +254,43 @@ pub fn prepare_repo(repo: &Path, place: Option<&str>) -> anyhow::Result<Prepared
     }
 }
 
-/// Run the backup program once, now, so the user knows it works. The first line
-/// it prints, or the reason it failed.
-pub fn prove(backup_exe: &Path, db: &Path, repo: &Path) -> Result<String, String> {
+/// What the proof copy did: the typed result and the program's own lines.
+pub struct Proof {
+    pub result: BackupResult,
+    pub said: String,
+}
+
+/// Run the backup program once, now, so the user knows it works. What it did, or the reason it
+/// failed.
+pub fn prove(backup_exe: &Path, db: &Path, repo: &Path) -> Result<Proof, String> {
     let mut command = Command::new(backup_exe);
     thor_core::process::without_console_window(&mut command);
-    let out = command.arg("--db").arg(db).arg("--repo").arg(repo).arg("--force").output().map_err(|e| format!("could not start {}: {e}", backup_exe.display()))?;
-    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" | ");
-    if out.status.success() {
-        Ok(said(&out.stdout))
-    } else {
-        Err(format!("{} {}", said(&out.stdout), said(&out.stderr)).trim().to_string())
+    let out = command.arg("--db").arg(db).arg("--repo").arg(repo).arg("--force").arg("--outcome").output().map_err(|e| format!("could not start {}: {e}", backup_exe.display()))?;
+    let lines = |bytes: &[u8]| String::from_utf8_lossy(bytes).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect::<Vec<_>>();
+    if !out.status.success() {
+        let said = |bytes: &[u8]| lines(bytes).join(" | ");
+        return Err(format!("{} {}", said(&out.stdout), said(&out.stderr)).trim().to_string());
     }
+    let mut result = None;
+    let mut said = Vec::new();
+    for line in lines(&out.stdout) {
+        match line.strip_prefix("outcome: ") {
+            Some(word) => result = BackupResult::from_word(word),
+            None => said.push(line),
+        }
+    }
+    let result = result.ok_or_else(|| format!("the backup program did not say what it did ({})", said.join(" | ")))?;
+    Ok(Proof { result, said: said.join(" | ") })
 }
 
 /// What the first proof copy said, in words a person knows. The backup
 /// program's own line ("committed thor2 local backup (46 events); no remote,
 /// ...") is for a log, not for them.
-pub fn plain_proof(line: &str, repo: &Path) -> String {
-    if line.contains("pushed") {
-        format!("your memory is saved in the folder {} and sent to the place you named", repo.display())
-    } else if line.contains("no change since") {
-        format!("the folder {} already holds your latest memory", repo.display())
-    } else {
-        format!("your memory is saved in the folder {}; it stays on this computer", repo.display())
+pub fn plain_proof(result: BackupResult, repo: &Path) -> String {
+    match result {
+        BackupResult::Pushed => format!("your memory is saved in the folder {} and sent to the place you named", repo.display()),
+        BackupResult::Unchanged => format!("the folder {} already holds your latest memory", repo.display()),
+        _ => format!("your memory is saved in the folder {}; it stays on this computer", repo.display()),
     }
 }
 
@@ -273,17 +301,25 @@ mod tests {
     #[test]
     fn the_proof_copy_is_told_without_the_backup_programs_own_words() {
         let repo = Path::new("C:/x/backup-repo");
-        for (line, want) in [
-            ("reply rulebook: carried in the backup | committed thor2 local backup (46 events); no remote, so nothing left this machine", "stays on this computer"),
-            ("pushed thor2 backup (46 events)", "sent to the place you named"),
-            ("no change since last backup (46 events) - nothing to commit", "already holds your latest memory"),
+        for (result, want) in [
+            (BackupResult::Local, "stays on this computer"),
+            (BackupResult::Pushed, "sent to the place you named"),
+            (BackupResult::Unchanged, "already holds your latest memory"),
         ] {
-            let said = plain_proof(line, repo);
+            let said = plain_proof(result, repo);
             assert!(said.contains(want), "{said}");
             for jargon in ["events", "rulebook", "remote", "thor2", "commit"] {
                 assert!(!said.contains(jargon), "{said}");
             }
         }
+    }
+
+    #[test]
+    fn a_result_survives_the_word_a_program_prints_for_another() {
+        for result in [BackupResult::Busy, BackupResult::Fresh, BackupResult::Unchanged, BackupResult::Local, BackupResult::Pushed] {
+            assert_eq!(BackupResult::from_word(result.word()), Some(result));
+        }
+        assert_eq!(BackupResult::from_word("pushed to the moon"), None);
     }
 
     #[test]

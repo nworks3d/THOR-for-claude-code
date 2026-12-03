@@ -140,10 +140,12 @@ fn a_plain_install_rewrites_an_old_backup_connection_in_place_and_adds_none() {
         assert_eq!(entry["args"][2], serde_json::json!("--repo"), "{entry}");
         assert_eq!(entry["args"][3], serde_json::json!("C:\\copies"), "the backup folder is kept: {entry}");
         assert_eq!(entry["onFailure"], serde_json::json!("continue"), "{entry}");
+        assert_eq!(entry["args"].as_array().unwrap().last().unwrap(), "--quiet", "an old entry gets the quiet flag: {entry}");
         assert!(said(&out).contains("moved the backup's connection"), "{}", said(&out));
     } else {
         let line = entry["command"].as_str().unwrap();
         assert!(line.contains("--repo \"C:\\copies\"") && !line.contains("C:\\thor\\backup"), "moved, folder kept: {line}");
+        assert!(line.ends_with(" --quiet"), "an old entry gets the quiet flag: {line}");
     }
 
     let before = std::fs::read_to_string(fx.settings()).unwrap();

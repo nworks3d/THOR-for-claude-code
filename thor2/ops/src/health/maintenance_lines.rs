@@ -8,7 +8,11 @@ use super::*;
 /// Silent while nothing was ever stranded.
 pub fn drain_refusals_line(db: &Path) -> Option<String> {
     let path = crate::drain::stranded_path(db);
-    let text = std::fs::read_to_string(&path).ok()?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(could_not_check("drain", &format!("{} could not be read: {e}", path.display()))),
+    };
     let count = text.lines().filter(|l| !l.trim().is_empty()).count();
     (count > 0).then(|| {
         format!(
@@ -36,8 +40,6 @@ pub fn stale_left_alone_line(db: &Path) -> Option<String> {
     })
 }
 
-/// Component 5: how many fireable items (Rule/Orientation) still have no
-/// falsifier - the worklist number, in plain language.
 /// How far back the short summary looks for calls let through and pinned notes taken down.
 pub(crate) const RECENT_DAYS: i64 = 30;
 
@@ -47,7 +49,10 @@ pub(crate) const LISTED_AT_MOST: usize = 5;
 /// The lines of the short summary about calls a rule let through on the owner's own words in
 /// the last 30 days: the five newest, then how many more. None when there are none.
 pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
-    let Ok(store) = open_store(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![format!("  NOTE: {}", not_checked("calls let through on your own words", &why))],
+    };
     let mut recent: Vec<_> = serve::owner_asked::passes(&store, 0, i64::MAX)
         .into_iter()
         // Each record carries its own time.
@@ -61,6 +66,8 @@ pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
     lines
 }
 
+/// Component 5: how many fireable items (Rule/Orientation) still have no
+/// falsifier - the worklist number, in plain language.
 pub fn falsifier_line(db: &Path) -> String {
     let store = match open_store(db) {
         Ok(s) => s,

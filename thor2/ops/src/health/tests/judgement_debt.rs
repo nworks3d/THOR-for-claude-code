@@ -365,7 +365,7 @@ fn judgement_debt_line_shows_no_evaluation_in_the_window_with_no_sidecar_at_all(
     assert!(line.contains("this project has not had an evaluation yet"), "{line}");
     assert!(line.contains("not asked yet"), "{line}");
     assert!(
-        line.contains("the Stop hook blocks every turn once a session has accrued an hour of work here"),
+        line.contains("the Stop hook holds every turn of a session with 10 minutes of its own work here once the project"),
         "{line}"
     );
 }
@@ -392,7 +392,7 @@ fn judgement_debt_line_names_the_ask_count_and_first_asked_day_when_nothing_cove
     assert!(line.contains("this project has not had an evaluation yet"), "{line}");
     assert!(line.contains("asked 4 time(s), the first 2 days ago"), "{line}");
     assert!(
-        line.contains("the Stop hook blocks every turn once a session has accrued an hour of work here"),
+        line.contains("the Stop hook holds every turn of a session with 10 minutes of its own work here once the project"),
         "{line}"
     );
 }
@@ -442,7 +442,7 @@ fn judgement_debt_line_names_no_clock_at_all_for_a_checkout_with_no_project() {
     );
     assert!(!line.contains("asked 9 time(s)"), "must never name an ask count for no project: {line}");
     assert!(
-        !line.contains("the Stop hook blocks every turn"),
+        !line.contains("the Stop hook holds every turn"),
         "must never claim the Stop hook will block, since it never does for no project: {line}"
     );
 }
@@ -471,7 +471,7 @@ fn judgement_debt_line_names_a_recently_seen_report_and_says_it_still_covers() {
     );
     assert!(line.contains("the last evaluation still covers this project"), "{line}");
     assert!(!line.contains("no evaluation in the last"), "{line}");
-    assert!(!line.contains("the Stop hook blocks every turn"), "a report that still covers must leave out the blocking note: {line}");
+    assert!(!line.contains("the Stop hook holds every turn"), "a report that still covers must leave out the blocking note: {line}");
 }
 
 /// UNLIKE THE OLD CEILING GATE: the evaluation tail no longer depends on
@@ -491,7 +491,7 @@ fn the_evaluation_tail_speaks_regardless_of_how_few_items_are_owed() {
     let line = judgement_debt_line(&db, Some("thor"), false).expect("one item is still owed, the line must speak");
     assert!(line.contains("this project has not had an evaluation yet"), "{line}");
     assert!(
-        line.contains("the Stop hook blocks every turn once a session has accrued an hour of work here"),
+        line.contains("the Stop hook holds every turn of a session with 10 minutes of its own work here once the project"),
         "{line}"
     );
 }

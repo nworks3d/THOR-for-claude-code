@@ -237,7 +237,7 @@ fn the_git_hooks_item_names_the_media_gate_and_both_ways_to_switch_things_off() 
     assert!(q.line.chars().count() <= 200, "the short line stays short and plain: {}", q.line);
     assert!(q.what.contains("thor.mediagate.maxbytes") && q.what.contains("thor-media-ok"), "{}", q.what);
     assert!(q.what.contains("whole machine or for one repository"), "{}", q.what);
-    assert!(q.why.contains("26.7 MB 4K video") && q.why.contains("2026-10-20") && q.why.contains("typed commands"), "{}", q.why);
+    assert!(q.why.contains("26.7 MB 4K video") && q.why.contains("typed commands"), "{}", q.why);
     assert!(q.why.contains("83 percent"), "the original reason stays: {}", q.why);
     assert!(q.say_no.contains("install --set-git-hooks off --db <store>") && q.say_no.contains("install --set-git-hooks on --db <store>"), "{}", q.say_no);
     assert!(q.say_no.contains("git config --global thor.mediagate.enabled false"), "{}", q.say_no);

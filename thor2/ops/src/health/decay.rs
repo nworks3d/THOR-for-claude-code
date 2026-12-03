@@ -79,7 +79,8 @@ fn decay_scan(db: &Path, checkouts: Option<&Path>) -> DecayCheck {
         return DecayCheck::NoCheckouts;
     };
 
-    let roots = checkout_roots(&store, root);
+    let items = live_items_of(&store, db);
+    let roots = checkout_roots(&store, &items, root);
     // A project can have two folders that both resolve to it (an outer folder
     // with the marker, and a repository nested inside it that is the
     // registered working copy), and a session stands in either. An anchor or
@@ -89,7 +90,6 @@ fn decay_scan(db: &Path, checkouts: Option<&Path>) -> DecayCheck {
     // dead against the nested repository alone).
     let scanned = scanned_roots(root);
 
-    let items = live_items_of(&store, db);
     let (mut dead, mut failing, mut judged) = (Vec::new(), Vec::new(), 0usize);
     for li in items.iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.as_deref() else { continue };

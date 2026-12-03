@@ -3,8 +3,8 @@ use super::*;
 /// Automated backup: export the log to <repo>/<subdir>/events-0001.jsonl..., then commit
 /// and push (git handles the credentials). Debounced to once per DEBOUNCE_HOURS
 /// unless `force`. Only ever touches `subdir` - it pulls --rebase first so it
-/// never collides with anything else living in the same repo. Returns a
-/// human-readable status line.
+/// never collides with anything else living in the same repo. Returns what the
+/// run did; its `Display` is the human-readable status line.
 ///
 /// `subdir` names the directory the export lives in, so two stores with
 /// different hash chains never share a file in one backup repository: a second
@@ -14,7 +14,7 @@ pub fn backup_to_repo(
     repo: &Path,
     subdir: &str,
     force: bool,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<BackupOutcome> {
     backup_to_repo_sized(store, repo, subdir, force, Sizes::DEFAULT)
 }
 
@@ -26,7 +26,7 @@ pub fn backup_to_remote(
     subdir: &str,
     force: bool,
     requested: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<BackupOutcome> {
     backup_inner(store, repo, subdir, force, Sizes::DEFAULT, requested)
 }
 
@@ -38,7 +38,7 @@ pub fn backup_to_repo_sized(
     subdir: &str,
     force: bool,
     sizes: Sizes,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<BackupOutcome> {
     backup_inner(store, repo, subdir, force, sizes, None)
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn backup_inner(
     force: bool,
     sizes: Sizes,
     requested: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<BackupOutcome> {
     anyhow::ensure!(
         !subdir.is_empty()
             && !subdir.contains('/')
@@ -62,12 +62,15 @@ pub(crate) fn backup_inner(
     // backup that starts with a session can run at the same moment, and two runs
     // in one git folder stop each other at git's own index lock, which would read
     // as a failed backup. The second one says so and does nothing; the
-    // line starts with "backup is " like the debounce line, so the program
-    // that prints it records no new copy and no failure.
+    // outcome is `Busy`, so the program that prints it records no new copy and
+    // no failure.
     let _lock = match take_run_lock(repo) {
         RunLock::Taken(lock) => Some(lock),
         RunLock::Busy { minutes } => {
-            return Ok(format!("backup is already running in another process (started {minutes} min ago) - skipping this run"))
+            return Ok(BackupOutcome::new(
+                BackupResult::Busy,
+                format!("backup is already running in another process (started {minutes} min ago) - skipping this run"),
+            ))
         }
         RunLock::Unavailable => None,
     };
@@ -118,7 +121,7 @@ pub(crate) fn backup_inner(
         };
         if let Some(age) = age {
             if age < DEBOUNCE_HOURS {
-                return Ok(prefix(format!("backup is {age}h old (< {DEBOUNCE_HOURS}h) - skipping")));
+                return Ok(BackupOutcome::new(BackupResult::Fresh, prefix(format!("backup is {age}h old (< {DEBOUNCE_HOURS}h) - skipping"))));
             }
         }
     }
@@ -137,17 +140,20 @@ pub(crate) fn backup_inner(
     // nothing changed? do not make an empty commit
     let clean = run_git(repo, &["diff", "--cached", "--quiet", "--", &pathspec], None, LOCAL_LIMIT)?.status.success();
     if clean {
-        return Ok(prefix(format!("no change since last backup ({n} events) - nothing to commit")));
+        return Ok(BackupOutcome::new(BackupResult::Unchanged, prefix(format!("no change since last backup ({n} events) - nothing to commit"))));
     }
     // Every time, not once at setup: a repository connected before this check
     // existed has to be fixed by its next backup, not by a reinstall.
     exempt_from_media_gate(repo)?;
     git(repo, &["commit", "-m", &format!("{subdir} backup ({n} events)")])?;
     if local_only {
-        return Ok(prefix(format!("committed {subdir} local backup ({n} events); no remote, so nothing left this machine")));
+        return Ok(BackupOutcome::new(
+            BackupResult::Local,
+            prefix(format!("committed {subdir} local backup ({n} events); no remote, so nothing left this machine")),
+        ));
     }
     git_remote(repo, &["push", &remote, &branch], force)?;
-    Ok(prefix(format!("pushed {subdir} backup ({n} events)")))
+    Ok(BackupOutcome::new(BackupResult::Pushed, prefix(format!("pushed {subdir} backup ({n} events)"))))
 }
 
 /// Replace local, never-pushed backup commits that hold an object bigger than

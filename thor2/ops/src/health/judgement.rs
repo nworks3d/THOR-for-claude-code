@@ -2,9 +2,7 @@ use super::*;
 
 /// How often each item was served, and which items got a verdict (useful or noise), folded from
 /// the log in one pass.
-pub(crate) fn served_and_judged(
-    store: &thor_core::event_store::EventStore,
-) -> anyhow::Result<(std::collections::HashMap<String, usize>, std::collections::HashSet<String>)> {
+pub(crate) fn served_and_judged(store: &thor_core::event_store::EventStore) -> anyhow::Result<ServedAndJudged> {
     use thor_core::event_store::EventKind;
     let mut served: std::collections::HashMap<String, usize> = Default::default();
     let mut judged: std::collections::HashSet<String> = Default::default();
@@ -35,14 +33,16 @@ pub fn unjudged_line(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "unjudged: store unreadable, not checked".to_string();
     };
-    let Ok((served, judged)) = served_and_judged(&store) else {
+    let Ok(folded) = served_and_judged_of(&store, db) else {
         return "unjudged: the log could not be read, not checked".to_string();
     };
+    let (served, judged) = &*folded;
     // Pinned items are excluded here for the same reason the Stop-time ask
     // excludes them: "did it belong where it fired" is already answered by
     // the owner having pinned it. Counting them would make this line
     // disagree with the mechanism it exists to report on.
-    let pinned: std::collections::HashSet<String> = live_items_of(&store, db)
+    let live = live_items_of(&store, db);
+    let pinned: std::collections::HashSet<String> = live
         .iter()
         .filter(|li| li.item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always)))
         .map(|li| li.id.clone())
@@ -53,8 +53,7 @@ pub fn unjudged_line(db: &Path) -> String {
     // retracted it. Counting those made doctor name four items owed a
     // judgement that were all retracted, and marking one of them
     // moved the number: a debt payable with the dead is not a debt.
-    let alive: std::collections::HashSet<String> =
-        live_items_of(&store, db).iter().map(|li| li.id.clone()).collect();
+    let alive: std::collections::HashSet<String> = live.iter().map(|li| li.id.clone()).collect();
     let owed = |id: &String| alive.contains(id) && !judged.contains(id) && !pinned.contains(id);
     let heavy = served.iter().filter(|(id, n)| **n >= HEAVY && owed(id)).count();
     let total_unjudged = served.keys().filter(|id| owed(id)).count();
@@ -141,8 +140,8 @@ pub(crate) fn other_actors_sentence(counts: &std::collections::HashMap<String, u
 /// evaluation report (read from the store, so a report no Stop has looked at yet is named) and
 /// when it was filed; whether it still COVERS the project (a rolling window,
 /// `serve::usefulness::eval_report_covers`); and, when it does not, how often the project was
-/// asked since and that the Stop hook blocks every turn once a session has accrued an hour of
-/// work. The accrued-work half is approximate: `doctor` runs cold, so it names the most recently
+/// asked since and that the Stop hook holds every turn of a session with ten minutes of its own work
+/// once the project has accrued an hour of work. The accrued-work half is approximate: `doctor` runs cold, so it names the most recently
 /// active session's total from the sidecar (`serve::usefulness::most_recently_active_session`)
 /// and says so. The line only reads the sidecar (`serve::usefulness::project_eval_state`) and
 /// never writes it.
@@ -266,8 +265,9 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                         false => format!("no evaluation in the last {} day(s)", window_hours / 24),
                     };
                     out[0].push_str(&format!(
-                        "; {lead} - {ask_clause}; the Stop hook blocks every turn once a session \
-                         has accrued an hour of work here, until the report is filed"
+                        "; {lead} - {ask_clause}; the Stop hook holds every turn of a session with {} minutes of its own work here \
+                         once the project (every session together) has accrued an hour of work, until the report is filed",
+                        serve::usefulness::EVAL_OWN_WORK_MINUTES
                     ));
                 }
             }

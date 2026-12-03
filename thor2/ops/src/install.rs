@@ -1,5 +1,5 @@
 //! Installs THOR's hooks into an agent's `settings.json`: SessionStart,
-//! PreToolUse and UserPromptSubmit, each pointing at the same `serve hook`
+//! PreToolUse, UserPromptSubmit and Stop (`CONNECTION_EVENTS`), each pointing at the same `serve hook`
 //! command (see `serve/src/bin/serve/hook_entry.rs`'s `cmd_hook`, which branches on the
 //! payload's own `hook_event_name`).
 //!

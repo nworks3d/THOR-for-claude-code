@@ -290,6 +290,10 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     }
     }
 
+    if let Some(line) = ignored_rules_summary(db) {
+        lines.push(format!("  NOTE: {line}"));
+    }
+
     // Silent unless two project names differ only in case, spaces or hyphens.
     for line in split_scope_lines(db) {
         lines.push(format!("  NOTE: {line}"));
