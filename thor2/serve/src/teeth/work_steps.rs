@@ -86,10 +86,9 @@ impl<'a> Work<'a> {
             }
             return line;
         }
-        if let (Check::Contains { literal, .. }, Some(file)) = (check, &tried.file) {
+        if let (Check::Contains { .. }, Some(file)) = (check, &tried.file) {
             let project = self.item().project.clone().unwrap_or_default();
             let place = format!("{} in the working copy registered for {project} ({})", file.rel, root.display());
-            let _ = literal;
             return format!("{label} - {place} holds it; tried {}", tried.listed());
         }
         format!("{label} - tried {}", tried.listed())

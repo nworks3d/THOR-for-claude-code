@@ -1,22 +1,16 @@
 // ------------------------------------------------------- the shell write hole
 //
-// MEASURED: a rule anchored at a file with a `contains` or `absent` check
-// refuses an Edit/Write of that file, but `rm file`, `truncate -s 0 file`,
-// `sed -i ... file`, `echo x > file`, `tee file`, `mv other file` and
-// `cp other file` from Bash walk straight past it - a shell write is a
-// write, and until now only Edit/Write ever counted as one.
-// `shell_write_targets` below is what `serve::absent_guard`'s command guard
-// (`serve::guard_verdict::command`) feeds through the SAME
-// file-based checks a real Edit/Write already goes through, so the same
-// rule refuses both.
+// A rule anchored at a file with a `contains` or `absent` check refuses an Edit or Write of that
+// file, and a shell write is a write too: `rm file`, `truncate -s 0 file`, `sed -i ... file`,
+// `echo x > file`, `tee file`, `mv other file` and `cp other file`. `shell_write_targets` below is
+// what `serve::absent_guard`'s command guard (`serve::guard_verdict::command`) feeds through the
+// SAME file-based checks a real Edit or Write goes through, so the same rule refuses both.
 //
-// THE SAME SEGMENTS AS EVERY COMMAND TOOTH (the door). The call
-// is read with `serve::shell::segments`, the one tokenizer: a write on its
-// own line after a `cd` (`cd x<NL>rm f`), inside `$(...)`, or inside a
-// `bash -lc '...'` that is not at the head of the line is found, where the
-// old whitespace-and-operator tokenizer missed all three. A heredoc body fed
-// to `cat` is data, never a write; a command sent over `ssh` runs on another
-// machine, so a file it names is never a local file.
+// THE SAME SEGMENTS AS EVERY COMMAND TOOTH. The call is read with `serve::shell::segments`, the one
+// tokenizer: a write on its own line after a `cd` (`cd x<NL>rm f`), inside `$(...)`, or inside a
+// `bash -lc '...'` that is not at the head of the line is found. A heredoc body fed to `cat` is
+// data, never a write; a command sent over `ssh` runs on another machine, so a file it names is
+// never a local file.
 
 /// A candidate argument names a real path, never a flag or a glob - the two
 /// filters every verb-specific reader below shares. GLOBS ARE IGNORED
@@ -144,20 +138,82 @@ pub(crate) fn collect_truncate(rest: &[&str], out: &mut Vec<ShellWrite>) {
     }
 }
 
-/// `sed -i`'s own target files: the first non-flag argument is the SCRIPT
-/// ('s/a/b/'), never a file - a glob character there is the script's own
-/// regex syntax, not a filesystem glob, so only the arguments AFTER it are
-/// ever read as paths. With fewer than two non-flag arguments (a script with
-/// no file named, reading stdin, or a shape this cannot tell apart from
+/// `sed -i`'s own target files. The SCRIPT is `-e SCRIPT` / `--expression=SCRIPT` / `-f FILE` /
+/// `--file=FILE` when one is given, else the first non-flag argument ('s/a/b/'); a glob character
+/// in a script is its own regex syntax, not a filesystem glob. Every other non-flag argument is a
+/// file. With no file named (a script reading stdin, or a shape this cannot tell apart from
 /// that), nothing is reported rather than guessed at.
 pub(crate) fn collect_sed_i(rest: &[&str], out: &mut Vec<ShellWrite>) {
-    let non_flags: Vec<&str> = rest.iter().copied().filter(|w| !w.starts_with('-')).collect();
-    if non_flags.len() < 2 {
-        return;
+    let mut script_given = false;
+    let mut positionals: Vec<&str> = Vec::new();
+    let mut words = rest.iter().copied();
+    while let Some(w) = words.next() {
+        match w {
+            "-e" | "-f" | "--expression" | "--file" => {
+                script_given = true;
+                words.next();
+            }
+            _ if w.starts_with("--expression=") || w.starts_with("--file=") => script_given = true,
+            _ if w.starts_with('-') => {}
+            _ => positionals.push(w),
+        }
     }
-    for w in &non_flags[1..] {
-        if is_path_arg(w) {
-            out.push(ShellWrite { path: (*w).to_string(), effect: ShellWriteEffect::Rewritten });
+    let files = if script_given { &positionals[..] } else { positionals.get(1..).unwrap_or(&[]) };
+    for w in files.iter().filter(|w| is_path_arg(w)) {
+        out.push(ShellWrite { path: (*w).to_string(), effect: ShellWriteEffect::Rewritten });
+    }
+}
+
+/// `mv` and `cp`: every destination is rewritten, and a `mv` also removes each of its sources.
+/// The destination is the folder `-t DIR` / `--target-directory=DIR` / `-tDIR` names, else the
+/// last argument. A folder that receives files holds each one under its source's name, so that is
+/// the path reported (`mv a b dir/` writes `dir/a` and `dir/b`). A glob names nothing until the
+/// shell expands it, so it is never reported.
+pub(crate) fn collect_move_or_copy(rest: &[&str], moves: bool, out: &mut Vec<ShellWrite>) {
+    let mut target_dir: Option<&str> = None;
+    let mut positionals: Vec<&str> = Vec::new();
+    let mut flags_done = false;
+    let mut i = 0;
+    while i < rest.len() {
+        let w = rest[i];
+        i += 1;
+        if flags_done || !w.starts_with('-') {
+            positionals.push(w);
+        } else if w == "--" {
+            flags_done = true;
+        } else if w == "-t" || w == "--target-directory" {
+            target_dir = rest.get(i).copied();
+            i += 1;
+        } else if let Some(dir) = w.strip_prefix("--target-directory=") {
+            target_dir = Some(dir);
+        } else if let Some(dir) = w.strip_prefix("-t").filter(|dir| !dir.is_empty() && !w.starts_with("--")) {
+            target_dir = Some(dir);
+        }
+    }
+    let (sources, dest_dir): (&[&str], Option<&str>) = match (target_dir, positionals.split_last()) {
+        (Some(dir), _) => (&positionals, Some(dir)),
+        (None, Some((last, init))) if init.len() > 1 || last.ends_with('/') => (init, Some(last)),
+        (None, Some((_, init))) => (init, None),
+        (None, None) => (&[], None),
+    };
+    if moves {
+        for source in sources.iter().filter(|w| is_path_arg(w)) {
+            out.push(ShellWrite { path: (*source).to_string(), effect: ShellWriteEffect::Removed });
+        }
+    }
+    match dest_dir {
+        Some(dir) if is_path_arg(dir) => {
+            for source in sources.iter().filter(|w| is_path_arg(w)) {
+                let name = source.trim_end_matches('/').rsplit('/').next().unwrap_or(source);
+                let path = format!("{}/{name}", dir.trim_end_matches('/'));
+                out.push(ShellWrite { path, effect: ShellWriteEffect::Rewritten });
+            }
+        }
+        Some(_) => {}
+        None => {
+            if let Some(dest) = positionals.last().filter(|w| is_path_arg(w)) {
+                out.push(ShellWrite { path: (*dest).to_string(), effect: ShellWriteEffect::Rewritten });
+            }
         }
     }
 }
@@ -210,11 +266,8 @@ pub(crate) fn collect_segment_writes(head: &[String], out: &mut Vec<ShellWrite>)
                 }
             }
         }
-        ["mv", rest @ ..] | ["cp", rest @ ..] => {
-            if let Some(dest) = rest.iter().rev().find(|w| is_path_arg(w)) {
-                out.push(ShellWrite { path: (*dest).to_string(), effect: ShellWriteEffect::Rewritten });
-            }
-        }
+        ["mv", rest @ ..] => collect_move_or_copy(rest, true, out),
+        ["cp", rest @ ..] => collect_move_or_copy(rest, false, out),
         _ => {}
     }
 }

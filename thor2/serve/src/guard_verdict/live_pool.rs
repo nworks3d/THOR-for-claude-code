@@ -14,16 +14,16 @@ pub(crate) struct KeptChecked {
     items: Vec<model::item::Item>,
 }
 
-/// The store's live items for one decision, and the projects they are filed
-/// under - each read from the store the first time it is asked, and never
-/// again: the project scope of a call and its `requires` arm share one read
-/// (one per hook call, or one for a whole replay of many calls).
 /// The two lists of places a candidate pool is read for (`live::candidates_for`).
 pub(crate) type PoolKey = (Vec<String>, Vec<String>);
 
 /// A candidate pool, shared between the calls of a replay.
 pub(crate) type Pool = std::rc::Rc<Vec<LiveItem>>;
 
+/// The store's live items for one decision, and the projects they are filed
+/// under - each read from the store the first time it is asked, and never
+/// again: the project scope of a call and its `requires` arm share one read
+/// (one per hook call, or one for a whole replay of many calls).
 pub struct Live<'a> {
     pub(crate) store: &'a EventStore,
     items: std::cell::OnceCell<Vec<LiveItem>>,

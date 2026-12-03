@@ -25,14 +25,12 @@ use crate::live::LiveItem;
 use model::item::Binding;
 use model::normalize::{last_segment, normalize_target};
 
-/// Split on anything that is not a path/word character, so a target's last
-/// segment ("swap-binary.ps1", "main.rs") is found only as a WHOLE token in
-/// the prompt - never as a slice of a longer word (a prompt about
-/// "personas" must never be treated as naming a target named "rs"). Each
-/// token is reduced to ITS OWN last segment before comparing (same
-/// `normalize::last_segment` doctrine used everywhere else in this
-/// workspace), so a prompt naming the target by its full path ("src/main.rs")
-/// still resolves a binding declared by bare name alone ("main.rs").
+/// Whether `needle` (a target's last segment such as "swap-binary.ps1" or "main.rs") is a WHOLE
+/// token of the prompt, never a slice of a longer word (a prompt about "personas" never names a
+/// target called "rs"). `PromptWords` splits on anything that is not a path or word character and
+/// reduces each token to its own last segment (`normalize::last_segment`, as everywhere in this
+/// workspace), so a prompt naming the target by its full path ("src/main.rs") still resolves a
+/// binding declared by the bare name ("main.rs").
 fn contains_word(words: &PromptWords, needle: &str) -> bool {
     !needle.is_empty() && words.at.contains_key(needle)
 }
@@ -76,20 +74,10 @@ fn is_break(c: char) -> bool {
 
 /// Is this anchor named in the prompt, as one word or as a run of words?
 ///
-/// Why: 305
-/// fireable items - 21.8% of them - carry an anchor whose value contains a
-/// space ("Aluminium 6061", "10T pinion", "git reset --hard"). `contains_word`
-/// compares each token of the prompt against the WHOLE needle, and a single
-/// token can never equal a two-word string, so every one of those was
-/// unreachable here. Not stale, not crowded out: unreachable by construction,
-/// and invisible to every count because their anchors resolve fine.
-///
-/// `rank::binding_matches` was taught about multi-word anchors.
-/// This surface never was. This is that same repair, finished.
-///
-/// A single-word needle takes the old path unchanged, so nothing that resolved
-/// before can resolve differently now - the only outcomes this adds are matches
-/// where there were none.
+/// An anchor whose value contains a space ("Aluminium 6061", "10T pinion", "git reset --hard")
+/// can never equal one token of the prompt, so `contains_word` alone could not reach it. A
+/// multi-word anchor is named by its words in order, as `rank::binding_matches` reads it; a
+/// single-word anchor is `contains_word`.
 fn contains_phrase(words: &PromptWords, needle: &str) -> bool {
     let needle_tokens: Vec<&str> = needle.split(is_break).filter(|t| !t.is_empty()).collect();
     match needle_tokens.len() {
@@ -113,9 +101,8 @@ const GENERIC_SEGMENTS: &[&str] = &[
 
 /// Whether the last segment of a path, directory or route anchor is a bare
 /// generic word (`dev`, `src`, `test`, `lib`, `docs`, `server`, `app`, `main`
-/// ...) that a sentence uses for a hundred other things. Field case
-/// A fact anchored at `/site/dev/` was drawn by the owner's
-/// prompt word "dev". The rule: a segment is generic when it has no dot (a
+/// ...) that a sentence uses for a hundred other things: a fact anchored at `/site/dev/` would
+/// otherwise be drawn by the owner's prompt word "dev". The rule: a segment is generic when it has no dot (a
 /// file name with an extension, `main.rs` or `index.html`, names that file),
 /// and it is a route parameter (`:id`), or at most four characters, or on the
 /// `GENERIC_SEGMENTS` list. A generic segment names its place only through its

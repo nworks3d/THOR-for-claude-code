@@ -4,88 +4,38 @@ use super::*;
 
 // ---------------------------------------------------------------- opt-in
 //
-// Two capabilities `Rule`/`parse_rules`/`evaluate`/`block_reason` above
-// cannot express, added here without changing one byte of them: a
-// POSITION-aware escape, and a WARN tier. Not wired into `block_reason`
-// itself and not used by any caller yet - a rulebook has to opt in by
-// adding a `before` and/or `tier` key before either does anything, and
-// today's live rulebook adds neither
-// `serve/tests/response_guard_additive.rs`).
+// An `OptInRule` is a `Rule` plus what `Rule` cannot say on its own: a position-aware escape
+// (`before`), a tier (block or warn), structural escapes (`none_of_patterns`), request words in the
+// owner's prompt, and the reader and wording switches below. A rulebook entry opts in by adding
+// the matching key; an entry with none of them reads exactly as a plain `Rule`. `Rule` stays a
+// separate type because `capture/rulebook.rs` builds one by struct literal to run its fallback
+// rulebook through the same matcher.
 //
-// WHY A NEW TYPE (`OptInRule`) INSTEAD OF NEW FIELDS ON `Rule` ITSELF: this
-// module is not the only place a `Rule` gets built. `capture/rulebook.rs`'s
-// `to_respond_rule` constructs one with a plain struct literal naming
-// exactly today's six fields, to run its OWN, unrelated fallback rulebook
-// through this matcher (SPEC-ENFORCEMENT.md section 0: "the capture guard
-// REUSES this matcher... it does not get a matcher of its own"). A Rust
-// struct literal must name every field of the type; a new REQUIRED field on
-// `Rule` stops that call site compiling, and `capture.rs` is out of this
-// task's edit scope. A second, separate type that WRAPS a `Rule` sidesteps
-// this: `Rule`, `parse_rules`, `evaluate` and `block_reason` are untouched
-// below this line, so every existing caller - `capture.rs`,
-// `serve/src/bin/serve.rs`, and the pre-existing tests of `tests/` -
-// keeps compiling and behaving exactly as it does today.
+// `before` is anchored to the rule's own `any_of`: if a `before` term occurs strictly earlier than
+// the earliest matched `any_of` term, the rule is compliant. That tells "TLDR: ... commit ..."
+// (compliant) from "commit ... TLDR: ..." (not) where a fixed opening window cannot, and it
+// names no second vocabulary. An empty `before` means no positional constraint. Byte offsets from
+// `str::find` are compared: UTF-8 byte order and char order agree.
 //
-// POSITION - the shape chosen (`before: Vec<String>`, anchored to the
-// rule's own `any_of`), and why over two alternatives considered:
-//
-// - A fixed "opening window" (does term X occur within the first N
-//   characters), independent of where the trigger term sits. Rejected: it
-//   cannot tell "TLDR:... commit..." (compliant) apart from "commit...
-//   TLDR:..." (not compliant) when both markers land inside the same
-//   window - it checks presence-in-a-region, not ORDER, and the defect this
-//   exists to fix (RESPONSE-GUARD-BLIND.md's b01 false block) and this
-//   task's own required tests are both specifically about order: the same
-//   two words, swapped, must flip the verdict. A window check cannot
-//   express that on its own.
-// - A fully general "A before B" primitive taking two independently-named
-//   term lists, rather than reusing `any_of`. More reusable in the
-//   abstract, but it is a second vocabulary to read, validate and default
-//   on every rule, for a relation this rulebook shape already has half of:
-//   `any_of` already IS "the trigger vocabulary" for any rule that has one.
-//   Anchoring `before` to `any_of`'s own earliest hit reuses that instead of
-//   naming the same terms twice, and is the smaller shape for the one case
-//   this task asks to fix. A fully general two-list version could still be
-//   added later without breaking this one - the same way this one was added
-//   without breaking `Rule`.
-//
-// `before` empty (every rulebook shipped so far, since the field does not
-// exist in any of them) means no positional constraint at all - the rule
-// evaluates exactly as `evaluate` would score it. Byte offsets from
-// `str::find` (not char offsets) are compared throughout: correct for
-// ordering purposes, since UTF-8 byte order and char order agree for any
-// valid string, and `min_chars` above is the only place that ever needed a
-// true char COUNT rather than an offset.
-//
-// WARN TIER - `tier: Tier`, defaulting to `Tier::Block`: SPEC-ENFORCEMENT.md
-// section 1.1's three verdicts (BLOCK/WARN/ALLOW), restricted to the two a
-// rulebook rule can choose between (ALLOW is simply "did not fire", which
-// needs no field of its own). Missing OR unrecognised -> `Block`,
-// deliberately stricter defaulting than `capture::parse_rulebook`'s (which
-// DROPS a rule that carries no valid tier): every rule shipped so far has no
-// `tier` key at all and blocks when it fires, and this parser has to keep
-// meaning that, byte for byte - dropping instead of defaulting would
-// silently turn every one of today's six live rules into dead weight the
-// moment this parser is used at all.
-//
-// HOW A WARN VERDICT REACHES THE CALLER: `guard_verdict` below returns it as
-// `GuardVerdict::warn_reason`, formatted exactly like `block_reason`'s own
-// return value. That is as far as this file can take it. Actually
-// surfacing that text to the owner without stopping the reply needs a
-// change in `serve/src/bin/serve.rs`, outside this task's edit scope - see
-// the task report for precisely what and where.
+// `tier` is `Block` or `Warn` (an allow is simply a rule that did not fire). A missing or
+// unrecognised tier reads as `Block`, where `capture::parse_rulebook` drops an entry with no valid
+// tier: a rule with no `tier` key blocks when it fires, and defaulting keeps it that way. A warn
+// verdict reaches the caller as `GuardVerdict::warn_reason`, worded like `block_reason`.
 
-/// BLOCK (today's only behaviour, and the default) or WARN
-/// (SPEC-ENFORCEMENT.md 1.1: emit text, never stop the reply).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a rule's verdict is used, for the response guard and the capture guard alike: `Block`
+/// stops the reply (the capture guard only ever lets the judge produce one), `Warn` emits text and
+/// never stops it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tier {
     Block,
     Warn,
 }
 
 impl Tier {
-    fn from_json(s: &str) -> Option<Self> {
-        match s {
+    /// The tier a rulebook names, or `None` for any other word.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
             "block" => Some(Tier::Block),
             "warn" => Some(Tier::Warn),
             _ => None,
@@ -96,7 +46,7 @@ impl Tier {
 /// A `Rule` plus the two capabilities it cannot express on its own - see
 /// this section's own doc comment for why this is a separate type from
 /// `Rule` rather than new fields on it. Parsed by `parse_opt_in_rules`,
-/// matched by `evaluate_opt_in`.
+/// matched by `evaluate_opt_in_checked`.
 #[derive(Debug, Clone)]
 pub struct OptInRule {
     pub base: Rule,
@@ -139,7 +89,7 @@ pub struct OptInRule {
     pub overview_max_chars: usize,
     /// `true` marks this rule as being about the OWNER's own reading of a
     /// reply, not about whether the agent was honest or diligent - skipped
-    /// for a subagent payload (`evaluate_opt_in`'s own `is_subagent`
+    /// for a subagent payload (`evaluate_opt_in_checked`'s own `is_subagent`
     /// parameter) as if the rule had not matched at all. Missing, `false`,
     /// or a malformed value all mean the same thing: this rule keeps
     /// applying to everyone, subagent included. See this section's own
@@ -238,6 +188,12 @@ pub struct OptInRule {
     pub language_chosen: bool,
 }
 
+/// A boolean switch of a rulebook entry: only a literal `true` turns it on, so a missing or
+/// malformed value reads as off.
+fn flag(entry: &Value, key: &str) -> bool {
+    entry.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
 /// Parse the rulebook into `OptInRule`s: every field `parse_rules` reads,
 /// plus `before`, `tier`, `none_of_patterns`, `list_request_any_of` and
 /// `owner_reading_only`. Same fail-open stance as `parse_rules` - malformed
@@ -252,7 +208,7 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
             let base = parse_one_rule(r)?;
             let before = str_list(r, "before");
             let tier =
-                r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_json).unwrap_or(Tier::Block);
+                r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name).unwrap_or(Tier::Block);
             let none_of_patterns = str_list(r, "none_of_patterns");
             let list_request_any_of = str_list(r, "list_request_any_of");
             let overview_request_any_of = str_list(r, "overview_request_any_of");
@@ -263,17 +219,17 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
             // SAME way the field's total absence already reads: this rule is
             // NOT owner-reading-only, so it keeps applying to everyone. See
             // `verdict.rs`'s own "READER SCOPE" doc comment, above
-            // `evaluate_opt_in`, for why a malformed value must fail toward a
+            // `evaluate_opt_in_checked`, for why a malformed value must fail toward a
             // rule applying rather than toward it going quiet.
             let owner_reading_only =
-                r.get("owner_reading_only").and_then(|v| v.as_bool()).unwrap_or(false);
+                flag(r, "owner_reading_only");
             // Same direction as `owner_reading_only`: anything but a literal
             // `true` keeps the rule reading every occurrence of its terms.
-            let own_claims_only = r.get("own_claims_only").and_then(|v| v.as_bool()).unwrap_or(false);
-            let affirmative_only = r.get("affirmative_only").and_then(|v| v.as_bool()).unwrap_or(false);
-            let word_start = r.get("word_start").and_then(|v| v.as_bool()).unwrap_or(false);
-            let quotes_exempt = r.get("quotes_exempt").and_then(|v| v.as_bool()).unwrap_or(false);
-            let fenced_only_exempt = r.get("fenced_only_exempt").and_then(|v| v.as_bool()).unwrap_or(false);
+            let own_claims_only = flag(r, "own_claims_only");
+            let affirmative_only = flag(r, "affirmative_only");
+            let word_start = flag(r, "word_start");
+            let quotes_exempt = flag(r, "quotes_exempt");
+            let fenced_only_exempt = flag(r, "fenced_only_exempt");
             // Present but unusable (a number, an empty string) is kept as an
             // empty code with no word list, so the rule never fires: a rule
             // with no other trigger would otherwise fire on every reply.
@@ -281,12 +237,12 @@ pub fn parse_opt_in_rules(text: &str) -> Vec<OptInRule> {
             let asked_for_any_of = str_list(r, "asked_for_any_of");
             let reminder_if_asked = r.get("reminder_if_asked").and_then(|v| v.as_str()).map(str::to_string);
             let short_reminder = r.get("short_reminder").and_then(|v| v.as_str()).map(str::to_string);
-            let backed_by_turn_tools = r.get("backed_by_turn_tools").and_then(|v| v.as_bool()).unwrap_or(false);
+            let backed_by_turn_tools = flag(r, "backed_by_turn_tools");
             let only_if_prompt_any_of = str_list(r, "only_if_prompt_any_of");
             let hedge_words_before = str_list(r, "hedge_words_before");
             let scope_words_after = str_list(r, "scope_words_after");
-            let list_label_scopes = r.get("list_label_scopes").and_then(|v| v.as_bool()).unwrap_or(false);
-            let language_chosen = r.get("language_chosen").and_then(|v| v.as_bool()).unwrap_or(false);
+            let list_label_scopes = flag(r, "list_label_scopes");
+            let language_chosen = flag(r, "language_chosen");
             Some(OptInRule {
                 base,
                 before,

@@ -552,7 +552,7 @@ fn a_write_that_could_not_prove_its_rules_currency_is_allowed_and_recorded_in_th
     // `location_block_message`).
     assert_eq!(record["file"].as_str(), Some(notes.to_string_lossy().as_ref()), "{stale_text}");
     assert_eq!(record["count"].as_u64(), Some(1), "{stale_text}");
-    assert!(record["check"].as_str().unwrap().contains("Absent"), "{stale_text}");
+    assert!(record["check"].as_str().unwrap().contains("must not contain"), "{stale_text}");
 }
 
 /// The marker file the BLOCK path already uses (`absent-guard-blocked.json`)

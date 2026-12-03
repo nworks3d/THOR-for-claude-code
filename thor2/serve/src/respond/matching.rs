@@ -45,7 +45,7 @@ pub(crate) fn turn_backs_claim(rule: &Rule, haystack_lower: &str, turn_commands:
 
 /// Whether `rule`'s AND/OR/NOT/min_chars conditions hold against this
 /// haystack - the whole non-positional matcher, built from the two halves
-/// below so `evaluate_opt_in` (in `verdict.rs`) reuses them rather than
+/// below so `evaluate_opt_in_checked` (in `verdict.rs`) reuses them rather than
 /// reimplementing AND/OR/NOT next to a second copy that could drift from
 /// this one.
 pub(crate) fn rule_matches(rule: &Rule, haystack_lower: &str) -> bool {

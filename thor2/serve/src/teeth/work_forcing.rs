@@ -188,7 +188,6 @@ impl<'a> Work<'a> {
         }
         // Disputes (K22).
         let mut failed: Vec<String> = Vec::new();
-        let base_root = cmd_root.clone();
         for call in &self.disputes.legitimate_calls {
             let segments = shell::segments(call, shell::Dialect::Sh);
             let mut valid_for_any = false;
@@ -211,7 +210,7 @@ impl<'a> Work<'a> {
                     why_not = format!("'{call}' is not a call on '{anchor}'");
                     continue;
                 }
-                if !refuses_call_among(&with.id, &with, call, &base_root, &self.known) {
+                if !refuses_call_among(&with.id, &with, call, &cmd_root, &self.known) {
                     why_not = format!("'{call}' is not refused by {} - nothing to dispute there", describe(&dt.d.check, &bindings));
                     continue;
                 }

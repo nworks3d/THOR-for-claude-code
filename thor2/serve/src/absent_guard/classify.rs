@@ -34,14 +34,14 @@ use super::*;
 // (`shell::anchor_reaches`, `shell::literal_in`) rather than a second copy of
 // either. `command_literals` returns `Some((None, literals))` for ONE check
 // form only (`Forbidden`; every anchored form comes back `Some((Some(path),
-// `, every unrelated form `None`), so testing its path half for `None`
-// IS "is this check a Forbidden check", with nothing here re-deciding that
-// question a second way. For an item bound to a `Command` anchor the literal
+// literals))`, every unrelated form `None`), so testing its path half for
+// `None` IS "is this check a Forbidden check", with nothing here re-deciding
+// that question a second way. For an item bound to a `Command` anchor the literal
 // is looked for exactly where the guard looks: in the unit of a segment the
 // anchor reaches, on token boundaries. So a prohibition found here can never
 // disagree with a refusal `find_command_violation` finds for the very same
-// item and command (see `the_classifier_and_the_command_guard_never_disagree`
-// below). An item with no Command anchor (an Always-bound check) is read
+// item and command (`the_classifier_and_the_command_guard_never_disagree`
+// in `absent_guard/tests/classify.rs` holds them to it). An item with no Command anchor (an Always-bound check) is read
 // against the whole command, on token boundaries too.
 
 /// One served fact's classification for a proposed action - see this

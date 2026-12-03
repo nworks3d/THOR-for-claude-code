@@ -255,7 +255,7 @@ fn a_command_rule_whose_check_cannot_run_never_blocks_and_is_recorded_as_stale()
     assert_eq!(findings[0].id, "cmd4");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
     assert_eq!(findings[0].file, command, "the recorded 'file' field carries the command string for this arm");
-    assert!(findings[0].check.contains("Absent"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must not contain"), "{}", findings[0].check);
 }
 
 /// The other half of the currency requirement: with no root at all to

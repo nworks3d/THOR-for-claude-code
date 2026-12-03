@@ -63,10 +63,8 @@ pub fn decide_stop(
         return (StopVerdict::Allow, None);
     }
     if marker.blocked_once {
-        // Already spent this flag's one block (SPEC 2.2 point 5, "one block
-        // per flag, ever" - kept as a defensive check even though, under
-        // this design, `decide_stop` runs at most once per turn; see this
-        // module's own doc comment on why cross-turn survival changed).
+        // This flag's one block is spent (SPEC 2.2 point 5, "one block per flag, ever"). Kept as a
+        // defensive check: `decide_stop` runs at most once per turn.
         return (StopVerdict::Allow, None);
     }
     let next = Marker {
@@ -111,9 +109,9 @@ pub fn block_reason(marker: &Marker) -> String {
 /// the only function that renders it.
 ///
 /// Every clause is a deliberate, individually-justified choice, each one
-/// tied to a measured failure it exists to prevent (OPTION4-SELF-JUDGING.md:
+/// tied to a measured failure it exists to prevent (the self-judging measurement:
 /// 95% correct self-judgment, 3.8% pollution on the narrow trigger;
-/// WIDE-TRIGGER-POLLUTION.md: pollution rises to 16.1% at the wide trigger's
+/// the wide-trigger pollution measurement: pollution rises to 16.1% at the wide trigger's
 /// higher fire rate, more than 4x - which is WHY this guard keeps the narrow
 /// rulebook as its default, see `NARROW_TRIGGER_DEFAULT`). A future editor
 /// must not delete a line below without re-reading which number it carries:
@@ -129,12 +127,12 @@ pub fn block_reason(marker: &Marker) -> String {
 ///    citing, or restating a rule that already exists" - directly targets
 ///    the QUOTED-RULE failure class, the single sharpest, most consistent
 ///    pollution source measured at BOTH trigger widths (50% on n=2 in
-///    OPTION4-SELF-JUDGING.md's arm-4b, 28.6% on n=7 in
-///    WIDE-TRIGGER-POLLUTION.md): the assistant mistaking the owner citing an
+///    the self-judging measurement's arm-4b, 28.6% on n=7 in
+///    the wide-trigger pollution measurement): the assistant mistaking the owner citing an
 ///    EXTERNAL rule ("the style guide says...", "the linked ticket quotes the
 ///    team lead...") for the owner stating a NEW one. Without this line,
 ///    both measured pollution cases from that class (`B014`, `B018`,
-///    WIDE-TRIGGER-POLLUTION.md) would very plausibly recur.
+///    the wide-trigger pollution measurement) would very plausibly recur.
 /// 4. "If it is new, record it now with remember or revise before
 ///    finishing" - the one instruction this whole guard exists to produce,
 ///    phrased as an ordinary next step, not a demand.
@@ -145,7 +143,7 @@ pub fn block_reason(marker: &Marker) -> String {
 ///    outcome most of the time, not a burden to justify.
 /// 6. "this is one narrow question about that phrase, not a cue to run any
 ///    other capture rule you know" - targets a SECOND, distinct failure
-///    mechanism WIDE-TRIGGER-POLLUTION.md surfaced (its `B057`/`B058`, both
+///    mechanism the wide-trigger pollution measurement surfaced (its `B057`/`B058`, both
 ///    non-normative-trigger): the assistant correctly judged "not a durable
 ///    decision" and then recorded a fact ANYWAY, reasoning from its OWN
 ///    unrelated standing capture instructions rather than the narrow
@@ -168,13 +166,12 @@ pub fn self_adjudicate_block_reason(quote: &str) -> String {
     SELF_ADJUDICATE_MESSAGE.replacen("{QUOTE}", quote, 1)
 }
 
-/// C2's decision under `CaptureMode::SelfAdjudicate` (OPTION4-IMPLEMENTATION.md):
+/// C2's decision under `CaptureMode::SelfAdjudicate`:
 /// no judge, no fallback ladder - the ONLY signal is C1's own cheap rulebook
 /// match (`marker.provisional_tier`/`provisional_quote`), counted at ANY tier
-/// (Block or Warn alike: OPTION4-SELF-JUDGING.md's own "any-tier recall"
-/// framing - the rulebook's job here is only to trigger a look, never to
-/// grade confidence, since the assistant itself does the actual judging once
-/// asked). `debt_paid` wins unconditionally, exactly like `decide_stop` - an
+/// (Block or Warn alike: the rulebook's job here is only to trigger a look,
+/// never to grade confidence, since the assistant itself does the actual
+/// judging once asked). `debt_paid` wins unconditionally, exactly like `decide_stop` - an
 /// already-recorded decision is never re-litigated. `blocked_once` is the
 /// same "one block per flag, ever" mechanism `decide_stop` already uses - a
 /// self-adjudicate block that already fired must never fire again for the
@@ -266,7 +263,7 @@ pub(crate) fn provisional_sink_warning(marker: &Marker) -> String {
 /// - Otherwise, `marker.provisional_tier == Some(Tier::Block)` (C1's own
 ///   cheap, immediate rulebook match - possibly all that exists yet, if
 ///   Stop has not run this turn) -> `Warn`, never `Block`: the rulebook's
-///   measured 11.4% false-block rate (`FRESH-HOLDOUT-RESULTS.md`) must never
+///   measured 11.4% false-block rate (the frozen hold-out) must never
 ///   reach a real block through this path.
 /// - Neither signal present -> `Allow`.
 pub fn sink_verdict(marker: Option<&Marker>, debt_paid: bool, file_path: Option<&str>) -> SinkVerdict {

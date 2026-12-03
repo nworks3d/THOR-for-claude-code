@@ -222,6 +222,16 @@ fn sed_in_place_rewrites_the_file_and_never_its_own_script() {
 }
 
 #[test]
+fn sed_in_place_with_an_expression_or_script_file_names_every_non_flag_as_a_file() {
+    assert_eq!(shell_write_targets("sed -i -e 's/a/b/' f"), vec![rewritten("f")]);
+    assert_eq!(shell_write_targets("sed -i --expression=s/a/b/ f"), vec![rewritten("f")]);
+    assert_eq!(shell_write_targets("sed -i --expression 's/a/b/' f g"), vec![rewritten("f"), rewritten("g")]);
+    assert_eq!(shell_write_targets("sed -i -f script.sed f"), vec![rewritten("f")]);
+    assert_eq!(shell_write_targets("sed -i --file=script.sed f"), vec![rewritten("f")]);
+    assert!(shell_write_targets("sed -i 's/a/b/'").is_empty(), "a script with no file names nothing");
+}
+
+#[test]
 fn a_bare_redirect_with_a_producer_rewrites_the_file() {
     assert_eq!(shell_write_targets("echo x > f"), vec![rewritten("f")]);
 }
@@ -271,8 +281,22 @@ fn a_piped_tee_is_still_found_in_its_own_segment() {
 }
 
 #[test]
-fn mv_names_only_the_destination_as_rewritten() {
-    assert_eq!(shell_write_targets("mv a b"), vec![rewritten("b")]);
+fn mv_removes_its_sources_and_rewrites_the_destination() {
+    assert_eq!(shell_write_targets("mv a b"), vec![removed("a"), rewritten("b")]);
+    assert_eq!(shell_write_targets("mv a b dir/"), vec![removed("a"), removed("b"), rewritten("dir/a"), rewritten("dir/b")]);
+    assert_eq!(shell_write_targets("mv -f a b"), vec![removed("a"), rewritten("b")]);
+}
+
+#[test]
+fn mv_and_cp_with_a_target_directory_write_into_that_directory() {
+    assert_eq!(shell_write_targets("mv -t dir a b"), vec![removed("a"), removed("b"), rewritten("dir/a"), rewritten("dir/b")]);
+    assert_eq!(shell_write_targets("cp --target-directory=dir src/a"), vec![rewritten("dir/a")]);
+    assert_eq!(shell_write_targets("cp -tdir a"), vec![rewritten("dir/a")]);
+}
+
+#[test]
+fn a_glob_source_is_not_guessed_at() {
+    assert_eq!(shell_write_targets("mv *.log b"), vec![rewritten("b")]);
 }
 
 #[test]

@@ -4,79 +4,28 @@ use super::*;
 
 // ------------------------------------------------------- reader scope
 //
-// Why: the same day
-// `serve/src/bin/serve.rs` first gave a subagent's Stop a blanket exemption
-// from this whole guard. That exemption was all-or-nothing: EVERY rule in
-// the rulebook stopped applying to a subagent's own reply, the moment the
-// payload carried an `agent_id` at all. Two of the rulebook's rules are not
-// about how a reply READS to the owner but about whether the agent told the
-// truth - a claim that something was checked or verified with no evidence
-// for it (the live rulebook's `checked-claim-needs-evidence`), and a claim
-// that something could not be reached without having tried (the live
-// rulebook's `claim-no-access-without-checking`) - and those must keep
-// catching a subagent exactly as they catch the owner's own main session: a
-// subagent that lies about having checked something is the same defect this
-// whole project exists to catch, regardless of who reads the lie. The
-// blanket exemption silenced them too. Measured the same day: the rules that
-// ARE genuinely about the owner's own reading experience (the length rule,
-// the plain-language-summary rule) refused 15 of 25 real agent reports - so
-// the exemption was not wrong to exist, only wrong to cover every rule
-// alike.
+// A subagent's own Stop is judged by the same rulebook, but not every rule applies to it. Two kinds
+// of rule differ: some judge how a reply READS to the owner (the length rule, the
+// plain-language-summary rule), others judge whether the agent told the truth (a claim of having
+// checked something with no evidence, `checked-claim-needs-evidence`; a claim that something could
+// not be reached without having tried, `claim-no-access-without-checking`). The truth rules must
+// catch a subagent exactly as they catch the owner's main session: a subagent that lies about
+// having checked is the defect this project exists to catch, whoever reads the lie. The owner's
+// reading rules refused 15 of 25 real agent reports, so they must not apply to a subagent.
 //
-// THE FIX: `owner_reading_only`, one optional boolean per rule (parsed by
-// `parse_opt_in_rules`, read here by `evaluate_opt_in`). `true` means this
-// rule judges the SHAPE of a reply for the owner's own reading - length, a
-// summary first, a tone he finds grating - rather than whether the agent was
-// honest or diligent, and is skipped entirely for a subagent payload, the
-// same as if the rule had not matched at all. Every other rule - the field
-// absent, `false`, or any value that is not a literal JSON `true` - keeps
-// applying to everyone, subagent included.
+// `owner_reading_only` is one optional boolean per rule (parsed by `parse_opt_in_rules`, read
+// here by `evaluate_opt_in_checked`). `true` marks a rule that judges the SHAPE of a reply for the
+// owner's own reading and skips it for a subagent payload. Every other rule - the field absent,
+// `false`, or any value that is not a literal JSON `true` - applies to everyone, a subagent
+// included.
 //
-// THE DEFAULT MATTERS, and it is deliberately the OPPOSITE of `tier`'s own
-// default a few sections up. `tier` defaults to `Block` (the stricter of its
-// two choices) because every rulebook shipped before that field existed
-// already meant Block, and the default has to preserve that history. This
-// field carries no such history, so its default is chosen the other way: a
-// gate going quiet is the worst failure class this whole project exists to
-// catch (`serve/src/bin/serve.rs` has already measured that twice, under a
-// different name - see its own `is_subagent` doc comment), so a rule that
-// DECLARES NOTHING applies to EVERYONE, including a subagent, rather than to
-// no one. That way a newly written honesty rule guards a subagent from the
-// moment it exists, with no second step to remember, and a newly written
-// style rule that turns out to annoy an agent is a LOUD, visible nuisance -
-// caught, named, and marked - rather than a silent hole nobody notices. A
-// malformed value (a string, a number, anything that is not literally
-// `true`/`false`) falls back to this SAME default rather than crashing the
-// guard or erroring: this parser already fails this way on every other
-// field (`str_list` drops a non-string entry silently, `parse_one_rule`
-// drops a whole rule that carries no `reminder` at all) and on the rulebook
-// file itself (unreadable or malformed JSON yields zero rules, never an
-// error - this module's own "Failure policy" doc comment at the top) - a
-// rule whose scope cannot be read is a rule that keeps applying, not a rule
-// that goes quiet. `parse_opt_in_rules`'s own `.as_bool().unwrap_or(false)`
-// is where this is actually enforced.
-
-/// `evaluate`'s own AND/OR/NOT/min_chars matcher (`trigger_fires` for the
-/// trigger side, which also honours `own_claims_only`), plus the positional
-/// escape, the pattern escape (`pattern_escaped`), the list exemption
-/// (`list_exempted`) and the reader scope (this section's own doc comment
-/// above) layered on top. Returns every fired rule's tier and reminder, in
-/// rulebook order - the same order `evaluate` returns its reminders in.
-/// `prompt_lower` is the owner's own last prompt, already lowercased, or an
-/// empty string when it could not be read - `list_exempted` treats that
-/// exactly like "the field is absent", never as a match. `is_subagent` is the
-/// caller's own answer to "is this payload from a Task-tool subagent"
-/// (`serve/src/bin/serve/payload.rs`'s own `payload_is_from_a_subagent`) - `true`
-/// drops every fired rule whose `owner_reading_only` is `true`, `false` drops
-/// none of them.
-pub fn evaluate_opt_in(
-    rules: &[OptInRule],
-    haystack_lower: &str,
-    prompt_lower: &str,
-    is_subagent: bool,
-) -> Vec<(Tier, String)> {
-    evaluate_opt_in_checked(rules, haystack_lower, prompt_lower, is_subagent, None, &[])
-}
+// The default is "applies to everyone", the opposite of `tier`'s: a gate going quiet is the worst
+// failure class this project exists to catch, so a rule that declares nothing guards a subagent
+// from the moment it exists, and a style rule that annoys an agent is a loud, visible nuisance
+// that gets named and marked, never a silent hole. A malformed value falls back to the same
+// default, as every other field of the parser does (`str_list` drops a non-string entry,
+// `parse_one_rule` drops a rule with no `reminder`, an unreadable rulebook yields zero rules): a
+// rule whose scope cannot be read keeps applying rather than going quiet.
 
 /// What a fired rule says: its `reminder_if_asked` when the owner's own prompt
 /// asked for what the reminder tells the writer to leave out, else its
@@ -246,7 +195,7 @@ fn prompt_gate_open(rule: &OptInRule, prompt_lower: &str) -> bool {
         || rule.only_if_prompt_any_of.iter().any(|t| prompt_lower.contains(&t.to_lowercase()))
 }
 
-/// `evaluate_opt_in`, plus the reply's evidence checked when the caller could
+/// The matcher of `guard_verdict_in_turn`: `evaluate`'s AND/OR/NOT/min_chars rules, plus the reply's evidence checked when the caller could
 /// look (see "checked evidence" above): a rule that takes a citation or a sha
 /// as evidence then reads its escapes against what checked out, and its
 /// reminder names what did not, so the writer sees why it did not count.
@@ -375,7 +324,7 @@ pub struct GuardVerdict {
 /// from), or an empty string when it is not available - the ONLY thing that
 /// ever reads it, the list exemption, treats an empty string exactly like
 /// "the prompt did not ask for a list". `is_subagent` is threaded straight
-/// through to `evaluate_opt_in` - see this file's own "READER SCOPE" doc
+/// through to `evaluate_opt_in_checked` - see this file's own "READER SCOPE" doc
 /// comment, right above it, for what it does and why its default (`false`,
 /// from every existing caller that predates this parameter) must never
 /// silently narrow what a rulebook already blocks or warns about for the

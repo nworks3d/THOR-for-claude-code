@@ -26,14 +26,14 @@ pub(super) fn writes_protected(p: &Protected, program: &str, source: &str, cwd: 
             return true;
         }
     }
-    if depth < 3 && shell_strings_write_protected(p, &calls, cwd, depth) {
+    if shell_strings_write_protected(p, &calls, cwd, depth) {
         return true;
     }
     if matches!(program, "awk" | "gawk") && awk_redirects_into_protected(p, &text, cwd) {
         return true;
     }
     // `print "x" | "tee <file>"`: a command in a string of an awk program.
-    if depth < 3 && matches!(program, "awk" | "gawk") {
+    if matches!(program, "awk" | "gawk") {
         let reads_a_command = |l: &String| l.contains(' ') && (p.mentions_any(l) || p.mentions_a_locked_file(l));
         if nested_literals(&text, 3).iter().any(|l| reads_a_command(l) && command_writes_protected(p, l, cwd, depth + 1)) {
             return true;
@@ -311,8 +311,9 @@ fn call_writes_protected(p: &Protected, call: &Call, vars: &[(String, Vec<String
         | "truncatesync" | "touch" => {
             hits(p, &first, cwd, false)
         }
-        "unlink" | "unlinksync" | "rmtree" | "rmsync" | "rmdirsync" | "removedirs" | "rm_rf" | "rm_r" | "rm_f" => hits(p, &first, cwd, true),
-        "rmdir" => hits(p, &first, cwd, true),
+        "unlink" | "unlinksync" | "rmtree" | "rmsync" | "rmdirsync" | "removedirs" | "rm_rf" | "rm_r" | "rm_f" | "rmdir" => {
+            hits(p, &first, cwd, true)
+        }
         // .NET: File.WriteAllText, File.Create, new StreamWriter(path), new FileStream(path, FileMode.Create)
         "writealltext" | "writeallbytes" | "writealllines" | "appendalltext" | "appendalllines" | "appendtext" | "createtext" | "openwrite"
         | "streamwriter" => hits(p, &first, cwd, false),

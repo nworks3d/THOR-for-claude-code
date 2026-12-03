@@ -98,7 +98,7 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     let (mut dead, mut failing) = (0usize, 0usize);
     let mut found: Vec<absent_guard::StaleFinding> = Vec::new();
     // Every item whose check this pass actually RAN. That is the set whose
-    // recovery this scan is entitled to record - see `record_stale_text` for
+    // recovery this scan is entitled to record - see `record_stale` for
     // the day a healed proof went on being reported as broken.
     let mut scanned_ids: Vec<String> = Vec::new();
     for li in serve::live::live_items(store).iter().filter(|li| li.item.kind.can_fire()) {
@@ -143,7 +143,7 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
                 found.push(absent_guard::StaleFinding {
                     id: li.id.clone(),
                     outcome: absent_guard::StaleOutcome::Failed,
-                    check: format!("{check:?}"),
+                    check: absent_guard::plain_check(check),
                     file: root.display().to_string(),
                 });
             }
@@ -151,18 +151,7 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     }
     // Clear first, and BEFORE the early return below: a scan that finds
     // everything healthy is exactly the scan that has something to retract.
-    if let Ok(next_seq) = store.get_next_seq() {
-        let stale_path = absent_guard::default_stale_path(db);
-        let existing = std::fs::read_to_string(&stale_path).ok();
-        if let Some(text) = absent_guard::record_stale_text(
-            existing.as_deref(),
-            &found,
-            &scanned_ids,
-            next_seq.saturating_sub(1),
-        ) {
-            let _ = serve::store_dir::write(&stale_path, text);
-        }
-    }
+    pre_tool_guard::fold_into_stale_sidecar(store, db, &found, &scanned_ids);
     if dead == 0 && failing == 0 {
         return None;
     }

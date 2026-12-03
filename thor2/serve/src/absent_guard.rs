@@ -236,7 +236,7 @@
 //! `stale_in_dir_content`/`stale_in_location` do the finding (one scan per
 //! guard-and-anchor-shape, run independently of whatever `find_violation`/
 //! `find_dir_content_violation`/`find_location_violation` themselves decide,
-//! and never influencing it); `record_stale_text` does the folding.
+//! and never influencing it); `record_stale` does the folding.
 
 use crate::live::LiveItem;
 use crate::rank::RankedItem;

@@ -65,7 +65,33 @@ pub struct EvidenceLookup<'a> {
 /// lookups, are tried for one answer: enough for any real report, and a bound
 /// on the work one hook call can be made to do.
 const MAX_SHA_LOOKUPS: usize = 16;
-const MAX_LINE_LOOKUPS: usize = 24;
+pub(crate) const MAX_LINE_LOOKUPS: usize = 24;
+
+/// The line lookups of one answer: each distinct (file, line) is asked once, and at most
+/// `MAX_LINE_LOOKUPS` distinct ones are asked at all; a citation past that is not checked, so it
+/// counts as unverified.
+struct LineLookups<'a> {
+    ask: &'a dyn Fn(&str, u64) -> bool,
+    answered: HashMap<(String, u64), bool>,
+}
+
+impl<'a> LineLookups<'a> {
+    fn new(ask: &'a dyn Fn(&str, u64) -> bool) -> Self {
+        Self { ask, answered: HashMap::new() }
+    }
+
+    fn exists(&mut self, path: &str, line: u64) -> bool {
+        if let Some(&known) = self.answered.get(&(path.to_string(), line)) {
+            return known;
+        }
+        if self.answered.len() >= MAX_LINE_LOOKUPS {
+            return false;
+        }
+        let found = (self.ask)(path, line);
+        self.answered.insert((path.to_string(), line), found);
+        found
+    }
+}
 
 /// A `path:line` citation as written in the ORIGINAL reply (a file name keeps
 /// its case, which matters on most systems): the same shape as `path_line`,
@@ -110,12 +136,13 @@ pub(crate) struct CheckedEvidence {
 pub(crate) fn check_evidence(message: &str, lookup: &EvidenceLookup) -> CheckedEvidence {
     let mut verified_citations = Vec::new();
     let mut unverified = Vec::new();
+    let mut lines = LineLookups::new(lookup.line_exists);
     let mut kept = String::with_capacity(message.len());
     let mut last = 0;
     for m in citation_regex().find_iter(message) {
         let (path, line) = m.as_str().rsplit_once(':').expect("the pattern always ends in ':' and digits");
         // A number too long for u64 names no real line either.
-        if (lookup.line_exists)(path, line.parse::<u64>().unwrap_or(u64::MAX)) {
+        if lines.exists(path, line.parse::<u64>().unwrap_or(u64::MAX)) {
             verified_citations.push(m.as_str().to_lowercase());
             continue;
         }
@@ -127,7 +154,7 @@ pub(crate) fn check_evidence(message: &str, lookup: &EvidenceLookup) -> CheckedE
     kept.push_str(&message[last..]);
     let escapes_lower = haystack(&kept);
 
-    let real_line_reference = check_line_references(message, lookup, &mut unverified);
+    let real_line_reference = check_line_references(message, &mut lines, &mut unverified);
 
     let mut candidates: Vec<String> = Vec::new();
     for m in commit_sha_regex().find_iter(&escapes_lower) {
@@ -164,19 +191,14 @@ fn named_as_a_commit(haystack_lower: &str, start: usize) -> bool {
 /// Whether some "line N"/"regel N" in `message` names a line that a file named
 /// on the same line of the answer really has. A reference that names no file
 /// there, or none that has that line, goes into `unverified`.
-fn check_line_references(message: &str, lookup: &EvidenceLookup, unverified: &mut Vec<String>) -> bool {
-    let mut lookups = 0usize;
+fn check_line_references(message: &str, lines: &mut LineLookups, unverified: &mut Vec<String>) -> bool {
     for m in line_reference_regex().captures_iter(message) {
         let whole = m.get(0).expect("group 0 always exists");
         let line: u64 = m[1].parse().unwrap_or(u64::MAX);
         let text_line_start = message[..whole.start()].rfind('\n').map_or(0, |i| i + 1);
         let text_line_end = message[whole.end()..].find('\n').map_or(message.len(), |i| whole.end() + i);
         for file in file_name_regex().find_iter(&message[text_line_start..text_line_end]) {
-            if lookups >= MAX_LINE_LOOKUPS {
-                return false;
-            }
-            lookups += 1;
-            if (lookup.line_exists)(file.as_str(), line) {
+            if lines.exists(file.as_str(), line) {
                 return true;
             }
         }

@@ -96,7 +96,7 @@ fn an_outstanding_stale_entry_blocks_turn_end_once_and_names_the_id_and_outcome(
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     thor_core::event_store::EventStore::new(&db).unwrap();
-    write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\", literal: \"forbidden\" }", "NOTES.md", 0, 1);
+    write_stale_sidecar(dir.path(), "r1", "failed", "the file NOTES.md must not contain 'forbidden'", "NOTES.md", 0, 1);
 
     let out = run_hook(&db, &stop_payload("s1"));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected a decision JSON: {e}: {out}"));
@@ -419,7 +419,7 @@ fn a_rule_left_alone_holds_two_conversations_and_then_none_until_it_changes() {
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
     declare_test_item(&mut store, "r1");
     let now_seq = store.contiguous_tip().unwrap().0;
-    write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\", literal: \"forbidden\" }", "NOTES.md", now_seq, 1);
+    write_stale_sidecar(dir.path(), "r1", "failed", "the file NOTES.md must not contain 'forbidden'", "NOTES.md", now_seq, 1);
 
     for session in ["s1", "s2"] {
         let out = run_hook(&db, &stop_payload(session));

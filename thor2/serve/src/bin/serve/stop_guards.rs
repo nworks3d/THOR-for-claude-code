@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::{HashMap, HashSet};
 
 /// The stale-rule guard's own I/O wrapper (see `serve::stale_guard`'s module
 /// doc comment for the full doctrine): the THIRD Stop-time check, reached
@@ -34,7 +35,7 @@ pub(crate) fn stale_guard_stop_check(
     db_path: &Path,
     session_id: &str,
     actor: &str,
-    broken_this_turn: &std::collections::HashSet<String>,
+    broken_this_turn: &HashSet<String>,
 ) -> Option<HookOutput> {
     let mode_text = std::fs::read_to_string(stale_guard::default_mode_config_path(db_path)).ok();
     if stale_guard::resolve_mode(mode_text.as_deref()) == stale_guard::Mode::Off {
@@ -64,7 +65,7 @@ pub(crate) fn stale_guard_stop_check(
     }
 
     let store = serve::store_dir::open_existing(db_path).ok()?;
-    let mut settled_ids = std::collections::HashSet::new();
+    let mut settled_ids = HashSet::new();
     for (id, record) in &stale {
         let events = store.get_events_by_entity(id).ok()?;
         let kinds: Vec<_> =
@@ -82,9 +83,8 @@ pub(crate) fn stale_guard_stop_check(
     // is left alone (listed in doctor and for the weekly check); it holds again only
     // once the rule changes.
     let held_path = stale_guard::default_held_path(db_path);
-    let held_text = std::fs::read_to_string(&held_path).ok();
-    let held = held_text.as_deref().map(stale_guard::read_held).unwrap_or_default();
-    let rule_seqs: std::collections::HashMap<String, i64> = remaining
+    let held = std::fs::read_to_string(&held_path).ok().map(|text| stale_guard::read_held(&text)).unwrap_or_default();
+    let rule_seqs: HashMap<String, i64> = remaining
         .iter()
         .map(|e| {
             (e.id.clone(), stale_guard::rule_version(&store, &e.id))
@@ -108,18 +108,18 @@ pub(crate) fn stale_guard_stop_check(
     }
 
     let reason = stale_guard::block_message(&remaining);
-    if let Some(text) = stale_guard::mark_blocked_text(marker_text.as_deref(), session_id) {
-        let _ = serve::store_dir::write(&marker_path, text);
+    if let Err(e) = serve::store_dir::update_json(&marker_path, |blocked: &mut HashSet<String>| stale_guard::mark_blocked(blocked, session_id)) {
+        serve::trace::point(&format!("stale guard: the once-per-session marker was not written: {e}"));
     }
-    let still_stale: std::collections::HashSet<String> = stale.keys().cloned().collect();
-    if let Some(text) = stale_guard::record_holds(held_text.as_deref(), &remaining, &rule_seqs, &still_stale, session_id) {
-        let _ = serve::store_dir::write(&held_path, text);
+    let still_stale: HashSet<String> = stale.keys().cloned().collect();
+    let record = |held: &mut HashMap<String, stale_guard::Held>| {
+        stale_guard::record_holds(held, &remaining, &rule_seqs, &still_stale, session_id)
+    };
+    if let Err(e) = serve::store_dir::update_json(&held_path, record) {
+        serve::trace::point(&format!("stale guard: the holds were not recorded: {e}"));
     }
 
-    Some(HookOutput::Decision(serde_json::json!({
-        "decision": "block",
-        "reason": reason,
-    })))
+    Some(HookOutput::block(reason))
 }
 
 /// The first shell command of a turn: remember which forbidden-text checks

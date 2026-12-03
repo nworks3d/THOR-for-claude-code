@@ -175,12 +175,12 @@ pub(crate) const MAX_TOOL_INPUT_WALK_DEPTH: usize = 32;
 /// Every string VALUE inside a tool input, joined with newlines. Field names
 /// are deliberately left out: a rule must match what the caller wrote, not
 /// the shape of the payload it travelled in. Recursion is capped at
-/// `MAX_TOOL_INPUT_WALK_DEPTH`: anything nested deeper is silently left out
-/// of the flattened text rather than walked - the same "a missed case is
-/// acceptable, a crash is not" stance this whole guard takes throughout.
+/// `MAX_TOOL_INPUT_WALK_DEPTH`: what lies deeper is not walked but added as its JSON text,
+/// so a forbidden literal buried below the cap is still found.
 pub(crate) fn tool_input_values(input: &Value) -> String {
     fn walk(v: &Value, out: &mut Vec<String>, depth: usize) {
         if depth > MAX_TOOL_INPUT_WALK_DEPTH {
+            out.push(v.to_string());
             return;
         }
         match v {

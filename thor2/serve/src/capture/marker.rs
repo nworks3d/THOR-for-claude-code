@@ -11,11 +11,9 @@ use super::*;
 /// `provisional_tier`/`provisional_quote`/`provisional_rule_id` are a SEPARATE,
 /// cheaper signal: C1's own immediate rulebook match (`decide_capture`),
 /// available from the moment the prompt is recorded, well before Stop has
-/// judged anything. (see `capture`'s own doc comment and
-/// `JUDGE-TRANSPORT.md`'s "C3 restored" section) specifically so C3 has
-/// SOMETHING to act on within the same turn - but it may only ever WARN
-/// (`sink_verdict`), never block: it is the same 11.4%-false-block-rate
-/// rulebook, just consulted earlier.
+/// judged anything. It gives C3 something to act on within the same turn, but
+/// it may only ever WARN (`sink_verdict`), never block: it is the same
+/// 11.4%-false-block-rate rulebook, just consulted earlier.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Marker {
     #[serde(default)]
@@ -37,20 +35,20 @@ pub struct Marker {
     pub provisional_quote: String,
     #[serde(default)]
     pub provisional_rule_id: String,
-    /// When the marker was written (unix seconds); `0` for one written before
-    /// this was recorded, whose clock starts the next time the file is
-    /// rewritten (`prune_markers`).
+    /// When the marker was written (unix seconds); `0` for one that carries no
+    /// time, whose clock starts the next time the file is rewritten
+    /// (`prune_markers`).
     #[serde(default)]
     pub flagged_unix: i64,
 }
 
 /// How long a session's marker is kept after its prompt was flagged: a session
-/// that has not come back to its debt in this long never will
-/// collect 19f: the file only grew, 64 sessions and 54 KB).
+/// that has not come back to its debt in this long never will, and without a
+/// limit the file only grows.
 pub const MARKER_KEEP_SECS: i64 = 30 * 86_400;
 
 /// Drops the markers older than `MARKER_KEEP_SECS` and starts the clock of the
-/// ones written before it was recorded.
+/// ones that carry no time yet.
 pub fn prune_markers(markers: &mut HashMap<String, Marker>, now_unix: i64) {
     markers.retain(|_, m| m.flagged_unix == 0 || now_unix - m.flagged_unix <= MARKER_KEEP_SECS);
     markers.values_mut().filter(|m| m.flagged_unix == 0).for_each(|m| m.flagged_unix = now_unix);
@@ -75,43 +73,24 @@ pub fn read_markers(text: &str) -> HashMap<String, Marker> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-/// C1's write side (SPEC-ENFORCEMENT.md 2.1, corrected per
-/// `JUDGE-TRANSPORT.md`: cheap and dumb about BLOCKING - the judge, not the
-/// rulebook, decides whether turn end may be blocked, and there is no
-/// rulebook prefilter gating whether a prompt gets recorded at all). Folds a
-/// fresh marker for `session_id` into whatever the marker file already held
-/// (parsed via `read_markers`, so a broken existing file is silently
-/// replaced rather than refused) and returns the new file contents to write.
-/// Runs unconditionally on every non-empty prompt. `rulebook_text` (the SAME
-/// fallback rulebook `fallback_decision` reads at Stop) is matched here too,
-/// via the ordinary, unforced `decide_capture` - its result is stored ONLY as
-/// `provisional_tier`/`provisional_quote`/`provisional_rule_id`, restored
-/// So C3 has a same-turn signal to WARN on (never block on - see
-/// `sink_verdict`). The AUTHORITATIVE `tier` stays `None` here regardless -
-/// that field is Stop's alone to fill in, via the judge. A later call for
-/// the same session always REPLACES the earlier one.
-pub fn flag_marker_text(
-    existing_text: Option<&str>,
-    session_id: &str,
-    prompt: &str,
-    seq_at_flag: i64,
-    rulebook_text: Option<&str>,
-) -> Option<String> {
-    flag_marker_text_at(existing_text, session_id, prompt, seq_at_flag, rulebook_text, crate::time::now_unix())
-}
-
-/// `flag_marker_text` at a given time: the markers of sessions that came back to
-/// nothing for `MARKER_KEEP_SECS` are dropped from the file it writes.
-pub fn flag_marker_text_at(
-    existing_text: Option<&str>,
+/// C1's write side: folds a fresh marker for `session_id` into `markers` (the markers of sessions
+/// that came back to nothing for `MARKER_KEEP_SECS` are dropped first). It runs on every
+/// non-empty prompt, with no rulebook prefilter: the judge, not the rulebook, decides at Stop
+/// whether turn end may be blocked. `rulebook_text` (the same fallback rulebook `fallback_decision`
+/// reads at Stop) is matched too, through the ordinary `decide_capture`, and its result is stored
+/// only as `provisional_tier`/`provisional_quote`/`provisional_rule_id`: a same-turn signal for C3
+/// to WARN on, never to block on (`sink_verdict`). The authoritative `tier` stays `None` here: it is
+/// Stop's alone to fill in, from the judge. A later call for the same session replaces the
+/// earlier one.
+pub fn flag_marker(
+    markers: &mut HashMap<String, Marker>,
     session_id: &str,
     prompt: &str,
     seq_at_flag: i64,
     rulebook_text: Option<&str>,
     now_unix: i64,
-) -> Option<String> {
-    let mut markers = existing_text.map(read_markers).unwrap_or_default();
-    prune_markers(&mut markers, now_unix);
+) {
+    prune_markers(markers, now_unix);
     let provisional = decide_capture(rulebook_text, prompt);
     markers.insert(
         session_id.to_string(),
@@ -131,5 +110,4 @@ pub fn flag_marker_text_at(
             flagged_unix: now_unix,
         },
     );
-    serde_json::to_string(&markers).ok()
 }

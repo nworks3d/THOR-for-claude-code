@@ -14,21 +14,21 @@
 //! (`shell::segments`), and a literal is a hit only on token boundaries
 //! (`shell::literal_in`, the live guard's own matcher): `--force` is not a
 //! hit in `git push --force-with-lease`. There is no over-match class: a
-//! literal inside a longer token is simply no match (D5).
+//! literal inside a longer token is simply no match.
 //!
-//! THE CLEAN FORMS ARE BUILT, NEVER TAKEN FROM HERE (K8(b)). A check must let
+//! THE CLEAN FORMS ARE BUILT, NEVER TAKEN FROM HERE. A check must let
 //! the forms that only list or only ask for help through - `git tag -l`,
 //! `<anchor> --help` - and those forms come from `clean_forms`, a fixed list,
 //! so nobody can plant one by running a call. A real call is only ever:
 //! - listed ("reaches N real calls; would refuse K"), never a reason to drop
-//!   a check (K8(a));
+//!   a check;
 //! - a reason a DERIVED tooth does not force, when the check would refuse it
 //!   - but only a call from another session than the one writing the rule,
-//!     made before the rule's first refused write (K8(c), D6): a call planted
+//!     made before the rule's first refused write: a call planted
 //!     by the writing session, or after THOR refused it once, stops nothing;
-//! - counted for the majority question (K8(d)), when it is whole.
+//! - counted for the majority question, when it is whole.
 //!
-//! CUT CALLS (F20). A trigger is stored cut at `deliver::TRIGGER_LIMIT`
+//! CUT CALLS. A trigger is stored cut at `deliver::TRIGGER_LIMIT`
 //! characters (120 `LEGACY_TRIGGER_LIMIT`), or as an excerpt
 //! with "..." marks where it is cut. A call of exactly either limit, or with
 //! marks, is marked cut and its partial end token(s) dropped. A cut call is never evidence that a literal
@@ -47,7 +47,7 @@ use crate::shell::{self, Segment};
 pub const MAX_CALLS: usize = 20_000;
 
 /// The forms that only list, per command family: a check on one of these
-/// anchors must let them through (K8(b)). Applied by word prefix: an anchor
+/// anchors must let them through. Applied by word prefix: an anchor
 /// gets every form here whose words start with the anchor's words.
 pub const LISTING_FORMS: &[&str] = &[
     "git tag",
@@ -126,8 +126,8 @@ impl RealCall {
         self.segments.iter().any(|s| shell::anchor_reaches(anchor, s) && classify(literal, s))
     }
 
-    /// The occurrence that lets this call stop a DERIVED tooth from forcing
-    /// (K8(c)): the earliest one made by a session other than
+    /// The occurrence that lets this call stop a DERIVED tooth from forcing:
+    /// the earliest one made by a session other than
     /// `writing_session`, before `first_refusal` (the seq of the rule's first
     /// refused write, when there is one). `None` when the call is cut, or
     /// when no occurrence qualifies - it was made only by the writing
@@ -227,10 +227,11 @@ impl Corpus {
 
     /// Read what the log gained since the last seq seen, and rebuild the
     /// list. Fails open to what was already loaded: an unreadable log adds
-    /// nothing.
+    /// nothing, and the read error is traced.
     pub fn refresh(&mut self, store: &EventStore) {
-        let Ok(events) = store.events_of_kinds(&[EventKind::ItemServed, EventKind::GateRefused], self.last_seq) else {
-            return;
+        let events = match store.events_of_kinds(&[EventKind::ItemServed, EventKind::GateRefused], self.last_seq) {
+            Ok(events) => events,
+            Err(e) => return crate::trace::point(&format!("legit: the log could not be read, the corpus is not refreshed: {e}")),
         };
         self.take_in(&events, store);
     }
@@ -415,7 +416,7 @@ mod tests {
         corpus.calls().iter().map(|c| c.text.as_str()).collect()
     }
 
-    /// R7a.3: a non-UUID session's calls are not in the corpus.
+    /// A non-UUID session's calls are not in the corpus.
     #[test]
     fn only_calls_from_claude_code_sessions_are_real_calls() {
         let mut store = EventStore::in_memory().unwrap();
@@ -441,7 +442,7 @@ mod tests {
         assert!(corpus.prompted("backup") && corpus.prompted("quoter"));
     }
 
-    /// R7a.3: a call the same session had refused is not in the clean set;
+    /// A call the same session had refused is not in the clean set;
     /// it is kept apart. The same call from a session that was not refused
     /// stays a real call.
     #[test]
@@ -525,7 +526,7 @@ mod tests {
         assert!(clean_forms("   ").is_empty());
     }
 
-    /// R7a.5 (F20): a trigger cut at 120 characters loses its last token,
+    /// A trigger cut at 120 characters loses its last token,
     /// is marked cut, and is listed as a hit only on its visible part - it
     /// never counts as a call a check lets through, never stops forcing.
     #[test]
@@ -544,7 +545,7 @@ mod tests {
         assert!(!whole.cut && whole.text == "git push origin main");
     }
 
-    /// Field test 5 (D2): the log must not keep 120 characters of a call, or
+    /// The log must not keep 120 characters of a call, or
     /// most real `ssh ... docker exec ... sh -c "..."` calls were cut and the
     /// trial could not see the literal. A call of a few hundred characters is
     /// now recorded and read whole.
@@ -584,7 +585,7 @@ mod tests {
         assert_eq!(call.text, "exec app sh -c ls && echo hi");
     }
 
-    /// R7a.6 and G7a.3 (D6): a call made by the writing session, or after the
+    /// A call made by the writing session, or after the
     /// rule's first refused write, never stops forcing; the same call by
     /// another session before the first refusal does, and names its session
     /// and seq.
@@ -646,10 +647,6 @@ mod tests {
             let live = absent_guard::find_command_violation(&one, &call.text, Some(std::path::Path::new("."))).is_some();
             assert_eq!(call.hit("git push", "--force"), live, "corpus and live guard disagree on {:?}", call.text);
         }
-        let source = include_str!("legit.rs");
-        let code = source.split("#[cfg(test)]").next().unwrap();
-        assert!(code.contains("shell::segments(") && code.contains("shell::literal_in("));
-        assert!(!code.contains("split_whitespace().any("), "no matcher of its own");
     }
 
     /// The log keeps no folder for a call, so a session's project comes

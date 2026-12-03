@@ -65,7 +65,13 @@ pub(crate) fn head(store: &EventStore, id: &str) -> Result<(Item, String), Strin
 /// explained, so it tries the rule without it. The second field says when
 /// that happened, for the retest's own receipt.
 fn recorded_disputes(store: &EventStore, id: &str, fp: &str) -> (Disputes, Option<PendingCheck>, bool) {
-    let Ok(events) = store.get_events_by_entity(id) else { return (Disputes::default(), None, false) };
+    let events = match store.get_events_by_entity(id) {
+        Ok(events) => events,
+        Err(e) => {
+            crate::trace::point(&format!("retest: the history of '{id}' could not be read, so its disputes are not carried: {e}"));
+            return (Disputes::default(), None, false);
+        }
+    };
     for e in events.iter().rev() {
         if let Ok(Some(record)) = model::store::trial_of(e) {
             let f = record.fields();
@@ -225,6 +231,10 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
     // every binding it stands on is answered by its own servings first, so the
     // machine pass and the revise reply can never disagree about one place.
     let measured = model::store::capacity_for_revise(store, &now, stored, &crate::time::now_iso8601());
+    if let Err(e) = &measured {
+        // The write gate measures the same room again when the revise is written.
+        crate::trace::point(&format!("retest: the room at the rule's places could not be measured for '{}': {e}", retest.id));
+    }
     if let Ok(model::store::Capacity::DeadOnArrival(r) | model::store::Capacity::Full(r)) = measured {
         let at = stored
             .bindings
@@ -279,7 +289,7 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
     );
     match written {
         Ok(event) => Ok(event),
-        Err(WriteError::Store(e)) if e.to_string().contains("parent_rev") => {
+        Err(WriteError::Store(e)) if e.downcast_ref::<thor_core::event_store::MutateConflict>().is_some() => {
             Err(ApplyError::Moved(format!("REFUSED: {} changed while it was being tried (fingerprint moved) - run retest again", retest.id)))
         }
         Err(WriteError::Refused(r)) => Err(ApplyError::Store(format!("the write gate refused it: {}. Fix: {}", r.problem, r.fix))),

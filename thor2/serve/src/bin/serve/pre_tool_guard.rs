@@ -205,6 +205,24 @@ pub(crate) fn with_repeat_wording(marker_path: &Path, session_id: &str, attempt:
     }
 }
 
+/// Fold one pass into the staleness sidecar beside the store, stamped with the log's tip.
+/// Best effort: a store that cannot report its tip or a sidecar that cannot be locked records
+/// nothing and is traced, and never changes what the caller does.
+pub(crate) fn fold_into_stale_sidecar(
+    store: &EventStore,
+    db_path: &Path,
+    findings: &[absent_guard::StaleFinding],
+    scanned: &[String],
+) {
+    let now_seq = match store.log_tip() {
+        Ok(tip) => tip,
+        Err(e) => return serve::trace::point(&format!("stale sidecar: the log tip could not be read: {e}")),
+    };
+    if let Err(e) = absent_guard::record_stale(&absent_guard::default_stale_path(db_path), findings, scanned, now_seq) {
+        serve::trace::point(&format!("stale sidecar: not recorded: {e}"));
+    }
+}
+
 /// The staleness sidecar's own I/O wrapper (see `absent_guard::StaleRecord`'s
 /// own doc comment for the file's shape): read whatever it already held,
 /// fold in every finding from THIS call's own content and location scans,
@@ -239,13 +257,7 @@ pub(crate) fn record_absent_guard_staleness(
     // instead of being reported for the rest of its life.
     let scanned: Vec<String> =
         location_candidates.iter().map(|li| li.id.clone()).chain(ranked.iter().map(|r| r.id.clone())).collect();
-    let Ok(next_seq) = store.get_next_seq() else { return };
-    let now_seq = next_seq.saturating_sub(1);
-    let stale_path = absent_guard::default_stale_path(db_path);
-    let existing = std::fs::read_to_string(&stale_path).ok();
-    if let Some(text) = absent_guard::record_stale_text(existing.as_deref(), &findings, &scanned, now_seq) {
-        let _ = serve::store_dir::write(&stale_path, text);
-    }
+    fold_into_stale_sidecar(store, db_path, &findings, &scanned);
 }
 
 /// The command arm's own staleness I/O wrapper - mirrors
@@ -265,11 +277,5 @@ pub(crate) fn record_command_guard_staleness(
 ) {
     let findings = absent_guard::stale_in_command_in(command_candidates, segments, command, root);
     let scanned: Vec<String> = command_candidates.iter().map(|li| li.id.clone()).collect();
-    let Ok(next_seq) = store.get_next_seq() else { return };
-    let now_seq = next_seq.saturating_sub(1);
-    let stale_path = absent_guard::default_stale_path(db_path);
-    let existing = std::fs::read_to_string(&stale_path).ok();
-    if let Some(text) = absent_guard::record_stale_text(existing.as_deref(), &findings, &scanned, now_seq) {
-        let _ = serve::store_dir::write(&stale_path, text);
-    }
+    fold_into_stale_sidecar(store, db_path, &findings, &scanned);
 }

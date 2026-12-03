@@ -14,7 +14,7 @@
 //! Three moments, one mechanism:
 //!
 //! - C1 (UserPromptSubmit) - cheap and dumb about BLOCKING, deliberately:
-//!   `flag_marker_text` records the raw prompt text and the store's current
+//!   `flag_marker` records the raw prompt text and the store's current
 //!   max event seq (`seq_at_flag`) for this session, unconditionally, for
 //!   every non-empty prompt. No judge call happens here - a model call takes
 //!   seconds, and paying that in front of every single prompt, before the
@@ -27,18 +27,16 @@
 //!   and `sink_verdict`'s own doc comment for exactly why).
 //! - C2 (Stop) - the AUTHORITATIVE classification happens HERE, once, at
 //!   turn end. The caller (`serve/src/bin/serve/capture_hooks.rs`'s `capture_stop_check`)
-//!   reads the marker, checks whether the debt is already paid (`debt_paid`,
-//!   unchanged from before - a later `fact_created`/`fact_revised` event
-//!   proves it), and ONLY if unpaid asks the judge (`judge::run_judge`) what
+//!   reads the marker, checks whether the debt is already paid (`debt_paid`:
+//!   a later `fact_created`/`fact_revised` event proves it), and ONLY if unpaid asks the judge (`judge::run_judge`) what
 //!   this prompt was. `decide_stop` below is the pure decision: a paid debt
 //!   is always Allow, whatever the judge said; otherwise a `Block` verdict
 //!   blocks turn end exactly once (`block_reason`, naming the judge's own
 //!   citation), and a `Warn` verdict (or no verdict at all) never blocks.
-//!   The judge is measured (`AB-JUDGE-VS-RULEBOOK.md`) at
+//!   The judge is measured at
 //!   100%/0% (catch/false-block) against the rulebook's 55%/11.4% on the
 //!   SAME frozen hold-out - so the judge decides here, not the rulebook.
-//! - The rulebook (`decide_capture`, `parse_rulebook`, unchanged matching
-//!   logic) feeds TWO places, and may BLOCK turn end in NEITHER of them: as
+//! - The rulebook (`decide_capture`, `parse_rulebook`) feeds TWO places, and may BLOCK turn end in NEITHER of them: as
 //!   C1's `provisional_tier` above, and as C2's FALLBACK
 //!   (`fallback_decision`), used exclusively when the judge is unreachable
 //!   (no config, the command fails to spawn, it times out, or its answer
@@ -62,16 +60,12 @@
 //!   ever produce `Warn`), so the `rule_id` check is a second line of
 //!   defense, not the only one.
 //!
-//! A THIRD mode, added because the judge transport's own measured cost (9-16s
-//! and roughly 3 cents per call on this machine, JUDGE-TRANSPORT.md's own
-//! successor note - see OPTION4-IMPLEMENTATION.md) rules it out as an
-//! always-on default: `CaptureMode::SelfAdjudicate`. No judge, no fallback
-//! ladder - the assistant already in the loop judges itself, once, at Stop
-//! (`decide_self_adjudicate`, `SELF_ADJUDICATE_MESSAGE`). Which of the three
-//! modes (`Judge`/`SelfAdjudicate`/`Off`) is live is resolved by
-//! `resolve_capture_mode` below, pure and explicit - never inferred silently
-//! deep in a call chain. See OPTION4-IMPLEMENTATION.md for the full design
-//! and how to switch modes.
+//! THREE MODES (`CaptureMode::Judge`, `SelfAdjudicate`, `Off`). The judge transport costs 9-16 s and
+//! roughly 3 cents per call on this machine (`JUDGE-TRANSPORT.md`), which rules it out as an
+//! always-on default, so `SelfAdjudicate` is the default: no judge, no fallback ladder - the
+//! assistant already in the loop judges itself, once, at Stop (`decide_self_adjudicate`,
+//! `SELF_ADJUDICATE_MESSAGE`). Which mode is live is resolved by `resolve_capture_mode`, pure and
+//! explicit, from `guard-capture-mode.json` beside the store.
 //!
 //! REUSES `respond::evaluate`/`respond::haystack` for the fallback matcher's
 //! actual AND/OR/NOT/min_chars matching (SPEC-ENFORCEMENT.md section 0: "the

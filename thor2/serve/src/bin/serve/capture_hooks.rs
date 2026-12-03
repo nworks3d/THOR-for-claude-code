@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 // ------------------------------------------------------- Lane C: the capture
 // guard (SPEC-ENFORCEMENT.md section 2). The wiring here is deliberately
@@ -30,17 +31,8 @@ pub(crate) fn capture_flag(store: &thor_core::event_store::EventStore, db_path: 
     if load_capture_mode(db_path) == capture::CaptureMode::Off {
         return;
     }
-    // seq_at_flag = the store's current max event seq: `get_next_seq` is
-    // "the next seq a write would take", i.e. max + 1, so max is that minus
-    // one (0 on a genuinely empty store - `saturating_sub` so this can never
-    // wrap negative).
-    let Ok(next_seq) = store.get_next_seq() else { return };
-    let seq_at_flag = next_seq.saturating_sub(1);
+    let Ok(seq_at_flag) = store.log_tip() else { return };
     let marker_path = capture::default_marker_path(db_path);
-    // Read and written under the file's lock: two sessions flagging at the same moment each
-    // wrote the file from its own reading, and one marker was lost.
-    let _lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&marker_path));
-    let existing = std::fs::read_to_string(&marker_path).ok();
     // The NARROW trigger set is the compiled-in default the moment no real
     // `guard-capture-rulebook.json` exists yet - see
     // `capture::resolve_rulebook_text`'s own doc comment for why this matters
@@ -48,12 +40,14 @@ pub(crate) fn capture_flag(store: &thor_core::event_store::EventStore, db_path: 
     // rulebook firing at all).
     let rulebook_text =
         capture::resolve_rulebook_text(std::fs::read_to_string(capture::default_rulebook_path(db_path)).ok());
-    let Some(new_text) =
-        capture::flag_marker_text(existing.as_deref(), session_id, prompt_text, seq_at_flag, Some(&rulebook_text))
-    else {
-        return;
-    };
-    let _ = serve::store_dir::write(&marker_path, new_text);
+    let now = time::now_unix();
+    // A locked update: two sessions flagging at the same moment must not lose one marker.
+    let flagged = serve::store_dir::update_json(&marker_path, |markers: &mut HashMap<String, capture::Marker>| {
+        capture::flag_marker(markers, session_id, prompt_text, seq_at_flag, Some(&rulebook_text), now)
+    });
+    if let Err(error) = flagged {
+        serve::trace::point(&format!("capture-flag: the marker could not be written: {error}"));
+    }
 }
 
 /// C2 (SPEC-ENFORCEMENT.md 2.2): the one Stop path allowed to open the
@@ -76,8 +70,7 @@ pub(crate) fn capture_flag(store: &thor_core::event_store::EventStore, db_path: 
 /// evaluation ask rides along).
 pub(crate) fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<String> {
     // `Off` is checked before anything else here is even read - the cheapest
-    // possible "never blocks anything" (OPTION4-IMPLEMENTATION.md): no marker
-    // file, no store, nothing.
+    // possible "never blocks anything": no marker file, no store, nothing.
     let mode = load_capture_mode(db_path);
     if mode == capture::CaptureMode::Off {
         return None;
@@ -85,8 +78,7 @@ pub(crate) fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<Str
 
     let marker_path = capture::default_marker_path(db_path);
     let marker_text = std::fs::read_to_string(&marker_path).ok()?;
-    let mut markers = capture::read_markers(&marker_text);
-    let marker = markers.get(session_id)?.clone();
+    let marker = capture::read_markers(&marker_text).remove(session_id)?;
 
     let store = serve::store_dir::open_existing(db_path).ok()?;
     let kinds: Vec<_> = store.events_since(marker.seq_at_flag).ok()?.into_iter().map(|e| e.kind).collect();
@@ -105,20 +97,21 @@ pub(crate) fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<Str
         }
     };
 
-    // Persist whatever the decision above decided: clear the marker (debt
-    // paid, warn tier, no verdict, or already blocked once) or keep it with
-    // blocked_once now true. Best-effort - a failed write here must never
-    // stop the verdict already decided from being returned.
-    match &next {
+    // Persist whatever the decision above decided: clear the marker (debt paid, warn tier, no
+    // verdict, or already blocked once) or keep it with blocked_once now true. The judge above
+    // ran for seconds, so only this session's entry is changed, under the file's lock, on what
+    // the file holds now: another session's marker flagged meanwhile survives. A failed write
+    // must never stop the verdict already decided from being returned.
+    let persisted = serve::store_dir::update_json(&marker_path, |markers: &mut HashMap<String, capture::Marker>| match next {
         Some(updated) => {
-            markers.insert(session_id.to_string(), updated.clone());
+            markers.insert(session_id.to_string(), updated);
         }
         None => {
             markers.remove(session_id);
         }
-    }
-    if let Ok(text) = serde_json::to_string(&markers) {
-        let _ = serve::store_dir::write(&marker_path, text);
+    });
+    if let Err(error) = persisted {
+        serve::trace::point(&format!("capture-stop: the marker could not be updated: {error}"));
     }
 
     match verdict {
@@ -129,8 +122,7 @@ pub(crate) fn capture_stop_check(db_path: &Path, session_id: &str) -> Option<Str
     }
 }
 
-/// Which capture-guard mode is live right now, for THIS store
-/// (OPTION4-IMPLEMENTATION.md): the one place that does the I/O
+/// Which capture-guard mode is live right now, for THIS store: the one place that does the I/O
 /// `capture::resolve_capture_mode` itself deliberately stays free of, so that
 /// pure decision rule can be unit-tested without touching a filesystem at
 /// all. Reads `guard-capture-mode.json` (explicit override, if present and
@@ -183,7 +175,7 @@ pub(crate) fn capture_sink_check(
     file_path: Option<&str>,
 ) -> capture::SinkVerdict {
     // `Off` disables the whole capture guard, C3 included - checked first, no
-    // marker file even read (OPTION4-IMPLEMENTATION.md).
+    // marker file even read.
     if load_capture_mode(db_path) == capture::CaptureMode::Off {
         return capture::SinkVerdict::Allow;
     }

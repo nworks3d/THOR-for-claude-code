@@ -22,9 +22,7 @@ pub struct Rule {
 /// Never a CWD-relative name: a project directory could plant one and inject
 /// reminders. `db` is the store path; the rulebook sits beside it.
 pub fn default_rulebook_path(db: &Path) -> PathBuf {
-    db.parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join("guard-response-rulebook.json")
+    thor_core::sidecar::beside(db, "guard-response-rulebook.json")
 }
 
 /// Read a JSON array field as a list of strings, dropping any non-string
@@ -38,26 +36,29 @@ pub(crate) fn str_list(v: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Parse one rulebook entry into a `Rule`. `None` (entry dropped, fail-open)
-/// when `reminder` is missing or not a string - the one field every rule
-/// must carry. Factored out of `parse_rules` so `OptInRule` (in `opt_in.rs`)
-/// can build its own base `Rule` from the exact same logic instead of a
-/// second copy that could silently drift from this one.
+/// Parse one rulebook entry into a `Rule`. `None` (entry dropped, fail-open, traced) when
+/// `reminder` is missing or not a string - the one field every rule must carry. `OptInRule`
+/// builds its base `Rule` through here too, so the two never read an entry differently.
 pub(crate) fn parse_one_rule(r: &Value) -> Option<Rule> {
-    let reminder = r.get("reminder").and_then(|v| v.as_str())?.to_string();
+    let Some(reminder) = r.get("reminder").and_then(|v| v.as_str()) else {
+        crate::trace::point("rulebook: an entry without a reminder was dropped");
+        return None;
+    };
+    let reminder = reminder.to_string();
     Some(Rule {
         id: r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         all_of: str_list(r, "all_of"),
         any_of: str_list(r, "any_of"),
         none_of: str_list(r, "none_of"),
-        min_chars: r
-            .get("min_chars")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0)
-            .try_into()
-            .unwrap_or(usize::MAX),
+        min_chars: min_chars_of(r),
         reminder,
     })
+}
+
+/// The `min_chars` floor of a rulebook entry: 0 when absent, the largest value when it does not
+/// fit. Shared with the capture fallback rulebook.
+pub(crate) fn min_chars_of(entry: &Value) -> usize {
+    entry.get("min_chars").and_then(Value::as_u64).unwrap_or(0).try_into().unwrap_or(usize::MAX)
 }
 
 /// Parse the rulebook. Any malformed JSON yields no rules (fail-open): a broken

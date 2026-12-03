@@ -1,52 +1,45 @@
-//! The turn-end check for a rule that was broken by a route no tool guard
-//! can see. A forbidden-text check (`absent`, `absent_all`) is enforced
-//! when an Edit or a Write names the file, or when a shell command carries the
-//! literal. A small script written elsewhere and run with `node script.mjs`
-//! does neither, so the forbidden text lands in the file and THOR never sees
-//! the write (measured in a benchmark run).
+//! The turn-end check for a rule that was broken by a route no tool guard can see.
 //!
-//! THE FIX, at the end of a turn (the Stop hook). At the first tool call of a
-//! turn that is not read-only (PreToolUse, before it runs: a shell command, an
-//! Edit, an MCP file tool, a subagent...) `snapshot` tries the file check of every rule of the
-//! project (global ones included, at most `MAX_WATCHED`; ONLY forbidden-text
-//! checks, never `contains`: a required text is mostly a fact that goes out
-//! of date when the owner asks for a change, and that is the stale-rule
-//! guard's business, exactly as before), with the SAME runner
-//! the write gate uses (`model::check::run`), and keeps for each whether it
-//! already failed. A turn that made no change-capable tool call has no snapshot and costs
-//! nothing: a new prompt only retires the previous one (`turn_started`), and the
-//! rule list comes from a small cache (`rules`), never from parsing the store.
-//! At the end of the turn `stop_check` tries them again. A
-//! check that did not fail at the start and fails now was broken during the
-//! turn, by whatever route. "Changed during this turn" is therefore decided
-//! by the check itself, not by a file hash: a check that held and now fails
-//! proves the file changed, and nothing else is read or scanned.
+//! A forbidden-text check (`absent`, `absent_all`) is enforced when an Edit or a Write names the
+//! file, or when a shell command carries the literal. A small script written elsewhere and run
+//! with `node script.mjs` does neither: the forbidden text lands in the file and no tool guard
+//! sees the write.
 //!
-//! NEVER A HOLD THAT CANNOT BE RELEASED. The way out is always the same:
-//! undo the change, and the check holds again. A violation that stays is held
-//! at most `MAX_HOLDS` times in a session; after that THOR says one plain line
-//! once, records that it stood aside, and never holds for it again, so the
-//! owner's own decision can never be trapped by it.
+//! At the first tool call of a turn that is not read-only (PreToolUse, before it runs: a shell
+//! command, an Edit, an MCP file tool, a subagent...) `snapshot` tries the file check of every
+//! rule of the project (global ones included, at most `MAX_WATCHED`) with the same runner the
+//! write gate uses (`model::check::run`), and keeps for each whether it already failed. Only
+//! forbidden-text checks are watched, never `contains`: a required text is mostly a fact that
+//! goes out of date when the owner asks for a change, which is the stale-rule guard's business.
+//! A turn that made no change-capable tool call has no snapshot and costs nothing: a new prompt
+//! only retires the previous one (`turn_started`), and the rule list comes from a small cache
+//! (`rules`), never from parsing the store.
 //!
-//! NOT STALENESS. A check that held and now fails because of a change in this
-//! turn is a violation, not a rule that went stale. The ids this check
-//! covers are handed back so the stale-rule guard leaves them alone (and does
-//! not invite weakening or retracting the rule).
+//! At the end of the turn `stop_check` tries the checks again. A check that did not fail at the
+//! start and fails now was broken during the turn, by whatever route: "changed during this turn"
+//! is decided by the check itself, not by a file hash.
 //!
-//! A violation that was already there at the start of a turn is not this
-//! guard's business (it stays the stale-rule guard's), with one exception: a
-//! violation found at a Stop and not yet put right is remembered (`open`) and
-//! held again at a later Stop, within the cap above. A violation left by a
-//! turn that never reached its Stop (the owner interrupted it) is carried over
-//! the same way at the next turn start.
+//! A hold can always be released. The way out is always the same: undo the change, and the check
+//! holds again. A violation that stays is held at most `MAX_HOLDS` times in a session; after that
+//! THOR says one plain line once, records that it stood aside, and never holds for it again, so
+//! the owner's own decision is never trapped by it.
 //!
-//! A branch switch, checkout, pull, rebase or merge during the turn moves the
-//! checkout's HEAD: then the turn is not judged at all (the files changed
-//! under the session, not by it), and its baseline is dropped. (A stash moves
-//! no HEAD and is not detected.)
+//! A check that held and now fails because of a change in this turn is a violation, not a rule
+//! that went stale. The ids this check covers are handed back so the stale-rule guard leaves
+//! them alone (and does not invite weakening or retracting the rule).
 //!
-//! Everything fails open: an unreadable sidecar, a root that cannot be
-//! resolved or a check that cannot run is silence, never a hold.
+//! A violation that was already there at the start of a turn is not this guard's business (it
+//! stays the stale-rule guard's), with one exception: a violation found at a Stop and not yet put
+//! right is remembered (`open`) and held again at a later Stop, within the cap above. A violation
+//! left by a turn that never reached its Stop (the owner interrupted it) is carried over the same
+//! way at the next turn start.
+//!
+//! A branch switch, checkout, pull, rebase or merge during the turn moves the checkout's HEAD:
+//! then the turn is not judged at all (the files changed under the session, not by it), and its
+//! baseline is dropped. A stash moves no HEAD, so it does not count as one.
+//!
+//! The guard fails open: an unreadable sidecar, a root that cannot be resolved or a check that
+//! cannot run is silence, never a hold.
 
 use crate::live::LiveItem;
 use model::check::Outcome;
@@ -55,8 +48,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Most rules watched per project and turn: keeps the turn start and the Stop
-/// cheap, whatever the store holds.
+/// Most rules watched per project and turn: keeps the turn start and the Stop cheap, whatever the
+/// store holds.
 pub const MAX_WATCHED: usize = 200;
 /// How often one violation holds a session. After it, one line and silence.
 pub const MAX_HOLDS: u32 = 2;
@@ -72,13 +65,13 @@ pub fn default_path(db: &Path) -> PathBuf {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Watched {
-    check: String,
+    check: Check,
     start_fails: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Open {
-    check: String,
+    check: Check,
     holds: u32,
     #[serde(default)]
     told: bool,
@@ -109,19 +102,29 @@ struct SessionRecord {
 
 type Sidecar = BTreeMap<String, SessionRecord>;
 
-// No lock on the sidecar: two hooks racing lose one update at worst, which
-// fails open (a missed hold), never a wrong one.
+/// The sidecar as it is now, for a read that changes nothing (a missing or damaged file reads empty).
 fn read(path: &Path) -> Sidecar {
     std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn write(path: &Path, mut all: Sidecar) {
-    while all.len() > MAX_SESSIONS {
-        let Some(oldest) = all.iter().min_by_key(|(_, r)| r.at).map(|(k, _)| k.clone()) else { break };
-        all.remove(&oldest);
-    }
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(path, text);
+/// A locked read-modify-write of the sidecar: two hooks changing it at the same moment each keep
+/// their own session's record. When the sidecar cannot be updated the guard stays silent for that
+/// call (it fails open, never holds a turn on a doubt) and the failure shows in the hook trace.
+fn update<R>(path: &Path, change: impl FnOnce(&mut Sidecar) -> R) -> Option<R> {
+    let updated = crate::store_dir::update_json(path, |all: &mut Sidecar| {
+        let result = change(all);
+        while all.len() > MAX_SESSIONS {
+            let Some(oldest) = all.iter().min_by_key(|(_, r)| r.at).map(|(k, _)| k.clone()) else { break };
+            all.remove(&oldest);
+        }
+        result
+    });
+    match updated {
+        Ok(result) => Some(result),
+        Err(error) => {
+            crate::trace::point(&format!("turn-violation: the sidecar could not be updated: {error}"));
+            None
+        }
     }
 }
 
@@ -203,14 +206,14 @@ fn head_state(root: &Path) -> Option<String> {
 /// The rules worth trying: fireable, of this project or global, carrying a
 /// forbidden-text check. Sorted by id and capped AFTER that filter, so the cap
 /// picks among forbidden-text rules only and is the same at start and Stop.
-fn watched<'a>(items: &'a [LiveItem], project: Option<&str>) -> BTreeMap<&'a str, (&'a LiveItem, String)> {
+fn watched<'a>(items: &'a [LiveItem], project: Option<&str>) -> BTreeMap<&'a str, (&'a LiveItem, Check)> {
     let mut out = BTreeMap::new();
     for li in items {
         let Some(check) = &li.item.check else { continue };
         if !li.item.kind.can_fire() || !is_file_check(check) || !crate::project::applies_to(li.item.project.as_deref(), project) {
             continue;
         }
-        out.insert(li.id.as_str(), (li, format!("{check:?}")));
+        out.insert(li.id.as_str(), (li, check.clone()));
     }
     out.into_iter().take(MAX_WATCHED).collect()
 }
@@ -250,11 +253,14 @@ pub fn has_open_violation(db: &Path, session_id: &str) -> bool {
 /// write at all for a session with no snapshot.
 pub fn turn_started(db: &Path, session_id: &str) {
     let path = default_path(db);
-    let mut all = read(&path);
-    if let Some(record) = all.get_mut(session_id).filter(|r| r.current) {
-        record.current = false;
-        write(&path, all);
+    if !has_snapshot(db, session_id) {
+        return;
     }
+    update(&path, |all| {
+        if let Some(record) = all.get_mut(session_id) {
+            record.current = false;
+        }
+    });
 }
 
 #[derive(Serialize, Deserialize)]
@@ -296,43 +302,43 @@ pub fn rules(db: &Path, store: &thor_core::event_store::EventStore) -> Vec<LiveI
 /// The turn's first change-capable tool call: remember, per rule, whether its check already fails.
 pub fn snapshot(db: &Path, session_id: &str, items: &[LiveItem], project: Option<&str>, root: &Path, now: i64) {
     let path = default_path(db);
-    let mut all = read(&path);
-    let previous = all.remove(session_id);
     let watched = watched(items, project);
-    let mut record = SessionRecord {
-        at: now,
-        root: root.display().to_string(),
-        head: head_state(root),
-        reflog: reflog(root).map_or(0, |l| l.len()),
-        current: true,
-        ..Default::default()
-    };
-    if let Some(previous) = previous {
-        record.open = previous.open;
-        // A turn that never reached its Stop (interrupted) may have left a
-        // violation nobody was told about: carry it over, never lose it - but
-        // only when the checkout is the same one in the same state: a pull or
-        // a checkout between the turns changed the files, not the session.
-        if !previous.stopped && previous.root == record.root && previous.head == record.head {
-            for (id, was) in &previous.start {
-                let Some((li, check)) = watched.get(id.as_str()) else { continue };
-                if !was.start_fails && *check == was.check && run(li, root) == Some(Outcome::Fails) {
-                    record.open.entry(id.clone()).or_insert(Open { check: check.clone(), holds: 0, told: false });
+    update(&path, |all| {
+        let previous = all.remove(session_id);
+        let mut record = SessionRecord {
+            at: now,
+            root: root.display().to_string(),
+            head: head_state(root),
+            reflog: reflog(root).map_or(0, |l| l.len()),
+            current: true,
+            ..Default::default()
+        };
+        if let Some(previous) = previous {
+            record.open = previous.open;
+            // A turn that never reached its Stop (interrupted) may have left a
+            // violation nobody was told about: carry it over, never lose it - but
+            // only when the checkout is the same one in the same state: a pull or
+            // a checkout between the turns changed the files, not the session.
+            if !previous.stopped && previous.root == record.root && previous.head == record.head {
+                for (id, was) in &previous.start {
+                    let Some((li, check)) = watched.get(id.as_str()) else { continue };
+                    if !was.start_fails && *check == was.check && run(li, root) == Some(Outcome::Fails) {
+                        record.open.entry(id.clone()).or_insert(Open { check: check.clone(), holds: 0, told: false });
+                    }
                 }
             }
         }
-    }
-    for (id, (li, check)) in &watched {
-        let outcome = run(li, root);
-        if outcome == Some(Outcome::Holds) {
-            record.open.remove(*id); // put right: the count starts over
+        for (id, (li, check)) in &watched {
+            let outcome = run(li, root);
+            if outcome == Some(Outcome::Holds) {
+                record.open.remove(*id); // put right: the count starts over
+            }
+            record.start.insert((*id).to_string(), Watched { check: check.clone(), start_fails: outcome == Some(Outcome::Fails) });
         }
-        record.start.insert((*id).to_string(), Watched { check: check.clone(), start_fails: outcome == Some(Outcome::Fails) });
-    }
-    // A rule that was revised or retracted is the owner's decision: let go.
-    record.open.retain(|id, open| watched.get(id.as_str()).is_some_and(|(_, check)| *check == open.check));
-    all.insert(session_id.to_string(), record);
-    write(&path, all);
+        // A rule that was revised or retracted is the owner's decision: let go.
+        record.open.retain(|id, open| watched.get(id.as_str()).is_some_and(|(_, check)| *check == open.check));
+        all.insert(session_id.to_string(), record);
+    });
 }
 
 /// What the end of a turn found.
@@ -418,7 +424,12 @@ fn say_message(ids: &[String]) -> String {
 /// The turn ends: which rules whose check did not fail at the start fail now.
 pub fn stop_check(db: &Path, session_id: &str, items: &[LiveItem], project: Option<&str>, root: &Path) -> Found {
     let path = default_path(db);
-    let mut all = read(&path);
+    let watched = watched(items, project);
+    update(&path, |all| stop_check_in(all, session_id, &watched, root)).unwrap_or_default()
+}
+
+/// `stop_check` on the sidecar's content, which the caller holds the lock for.
+fn stop_check_in(all: &mut Sidecar, session_id: &str, watched: &BTreeMap<&str, (&LiveItem, Check)>, root: &Path) -> Found {
     let Some(record) = all.get_mut(session_id).filter(|r| r.current || !r.open.is_empty()) else { return Found::default() };
     if record.root != root.display().to_string() {
         return Found::default(); // another checkout than the one the turn started in
@@ -433,10 +444,8 @@ pub fn stop_check(db: &Path, session_id: &str, items: &[LiveItem], project: Opti
         record.start.clear();
         record.open.clear();
         record.stopped = true;
-        write(&path, all);
         return Found::default();
     }
-    let watched = watched(items, project);
     // A violation whose rule is gone, or whose check was changed, is over: nothing can settle
     // it any more. Left open it would bring every later Stop of the session here
     // for it; `snapshot` already drops it the same way.
@@ -475,7 +484,6 @@ pub fn stop_check(db: &Path, session_id: &str, items: &[LiveItem], project: Opti
         }
     }
     record.stopped = true;
-    write(&path, all);
     if !to_hold.is_empty() {
         found.hold = Some(hold_message(&to_hold));
     } else if !standing.is_empty() {

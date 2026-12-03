@@ -28,9 +28,13 @@
 
 use crate::write_guard::{command_name, command_segments, SHELLS};
 
+/// How many shells, substitutions and blocks deep a command is read for the hook. It bounds the
+/// work a crafted nest can cost; what lies deeper is not read.
+const MAX_NESTED_READ_DEPTH: usize = 3;
+
 /// A word with the spellings that hide it taken out: no quote, backtick or backslash, lower case.
 fn bare(word: &str) -> String {
-    trim_group(&word.chars().filter(|c| !matches!(c, '\\' | '`' | '\'' | '"')).collect::<String>()).to_ascii_lowercase()
+    unhidden(word).to_ascii_lowercase()
 }
 
 /// A word without the subshell and grouping punctuation around it: `(serve.exe`, `--no-record)`,
@@ -155,34 +159,31 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Does this text name `serve` and `hook` as separate words, with no probe flag among its words?
+fn names_the_hook_without_a_probe(text: &str) -> bool {
+    let toks = tokens(text);
+    toks.iter().any(|t| t == "serve" || t == "serve.exe")
+        && toks.iter().any(|t| t == "hook")
+        && !text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))).any(|t| PROBE_FLAGS.contains(&t))
+}
+
 fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
     // `[Diagnostics.Process]::Start('serve.exe', '--db x hook')`: the names are inside one argument.
     let joined = words.join(" ");
-    if joined.to_ascii_lowercase().contains("process]::start") {
-        let toks = tokens(&joined);
-        if toks.iter().any(|t| t == "serve" || t == "serve.exe")
-            && toks.iter().any(|t| t == "hook")
-            && !joined.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))).any(|t| PROBE_FLAGS.contains(&t))
-        {
-            return true;
-        }
+    if joined.to_ascii_lowercase().contains("process]::start") && names_the_hook_without_a_probe(&joined) {
+        return true;
     }
     // `python -c "subprocess.run(['serve.exe', '--db', 'x', 'hook'])"`, `node -e "execSync('serve hook')"`:
     // the names stand inside the one-line program.
     let lower = joined.to_ascii_lowercase();
     if words.iter().any(|w| ONE_LINE_PROGRAMS.contains(&command_name(&plain_word(w)).as_str()))
         && STARTS_A_PROCESS.iter().any(|call| lower.contains(call))
+        && names_the_hook_without_a_probe(&joined)
     {
-        let toks = tokens(&joined);
-        if toks.iter().any(|t| t == "serve" || t == "serve.exe")
-            && toks.iter().any(|t| t == "hook")
-            && !joined.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))).any(|t| PROBE_FLAGS.contains(&t))
-        {
-            return true;
-        }
+        return true;
     }
     // `echo "$(serve hook)"`: a command substitution inside an argument runs, whatever the program.
-    if depth < 3
+    if depth < MAX_NESTED_READ_DEPTH
         && words.iter().filter_map(|w| w.find("$(").map(|at| &w[at + 2..])).any(|inner| command_text_runs_the_hook(inner, depth + 1))
     {
         return true;
@@ -249,21 +250,21 @@ fn segment_runs_the_hook(words: &[String], depth: usize) -> bool {
             continue;
         }
         // Another program: it is not the one the wrapper runs.
-        if wrapped && depth < 3 {
+        if wrapped && depth < MAX_NESTED_READ_DEPTH {
             // `bash -c "serve hook"`: a word that is a whole command of its own.
             return words[i..].iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1));
         }
         return false;
     }
     // Nothing but wrappers, flags and numbers: look inside the words that hold a whole command.
-    wrapped && depth < 3 && words.iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1))
+    wrapped && depth < MAX_NESTED_READ_DEPTH && words.iter().filter(|w| w.contains(' ')).any(|w| command_text_runs_the_hook(w, depth + 1))
 }
 
 fn command_text_runs_the_hook(command: &str, depth: usize) -> bool {
     command_segments(command).iter().any(|words| segment_runs_the_hook(words, depth))
         // A block in braces is commands of its own, whatever stands in front of it: PowerShell's
         // `if (<condition>) { serve hook }`, a `switch`, a function body.
-        || (depth < 3
+        || (depth < MAX_NESTED_READ_DEPTH
             && command.contains('{')
             && crate::write_guard::script_blocks(command).iter().any(|body| command_text_runs_the_hook(body, depth + 1)))
 }

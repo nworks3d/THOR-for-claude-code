@@ -16,21 +16,19 @@ const STOP_HOOK_FEEDBACK_PREFIX: &str = "Stop hook feedback:";
 /// "no signal" exactly like "the prompt did not ask for a list": the rule it
 /// guards keeps firing exactly as it did before this function existed.
 ///
-/// Why: (FALSE BLOCK A, reported by the owner from other
-/// sessions,): the length rule
-/// (`checked-claim-needs-evidence`'s sibling `answer-is-too-long`) blocked a
-/// reply that was a list the owner had explicitly asked for. There was no
-/// way for the guard to see the PROMPT at all - only the reply
-/// (`last_assistant_message`) ever reached it - so a rule about the shape of
-/// the reply could never take the owner's own request into account.
+/// Why it exists: the length rule (`checked-claim-needs-evidence`'s sibling
+/// `answer-is-too-long`) would block a reply that was a list the owner had
+/// explicitly asked for. Only the reply (`last_assistant_message`) reaches the
+/// guard, so a rule about the shape of the reply can only take the owner's own
+/// request into account through the prompt read here.
 ///
 /// Claude Code's transcript is one JSON object per line. A line the owner
 /// actually typed has `"type":"user"` and a message whose `content` is a
 /// plain STRING. A line with an ARRAY `content` is Claude Code's own shape
 /// for a tool result being fed back as a "user" turn - not the owner
 /// speaking - UNLESS that array itself also carries a plain
-/// `{"type":"text", ...}` block
-/// say), so an array is read that far and no further. Scanned from the END
+/// `{"type":"text", ...}` block (the owner typing with an attachment), so an
+/// array is read that far and no further. Scanned from the END
 /// and returns the FIRST real prompt found that way, because the guard only
 /// ever cares about the prompt that led to the reply it is judging right
 /// now, not the first message of the whole session. Any line that is not

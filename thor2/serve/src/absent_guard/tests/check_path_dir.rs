@@ -344,5 +344,5 @@ fn a_dir_anchored_set_carrying_rule_whose_check_cannot_run_does_not_block_and_is
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].id, "d14");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
-    assert!(findings[0].check.contains("AbsentAll"), "{}", findings[0].check);
+    assert!(findings[0].check.contains("must contain none of"), "{}", findings[0].check);
 }
