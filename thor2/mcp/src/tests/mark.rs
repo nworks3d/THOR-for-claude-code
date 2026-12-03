@@ -289,8 +289,8 @@ async fn a_named_place_must_be_one_of_the_items_own() {
 
 /// The noise side, end to end through the tool: two judgements take an
 /// item off the injection surfaces while leaving it in lookup. This is the
-/// only signal that retires anything - see `serve::decay` for the day a
-/// serving count was measured to be the wrong one.
+/// only signal that retires anything (a serving count never does) - see
+/// `serve::decay`.
 ///
 /// TWO SEPARATE SERVER INSTANCES ON PURPOSE, sharing one on-disk store -
 /// standing in for two different Claude Code sessions, which is the real

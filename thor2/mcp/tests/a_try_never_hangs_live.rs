@@ -1,15 +1,12 @@
 //! A try never hangs live - and there is no
 //! separate "try" any more: every write IS the trial.
 //!
-//! MEASURED (a fresh evaluation on the real store): to be allowed
-//! a reason, a session hung a check it already knew was too broad, and for
-//! about a minute that check refused every store write that mentioned the
-//! file it named. `revise` then grew a `trial_check` field that tried a check
-//! without storing it. Now THOR's own trial runs on every Rule/Orientation
-//! write and a check that does not bite is never stored at all, so the field
-//! is gone: a caller still sending it gets rmcp's own field list (X7, R8.14)
-//! and nothing is written. Driven end to end through the real compiled `mcp`
-//! binary, the same door an assistant uses.
+//! THOR's own trial runs on every Rule/Orientation write, and a check that
+//! does not bite is never stored at all, so no check is ever live while it
+//! is only being tried. For the same reason `revise` has no `trial_check`
+//! field: a caller still sending it gets rmcp's own field list and nothing
+//! is written. Driven end to end through the real compiled `mcp` binary, the
+//! same door an assistant uses.
 
 mod common;
 

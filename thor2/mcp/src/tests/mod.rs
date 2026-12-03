@@ -211,6 +211,9 @@ pub(super) fn seed_raw(srv: &ThorMcpServer, item: &Item) {
         .unwrap();
 }
 
+/// An `expires` date no test run will ever pass: an expired Report is held back from lookup.
+pub(super) const FAR_FUTURE_EXPIRY: &str = "2999-12-31";
+
 pub(super) fn base_remember(id: &str) -> RememberArgs {
     // These fixtures pin rules that also name a place: the owner's go for this very note,
     // witnessed in the memory the test last made, is the reason the pin rule asks for.
@@ -284,38 +287,7 @@ pub(super) fn remembered_on_command(id: &str, anchor: &str) -> RememberArgs {
 }
 
 pub(super) fn bare_revise(id: &str) -> ReviseArgs {
-    ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: id.to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-    }
+    ReviseArgs { id: id.to_string(), ..Default::default() }
 }
 
 pub(super) fn revision(seq: i64, kind: &str, served_at: Option<&str>) -> model::store::Revision {
@@ -362,7 +334,7 @@ pub(super) fn blank_report(id: &str) -> RememberArgs {
         // to have no scope clear it explicitly.
         project: Some("test-project".to_string()),
         tags: vec![],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE_EXPIRY.to_string()),
         key: None,
         falsifier: None,
         check_kind: None,

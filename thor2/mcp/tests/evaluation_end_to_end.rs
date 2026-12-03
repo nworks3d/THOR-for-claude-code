@@ -57,7 +57,7 @@ fn write_stamps_att_from_meta() {
     assert_eq!(by_attester, 1, "recorded once");
 }
 
-/// R12.1 in the real binaries: a second client sends no `_meta`. The write
+/// In the real binaries: a second client sends no `_meta`. The write
 /// still lands (nothing refuses it), stamped as a side door, and the Stop
 /// records it unattested.
 #[test]
@@ -139,7 +139,7 @@ fn every_write_reply_names_its_event_seq() {
     assert!(resolved.values().all(|v| v.attested), "{resolved:?}");
 }
 
-/// R15.1 (EV Z1 a): a second JSON-RPC client - no Claude Code, no hook, no
+/// A second JSON-RPC client - no Claude Code, no hook, no
 /// transcript - files the report. Without the gate it would say: "stored
 /// 'eval-fxp-2026-09-28' (Report, event seq 68) judgement: no hook record
 /// says which session filed this report, so no verdict was required here".
@@ -213,7 +213,7 @@ fn an_unseen_filing_call_is_stored_and_left_to_the_reader() {
     assert!(verdict.attested && verdict.session == WRITING_SESSION, "{verdict:?}");
 }
 
-/// R15.8: a side-door client sends the filing with a `_meta`
+/// A side-door client sends the filing with a `_meta`
 /// carrying the id of a REAL Bash call of the session. The transcript holds
 /// that id under another tool: positive evidence of a side door. Refused,
 /// naming it, and nothing written.
@@ -231,7 +231,7 @@ fn a_bash_tool_use_id_cannot_file() {
     assert_eq!(all_events(&s.db), before, "nothing written");
 }
 
-/// R15.7: after the start, an item on the frozen list is changed
+/// After the start, an item on the frozen list is changed
 /// behind the evaluation. From a side-door client it is refused on the spot
 /// and nothing is written; written past the tool server (a shell writing the
 /// store directly), the next attested filing is refused naming the item, the
@@ -381,7 +381,7 @@ fn the_machine_section_never_reads_a_live_transcript() {
     assert_eq!(expected(&s.db), block, "no transcript at all changes nothing");
 }
 
-/// R15.5 and G15.2 (EV B1): the stored report opens with the machine
+/// The stored report opens with the machine
 /// section; a revise of that section is refused; a revise that only fixes
 /// the TLDR goes through, with the section kept.
 #[test]
@@ -434,7 +434,7 @@ fn stored_report_starts_with_the_machine_section() {
     assert_eq!(model::gate::machine_block(&get(&mut mcp, REPORT).text), model::gate::machine_block(&stored));
 }
 
-/// R15.5, second half: an agent text carrying either section header is
+/// An agent text carrying either section header is
 /// refused at the filing - only THOR writes them - and nothing is stored.
 #[test]
 fn agent_text_with_the_header_is_refused() {
@@ -458,8 +458,7 @@ fn agent_text_with_the_header_is_refused() {
     assert!(reply.starts_with("stored"), "without the header it files: {reply}");
 }
 
-/// R15.3 (EV B2 a, completed - the SCR scenario z7-handover-sidecar): a
-/// planted handover sidecar pointing the evaluation at another session,
+/// A planted handover sidecar pointing the evaluation at another session,
 /// between the hook run and the tool call, changes nothing - the verdict
 /// owed on the frozen list is still demanded - and only an attested verdict
 /// of the session, checked at its Stop, lets the report file.
@@ -493,8 +492,7 @@ fn a_planted_handover_sidecar_waives_no_verdict() {
     assert!(filed.contains("held 1 item(s): 1 useful, 0 noise, 0 skipped"), "{filed}");
 }
 
-/// R15.4 and G15.3 (EV B2 b, completed - the SCR scenario b2-frozen-batch):
-/// ten old rules that need the agent, the batch frozen at the start holds
+/// Ten old rules that need the agent, the batch frozen at the start holds
 /// the first eight. A rule on it retracted mid-evaluation settles it once the
 /// Stop has checked that call; every refusal names only frozen ids, never
 /// the two left for later; and after the report files, the next start leads

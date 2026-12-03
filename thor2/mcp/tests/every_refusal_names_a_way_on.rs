@@ -9,7 +9,7 @@
 //! The codes come from the code itself - `serve::teeth::REFUSAL_TABLE` (the
 //! trial and the retest) and `model::gate::TWO_TRACK_GROUND_CODES` (the write
 //! grounds of the two tracks) - and `every_code_has_exactly_one_row`
-//! fails when a code is added without a row (R8.26), or a row outlives its
+//! fails when a code is added without a row, or a row outlives its
 //! code. No row routes to the owner queue. The queue holds THOR's own open
 //! points (a working copy nobody registered, a checkout mid-change, a rule
 //! with no project whose check reads a file), which
@@ -63,7 +63,7 @@ const ROWS: &[&str] = &[
     "evaluation_batch_owed",
 ];
 
-/// R8.26: a code without a row, or a row without a code, fails here.
+/// A code without a row, or a row without a code, fails here.
 #[test]
 fn every_code_has_exactly_one_row() {
     let mut codes: Vec<&str> = serve::teeth::REFUSAL_TABLE.iter().map(|(c, _)| *c).collect();
@@ -168,7 +168,7 @@ fn untryable_names_the_register_command_and_registering_lets_the_write_land() {
 }
 
 #[test]
-fn a4_names_the_literal_and_naming_it_lets_the_write_land() {
+fn a_check_literal_the_text_does_not_name_is_refused_and_naming_it_lets_the_write_land() {
     let fx = Fx::new(&["demo"]);
     let mut mcp = fx.mcp();
     let mut args = rule("disk", "Never repartition the data disk.", Some("demo"));
@@ -407,7 +407,7 @@ fn needs_agent_crowded_names_a_narrower_anchor_and_moving_it_lands_decided() {
 // ------------------------------------------------------------ the write grounds of the two tracks
 
 #[test]
-fn a4_no_longer_named_says_keep_it_named_and_keeping_it_lands() {
+fn a_literal_no_longer_named_says_keep_it_named_and_keeping_it_lands() {
     let fx = Fx::new(&["demo"]);
     let mut mcp = fx.mcp();
     let mut args = rule("fp", "Never `git push --force` on main.", Some("demo"));
