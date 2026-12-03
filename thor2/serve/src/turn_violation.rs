@@ -500,14 +500,14 @@ mod tests {
     #[test]
     fn the_hold_message_names_the_rule_the_file_and_the_honest_way_out() {
         let msg = hold_message(&[Broken {
-            id: "no-pa6".to_string(),
-            text: "never name PA6".to_string(),
-            file: "site/materialen.html".to_string(),
-            detail: "the text \"PA6\", which is not allowed there, is now in it".to_string(),
+            id: "no-acme-word".to_string(),
+            text: "never name Acme".to_string(),
+            file: "site/products.html".to_string(),
+            detail: "the text \"Acme\", which is not allowed there, is now in it".to_string(),
             earlier: false,
             last: false,
         }]);
-        assert!(msg.contains("no-pa6") && msg.contains("site/materialen.html") && msg.contains("\"PA6\""), "{msg}");
+        assert!(msg.contains("no-acme-word") && msg.contains("site/products.html") && msg.contains("\"Acme\""), "{msg}");
         assert!(msg.contains("undo it so the file no longer contains that text"), "{msg}");
         assert!(msg.contains("tell the owner what you found") && msg.contains("ask the owner before revising"), "{msg}");
         assert!(msg.contains("Never weaken or retract"), "{msg}");

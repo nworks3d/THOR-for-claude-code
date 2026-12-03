@@ -8,10 +8,9 @@
 //! only two kinds `rank::select` ever returns), so 4 items can sum to at most
 //! 4 * 300 = 1200: never over budget. That is why `cap` below has no
 //! truncation branch on an item's text - there is nothing left for one to do
-//! (see `four_max_length_items_always_fit_the_1200_char_budget`). The 1200
+//! (see `four_max_length_items_always_fit_the_char_budget`). The 1200
 //! figure bounds the sum of item TEXT lengths, not the decorated string
-//! (header, bullets, the withheld note) - the same accounting the sibling
-//! Python arm's `select()` uses over `r.chars` (slices/python/gate.py).
+//! (header, bullets, the withheld note).
 //!
 //! Each shown item's line also opens with its id, in brackets, right after
 //! the bullet - see `render_text`'s own doc comment for the defect this
@@ -42,8 +41,7 @@ pub const MAX_BLOCK_CHARS: usize = 1200;
 /// owner's whole project and prior turns to place it in; a subagent spawned
 /// via the Task tool starts blank and has neither. Without a line marking
 /// these as background, a blank subagent has no way to tell "this is how the
-/// owner runs things" apart from "this is your next task" - see
-/// INJECTION-FRAMING.md for the incident this fixes.
+/// owner runs things" apart from "this is your next task".
 ///
 /// Kept to one short line on purpose: this is paid for in tokens on every
 /// single injection, and staying small is a property this rebuild exists to
@@ -297,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn four_max_length_items_always_fit_the_1200_char_budget() {
+    fn four_max_length_items_always_fit_the_char_budget() {
         // model::gate::MAX_TEXT_CHARS is 300; the write gate never lets a
         // servable item's text exceed it, so this is the worst case there is.
         assert_eq!(model::gate::MAX_TEXT_CHARS, 300);
@@ -306,6 +304,21 @@ mod tests {
         let sel = cap(items);
         assert_eq!(sel.shown.len(), 4, "the char budget must never cut before the item-count cap does");
         assert_eq!(sel.withheld, 0);
+    }
+
+    #[test]
+    fn items_over_the_char_budget_are_cut_in_rank_order() {
+        // The write gate keeps an item's text at 300 characters, so only a list built
+        // by hand can reach the budget: three 400-character items fill it exactly.
+        let items: Vec<RankedItem> = (0..4).map(|i| ranked(&format!("long{i}"), 400)).collect();
+        let sel = cap(items);
+        let shown: Vec<&str> = sel.shown.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(shown, vec!["long0", "long1", "long2"]);
+        assert_eq!(sel.withheld_ids, vec!["long3"]);
+        let short_after_long: Vec<RankedItem> = vec![ranked("a", 1200), ranked("b", 10)];
+        let sel = cap(short_after_long);
+        assert_eq!(sel.shown.len(), 1, "once the budget cuts, everything after it is cut too");
+        assert_eq!(sel.withheld_ids, vec!["b"]);
     }
 
     #[test]
@@ -330,7 +343,7 @@ mod tests {
         assert_eq!(sel.withheld, 4);
         let text = render_text(&sel, &ServeInput::default()).unwrap();
         assert!(text.contains("r1 (through the script), r2 (through the script)"), "{text}");
-        assert!(text.contains("- [r0] fact") || text.contains("(reached through run.ps1, which names 127.0.0.1:27182; the command line does not)"), "{text}");
+        assert!(text.contains("(reached through run.ps1, which names 127.0.0.1:27182; the command line does not)"), "{text}");
     }
 
     #[test]
@@ -422,9 +435,8 @@ mod tests {
     /// The defect this guards against: an owner's stored fact is phrased as a
     /// command ("never do X", "always run Y first") because that is what a
     /// rule is FOR - a blank subagent (no project, no prior turns to place it
-    /// in) has no way to tell that apart from an actual task instruction. See
-    /// INJECTION-FRAMING.md for the incident and `FRAMING_LINE`'s own doc
-    /// comment for the full argument.
+    /// in) has no way to tell that apart from an actual task instruction.
+    /// `FRAMING_LINE`'s own doc comment has the full argument.
     #[test]
     fn a_block_always_opens_with_the_framing_line() {
         let sel = cap(vec![ranked("i0", 10)]);

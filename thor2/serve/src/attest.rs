@@ -1,10 +1,9 @@
 //! Was this refusal a real refusal of a real tool call? Asked of the
 //! session's own Claude Code transcript, answered once, and recorded.
 //!
-//! THE LEAK THIS CLOSES (Z9, measured on a real log: one session, fourteen
-//! refusals, and no tool call behind any of them in any of its 328 transcript
-//! files). A refusal in the log was field evidence when it was stamped by the
-//! hook, in a session the log showed other activity for. Both are cheap to
+//! THE LEAK THIS CLOSES: a refusal with no tool call behind it in any
+//! transcript of its session. A refusal in the log was field evidence when it
+//! was stamped by the hook, in a session the log showed other activity for. Both are cheap to
 //! produce: pipe two hand-built payloads into `serve hook` with a real session
 //! id - a SessionStart, then a PreToolUse - and the log holds a served item and
 //! a refusal, exactly as a real session leaves them. What a hand-fed payload
@@ -27,7 +26,7 @@
 //! on a line: any command can mention an id. Copies of one line (same `uuid`)
 //! count once; two different calls under one id are never attested.
 //!
-//! RECORDED ONCE (X3, N8). Transcripts are deleted after about 30 days, so the
+//! RECORDED ONCE. Transcripts are deleted after about 30 days, so the
 //! answer is written to the log the first time it can be given - at every Stop
 //! of the session (`record_refusal_verifications`), one `gate_stood_aside` by
 //! actor `attester` per refusal (`model::store::record_refusal_verification`).

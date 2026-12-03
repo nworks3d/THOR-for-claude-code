@@ -71,8 +71,8 @@ pub fn cause_in_words(exit_code: i64, stderr: &str) -> &'static str {
 
 /// How close in time, in milliseconds, a hook of another program must have
 /// failed with the same exit code for a THOR failure to count as host-wide.
-/// the PC was suspending, a THOR hook and a node hook
-/// failed in the same second with exit 66 and no output.
+/// A machine going to sleep makes a THOR hook and a hook of another program
+/// fail in the same second with exit 66 and no output.
 pub const HOST_WIDE_WINDOW_MS: i64 = 2_000;
 
 /// An exit-66 failure with no stderr that took less than this many
@@ -103,7 +103,9 @@ const POWER_LOG_LIMIT: std::time::Duration = std::time::Duration::from_millis(25
 /// be read in time, it answers false: today's behaviour. (Linux is skipped on
 /// purpose: `last -x` output has no format worth trusting for a few seconds.)
 pub fn machine_was_stopping_near(unix: i64) -> bool {
-    if !cfg!(windows) {
+    // The unit tests never read the event log of the machine they run on; the
+    // decision itself is tested through `faults_in_file_with`.
+    if cfg!(test) || !cfg!(windows) {
         return false;
     }
     let from = crate::time::iso8601_from_unix(unix - POWER_EVENT_WINDOW_SECS);
@@ -548,8 +550,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("C--Users-someone-dev-demo");
         std::fs::create_dir_all(&project).unwrap();
+        // The Stop reads the real clock, so the failure is as young as the clock allows.
         let now = crate::time::now_unix();
-        let line = failure_line_at(OURS, 126, "", "toolu-last", &crate::time::iso8601_from_unix(now - 1));
+        let line = failure_line_at(OURS, 126, "", "toolu-last", &crate::time::iso8601_from_unix(now));
         std::fs::write(project.join(format!("{SESSION}.jsonl")), line + "\n").unwrap();
         let db = dir.path().join("thor.db");
         let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
@@ -635,8 +638,8 @@ mod tests {
         faults_in_file_with(&file, &|_| false).into_iter().map(|s| (s.fault.tool_use_id, s.fault.host_wide)).collect()
     }
 
-    /// 18:43:28 local: Windows logged a shutdown (event 1074) in the
-    /// very second a lone THOR hook failed with exit 66. No other hook failed.
+    /// Windows logged a shutdown (event 1074) in the very second a lone THOR hook
+    /// failed with exit 66, and no other hook failed: the machine's log decides.
     #[test]
     fn a_lone_failure_beside_a_logged_shutdown_is_host_wide() {
         let dir = tempfile::tempdir().unwrap();
@@ -676,9 +679,8 @@ mod tests {
         );
     }
 
-    /// 04:18Z: the PC was suspending, three THOR hooks and a node
-    /// hook failed in the same second with exit 66 and no output. That is the
-    /// machine, not THOR.
+    /// Two THOR hooks and a node hook failed in the same second with exit 66 and
+    /// no output: that is the machine going to sleep, not THOR.
     #[test]
     fn a_thor_failure_beside_another_programs_failure_in_the_same_second_is_host_wide() {
         let lines = [

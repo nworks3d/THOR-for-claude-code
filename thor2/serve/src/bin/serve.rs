@@ -681,11 +681,11 @@ fn main() {
 // -------------------------------------------------------- human-facing CLI
 
 fn open_store_or_die(db_path: &Path) -> EventStore {
- match EventStore::new(db_path) {
- Ok(store) => store,
- Err(e) => {
- eprintln!("could not open store at {}: {e}", db_path.display());
- std::process::exit(1);
- }
- }
+    match EventStore::new(db_path) {
+        Ok(store) => store,
+        Err(e) => {
+            eprintln!("could not open store at {}: {e}", db_path.display());
+            std::process::exit(1);
+        }
+    }
 }
