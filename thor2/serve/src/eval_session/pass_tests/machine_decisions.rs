@@ -130,7 +130,7 @@ fn one_point_per_project_wide_blocker() {
     assert_eq!(start.frozen.batch(), &[] as &[String]);
     assert_eq!(start.frozen.a4_list(), &[] as &[String]);
 
-    let points = model::store::open_points(&fx.store, Some("gamma"));
+    let points = model::store::open_points(&fx.store, Some("gamma")).unwrap();
     assert_eq!(points.len(), 1, "one point for the whole project: {points:?}");
     let point = &points[0];
     assert_eq!(point.id, "open-no-working-copy-gamma");
@@ -187,8 +187,8 @@ fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     assert_eq!(outcome_of(&start, "glob-rel"), MachineOutcome::Blocked);
     assert!(start.frozen.batch().is_empty() && start.frozen.a4_list().is_empty(), "{:?} {:?}", start.frozen.batch(), start.frozen.a4_list());
     // One point for the whole store, in no project.
-    assert!(model::store::open_points(&fx.store, Some("beta")).is_empty(), "not beta's own point");
-    let points = model::store::open_points(&fx.store, None);
+    assert!(model::store::open_points(&fx.store, Some("beta")).unwrap().is_empty(), "not beta's own point");
+    let points = model::store::open_points(&fx.store, None).unwrap();
     let point = points.iter().find(|p| p.id == model::store::GLOBAL_RULES_POINT_ID).unwrap_or_else(|| panic!("{points:?}"));
     assert_eq!((point.subject.as_deref(), point.blocker.as_deref()), (Some(model::store::GLOBAL_RULES_SUBJECT), Some("no-working-copy")));
     assert!(!point.text.contains("'glob-abs'") && point.text.contains("'glob-rel'"), "{}", point.text);
@@ -303,7 +303,7 @@ fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
     let start = fx.start(S1, "alpha");
     assert_eq!(outcome_of(&start, "plan-here"), MachineOutcome::Blocked, "{:?}", item_of(&start, "plan-here"));
     assert!(start.frozen.batch().is_empty() && start.frozen.a4_list().is_empty(), "{:?} {:?}", start.frozen.batch(), start.frozen.a4_list());
-    let points = model::store::open_points(&fx.store, Some("alpha"));
+    let points = model::store::open_points(&fx.store, Some("alpha")).unwrap();
     let point = points.iter().find(|p| p.machine && p.id.starts_with("open-anchor-full-")).unwrap_or_else(|| panic!("{points:?}"));
     assert_eq!((point.subject.as_deref(), point.blocker.as_deref()), (Some("files/PLAN.md"), Some("anchor-full")));
     assert!(point.text.contains("'plan-here'") && point.text.contains("files/PLAN.md"), "{}", point.text);
@@ -364,7 +364,7 @@ fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_e
     }
     assert!(detail.contains("\"value\": \"files/PLAN.md\""), "then the binding that names the file: {detail}");
     assert!(!detail.contains("owner decides"), "{detail}");
-    let points = model::store::open_points(&fx.store, Some("alpha"));
+    let points = model::store::open_points(&fx.store, Some("alpha")).unwrap();
     assert!(!points.iter().any(|p| p.id.starts_with("open-anchor-full-")), "no point for the owner: {points:?}");
     assert!(start_note(&start).contains("'plan-note-a' (no severity, no check"), "{}", start_note(&start));
     assert!(model::store::settlement(&fx.store, "plan-here", None).is_owed(), "owed by the agent, not held by THOR");
@@ -397,13 +397,13 @@ fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     };
     let body = model::store::canonical_body(&old).unwrap();
     fx.store.append_event(S1, S1, model::store::EVAL_MACHINE_ACTOR, EventKind::FactCreated, old_id, None, &body).unwrap();
-    assert!(model::store::is_machine_point(&fx.store, old_id), "fixture sanity: THOR's own point");
+    assert!(model::store::is_machine_point(&fx.store, old_id).unwrap(), "fixture sanity: THOR's own point");
 
     let start = fx.start(S2, "beta");
     let machine = start.frozen.machine.clone().unwrap();
     assert_eq!(machine.points.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec![model::store::GLOBAL_RULES_POINT_ID]);
     assert!(machine.points_closed.iter().any(|(id, why)| id == old_id && why.contains("replaced by THOR's one store-wide point")), "{:?}", machine.points_closed);
-    assert!(model::store::open_points(&fx.store, Some("beta")).is_empty(), "the old point is closed");
+    assert!(model::store::open_points(&fx.store, Some("beta")).unwrap().is_empty(), "the old point is closed");
 }
 
 /// G14.4, second half, and R14.5: once the folder is registered, the next
@@ -423,7 +423,7 @@ fn point_is_retracted_by_the_machine_when_its_subject_settles() {
     let second = fx.start(S2, "gamma");
     let machine = second.frozen.machine.clone().unwrap();
     assert_eq!(machine.points_closed, vec![("open-no-working-copy-gamma".to_string(), "the working copy is registered now".to_string())]);
-    assert!(machine.points.is_empty() && model::store::open_points(&fx.store, Some("gamma")).is_empty(), "no point remains");
+    assert!(machine.points.is_empty() && model::store::open_points(&fx.store, Some("gamma")).unwrap().is_empty(), "no point remains");
     let closing = fx.events_of("open-no-working-copy-gamma").pop().unwrap();
     assert_eq!((closing.kind, closing.actor.as_str()), (EventKind::FactRetracted, "eval-machine"));
     assert!(closing.body.contains("the working copy is registered now"), "{}", closing.body);

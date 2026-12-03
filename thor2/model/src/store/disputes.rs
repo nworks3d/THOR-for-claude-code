@@ -132,10 +132,11 @@ pub struct DisputeItem {
 /// list (`carried`): oldest first, the left-over ones before the rest. A
 /// dispute is "answered" once the agent revised the rule with a reason after
 /// it was written (`dispute_answered_since`); one that has been replaced by a
-/// check is no dispute any more and is not listed.
-pub fn unverified_disputes(store: &EventStore, project: &str, since: i64, carried: &[String]) -> Vec<DisputeItem> {
+/// check is no dispute any more and is not listed. An unreadable log
+/// is an error.
+pub fn unverified_disputes(store: &EventStore, project: &str, since: i64, carried: &[String]) -> anyhow::Result<Vec<DisputeItem>> {
     let mut found: Vec<(Option<usize>, i64, DisputeItem)> = Vec::new();
-    for (id, item) in live_items_for_listing(store) {
+    for (id, item) in all_live_items(store)? {
         if !item.kind.can_fire() || !project_applies_to(item.project.as_deref(), Some(project)) {
             continue;
         }
@@ -144,7 +145,7 @@ pub fn unverified_disputes(store: &EventStore, project: &str, since: i64, carrie
         if arguments.is_empty() {
             continue;
         }
-        let Ok(events) = store.get_events_by_entity(&id) else { continue };
+        let events = store.get_events_by_entity(&id)?;
         let Some(last) = events.iter().rev().find(|e| matches!(trial_of(e), Ok(Some(_)))).map(|e| e.seq) else { continue };
         let origin = dispute_origin(&events, last);
         let left_over = carried.iter().position(|c| *c == id);
@@ -171,28 +172,29 @@ pub fn unverified_disputes(store: &EventStore, project: &str, since: i64, carrie
         }
         .then_with(|| a.2.id.cmp(&b.2.id))
     });
-    found.into_iter().map(|(_, _, item)| item).collect()
+    Ok(found.into_iter().map(|(_, _, item)| item).collect())
 }
 
 /// The dispute on `id`, frozen on `start`'s dispute list, in words, when it
 /// is still to be answered: `None` once the rule is gone, off the rule track,
 /// carries no dispute any more (a check replaced it), or the agent revised it
 /// with a reason after the start. What the filing gate holds a report to.
-pub(super) fn dispute_owed(store: &EventStore, id: &str, start: &EvaluationStart) -> Option<String> {
-    let item = show(store, id).ok()?;
+pub(super) fn dispute_owed(store: &EventStore, id: &str, start: &EvaluationStart) -> anyhow::Result<Option<String>> {
+    // Read the log first: an unreadable one is an error here, not "no such rule".
+    let events = store.get_events_by_entity(id)?;
+    let Ok(item) = show(store, id) else { return Ok(None) };
     if !item.kind.can_fire() {
-        return None;
+        return Ok(None);
     }
-    let record = current_record(store, id)?;
+    let Some(record) = current_record(store, id) else { return Ok(None) };
     let arguments = dispute_arguments(record.fields());
     if arguments.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let events = store.get_events_by_entity(id).ok()?;
     if dispute_answered_since(&events, start.frozen.started_seq).is_some() {
-        return None;
+        return Ok(None);
     }
-    Some(format!("a dispute ({}) nobody has verified", dispute_in_words(&arguments)))
+    Ok(Some(format!("a dispute ({}) nobody has verified", dispute_in_words(&arguments))))
 }
 
 /// A dispute's arguments in words: "may_change ['version'], legitimate_calls ['a call']".
@@ -209,12 +211,15 @@ pub fn dispute_in_words(arguments: &[(String, Vec<String>)]) -> String {
 
 /// The disputes on `start`'s frozen dispute list that are still to be
 /// answered, each with its reason in words, in the order they were frozen.
-pub fn evaluation_frozen_disputes_owed(store: &EventStore, start: &EvaluationStart) -> Vec<(String, String)> {
-    start
-        .frozen
-        .dispute_list()
-        .iter()
-        .filter(|d| credited_to_other_session(store, start, &d.id).is_none())
-        .filter_map(|d| dispute_owed(store, &d.id, start).map(|why| (d.id.clone(), why)))
-        .collect()
+pub fn evaluation_frozen_disputes_owed(store: &EventStore, start: &EvaluationStart) -> anyhow::Result<Vec<(String, String)>> {
+    let mut owed = Vec::new();
+    for dispute in start.frozen.dispute_list() {
+        if credited_to_other_session(store, start, &dispute.id)?.is_some() {
+            continue;
+        }
+        if let Some(why) = dispute_owed(store, &dispute.id, start)? {
+            owed.push((dispute.id.clone(), why));
+        }
+    }
+    Ok(owed)
 }

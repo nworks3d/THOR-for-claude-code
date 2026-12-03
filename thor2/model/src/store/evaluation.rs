@@ -41,12 +41,18 @@ pub(super) fn start_of_event(event: &Event) -> Option<EvaluationStart> {
 /// closing writes pass it as the parent of their revise, so a writer that got in
 /// between the read and the write turns the call into a conflict instead of a
 /// second batch or close stacked silently on top.
-fn single_head(events: &[Event], id: &str) -> Result<String, WriteError> {
+pub(super) fn single_head(events: &[Event], id: &str) -> Result<String, WriteError> {
     let heads = thor_core::cas::compute_head_sets(events);
     let set = heads.get(id).filter(|set| set.heads.len() == 1);
     set.and_then(|set| set.heads.iter().next().cloned())
         .ok_or_else(|| WriteError::Store(anyhow::anyhow!("'{id}' has no single current head on this log")))
 }
+/// The revise that batches, voids or supersedes a start record, written on the head the
+/// caller read: a writer that got in since is a conflict, never a second revise on top.
+pub(super) fn append_closing(store: &mut EventStore, actor: &str, session: &str, id: &str, head_seen: &str, body: &str) -> Result<Event, WriteError> {
+    store.append_mutate_checked(session, session, actor, EventKind::FactRevised, id, Some(head_seen), body).map_err(WriteError::Store)
+}
+
 /// Every start record in `events` (created and revised events of start
 /// records, in log order), each with the lists its record holds NOW: a later
 /// `fact_revised` by `eval-machine` on the same record - the batch record, or
@@ -88,7 +94,26 @@ pub(super) fn starts_in(events: &[Event]) -> Vec<EvaluationStart> {
 pub fn frozen_now(store: &EventStore, session: &str, project: &str, started_by: &str, started_unix: i64) -> Option<Frozen> {
     let started_seq = store.log_tip().ok()?;
     let outranked = outranked_places(store, project).ok()?;
-    let judged = evaluation_judgement_candidates(store, Some(project), session, started_seq);
+    let judged = evaluation_judgement_candidates(store, Some(project), session, started_seq).ok()?;
+    let listed = judgement_list_cap(judged.ids.len());
+    let judgement: Vec<String> = judged.ids.iter().take(listed).cloned().collect();
+    let reread = evaluation_reread_list(store, Some(project), started_unix, started_seq).ok()?;
+    // The project's own points, then THOR's store-wide one, which every
+    // project's evaluation holds the rules with no project by.
+    let open_points: Vec<String> = open_points(store, Some(project))
+        .ok()?
+        .into_iter()
+        .chain(open_points(store, None).ok()?.into_iter().filter(|p| p.machine))
+        .map(|p| p.id)
+        .collect();
+    let mut fired = session_firings(store, session, &judgement, started_seq).ok()?;
+    // An item on the list that this session never saw fire: where it fired
+    // in the project's other sessions, so it can be judged with context.
+    let elsewhere: Vec<String> = judgement.iter().filter(|id| !fired.contains_key(*id)).cloned().collect();
+    fired.extend(other_session_firings(store, session, project, &elsewhere, started_seq).ok()?);
+    if judgement.len() > FIRED_FULL_LIST_MAX {
+        fired.values_mut().for_each(|f| f.triggers.truncate(1));
+    }
     Some(Frozen {
         session: session.to_string(),
         project: project.to_string(),
@@ -96,38 +121,20 @@ pub fn frozen_now(store: &EventStore, session: &str, project: &str, started_by: 
         started_by: started_by.to_string(),
         started_unix,
         prev_report_seq: newest_counting_evaluation_seq(store, Some(project)),
-        judgement: judged.ids.iter().take(judgement_list_cap(judged.ids.len())).cloned().collect(),
-        judgement_later: judged.ids.len() - judged.ids.len().min(judgement_list_cap(judged.ids.len())),
-        reread: evaluation_reread_list(store, Some(project), started_unix, started_seq),
+        judgement_later: judged.ids.len() - listed.min(judged.ids.len()),
+        judgement,
+        reread,
         batch: None,
         batch_later: 0,
         a4_list: None,
-        // The project's own points, then THOR's store-wide one, which every
-        // project's evaluation holds the rules with no project by.
-        open_points: open_points(store, Some(project))
-            .into_iter()
-            .chain(open_points(store, None).into_iter().filter(|p| p.machine))
-            .map(|p| p.id)
-            .collect(),
+        open_points,
         machine: None,
         void: None,
         superseded: None,
-        fired: BTreeMap::new(),
+        fired,
         outranked,
         report_id: String::new(),
         said: None,
-    })
-    .map(|mut frozen| {
-        let mut fired = session_firings(store, session, &frozen.judgement, started_seq);
-        // An item on the list that this session never saw fire: where it fired
-        // in the project's other sessions, so it can be judged with context.
-        let elsewhere: Vec<String> = frozen.judgement.iter().filter(|id| !fired.contains_key(*id)).cloned().collect();
-        fired.extend(other_session_firings(store, session, project, &elsewhere, started_seq));
-        if frozen.judgement.len() > FIRED_FULL_LIST_MAX {
-            fired.values_mut().for_each(|f| f.triggers.truncate(1));
-        }
-        frozen.fired = fired;
-        frozen
     })
 }
 
@@ -244,9 +251,7 @@ pub fn record_evaluation_batch(
     frozen.machine = Some(machine);
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
-    let event = store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
-        .map_err(WriteError::Store)?;
+    let event = append_closing(store, name, &frozen.session, &start.id, &head, &body)?;
     Ok(EvaluationStart { id: current.id, seq: current.seq, frozen, batch_seq: Some(event.seq) })
 }
 
@@ -283,9 +288,7 @@ pub fn record_evaluation_void(
     frozen.void = Some(void.clone());
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
-    store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
-        .map_err(WriteError::Store)?;
+    append_closing(store, name, &frozen.session, &start.id, &head, &body)?;
     Ok(EvaluationStart { frozen, ..current })
 }
 
@@ -323,9 +326,7 @@ pub fn record_evaluation_superseded(
     frozen.superseded = Some(superseded.clone());
     let body = canonical_body(&normalized(&item)).map_err(WriteError::Serialize)?;
     let body = body_with_frozen(&body, &frozen).map_err(WriteError::Serialize)?;
-    store
-        .append_mutate_checked(&frozen.session, &frozen.session, name, EventKind::FactRevised, &start.id, Some(&head), &body)
-        .map_err(WriteError::Store)?;
+    append_closing(store, name, &frozen.session, &start.id, &head, &body)?;
     Ok(EvaluationStart { frozen, ..current })
 }
 

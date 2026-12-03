@@ -1,6 +1,6 @@
 use super::*;
 
-// ------------------------------------ a project's registered working copy (A2, Z3)
+// ------------------------------------ a project's registered working copy
 //
 // Where a project's checkout lives on this machine, written by the installer
 // only: as the trailing `"root"`/`"root_at"` keys of the project's own record
@@ -121,7 +121,7 @@ pub fn declare_project_record_for(
 /// Register (or move) the working copy on an existing project record: one
 /// `fact_revised` event whose body is the record exactly as it stands, with
 /// `root` and `root_at` spliced on. The one revise entry point that ever
-/// writes a `"root"` key (X5). Nothing about the item itself changes, so the
+/// writes a `"root"` key. Nothing about the item itself changes, so the
 /// write gate has nothing new to judge; the fence decides who may write.
 pub fn revise_project_root(
     store: &mut EventStore,

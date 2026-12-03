@@ -1,11 +1,10 @@
 use super::*;
 
-// GROUND 7 WAS HERE, AND THE DATA KILLED IT.
+// NO GATE REQUIRES A TARGET TO BE NAMED IN THE ITEM'S OWN SENTENCE.
 //
-// The rule was "a Target must be named in the item's own sentence, otherwise
-// the binding is noise". It was reasoned, not measured. Run over 2962 real
-// extracted items it refused 566 of them (19%), and every sampled refusal was
-// a correctly bound, useful item:
+// Such a rule ("otherwise the binding is noise") was reasoned, not measured. Run
+// over 2962 real extracted items it would refuse 566 of them (19%), and every
+// sampled refusal was a correctly bound, useful item:
 //
 //   target lib/analyze.js <- "Capt machine-volumes op de safe envelope."
 //   target consumer-orders.test.js
@@ -15,20 +14,19 @@ use super::*;
 //
 // A sentence delivered AT a file does not repeat that file's name - supplying
 // that context is what delivery is for, and "hier" is a correct way to write it.
-// Meanwhile the failure this rule guarded against was already measured on the
-// same corpus: of 143 anchored notes exactly 1 pointed somewhere wrong (0.7%),
-// and that one had a vague anchor, not a wrong path. Refusing 19% to prevent
-// 0.7% is a bad trade, and a first widening attempt (accept the file name
-// alone) recovered only 92 of the 566 - the shape of the rule was wrong, not
-// its strictness.
+// The failure such a rule would guard against is rare: of 143 anchored notes on the
+// same corpus exactly 1 pointed somewhere wrong (0.7%), and that one had a vague
+// anchor, not a wrong path. Refusing 19% to prevent 0.7% is a bad trade, and
+// accepting the file name alone would still refuse 474 of the 566 - the shape of
+// the rule is wrong, not its strictness.
 //
-// R9 says a compensating mechanism is a reported design failure, so this is not
-// patched with an exception list. It is removed, and the numbers are in
-// RESULTS.md. Ground 8 stays: a binding that matches EVERYTHING is a real
-// failure, and it caught 7 real cases on the same run.
+// CONTRACT R9 says a compensating mechanism is a reported design failure, so no
+// exception list is added. The numbers are in RESULTS.md. Ground 8 holds: a
+// binding that matches EVERYTHING is a real failure, and it caught 7 real cases
+// on the same run.
 //
-// What ground 7 was groping for still exists, but it is the opposite test and
-// it is not mechanical: erase the target name from a sentence that does carry
+// The test that does catch a noise binding is the opposite one and is not
+// mechanical: erase the target name from a sentence that does carry
 // it, and if the sentence stays true and complete, the binding is noise. That
 // needs a model, so it belongs in the extraction contract, not in a write gate.
 

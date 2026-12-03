@@ -183,24 +183,25 @@ pub(crate) fn a4_call(store: &EventStore, id: &str) -> String {
 /// plainly that it is NOT, and prints the line the start note shows for it
 /// with its exits (a demotion's two exits, a batch item's fix and call).
 /// `None` when no open evaluation of the item's project owes it.
-pub fn still_owed(store: &EventStore, item: &Item) -> Option<String> {
-    let project = model::normalize::normalize_project(item.project.as_deref())?;
+pub fn still_owed(store: &EventStore, item: &Item) -> anyhow::Result<Option<String>> {
+    let Some(project) = model::normalize::normalize_project(item.project.as_deref()) else { return Ok(None) };
     let now = crate::time::now_unix();
     for start in model::store::open_evaluation_starts_of_project(store, &project, now) {
-        if !model::store::evaluation_frozen_batch_owed(store, &start).iter().any(|(id, _)| id == &item.id) {
+        let owed = model::store::evaluation_frozen_batch_owed(store, &start)?;
+        if !owed.iter().any(|(id, _)| id == &item.id) {
             continue;
         }
         let line = start.frozen.machine.as_ref().and_then(|m| m.items.iter().find(|i| i.id == item.id));
         let why = line.map(|i| i.detail.trim_end_matches('.').to_string()).unwrap_or_default();
         let call = line.and_then(|i| i.call.clone()).unwrap_or_else(|| agent_call(&item.id));
-        return Some(format!(
+        return Ok(Some(format!(
             "NOTHING WAS SETTLED, '{id}' IS STILL OWED: this call changed nothing a trial reads, so it is still on the batch of the evaluation started at log position {n} (THOR's record '{record}'). What its line says: {why}. The call that settles it: {call}",
             id = item.id,
             n = start.frozen.started_seq,
             record = start.id
-        ));
+        )));
     }
-    None
+    Ok(None)
 }
 
 pub(crate) fn machine_item(id: &str, outcome: MachineOutcome, detail: String) -> MachineItem {

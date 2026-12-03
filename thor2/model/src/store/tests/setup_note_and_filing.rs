@@ -197,7 +197,7 @@ fn evaluation_report_filing_succeeds_once_judgement_debt_is_paid_down() {
     let light = light_command_rule("owed-2", "p");
     declare_noted(&mut store, &light);
     serve_n(&mut store, "owed-2", ASSISTANT_DELIVERY_ACTOR, JUDGEMENT_DEBT_AFTER);
-    // Attested: only such a verdict clears anything (D9).
+    // Attested: only such a verdict clears anything.
     mark_verified(&mut store, "owed-2", "s", true);
 
     let start = record_start(&mut store, "s", "p");
@@ -291,7 +291,7 @@ fn an_item_that_fired_only_in_another_session_of_the_project_is_listed_and_holds
     let mut skipped = eval_report("eval-w-2", "w");
     skipped.tags.push("not-judgeable:elsewhere:the firing context is not enough to judge it".to_string());
     file_in(&mut store, &skipped, &start).expect("a not-judgeable tag with a reason settles it for this filing");
-    assert_eq!(judgement_debt_in_project(&store, Some("w")), vec!["elsewhere".to_string()], "it stays owed store-wide");
+    assert_eq!(judgement_debt_in_project(&store, Some("w")).unwrap(), vec!["elsewhere".to_string()], "it stays owed store-wide");
 }
 
 /// An item that fired only in sessions that worked in ANOTHER project is
@@ -305,13 +305,13 @@ fn an_item_that_fired_only_in_another_project_is_not_listed() {
     declare_noted(&mut store, &light_command_rule("only-q", "q"));
     serve_in(&mut store, "q-session", "only-q", 1);
     serve_in_at_a_place(&mut store, "q-session", "everywhere", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(evaluation_judgement_list(&store, Some("w"), "this-session", i64::MAX), Vec::<String>::new());
+    assert_eq!(evaluation_judgement_list(&store, Some("w"), "this-session", i64::MAX).unwrap(), Vec::<String>::new());
     let start = record_start(&mut store, "this-session", "w");
     file_in(&mut store, &eval_report("eval-w-1", "w"), &start).expect("nothing of project w is owed");
     // The same global item, once a session that worked in w was served it too, is.
     declare_noted(&mut store, &light_command_rule("own-w", "w"));
     serve_in(&mut store, "q-session", "own-w", 1);
-    assert_eq!(evaluation_judgement_list(&store, Some("w"), "this-session", i64::MAX), ["everywhere"]);
+    assert_eq!(evaluation_judgement_list(&store, Some("w"), "this-session", i64::MAX).unwrap(), ["everywhere"]);
 }
 
 /// What this session saw fire comes first, then the most-served; five at
@@ -327,9 +327,9 @@ fn the_list_keeps_this_sessions_items_first_and_stops_at_five() {
         declare_noted(&mut store, &light_command_rule(&format!("theirs-{n}"), "pr"));
         serve_in_at_a_place(&mut store, "t", &format!("theirs-{n}"), JUDGEMENT_DEBT_AFTER + 5 + n);
     }
-    let list = evaluation_judgement_list(&store, Some("pr"), "s", i64::MAX);
+    let list = evaluation_judgement_list(&store, Some("pr"), "s", i64::MAX).unwrap();
     assert_eq!(list, ["mine-0", "mine-1", "mine-2", "theirs-3", "theirs-2"], "{list:?}");
-    assert_eq!(judgement_debt_in_project(&store, Some("pr")).len(), 7, "the rest stays owed store-wide");
+    assert_eq!(judgement_debt_in_project(&store, Some("pr")).unwrap().len(), 7, "the rest stays owed store-wide");
 }
 
 /// A fact counts ONCE PER SESSION toward the 40 that make a verdict
@@ -345,10 +345,10 @@ fn a_fact_counts_once_per_session_toward_the_debt_and_the_frozen_list() {
         store.append_event("busy", "busy", ASSISTANT_DELIVERY_ACTOR, EventKind::ItemServed, "one-session", None, "{}").unwrap();
     }
     serve_in(&mut store, "busy", "many-sessions", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(served_since_last_verdict_local(&store).get("one-session"), Some(&1));
-    assert_eq!(served_since_last_verdict_local(&store).get("many-sessions"), Some(&JUDGEMENT_DEBT_AFTER));
-    assert_eq!(judgement_debt_in_project(&store, Some("o")), vec!["many-sessions".to_string()]);
-    assert_eq!(evaluation_judgement_list(&store, Some("o"), "busy", i64::MAX), vec!["many-sessions".to_string()]);
+    assert_eq!(served_since_last_verdict_local(&store).unwrap().get("one-session"), Some(&1));
+    assert_eq!(served_since_last_verdict_local(&store).unwrap().get("many-sessions"), Some(&JUDGEMENT_DEBT_AFTER));
+    assert_eq!(judgement_debt_in_project(&store, Some("o")).unwrap(), vec!["many-sessions".to_string()]);
+    assert_eq!(evaluation_judgement_list(&store, Some("o"), "busy", i64::MAX).unwrap(), vec!["many-sessions".to_string()]);
 }
 
 /// The list is fixed when the evaluation starts: an item pushed over the
@@ -394,10 +394,10 @@ fn a_skip_with_a_reason_settles_an_item_for_this_filing_only() {
     let mut honest = eval_report("eval-n-1", "n");
     honest.tags.push(format!("{NOT_JUDGEABLE_TAG_PREFIX}unsure:it fired on a grep of a log I never opened"));
     file_in(&mut store, &honest, &start).expect("an honest skip settles it for this filing");
-    assert!(judgement_debt_in_project(&store, Some("n")).contains(&"unsure".to_string()), "and it stays owed store-wide");
+    assert!(judgement_debt_in_project(&store, Some("n")).unwrap().contains(&"unsure".to_string()), "and it stays owed store-wide");
 }
 
-/// R15.1/R15.2 at the store: a write that files an evaluation report
+/// At the store: a write that files an evaluation report
 /// with NO filing context - the model CLI, a replica's drain, a one-off
 /// binary, the tool server on a side door - is REFUSED, never waived.
 /// Without the gate it would be stored, and its receipt would say "no

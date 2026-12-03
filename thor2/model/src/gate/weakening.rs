@@ -201,9 +201,9 @@ fn binding_removed(before: &[Binding], updated: &[Binding]) -> bool {
 /// one sentence saying why - because a `revise` this powerful was the one
 /// write left with no reason at all. the
 /// shapes are `weakenings_widened`'s, for EVERY Rule/Orientation, light and
-/// checkless included (A6): choosing no severity and no check is no way out,
+/// checkless included: choosing no severity and no check is no way out,
 /// and a rule moved to a kind that never fires (a Report) is taken off the
-/// rule track exactly like a retract (D16).
+/// rule track exactly like a retract.
 ///
 /// Why: `retract` has always
 /// demanded a reason (`store::retract`); `revise` never did, and ground 9
@@ -323,7 +323,7 @@ fn anchor_removed(before: &[Binding], updated: &[Binding]) -> bool {
 /// - severity lowered or cleared;
 /// - the kind changed to one that can never fire (a Report above all): it is
 ///   never tried and never fires, so this takes the rule off the rule track
-///   exactly like a retract (D16).
+///   exactly like a retract.
 ///
 /// A shape `weakenings` already names is listed once, in its words. The
 /// ground of the two tracks: `revise_weakening` reads this.

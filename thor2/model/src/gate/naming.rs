@@ -346,7 +346,7 @@ pub fn check_names_its_literals(item: &Item, file: Option<&str>) -> Result<(), R
 /// THE A4 GROUND: a Rule or
 /// Orientation whose check names a literal its own text does not name is
 /// refused - but only by a write that attaches or changes that check, or
-/// whose text change makes a literal that WAS named unnamed (K23). A write
+/// whose text change makes a literal that WAS named unnamed. A write
 /// that leaves both alone (a pin, an unpin, a tag, an unrelated text edit)
 /// never refuses on an older failure: it lands, and the trial leaves the
 /// item undecided with the reason.

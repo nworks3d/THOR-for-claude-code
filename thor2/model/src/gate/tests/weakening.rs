@@ -27,7 +27,7 @@ fn checked_item() -> Item {
 
 /// A LIGHT item with no check has nothing the NARROW shapes protect
 /// (`weakenings`) - but the ground reads
-/// `weakenings_widened` for every Rule/Orientation (A6): choosing no
+/// `weakenings_widened` for every Rule/Orientation: choosing no
 /// severity and no check is no way out. Lowering its severity now owes
 /// a because like any other weakening; narrowing its scope stays free.
 #[test]

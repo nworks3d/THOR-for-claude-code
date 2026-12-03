@@ -329,7 +329,7 @@ fn a_shell_serve_mark_neither_clears_debt_nor_shrinks_a_list() {
     let mut s = Session::new(tmp.path());
     fired_rule(&s.db, "listed-a", WRITING_SESSION, 40);
     fired_rule(&s.db, "listed-b", WRITING_SESSION, 40);
-    let owed = |db: &std::path::Path| model::store::judgement_debt_in_project(&EventStore::open_existing(db).unwrap(), Some("demo"));
+    let owed = |db: &std::path::Path| model::store::judgement_debt_in_project(&EventStore::open_existing(db).unwrap(), Some("demo")).unwrap();
     assert!(owed(&s.db).contains(&"listed-a".to_string()), "fixture sanity: {:?}", owed(&s.db));
     let asked = s.stop();
     assert!(!asked.contains("listed-a"), "no Stop asks for a verdict any more (step 28): {asked}");
@@ -672,5 +672,5 @@ fn a_forged_owner_witness_is_refused_and_the_hook_will_not_write_it() {
     assert!(refused.starts_with("REFUSED") && refused.contains("useful mark in the last 90 days"), "{refused}");
     assert!(model::store::show(&EventStore::open_existing(&s.db).unwrap(), id).unwrap().bindings.contains(&Binding::Always));
     // Nothing was taken down, so nothing is listed.
-    assert!(model::store::tool_unpins(&EventStore::open_existing(&s.db).unwrap(), 0, i64::MAX).is_empty());
+    assert!(model::store::tool_unpins(&EventStore::open_existing(&s.db).unwrap(), 0, i64::MAX).unwrap().is_empty());
 }

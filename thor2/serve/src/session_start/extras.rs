@@ -264,11 +264,17 @@ pub(crate) fn assemble_extras(shared: SharedExtras, project: ProjectExtras) -> V
 /// banner that says so. Nothing is refused over it. The call site never
 /// shows this to a subagent.
 pub(crate) fn open_points_session_start_note(store: &thor_core::event_store::EventStore, project: Option<&str>, line_is_due: &dyn Fn(&str) -> bool) -> Option<String> {
-    let points = model::store::open_points(store, project);
+    let points = match model::store::open_points(store, project) {
+        Ok(points) => points,
+        Err(error) => return Some(format!("[THOR] open points could not be read: {error}")),
+    };
     if points.is_empty() {
         return None;
     }
-    let queue = project.map(|p| model::store::owner_queue(store, p)).unwrap_or_default();
+    let queue = match project.map(|p| model::store::owner_queue(store, p)).transpose() {
+        Ok(queue) => queue.unwrap_or_default(),
+        Err(error) => return Some(format!("[THOR] the owner queue could not be read: {error}")),
+    };
     let mut lines: Vec<String> = project.and_then(|p| model::store::owner_queue_banner(p, queue.len())).into_iter().collect();
     // The count line is shown once a day per project (`serve::notices`); the
     // banner above it, when the owner's budget is over, is shown every time.

@@ -199,7 +199,7 @@ fn g6_2_a_reason_tag_never_changes_the_verdict() {
     declare_tried(&mut store, &item, &sealed(&item, RecordedVerdict::RuleWired));
     let mut tagged = item.clone();
     tagged.tags = vec![TEETH_PROVEN_TAG.to_string(), "gotcha".to_string()];
-    // The store refuses the label outright (K16)...
+    // The store refuses the label outright...
     let err = revise(&mut store, "s", "l", "a", &item, &tagged).unwrap_err();
     assert!(err.to_string().contains("which only THOR's own trial writes"), "{err}");
     // ...and a label an older binary wrote changes nothing either.

@@ -122,9 +122,9 @@ pub fn revise(existing: &Item, updated: &Item) -> Result<(), Refusal> {
 // The retract-time gate. `declare`/`revise` above never call this and this
 // never calls them: retracting is a different act, the same way `archive` is
 // (see `store::retract`'s own doc comment) - it gets its own door rather than
-// a ground bolted onto `declare_inner`. Until now that door carried one rule
-// only ("a reason is required"), enforced in `store::retract` itself. This is
-// the first case that needed a real ground behind it too.
+// a ground bolted onto `declare_inner`. The rule "a reason is required" is
+// enforced in `store::retract` itself; the grounds below are the retract door's
+// other rules.
 
 /// GROUND 27: retracting the seeded first-session note
 /// (`crate::store::SETUP_NOTE_ID`, seeded by `ops::install::

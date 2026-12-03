@@ -148,7 +148,7 @@ fn serve_in_sessions(store: &mut EventStore, id: &str, session_id: &str, times: 
 fn judgement_list(db: &Path, session_id: &str) -> Vec<String> {
     let store = EventStore::new(db).unwrap();
     let tip = store.get_next_seq().unwrap();
-    model::store::evaluation_judgement_list(&store, None, session_id, tip)
+    model::store::evaluation_judgement_list(&store, None, session_id, tip).unwrap()
 }
 
 #[test]

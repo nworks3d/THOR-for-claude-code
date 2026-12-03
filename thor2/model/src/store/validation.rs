@@ -354,11 +354,11 @@ pub fn carried_by_valid_evaluations(store: &EventStore, project: &str, subject: 
     carriers_of(store, project, subject, until).len()
 }
 
-/// The carrying sessions in words, "session S1 S2 (agent a1)": each with the
-/// date its filing's result was written. Past `CARRIERS_NAMED` carriers it gives
-/// the count and names only the last ones
-/// ("127 valid evaluation(s), the last 3: session..."), so the open point's
-/// text and doctor's owner queue line never grow with every evaluation.
+/// The carrying sessions in words, "session S1 on <date> (agent a1)", each with
+/// the date its filing was written. Past `CARRIERS_NAMED` carriers it gives the
+/// count and names only the last ones ("127 valid evaluation(s), the last 3:
+/// session ..."), so the open point's text and doctor's owner queue line do not
+/// grow with every evaluation.
 pub fn carriers_in_words(carriers: &[Carrier]) -> String {
     let one = |c: &Carrier| {
         let agent = c.agent.as_deref().map(|a| format!(" (agent {})", plain(a))).unwrap_or_default();
@@ -404,9 +404,9 @@ pub const OPEN_POINTS_OWNER_BUDGET: usize = 8;
 /// THOR's own open points of `project` that wait on the OWNER: live,
 /// and their subject carried by at least one valid evaluation. Each comes
 /// with its carriers, oldest first.
-pub fn owner_queue(store: &EventStore, project: &str) -> Vec<(OpenPoint, Vec<Carrier>)> {
+pub fn owner_queue(store: &EventStore, project: &str) -> anyhow::Result<Vec<(OpenPoint, Vec<Carrier>)>> {
     let validations = evaluation_validations(store);
-    open_points(store, Some(project))
+    Ok(open_points(store, Some(project))?
         .into_iter()
         .filter(|p| p.machine)
         .filter_map(|p| {
@@ -415,24 +415,24 @@ pub fn owner_queue(store: &EventStore, project: &str) -> Vec<(OpenPoint, Vec<Car
             let carriers = carriers_in(&validations, by_project, subject, i64::MAX);
             (!carriers.is_empty()).then_some((p, carriers))
         })
-        .collect()
+        .collect())
 }
 
 /// THOR's own store-wide open points that wait on the owner: the
 /// one point of the rules with no project, when it is live and a valid
 /// evaluation of any project was filed while it held. Counted once, here,
 /// and against no project's `OPEN_POINTS_OWNER_BUDGET`.
-pub fn store_wide_owner_queue(store: &EventStore) -> Vec<(OpenPoint, Vec<Carrier>)> {
+pub fn store_wide_owner_queue(store: &EventStore) -> anyhow::Result<Vec<(OpenPoint, Vec<Carrier>)>> {
     let points: Vec<OpenPoint> =
-        open_points(store, None).into_iter().filter(|p| p.machine && p.subject.as_deref() == Some(GLOBAL_RULES_SUBJECT)).collect();
+        open_points(store, None)?.into_iter().filter(|p| p.machine && p.subject.as_deref() == Some(GLOBAL_RULES_SUBJECT)).collect();
     if points.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let carriers = carriers_in(&evaluation_validations(store), None, GLOBAL_RULES_SUBJECT, i64::MAX);
     if carriers.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    points.into_iter().map(|p| (p, carriers.clone())).collect()
+    Ok(points.into_iter().map(|p| (p, carriers.clone())).collect())
 }
 
 /// The line that opens the owner's own session start - and doctor, and a

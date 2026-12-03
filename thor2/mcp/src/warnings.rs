@@ -58,7 +58,10 @@ pub(crate) fn with_warnings(
         }
         // A global write is gated against other globals only; say so when the
         // place it lands on is already full in a registered project.
-        notes.extend(model::store::global_write_crowded_in_projects(store, item, existing));
+        match model::store::global_write_crowded_in_projects(store, item, existing) {
+            Ok(note) => notes.extend(note),
+            Err(error) => notes.push(format!("Whether this global write lands on a full place in a project could not be checked: the log cannot be read ({error}).")),
+        }
         notes.extend(unreachable_anchor_notes(store, corpus, item, existing));
         // A subject that has notes but no folder of its own: the same plain line the prompt hook gives.
         if let Some(project) = item.project.as_deref().filter(|_| item.kind.can_fire()) {

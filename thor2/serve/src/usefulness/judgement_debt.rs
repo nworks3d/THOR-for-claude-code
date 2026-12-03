@@ -83,7 +83,7 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// Stop that verifies it.
 pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
     let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
-    let attested = model::store::attested_write_seqs(store);
+    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
     // Counted once per session: the sessions served since the last
     // verdict, and only the firings that still count (`counted_sessions`).
     let mut servings: HashMap<String, Vec<(i64, String)>> = HashMap::new();
@@ -98,7 +98,15 @@ pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
             _ => {}
         }
     }
-    servings.into_iter().map(|(id, list)| { let n = model::store::counted_sessions(store, &id, &list).len(); (id, n) }).collect()
+    servings
+        .into_iter()
+        .map(|(id, list)| {
+            // A log that cannot be read counts every session, as before the bindings were checked.
+            let n = model::store::counted_sessions(store, &id, &list)
+                .map_or_else(|_| list.iter().map(|(_, s)| s).collect::<std::collections::HashSet<_>>().len(), |sessions| sessions.len());
+            (id, n)
+        })
+        .collect()
 }
 
 /// How many verdicts (`ItemMarkedUseful`/`ItemMarkedNoise`) on the log have
@@ -107,7 +115,7 @@ pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
 /// names this count, so a verdict that cleared nothing is never silent.
 pub fn unattested_verdicts(store: &EventStore) -> usize {
     let Ok(events) = store.firings_and_verdicts() else { return 0 };
-    let attested = model::store::attested_write_seqs(store);
+    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
     events
         .iter()
         .filter(|(seq, kind, ..)| {
@@ -208,7 +216,7 @@ pub(crate) fn owed_items(store: &EventStore) -> Vec<Owed> {
     // An item silenced at every place it fired since its last verdict can never
     // fire again there, so no evaluation can list it: it owes nothing.
     let decay = crate::decay::DecayContext::load(store);
-    let attested = model::store::attested_write_seqs(store);
+    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
     candidates
         .into_iter()
         .filter(|o| !live_by_id.get(o.id.as_str()).is_some_and(|li| silenced_wherever_it_fired(store, &decay, &attested, &li.item)))

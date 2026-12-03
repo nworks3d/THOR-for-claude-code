@@ -311,7 +311,7 @@ pub fn something_to_judge(store: &EventStore, project: &str, session: &str, now_
     if !frozen.judgement.is_empty() || !frozen.reread.is_empty() || !frozen.outranked.is_empty() {
         return true;
     }
-    if !model::store::unverified_disputes(store, project, frozen.prev_report_seq, &[]).is_empty() {
+    if model::store::unverified_disputes(store, project, frozen.prev_report_seq, &[]).map_or(true, |disputes| !disputes.is_empty()) {
         return true;
     }
     if crate::live::live_items(store)

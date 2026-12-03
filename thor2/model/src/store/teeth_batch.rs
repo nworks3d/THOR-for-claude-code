@@ -49,7 +49,7 @@ pub struct TeethBatch {
 /// needs the agent), and what the filing gate falls back to for a scope with
 /// no start record.
 pub fn evaluation_teeth_batch(store: &EventStore, project: Option<&str>) -> anyhow::Result<TeethBatch> {
-    teeth_batch_since(store, project, newest_evaluation_report_seq(store, project))
+    teeth_batch_since(store, project, newest_evaluation_report_seq(store, project)?)
 }
 
 /// The kinds of event that WRITE an item (create, correct, settle a

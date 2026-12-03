@@ -1,6 +1,6 @@
 use super::*;
 
-/// R8.21: a text change written by a bin through `revise` - on a note, or
+/// A text change written by a bin through `revise` - on a note, or
 /// on a wired rule - leaves the item undecided with no `teeth:` label.
 #[test]
 fn r8_21_a_bin_text_change_leaves_a_note_or_a_wired_rule_undecided_and_unlabelled() {
@@ -27,7 +27,7 @@ fn r8_21_a_bin_text_change_leaves_a_note_or_a_wired_rule_undecided_and_unlabelle
     assert!(!head_tags(&store, "bin-wired").iter().any(|t| t.starts_with(TEETH_TAG_PREFIX)));
 }
 
-/// R8.20: a direct `revise` (as a bin would do it) that keeps `teeth:note`
+/// A direct `revise` (as a bin would do it) that keeps `teeth:note`
 /// and adds a forbidden check is refused with the note-track sentence.
 #[test]
 fn r8_20_a_bin_hanging_a_check_on_a_note_is_refused() {
@@ -44,7 +44,7 @@ fn r8_20_a_bin_hanging_a_check_on_a_note_is_refused() {
     assert!(show(&store, "bin-hang").unwrap().check.is_none(), "nothing written");
 }
 
-/// K16 and R8.22: a `teeth:` label no record implies is refused on
+/// A `teeth:` label no record implies is refused on
 /// declare and on revise; the record that implies it lets it in; a
 /// label the head already carries is not new; removing one is allowed.
 #[test]
@@ -81,7 +81,7 @@ fn k16_a_teeth_label_needs_the_record_that_implies_it() {
     revise(&mut store, "s", "l", "a", &carried, &removed).expect("removing a label is always allowed");
 }
 
-/// R8.25 (D16): revising a wired rule into a Report is taken off the rule
+/// Revising a wired rule into a Report is taken off the rule
 /// track - refused without a because, landing with one.
 #[test]
 fn r8_25_moving_a_wired_rule_to_a_report_needs_a_because() {
@@ -112,7 +112,7 @@ fn r8_25_moving_a_wired_rule_to_a_report_needs_a_because() {
     assert_eq!(show(&store, "to-report").unwrap().kind, Kind::Report);
 }
 
-/// R8.17 at the store: a refused write is one `GateRefused` by
+/// At the store: a refused write is one `GateRefused` by
 /// `teeth-write` on the id - head-neutral, the item does not exist, and
 /// only THOR's `teeth-write` actor may record one.
 #[test]
@@ -189,10 +189,10 @@ fn no_code_reads_the_old_check_needle() {
     assert_eq!(found, Vec::<String>::new());
 }
 
-// ------------------------------------------ old contains stock (Q24)
+// ------------------------------------------ old contains stock
 
 /// A rule bound to NOTES.md whose contains check keeps 'keep me' there,
-/// while its text never names the literal - the old stock Q24 is about.
+/// while its text never names the literal - the old stock the mark is about.
 fn old_contains_rule(id: &str) -> Item {
     Item {
         id: id.to_string(),
@@ -224,7 +224,7 @@ fn retest_actor() -> SystemActor {
     SystemActor::new(RETEST_ACTOR)
 }
 
-/// THE CUTOFF NEVER MOVES (Q24, 2): recorded once by THOR's retest; a
+/// THE CUTOFF NEVER MOVES: recorded once by THOR's retest; a
 /// second call, a later raw record on the same id, or a record claiming a
 /// point after its own place in the log changes nothing. If any of these
 /// could move it, this test fails.
@@ -365,7 +365,7 @@ fn old_stock_record(rule: &Item, mark: OldContainsStock) -> TrialRecord {
     TrialRecord::seal(fields)
 }
 
-/// THE MARK IS THOR'S (Q24, 3): a record carrying it is refused from a
+/// THE MARK IS THOR'S: a record carrying it is refused from a
 /// declare, and from every writer of a revise but THOR's retest - nothing
 /// is written. Only the retest's own write lands.
 #[test]
@@ -397,7 +397,7 @@ fn a_record_carrying_the_old_stock_mark_is_refused_from_every_writer_but_the_ret
     assert_eq!(log.last().unwrap().a4_old_stock.as_ref(), Some(&mark), "the step shows the fragment it guards");
 }
 
-/// THE MARK COUNTS ONLY WHILE THE LOG BEARS IT OUT (Q24, 4): a tags-only
+/// THE MARK COUNTS ONLY WHILE THE LOG BEARS IT OUT: a tags-only
 /// revise keeps it; a revise of the text ends it for good, even one that
 /// carries no record and a later one that puts the text back; and with no
 /// recorded cutoff it never counts.

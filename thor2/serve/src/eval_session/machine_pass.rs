@@ -8,7 +8,7 @@ use super::*;
 /// subject a blocker holds, closed with a derived reason once the blocker no
 /// longer holds. It never writes the batch record: `decide` does, from what
 /// this returns. `box_secs` is only recorded.
-pub fn machine_pass(store: &mut EventStore, project: &str, start: &EvaluationStart, deadline: Instant, box_secs: u64) -> Passed {
+pub fn machine_pass(store: &mut EventStore, project: &str, start: &EvaluationStart, deadline: Instant, box_secs: u64) -> anyhow::Result<Passed> {
     machine_pass_until(store, project, start, box_secs, &mut |_| Instant::now() >= deadline)
 }
 
@@ -19,7 +19,7 @@ pub(crate) fn machine_pass_until(
     start: &EvaluationStart,
     box_secs: u64,
     stop: &mut dyn FnMut(usize) -> bool,
-) -> Passed {
+) -> anyhow::Result<Passed> {
     let db = store.path();
     let session = start.frozen.session.clone();
     let corpus = Corpus::load(store);
@@ -81,9 +81,9 @@ pub(crate) fn machine_pass_until(
     // closed when its blocker no longer holds, kept when it does (the pass
     // may not have reached its rules). The project's own points, and THOR's
     // store-wide one for the rules with no project.
-    let earlier: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))
+    let earlier: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))?
         .into_iter()
-        .chain(model::store::open_points(store, None))
+        .chain(model::store::open_points(store, None)?)
         .filter(|p| p.machine)
         .collect();
     for point in earlier {
@@ -121,7 +121,7 @@ pub(crate) fn machine_pass_until(
         .and_then(|previous| previous.frozen.machine)
         .map(|previous| previous.disputes_later_ids)
         .unwrap_or_default();
-    let disputes = model::store::unverified_disputes(store, project, start.frozen.prev_report_seq, &carried);
+    let disputes = model::store::unverified_disputes(store, project, start.frozen.prev_report_seq, &carried)?;
     crate::trace::point("pass: disputes read");
     machine.disputes_later_ids = disputes.iter().skip(model::store::EVALUATION_DISPUTE_LIST).map(|d| d.id.clone()).collect();
     machine.disputes = disputes.into_iter().take(model::store::EVALUATION_DISPUTE_LIST).collect();
@@ -182,5 +182,5 @@ pub(crate) fn machine_pass_until(
     let naming = of(MachineOutcome::A4Only);
     let batch: Vec<String> = needing.iter().take(model::store::EVALUATION_TEETH_BATCH).cloned().collect();
     let a4_list: Vec<String> = naming.iter().take(model::store::EVALUATION_A4_LIST).cloned().collect();
-    Passed { batch_later: needing.len() - batch.len(), batch, a4_list, machine }
+    Ok(Passed { batch_later: needing.len() - batch.len(), batch, a4_list, machine })
 }

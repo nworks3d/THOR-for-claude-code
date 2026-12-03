@@ -101,11 +101,12 @@ pub(crate) fn point_text_of(store: &EventStore, project: &str, blocker: &Blocker
         }
         Blocker::AnchorFull { path } => {
             let anchor = model::item::Binding::Target { kind: model::item::TargetKind::Path, value: path.clone() };
-            let occupants = rules
-                .iter()
-                .find_map(|id| model::store::show(store, id).ok())
-                .and_then(|item| model::store::full_place_occupants(store, &item, &anchor))
-                .unwrap_or_default();
+            let read = rules.iter().find_map(|id| model::store::show(store, id).ok()).map(|item| model::store::full_place_occupants(store, &item, &anchor));
+            let occupants = match read {
+                Some(Ok(Some(occupants))) => occupants,
+                Some(Ok(None)) | None => Vec::new(),
+                Some(Err(error)) => return format!("THOR's own open point: {path} cannot be described now: the log cannot be read ({error})."),
+            };
             let shown = occupants.iter().map(|(id, text)| format!("'{id}' ({})", first_words(text))).collect::<Vec<_>>().join("; ");
             // This point exists only while no fact on the place
             // honestly gives way - every one a heavier rule whose check can
@@ -218,9 +219,9 @@ pub(crate) const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives wa
 /// the session's work. Written under the agent's session id
 /// a retraction by eval-machine under a headless agent's session), it read as
 /// something that session did. It is written under `MACHINE_SESSION`.
-pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> Vec<String> {
+pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> anyhow::Result<Vec<String>> {
     let session = MACHINE_SESSION;
-    let stale: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))
+    let stale: Vec<model::store::OpenPoint> = model::store::open_points(store, Some(project))?
         .into_iter()
         .filter(|p| p.machine && p.blocker.as_deref() == Some("anchor-full") && p.text.contains(OLD_ANCHOR_FULL_TEXT))
         .collect();
@@ -242,5 +243,5 @@ pub fn refresh_old_anchor_full_points(store: &mut EventStore, project: &str) -> 
             done.push(point.id);
         }
     }
-    done
+    Ok(done)
 }

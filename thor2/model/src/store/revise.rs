@@ -126,7 +126,7 @@ pub fn revise_because_scoped<'a>(
 /// comes through here: `gate::revise_weakening` (every widened weakening
 /// needs a because), `gate::a4_ground` (a check whose literal the text does
 /// not name, when this write attaches or changes it or unnames it),
-/// `old_stock_ground` (THOR's old-stock mark, Q24, only from its retest),
+/// `old_stock_ground` (THOR's old-stock mark, only from its retest),
 /// `teeth_tag_ground` (a new `teeth:` label only with the record that
 /// implies it), and `without_stale_teeth_tags` (a revise that changes what a
 /// trial tried, with no record, drops every old label).
@@ -196,7 +196,7 @@ pub fn revise_tried_scoped<'a>(
         .map_err(WriteError::Store)
 }
 
-/// THE K16 GROUND: a `teeth:` tag that is new on this write - not
+/// THE TEETH-LABEL GROUND: a `teeth:` tag that is new on this write - not
 /// carried by the head it replaces - is refused unless the write carries a
 /// trial record whose verdict implies exactly that tag. Removing a tag is
 /// always allowed. The label is only a readable copy of the record, so a
@@ -220,7 +220,7 @@ pub(super) fn teeth_tag_ground(before: Option<&Item>, updated: &Item, trial: Opt
     Ok(())
 }
 
-/// THE Q24 FENCE: a trial record carrying THOR's old-stock mark
+/// THE OLD-STOCK FENCE: a trial record carrying THOR's old-stock mark
 /// (`TrialFields::a4_old_stock`) is written only by THOR's own retest, on an
 /// item that already exists - never by a declare, and never by any other
 /// writer, a write tool's own trial included. `actor` is the name `fence`
@@ -245,7 +245,7 @@ pub(super) fn old_stock_ground(actor: Option<&str>, trial: Option<&TrialRecord>)
 
 /// The one `teeth:` label a trial record implies: proven with evidence,
 /// wired, or note - none while an A4 failure keeps the verdict undecided,
-/// unless THOR's retest counted it as old contains stock (Q24).
+/// unless THOR's retest counted it as old contains stock.
 pub(super) fn implied_teeth_tag(record: &TrialRecord) -> Option<&'static str> {
     let fields = record.fields();
     if !fields.a4.is_empty() && fields.a4_old_stock.is_none() {

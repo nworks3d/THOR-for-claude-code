@@ -129,35 +129,35 @@ pub(super) fn severity_word(severity: Option<crate::item::Severity>) -> &'static
 /// The live facts sitting on `binding` for `item`, when that place is already
 /// full - `item::MAX_ITEMS` or more of them, the count `capacity` refuses a new
 /// claimant by (`full_reliable_anchor`) - as (id, text); `None` while it has
-/// room (also when the log cannot be read: the write gate itself, `capacity`, reads with `?`
-/// and refuses). A Path, Dir or Command target only: the places a write is refused for.
-pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) -> Option<Vec<(String, String)>> {
+/// room. An unreadable log is an error: `None` would read as "room". A Path, Dir or Command
+/// target only: the places a write is refused for.
+pub fn full_place_occupants(store: &EventStore, item: &Item, binding: &Binding) -> anyhow::Result<Option<Vec<(String, String)>>> {
     if !matches!(
         binding,
         Binding::Target { kind: crate::item::TargetKind::Path | crate::item::TargetKind::Dir | crate::item::TargetKind::Command, .. }
     ) {
-        return None;
+        return Ok(None);
     }
-    let candidates = all_live_items(store).ok()?;
+    let candidates = all_live_items(store)?;
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
-    (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.text.clone())).collect())
+    Ok((rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.text.clone())).collect()))
 }
 
 /// The live facts sitting on a full `binding` for `item`, as whole items -
 /// `full_place_occupants` with everything a reader needs to choose which one
 /// gives way.
-pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> Option<Vec<(String, Item)>> {
+pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> anyhow::Result<Option<Vec<(String, Item)>>> {
     if !matches!(
         binding,
         Binding::Target { kind: crate::item::TargetKind::Path | crate::item::TargetKind::Dir | crate::item::TargetKind::Command, .. }
     ) {
-        return None;
+        return Ok(None);
     }
-    let candidates = all_live_items(store).ok()?;
+    let candidates = all_live_items(store)?;
     let _root = crate::normalize::scoped_match_root(project_root_for(store, item.project.as_deref()));
     let rivals = pool_rivals(&candidates, item, binding);
-    (rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.clone())).collect())
+    Ok((rivals.len() >= crate::item::MAX_ITEMS).then(|| rivals.into_iter().map(|(id, other)| (id.clone(), other.clone())).collect()))
 }
 
 /// An informing note for a GLOBAL Rule/Orientation written onto a place that is
@@ -177,9 +177,9 @@ pub fn full_place_items(store: &EventStore, item: &Item, binding: &Binding) -> O
 /// Only a binding the previous version did not already carry as a global item
 /// is asked about, as `full_reliable_anchor` does; a Moment or an Always binding
 /// is never a countable place.
-pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previous: Option<&Item>) -> Option<String> {
+pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previous: Option<&Item>) -> anyhow::Result<Option<String>> {
     if item.project.is_some() || !item.kind.can_fire() {
-        return None;
+        return Ok(None);
     }
     let previously_global: &[Binding] = match previous {
         Some(prev) if prev.project.is_none() => prev.bindings.as_slice(),
@@ -196,9 +196,9 @@ pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previou
         })
         .collect();
     if bindings.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let candidates = all_live_items(store).ok()?;
+    let candidates = all_live_items(store)?;
     let projects: std::collections::BTreeSet<&str> = candidates
         .iter()
         .filter_map(|(_, other)| other.project.as_deref())
@@ -221,9 +221,9 @@ pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previou
         }
     }
     if lines.is_empty() {
-        return None;
+        return Ok(None);
     }
-    Some(format!(
+    Ok(Some(format!(
         "this is a GLOBAL item, and the write gate compares a global write only with other globals. \
          Counted per registered project, it lands on a place that is already full: {}. A block shows {} \
          at most, so there it may be outranked and not shown. Nothing was refused. To make room, fold \
@@ -232,7 +232,7 @@ pub fn global_write_crowded_in_projects(store: &EventStore, item: &Item, previou
          `serve why --command <anchor>` or `--file <anchor>` from inside that project shows the real block.",
         lines.join("; "),
         crate::item::MAX_ITEMS
-    ))
+    )))
 }
 
 /// One fact on a full place, as the agent needs it to choose which gives way.
@@ -276,10 +276,11 @@ pub struct FullPlace {
 impl FullPlace {
     /// The place `binding` names for `item`, when it is full - `None` while it
     /// has room.
-    pub fn of(store: &EventStore, item: &Item, path: &str) -> Option<FullPlace> {
+    pub fn of(store: &EventStore, item: &Item, path: &str) -> anyhow::Result<Option<FullPlace>> {
         let anchor = Binding::Target { kind: crate::item::TargetKind::Path, value: path.to_string() };
         let rank = crate::item::severity_rank(item.severity);
-        let occupants: Vec<Occupant> = full_place_items(store, item, &anchor)?
+        let Some(items) = full_place_items(store, item, &anchor)? else { return Ok(None) };
+        let occupants: Vec<Occupant> = items
             .into_iter()
             .map(|(id, other)| {
                 // The trial's own verdict, never `settlement`: settlement reads
@@ -289,7 +290,7 @@ impl FullPlace {
             })
             .collect();
         let honest_exit = occupants.iter().any(|o| !o.refusing || crate::item::severity_rank(o.severity) >= rank);
-        Some(FullPlace { path: path.to_string(), occupants, honest_exit })
+        Ok(Some(FullPlace { path: path.to_string(), occupants, honest_exit }))
     }
 
     /// The agent's line for rule `rule_id`: every occupant, the three honest
@@ -477,16 +478,16 @@ pub fn outranked_places(store: &EventStore, project: &str) -> anyhow::Result<Vec
 /// A place settles only by work on the occupants (a fold, a move, a retract:
 /// the count drops to what a block shows); a place that lost its honest exit
 /// since the start is no longer owed. Writes to the frozen occupants are
-/// judged by the same door check as every frozen item (`frozen_ids`). The filing gate reads the
-/// log first and refuses on one it cannot read, so an unreadable log never reads as "settled" there.
-pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) -> Vec<(String, Vec<String>)> {
+/// judged by the same door check as every frozen item (`frozen_ids`). An unreadable log is an
+/// error, never "settled".
+pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) -> anyhow::Result<Vec<(String, Vec<String>)>> {
     if start.frozen.outranked.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let candidates = live_items_for_listing(store);
+    let candidates = all_live_items(store)?;
     let project = start.frozen.project.as_str();
     let _root = crate::normalize::scoped_match_root(project_root_for(store, Some(project)));
-    start
+    Ok(start
         .frozen
         .outranked
         .iter()
@@ -500,5 +501,5 @@ pub fn evaluation_outranked_owed(store: &EventStore, start: &EvaluationStart) ->
             (rivals.len() > crate::item::MAX_ITEMS && place_has_an_honest_exit(store, &rivals))
                 .then(|| (place.label(), rivals.iter().map(|(id, _)| id.clone()).collect()))
         })
-        .collect()
+        .collect())
 }

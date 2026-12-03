@@ -1,6 +1,6 @@
 use super::*;
 
-/// THE LEAK THIS CLOSES (D1): the reserved names were refused by one
+/// THE LEAK THIS CLOSES: the reserved names were refused by one
 /// binary at a time, so any other caller of this module could write as
 /// `eval-machine`. Now every public write function refuses a reserved
 /// name passed as a plain string, before anything is read or appended -
@@ -60,7 +60,7 @@ fn a_reserved_actor_is_refused_at_the_store() {
     assert_eq!(head.actor, reserved);
 }
 
-/// THE LEAK THIS CLOSES (D2): a retract through the tool server would
+/// THE LEAK THIS CLOSES: a retract through the tool server would
 /// tombstone a project's record, and a tombstone can never be revised, so
 /// no registration could ever land again. Every event on a reserved id
 /// by any other actor - an ordinary name, or THOR's own token under the

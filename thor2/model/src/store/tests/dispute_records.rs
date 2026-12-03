@@ -1,6 +1,6 @@
 use super::*;
 
-/// Field test 11: the TEETH sentence left out the rules tried again and
+/// The TEETH sentence left out the rules tried again and
 /// left as they were, so "tried 36" listed parts that summed to 35. Every
 /// outcome the pass can record has a part in the sentence.
 #[test]
@@ -52,7 +52,7 @@ fn the_teeth_sentence_parts_add_up_to_the_number_tried() {
     assert!(line.contains("5 tried again and left as they were"), "{line}");
 }
 
-/// B1: the machine section is a pure function of the log truncated at F.
+/// The machine section is a pure function of the log truncated at F.
 /// The filed report records what the false-block sweep found at the start,
 /// beside the proxy that cannot see it - and nothing when it found nothing.
 #[test]

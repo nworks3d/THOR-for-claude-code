@@ -298,7 +298,7 @@ fn assert_clean_first_evaluation(store: &EventStore, start: &model::store::Evalu
     let machine = start.frozen.machine.clone().unwrap();
     let detail: Vec<String> = machine.items.iter().filter(|i| i.outcome == model::store::MachineOutcome::NeedsAgent).map(|i| format!("{}: {}", i.id, i.detail)).collect();
     assert!(start.frozen.batch().is_empty() && start.frozen.a4_list().is_empty(), "batch {:?} a4 {:?}: {detail:?}", start.frozen.batch(), start.frozen.a4_list());
-    assert!(model::store::evaluation_frozen_batch_owed(store, start).is_empty(), "nothing holds the first report");
+    assert!(model::store::evaluation_frozen_batch_owed(store, start).unwrap().is_empty(), "nothing holds the first report");
     assert!(!machine.items.iter().any(|i| i.id == model::store::ORDER_NOTE_ID), "the tidy note is not an evaluation item");
 }
 

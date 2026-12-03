@@ -182,14 +182,20 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
     let store = EventStore::open_existing(db).ok()?;
     let mut projects: Vec<String> = serve::live::live_items(&store)
         .into_iter()
-        .filter(|li| model::store::is_machine_point(&store, &li.id))
+        .filter(|li| model::store::is_machine_point(&store, &li.id).unwrap_or(true))
         .filter_map(|li| li.item.project)
         .collect();
     projects.sort();
     projects.dedup();
     let mut out: Vec<String> = Vec::new();
     for project in projects {
-        let queue = model::store::owner_queue(&store, &project);
+        let queue = match model::store::owner_queue(&store, &project) {
+            Ok(queue) => queue,
+            Err(error) => {
+                out.push(format!("owner queue: the owner queue of '{project}' could not be checked: the log cannot be read ({error})"));
+                continue;
+            }
+        };
         if queue.is_empty() {
             continue;
         }
@@ -206,7 +212,14 @@ pub fn owner_queue_line(db: &Path) -> Option<String> {
     }
     // THOR's one store-wide point:
     // counted once here, against no project's budget.
-    for (point, carriers) in model::store::store_wide_owner_queue(&store) {
+    let store_wide = match model::store::store_wide_owner_queue(&store) {
+        Ok(queue) => queue,
+        Err(error) => {
+            out.push(format!("owner queue, the whole memory: could not be checked: the log cannot be read ({error})"));
+            Vec::new()
+        }
+    };
+    for (point, carriers) in store_wide {
         out.push(format!(
             "owner queue, the whole memory: {} - one point for every project's rules with no project, waits on the \
              owner (counted once, in no project's budget) - carried by {}",
@@ -276,7 +289,7 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
     points.sort_by(|a, b| a.id.cmp(&b.id));
     for li in points {
         let project = li.item.project.clone().unwrap_or_else(|| "global".to_string());
-        if model::store::is_machine_point(&store, &li.id) {
+        if model::store::is_machine_point(&store, &li.id).unwrap_or(false) {
             let tagged = |prefix: &str| li.item.tags.iter().find_map(|t| t.strip_prefix(prefix)).unwrap_or("?").to_string();
             machine.push(format!(
                 "{} [{project}] {} - about {}",

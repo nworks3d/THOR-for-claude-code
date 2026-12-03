@@ -44,7 +44,8 @@ pub fn full_file_place(store: &EventStore, item: &Item, root: &Path, path: &str)
     if binds_the_file(item, path) || !root.join(path).exists() {
         return None;
     }
-    crate::store::FullPlace::of(store, item, path)
+    // An unreadable log is no machine blocker: the rule stays owed to the agent (asks more).
+    crate::store::FullPlace::of(store, item, path).ok().flatten()
 }
 
 /// Whether a check reads a file, and so needs a working copy to be tried.
@@ -53,11 +54,11 @@ pub fn is_file_check(check: &Check) -> bool {
 }
 
 /// `Blocker::AnchorFull` for a `path_exists` check on `path` that the rule is
-/// not anchored to (A4 refuses it), when the file is really in the registered
+/// not anchored to (the anchor gate refuses it), when the file is really in the registered
 /// checkout `root` and the one fix - anchoring the rule to it - is refused
 /// because that place already holds the most facts a place ever shows
-/// (`store::full_place_occupants`) and no fact there honestly gives way (step
-/// 26: every occupant is a rule whose check can refuse and is heavier). `None`
+/// (`store::full_place_occupants`) and no fact there honestly gives way (every
+/// occupant is a rule whose check can refuse and is heavier). `None`
 /// for any other state: a file that is gone is a rotten check with a different
 /// fix, and a place with room - or a full one with an honest exit - is the
 /// agent's to make.
@@ -68,13 +69,14 @@ pub fn crowded_path_anchor(store: &EventStore, item: &Item, root: &Path, path: &
 }
 
 /// `full_file_place` for a `path_exists` check on `path` whose literal the
-/// text does not name (A4 refuses it): the full place, its occupants and
+/// text does not name (the anchor gate refuses it): the full place, its occupants and
 /// whether an honest exit exists - `None` while it has room.
 pub fn full_path_place(store: &EventStore, item: &Item, root: &Path, path: &str) -> Option<crate::store::FullPlace> {
     if crate::gate::unnamed_literals(item).is_empty() || !root.join(path).exists() {
         return None;
     }
-    crate::store::FullPlace::of(store, item, path)
+    // An unreadable log is no machine blocker: the rule stays owed to the agent (asks more).
+    crate::store::FullPlace::of(store, item, path).ok().flatten()
 }
 
 /// Whether `path` is absolute on any system THOR runs on: a Windows drive

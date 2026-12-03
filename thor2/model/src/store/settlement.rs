@@ -22,22 +22,21 @@ pub enum Blocker {
     /// A `contains` literal is missing from the registered working tree while
     /// the default branch's HEAD still has it.
     WorkingTreeDiffers { path: String },
-    /// A file check needs a place the rule is not anchored to, and the only way
-    /// to name it (anchor the rule there) is refused because that place
-    /// already holds the most facts a place ever shows, AND no fact there
-    /// honestly gives way: every one is a heavier rule whose check can refuse.
-    /// A full place with an honest exit is the AGENT's to clear - fold, move
-    /// or retract by THOR's rules - never the owner's (`FullPlace`).
+    /// A file check needs a place the rule is not anchored to. Anchoring the rule
+    /// there is refused, because the place already holds as many facts as a place
+    /// ever shows and no fact there can honestly give way: each one is a heavier
+    /// rule whose check can refuse. A full place where a fact can give way is not
+    /// this blocker: the agent clears it by folding, moving or retracting
+    /// (`FullPlace`), and it is never the owner's to clear.
     AnchorFull { path: String },
 }
 
-/// The subject of THOR's open point for rules with NO project whose check
-/// reads a file - `Blocker::NoWorkingCopy { project: GLOBAL_RULES_SUBJECT }`.
-/// Such a rule has no working copy THOR could try its check in, and giving it
-/// a project would narrow a rule meant for every repository, so it is the
-/// machine's blocker, never the agent's fix. "global" never names a project
-/// (`normalize::normalize_project` folds it to none), so it cannot collide
-/// with one.
+/// The subject of THOR's open point for rules that have no project and whose check
+/// reads a file: `Blocker::NoWorkingCopy { project: GLOBAL_RULES_SUBJECT }`.
+/// THOR has no working copy to try such a check in, and giving the rule a project
+/// would narrow a rule meant for every repository, so the agent cannot fix it.
+/// "global" is never a project name (`normalize::normalize_project` folds it to
+/// none), so it cannot collide with a real project.
 pub const GLOBAL_RULES_SUBJECT: &str = "global";
 
 /// The id of THOR's ONE open point for rules with no project held for lack

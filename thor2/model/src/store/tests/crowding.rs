@@ -52,9 +52,9 @@ fn the_judgement_list_holds_at_most_five_items_the_most_served_first() {
         // 10, 11, ... 17 sessions: rule 7 is the most served.
         serve_in(&mut store, "s", &format!("cap-rule-{n}"), JUDGEMENT_DEBT_AFTER + n);
     }
-    let list = evaluation_judgement_list(&store, Some("cap"), "s", i64::MAX);
+    let list = evaluation_judgement_list(&store, Some("cap"), "s", i64::MAX).unwrap();
     assert_eq!(list, ["cap-rule-7", "cap-rule-6", "cap-rule-5", "cap-rule-4", "cap-rule-3"], "{list:?}");
-    assert_eq!(judgement_debt_in_project(&store, Some("cap")).len(), 8, "the rest stays owed store-wide");
+    assert_eq!(judgement_debt_in_project(&store, Some("cap")).unwrap().len(), 8, "the rest stays owed store-wide");
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn items_served_in_equally_many_sessions_are_listed_by_id() {
         declare_noted(&mut store, &light_command_rule(id, "tie"));
         serve_in(&mut store, "s", id, JUDGEMENT_DEBT_AFTER);
     }
-    let list = evaluation_judgement_list(&store, Some("tie"), "s", i64::MAX);
+    let list = evaluation_judgement_list(&store, Some("tie"), "s", i64::MAX).unwrap();
     assert_eq!(list, ["tie-a", "tie-b", "tie-c", "tie-d", "tie-e"], "{list:?}");
 }
 
@@ -75,7 +75,7 @@ fn one_session_short_of_the_threshold_is_not_on_the_list_and_the_threshold_is() 
     declare_noted(&mut store, &light_command_rule("enough", "t"));
     serve_in(&mut store, "s", "short", JUDGEMENT_DEBT_AFTER - 1);
     serve_in(&mut store, "s", "enough", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(evaluation_judgement_list(&store, Some("t"), "s", i64::MAX), ["enough"]);
+    assert_eq!(evaluation_judgement_list(&store, Some("t"), "s", i64::MAX).unwrap(), ["enough"]);
 }
 
 #[test]
@@ -176,12 +176,12 @@ fn a_start_freezes_the_crowded_places_and_a_real_retract_settles_one() {
     assert_eq!(start.frozen.outranked.len(), 1, "{:?}", start.frozen.outranked);
     let ids = frozen_ids(&start);
     assert!(ids.contains(&"crowd-0".to_string()) && ids.contains(&"crowd-5".to_string()), "its occupants are frozen: {ids:?}");
-    assert_eq!(evaluation_outranked_owed(&store, &start).len(), 1);
+    assert_eq!(evaluation_outranked_owed(&store, &start).unwrap().len(), 1);
 
     retract(&mut store, "s", "l", "a", "crowd-5", "stale, the deploy moved to CI", None).unwrap();
-    assert_eq!(evaluation_outranked_owed(&store, &start).len(), 1, "five facts are still more than a block shows");
+    assert_eq!(evaluation_outranked_owed(&store, &start).unwrap().len(), 1, "five facts are still more than a block shows");
     retract(&mut store, "s", "l", "a", "crowd-4", "stale, the deploy moved to CI", None).unwrap();
-    assert!(evaluation_outranked_owed(&store, &start).is_empty(), "four facts fill a block: settled");
+    assert!(evaluation_outranked_owed(&store, &start).unwrap().is_empty(), "four facts fill a block: settled");
 }
 
 // ------------------------------------------- the always place (the session start block)
@@ -308,16 +308,16 @@ fn an_overflowing_session_start_block_is_the_first_crowded_place_and_a_retract_s
 
     let start = record_start(&mut store, "s", "p");
     assert!(start.frozen.outranked[0].always);
-    assert!(evaluation_outranked_owed(&store, &start).iter().any(|(label, _)| label == STANDING_PLACE_LABEL));
+    assert!(evaluation_outranked_owed(&store, &start).unwrap().iter().any(|(label, _)| label == STANDING_PLACE_LABEL));
 
     // Retract until the block fits: settled.
     for n in 0..40 {
-        if !evaluation_outranked_owed(&store, &start).iter().any(|(label, _)| label == STANDING_PLACE_LABEL) {
+        if !evaluation_outranked_owed(&store, &start).unwrap().iter().any(|(label, _)| label == STANDING_PLACE_LABEL) {
             break;
         }
         retract(&mut store, "s", "l", "a", &format!("pin-{n:03}"), "stale, the deploy moved to CI", None).unwrap();
     }
-    assert!(!evaluation_outranked_owed(&store, &start).iter().any(|(label, _)| label == STANDING_PLACE_LABEL));
+    assert!(!evaluation_outranked_owed(&store, &start).unwrap().iter().any(|(label, _)| label == STANDING_PLACE_LABEL));
     assert!(standing_bytes(&store, "p") <= crate::item::STANDING_BLOCK_LIMIT_BYTES);
     assert!(outranked_places(&store, "p").unwrap().iter().all(|p| !p.always), "a block that fits is not listed");
     // A place of another project that holds no pins is never listed for it.
@@ -331,12 +331,12 @@ fn a_move_settles_a_crowded_place_too() {
         put_note_at(&mut store, &format!("move-{n}"), Some("mv"), "deploy.sh");
     }
     let start = record_start(&mut store, "s", "mv");
-    assert_eq!(evaluation_outranked_owed(&store, &start).len(), 1);
+    assert_eq!(evaluation_outranked_owed(&store, &start).unwrap().len(), 1);
     let before = at_path("move-4", Some("mv"), "deploy.sh");
     let mut after = before.clone();
     after.bindings = vec![Binding::Target { kind: TargetKind::Path, value: "scripts/ci.sh".to_string() }];
     revise(&mut store, "s", "l", "a", &before, &after).unwrap();
-    assert!(evaluation_outranked_owed(&store, &start).is_empty());
+    assert!(evaluation_outranked_owed(&store, &start).unwrap().is_empty());
 }
 
 #[test]

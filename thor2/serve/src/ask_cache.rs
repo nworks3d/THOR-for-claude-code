@@ -140,7 +140,10 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
 pub fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
     let (_, owed_in_project) = crate::usefulness::judgement_debt_counts(store, Some(project));
     let started_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
-    let reachable = model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq).ids.len();
+    let reachable = match model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq) {
+        Ok(candidates) => candidates.ids.len(),
+        Err(error) => return format!("The verdict list could not be checked: the log cannot be read ({error})."),
+    };
     let listed = reachable.min(model::store::judgement_list_cap(reachable));
     let unlisted = owed_in_project.saturating_sub(listed);
     let on_list = match listed {

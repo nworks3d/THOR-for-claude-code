@@ -16,12 +16,6 @@ pub(super) fn all_live_items(store: &EventStore) -> anyhow::Result<Vec<(String, 
     }
 }
 
-/// `all_live_items` for a read-only listing that decides no write: an unreadable log lists
-/// nothing. A gate never calls this.
-pub(super) fn live_items_for_listing(store: &EventStore) -> Vec<(String, Item)> {
-    all_live_items(store).unwrap_or_default()
-}
-
 /// Mirrors `serve::project::applies_to` exactly (an item with no project of
 /// its own is global and applies everywhere; one that names a project
 /// applies only inside it) - reimplemented rather than imported for the
@@ -73,12 +67,12 @@ pub(super) fn bindings_changed_at(events: &[Event]) -> i64 {
 ///   A revise that leaves the bindings as they are changes nothing here, so it
 ///   is no way to dodge a verdict. An item with fewer than `JUDGEMENT_DEBT_AFTER`
 ///   sessions is returned as it is: it cannot reach the debt either way.
-pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> HashSet<String> {
+pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]) -> anyhow::Result<HashSet<String>> {
     let all: HashSet<String> = servings.iter().map(|(_, s)| s.clone()).collect();
     if all.len() < JUDGEMENT_DEBT_AFTER {
-        return all;
+        return Ok(all);
     }
-    let Ok(events) = store.get_events_by_entity(id) else { return all };
+    let events = store.get_events_by_entity(id)?;
     let changed = bindings_changed_at(&events);
     let pinned = show(store, id).is_ok_and(|item| item.bindings.iter().any(|b| matches!(b, Binding::Always)));
     let at_session_start: HashSet<i64> = events
@@ -89,11 +83,11 @@ pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]
         })
         .map(|e| e.seq)
         .collect();
-    servings
+    Ok(servings
         .iter()
         .filter(|(seq, _)| *seq >= changed && (pinned || !at_session_start.contains(seq)))
         .map(|(_, session)| session.clone())
-        .collect()
+        .collect())
 }
 
 /// Mirrors `serve::usefulness::served_since_last_verdict` exactly: how many
@@ -101,11 +95,11 @@ pub fn counted_sessions(store: &EventStore, id: &str, servings: &[(i64, String)]
 /// ACTOR`) since its own last ATTESTED verdict (an `ItemMarkedUseful`/
 /// `ItemMarkedNoise` resets the count to zero only when its recorded
 /// verification says it was made through an attested THOR call,
-/// `attested_write_seqs` - D9; from any audience - a verdict is about the
-/// item, not the audience). An unreadable log gives an empty map: a count for a listing.
-pub(super) fn served_since_last_verdict_local(store: &EventStore) -> HashMap<String, usize> {
-    let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
-    let attested = attested_write_seqs(store);
+/// `attested_write_seqs`; from any audience - a verdict is about the
+/// item, not the audience). An unreadable log is an error.
+pub(super) fn served_since_last_verdict_local(store: &EventStore) -> anyhow::Result<HashMap<String, usize>> {
+    let events = store.firings_and_verdicts()?;
+    let attested = attested_write_seqs(store)?;
     // Counted once per session: the sessions served since the last
     // verdict, and only the firings that still count (`counted_sessions`).
     let mut servings: HashMap<String, Vec<(i64, String)>> = HashMap::new();
@@ -120,7 +114,7 @@ pub(super) fn served_since_last_verdict_local(store: &EventStore) -> HashMap<Str
             _ => {}
         }
     }
-    servings.into_iter().map(|(id, list)| { let n = counted_sessions(store, &id, &list).len(); (id, n) }).collect()
+    servings.into_iter().map(|(id, list)| counted_sessions(store, &id, &list).map(|counted| (id, counted.len()))).collect()
 }
 
 /// How many live, non-pinned items THIS project owes a verdict on right now,
@@ -131,9 +125,9 @@ pub(super) fn served_since_last_verdict_local(store: &EventStore) -> HashMap<Str
 /// `evaluation_judgement_owed` below); kept as the store-wide count the
 /// filing receipt reports, so a report that files is still told how much
 /// stays owed elsewhere.
-pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> Vec<String> {
-    let served = served_since_last_verdict_local(store);
-    let live = live_items_for_listing(store);
+pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> anyhow::Result<Vec<String>> {
+    let served = served_since_last_verdict_local(store)?;
+    let live = all_live_items(store)?;
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
     let mut owed: Vec<String> = served
         .into_iter()
@@ -144,7 +138,7 @@ pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> V
         .map(|(id, _)| id)
         .collect();
     owed.sort();
-    owed
+    Ok(owed)
 }
 
 // ------------------------------------------------ the filing context
@@ -158,7 +152,7 @@ pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> V
 // filing call is in the evaluating session's own transcript - so the writer
 // refuses it as the friendly first line.
 //
-// WHAT THE WRITER CAN KNOW (K21, F2). While the filing call runs, its own
+// WHAT THE WRITER CAN KNOW. While the filing call runs, its own
 // tool_result and hook attachment do not exist yet, so the writer never asks
 // for them and never waits. It refuses only on POSITIVE evidence of a side
 // door (`serve::attest::check_call_in_flight`), and it needs the open

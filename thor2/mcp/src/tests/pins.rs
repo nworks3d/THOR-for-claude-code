@@ -302,7 +302,7 @@ async fn a_pinned_note_created_five_days_ago_can_be_retracted_with_a_reason() {
     pinned_note(&srv, "mistake", &five_days_ago).await;
     let reply = try_retract(&srv, "mistake", "made by mistake, it was never meant to be a standing rule").await;
     assert!(reply.starts_with("retracted"), "{reply}");
-    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX);
+    let listed = model::store::tool_unpins(&srv.store.lock().unwrap(), 0, i64::MAX).unwrap();
     assert_eq!(listed.len(), 1);
     assert!(model::store::unpin_line(&listed[0]).contains("no check and no recent use: mistake"), "{listed:?}");
     // A REAL revision a few days ago does count.

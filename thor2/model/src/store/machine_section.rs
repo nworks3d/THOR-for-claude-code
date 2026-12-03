@@ -331,7 +331,15 @@ pub(super) fn machine_section(store: &EventStore, start: &EvaluationStart, filed
 
     // ---- PINNED NOTES TAKEN DOWN THROUGH A TOOL CALL (only when there is one). Every
     // one is listed, whatever its reason: the owner sees what got past the gate.
-    let taken_down = tool_unpins(store, frozen.prev_report_seq, filed_seq);
+    let taken_down = match tool_unpins(store, frozen.prev_report_seq, filed_seq) {
+        Ok(list) => list,
+        Err(error) => {
+            out.push_str(&format!("
+
+PINNED NOTES TAKEN DOWN THROUGH A TOOL CALL: could not be checked ({error})."));
+            Vec::new()
+        }
+    };
     if !taken_down.is_empty() {
         out.push_str(&format!(
             "\n\nPINNED NOTES TAKEN DOWN THROUGH A TOOL CALL since the previous evaluation: {}. Every one is listed for the \

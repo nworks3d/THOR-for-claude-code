@@ -184,7 +184,9 @@ pub(crate) fn filing_context(
             return Err(sentence(taken));
         }
     }
-    if let Some(outside) = model::store::frozen_writes_in_window(store, &start, None).outside.into_iter().next() {
+    let frozen_writes = model::store::frozen_writes_in_window(store, &start, None)
+        .map_err(|error| format!("THOR could not read the log to check what changed during the evaluation, so the report was not filed: {error}"))?;
+    if let Some(outside) = frozen_writes.outside.into_iter().next() {
         serve::eval_session::void(store, &start, &outside);
         return Err(sentence(model::store::changed_behind_refusal(&outside)));
     }
@@ -221,8 +223,9 @@ pub(crate) fn evaluation_receipt(store: &EventStore, item: &Item, ctx: Option<&m
     // 5, D4: three counts, 13 / 140 / 13, because one of them ran an older fold).
     let (_, store_wide) = serve::usefulness::judgement_debt_counts(store, item.project.as_deref());
     // Over the owner's budget of open points: said here too.
-    let queue = item.project.as_deref().and_then(|p| {
-        model::store::owner_queue_banner(p, model::store::owner_queue(store, p).len()).map(|line| format!("\n{line}"))
+    let queue = item.project.as_deref().and_then(|p| match model::store::owner_queue(store, p) {
+        Ok(queue) => model::store::owner_queue_banner(p, queue.len()).map(|line| format!("\n{line}")),
+        Err(error) => Some(format!("\nThe owner queue could not be checked: the log cannot be read ({error}).")),
     });
     let queue = queue.unwrap_or_default();
     let weakened = match m.checks_weakened {

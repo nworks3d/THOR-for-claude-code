@@ -77,16 +77,16 @@ pub struct EvaluationJudgement {
 /// owed store-wide (doctor's judgement debt) and the next evaluation lists the
 /// next ones.
 ///
-/// ONLY ATTESTED VERDICTS RESET A COUNT HERE (D9): a verdict whose recorded
+/// ONLY ATTESTED VERDICTS RESET A COUNT HERE: a verdict whose recorded
 /// verification (`attested_write_seqs`) does not say it came through an
 /// attested THOR call - a `serve mark` from a shell, a side-door client, an
 /// older binary - resets nothing, so it cannot shrink the list before the
 /// evaluation even starts.
-pub fn evaluation_judgement_list(store: &EventStore, project: Option<&str>, session: &str, started_seq: i64) -> Vec<String> {
-    let mut candidates = evaluation_judgement_candidates(store, project, session, started_seq);
+pub fn evaluation_judgement_list(store: &EventStore, project: Option<&str>, session: &str, started_seq: i64) -> anyhow::Result<Vec<String>> {
+    let mut candidates = evaluation_judgement_candidates(store, project, session, started_seq)?;
     let cap = judgement_list_cap(candidates.ids.len());
     candidates.ids.truncate(cap);
-    candidates.ids
+    Ok(candidates.ids)
 }
 
 /// Every note an evaluation of `project` by `session` could list for a verdict
@@ -100,16 +100,16 @@ pub struct JudgementCandidates {
 }
 
 /// The candidates of `evaluation_judgement_list`, uncapped: the set and the
-/// order are exactly the ones its doc comment describes. FAILS OPEN to none.
+/// order are exactly the ones its doc comment describes. An unreadable log is an error.
 pub fn evaluation_judgement_candidates(
     store: &EventStore,
     project: Option<&str>,
     session: &str,
     started_seq: i64,
-) -> JudgementCandidates {
-    let Ok(events) = store.firings_and_verdicts() else { return JudgementCandidates::default() };
-    let attested = attested_write_seqs(store);
-    let live = live_items_for_listing(store);
+) -> anyhow::Result<JudgementCandidates> {
+    let events = store.firings_and_verdicts()?;
+    let attested = attested_write_seqs(store)?;
+    let live = all_live_items(store)?;
     // THE OTHER SESSIONS OF THE PROJECT (`project_sessions_of`): an owed item
     // that fired in one of them since its last verdict is reachable by this
     // evaluation even when this session never saw it fire. (No lower bound
@@ -146,7 +146,7 @@ pub fn evaluation_judgement_candidates(
     let mut fired_here: HashSet<&str> = HashSet::new();
     let mut fired_in_project: HashSet<&str> = HashSet::new();
     for (id, list) in &servings {
-        let counted = counted_sessions(store, id, list);
+        let counted = counted_sessions(store, id, list)?;
         if counted.contains(session) {
             fired_here.insert(id);
         }
@@ -165,7 +165,7 @@ pub fn evaluation_judgement_candidates(
                 .filter(|(id, sessions)| sessions.len() >= JUDGEMENT_DEBT_AFTER && !fired_here.contains(**id) && fired_in_project.contains(**id))
                 .map(|(id, _)| id.to_string())
                 .collect();
-            other_session_firings(store, session, p, &elsewhere_only, started_seq)
+            other_session_firings(store, session, p, &elsewhere_only, started_seq)?
                 .into_iter()
                 .filter(|(_, f)| f.triggers.iter().all(|t| t == FIRED_WITHOUT_TRIGGER))
                 .map(|(id, _)| id)
@@ -215,7 +215,7 @@ pub fn evaluation_judgement_candidates(
             .then_with(|| a.3.cmp(&b.3))
     });
     let fired_here = owed.iter().filter(|o| o.0).count();
-    JudgementCandidates { ids: owed.into_iter().map(|(_, _, _, id)| id).collect(), fired_here }
+    Ok(JudgementCandidates { ids: owed.into_iter().map(|(_, _, _, id)| id).collect(), fired_here })
 }
 
 // ------------------------------------------------ pinned notes to re-read
@@ -288,10 +288,9 @@ pub fn time_after_seq(store: &EventStore, seq: i64) -> Option<i64> {
 /// at the newest of: an evaluation that listed it (the start record's own
 /// time; a void or superseded evaluation does not count), an attested useful
 /// or noise mark of it, and its own last write (a rewrite or a pin is a look
-/// at it, dated by the nearest serving before it). FAILS OPEN to an empty list
-/// on an unreadable log.
-pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started_unix: i64, started_seq: i64) -> Vec<String> {
-    let live = live_items_for_listing(store);
+/// at it, dated by the nearest serving before it). An unreadable log is an error.
+pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started_unix: i64, started_seq: i64) -> anyhow::Result<Vec<String>> {
+    let live = all_live_items(store)?;
     let candidates: Vec<(&String, &Item)> = live
         .iter()
         .filter(|(_, it)| it.kind.can_fire() && it.bindings.iter().any(|b| matches!(b, Binding::Always)))
@@ -299,9 +298,9 @@ pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started
         .map(|(id, it)| (id, it))
         .collect();
     if candidates.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let Ok(firings) = store.firings_and_verdicts() else { return Vec::new() };
+    let firings = store.firings_and_verdicts()?;
     let served: HashSet<&str> = firings
         .iter()
         .filter(|(seq, kind, _, actor, _)| *seq <= started_seq && *kind == EventKind::ItemServed && actor == ASSISTANT_DELIVERY_ACTOR)
@@ -311,31 +310,29 @@ pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started
     // When each pinned note was last LISTED by an evaluation that was not
     // closed as void or superseded.
     let mut reviewed: HashMap<&str, i64> = HashMap::new();
-    if let Ok(events) = store.events_of_kinds(&[EventKind::FactCreated, EventKind::FactRevised], 0) {
-        for start in starts_in(&events) {
-            if start.frozen.void.is_some() || start.frozen.superseded.is_some() || start.seq > started_seq {
-                continue;
-            }
-            for id in &start.frozen.reread {
-                if let Some((known, _)) = candidates.iter().find(|(c, _)| *c == id) {
-                    let at = reviewed.entry(known.as_str()).or_insert(0);
-                    *at = (*at).max(start.frozen.started_unix);
-                }
+    let writes = store.events_of_kinds(&[EventKind::FactCreated, EventKind::FactRevised], 0)?;
+    for start in starts_in(&writes) {
+        if start.frozen.void.is_some() || start.frozen.superseded.is_some() || start.seq > started_seq {
+            continue;
+        }
+        for id in &start.frozen.reread {
+            if let Some((known, _)) = candidates.iter().find(|(c, _)| *c == id) {
+                let at = reviewed.entry(known.as_str()).or_insert(0);
+                *at = (*at).max(start.frozen.started_unix);
             }
         }
     }
     // An attested verdict of it.
-    let attested = attested_write_seqs(store);
-    if let Ok(marks) = store.events_of_kinds(&[EventKind::ItemMarkedUseful, EventKind::ItemMarkedNoise], 0) {
-        for event in marks.iter().filter(|e| e.seq <= started_seq && attested.contains(&e.seq)) {
-            let Some((known, _)) = candidates.iter().find(|(c, _)| **c == event.entity_id) else { continue };
-            let at = serde_json::from_str::<serde_json::Value>(&event.body)
-                .ok()
-                .and_then(|v| v.get("marked_at").and_then(|a| a.as_str()).and_then(crate::served::unix_from_iso8601));
-            if let Some(at) = at {
-                let slot = reviewed.entry(known.as_str()).or_insert(0);
-                *slot = (*slot).max(at);
-            }
+    let attested = attested_write_seqs(store)?;
+    let marks = store.events_of_kinds(&[EventKind::ItemMarkedUseful, EventKind::ItemMarkedNoise], 0)?;
+    for event in marks.iter().filter(|e| e.seq <= started_seq && attested.contains(&e.seq)) {
+        let Some((known, _)) = candidates.iter().find(|(c, _)| **c == event.entity_id) else { continue };
+        let at = serde_json::from_str::<serde_json::Value>(&event.body)
+            .ok()
+            .and_then(|v| v.get("marked_at").and_then(|a| a.as_str()).and_then(crate::served::unix_from_iso8601));
+        if let Some(at) = at {
+            let slot = reviewed.entry(known.as_str()).or_insert(0);
+            *slot = (*slot).max(at);
         }
     }
 
@@ -346,12 +343,14 @@ pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started
             continue;
         }
         // Its own last write: a rewrite (or a pin) is a look at it too.
-        let written = store
-            .get_events_by_entity(id)
-            .ok()
-            .and_then(|events| events.iter().filter(|e| e.seq <= started_seq && writes_the_item(e.kind)).map(|e| e.seq).max())
+        let own_events = store.get_events_by_entity(id)?;
+        let written = own_events
+            .iter()
+            .filter(|e| e.seq <= started_seq && writes_the_item(e.kind))
+            .map(|e| e.seq)
+            .max()
             .and_then(|seq| time_near_seq(store, seq).or_else(|| time_after_seq(store, seq)));
-        let last =[reviewed.get(id.as_str()).copied(), written].into_iter().flatten().max();
+        let last = [reviewed.get(id.as_str()).copied(), written].into_iter().flatten().max();
         if last.is_some_and(|at| started_unix.saturating_sub(at) < min_gap) {
             continue;
         }
@@ -360,7 +359,7 @@ pub fn evaluation_reread_list(store: &EventStore, project: Option<&str>, started
     // Never reviewed first, then the one reviewed longest ago; ties by id.
     due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     due.truncate(EVALUATION_REREAD_LIST);
-    due.into_iter().map(|(_, id)| id).collect()
+    Ok(due.into_iter().map(|(_, id)| id).collect())
 }
 
 // ------------------------------------------------ pinned notes taken down
@@ -389,11 +388,10 @@ pub struct ToolUnpin {
 /// Every pinned note taken down through a tool call at a log position after
 /// `after_seq` (up to `until_seq`): a revise that dropped `Always`, or a retract of
 /// a note that was pinned, carrying the tool server's `att.unpin` stamp. An older
-/// write with no stamp is not listed. FAILS OPEN to none.
-pub fn tool_unpins(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<ToolUnpin> {
-    let Ok(events) = store.events_of_kinds(&[EventKind::FactCreated, EventKind::FactRevised, EventKind::FactRetracted], 0) else {
-        return Vec::new();
-    };
+/// write with no stamp is not listed. An unreadable log is an error: an empty list would
+/// read as "nobody took a pinned note down".
+pub fn tool_unpins(store: &EventStore, after_seq: i64, until_seq: i64) -> anyhow::Result<Vec<ToolUnpin>> {
+    let events = store.events_of_kinds(&[EventKind::FactCreated, EventKind::FactRevised, EventKind::FactRetracted], 0)?;
     let mut pinned: HashMap<&str, bool> = HashMap::new();
     let mut out = Vec::new();
     for event in &events {
@@ -411,7 +409,7 @@ pub fn tool_unpins(store: &EventStore, after_seq: i64, until_seq: i64) -> Vec<To
         let because = if how == "retracted" { tombstone_reason(&event.body) } else { because_reason(&event.body).unwrap_or_default() };
         out.push(ToolUnpin { id: event.entity_id.clone(), how, stamp, because, seq: event.seq });
     }
-    out
+    Ok(out)
 }
 
 /// The line the owner reads for one of them, in doctor and in the machine section.
@@ -522,19 +520,16 @@ pub struct EvaluationReread {
 /// tag or a reason settles nothing, and an unpin without the owner's words is no
 /// outcome: it leaves the note owed. A listed note that is gone, or that someone
 /// else unpinned, is no longer this report's to settle.
-pub fn evaluation_reread_owed(store: &EventStore, start: &EvaluationStart) -> EvaluationReread {
+pub fn evaluation_reread_owed(store: &EventStore, start: &EvaluationStart) -> anyhow::Result<EvaluationReread> {
     let session = start.frozen.session.as_str();
     let started_seq = start.frozen.started_seq;
-    let live = live_items_for_listing(store);
+    let live = all_live_items(store)?;
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
-    let reads = store.get_events_by_entity(&note_read_entity(session)).map(|e| note_reads_in(&e)).unwrap_or_default();
+    let reads = note_reads_in(&store.get_events_by_entity(&note_read_entity(session))?);
     let read_since_start = |id: &str| reads.iter().any(|r| r.id == id && r.at >= start.frozen.started_unix);
     let mut result = EvaluationReread::default();
     for id in &start.frozen.reread {
-        let Ok(events) = store.get_events_by_entity(id) else {
-            result.owed.push(id.clone());
-            continue;
-        };
+        let events = store.get_events_by_entity(id)?;
         let Some(now) = live_by_id.get(id.as_str()) else { continue };
         let Some(at_start) = item_before(&events, started_seq + 1) else { continue };
         if !at_start.bindings.iter().any(|b| matches!(b, Binding::Always)) {
@@ -585,7 +580,7 @@ pub fn evaluation_reread_owed(store: &EventStore, start: &EvaluationStart) -> Ev
             result.owed.push(id.clone());
         }
     }
-    result
+    Ok(result)
 }
 
 /// For each item id: the filing seq of the NEWEST counting evaluation report
@@ -618,8 +613,7 @@ pub(super) fn skip_seqs(store: &EventStore, project: Option<&str>, until_seq: i6
 
 /// The set one evaluation must settle, split by state. `report_tags` are the
 /// tags of the report being filed - only its `not-judgeable` entries are
-/// read. An unreadable log gives an empty result; the filing gate reads the log first and
-/// refuses on one (`check_evaluation_report_filing`).
+/// read. An unreadable log is an error.
 ///
 /// THE LIST is the one the evaluation's start record froze
 /// (`Frozen::judgement`): what fired in the evaluating session before it
@@ -647,19 +641,16 @@ pub(super) fn skip_seqs(store: &EventStore, project: Option<&str>, until_seq: i6
 ///
 /// A PINNED item is skipped: neither owed nor settled (mark refuses a pinned
 /// item, so a verdict could never be given).
-pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, report_tags: &[String]) -> EvaluationJudgement {
+pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, report_tags: &[String]) -> anyhow::Result<EvaluationJudgement> {
     let project = Some(start.frozen.project.as_str());
     let session = start.frozen.session.as_str();
     let started_seq = start.frozen.started_seq;
     let list = start.frozen.judgement.clone();
-    let live = live_items_for_listing(store);
+    let live = all_live_items(store)?;
     let live_by_id: HashMap<&str, &Item> = live.iter().map(|(id, it)| (id.as_str(), it)).collect();
     let mut result = EvaluationJudgement::default();
     for id in list {
-        let Ok(events) = store.get_events_by_entity(&id) else {
-            result.owed.push(id);
-            continue;
-        };
+        let events = store.get_events_by_entity(&id)?;
         let verified = recorded_write_verdicts(&events);
         let after = |e: &&Event| e.seq > started_seq;
         // Archived, or revised into a Report, since the start: its head then
@@ -724,7 +715,7 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
             result.owed.push(id);
         }
     }
-    result
+    Ok(result)
 }
 
 /// The highest creation seq among this project's own live evaluation
@@ -734,14 +725,17 @@ pub fn evaluation_judgement_owed(store: &EventStore, start: &EvaluationStart, re
 /// rule: a report filed for one project must never silence another's debt).
 /// It only orders the machine pass ("fired since the previous report") and
 /// doctor's batch preview; whether a report COUNTS as the project's
-/// evaluation is the Stop-time validator's answer
-pub fn newest_evaluation_report_seq(store: &EventStore, project: Option<&str>) -> i64 {
-    live_items_for_listing(store)
-        .into_iter()
-        .filter(|(_, item)| item.kind == Kind::Report)
-        .filter(|(_, item)| item.project.as_deref() == project)
-        .filter(|(_, item)| item.tags.iter().any(|t| t == EVALUATION_REPORT_TAG))
-        .filter_map(|(id, _)| store.get_events_by_entity(&id).ok()?.first().map(|e| e.seq))
-        .max()
-        .unwrap_or(0)
+/// evaluation is the Stop-time validator's answer.
+/// An unreadable log is an error.
+pub fn newest_evaluation_report_seq(store: &EventStore, project: Option<&str>) -> anyhow::Result<i64> {
+    let mut newest = 0;
+    for (id, item) in all_live_items(store)? {
+        if item.kind != Kind::Report || item.project.as_deref() != project || !item.tags.iter().any(|t| t == EVALUATION_REPORT_TAG) {
+            continue;
+        }
+        if let Some(first) = store.get_events_by_entity(&id)?.first() {
+            newest = newest.max(first.seq);
+        }
+    }
+    Ok(newest)
 }

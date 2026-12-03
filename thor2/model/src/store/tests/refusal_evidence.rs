@@ -111,7 +111,7 @@ fn one_item_store_holds_exactly_the_item_as_written() {
     assert!(store.item_binding_projection_current());
 }
 
-/// R9.10: an event of the retired probe (actor `teeth-probe`, both of its
+/// An event of the retired probe (actor `teeth-probe`, both of its
 /// sides holding - the receipt shape it wrote) settles nothing,
 /// on a contains check too, and is never field evidence.
 #[test]
@@ -170,9 +170,9 @@ fn a_probe_event_is_never_field_evidence() {
 }
 
 /// The filing refusal names the one command that decides each rule, on
-/// the very store the refusing process has open (F7), and nothing that
+/// the very store the refusing process has open, and nothing that
 /// no longer settles anything.
-/// C3b E1: the printed retest command is the shell-neutral form the
+/// The printed retest command is the shell-neutral form the
 /// evaluation routine's `allowed-tools` entry allows - forward slashes, no
 /// `&` - and it always starts with that entry's own text, with or without
 /// a space in a path.
@@ -270,7 +270,7 @@ fn the_write_gate_refuses_a_refusing_check_and_a_reason_introduced_together() {
     revise(&mut store, "s", "l", "a", &pinned, &corrected).expect("dropping the reason corrects it");
 }
 
-/// Field test 2: a-2eeb was refused for carrying a working
+/// A-2eeb was refused for carrying a working
 /// check beside a reason saying nothing can catch its mistake, while
 /// b-2a644 kept exactly that pair through a reword - the gate ran only when
 /// a revise touched the check or the tags, and never counted a contains
@@ -368,7 +368,7 @@ fn a_global_write_on_a_place_full_in_one_project_gets_a_note_naming_it() {
     project_with_occupants(&mut store, "alpha", "ssh fixture-host", crate::item::MAX_ITEMS);
     project_with_occupants(&mut store, "beta", "ssh fixture-host", 1);
     let global = scoped_command_item("new-global", 8, "ssh fixture-host", None);
-    let note = global_write_crowded_in_projects(&store, &global, None).expect("full in alpha");
+    let note = global_write_crowded_in_projects(&store, &global, None).unwrap().expect("full in alpha");
     assert!(note.contains("project 'alpha' (4 occupant(s))"), "{note}");
     assert!(!note.contains("beta"), "beta has room and must not be named: {note}");
     assert!(note.contains("fold") && note.contains("move") && note.contains("retract"), "the three exits: {note}");
@@ -381,7 +381,7 @@ fn a_global_write_on_a_place_with_room_everywhere_gets_no_note() {
     project_with_occupants(&mut store, "alpha", "ssh fixture-host", crate::item::MAX_ITEMS - 1);
     project_with_occupants(&mut store, "beta", "ssh fixture-host", 1);
     let global = scoped_command_item("new-global", 8, "ssh fixture-host", None);
-    assert_eq!(global_write_crowded_in_projects(&store, &global, None), None);
+    assert_eq!(global_write_crowded_in_projects(&store, &global, None).unwrap(), None);
 }
 
 /// A project nobody registered a working copy for is not a place a
@@ -393,7 +393,7 @@ fn a_project_without_a_registered_working_copy_is_not_named() {
         seed_live(&mut store, &scoped_command_item(&format!("gamma-occ-{i}"), i, "ssh fixture-host", Some("gamma")));
     }
     let global = scoped_command_item("new-global", 8, "ssh fixture-host", None);
-    assert_eq!(global_write_crowded_in_projects(&store, &global, None), None);
+    assert_eq!(global_write_crowded_in_projects(&store, &global, None).unwrap(), None);
 }
 
 /// A revise that keeps a global item's binding is not asked again (the
@@ -404,11 +404,11 @@ fn a_kept_global_binding_and_a_project_item_get_no_note() {
     let mut store = EventStore::in_memory().unwrap();
     project_with_occupants(&mut store, "alpha", "ssh fixture-host", crate::item::MAX_ITEMS);
     let global = scoped_command_item("kept-global", 8, "ssh fixture-host", None);
-    assert_eq!(global_write_crowded_in_projects(&store, &global, Some(&global)), None);
+    assert_eq!(global_write_crowded_in_projects(&store, &global, Some(&global)).unwrap(), None);
     let scoped = scoped_command_item("scoped", 8, "ssh fixture-host", Some("alpha"));
-    assert_eq!(global_write_crowded_in_projects(&store, &scoped, None), None);
+    assert_eq!(global_write_crowded_in_projects(&store, &scoped, None).unwrap(), None);
     // Moving a project item to global IS asked, and the note names the project and its occupants.
-    let note = global_write_crowded_in_projects(&store, &global, Some(&scoped)).expect("a note for the move to global");
+    let note = global_write_crowded_in_projects(&store, &global, Some(&scoped)).unwrap().expect("a note for the move to global");
     assert!(note.contains("in project 'alpha'"), "{note}");
     assert!(note.contains(&format!("({} occupant(s))", crate::item::MAX_ITEMS)), "{note}");
 }

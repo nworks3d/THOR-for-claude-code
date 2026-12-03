@@ -42,11 +42,22 @@ pub fn ask_with_note(ask: &str, start: &EvaluationStart) -> String {
 /// call that prints the whole ask and the lists once more. The full text is for the first hold;
 /// repeating its 5 to 6 kB at every turn only taught the assistant to skim it.
 pub fn short_ask(store: &EventStore, start: &EvaluationStart, asked: u32, since: &str, command: &str) -> String {
-    let judgement = model::store::evaluation_judgement_owed(store, start, &[]).owed;
-    let reread = model::store::evaluation_reread_owed(store, start).owed;
-    let batch = model::store::evaluation_frozen_batch_owed(store, start);
-    let disputes = model::store::evaluation_frozen_disputes_owed(store, start);
     let mut owed: Vec<String> = Vec::new();
+    let read = (|| -> anyhow::Result<_> {
+        Ok((
+            model::store::evaluation_judgement_owed(store, start, &[])?.owed,
+            model::store::evaluation_reread_owed(store, start)?.owed,
+            model::store::evaluation_frozen_batch_owed(store, start)?,
+            model::store::evaluation_frozen_disputes_owed(store, start)?,
+        ))
+    })();
+    let (judgement, reread, batch, disputes) = match read {
+        Ok(lists) => lists,
+        Err(error) => {
+            owed.push(format!("what is still owed could not be checked: the log cannot be read ({error})"));
+            Default::default()
+        }
+    };
     if let Some(id) = judgement.first() {
         owed.push(format!("{} item(s) without a verdict, for example '{id}' (mark it, or skip it with a not-judgeable tag)", judgement.len()));
     }

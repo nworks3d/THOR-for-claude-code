@@ -64,7 +64,9 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
                 // evaluation lists: checked here, so a filing
                 // never waits on a session that went quiet.
                 if budget.allow(db_path, "foreign write verifications", true) {
-                    serve::attest::record_foreign_write_verifications(&mut store, &session_id);
+                    if let Err(error) = serve::attest::record_foreign_write_verifications(&mut store, &session_id) {
+                        eprintln!("[THOR] another session's writes could not be checked: the log cannot be read ({error})");
+                    }
                 }
                 // A hook Claude Code could not start leaves a record in
                 // the transcript and nothing in THOR: written to the log

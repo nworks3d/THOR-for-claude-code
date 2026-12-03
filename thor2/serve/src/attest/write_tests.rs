@@ -380,9 +380,9 @@ fn verification_is_recorded_once() {
     let records = store.get_events_by_entity("fx-rule").unwrap();
     let by_attester = records.iter().filter(|e| e.actor == ATTESTER_ACTOR).count();
     assert_eq!(by_attester, 1);
-    assert!(model::store::attested_write_seqs(&store).contains(&event.seq));
+    assert!(model::store::attested_write_seqs(&store).unwrap().contains(&event.seq));
     std::fs::remove_dir_all(root.path().join(PROJECT_FOLDER)).unwrap();
-    assert!(model::store::attested_write_seqs(&store).contains(&event.seq), "the record outlives the transcript");
+    assert!(model::store::attested_write_seqs(&store).unwrap().contains(&event.seq), "the record outlives the transcript");
     // Another session's Stop never verifies this session's writes.
     let other = "373e8610-8130-490d-ac29-56aa98709fd1";
     assert_eq!(record_write_verifications_in(&mut store, other, Some(root.path())), 0);

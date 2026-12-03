@@ -5,8 +5,7 @@
 //!
 //! Two failure policies, as the workspace design note requires. This module is the "write and
 //! declare" side: a refusal or an error reaches the caller, and a gate that cannot read the log
-//! refuses (`all_live_items` returns the error). The few read-only listings that decide no write
-//! (`live_items_for_listing`) show nothing for a log they cannot read.
+//! refuses (`all_live_items` returns the error).
 
 use crate::gate::{self, Refusal};
 use crate::item::{Binding, Check, Item, Kind, Severity};

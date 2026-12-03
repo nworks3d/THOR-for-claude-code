@@ -1,4 +1,4 @@
-//! The CLI cannot set a rule's `teeth:` label (K16, R8.22).
+//! The CLI cannot set a rule's `teeth:` label.
 //!
 //! MEASURED of the two tracks: `model --db <store> declare...
 //! --tags teeth:proven-guard` printed "stored f-rule (seq 1)" - a proven label

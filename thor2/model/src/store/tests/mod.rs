@@ -175,7 +175,7 @@ pub(super) fn heavy_command_rule(id: &str, project: &str) -> Item {
 /// so this is enough to owe a verdict on its own. Declared through
 /// `declare_noted` (a Note verdict from a trial record), so it can never
 /// ALSO trip the evaluation-filing gate's condition 2 - a
-/// light rule WITHOUT a verdict is owed like any other (D8) - the
+/// light rule WITHOUT a verdict is owed like any other - the
 /// isolation `evaluation_report_filing_is_refused_while_judgement_debt_is_
 /// outstanding`/`..._succeeds_once_judgement_debt_is_paid_down` need to
 /// each prove exactly one condition.
@@ -451,7 +451,7 @@ pub(super) fn attested(store: &mut EventStore, session: &str, id: &str, refusal_
     store.append_event(session, session, ATTESTER_ACTOR, EventKind::GateStoodAside, id, None, &body).unwrap();
 }
 
-// ---------------------------------------------- the actor fence (D1, D2)
+// ---------------------------------------------- the actor fence
 
 /// A project record the way the installer writes one - a Report, scoped
 /// to its project, no binding.
@@ -658,7 +658,7 @@ pub(super) fn command(value: &str) -> Binding {
 }
 
 pub(super) fn owed(store: &EventStore, id: &str) -> bool {
-    judgement_debt_in_project(store, Some("p")).iter().any(|owed| owed == id)
+    judgement_debt_in_project(store, Some("p")).unwrap().iter().any(|owed| owed == id)
 }
 
 pub(super) fn rewrite(store: &mut EventStore, session: &str, id: &str, text: &str) -> i64 {

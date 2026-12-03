@@ -24,7 +24,7 @@ pub(crate) fn serve_in_sessions(fx: &mut Fx, id: &str, prefix: &str, n: usize) {
 
 pub(crate) fn list_for(fx: &Fx, session: &str) -> Vec<String> {
     let tip = fx.store.get_next_seq().unwrap() - 1;
-    model::store::evaluation_judgement_list(&fx.store, Some("fxp"), session, tip)
+    model::store::evaluation_judgement_list(&fx.store, Some("fxp"), session, tip).unwrap()
 }
 
 pub(crate) fn counting_report_skipping_the_list(fx: &mut Fx, session: &str, id: &str) {

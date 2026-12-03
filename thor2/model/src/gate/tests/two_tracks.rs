@@ -432,7 +432,7 @@ fn tags_falsifier_and_a_non_firing_kind_widen_nothing() {
 
 // ------------------------------------------ the grounds of the two tracks
 
-/// K14: an `answer-guard:<entry>` tag names where a rule about
+/// An `answer-guard:<entry>` tag names where a rule about
 /// what gets SAID is enforced; it answers no teeth question and settles
 /// nothing - whether the entry it names exists or not. The gate stores
 /// it like any other tag, and no reader of a teeth answer sees one in it.
@@ -474,7 +474,7 @@ fn force_push(text: &str) -> Item {
     item
 }
 
-/// R8.19 (A4 on declare): a check whose literal the text never names is
+/// A4 on declare: a check whose literal the text never names is
 /// refused, with the sentence and the one fix; the same rule naming it
 /// passes. The contains arm the same way.
 #[test]
@@ -512,10 +512,10 @@ fn a_declare_with_two_problems_is_told_both_in_one_refusal() {
     assert!(err.fix.contains("put it in the text, or drop the check"), "{}", err.fix);
 }
 
-/// A4 on revise (K23): a write that CHANGES the check to an unnamed
+/// A4 on revise: a write that CHANGES the check to an unnamed
 /// literal is refused; a write that leaves an old failure alone (a tag,
 /// an unrelated text edit, a pin) is not; a text change that unnames a
-/// literal that was named is refused with its own words (R8.13).
+/// literal that was named is refused with its own words.
 #[test]
 fn a4_on_revise_refuses_only_a_write_that_touches_the_check_or_its_naming() {
     let named = force_push("Never run `git push --force` on main.");
@@ -547,7 +547,7 @@ fn a4_on_revise_refuses_only_a_write_that_touches_the_check_or_its_naming() {
 }
 
 /// THE NOTE TRACK: a `teeth:note` item carries no check - on declare and
-/// on revise (R8.20's gate half).
+/// on revise (the gate half).
 #[test]
 fn a_note_label_together_with_a_check_is_refused_on_declare_and_revise() {
     let mut note = force_push("Never run `git push --force` on main.");
@@ -563,7 +563,7 @@ fn a_note_label_together_with_a_check_is_refused_on_declare_and_revise() {
     assert!(err.problem.contains("an item on the note track carries no check"), "{}", err.problem);
 }
 
-/// R8.23 and D16: each widened weakening needs a because, on a rule with
+/// Each widened weakening needs a because, on a rule with
 /// no check and no severity too.
 #[test]
 fn each_widened_weakening_needs_a_because() {
@@ -604,7 +604,7 @@ fn the_two_track_ground_codes_are_distinct() {
     assert_eq!(codes.len(), TWO_TRACK_GROUND_CODES.len());
 }
 
-// D7 (revise gate)
+// revise gate
 
 const SHORT_PATH_TEXT: &str = "The dashboard render is guarded by server/test/dashboard-render.test.js only.";
 
