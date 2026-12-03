@@ -102,8 +102,7 @@ async fn history_through_the_real_tool_folds_served_events_unless_all_is_asked()
 // The SET form of Absent (check_kind "absent_all", paired with
 // check_literals instead of check_literal): one rule that forbids
 // SEVERAL literals together as ONE item, rather than one near-duplicate
-// item per literal - see `Check::AbsentAll`'s own doc comment and this
-// task's own report (the owner's typography rule forbidding six
-// punctuation characters is the concrete case this exists for). Each
+// item per literal - see `Check::AbsentAll`'s own doc comment (a typography
+// rule forbidding six punctuation characters is the concrete case this exists for). Each
 // test below is named after the exact defect it prevents, mirroring the
 // single-literal check section above.
