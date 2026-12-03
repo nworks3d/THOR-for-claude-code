@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::git as sandbox;
 use std::io::Cursor;
 
 mod console_window;
@@ -43,14 +44,19 @@ fn big_store(events: usize) -> EventStore {
 /// test fixture plumbing only. Production code never panics on a failed
 /// git call; see `git` above, which turns failure into an `Err`.
 fn git_ok(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?} in {} failed:\nstdout: {}\nstderr: {}",
-        dir.display(),
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    sandbox::run(dir, args);
+}
+
+/// A `git` command in the sandbox, for the tests that read its output.
+fn git_output(dir: &Path, args: &[&str]) -> std::process::Output {
+    sandbox::output(dir, args)
+}
+
+/// Clone `remote` into `work`, with the sandbox's settings written into the clone.
+fn clone_isolated(remote: &Path, work: &Path) {
+    let out = sandbox::command().args(["clone", remote.to_str().unwrap(), work.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "clone failed: {}", String::from_utf8_lossy(&out.stderr));
+    sandbox::isolate(work);
 }
 
 /// A bare remote plus a working clone tracking it on `main`, with one
@@ -67,14 +73,9 @@ fn make_git_fixture() -> GitFixture {
     let remote = dir.path().join("remote.git");
     let work = dir.path().join("work");
     git_ok(dir.path(), &["init", "--bare", remote.to_str().unwrap()]);
-    let out = Command::new("git")
-        .args(["clone", remote.to_str().unwrap(), work.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clone failed: {}", String::from_utf8_lossy(&out.stderr));
+    sandbox::isolate(&remote);
+    clone_isolated(&remote, &work);
     git_ok(&work, &["checkout", "-b", "main"]);
-    git_ok(&work, &["config", "user.email", "test@example.invalid"]);
-    git_ok(&work, &["config", "user.name", "Test"]);
     git_ok(&work, &["commit", "--allow-empty", "-m", "initial"]);
     git_ok(&work, &["push", "-u", "origin", "main"]);
     GitFixture { _dir: dir, remote, work }

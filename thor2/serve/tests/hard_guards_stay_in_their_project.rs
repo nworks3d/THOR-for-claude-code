@@ -13,29 +13,26 @@
 //! its own project - and a global rule refuses everywhere.
 
 mod common;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/checkout.rs"]
+mod checkout;
+use checkout::marker_checkout as checkout;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
-use std::io::Write as _;
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn blocked(out: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
         == Some(serde_json::json!("block"))
-}
-
-/// A working directory that resolves to `project` through its own marker file.
-fn checkout(root: &Path, project: &str) -> PathBuf {
-    let dir = root.join(project);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-    dir
 }
 
 fn bash(session: &str, cwd: &Path, command: &str) -> String {
@@ -62,17 +59,12 @@ fn write_file(session: &str, cwd: &Path, file: &str, content: &str) -> String {
 
 fn rule(id: &str, project: Option<&str>, bindings: Vec<Binding>, check: Check) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("probe rule {id} for the project scope of the hard guards"),
         bindings,
         severity: Some(Severity::Costly),
         project: project.map(str::to_string),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the guard turns out to refuse nothing in its own project".to_string()),
         check: Some(check),
+        ..rules::rule_item(id, &format!("probe rule {id} for the project scope of the hard guards"))
     }
 }
 
@@ -445,20 +437,6 @@ fn a_refused_cd_or_a_work_tree_keeps_the_sessions_rules() {
     assert!(!blocked(&out), "a cd bash takes still moves the push into beta: {out}");
 }
 
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
-}
-
 // ------------------------------------- a clone of a known project's repository
 //
 // A repository of no known project is not the session's (above), but a second
@@ -469,29 +447,8 @@ fn named(item: &model::item::Item) -> model::item::Item {
 
 /// Register `root` as `key`'s working copy, the way the installer writes it.
 fn register_root(db: &Path, key: &str, root: &Path) {
-    let record = Item {
-        id: model::store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: vec![],
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-28T10:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(&root.to_string_lossy()).unwrap()
-    );
     let mut store = thor_core::event_store::EventStore::open_existing(db).unwrap();
-    store
-        .append_event("install", "install", "installer", thor_core::event_store::EventKind::FactCreated, &record.id, None, &body)
-        .unwrap();
+    register::register_project_at(&mut store, key, &root.to_string_lossy(), "2026-09-28T10:00:00Z");
 }
 
 /// A repository folder named `name` (no project marker, so its folder name is
@@ -622,18 +579,6 @@ fn a_push_naming_another_repository_under_the_home_folder_is_not_the_sessions() 
     let alpha = repo(tmp.path(), "alpha");
     std::fs::create_dir_all(tmp.path().join("other-repo").join(".git")).unwrap();
     let payload = bash("s-59h", &alpha, "git -C ~/other-repo push origin main");
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(&db)
-        .arg("hook")
-        .env("USERPROFILE", tmp.path())
-        .env("HOME", tmp.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = String::from_utf8(child.wait_with_output().expect("wait serve").stdout).unwrap();
+    let out = hook::hook(&db).home(tmp.path()).run(&payload).stdout;
     assert!(!blocked(&out), "git -C ~/other-repo pushes that repository: {out}");
 }

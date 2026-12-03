@@ -10,13 +10,13 @@
 //! ordinary ones) or none.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn fixture(dir: &Path) -> PathBuf {
     let db = dir.join("thor.db");
@@ -50,19 +50,7 @@ fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": {"command": command},
     });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn blocked(out: &str) -> bool {
@@ -103,18 +91,4 @@ fn every_other_ssh_call_passes() {
         let out = run_bash(&db, dir.path(), command);
         assert!(!blocked(&out), "{command} must pass: {out}");
     }
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }

@@ -15,18 +15,15 @@
 //! happen to run in parallel in the same binary.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/stop_payload.rs"]
 mod stop_payload;
 use stop_payload::stop_payload;
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const JUDGE_DEPTH_ENV: &str = "THOR_JUDGE_DEPTH";
@@ -78,21 +75,17 @@ fn pretool_payload(session_id: &str) -> String {
 /// Runs `serve --db <db> hook`, optionally marking the CHILD process (never
 /// this test process) with `THOR_JUDGE_DEPTH`, the same way `judge::
 /// run_judge_command` marks the real judge command it spawns.
-fn run_hook(db: &Path, payload: &str, marked_depth: Option<&str>) -> std::process::Output {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+fn run_hook(db: &Path, payload: &str, marked_depth: Option<&str>) -> hook::Ran {
+    let mut call = hook::hook(db);
     if let Some(depth) = marked_depth {
-        cmd.env(JUDGE_DEPTH_ENV, depth);
+        call = call.env(JUDGE_DEPTH_ENV, depth);
     }
-    let mut child = cmd.spawn().expect("spawn serve");
     // The write may fail with a broken pipe, and that is not an error here: a
     // marked (re-entrant) invocation exits at once WITHOUT reading stdin, so on
-    // Linux the child is gone before the payload is written. Windows tolerates
-    // the same write, which is why this passed there and failed only on the CI
-    // runner. What the hook actually did is judged by the output
-    // below, never by whether every byte reached a process that had already left.
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    child.wait_with_output().expect("wait for serve")
+    // Linux the child is gone before the payload is written. What the hook
+    // actually did is judged by the output, never by whether every byte
+    // reached a process that had already left.
+    call.run(payload)
 }
 
 fn fixture_with_always_rule() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -192,7 +185,7 @@ fn an_unmarked_ordinary_hook_invocation_is_completely_unaffected() {
     let (dir, db) = fixture_with_always_rule();
 
     let out = run_hook(&db, &session_start_payload("s1"), None);
-    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stdout = out.stdout;
     assert!(
         stdout.contains("standing rule that must always be injected"),
         "an unmarked SessionStart must still inject: {stdout}"

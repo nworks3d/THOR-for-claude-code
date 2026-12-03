@@ -3,31 +3,18 @@
 //! start (once), and a headless session neither prints it nor moves the record.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn start(db: &Path, cwd: &Path, session: &str, entrypoint: Option<&str>) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
+    let mut call = hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
     if let Some(e) = entrypoint {
-        cmd.env("CLAUDE_CODE_ENTRYPOINT", e);
+        call = call.env("CLAUDE_CODE_ENTRYPOINT", e);
     }
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": session, "cwd": cwd.to_string_lossy() });
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return String::new();
-    }
-    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON ({e}): {stdout}"));
-    v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+    call.run(payload).context_ok()
 }
 
 fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -74,12 +61,9 @@ fn a_guard_switched_off_and_on_again_inside_one_session_is_still_named() {
     assert!(!start(&db, &work, "s1", None).contains("setting file"));
     // Off, a turn ends (a Stop looks), on again.
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(&db).arg("hook").current_dir(&work).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "Stop", "session_id": "s1", "cwd": work.to_string_lossy(), "stop_hook_active": false, "last_assistant_message": "" });
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    assert!(child.wait_with_output().expect("wait serve").status.success());
+    let ran = hook::hook(&db).current_dir(&work).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED").run(payload);
+    assert!(ran.status.success());
     std::fs::write(&file, r#"{"mode": "on"}"#).unwrap();
     let said = start(&db, &work, "s2", None);
     assert!(said.contains("stale-guard-mode.json was changed during the last session and put back"), "{said}");
@@ -94,12 +78,8 @@ fn an_attended_sdk_session_moves_the_record_like_any_session_a_person_reads() {
     start(&db, &work, "s1", None);
     std::fs::write(&file, r#"{"mode": "off"}"#).unwrap();
     // Marked attended by Claude Code: it says it and moves the record.
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(&db).arg("hook").current_dir(&work).env("CLAUDE_CODE_ENTRYPOINT", "sdk-cli").env("CLAUDE_CODE_SESSION_ATTENDED", "1");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "s2", "cwd": work.to_string_lossy() });
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = String::from_utf8(child.wait_with_output().expect("wait serve").stdout).unwrap();
+    let out = hook::hook(&db).current_dir(&work).env("CLAUDE_CODE_ENTRYPOINT", "sdk-cli").env("CLAUDE_CODE_SESSION_ATTENDED", "1").run(payload).stdout;
     assert!(out.contains("thor-mode.json changed"), "{out}");
     assert!(!start(&db, &work, "s3", None).contains("setting file"), "the attended start moved the record");
 }

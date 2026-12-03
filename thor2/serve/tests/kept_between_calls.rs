@@ -7,13 +7,10 @@
 //! retracted one refusing, so this runs the real `serve hook` around every kind of change.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::EventStore;
@@ -52,13 +49,7 @@ impl Fx {
             "hook_event_name": "PreToolUse", "session_id": SESSION, "cwd": self.dir.path().to_string_lossy(),
             "tool_name": "Bash", "tool_use_id": "toolu_kept", "tool_input": {"command": command},
         });
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        let text = String::from_utf8(out.stdout).unwrap();
+        let text = hook::hook(&self.db()).run(payload).stdout_ok();
         serde_json::from_str::<serde_json::Value>(text.trim()).ok().and_then(|v| v.get("decision").cloned()) == Some(serde_json::json!("block"))
     }
 }

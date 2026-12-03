@@ -196,11 +196,11 @@ fn switching_the_backup_off_rewrites_the_settings_with_the_bom_and_line_endings_
 
 /// Every Rust file under `dir`, with the text it holds as production code: what comes before its
 /// `#[cfg(test)]` module, without the comment lines.
-/// A file that only holds tests: a `tests` folder, `tests.rs` or a name ending in `_tests.rs`.
+/// A file that only holds tests: a `tests` or `test_support` folder, `tests.rs` or a name ending in `_tests.rs`.
 fn is_test_source(path: &Path) -> bool {
     let slashed = path.to_string_lossy().replace('\\', "/");
     let name = slashed.rsplit('/').next().unwrap_or_default();
-    slashed.contains("/tests/") || name == "tests.rs" || name.ends_with("_tests.rs")
+    slashed.contains("/tests/") || slashed.contains("/test_support/") || name == "tests.rs" || name.ends_with("_tests.rs")
 }
 
 /// True when the item after a `#[cfg(test)]` is an inline block (`mod tests {`), as against a

@@ -7,57 +7,28 @@
 //! blocked or needs the agent, or ever stamp an event `teeth-probe`.
 
 mod common;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/register.rs"]
+mod register;
+use register::register_project as register;
 #[path = "common/serve_bin.rs"]
 mod serve_bin;
 #[path = "common/git.rs"]
 mod git;
-use git::git;
 
 use serve_bin::serve_command;
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
 
 /// A real checkout named `name` under `root`, with `NOTES.md` committed on
 /// `main`. Git runs in the test sandbox, so no shared hook acts on it.
 fn checkout(root: &Path, name: &str) -> PathBuf {
-    let dir = root.join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    git(&dir, &["init", "-q", "-b", "main"]);
-    std::fs::write(dir.join("NOTES.md"), "keep me\nsecond line keep me\nplain line\n").unwrap();
-    git(&dir, &["add", "NOTES.md"]);
-    git(&dir, &["commit", "-q", "-m", "notes"]);
-    dir
-}
-
-/// The installer's registration of `root` for `key`, as its own event lands
-/// on the log (a raw append: THOR's actor token is the installer's own).
-fn register(store: &mut EventStore, key: &str, root: &Path) {
-    let record = Item {
-        id: model::store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root.to_str().unwrap()).unwrap()
-    );
-    store
-        .append_event("install", "install", model::store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body)
-        .unwrap();
+    git::committed_checkout(root, name, "NOTES.md", "keep me\nsecond line keep me\nplain line\n", "notes")
 }
 
 /// A rule written straight into the log, the way an older store holds it:
@@ -69,17 +40,12 @@ fn legacy(store: &mut EventStore, item: &Item) {
 
 fn rule(id: &str, project: &str, text: &str, bindings: Vec<Binding>, check: Check) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: text.to_string(),
         bindings,
         severity: Some(Severity::Irreversible),
         project: Some(project.to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the mistake turns out to cost nothing".to_string()),
         check: Some(check),
+        ..rules::rule_item(id, text)
     }
 }
 

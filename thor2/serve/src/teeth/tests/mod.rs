@@ -6,6 +6,7 @@
 use super::*;
 use model::item::{Kind, Severity};
 use std::fs;
+use thor_core::test_support::git::run as git;
 
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
@@ -37,53 +38,15 @@ impl Fx {
     }
 
     /// A git checkout of project `key` under the fixture folder, holding
-    /// `files`, committed when `commit`; its git hooks point at an empty
-    /// folder, so no shared hook ever acts on it (builder rule 11).
+    /// `files`, committed when `commit`.
     fn checkout(&self, key: &str, files: &[(&str, &str)], commit: bool) -> PathBuf {
-        let root = self.base().join(key);
-        fs::create_dir_all(&root).unwrap();
-        let hooks = self.base().join("no-hooks");
-        fs::create_dir_all(&hooks).unwrap();
-        git(&root, &["init", "-q"]);
-        git(&root, &["config", "core.hooksPath", &hooks.to_string_lossy()]);
-        git(&root, &["config", "user.email", "fixture@example.invalid"]);
-        git(&root, &["config", "user.name", "fixture"]);
-        fs::write(root.join(crate::project::MARKER_FILE_NAME), format!("{key}\n")).unwrap();
-        for (name, content) in files {
-            let path = root.join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content).unwrap();
-        }
-        if commit {
-            git(&root, &["add", "-A"]);
-            git(&root, &["commit", "-q", "-m", "fixture"]);
-        }
-        crate::project::checkout_top(&root)
+        crate::test_fixtures::committed_checkout(&self.base().join(key), key, files, commit)
     }
 
     /// Register `root` as `key`'s working copy, raw, the way the installer
     /// writes it (a test holds no `SystemActor`).
     fn register(&mut self, key: &str, root: &Path) {
-        let item = Item {
-            id: model::store::project_opened_id(key),
-            kind: Kind::Report,
-            text: format!("Project {key}: a fixture record."),
-            bindings: vec![],
-            severity: None,
-            project: Some(key.to_string()),
-            tags: vec!["project-record".to_string()],
-            expires: None,
-            key: None,
-            falsifier: None,
-            check: None,
-        };
-        let body = model::store::canonical_body(&item).unwrap();
-        let body = format!(
-            "{},\"root\":{},\"root_at\":\"2026-09-28T10:00:00Z\"}}",
-            &body[..body.len() - 1],
-            serde_json::to_string(&root.to_string_lossy()).unwrap()
-        );
-        self.store.append_event("install", "install", "installer", EventKind::FactCreated, &item.id, None, &body).unwrap();
+        crate::test_fixtures::register_raw(&mut self.store, key, "installer", &root.to_string_lossy(), "2026-09-28T10:00:00Z");
     }
 
     fn served(&mut self, session: &str, trigger: &str) {
@@ -127,10 +90,6 @@ impl Fx {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
 
 fn cmd(value: &str) -> Binding {
     Binding::Target { kind: TargetKind::Command, value: value.to_string() }

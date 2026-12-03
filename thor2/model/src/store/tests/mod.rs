@@ -25,6 +25,18 @@ mod old_stock;
 mod rereads;
 mod read_failures;
 
+/// A git checkout at `checkout` (made if missing) on `main` holding `file` with `content`, committed,
+/// in the git sandbox.
+pub(super) fn committed_checkout(checkout: &std::path::Path, file: &str, content: &str, message: &str) {
+    use thor_core::test_support::git;
+    std::fs::create_dir_all(checkout).unwrap();
+    git::init(checkout);
+    git::isolate(checkout);
+    std::fs::write(checkout.join(file), content).unwrap();
+    git::run(checkout, &["add", file]);
+    git::run(checkout, &["commit", "-q", "-m", message]);
+}
+
 pub(super) fn sample() -> Item {
     Item {
         id: "test-item".to_string(),

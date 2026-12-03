@@ -8,34 +8,19 @@
 //! file name and a line number nobody opened, and pass.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
 
-use serve_bin::serve_command;
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 const SHIPPED_RULEBOOK: &str = include_str!("../../guard-response-rulebook.example.json");
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 /// A store with the shipped rulebook beside it, and a working directory (no
@@ -213,18 +198,7 @@ fn a_line_number_counts_only_when_a_named_file_has_that_line() {
 fn without_a_git_repository_a_sha_is_judged_by_its_shape() {
     let tmp = tempfile::tempdir().unwrap();
     let (db, work) = fixture(tmp.path());
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(&db)
-        .arg("hook")
-        .env("GIT_CEILING_DIRECTORIES", tmp.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
     let payload = stop(Some(&work), "Verified: see 1a2b3c4d.");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let out = hook::hook(&db).env("GIT_CEILING_DIRECTORIES", tmp.path()).run(payload).stdout;
     assert!(!blocked(&out), "{out}");
 }

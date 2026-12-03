@@ -9,35 +9,13 @@
 //! behaves exactly as it did before.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn run_hook(db: &Path, cwd: &Path, payload: serde_json::Value) -> serde_json::Value {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .current_dir(cwd)
-        .env_remove("CLAUDE_CODE_ENTRYPOINT")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", String::from_utf8_lossy(&out.stderr));
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return serde_json::Value::Null;
-    }
-    serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON ({e}): {stdout}"))
+    hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).json_clean()
 }
 
 fn start(db: &Path, cwd: &Path, session: &str) -> String {

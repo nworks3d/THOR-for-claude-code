@@ -8,15 +8,13 @@
 //! in it are neutral: nothing here is a real user, host or project.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use serde_json::json;
 use serve::corpus::{self, CallRow, FileCtx};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 const SESSION: &str = "0a0a0a0a-1111-4222-8333-444444444444";
@@ -317,21 +315,7 @@ fn backfill_reads_every_recent_transcript_once() {
 }
 
 fn hook(fx: &Fx, payload: serde_json::Value) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(fx.db())
-        .arg("hook")
-        .env("HOME", fx.home.path())
-        .env("USERPROFILE", fx.home.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(&fx.db()).home(fx.home.path()).run(payload).stdout_ok()
 }
 
 #[test]

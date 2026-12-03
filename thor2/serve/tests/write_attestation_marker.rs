@@ -8,13 +8,10 @@
 //! blocks, never gets it.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::Path;
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::EventStore;
@@ -22,19 +19,7 @@ use thor_core::event_store::EventStore;
 const SESSION: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn pre_tool(cwd: &Path, tool: &str, input: serde_json::Value, tool_use_id: &str) -> serde_json::Value {

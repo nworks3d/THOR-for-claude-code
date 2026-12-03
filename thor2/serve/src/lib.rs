@@ -182,6 +182,8 @@ pub mod session_upkeep;
 pub mod ship_seen;
 pub mod write_guard;
 pub mod usefulness;
+#[cfg(test)]
+pub(crate) mod test_fixtures;
 #[cfg(feature = "semantic")]
 pub mod vectors;
 pub mod volume;

@@ -1,4 +1,5 @@
 use super::*;
+use thor_core::test_support::git;
 
 /// THE INVERSION THIS REPORTS. Severity is the first ranking key, so a
 /// heavy item takes a place from every lighter one at the same trigger -
@@ -301,21 +302,13 @@ fn teeth_line_names_old_contains_checks_with_the_fragment_they_guard() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let beta = dir.path().join("beta");
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
     std::fs::create_dir_all(&beta).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(&beta).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "--quiet"]);
-    git(&["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
+    git::init(&beta);
+    git::isolate(&beta);
     std::fs::write(beta.join(".thor-project"), "beta\n").unwrap();
     std::fs::write(beta.join("NOTES.md"), "keep me\nplain line\n").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "--quiet", "-m", "initial"]);
+    git::run(&beta, &["add", "-A"]);
+    git::run(&beta, &["commit", "--quiet", "-m", "initial"]);
     {
         let mut s = EventStore::new(&db).unwrap();
         crate::install::register_root(&mut s, &beta, "beta", None).unwrap();

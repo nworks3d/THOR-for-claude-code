@@ -7,22 +7,14 @@
 //! setting files (`mode-files-seen.json`, `mode-files-pending.json`) and the start of an evaluation.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn run_hook(db: &Path, flags: &[&str], payload: serde_json::Value) {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").args(flags);
-    cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    child.wait_with_output().expect("wait serve");
+    hook::hook(db).args(flags).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED").run(payload);
 }
 
 fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -100,12 +92,10 @@ fn a_no_record_run_leaves_the_whole_store_folder_as_it_was() {
 
 /// `serve` run with exactly these arguments and the payload on stdin.
 fn run_args(args: &[String], payload: serde_json::Value) {
-    let mut cmd = serve_command();
-    cmd.args(args);
-    cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    child.wait_with_output().expect("wait serve");
+    hook::serve(args.iter().map(std::ffi::OsStr::new))
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+        .run(payload);
 }
 
 /// The flags `serve::hook_forge` lets through, each before and after `hook`: the run ends before any

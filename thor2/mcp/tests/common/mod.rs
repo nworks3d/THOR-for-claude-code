@@ -185,14 +185,7 @@ pub fn store(dir: &Path, scopes: &[&str]) -> PathBuf {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    thor_core::test_support::git::run(root, args);
 }
 
 /// A git checkout of project `key` at `parent/key`, holding `files`, its
@@ -200,10 +193,8 @@ fn git(root: &Path, args: &[&str]) {
 pub fn checkout(parent: &Path, key: &str, files: &[(&str, &str)], commit: bool) -> PathBuf {
     let root = parent.join(key);
     std::fs::create_dir_all(&root).unwrap();
-    let hooks = parent.join(format!("{key}-no-hooks"));
-    std::fs::create_dir_all(&hooks).unwrap();
-    git(&root, &["init", "-q"]);
-    git(&root, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    thor_core::test_support::git::init(&root);
+    thor_core::test_support::git::isolate(&root);
     std::fs::write(root.join(".thor-project"), format!("{key}\n")).unwrap();
     for (rel, content) in files {
         let path = root.join(rel);

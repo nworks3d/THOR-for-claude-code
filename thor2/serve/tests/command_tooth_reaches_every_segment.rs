@@ -17,44 +17,38 @@
 //! changes the wording of the next.
 
 mod common;
+#[path = "common/rules.rs"]
+mod rules;
+use rules::{forbidden, requires};
+#[path = "common/checkout.rs"]
+mod checkout;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
 #[path = "common/serve_bin.rs"]
 mod serve_bin;
 use serve_bin::serve_command;
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 fn rule(id: &str, anchors: &[&str], project: Option<&str>, check: Check) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("door fixture rule {id}"),
         bindings: anchors.iter().map(|a| Binding::Target { kind: TargetKind::Command, value: a.to_string() }).collect(),
         severity: Some(Severity::Irreversible),
         project: project.map(str::to_string),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some(format!("the door fixture rule {id} turns out wrong")),
         check: Some(check),
+        ..rules::rule_item(id, &format!("door fixture rule {id}"))
     }
-}
-
-fn forbidden(literals: &[&str]) -> Check {
-    Check::Forbidden { literals: literals.iter().map(|l| l.to_string()).collect() }
-}
-
-fn requires(when: &str, required: &[&str]) -> Check {
-    Check::Requires { when: when.to_string(), required: required.iter().map(|r| r.to_string()).collect(), exempt: Vec::new() }
 }
 
 /// A checkout folder of `project`: a `.thor-project` marker and an empty
 /// `.git` folder (never a real repository: no git runs here).
 fn checkout(base: &Path, project: &str) -> PathBuf {
-    let dir = base.join(project);
+    let dir = checkout::marker_checkout(base, project);
     std::fs::create_dir_all(dir.join(".git")).unwrap();
-    std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
     dir
 }
 
@@ -635,18 +629,4 @@ fn arithmetic_hides_no_command_from_the_hook() {
     green(&fx, &a, "Bash", &format!("(({bad}))"));
     green(&fx, &a, "Bash", "(( x = 1 << 2 ))
 ls");
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }

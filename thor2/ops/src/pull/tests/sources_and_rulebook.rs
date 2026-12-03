@@ -10,7 +10,7 @@ fn a_bare_repository_is_read_through_a_scratch_clone_that_is_deleted() {
     }
     assert!(run_git(&w.repo, &["add", "-A"]) && run_git(&w.repo, &["commit", "-q", "-m", "backup one"]));
     let bare = w._dir.path().join("backup.git");
-    let cloned = Command::new("git").arg("clone").arg("-q").arg("--bare").arg(&w.repo).arg(&bare).status().unwrap();
+    let cloned = git::command().arg("clone").arg("-q").arg("--bare").arg(&w.repo).arg(&bare).status().unwrap();
     assert!(cloned.success());
     let options = PullOptions { repo: Some(bare.clone()), scopes: vec!["alpha".into()], include_global: true, ..Default::default() };
     pull(&w.copy, &options).unwrap();
@@ -49,7 +49,7 @@ fn a_whole_copy_reads_a_plain_folder_and_a_bare_repository_without_a_clone() {
     }
     assert!(run_git(&w.repo, &["add", "-A"]) && run_git(&w.repo, &["commit", "-q", "-m", "backup one"]));
     let bare = w._dir.path().join("backup.git");
-    assert!(Command::new("git").arg("clone").arg("-q").arg("--bare").arg(&w.repo).arg(&bare).status().unwrap().success());
+    assert!(git::command().arg("clone").arg("-q").arg("--bare").arg(&w.repo).arg(&bare).status().unwrap().success());
     let other = w._dir.path().join("laptop").join("second.db");
     let from_bare = PullOptions { repo: Some(bare.clone()), ..Default::default() };
     pull(&other, &from_bare).unwrap();

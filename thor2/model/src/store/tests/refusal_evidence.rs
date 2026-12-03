@@ -123,21 +123,7 @@ fn a_probe_event_is_never_field_evidence() {
     // settle it as blocked): owed, and a probe changes nothing about that.
     let dir = tempfile::tempdir().unwrap();
     let checkout = dir.path().join("co");
-    std::fs::create_dir_all(&checkout).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(&checkout).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
-    std::fs::write(checkout.join("NOTES.md"), "keep me
-").unwrap();
-    git(&["add", "NOTES.md"]);
-    git(&["commit", "-q", "-m", "notes"]);
+    committed_checkout(&checkout, "NOTES.md", "keep me\n", "notes");
     let record = project_record("co");
     let body = body_with_root(&canonical_body(&record).unwrap(), checkout.to_str().unwrap(), "2026-09-29T00:00:00Z").unwrap();
     store.append_event("install", "install", INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body).unwrap();

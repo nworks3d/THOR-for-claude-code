@@ -91,15 +91,7 @@ pub(crate) fn isolated_serve() -> &'static Path {
 }
 
 pub(crate) fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
-    let mut cmd = Command::new(isolated_serve());
-    cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    sandbox.apply(&mut cmd);
-    let mut child = cmd.spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook_program(isolated_serve(), db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout_clean()
 }
 
 /// A Stop payload with an EMPTY last assistant message (the Response Guard

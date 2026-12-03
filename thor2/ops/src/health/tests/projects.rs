@@ -1,4 +1,5 @@
 use super::*;
+use thor_core::test_support::git;
 
 /// Every registration is listed, with its date and where it moved from;
 /// a registration that can no longer be used says why; and the projects
@@ -9,21 +10,13 @@ fn doctor_lists_every_working_copy_and_the_projects_without_one() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     EventStore::new(&db).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
     let checkout = |path: &Path, key: &str| {
-        let git = |args: &[&str]| {
-            let out = std::process::Command::new("git").arg("-C").arg(path).args(args).output().unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        };
         std::fs::create_dir_all(path).unwrap();
-        git(&["init", "--quiet"]);
-        git(&["config", "core.hooksPath", &hooks.display().to_string()]);
-        git(&["config", "user.email", "fixture@example.invalid"]);
-        git(&["config", "user.name", "fixture"]);
+        git::init(path);
+        git::isolate(path);
         std::fs::write(path.join(".thor-project"), format!("{key}\n")).unwrap();
-        git(&["add", "-A"]);
-        git(&["commit", "--quiet", "-m", "initial"]);
+        git::run(path, &["add", "-A"]);
+        git::run(path, &["commit", "--quiet", "-m", "initial"]);
     };
     let alpha = dir.path().join("alpha");
     checkout(&alpha, "alpha");
@@ -66,21 +59,13 @@ fn doctor_counts_the_projects_where_standing_rules_do_not_fit() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     EventStore::new(&db).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
     let alpha = dir.path().join("alpha");
     std::fs::create_dir_all(&alpha).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(&alpha).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "--quiet"]);
-    git(&["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
+    git::init(&alpha);
+    git::isolate(&alpha);
     std::fs::write(alpha.join(".thor-project"), "alpha\n").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "--quiet", "-m", "initial"]);
+    git::run(&alpha, &["add", "-A"]);
+    git::run(&alpha, &["commit", "--quiet", "-m", "initial"]);
     {
         let mut s = EventStore::new(&db).unwrap();
         crate::install::register_root(&mut s, &alpha, "alpha", None).unwrap();

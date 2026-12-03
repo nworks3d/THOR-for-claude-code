@@ -76,14 +76,10 @@ fn an_answer_about_a_linked_worktree_says_the_index_was_read_from_the_other_chec
     // A linked worktree on its own branch, with one more commit.
     let holder = tempfile::tempdir().unwrap();
     let worktree = holder.path().join("side-work");
-    let git = |dir: &Path, args: &[&str]| {
-        let out = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git must be on PATH");
-        assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(repo.path(), &["worktree", "add", "-q", "-b", "side", &worktree.display().to_string()]);
+    git::run(repo.path(), &["worktree", "add", "-q", "-b", "side", &worktree.display().to_string()]);
     std::fs::write(worktree.join("b.txt"), "two").unwrap();
-    git(&worktree, &["add", "-A"]);
-    git(&worktree, &["commit", "-q", "-m", "two"]);
+    git::run(&worktree, &["add", "-A"]);
+    git::run(&worktree, &["commit", "-q", "-m", "two"]);
 
     let p = provenance(&store, &worktree).unwrap();
     let said = human_status(&p);

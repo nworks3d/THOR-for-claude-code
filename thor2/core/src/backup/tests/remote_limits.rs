@@ -46,7 +46,7 @@ fn the_fixture_remote_refuses_a_single_big_file() {
     std::fs::write(fx.work.join("big.bin"), vec![b'x'; 200_000]).unwrap();
     git_ok(&fx.work, &["add", "big.bin"]);
     git_ok(&fx.work, &["commit", "-m", "big"]);
-    let out = Command::new("git").arg("-C").arg(&fx.work).args(["push", "origin", "main"]).output().unwrap();
+    let out = git_output(&fx.work, &["push", "origin", "main"]);
     assert!(!out.status.success(), "the control remote must refuse the big file");
 }
 
@@ -61,12 +61,7 @@ fn the_old_single_file_leaves_the_export_tree_in_the_same_commit() {
     git_ok(&fx.work, &["push", "origin", "main"]);
     let sizes = Sizes { segment_bytes: 100_000, push_limit_bytes: 150_000 };
     backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap();
-    let tree = Command::new("git")
-        .arg("-C")
-        .arg(&fx.work)
-        .args(["ls-tree", "-r", "--name-only", "origin/main"])
-        .output()
-        .unwrap();
+    let tree = git_output(&fx.work, &["ls-tree", "-r", "--name-only", "origin/main"]);
     let tree = String::from_utf8_lossy(&tree.stdout).to_string();
     assert!(!tree.contains("thor2/events.jsonl"), "old file still in the remote tree: {tree}");
     assert!(tree.contains("thor2/events-0001.jsonl"), "{tree}");
@@ -93,12 +88,7 @@ fn a_local_commit_the_remote_refuses_is_replaced_not_pushed_forever() {
     let out = backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap().to_string();
     assert!(out.contains("dropped 1 local backup commit"), "must say what it did: {out}");
     assert_eq!(commits_ahead_of_upstream(&fx.work), Some(0));
-    let log = Command::new("git")
-        .arg("-C")
-        .arg(&fx.work)
-        .args(["log", "--format=%s", "origin/main"])
-        .output()
-        .unwrap();
+    let log = git_output(&fx.work, &["log", "--format=%s", "origin/main"]);
     assert_eq!(String::from_utf8_lossy(&log.stdout).lines().count(), 2, "initial + one new backup commit");
 }
 

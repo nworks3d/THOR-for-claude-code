@@ -128,20 +128,7 @@ fn a_retract_on_the_owners_words_needs_no_survivor_for_the_check() {
 fn n4_a_contains_check_on_a_registered_file_needs_a_survivor_with_the_same_file_and_literal() {
     let dir = tempfile::tempdir().unwrap();
     let checkout = dir.path().join("gamma");
-    std::fs::create_dir_all(&checkout).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(&checkout).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
-    std::fs::write(checkout.join("qwen.mjs"), "const model = 'qwen';\nkeep me\n").unwrap();
-    git(&["add", "qwen.mjs"]);
-    git(&["commit", "-q", "-m", "qwen"]);
+    committed_checkout(&checkout, "qwen.mjs", "const model = 'qwen';\nkeep me\n", "qwen");
     let mut store = EventStore::in_memory().unwrap();
     let record = project_record("gamma");
     let body = body_with_root(&canonical_body(&record).unwrap(), checkout.to_str().unwrap(), "2026-09-29T00:00:00Z").unwrap();

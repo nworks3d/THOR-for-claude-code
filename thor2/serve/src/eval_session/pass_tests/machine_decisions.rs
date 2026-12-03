@@ -97,7 +97,7 @@ fn contains_is_proven_without_touching_the_file() {
 }
 
 pub(crate) fn git_clean(root: &Path) -> bool {
-    let out = std::process::Command::new("git").arg("-C").arg(root).args(["status", "--porcelain"]).output().unwrap();
+    let out = thor_core::test_support::git::output(root, &["status", "--porcelain"]);
     out.status.success() && out.stdout.is_empty()
 }
 

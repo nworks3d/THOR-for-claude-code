@@ -6,14 +6,13 @@
 //! served exactly the rules that are in the block.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
-use std::io::Write;
-use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn standing_rule(i: usize) -> Item {
@@ -34,20 +33,8 @@ fn standing_rule(i: usize) -> Item {
 
 fn run_session_start(db: &std::path::Path, cwd: &std::path::Path, session: &str) -> serde_json::Value {
     let payload = serde_json::json!({ "session_id": session, "hook_event_name": "SessionStart", "cwd": cwd.to_string_lossy() });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    serde_json::from_slice(&out.stdout).expect("the hook prints one JSON value")
+    let text = hook::hook(db).current_dir(cwd).run(payload).stdout_ok();
+    serde_json::from_str(&text).expect("the hook prints one JSON value")
 }
 
 /// Writes `item` straight to the log, past the write gate: these fixtures build
@@ -230,22 +217,7 @@ fn fill_the_no_project_line(db: &std::path::Path, dir: &std::path::Path) {
         let name = format!("Registered-project-with-a-long-name-{n}");
         let root = dir.join(&name);
         std::fs::create_dir_all(root.join(".git")).unwrap();
-        let record = Item {
-            id: store::project_opened_id(&name),
-            kind: Kind::Report,
-            text: format!("Project {name}: a fixture record."),
-            bindings: Vec::new(),
-            severity: None,
-            project: Some(name.clone()),
-            tags: vec!["project-record".to_string()],
-            expires: None,
-            key: None,
-            falsifier: None,
-            check: None,
-        };
-        let body = store::canonical_body(&record).unwrap();
-        let body = format!("{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}", &body[..body.len() - 1], serde_json::to_string(root.to_str().unwrap()).unwrap());
-        s.append_event("install", "install", store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body).unwrap();
+        register::register_project(&mut s, &name, &root);
     }
 }
 
@@ -282,20 +254,8 @@ fn compact_start(db: &std::path::Path, dir: &std::path::Path, session: &str) -> 
     let cwd = dir.join("workdir");
     std::fs::create_dir_all(&cwd).unwrap();
     let payload = serde_json::json!({ "session_id": session, "hook_event_name": "SessionStart", "source": "compact", "cwd": cwd.to_string_lossy() });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .current_dir(&cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let text = hook::hook(db).current_dir(&cwd).run(payload).stdout_ok();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
     json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string()
 }
 

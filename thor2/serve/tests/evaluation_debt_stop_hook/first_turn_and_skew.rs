@@ -85,15 +85,7 @@ fn an_older_build_with_the_same_report_formats_is_asked_normally_with_one_line_o
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs((now - 3600) as u64))
         .unwrap();
-    let run = |payload: &str| {
-        let mut cmd = Command::new(&serve_copy);
-        cmd.arg("--db").arg(&db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        sandbox.apply(&mut cmd);
-        let mut child = cmd.spawn().expect("spawn the serve copy");
-        let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let run = |payload: &str| hook::hook_program(&serve_copy, &db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout;
     drop(EventStore::new(&db).unwrap());
     let write_transcript = |session: &str| {
         let path = transcripts(&sandbox).join("C--fixture").join(format!("{session}.jsonl"));

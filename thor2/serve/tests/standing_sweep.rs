@@ -6,7 +6,12 @@
 //! store holding a few rules, runs the sweep and reads what it reports. The
 //! names are neutral: `acme-tool` is no real program.
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+#[path = "common/named.rs"]
+mod named;
+#[path = "common/rules.rs"]
+mod rules;
+use named::named;
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use serde_json::json;
 use serve::corpus::{self, CallRow, ReplyRow};
 use serve::sweep::{self, Opts};
@@ -23,17 +28,12 @@ const LATER: i64 = BASE + 2 * 86_400;
 
 fn rule(id: &str, anchor: &str, check: Check, tags: &[&str]) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("probe rule {id}: the {anchor} call needs its own answer, nothing else will do"),
         bindings: vec![Binding::Target { kind: TargetKind::Command, value: anchor.to_string() }],
         severity: Some(Severity::Costly),
-        project: None,
         tags: tags.iter().map(|t| t.to_string()).collect(),
-        expires: None,
-        key: None,
         falsifier: Some("the guard turns out to refuse nothing of this kind".to_string()),
         check: Some(check),
+        ..rules::rule_item(id, &format!("probe rule {id}: the {anchor} call needs its own answer, nothing else will do"))
     }
 }
 
@@ -57,18 +57,6 @@ fn publish_needs_the_owner() -> Item {
         Check::Requires { when: "acme-publish".to_string(), required: vec!["go-owner".to_string()], exempt: Vec::new() },
         &[model::store::OWNER_APPROVAL_TAG],
     )
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text, as the write gate requires.
-fn named(item: &Item) -> Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 struct Fx {

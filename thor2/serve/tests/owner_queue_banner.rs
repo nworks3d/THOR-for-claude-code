@@ -10,17 +10,16 @@
 //! start shows neither: the open points are for the owner.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
 
-use serve_bin::serve_command;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
@@ -59,26 +58,7 @@ fn owner_queue_of(n: usize) -> Fx {
     let mut store = EventStore::new(&db).unwrap();
     // The working-copy registration, raw, the way the installer writes it (a
     // test holds no installer token).
-    let record = Item {
-        id: model::store::project_opened_id("fxp"),
-        kind: Kind::Report,
-        text: "Project fxp: a fixture record.".to_string(),
-        bindings: vec![],
-        severity: None,
-        project: Some("fxp".to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-28T10:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(&root.to_string_lossy()).unwrap()
-    );
-    store.append_event("install", "install", "installer", EventKind::FactCreated, &record.id, None, &body).unwrap();
+    register::register_project_at(&mut store, "fxp", &root.to_string_lossy(), "2026-09-28T10:00:00Z");
     for i in 0..n {
         let file = format!("notes-{i}.md");
         let rule = Item {
@@ -134,26 +114,7 @@ fn session_start(fx: &Fx, agent: Option<&str>) -> String {
     }
     let home = fx.dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(&fx.db)
-        .arg("hook")
-        .env("USERPROFILE", &home)
-        .env("HOME", &home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "the hook always exits 0");
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return String::new();
-    }
-    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON: {e}: {stdout}"));
-    v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+    hook::hook(&fx.db).home(&home).run(payload).context_ok()
 }
 
 /// R16.5 and G16.3: nine points in fxp's owner queue open the owner's

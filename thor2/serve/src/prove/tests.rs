@@ -1,5 +1,6 @@
 use super::*;
 use model::item::{Kind, Severity};
+use thor_core::test_support::git;
 
 fn rule(text: &str, bindings: Vec<Binding>, check: Option<Check>) -> Item {
     Item {
@@ -700,20 +701,13 @@ fn bitten_ignores_non_field_refusals() {
 #[test]
 fn git_history_evidence_is_found_and_not_found() {
     let dir = tempfile::tempdir().unwrap();
-    let hooks = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(dir.path()).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "-q"]);
-    git(&["config", "core.hooksPath", &hooks.path().to_string_lossy()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
+    git::init(dir.path());
+    git::isolate(dir.path());
     std::fs::write(dir.path().join("README.md"), "hello\nTODO: remove\n").unwrap();
-    git(&["add", "README.md"]);
-    git(&["commit", "-q", "-m", "with the marker"]);
+    git::run(dir.path(), &["add", "README.md"]);
+    git::run(dir.path(), &["commit", "-q", "-m", "with the marker"]);
     std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
-    git(&["commit", "-q", "-am", "without it"]);
+    git::run(dir.path(), &["commit", "-q", "-am", "without it"]);
     assert!(lived_in_history(dir.path(), "README.md", "TODO").is_some());
     assert_eq!(lived_in_history(dir.path(), "README.md", "zqxj-never-typed"), None);
     assert_eq!(lived_in_history(dir.path(), "README.md", ""), None);
