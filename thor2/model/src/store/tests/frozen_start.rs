@@ -454,3 +454,14 @@ fn a_closing_write_conflicts_when_another_writer_got_in_after_the_head_was_read(
     assert!(show(&store, &start.id).is_ok());
     assert!(intervening.batch_seq.is_some(), "the intervening writer's batch is the one that stands");
 }
+
+/// A start record frozen by v2.6.13 has no owner-asked lines: it still reads, with none.
+#[test]
+fn a_frozen_signals_record_from_before_the_owner_asked_lines_still_reads() {
+    let mut value = serde_json::to_value(SignalsSoFar::default()).unwrap();
+    let fields = value.as_object_mut().unwrap();
+    assert!(fields.remove("owner_asked").is_some() && fields.remove("owner_asked_more").is_some());
+    let read: SignalsSoFar = serde_json::from_value(value).expect("the old form is not damage");
+    assert!(read.owner_asked.is_empty());
+    assert_eq!(read.owner_asked_more, 0);
+}

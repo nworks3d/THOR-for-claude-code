@@ -497,3 +497,15 @@ fn an_exemption_is_written_only_when_it_exists_and_an_older_build_still_reads_it
         Before::Requires { when: "Agent".to_string(), required: vec!["haiku".to_string()] }
     );
 }
+
+/// A rule stored by v2.6.13 has no `exempt` list in its `requires` check: it loads with none.
+#[test]
+fn a_requires_check_written_before_the_exempt_list_loads_with_none() {
+    let old = r#"{"requires":{"when":"Agent","required":["model=sonnet","model=haiku"]}}"#;
+    let check: Check = serde_json::from_str(old).expect("the old form is not damage");
+    let Check::Requires { when, required, exempt } = &check else { panic!("{check:?}") };
+    assert_eq!(when, "Agent");
+    assert_eq!(required.len(), 2);
+    assert!(exempt.is_empty());
+    assert_eq!(serde_json::to_string(&check).unwrap(), old, "written back unchanged, so no body or hash moves");
+}

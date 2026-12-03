@@ -93,3 +93,18 @@ fn a_line_missing_a_field_is_an_error_not_a_default() {
     let err = fresh.import_jsonl("{\"kind\":\"shelf\",\"note\":\"\",\"created\":\"2026-01-01\"}\n").unwrap_err();
     assert!(err.contains("line 1") && err.contains("name"), "{err}");
 }
+
+/// An export written by v2.6.13 (every key present, the revision with its shelf) restores whole.
+#[test]
+fn an_export_written_by_the_published_release_restores() {
+    let old = concat!(
+        r#"{"kind":"shelf","name":"eten","note":"recepten","created":"2026-01-01"}"#, "\n",
+        r#"{"kind":"entry","id":1,"shelf":"eten","title":"Ribben","body":"Op de Kamado","labels":["bbq"],"added":"2026-01-02","updated":"2026-01-03","retired":""}"#, "\n",
+        r#"{"kind":"revision","entry_id":1,"title":"Spareribs","body":"Met kersenhout","labels":"bbq","replaced":"2026-01-03","shelf":"eten"}"#, "\n",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = Library::open(&dir.path().join("library.db")).unwrap();
+    assert_eq!(fresh.import_jsonl(old).unwrap(), 3);
+    assert_eq!(fresh.entries("eten", None).unwrap().len(), 1);
+    assert_eq!(fresh.history(1).unwrap().len(), 1);
+}
