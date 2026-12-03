@@ -157,95 +157,51 @@ delegated-task workflow this project runs on.
 has pinned - a pin already answered "did it belong where it fired") and the
 stale-rule (false-proof) debt - are gated off for a subagent too**, each
 independently, at its own call site in `hook_once`'s `Stop` arm. `setup_debt`
-never walks a subagent
-through AGENTS.md's setup questions, because there is no owner in the room
-for that conversation either. The evaluation debt (added 2026-09-12, trigger
-rewritten seven times, three of them on 2026-09-16, three on 2026-09-17: first
-to a per-project sidecar rather than a single verdict clock, then to drop
-the item-count
-ceiling entirely in favour of a daily, per-project ask once a session has
-worked there long enough, then to never ask outside a project at all, then -
-the owner's decision that day, "he does not want to ever have to run an
-evaluation himself" - to a UTC CALENDAR DAY with no once-per-session limit,
-then - the owner's decision on 2026-09-17, "after three hours of work a new
-evaluation is due" - to ACCRUED WORK rather than a single wall-clock
-timestamp, and a REPEAT ask once a report already exists for today, then -
-the owner's decision, also 2026-09-17, after measuring an unconditional
-repeat land on a calm moment six times out of ten - to gate that REPEAT ask
-on a real risk (untested edits or a context summary) rather than on accrued
-time alone, and finally - after a report filed at 01:30 local was followed
-39 minutes later by a fresh demand, because 02:00 local IS midnight UTC
-here - to a ROLLING 16-HOUR WINDOW measured from the report itself instead
-of a calendar day: `serve/src/bin/serve/eval_ask.rs`'s `evaluation_debt`, `serve::
-usefulness`'s own "evaluation debt" section - holds when no evaluation
-report for this project, first seen by a Stop, still covers it
-(`serve::usefulness::eval_report_covers`, `EVAL_REPORT_COVERS_HOURS` - a
-window measured from the report itself, so no local UTC offset is needed to
-keep one working night on one side of it, which is what the calendar day
-this replaced could not do) AND this session has accrued at
-least an hour of work in the project (`serve::usefulness::
-EVAL_FIRST_WORK_MINUTES`, `SessionWorkState`/`record_hook_event` - every
-hook event of a session, gap-filtered so a pause of `EVAL_PAUSE_MINUTES` or
-more contributes nothing), OR a covering report already exists AND three
-more hours of accrued work have gone by since it
-(`EVAL_REPEAT_WORK_MINUTES`, measured from whenever that report reset the
-accrual) AND AT LEAST ONE RISK HOLDS SINCE THAT SAME RESET (sixth rewrite,
-2026-09-17, owner's decision: an unconditional repeat measured on two of the
-owner's own real sessions landed on a calm moment six times out of ten) -
-`SessionWorkState::edits_since_test` reaching `EVAL_REPEAT_MIN_UNTESTED_
-EDITS` (three Edit/Write/NotebookEdit calls on a non-doc file since the last
-Bash/PowerShell command matching a test or build runner, `usefulness::
-classify_hook_event`/`EVAL_TEST_RUNNER_COMMANDS`), or `SessionWorkState::
-compacted_since_anchor` (a `SessionStart` with `"source": "compact"` since
-the same reset) - either is enough, the FIRST-of-day branch above carries no
-such condition at all - AND the checkout resolves to a real project at all -
-never for one that resolves to no project, since no project means no Report
-can ever be filed to silence it. It now BLOCKS THE FIRST STOP OF EVERY TURN
-for as
-long as it holds, not merely once per session - relying entirely on Claude
-Code's own `stop_hook_active` (the `already_fired` branch at the very top of
-`hook_once`'s `Stop` arm, shared by every debt in this function) for the "at
-most once per turn" safety, adding no second copy of that mechanism - and
-counts every ask on the project's own sidecar entry (`ProjectEvalState`'s
-`asked_count`/`first_asked_since_report`, reset the moment a new report is
-seen), replacing the retired session-keyed `eval-debt-asked.json`. The
-accrual itself (`record_hook_event`) runs on EVERY hook event of a session
-inside a project - `SessionStart`, `UserPromptSubmit`, `PreToolUse` and
-`Stop` alike, a subagent's own included, since a subagent's work still
-counts as work of its own session - but the debt's own BLOCKING check is
-silent for a subagent's `Stop` for the identical reason every other debt
-here is: a subagent cannot itself type `/thor-eval`, so holding its turn
-over a routine only the owner can run would spend a whole agent run asking
-for something it has no way to do. The three memory-upkeep debts are
-silenced for a sharper reason: paying one of them - `mark` for the
-judgement debt, `revise`/`retract` for the crowding debt and the
-stale-rule debt - is a write through the tool server, and every write the
-tool server makes is stamped with the same shared session identity
-(`mcp::SESSION_ID`, the literal string "mcp"), never the caller's own
-Claude Code session id - so a subagent that settles one of these debts
-writes a record that later reads exactly as though the owner dealt with it
-himself, though he never read the item at all: a false record, worse than
-the gap silence leaves. Holding a subagent's own turn for this memory's
-maintenance also spends a whole agent run on upkeep the owner will never
-see asked or answered. Measured 2026-09-09: agents working among
-themselves are not held by any of this; it applies only to what is
-addressed to the owner.
+never walks a subagent through AGENTS.md's setup questions, because there is
+no owner in the room for that conversation either.
 
-Since 2.5 the judgement debt and the rule-upkeep question are not asked at a
-`Stop` at all: they are asked inside the project's evaluation, once per 16
-hours (see `thor2/README.md`, "Who is asked, and when"), so what the paragraph
-above says about them is history.
+The evaluation debt (`serve/src/bin/serve/eval_ask.rs`, `serve::usefulness`'s
+`eval_debt_owed`) follows the PROJECT's work clock, not one session's:
+every hook event of every session adds the gap since the project's own
+previous event when that gap is working time (a pause of `EVAL_PAUSE_MINUTES`
+or more adds nothing), so parallel sessions never count twice. The project
+owes its evaluation when that clock holds at least `EVAL_FIRST_WORK_MINUTES`
+and its newest valid evaluation is at least `covers_hours` old (or there is
+none): a week (`EVAL_WEEKLY_DAYS`), or a day (`EVAL_ROT_RECHECK_HOURS`) on a
+Max plan while the project shows rot (`eval_filing::project_rot`). A smaller
+plan is strictly weekly, and the owner can switch the ask off
+(`EvalCadence::Off`). There are no risk counters: a repeat ask is not read
+from untested edits or from a context summary. Beside the predicate, the
+weekly floor (`weekly_floor_due`) reads the log only: a project with activity
+in the last `EVAL_FLOOR_DAYS` days and no valid evaluation in as many days is
+due whatever the sidecar says. The ask lands on one main session: one with at
+least `EVAL_OWN_WORK_MINUTES` of its own work in the project since the newest
+valid evaluation, never at its first `Stop` in the project, never while
+another session runs the evaluation, and never for a checkout that resolves to
+no project (no project means no report can be filed to silence it). It holds
+the first `Stop` of every turn for as long as the debt stands, relying on
+Claude Code's own `stop_hook_active` for the "at most once per turn" safety
+(the `already_fired` branch at the top of `hook_once`'s `Stop` arm, shared by
+every debt in that function), and counts each ask on the project's own sidecar
+entry (`ProjectEvalState`'s `asked_count`/`first_asked_since_report`). Only a
+valid evaluation read from the log at a `Stop` resets the clock; a report
+counts only once THOR has checked how it was filed. See `thor2/README.md`,
+"Who is asked, and when".
 
-Two sentences of the paragraph above are history by now (2.4.1). The
-evaluation ask is no longer read from one session's own accrual: it follows
-the PROJECT's work clock (every session together, parallel minutes counted
-once), holds only a session with at least ten minutes of its own work there
-and never on its first `Stop`, and a report counts only once THOR has checked
-how it was filed - see `thor2/README.md`, "Who is asked, and when". And a
-write through the tool server is no longer always stamped with the literal
-session "mcp": the stamp is the server's own Claude Code session id (a hint;
-"mcp" remains only when the server has none), and a verdict clears debt only when a `Stop` has checked that it was a real tool
-call of that session.
+The work clock runs on every hook event inside a project (`SessionStart`,
+`UserPromptSubmit`, `PreToolUse` and `Stop` alike, a subagent's own included,
+since a subagent's work is work in the project), but the debt's own blocking
+check is silent for a subagent's `Stop`: a subagent cannot type
+`/thor-eval`, so holding its turn over a routine only the owner can run would
+spend a whole agent run asking for something it cannot do. The three
+memory-upkeep debts are silenced for a sharper reason: paying one of them is
+a write through the tool server, and a write is stamped with the server's own
+Claude Code session id (a hint; the literal "mcp" remains only when the
+server has none). A verdict clears debt only when a `Stop` has checked that it
+was a real tool call of that session, and a subagent that settled one would
+leave a record that reads as though the owner dealt with the item himself.
+The judgement debt and the rule-upkeep question are not asked at a `Stop` at
+all; they are asked inside the project's evaluation.
 
 Each of these - Lane C, `setup_debt`, the evaluation debt, and the crowding
 and stale-rule checks - decides its own subagent scope independently, at its
