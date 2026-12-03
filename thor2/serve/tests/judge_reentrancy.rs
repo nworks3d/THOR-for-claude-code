@@ -134,7 +134,7 @@ fn a_marked_hook_invocation_injects_nothing_and_writes_nothing() {
     // writes no marker file at all.
     let out = run_hook(&db, &prompt(dir.path(), "s1"), Some("1"));
     assert!(out.stdout.is_empty(), "a marked UserPromptSubmit must inject nothing, got: {:?}", out.stdout);
-    let marker_path = dir.path().join("capture-owed.json");
+    let marker_path = dir.path().join(serve::capture::MARKER_FILE_NAME);
     assert!(!marker_path.exists(), "a marked UserPromptSubmit must never write a capture marker at all");
 
     // PreToolUse: a call to the command the note is bound to prints nothing.
@@ -149,7 +149,7 @@ fn a_marked_hook_invocation_injects_nothing_and_writes_nothing() {
 fn a_marked_stop_leaves_an_owed_capture_debt_alone() {
     let (dir, db) = fixture_with_always_rule();
     run_hook(&db, &prompt(dir.path(), "s1"), None);
-    assert!(dir.path().join("capture-owed.json").exists(), "fixture sanity: the debt is owed");
+    assert!(dir.path().join(serve::capture::MARKER_FILE_NAME).exists(), "fixture sanity: the debt is owed");
 
     let marked = run_hook(&db, &stop_payload("s1"), Some("1"));
     assert!(marked.stdout.is_empty(), "a marked Stop must say nothing, got: {:?}", marked.stdout);
@@ -209,7 +209,7 @@ fn an_unmarked_ordinary_hook_invocation_is_completely_unaffected() {
 
     let out = run_hook(&db, &prompt(dir.path(), "s1"), None);
     assert!(out.status.success());
-    let marker_path = dir.path().join("capture-owed.json");
+    let marker_path = dir.path().join(serve::capture::MARKER_FILE_NAME);
     assert!(marker_path.exists(), "an unmarked UserPromptSubmit must still flag a capture debt as before");
 }
 

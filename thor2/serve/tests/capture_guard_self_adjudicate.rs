@@ -218,7 +218,7 @@ fn off_mode_never_blocks_anything() {
             "house_style": false,
         }
     });
-    std::fs::write(dir.path().join("capture-owed.json"), marker.to_string()).unwrap();
+    std::fs::write(dir.path().join(serve::capture::MARKER_FILE_NAME), marker.to_string()).unwrap();
 
     let stop_out = run_hook(&db, &stop_payload("s1"));
     assert!(stop_out.trim().is_empty(), "off mode must never block Stop, even against an actual judge-decided Block: {stop_out}");
@@ -239,7 +239,7 @@ fn a_subagent_is_never_blocked_in_self_adjudicate_mode() {
 
     run_hook(&db, &subagent_prompt_payload("sub1", dir.path(), "from now on always run the linter first"));
 
-    let marker_path = dir.path().join("capture-owed.json");
+    let marker_path = dir.path().join(serve::capture::MARKER_FILE_NAME);
     match std::fs::read_to_string(&marker_path) {
         Ok(text) => {
             let markers: std::collections::HashMap<String, serde_json::Value> =

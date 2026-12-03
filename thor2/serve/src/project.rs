@@ -65,9 +65,12 @@ struct KeptScopes {
     scopes: Vec<(String, i64)>,
 }
 
+/// The ending of the file the scopes are kept in, after the memory file's own name.
+pub const SCOPE_NAMES_SUFFIX: &str = ".scope-names.json";
+
 /// Where the scopes are kept: `<memory file>.scope-names.json`, one of the memory's own files.
 fn kept_scopes_path(db: &Path) -> std::path::PathBuf {
-    thor_core::sidecar::named_after(db, ".scope-names.json")
+    thor_core::sidecar::named_after(db, SCOPE_NAMES_SUFFIX)
 }
 
 /// `load_known_scopes`, kept between calls. EVERY hook call starts here, and working the

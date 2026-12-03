@@ -62,8 +62,11 @@ pub fn default_rulebook_path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, "guard-capture-rulebook.json")
 }
 
+/// The marker file beside the store that records the debts of decisions not yet captured.
+pub const MARKER_FILE_NAME: &str = "capture-owed.json";
+
 pub fn default_marker_path(db: &Path) -> PathBuf {
-    thor_core::sidecar::beside(db, "capture-owed.json")
+    thor_core::sidecar::beside(db, MARKER_FILE_NAME)
 }
 
 /// Parse the marker file. Malformed JSON (or a file that never existed)

@@ -76,7 +76,7 @@ fn fresh_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     // These payloads carry a transcript but no project folder. Where the test
     // runs outside a git checkout (a source archive), the folder-of-no-project
     // hold would answer first; it is not what this file tests.
-    std::fs::write(dir.path().join("no-project-ask-mode.json"), r#"{"mode": "off"}"#).unwrap();
+    std::fs::write(dir.path().join(serve::other_project::ASK_MODE_FILE), r#"{"mode": "off"}"#).unwrap();
     (dir, db)
 }
 

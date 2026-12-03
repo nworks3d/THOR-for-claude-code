@@ -27,7 +27,7 @@ impl Fixture {
         let f = Self { root: tempfile::tempdir().unwrap() };
         std::fs::create_dir_all(f.projects().join("enc")).unwrap();
         // The folder belongs to no project; the ask to move is not what these tests are about.
-        std::fs::write(f.root.path().join("no-project-ask-mode.json"), "{\"mode\": \"off\"}").unwrap();
+        std::fs::write(f.root.path().join(serve::other_project::ASK_MODE_FILE), "{\"mode\": \"off\"}").unwrap();
         f
     }
     fn db(&self) -> PathBuf {

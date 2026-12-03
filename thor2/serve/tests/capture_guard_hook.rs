@@ -52,7 +52,7 @@ fn fixture() -> tempfile::TempDir {
     thor_core::event_store::EventStore::new(&db).unwrap();
     std::fs::write(dir.path().join("guard-capture-rulebook.json"), CAPTURE_RULEBOOK).unwrap();
     // These tests are about the capture guard, in a folder of no project: the ask to move is off.
-    std::fs::write(dir.path().join("no-project-ask-mode.json"), "{\"mode\": \"off\"}").unwrap();
+    std::fs::write(dir.path().join(serve::other_project::ASK_MODE_FILE), "{\"mode\": \"off\"}").unwrap();
     dir
 }
 
@@ -296,7 +296,7 @@ fn a_fact_whose_currency_cannot_be_proven_never_blocks() {
                 "house_style": false,
             }
         });
-        std::fs::write(dir.path().join("capture-owed.json"), marker.to_string()).unwrap();
+        std::fs::write(dir.path().join(serve::capture::MARKER_FILE_NAME), marker.to_string()).unwrap();
         // Judge mode with a judge that says BLOCK: only the unreadable store can keep the Stop open.
         std::fs::write(dir.path().join("guard-capture-mode.json"), r#"{"mode":"judge"}"#).unwrap();
         configure_fake_judge(dir.path(), &["block", "from now on always run the linter first"]);
