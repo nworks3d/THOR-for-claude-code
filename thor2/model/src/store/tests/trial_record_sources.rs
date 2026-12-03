@@ -70,7 +70,7 @@ fn trial_record_impl_fns(root: &Path) -> Vec<String> {
 #[test]
 fn trial_record_is_built_only_in_teeth_rs() {
     let root = workspace_root();
-    assert!(member_files(&root).len() > 50, "the workspace sources must be found under {}", root.display());
+    assert_every_member_has_sources(&root);
     assert_eq!(trial_record_builders(&root), Vec::<String>::new());
     assert_eq!(
         trial_record_impl_fns(&root),
@@ -181,7 +181,7 @@ fn trial_record_readers(root: &Path) -> Vec<String> {
 #[test]
 fn trial_record_is_deserialized_only_in_trial_of() {
     let root = workspace_root();
-    assert!(member_files(&root).len() > 50, "the workspace sources must be found under {}", root.display());
+    assert_every_member_has_sources(&root);
     assert_eq!(trial_record_readers(&root), Vec::<String>::new());
     let store_rs = std::fs::read_to_string(root.join("model/src/store/trial.rs")).unwrap();
     let production = production_lines(&store_rs);
@@ -263,4 +263,67 @@ fn a_revise_without_a_record_that_changes_the_fingerprint_drops_every_teeth_labe
         assert!(head_tags(&store, &item.id).contains(&TEETH_WIRED_TAG.to_string()), "{field}: kept");
         assert_eq!(current_verdict(&store, &item.id), CurrentVerdict::RuleWired, "{field}");
     }
+}
+
+/// `WORKSPACE_MEMBERS` lists exactly the members the workspace manifest names, so a crate added
+/// to the workspace is scanned by every grep test above.
+#[test]
+fn the_scanned_members_are_the_workspace_members() {
+    let manifest = std::fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
+    let list = manifest.lines().find(|l| l.trim_start().starts_with("members")).expect("the manifest names its members");
+    let named: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(named, WORKSPACE_MEMBERS.to_vec());
+}
+
+// ------------------------------------------ retired labels and needles
+
+/// No write path emits the four retired labels any more: in production
+/// code they are only ever read (compared), never pushed onto tags.
+#[test]
+fn no_write_path_emits_a_retired_teeth_label() {
+    let root = workspace_root();
+    let retired = [
+        "TEETH_INFORMING_TAG",
+        "TEETH_NOT_TRIED_TAG",
+        "TEETH_REFUSES_LEGITIMATE_TAG",
+        "TEETH_ANCHOR_COLLAPSED_TAG",
+        "\"teeth:informing\"",
+        "\"teeth:not-tried\"",
+        "\"teeth:refuses-legitimate-use\"",
+        "\"teeth:anchor-collapsed\"",
+    ];
+    let writes = [".push(", "vec![", ".insert(", ".extend(", "tags ="];
+    let mut found = Vec::new();
+    for (rel, text) in member_files(&root) {
+        if rel.contains("/tests/") || rel.contains("/examples/") {
+            continue;
+        }
+        for (n, line) in without_test_modules(&text).lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if retired.iter().any(|r| code.contains(r)) && writes.iter().any(|w| code.contains(w)) {
+                found.push(format!("{rel}:{}", n + 1));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "a retired label is written here");
+}
+
+/// No code reads the log's old `"check":{` needle (the tried-set that let
+/// a reason count after a "real try"): a reason settles nothing now.
+#[test]
+fn no_code_reads_the_old_check_needle() {
+    let root = workspace_root();
+    let needles = ["\"\\\"check\\\":{\"", "ids_with_a_write_containing", "ids_whose_check_was_tried"];
+    let mut found = Vec::new();
+    for (rel, text) in member_files(&root) {
+        if rel.contains("/tests/") || rel.contains("/examples/") {
+            continue;
+        }
+        for (n, line) in without_test_modules(&text).lines().enumerate() {
+            if needles.iter().any(|needle| line.contains(needle)) {
+                found.push(format!("{rel}:{}", n + 1));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
 }

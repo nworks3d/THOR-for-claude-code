@@ -266,7 +266,7 @@ async fn the_unscoped_hint_points_at_plain_install_never_the_project_flag() {
         reply.contains("run from inside this repository") && reply.contains("`install"),
         "the hint must point at running install from inside the checkout instead: {reply}"
     );
-    assert!(reply.contains(" --db \""), "the printed command names the store to install into (F7): {reply}");
+    assert!(reply.contains(" --db \""), "the printed command names the store to install into: {reply}");
     assert!(
         reply.contains("This folder has no memory of its own yet")
             && reply.contains("makes every later write land under that name"),

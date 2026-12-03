@@ -490,7 +490,7 @@ fn a4_refuses_a_declare_whose_literal_the_text_does_not_name() {
     assert_eq!(err.fix, "put it in the text, or drop the check");
     diskpart.text = "Never run `diskpart clean` on the data disk.".to_string();
     diskpart.check = Some(Check::Forbidden { literals: vec!["clean".to_string()] });
-    declare(&diskpart).expect("G8.4: named in the text");
+    declare(&diskpart).expect("named in the text");
 
     let mut logging = base_rule();
     logging.text = "Log every request at info level.".to_string();

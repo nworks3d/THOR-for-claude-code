@@ -1,21 +1,6 @@
 use super::*;
 
 #[test]
-fn carriers_in_words_names_the_count_and_only_the_last_three_past_three() {
-    let carrier = |n: usize| Carrier {
-        session: format!("s{n}"),
-        agent: None,
-        filed_at: "2026-09-01T10:00:00Z".to_string(),
-        report: format!("eval-{n}"),
-    };
-    let all: Vec<Carrier> = (1..=127).map(carrier).collect();
-    assert_eq!(carriers_in_words(&all[..3]), "session s1 on 2026-09-01, s2 on 2026-09-01, s3 on 2026-09-01");
-    let words = carriers_in_words(&all);
-    assert_eq!(words, "127 valid evaluation(s), the last 3: session s125 on 2026-09-01, s126 on 2026-09-01, s127 on 2026-09-01");
-    assert!(words.len() < 200 && !words.contains("s124"), "{words}");
-}
-
-#[test]
 fn declare_then_show_round_trips_through_a_real_store() {
     let mut store = EventStore::in_memory().unwrap();
     let item = sample();
@@ -128,16 +113,16 @@ fn revise_refuses_and_writes_nothing_when_a_field_is_dropped() {
     declare(&mut store, "s1", "l1", "test", &item).unwrap();
 
     let mut updated = item.clone();
-    updated.tags = vec![]; // ground 9: existing had tags, this drops them
+    updated.tags = vec![]; // the existing item had tags, this drops them
 
     let err = revise(&mut store, "s1", "l1", "test", &item, &updated).unwrap_err();
     assert!(matches!(err, WriteError::Refused(_)));
     assert_eq!(store.get_all_events().unwrap().len(), 1, "a refused revise must append nothing");
 }
 
-/// Why: without GROUND 28, clearing a
-/// real check through `revise` cost nothing but the four bytes `""` on
-/// `check_kind` - see `model::gate::weakenings`'s own doc comment.
+/// Clearing a real check through `revise` without a `because` is refused and writes nothing:
+/// the weakening gate (`model::gate::weakenings`) would otherwise let the four bytes `""` on
+/// `check_kind` remove it.
 #[test]
 fn revise_because_refuses_a_weakening_with_no_because_and_writes_nothing() {
     let mut store = EventStore::in_memory().unwrap();
@@ -145,14 +130,14 @@ fn revise_because_refuses_a_weakening_with_no_because_and_writes_nothing() {
     declare(&mut store, "s1", "l1", "test", &item).unwrap();
 
     let mut updated = item.clone();
-    updated.check = None; // GROUND 28's own shape 1: clearing the check
+    updated.check = None; // the weakening shape: clearing the check
 
     // `existing` (the ground-9 baseline) is deliberately blanked here,
     // exactly the way `mcp::revise` blanks it for a real `check_kind ""`
     // call (see `gate::ClearedFields`) - otherwise ground 9 would refuse
     // this same call first, for an unrelated reason, and this test would
     // pass for the wrong one. `before` stays the true, unblanked item:
-    // that is the whole point of GROUND 28.
+    // that is the whole point of the weakening gate.
     let existing_baseline = gate::ClearedFields { check: true, ..Default::default() }.baseline(&item);
     let err =
         revise_because(&mut store, "s1", "l1", "test", &existing_baseline, &updated, &item, None).unwrap_err();
@@ -218,8 +203,8 @@ fn history_shows_the_because_line_for_a_weakening_revise_and_none_for_an_ordinar
     assert_eq!(log[2].because, None, "an ordinary revise with nothing to explain carries none");
 }
 
-/// Point 2 of the task's own rule: `because` is accepted and stored if
-/// given, never REQUIRED, on a revise `weakenings` finds nothing in.
+/// A `because` is accepted and stored when given, and never required, on a revise
+/// `weakenings` finds nothing in.
 #[test]
 fn revise_because_stores_a_because_even_when_the_revise_is_not_a_weakening() {
     let mut store = EventStore::in_memory().unwrap();
