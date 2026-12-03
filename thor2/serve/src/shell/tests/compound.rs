@@ -1,34 +1,31 @@
 use super::*;
 
 #[test]
-fn z4_red_prod_container_code_in_every_compound_shape() {
+fn prod_container_code_is_refused_in_every_compound_shape() {
     let cases = [
-        // (command, refused by HEAD today)
-        ("docker exec acme-prod node -e \"1\"", true),
-        ("cd /srv && docker exec acme-prod node -e \"1\"", false),
-        ("docker ps; docker exec acme-prod node -e \"1\"", false),
-        ("cd /srv\ndocker exec acme-prod node -e \"1\"", false),
-        ("echo x | docker exec -i acme-prod node -e \"1\"", false),
-        ("ssh nas \"docker exec acme-prod node -e 'console.log(1)'\"", false),
-        ("ssh -p 2222 admin@nas 'sudo docker exec acme-prod node -e \"1\"'", false),
-        ("bash -c \"docker exec acme-prod node -e 1\"", false),
-        ("bash -lc 'cd /x && docker exec acme-prod node -e 1'", false),
-        ("ssh nas bash -s <<'EOF'\ncd /srv\ndocker exec acme-prod node -e 1\nEOF", false),
-        ("x=$(docker exec acme-prod node -e 1)", false),
-        ("sudo -u root docker exec acme-prod node -e 1", false),
-        ("if docker exec acme-prod node -e 1; then echo ok; fi", false),
-        ("(cd /srv && docker exec acme-prod node -e 1)", false),
-        ("timeout 30 docker exec acme-prod node -e 1", false),
+        "docker exec acme-prod node -e \"1\"",
+        "cd /srv && docker exec acme-prod node -e \"1\"",
+        "docker ps; docker exec acme-prod node -e \"1\"",
+        "cd /srv\ndocker exec acme-prod node -e \"1\"",
+        "echo x | docker exec -i acme-prod node -e \"1\"",
+        "ssh nas \"docker exec acme-prod node -e 'console.log(1)'\"",
+        "ssh -p 2222 admin@nas 'sudo docker exec acme-prod node -e \"1\"'",
+        "bash -c \"docker exec acme-prod node -e 1\"",
+        "bash -lc 'cd /x && docker exec acme-prod node -e 1'",
+        "ssh nas bash -s <<'EOF'\ncd /srv\ndocker exec acme-prod node -e 1\nEOF",
+        "x=$(docker exec acme-prod node -e 1)",
+        "sudo -u root docker exec acme-prod node -e 1",
+        "if docker exec acme-prod node -e 1; then echo ok; fi",
+        "(cd /srv && docker exec acme-prod node -e 1)",
+        "timeout 30 docker exec acme-prod node -e 1",
     ];
-    for (cmd, today) in cases {
-        let (o, n) = fb(&["docker exec"], PROD, cmd);
-        assert_eq!(o, today, "HEAD today for {cmd:?}");
-        assert!(n, "must be refused: {cmd:?}");
+    for cmd in cases {
+        assert!(fb(&["docker exec"], PROD, cmd).1, "must be refused: {cmd:?}");
     }
 }
 
 #[test]
-fn z4_green_mentions_and_other_containers_pass() {
+fn mentions_and_other_containers_pass() {
     for cmd in [
         "docker exec acme-dev node -e \"1\"",
         "echo \"docker exec acme-prod node -e\"",
@@ -48,23 +45,21 @@ fn z4_green_mentions_and_other_containers_pass() {
 }
 
 #[test]
-fn z4_red_attribution_in_the_real_commit_shapes() {
+fn attribution_is_refused_in_the_real_commit_shapes() {
     let cases = [
-        ("git commit -m \"x\n\nCo-Authored-By: C <n@a.com>\"", true),
-        ("git add -A && git commit -m \"$(cat <<'EOF'\nIt's fixed (see #3)\n\nCo-Authored-By: C\nEOF\n)\"", false),
-        ("git add . && git commit -F - <<'EOF'\nfix\n\nCo-Authored-By: C\nEOF", false),
-        ("cd repo && gh pr create --title t --body \"Generated with X\"", false),
-        ("printf 'fix\\n\\nCo-Authored-By: C' | git commit -F -", false),
+        "git commit -m \"x\n\nCo-Authored-By: C <n@a.com>\"",
+        "git add -A && git commit -m \"$(cat <<'EOF'\nIt's fixed (see #3)\n\nCo-Authored-By: C\nEOF\n)\"",
+        "git add . && git commit -F - <<'EOF'\nfix\n\nCo-Authored-By: C\nEOF",
+        "cd repo && gh pr create --title t --body \"Generated with X\"",
+        "printf 'fix\\n\\nCo-Authored-By: C' | git commit -F -",
     ];
-    for (cmd, today) in cases {
-        let (o, n) = fb(&["git commit", "gh pr create"], ATTR, cmd);
-        assert_eq!(o, today, "HEAD today for {cmd:?}");
-        assert!(n, "must be refused: {cmd:?}");
+    for cmd in cases {
+        assert!(fb(&["git commit", "gh pr create"], ATTR, cmd).1, "must be refused: {cmd:?}");
     }
 }
 
 #[test]
-fn z4_green_attribution_mentions_pass_and_one_false_block_of_today_goes_away() {
+fn attribution_mentions_pass_and_a_literal_in_a_later_command_is_not_the_commits() {
     for cmd in [
         "git add -A && git commit -m \"fix: parser\"",
         "git log --grep \"Co-Authored-By\"",
@@ -72,38 +67,32 @@ fn z4_green_attribution_mentions_pass_and_one_false_block_of_today_goes_away() {
     ] {
         assert!(!fb(&["git commit", "gh pr create"], ATTR, cmd).1, "must pass: {cmd:?}");
     }
-    // HEAD refuses this today (the literal sits in a later, separate command);
-    // the pipeline unit lets it through.
-    let (o, n) = fb(&["git commit"], ATTR, "git commit -m \"fix\" && git log -1 --format=%B | grep -c \"Co-Authored-By\"");
-    assert!(o && !n);
+    // The literal sits in a later, separate command: the commit's own unit does not hold it.
+    let (_, n) = fb(&["git commit"], ATTR, "git commit -m \"fix\" && git log -1 --format=%B | grep -c \"Co-Authored-By\"");
+    assert!(!n);
 }
 
 #[test]
-fn z4_the_commit_heredoc_does_not_swallow_the_push_after_it() {
+fn the_commit_heredoc_does_not_swallow_the_push_after_it() {
     let cmd = "git add -A && git commit -m \"$(cat <<'EOF'\nIt's fixed (see #3\nEOF\n)\" && git push --tags";
-    let (o, n) = fb(&["git push"], &["push --tags"], cmd);
-    assert!(!o && n, "the push after the commit heredoc is its own segment");
+    assert!(fb(&["git push"], &["push --tags"], cmd).1, "the push after the commit heredoc is its own segment");
 }
 
 #[test]
-fn z4_loop_rule_keeps_its_reach_and_gains_the_compound_shape() {
+fn a_loop_rule_reaches_the_compound_shape() {
     let a = &["until", "while", "for"];
-    for (cmd, today) in [
-        ("while true; do ssh nas uptime; sleep 5; done", true),
-        ("for i in 1 2 3; do ssh nas \"ls /srv\"; done", true),
-        ("cd /x && until ssh nas test -f /x; do sleep 2; done", false),
+    for cmd in [
+        "while true; do ssh nas uptime; sleep 5; done",
+        "for i in 1 2 3; do ssh nas \"ls /srv\"; done",
+        "cd /x && until ssh nas test -f /x; do sleep 2; done",
     ] {
-        let (o, n) = fb(a, &["ssh"], cmd);
-        assert_eq!(o, today, "{cmd:?}");
-        assert!(n, "must be refused: {cmd:?}");
+        assert!(fb(a, &["ssh"], cmd).1, "must be refused: {cmd:?}");
     }
     for cmd in ["for f in *.log; do grep -c ERR \"$f\"; done", "ssh nas uptime", "echo \"while true; do ssh nas; done\""] {
         assert!(!fb(a, &["ssh"], cmd).1, "must pass: {cmd:?}");
     }
-    // HEAD refuses a single ssh that merely FOLLOWS a loop (the literal is
-    // looked for in the whole line); the loop unit now ends at its `done`.
-    let (o, n) = fb(a, &["ssh"], "for f in a b; do echo $f; done; ssh nas uptime");
-    assert!(o && !n);
+    // A single ssh that merely FOLLOWS a loop is not part of it: the loop unit ends at its `done`.
+    assert!(!fb(a, &["ssh"], "for f in a b; do echo $f; done; ssh nas uptime").1);
     // Nested loops still close at the right `done`.
     assert!(fb(a, &["ssh"], "for h in a b; do for i in 1 2; do echo $i; done; ssh $h uptime; done").1);
     // PowerShell: the body is the braces.
@@ -112,17 +101,15 @@ fn z4_loop_rule_keeps_its_reach_and_gains_the_compound_shape() {
 }
 
 #[test]
-fn z4_requires_reaches_the_compound_and_ssh_shapes() {
+fn requires_reaches_the_compound_and_ssh_shapes() {
     let a = &["docker exec acme-prod"];
     let w = "docker exec acme-prod";
-    for (cmd, today) in [
-        ("docker exec acme-prod ls /app", true),
-        ("ssh nas \"docker exec acme-prod ls /app\"", false),
-        ("cd x && docker exec acme-prod ls", false),
+    for cmd in [
+        "docker exec acme-prod ls /app",
+        "ssh nas \"docker exec acme-prod ls /app\"",
+        "cd x && docker exec acme-prod ls",
     ] {
-        let (o, n) = rq(a, w, &["go-owner"], cmd);
-        assert_eq!(o, today, "{cmd:?}");
-        assert!(n, "must be refused: {cmd:?}");
+        assert!(rq(a, w, &["go-owner"], cmd).1, "must be refused: {cmd:?}");
     }
     for cmd in [
         "ssh nas \"docker exec acme-dev ls /app\"",
@@ -135,7 +122,7 @@ fn z4_requires_reaches_the_compound_and_ssh_shapes() {
 }
 
 #[test]
-fn z4_existing_inner_trigger_tests_still_hold() {
+fn an_inner_trigger_matches_whole_words_only() {
     let a = &["ssh"];
     let w = "-p acme-dev";
     let r = &["-f docker-compose.dev.yml"];
@@ -168,26 +155,22 @@ fn an_inner_trigger_must_sit_in_the_reached_segment() {
     assert!(rq(a, w, r, "ls; ssh admin@host \"docker compose -p acme-dev up -d\"").1);
 }
 
-/// The measured misses, and the corrected diagnosis: HEAD DOES find '/thor'
-/// inside an argument, at a path separator; it is the character AFTER the
-/// trigger ('-', '_', '.', a letter or a digit) that hides it. The token
-/// boundaries keep that decision, and the star is the one way to ask for a
-/// prefix.
+/// A trigger is found inside an argument, at a path separator; the character
+/// AFTER it ('-', '_', '.', a letter or a digit) hides it. The token boundaries
+/// keep that decision, and the star is the one way to ask for a prefix.
 #[test]
-fn z6_today_the_trigger_is_blind_to_a_name_that_continues_after_it() {
+fn a_trigger_without_a_star_does_not_match_a_name_that_continues_after_it() {
     let a = &["mkdir"];
     let r = &["thor2", "scratchpad"];
-    assert!(rq(a, "/thor", r, "mkdir /thor").0);
-    assert!(rq(a, "/thor", r, "mkdir /c/x/thor/y").0, "inside an argument, at a separator: found today");
+    assert!(rq(a, "/thor", r, "mkdir /thor").1);
     for cmd in ["mkdir /thor-probe-eval", "mkdir foo /thor-x", "mkdir /c/Users/dev/AppData/Local/Temp/thor-probe-eval", "mkdir Temp/thor-probe-eval"] {
-        assert!(!rq(a, "/thor", r, cmd).0, "HEAD misses {cmd:?}");
         assert!(!rq(a, "/thor", r, cmd).1, "without a star the boundaries keep missing it: {cmd:?}");
     }
     assert!(rq(a, "/thor", r, "mkdir /c/x/thor/y").1, "and keep finding it at a separator");
 }
 
 #[test]
-fn z6_red_and_green_for_a_prefix_trigger() {
+fn a_star_trigger_matches_the_names_that_start_with_it() {
     let a = &["mkdir"];
     let r = &["thor2", "scratchpad"];
     let w = "/thor*";
@@ -221,8 +204,8 @@ fn z6_red_and_green_for_a_prefix_trigger() {
 #[test]
 fn powershell_call_operator_and_here_string() {
     // `& "C:\...\tool.exe" import` is a ban in PowerShell form.
-    let (o, n) = fb_ps(&["tool import", "tool.exe import"], &["tool import", "tool.exe import"], "cd C:\\x; & \"C:\\bin\\tool.exe\" import --all");
-    assert!(!o && n, "HEAD misses the call operator; the head of the called program reaches it now");
+    let (_, n) = fb_ps(&["tool import", "tool.exe import"], &["tool import", "tool.exe import"], "cd C:\\x; & \"C:\\bin\\tool.exe\" import --all");
+    assert!(n, "the head of the program the call operator runs is reached");
     let (_, n) = fb_ps(&["git push"], &["push --tags"], "Set-Location C:\\x; git push --tags");
     assert!(n);
     // A here-string body is data, even when it has an apostrophe and a command in it.
@@ -233,8 +216,8 @@ fn powershell_call_operator_and_here_string() {
 #[test]
 fn a_place_named_by_a_cd_travels_with_the_command_that_runs_there() {
     let lits = &["acme-dev", "acme-prod", "nas-share"];
-    let (o, n) = fb(&["git reset"], lits, "cd //nas-share/docker/acme-prod && git reset --hard origin/main");
-    assert!(!o && n, "HEAD misses it; the cd text is part of the unit");
+    let (_, n) = fb(&["git reset"], lits, "cd //nas-share/docker/acme-prod && git reset --hard origin/main");
+    assert!(n, "the cd text is part of the unit");
     assert!(fb(&["git reset"], lits, "git -C //nas-share/docker/acme-prod reset --hard").1);
     // A cd that names no such place changes nothing.
     assert!(!fb(&["git reset"], lits, "cd C:/x/dev/repo && git reset --hard origin/main").1);
@@ -243,20 +226,20 @@ fn a_place_named_by_a_cd_travels_with_the_command_that_runs_there() {
 }
 
 #[test]
-fn an_anchor_written_with_quotes_still_matches_as_it_does_today() {
+fn an_anchor_written_with_quotes_still_matches() {
     let a = &["bws run -- 'node server.js'"];
-    let (o, n) = fb(a, &["--watch"], "bws run -- 'node server.js' --watch");
-    assert!(o && n);
+    let (_, n) = fb(a, &["--watch"], "bws run -- 'node server.js' --watch");
+    assert!(n);
     assert!(fb(a, &["--watch"], "cd /srv && bws run -- 'node server.js' --watch").1);
 }
 
 #[test]
-fn the_quoted_windows_path_now_reaches_and_the_unquoted_one_still_does_not() {
+fn the_quoted_windows_path_reaches_and_the_unquoted_one_does_not() {
     let a = &["git reset"];
-    let (o, n) = fb(a, &["--hard"], r#""C:\Program Files\Git\git.exe" reset --hard x"#);
-    assert!(!o && n, "quoted: the program is git; HEAD misses it");
-    let (o, n) = fb(a, &["--hard"], r"C:\Program Files\Git\git.exe reset --hard x");
-    assert!(!o && !n, "unquoted: bash itself would split it; still not reached");
+    let (_, n) = fb(a, &["--hard"], r#""C:\Program Files\Git\git.exe" reset --hard x"#);
+    assert!(n, "quoted: the program is git");
+    let (_, n) = fb(a, &["--hard"], r"C:\Program Files\Git\git.exe reset --hard x");
+    assert!(!n, "unquoted: bash itself would split it; still not reached");
     for c in [
         "GIT_DIR=/srv/x git reset --hard origin/main",
         "sudo git reset --hard origin/main",

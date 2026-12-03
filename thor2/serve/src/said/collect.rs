@@ -175,6 +175,8 @@ pub fn collect_in_full(root: &Path, project: &str, since_ms: i64, until_ms: i64)
 
 // ------------------------------------------------- the fast, bounded reader
 //
+// The reader itself is in `resume.rs`; this is how its list differs from the one above.
+//
 // WHAT IS DIFFERENT FROM `collect_in_full`, AND WHY THE LIST IS THE SAME.
 // 1. A file is streamed line by line instead of being read whole and turned
 //    into one big string. Lines are cut at the same `\n` (a trailing `\r` goes,
