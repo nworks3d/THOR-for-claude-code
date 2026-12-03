@@ -52,17 +52,11 @@ impl ServerHandler for ThorMcpServer {
             .await
     }
 
-    /// Why: `ServerInfo::new` alone leaves `server_info` at
-    /// rmcp's own `Implementation::from_build_env()` default, which expands
-    /// `env!("CARGO_PKG_VERSION")` (and `CARGO_CRATE_NAME`) INSIDE RMCP'S OWN
-    /// crate - verified against rmcp 1.8.0's source
-    /// (`Implementation::from_build_env`, `~/.cargo/registry/src/.../
-    /// rmcp-1.8.0/src/model.rs`). So a client's server list, and the public
-    /// directory, showed the SDK's own name and version, never THOR's - the
-    /// only way to know which THOR build answered was a build log or git
-    /// tag. `with_server_info` overrides both fields: "thor" (the same name
-    /// `ops::install::install_tool_server` already registers this server
-    /// under) and this crate's own `CARGO_PKG_VERSION`.
+    /// `ServerInfo::new` alone leaves `server_info` at rmcp's own `Implementation::from_build_env()`
+    /// default, which expands `env!("CARGO_PKG_VERSION")` inside rmcp's crate, so a client's server
+    /// list would show the SDK's name and version instead of THOR's. `with_server_info` sets both:
+    /// "thor" (the name `ops::install::install_tool_server` registers this server under) and this
+    /// crate's own version.
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("thor", env!("CARGO_PKG_VERSION")))

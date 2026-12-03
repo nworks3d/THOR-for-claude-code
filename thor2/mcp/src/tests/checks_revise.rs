@@ -452,7 +452,7 @@ async fn revise_replaces_an_absent_all_check_with_a_forbidden_one() {
     assert!(stored.starts_with("stored") && stored.contains("teeth: wired, not proven"), "{stored}");
 
     let revise_args = ReviseArgs {
-        because: Some("fixture: the rule no longer depends on one file, so it drops the path-carrying form".to_string()),
+        because: Some(owner_go("check-downgrade-to-forbidden-1")),
         new_collection_named_by_owner: None,
         append: None,
         replace_from: None,

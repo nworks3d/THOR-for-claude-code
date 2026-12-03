@@ -1,27 +1,15 @@
 use super::*;
 
-// The four flat MCP check fields (check_kind/check_path/check_literal/
-// check_literals) are turned into `model::item::Check` by
-// `model::gate::build_check` - the one shared home this crate and
-// `model/src/bin/model.rs`'s CLI both call, so the two tools can never
-// disagree about which combinations are valid. check_literals (the absent_all set
-// form) goes through that same function too, never a second copy of its
-// argument-shape rules. On `revise`, the "omit everything keeps the
-// existing check" and "check_kind '' clears it" rules stay handled ONE LEVEL
-// UP, in `revise` itself, exactly the way
-// `severity`/`project`/`expires`/`key`/`falsifier` handle their own
-// "omit keeps, empty string clears" convention outside any shared parser -
-// `gate::build_check` never sees either case.
+// The four flat check fields (check_kind, check_path, check_literal, check_literals) become a
+// `model::item::Check` in `model::gate::build_check`, the one home this crate and the model CLI
+// both call, so the two can never disagree about which combinations are valid. On `revise`, "omit
+// all four keeps the check" and "check_kind '' clears it" are handled in `plan_revise`, the way
+// severity, project, expires, key and falsifier handle "omit keeps, empty string clears".
 //
-// check_literal (singular) and check_literals (plural) are two SEPARATE
-// fields rather than one field carrying a delimiter, and this is why a set
-// never needed a delimiter design at all: an MCP tool argument is already a
-// typed JSON value, so "a set of literals" is simply a JSON array - no
-// syntax for an agent to get right, and no punctuation character (these
-// literals are themselves punctuation, e.g. an em dash or an ellipsis) can
-// ever collide with a separator that does not exist. See `gate::build_check`'s
-// own doc comment for the full reasoning, including the CLI side's
-// equivalent (a repeatable `--check-literals` flag, for the same reason).
+// check_literal and check_literals are separate fields because an MCP argument is already a typed
+// JSON value: a set of literals is a JSON array, so no separator character can collide with the
+// literals themselves (which are often punctuation, such as an em dash or an ellipsis). See
+// `gate::build_check` for the CLI side, a repeatable `--check-literals` flag.
 
 #[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -81,10 +69,11 @@ pub struct RememberArgs {
     /// (everywhere, no file). One rule forbidding several things at once (e.g. every banned
     /// punctuation character) is ONE item with a set here, never several near-identical items each
     /// forbidding one literal. Each literal is its own array entry, never joined into one delimited
-    /// string. Refused together with check_literal, refused empty, and refused with any other
-    /// check_kind except requires, which takes the trigger first - one of this item's own command
-    /// bindings, or a specific literal inside the bound command such as "-p my-dev" in an ssh call -
-    /// then every answer that satisfies it.
+    /// string. Refused together with check_literal, refused empty, and refused with any
+    /// check_kind other than absent_all, forbidden and requires. For requires the first entry is
+    /// the trigger (one of this item's own command bindings, or a specific literal inside the
+    /// bound command such as "-p my-dev" in an ssh call) and the rest are the answers that
+    /// satisfy it.
     #[serde(default, deserialize_with = "check_literals_list")]
     pub check_literals: Vec<String>,
     /// Only for check_kind requires: calls of a TOOL that pass the rule without its answer. Each entry is
@@ -157,7 +146,7 @@ pub struct RememberArgs {
 /// pushes it into never happening. A literal that spells out only what it
 /// cares about and ends in `..Default::default()` does not care what is
 /// added later.
-#[derive(Deserialize, Serialize, schemars::JsonSchema, Default)]
+#[derive(Clone, PartialEq, Deserialize, Serialize, schemars::JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ReviseArgs {
     /// The id of the existing item to correct.
@@ -195,19 +184,12 @@ pub struct ReviseArgs {
     pub severity: Option<String>,
     /// Set true to clear severity - the same clear `severity: ""` above
     /// documents, run through the identical code path, never a second
-    /// mechanism. Why: bitten twice (and
-    /// An assistant's tool-call layer drops an empty-string
-    /// argument before it ever reaches this server (the field arrives as
-    /// though it was never mentioned, or the call itself is rejected before
-    /// that), and a literal '""' arrives as two quote characters, not an
-    /// empty value - so the one documented way to clear a field was never
-    /// actually reachable from an assistant. Both sessions gave up,
-    /// retracted the rule and stored a fresh one with no check, silently
-    /// losing its history. This flag is the one that works from an
-    /// assistant; the empty string above still works for a caller that can
-    /// send one (the JSON-RPC harness). Refused, naming the conflict, if
-    /// `severity` is ALSO given here as a real, non-empty value - say one or
-    /// the other, never both.
+    /// mechanism. An assistant's tool-call layer drops an empty-string argument before it reaches
+    /// this server (the field arrives as though never mentioned, or the call is rejected), and a
+    /// literal '""' arrives as two quote characters, not an empty value, so the empty string
+    /// cannot clear a field from an assistant. This flag can; the empty string above still works
+    /// for a caller that can send one (the JSON-RPC harness). Refused, naming the conflict, if
+    /// `severity` is ALSO given here as a real, non-empty value - say one or the other, never both.
     #[serde(default)]
     pub clear_severity: bool,
     /// Omit to keep the current project; pass "" to make it global (see
@@ -489,9 +471,8 @@ pub struct ShelveArgs {
     pub one_thing_because: Option<String>,
     /// THE OWNER JUST NAMED A NEW SHELF - repeat that name here exactly as he gave it, and it is
     /// created (the shelf ceiling still applies) and this entry filed onto it in the same call.
-    /// Why: creating a shelf lives not only behind the `library` command-line
-    /// binary's own `shelf-new` - an agent that asked and was answered still had no way to act on the
-    /// answer, which was a dead end at a new user's very first recipe. Never fill this in on your own
+    /// This is how an agent acts on the owner's answer: creating a shelf is not reachable only
+    /// through the `library` command-line binary's own `shelf-new`. Never fill this in on your own
     /// judgement or to get past a refusal - only after the owner himself named it. Must match `shelf`
     /// on this same call, or the write is refused. Meaningless together with `id`: correcting or
     /// retiring an entry never creates a shelf.

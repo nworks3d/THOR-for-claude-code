@@ -43,7 +43,7 @@ async fn remember_with_an_evaluation_start_id_is_refused_and_writes_nothing() {
     assert!(events.is_empty(), "a refused remember must write nothing at all, found: {events:?}");
 }
 
-/// FIELD TEST 13, D1: a tool server older than the installed checker
+/// A tool server older than the installed checker
 /// refuses to FILE an evaluation report (it would be on file and dead),
 /// before it writes, with the plain fix. Nothing else is touched.
 #[test]

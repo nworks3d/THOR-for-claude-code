@@ -1,5 +1,12 @@
 use super::*;
 
+/// How long the note about what a new rule would have refused may take, so a write never waits on it.
+const SWEEP_NOTE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1_500);
+/// A `contains` literal that occurs this many times in its file proves little.
+const COMMON_LITERAL_HITS: usize = 25;
+/// The shortest falsifier word that can name a file (shorter ones are not paths).
+const MIN_FALSIFIER_PATH_LEN: usize = 5;
+
 /// Append `model::gate::warnings` to a write that already SUCCEEDED.
 ///
 /// A warning is not a refusal and must never read like one: the item is
@@ -13,9 +20,6 @@ use super::*;
 /// prefix to key on. Putting anything in front of that prefix would silently
 /// reclassify every warned write as not-applied, and the queue would then
 /// replay writes that had already landed.
-///
-/// Without this, `warnings` was a complete tested function that nothing ever
-/// called, which is the same as not having built it.
 pub(crate) fn with_warnings(
     success: String,
     item: &model::item::Item,
@@ -71,7 +75,7 @@ pub(crate) fn with_warnings(
         notes.extend(serve::other_project::project_only_note(store, item));
         // What the rule would have done to the calls of the last 30 days
         // (`serve::sweep`): informs, never refuses.
-        notes.extend(serve::sweep::would_refuse_note(store, item, std::time::Duration::from_millis(1_500)));
+        notes.extend(serve::sweep::would_refuse_note(store, item, SWEEP_NOTE_BUDGET));
     }
     notes.extend(helper_only_moment_note(item));
     if let Some(root) = root {
@@ -123,10 +127,10 @@ pub(crate) fn helper_only_moment_note(item: &model::item::Item) -> Option<String
     })
 }
 
-/// The short names of the tools this server serves (`remember`, `shelve`...):
-/// what `serve::dead_anchor` reads a bare tool name against. Read from the
-/// router itself, so a tool added later is covered without a second list.
-pub fn served_tool_tails() -> Vec<String> {
+/// The names of the tools this server serves (`remember`, `shelve`...): what
+/// `serve::dead_anchor` reads a bare tool name against. Read from the router itself, so a tool
+/// added later is covered without a second list.
+pub fn served_tool_names() -> Vec<String> {
     ThorMcpServer::tool_router().list_all().iter().map(|t| t.name.to_string()).collect()
 }
 
@@ -152,7 +156,7 @@ pub(crate) fn unreachable_anchor_notes(
     let mut cached = corpus.lock().unwrap_or_else(|p| p.into_inner());
     let corpus = cached.get_or_insert_with(|| serve::legit::Corpus::load(store));
     corpus.refresh(store);
-    let judge = serve::dead_anchor::Judge::new(corpus, &served_tool_tails(), &serve::dead_anchor::own_dirs(store.path().as_deref()));
+    let judge = serve::dead_anchor::Judge::new(corpus, &served_tool_names(), &serve::dead_anchor::own_dirs(store.path().as_deref()));
     fresh
         .into_iter()
         .filter_map(|anchor| {
@@ -176,7 +180,7 @@ pub(crate) fn unreachable_anchor_notes(
 /// The second is the dangerous one. A check on a function name matched a
 /// passing remark in a comment while the real implementation lived in another
 /// file, so the rule looked enforced and reached nobody who touched the code
-/// it was about. Measured in a live repository, three checks failed that way.
+/// it was about.
 ///
 /// A warning, never a refusal: a literal in a doc comment IS sometimes the
 /// only place a file states what it does, and that is a weaker proof rather
@@ -192,7 +196,7 @@ pub(crate) fn file_aware_warnings(item: &model::item::Item, root: &std::path::Pa
 
     let mut out = Vec::new();
     let hits: Vec<&str> = body.lines().filter(|l| l.contains(literal.as_str())).collect();
-    if hits.len() >= 25 {
+    if hits.len() >= COMMON_LITERAL_HITS {
         out.push(format!(
             "{literal:?} occurs {} times in {path}, so this check cannot tell you much - a whole \
              phrase or a signature would prove more",
@@ -224,7 +228,7 @@ pub(crate) fn suggested_check(item: &model::item::Item, root: &std::path::Path) 
     let Some(falsifier) = item.falsifier.as_deref() else { return Vec::new() };
     for raw in falsifier.split_whitespace() {
         let token = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '.' && c != '_' && c != '-');
-        if token.len() < 5 || !token.contains('/') || token.contains("://") {
+        if token.len() < MIN_FALSIFIER_PATH_LEN || !token.contains('/') || token.contains("://") {
             continue;
         }
         if root.join(token).is_file() {
@@ -240,15 +244,6 @@ pub(crate) fn suggested_check(item: &model::item::Item, root: &std::path::Path) 
     Vec::new()
 }
 
-/// A SIDE-DOOR WRITE TO A FROZEN ITEM IS REFUSED ON THE SPOT.
-/// An item on the frozen lists of an open evaluation may only be changed by
-/// an attested THOR call of the evaluating session; any other write would
-/// make that evaluation's filing refused. A call whose in-flight check
-/// already says side door is therefore refused here, before anything is
-/// written, so a script or a second client learns it at once - and the
-/// evaluation stands. Every other write through a side door still lands
-/// (it simply never counts as attested), and a verdict (`mark`) is never
-/// refused here: it settles nothing and is listed in the machine section.
 /// THE GUARD A RETRACT TAKES WITH IT: a fold retracted
 /// a rule whose check still held (`contains durable dark`) and no reply said
 /// so. When `item` carries a check that holds now - a command check always

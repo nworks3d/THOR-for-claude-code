@@ -43,25 +43,23 @@ pub(crate) fn registered_root(store: &EventStore, item: &Item) -> Option<PathBuf
 /// How many firings `get` with `fired: true` shows.
 pub(crate) const FIRINGS_SHOWN: usize = 10;
 
-/// WHERE AN ITEM FIRED: its newest firings in `session` (every
-/// session's, each with its session, when this server knows none), at most
+/// Where an item fired: its newest firings in `session` (every session's,
+/// each with its session, when this server knows none), at most
 /// `FIRINGS_SHOWN`, each with when and the command or file it fired on - cut
-/// to the part around the item's own anchor. Field case the
-/// evaluation said "`get` shows where it fired", and `get` showed no place
-/// at all.
-pub(crate) fn recent_firings(store: &EventStore, id: &str, session: Option<&str>) -> String {
-    let events = store.get_events_by_entity(id).unwrap_or_default();
-    let anchors: Vec<String> = model::store::show(store, id)
-        .map(|item| {
-            item.bindings
-                .iter()
-                .filter_map(|b| match b {
-                    Binding::Target { value, .. } => Some(value.clone()),
-                    _ => None,
-                })
-                .collect()
+/// to the part around the item's own anchor. This is what a verdict is judged
+/// by. A log that cannot be read is an error, never "never fired".
+pub(crate) fn recent_firings(store: &EventStore, item: &Item, session: Option<&str>) -> Result<String, String> {
+    let events = store
+        .get_events_by_entity(&item.id)
+        .map_err(|e| format!("could not read where '{}' fired ({e})", item.id))?;
+    let anchors: Vec<String> = item
+        .bindings
+        .iter()
+        .filter_map(|b| match b {
+            Binding::Target { value, .. } => Some(value.clone()),
+            _ => None,
         })
-        .unwrap_or_default();
+        .collect();
     let served: Vec<&thor_core::event_store::Event> = events
         .iter()
         .rev()
@@ -73,7 +71,7 @@ pub(crate) fn recent_firings(store: &EventStore, id: &str, session: Option<&str>
         None => "in any session (this server knows no session of its own)".to_string(),
     };
     if served.is_empty() {
-        return format!("WHERE IT FIRED {whose}: never.");
+        return Ok(format!("WHERE IT FIRED {whose}: never."));
     }
     let replies = store.path().map(|db| serve::corpus::load_replies(&db, serve::time::now_unix()));
     let mut out = format!("WHERE IT FIRED {whose}: {} time(s); the newest {}:", served.len(), served.len().min(FIRINGS_SHOWN));
@@ -98,7 +96,7 @@ pub(crate) fn recent_firings(store: &EventStore, id: &str, session: Option<&str>
         let who = if session.is_none() { format!(" (session {})", event.session_id) } else { String::new() };
         out.push_str(&format!("\n- {at}{who}: {place}"));
     }
-    out
+    Ok(out)
 }
 
 /// A write that REFUSED on the gate's own grounds, as the reply - the same
@@ -116,14 +114,9 @@ pub(crate) fn normalized_item(item: &Item) -> Item {
     out
 }
 
-/// The `because` an unpin carries: removing the Always binding from a rule
-/// that can refuse (or is marked expensive) is a weakening the store asks a
-/// reason for, and this tool exists to do exactly that one thing - so the
-/// reason is the tool's own, written into the item's history.
-///
-/// THE FILING CONTEXT of a write that files an evaluation report (
-/// K21, F2), or the refusal of one that cannot count. `before` is the head a
-/// revise replaces (`None` for a remember); `att` is the call's own stamp.
+/// The filing context of a write that files an evaluation report, or the
+/// refusal of one that cannot count. `before` is the head a revise replaces
+/// (`None` for a remember); `att` is the call's own stamp.
 ///
 /// `Ok(None)`: this write files nothing (it is no evaluation report, or a
 /// revise of one that was filed before). Otherwise, in order:
@@ -133,10 +126,10 @@ pub(crate) fn normalized_item(item: &Item) -> Item {
 /// - this server's session has no evaluation of the report's project open in
 ///   the log: refused - there is nothing to file;
 /// - an item on the evaluation's frozen lists was written in its window
-///   outside an attested THOR call of it (D10): the start record is closed as
-///   void right here (`serve::eval_session::void`), and the filing refused;
-/// - else the context: what the writer saw of the call
-///   line not on disk yet is never a refusal) and the open start record.
+///   outside an attested THOR call of it: the start record is closed as void
+///   right here (`serve::eval_session::void`), and the filing refused;
+/// - else the context: the call's in-flight verdict (a call line not on disk
+///   yet is never a refusal) and the open start record.
 ///
 /// No wait and no "try again": the filing call's own result and hook
 /// attachment cannot exist while it runs, so the writer never asks for them.
@@ -217,8 +210,7 @@ pub(crate) fn evaluation_receipt(store: &EventStore, item: &Item, ctx: Option<&m
         })
         .unwrap_or_default();
     let m = model::store::machine_section_summary(store, &ctx.start, filed_seq);
-    // The ONE count the ask at the end of a turn and doctor use too
-    // 5, D4: three counts, 13 / 140 / 13, because one of them ran an older fold).
+    // The one count the ask at the end of a turn and doctor use too, so the three never differ.
     let (_, store_wide) = serve::usefulness::judgement_debt_counts(store, item.project.as_deref());
     // Over the owner's budget of open points: said here too.
     let queue = item.project.as_deref().and_then(|p| {

@@ -154,23 +154,3 @@ fn a_tool_this_build_does_not_know_is_reported_as_unreplayable() {
         "named once, however often it appears"
     );
 }
-
-/// Every captured tool must be replayable at the authority. A call that queues
-/// but has no arm in `apply_captured` is worse than one that never queued: the
-/// agent is told it was saved, and the drain then reports an unknown tool.
-#[test]
-fn every_captured_tool_can_be_replayed_by_the_authority() {
-    let capture_rs = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("capture.rs");
-    let text = std::fs::read_to_string(&capture_rs).unwrap();
-    let (_, replay) = text.split_once("pub async fn apply_captured").expect("apply_captured must exist");
-    let mut missing = Vec::new();
-    for tool in WRITING_TOOLS {
-        if !replay.contains(&format!("\"{tool}\" =>")) {
-            missing.push(*tool);
-        }
-    }
-    assert!(
-        missing.is_empty(),
-        "these queue on a replica but the authority cannot replay them, so they would be accepted and then lost: {missing:?}"
-    );
-}

@@ -11,7 +11,7 @@ impl ThorMcpServer {
                 serve::prove::with_current_teeth_label(s, &args.id, &mut item);
                 let shown = serde_json::to_string_pretty(&item).map_err(|e| format!("could not render item: {e}"))?;
                 match args.fired {
-                    Some(true) => Ok(format!("{shown}\n\n{}", recent_firings(s, &item.id, session.as_deref()))),
+                    Some(true) => Ok(format!("{shown}\n\n{}", recent_firings(s, &item, session.as_deref())?)),
                     _ => Ok(shown),
                 }
             }
@@ -45,14 +45,10 @@ impl ThorMcpServer {
                 None => Vec::new(),
                 Some(raw) => serve::lookup::parse_searchable_kinds(raw)?,
             };
-            // NEITHER given is not a mistake any more: it asks what addresses
-            // exist. Why: the store
-            // held 2 Lookup items out of 3523 and neither had ever been
-            // served, because `search` filters that kind out by design and
-            // nothing could ask which keys exist. A holder nobody can discover
-            // is a write-only holder, so the kind stayed unused and lists were
-            // stored as loose facts instead - where an answer is capped and
-            // looks complete.
+            // Giving neither scope nor query asks what addresses exist. `search` filters the
+            // Lookup kind out by design, so without this nothing could ask which keys exist, and a
+            // holder nobody can discover is a write-only holder: lists would be stored as loose
+            // facts instead, where an answer is capped and looks complete.
             let scope = args.scope.as_deref().filter(|sc| !sc.trim().is_empty());
             let Some(query) = args.query.as_deref().filter(|q| !q.is_empty()) else {
                 // A scope on its own opens that folder; nothing at all asks
@@ -66,12 +62,9 @@ impl ThorMcpServer {
             // Letter AND meaning, exactly like the CLI's own `search` - see
             // `with_vectors` for the defect that came from these two doors
             // answering differently. Degrades to the literal search on its
-            // own whenever no sidecar or model is present. The semantic arm
-            // reuses this server's own cached embedder (GAP 1: this process
-            // is long-lived, so the model is loaded at most once for its
-            // whole life instead of once per call) rather than loading a
-            // fresh one on every call the way the CLI's one-shot process can
-            // afford to.
+            // own whenever no sidecar or model is present. The semantic arm reuses this server's
+            // cached embedder: this process is long-lived, so the model is loaded at most once
+            // instead of once per call the way the CLI's one-shot process can afford to.
             let hits = match vectors.as_deref() {
                 #[cfg(feature = "semantic")]
                 Some(path) => {
@@ -144,11 +137,10 @@ impl ThorMcpServer {
             // not shown, because a cap nobody is told about is the same defect
             // in a politer form.
             //
-            // A SECOND CAP, ON CHARACTERS (2.6.3). 25 whole Report bodies came to
-            // 115k to 175k characters and Claude Code refused the answer. The
-            // hit lines are held to `LOOKUP_MAX_CHARS`: the long bodies are
-            // cut to a first part (with their id and "use get for the rest"),
-            // the short rules stay whole, and the rank is untouched.
+            // A second cap, on characters: 25 whole Report bodies can run to well over 100k
+            // characters and Claude Code refuses an answer that long. The hit lines are held to
+            // `LOOKUP_MAX_CHARS`: the long bodies are cut to a first part (with their id and "use
+            // get for the rest"), the short rules stay whole, and the rank is untouched.
             const MAX_HITS: usize = 25;
             let shown: Vec<(String, String, String)> = hits
                 .iter()
@@ -221,12 +213,8 @@ impl ThorMcpServer {
     pub(crate) async fn status(&self) -> String {
         self.blocking(move |s| {
             let st = serve::status::store_status(s);
-            // Why: a pasted status reply carried no build
-            // number at all, so a bug report could not say which THOR was
-            // running except by build log or git tag - see
-            // `thor_core::is_version_flag`'s own doc comment for the fuller
-            // survey this line is one half of (the other half is every
-            // binary's own `--version`).
+            // The build number first, so a pasted status reply says which THOR answered (the other
+            // half is every binary's own `--version`, see `thor_core::is_version_flag`).
             let mut out = format!("THOR {}\n", env!("CARGO_PKG_VERSION"));
             for row in &st.counts {
                 out.push_str(&format!("{:?}: {}\n", row.kind, row.count));

@@ -6,7 +6,7 @@ use super::*;
 /// the label is only a readable copy of THOR's trial record, and the trial
 /// (`serve::teeth::trial_for_write`) is the one place that writes it. The
 /// store refuses a new label with no record behind it for every other writer
-/// too (K16); this is the friendlier message for the one door an agent uses.
+/// too; this is the friendlier message for the one door an agent uses.
 ///
 /// THOR's evaluation start records are covered too: an id beginning
 /// with `evaluation-start-` and the tag `evaluation-start` are THOR's own. The
@@ -65,8 +65,8 @@ pub(crate) fn refuse_a_forged_teeth_tag(id: &str, tags: &[String]) -> Result<(),
 /// open point (filed by an agent before this build) can still be corrected
 /// or retracted; it just settles nothing and holds no filing.
 ///
-/// Measured before this: a Report tagged `open-point` naming a heavy rule was
-/// stored, and that rule then counted as settled for the evaluation filing.
+/// A Report tagged `open-point` that names a heavy rule would count that rule as settled for the
+/// evaluation filing, which is why nobody but THOR files one.
 pub(crate) fn refuse_an_open_point_tag(tags: &[String], existing: Option<&Item>) -> Result<(), String> {
     let carried = |tag: &String| existing.is_some_and(|e| e.tags.contains(tag));
     let Some(bad) = tags.iter().find(|t| model::store::is_open_point_tag(t) && !carried(t)) else { return Ok(()) };
@@ -79,7 +79,7 @@ pub(crate) fn refuse_an_open_point_tag(tags: &[String], existing: Option<&Item>)
     ))
 }
 
-/// The three dispute arguments of a write (K22, K8(d)), as the trial reads
+/// The three dispute arguments of a write, as the trial reads
 /// them. Each entry is a whole call or span; the trial refuses an empty one.
 pub(crate) fn disputes_of(legitimate_calls: &[String], may_change: &[String], accept_refusing: &[String]) -> serve::teeth::Disputes {
     serve::teeth::Disputes {
@@ -89,8 +89,16 @@ pub(crate) fn disputes_of(legitimate_calls: &[String], may_change: &[String], ac
     }
 }
 
-/// A dispute needs its reason (7 of 11 disputes one maintenance pass
-/// saved were wrong, and nothing had asked the writer to say why). Refuses a
+/// What a refusal says about the reason it was given, by its length in characters.
+fn reason_given(chars: usize) -> String {
+    match chars {
+        0 => "none was given".to_string(),
+        n => format!("the one given is {n} characters"),
+    }
+}
+
+/// A dispute needs its reason: a wrong dispute turns a rule that bites into a note that can never
+/// refuse anything, so the writer must say why. Refuses a
 /// write that names any of the three dispute arguments with a `because` of
 /// fewer than `DISPUTE_REASON_MIN_CHARS` characters, offering the better path
 /// first. Nothing is tried or written on a refusal.
@@ -117,10 +125,7 @@ pub(crate) fn refuse_a_dispute_without_reason(
     if said.chars().count() >= min {
         return Ok(());
     }
-    let have = match said.chars().count() {
-        0 => "none was given".to_string(),
-        n => format!("the one given is {n} characters"),
-    };
+    let have = reason_given(said.chars().count());
     Err(format!(
         "REFUSED: {} is a dispute, and a dispute needs 'because': one sentence of at least {min} characters saying WHY the \
          named span may change, or why the call is legitimate, while the rule stays true ({have}). Nothing was written. \
@@ -156,10 +161,7 @@ pub(crate) fn refuse_a_short_confirmation(store: &EventStore, args: &ReviseArgs)
         return Ok(());
     }
     let Some(dispute) = model::store::current_dispute_in_words(store, args.id.trim()) else { return Ok(()) };
-    let have = match said {
-        0 => "none was given".to_string(),
-        n => format!("the one given is {n} characters"),
-    };
+    let have = reason_given(said);
     Err(format!(
         "REFUSED: '{}' stands on a dispute ({dispute}), and confirming it needs a 'because': one sentence of at least {min} \
          characters saying WHY the named span may change, or why the call is legitimate, while the rule stays true ({have}). \
@@ -190,7 +192,13 @@ pub(crate) fn refuse_a_resolve_that_loosens(
         if event.kind == thor_core::event_store::EventKind::FactRetracted {
             continue;
         }
-        let Ok(old) = model::store::parse_body(&event.body) else { continue };
+        // A head that cannot be read cannot be judged: whether it is a pinned or owner-approval
+        // rule is unknown, so discarding it is refused rather than waved through.
+        let old = model::store::parse_body(&event.body).map_err(|e| {
+            format!(
+                "REFUSED: the head {rev} cannot be read as a note ({e}), so whether discarding it loosens a pinned or                  owner-approval rule could not be checked. Nothing was changed."
+            )
+        })?;
         let pinned = serve::unpin_gate::is_pinned(&old.bindings);
         let owner = model::store::is_owner_approval(&normalized_item(&old));
         if !pinned && !owner {
@@ -207,13 +215,30 @@ pub(crate) fn refuse_a_resolve_that_loosens(
             serve::unpin_gate::owner_rule_go(s, &args.id, args.because.as_deref(), session, serve::time::now_unix(), &what, "because")?;
         }
         if unpinned {
-            let root = root.map(std::path::Path::to_path_buf).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            let root = gate_root(root)?;
             serve::unpin_gate::judge(s, &old, args.because.as_deref(), &root, session, serve::time::now_unix(), serve::unpin_gate::Takedown::Revise)?;
         }
     }
     Ok(())
 }
 
+/// The folder the unpin gate judges a pinned note's check in: the checkout this server was started
+/// in, else its working folder. With neither the gate has nowhere to look, and an empty path would
+/// read every file as missing, so the call is refused instead.
+pub(crate) fn gate_root(root: Option<&Path>) -> Result<PathBuf, String> {
+    root.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok()).ok_or_else(|| {
+        "REFUSED: this server has no checkout and its working folder cannot be read, so there is nowhere to judge the \
+            note's check. Nothing was changed. Start the tool server inside the project's folder."
+            .to_string()
+    })
+}
+
+/// A write to an item an open evaluation froze may only be made by an attested THOR call of the
+/// evaluating session; any other write would make that evaluation's filing refused. A call whose
+/// in-flight check already says side door is therefore refused here, before anything is written,
+/// so a script or a second client learns it at once and the evaluation stands. Every other write
+/// through a side door still lands (it simply never counts as attested), and a verdict (`mark`)
+/// is never refused here: it settles nothing and is listed in the machine section.
 pub(crate) fn refuse_a_side_door_on_a_frozen_item(store: &EventStore, id: &str, att: &model::store::Att) -> Result<(), String> {
     if att.inflight.as_deref() != Some(model::store::INFLIGHT_SIDE_DOOR) {
         return Ok(());
@@ -226,14 +251,10 @@ pub(crate) fn refuse_a_side_door_on_a_frozen_item(store: &EventStore, id: &str, 
 /// Refuse a check that holds only in the linked worktree this server was
 /// started in, and not in its main checkout.
 ///
-/// Why: Every check is judged against the
-/// main checkout - by doctor, and by the commit gates that sweep a
-/// project's checks. A session working in a worktree attached a `contains`
-/// check to code that existed only in its own, uncommitted worktree: the
-/// write went through, and the check, false on main, blocked every commit
-/// there for eleven minutes until someone found and replaced the literal.
-/// A check whose literal or file exists only in the worktree is a claim
-/// about work that has not landed; it belongs after the merge.
+/// Every check is judged against the main checkout, by doctor and by the commit gates that sweep a
+/// project's checks. A `contains` check on code that exists only in an uncommitted worktree is
+/// false on main and would block every commit there. A check whose literal or file exists only in
+/// the worktree is a claim about work that has not landed; it belongs after the merge.
 pub(crate) fn refuse_a_worktree_only_check(
     check: Option<&model::item::Check>,
     root: Option<&std::path::Path>,

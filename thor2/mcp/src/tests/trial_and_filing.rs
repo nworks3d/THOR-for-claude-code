@@ -38,7 +38,7 @@ async fn a_heavy_checkless_write_with_nothing_to_build_from_is_stored_as_a_note(
     assert_eq!(model::store::current_verdict(&srv.store.lock().unwrap(), "heavy-checkless"), model::store::CurrentVerdict::Note);
 }
 
-/// R8.3, the "elsewhere" half (K20): a file check whose project has no
+/// The "elsewhere" half: a file check whose project has no
 /// registered working copy, written by a session that is not inside that
 /// project (here: no session at all), is stored as a NOTE with the check
 /// kept pending in its record - never refused, never hung untried.
@@ -69,7 +69,7 @@ async fn a_file_check_with_no_registered_working_copy_is_stored_as_a_note_with_i
     assert!(item.tags.iter().any(|t| t == model::store::TEETH_NOTE_TAG), "{:?}", item.tags);
 }
 
-/// FIELD TEST 2: a fold retracted a rule whose check still
+/// A fold retracted a rule whose check still
 /// held and nothing said so - the guard was simply gone. The reply now
 /// warns and names the check that goes with it.
 #[tokio::test]
@@ -166,7 +166,7 @@ async fn remember_with_a_reachable_forbidden_check_is_stored_wired_never_proven(
 
 /// A check that has bitten a real call on record is PROVEN at a write
 /// that keeps it - but only a refusal made AFTER the check was set counts
-/// (K6): the one predicate, `serve::attest::is_field_refusal`, never lets
+/// The one predicate, `serve::attest::is_field_refusal`, never lets
 /// a refusal from before a check vouch for it. So a refusal recorded
 /// before the rule existed leaves `remember` wired, and the same refusal
 /// made under the stored check makes the next trial (a text change that
@@ -237,7 +237,7 @@ async fn remember_is_proven_when_the_log_already_holds_a_real_refusal_under_the_
     assert_eq!(model::store::current_verdict(&srv.store.lock().unwrap(), "real-1"), model::store::CurrentVerdict::RuleProven);
 }
 
-/// R8.5 (K19): an anchor that already carries the literal it forbids is a
+/// R8.5: an anchor that already carries the literal it forbids is a
 /// WHOLE-COMMAND BAN, tried as one - its own call refused, a mention and
 /// the shorter anchor let through - and stored wired on the rule track,
 /// with the cleaner anchor printed as advice. The retired
@@ -542,6 +542,7 @@ async fn a_remember_of_a_rule_that_can_refuse_says_how_many_real_calls_it_would_
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let srv = ThorMcpServer::new(EventStore::new(&db).unwrap());
+    witness_owner_go_in(&db);
     let rows = [
         real_bash_call("toolu_1", "acme-tool --wipe cache", 3, dir.path()),
         real_bash_call("toolu_2", "acme-tool --wipe all", 2, dir.path()),

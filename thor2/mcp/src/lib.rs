@@ -1,8 +1,6 @@
-//! The MCP surface: the door an agent uses to read and write THOR 2.0's
-//! memory directly, over stdio (`rmcp`, mirroring the running 1.0 server's
-//! own recipe in `thor/src/mcp.rs` - same crate, same stdio transport, a much
-//! smaller tool set because 2.0 has a much smaller model: five kinds and one
-//! write gate instead of one kind doing three jobs).
+//! The MCP surface: the door an agent uses to read and write THOR's memory
+//! directly, over stdio (`rmcp`) or Streamable-HTTP for a replica connector.
+//! The tool set is small because the model is: five kinds and one write gate.
 //!
 //! Sixteen tools, and deliberately no more. Six keep a fact honest, two make
 //! or unmake a standing rule, three read, three answer questions about the
@@ -48,31 +46,25 @@
 //!             books, a training log and the like - through the `library`
 //!             crate, which depends on nothing from the code side at all.
 //!   shelve write into that same second lane. Different in kind from the
-//!             fourteen above, not just a fourteenth-and-fifteenth: nothing
-//!             filed here can ever be injected, ranked against a standing
-//!             rule, or counted toward any cap - see `library`'s own
-//!             Cargo.toml for why that is a dependency-graph guarantee, not
-//!             a promise kept by care.
+//!             fourteen above: nothing filed here can ever be injected, ranked
+//!             against a standing rule, or counted toward any cap - see
+//!             `library`'s own Cargo.toml for why that is a dependency-graph
+//!             guarantee, not a promise kept by care.
 //!
 //! Every code answer carries the commit its index was read at and whether the
 //! checkout has moved on since, so a stale line number is always a LABELLED
 //! stale line number.
 //!
-//! Why retract, resolve and history are here and were not before: without
-//! them an agent can fill this memory but cannot maintain it. A fact that is
-//! simply wrong has no way out, a diverged entity stays stuck forever, and
-//! nobody can see what a fact said before. All three read and write through
-//! `model`, so the write gate still governs everything that lands.
+//! Retract, resolve and history are here because an agent that can only fill the memory cannot
+//! maintain it: a fact that is simply wrong needs a way out, a diverged entity needs settling, and
+//! the earlier text of a fact needs to be readable. All three read and write through `model`, so
+//! the write gate still governs everything that lands.
 //!
-//! Why pin and unpin are here and were not before: a standing rule in 2.0 is
-//! an item bound `Always` (served in full at every session start, by the
-//! hook that selects only `Always`-bound items - see this crate's own note
-//! below on why that hook has no tool of its own here) - but nothing in this
-//! crate could add or remove that binding during a session.
-//! 1.0 had `pin`/`unpin`; 2.0 simply had no tool onto the same capability, so
-//! an agent could notice a rule ought to stand (or ought to stop standing)
-//! and have no way to act on it. Both go through `model::store::revise`, so
-//! the same write gate that governs `revise` governs these two as well.
+//! Pin and unpin are here because a standing rule is an item bound `Always` (served in full at
+//! every session start by the hook that selects only `Always`-bound items, see the note below on
+//! why that hook has no tool of its own), and an agent that notices a rule ought to stand, or stop
+//! standing, needs a way to act on it. Both go through `model::store::revise`, so the write gate
+//! that governs `revise` governs these two as well.
 //!
 //! What is NOT here, on purpose: a tool for session start, the moment of
 //! action, or the prompt surface. Those three are hooks (CONTRACT.md) - they

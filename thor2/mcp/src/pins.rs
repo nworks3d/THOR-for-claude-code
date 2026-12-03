@@ -13,6 +13,12 @@ pub(crate) fn owner_pin_refusal(id: &str, quoted: &str, record_hint: &str) -> St
     )
 }
 
+/// The two ways a pin can be blocked and answered: a place-bound rule (answered by a reason) and
+/// a full start block (answered by the owner's go, which makes an overflow pin).
+const PIN_BLOCK_ANSWERS: usize = 2;
+/// The fewest characters a reason needs to say why a place-bound rule must hold in every conversation.
+const PLACE_REASON_MIN_CHARS: usize = 20;
+
 /// THE TWO PIN RULES' WAYS OUT, settled before anything is tried or
 /// written. The start block is for rules that hold in every conversation:
 ///
@@ -58,35 +64,26 @@ pub(crate) fn settle_pin_exceptions(
         .path()
         .as_deref()
         .is_some_and(|db| serve::unpin_gate::owner_go_recorded(db, &updated.id, reason, session, serve::time::now_unix()));
-    // Test fixtures only (never compiled into the program): a reason that starts with this word
-    // stands for an owner's go that was witnessed.
-    // The overflow pin below still asks for a real one.
-    let real_go = owner_go;
-    #[cfg(test)]
-    let owner_go = owner_go || reason.starts_with("fixture:");
     if !owner_go {
         let hint = serve::prompt_record::empty_record_hint(store.path().as_deref(), session);
         return Err(owner_pin_refusal(&updated.id, reason, &hint));
     }
-    for _ in 0..3 {
+    // A pin can be blocked by each of its two exceptions once (the place reason, then the
+    // overflow tag); the check after both answers must find the way clear.
+    for _ in 0..=PIN_BLOCK_ANSWERS {
         match model::store::pin_block(store, updated) {
             None => return Ok(()),
             Some(PinBlock::PlaceBound(refusal)) => {
-                if reason.chars().count() < 20 {
+                if reason.chars().count() < PLACE_REASON_MIN_CHARS {
                     return Err(refused(refusal));
                 }
                 updated.tags.push(PIN_PLACE_REASON_TAG.to_string());
             }
-            Some(PinBlock::Full { refusal, overflow: false }) => {
-                if !real_go {
-                    return Err(refused(refusal));
-                }
-                updated.tags.push(OVERFLOW_PIN_TAG.to_string());
-            }
+            Some(PinBlock::Full { overflow: false, .. }) => updated.tags.push(OVERFLOW_PIN_TAG.to_string()),
             Some(PinBlock::Full { refusal, overflow: true }) => return Err(refused(refusal)),
         }
     }
-    Ok(())
+    Err(format!("REFUSED: '{}' is still blocked from the session start block after both exceptions were applied. Nothing was written.", updated.id))
 }
 
 /// Write a pin or unpin: the binding change goes through the same gate and

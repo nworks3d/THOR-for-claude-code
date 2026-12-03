@@ -190,7 +190,7 @@ fn a_seen_verdict_reply_leaves_the_confirming_to_the_end_of_turn_check() {
     assert_eq!(named_seq(&reply), last_of(&s.db, "seen-verdict", EventKind::ItemMarkedUseful).seq, "{reply}");
 }
 
-/// G15.1 (K21, F2): the filing call's own tool_use line reaches the
+/// G15.1: the filing call's own tool_use line reaches the
 /// transcript only after the call. The writer sees it unseen, never refuses
 /// for that and never waits: the report is stored, naming the session, and
 /// the Stop - the reader - finds every line on disk and records it attested.
@@ -213,7 +213,7 @@ fn an_unseen_filing_call_is_stored_and_left_to_the_reader() {
     assert!(verdict.attested && verdict.session == WRITING_SESSION, "{verdict:?}");
 }
 
-/// R15.8 (K21, F2): a side-door client sends the filing with a `_meta`
+/// R15.8: a side-door client sends the filing with a `_meta`
 /// carrying the id of a REAL Bash call of the session. The transcript holds
 /// that id under another tool: positive evidence of a side door. Refused,
 /// naming it, and nothing written.
@@ -231,7 +231,7 @@ fn a_bash_tool_use_id_cannot_file() {
     assert_eq!(all_events(&s.db), before, "nothing written");
 }
 
-/// R15.7 (D10): after the start, an item on the frozen list is changed
+/// R15.7: after the start, an item on the frozen list is changed
 /// behind the evaluation. From a side-door client it is refused on the spot
 /// and nothing is written; written past the tool server (a shell writing the
 /// store directly), the next attested filing is refused naming the item, the
@@ -296,7 +296,7 @@ fn a_side_door_write_to_a_frozen_item_voids_the_evaluation() {
     assert_eq!(fresh.frozen.judgement, vec!["listed-b".to_string()], "the retracted item is gone from the list");
 }
 
-/// G15.4 (D10): THOR's own writes in the window never void the evaluation.
+/// G15.4: THOR's own writes in the window never void the evaluation.
 /// Two old rules with no verdict fired here 40 times: they are on the frozen
 /// judgement list, and THOR's machine pass decides both right after the
 /// start record - two writes by `teeth-eval` inside the window. The
@@ -533,7 +533,7 @@ fn the_filing_is_held_to_the_batch_frozen_at_its_start() {
     assert!(reply.starts_with("retracted fx-heavy-01"), "{reply}");
     let refused = s.call(&mut mcp, "remember", report_args(REPORT, "demo", TLDR), "toolu_file1");
     assert!(refused.starts_with("REFUSED"), "{refused}");
-    // Field test 5 (D5): the retract is a rule write already fully in the transcript, so
+    // The retract is a rule write already fully in the transcript, so
     // it is attested at the filing and the turn need not end for it.
     assert!(!refused.contains(model::store::TURN_NOT_ENDED), "the retract was attested at the filing: {refused}");
     assert_eq!(names(&refused), ids[1..8].to_vec(), "only frozen ids, the retracted one settled: {refused}");

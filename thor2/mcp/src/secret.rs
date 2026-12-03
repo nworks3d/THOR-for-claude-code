@@ -3,7 +3,7 @@ use super::*;
 /// A write call's arguments exactly as they arrived, cloned before
 /// `Parameters<T>` takes them - so the schema stays generated from `T`, and
 /// the digest is of what the client really sent (the transcript's
-/// tool_use input digests to the same value, measured). Must come before
+/// tool_use input digests to the same value). Must come before
 /// `Parameters<T>` in a handler's arguments.
 #[derive(Debug, Clone, Default)]
 pub struct RawArgs(pub serde_json::Value);
@@ -54,10 +54,9 @@ pub(crate) fn secret_in_arguments(raw: &RawArgs) -> Option<String> {
     }
     let first = hits.first()?;
     let more = if hits.len() > 1 { format!(" (and {} more)", hits.len() - 1) } else { String::new() };
-    let _ = CALL_FAILED.try_with(|failed| failed.set(true));
-    Some(format!(
+    Some(failed(format!(
         "REFUSED: this call looks like it carries a real secret: {first}{more}. Nothing was written. Say WHERE the secret lives (the file or the variable name), never its value; and if this value was real, rotate it now, because the log keeps every argument of a write and the daily backup copies it, so a stored secret can never be removed. This is refused with no override."
-    ))
+    )))
 }
 
 /// The first step of every writing tool: return the refusal at once when the call carries a

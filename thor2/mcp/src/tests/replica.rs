@@ -17,13 +17,14 @@ async fn every_writing_tool_on_a_read_only_copy_answers_with_one_plain_line_and_
     args.project = None;
     args.always = false;
     let replies = vec![
-        srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await,
-        srv.retract(Meta::new(), RawArgs::default(), Parameters(RetractArgs { id: "x".to_string(), reason: "no longer true here".to_string() })).await,
-        srv.mark(Meta::new(), RawArgs::default(), Parameters(MarkArgs { id: "x".to_string(), noise: false, place: None })).await,
+        called(srv.remember(Meta::new(), RawArgs::default(), Parameters(args))).await,
+        called(srv.retract(Meta::new(), RawArgs::default(), Parameters(RetractArgs { id: "x".to_string(), reason: "no longer true here".to_string() }))).await,
+        called(srv.mark(Meta::new(), RawArgs::default(), Parameters(MarkArgs { id: "x".to_string(), noise: false, place: None }))).await,
     ];
-    for reply in replies {
+    for (reply, failed) in replies {
         assert_eq!(reply, READ_ONLY_COPY_LINE);
         assert!(reply.contains("read-only copy") && reply.contains("main computer"), "{reply}");
+        assert!(failed, "nothing was saved, so the call is flagged as failed");
     }
     assert_eq!(srv.store.lock().unwrap().get_all_events().unwrap().len(), before, "a copy's log is never appended to");
 }
@@ -59,9 +60,11 @@ async fn a_write_at_a_replica_is_queued_and_never_touches_its_own_log() {
 async fn a_captured_write_replays_into_the_authority_as_a_normal_item() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inbox.jsonl");
-    replica(&path).remember(Meta::new(), RawArgs::default(), Parameters(base_remember("captured-then-real"))).await;
-
+    let captured_on = replica(&path);
+    // The owner's go is witnessed where the authority will replay the call.
     let authority = server();
+    captured_on.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("captured-then-real"))).await;
+
     let op = &inbox::read_all(&path).unwrap()[0];
     match authority.apply_captured(op).await {
         CapturedOutcome::Applied(text) => assert!(text.contains("stored 'captured-then-real'"), "{text}"),
@@ -74,8 +77,7 @@ async fn a_captured_write_replays_into_the_authority_as_a_normal_item() {
     assert_eq!(item.kind, ItemKind::Rule);
 }
 
-/// Why: the gate being skipped on the way in through
-/// the back door. (F13) a replica judges every ground it can
+/// The gate must not be skipped on the way in through the back door. A replica judges every ground it can
 /// on the spot - so the rule with no falsifier is refused right there and
 /// never queued - and a capture that still arrives with a problem (from
 /// an older replica) is refused at the drain with its reason kept.
@@ -109,6 +111,22 @@ async fn a_tool_this_build_does_not_know_is_reported_not_ignored() {
     match server().apply_captured(&op).await {
         CapturedOutcome::Applied(t) => panic!("an unknown tool must never count as applied: {t}"),
         CapturedOutcome::NotApplied(text) => assert!(text.contains("teleport"), "{text}"),
+    }
+}
+
+/// Every tool that queues on a replica has a replay arm at the authority: a
+/// call that queues but cannot be replayed is accepted and then lost.
+#[tokio::test]
+async fn every_replayable_tool_has_a_replay_arm() {
+    let authority = server();
+    for tool in crate::REPLAYABLE_TOOLS {
+        let op = InboxOp::new(tool, serde_json::json!("not an argument object"));
+        match authority.apply_captured(&op).await {
+            CapturedOutcome::Applied(t) => panic!("{tool}: arguments that do not parse cannot apply: {t}"),
+            CapturedOutcome::NotApplied(text) => {
+                assert!(text.contains(&format!("do not parse as a {tool} call")), "{tool} has no replay arm: {text}");
+            }
+        }
     }
 }
 

@@ -5,12 +5,12 @@ pub(crate) fn is_evaluation_report(item: &Item) -> bool {
     item.kind == Kind::Report && item.tags.iter().any(|t| t == model::store::EVALUATION_REPORT_TAG)
 }
 
-/// A FILING THE INSTALLED CHECKER COULD NOT COUNT, REFUSED BEFORE IT IS WRITTEN
-/// A tool server renders the report's machine section in
-/// its own renderer revision, and the checker the Stop hook runs
-/// (`serve.exe`) compares it byte for byte with its own. When the two differ -
-/// this tool server was loaded before the programs were replaced and Claude
-/// has not restarted since - the report is on file and dead. `checker_version`
+/// Refuses, before it is written, a filing the installed checker could not count.
+///
+/// A tool server renders the report's machine section in its own renderer revision, and the
+/// checker the Stop hook runs (`serve.exe`) compares it byte for byte with its own. When the two
+/// differ (this tool server was loaded before the programs were replaced and Claude has not
+/// restarted since) the report is on file and dead. `checker_version`
 /// reads the installed checker's `--version` line; nothing is refused when it
 /// cannot (`serve::eval_filing::checker_skew_refusal`). Only a NEW filing (a
 /// remember): a revise of a filed report keeps its machine block as it was.
@@ -35,8 +35,7 @@ pub(crate) static STARTED_UNIX: std::sync::OnceLock<i64> = std::sync::OnceLock::
 
 /// Notes the start of this tool server. The first call wins.
 pub fn note_start() {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let _ = STARTED_UNIX.set(now);
+    let _ = STARTED_UNIX.set(serve::time::now_unix());
 }
 
 /// Records, beside the memory, which machine-section renderer and filing format this

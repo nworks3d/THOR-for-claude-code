@@ -12,7 +12,7 @@ async fn pin_adds_the_always_binding_and_it_shows_up() {
     args.targets = vec![TargetArg { kind: "path".to_string(), value: "src/pin_test.rs".to_string() }];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
-    let reason = Some("fixture: this rule must hold in every conversation, not only at one file".to_string());
+    let reason = Some(owner_go("pin-1"));
     let reply = srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "pin-1".to_string(), because: reason })).await;
     assert!(reply.starts_with("pinned"), "{reply}");
 
@@ -37,22 +37,45 @@ fn fill_pinned_block(srv: &ThorMcpServer, room: usize) {
         if model::item::STANDING_BLOCK_LIMIT_BYTES - used < room {
             return;
         }
-        let item = model::item::Item {
-            id: format!("fill-{n:03}"),
-            kind: Kind::Rule,
-            text: format!("filler {n:03} {}", "w".repeat(240)),
-            bindings: vec![Binding::Always],
-            severity: None,
-            project: Some("some-project".to_string()),
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some("the filler turns out to matter".to_string()),
-            check: None,
-        };
-        model::store::declare(&mut store, "seed", "seed", "owner", &item).unwrap();
+        declare_filler(&mut store, &format!("fill-{n:03}"), 'w', n, vec![]);
         n += 1;
     }
+}
+
+/// Fills the overflow budget of 'some-project' (what the first prompt may carry) until less than
+/// `room` bytes are left.
+fn fill_overflow_budget(srv: &ThorMcpServer, room: usize) {
+    let mut store = srv.store.lock().unwrap();
+    let mut n = 0;
+    loop {
+        let used: usize = model::store::standing_block_use(&store, &["some-project".to_string()], false, 1)
+            .first()
+            .map_or(0, |b| b.overflow.iter().map(|(_, bytes)| bytes).sum());
+        if model::item::HOOK_OUTPUT_LIMIT_BYTES.saturating_sub(used) < room {
+            return;
+        }
+        declare_filler(&mut store, &format!("overflow-fill-{n:03}"), 'z', n, vec![model::store::OVERFLOW_PIN_TAG.to_string()]);
+        n += 1;
+    }
+}
+
+/// A pinned filler of 240 `fill` characters; fillers of two kinds differ in that character so they
+/// do not read as copies of each other.
+fn declare_filler(store: &mut EventStore, id: &str, fill: char, n: usize, tags: Vec<String>) {
+    let item = model::item::Item {
+        id: id.to_string(),
+        kind: Kind::Rule,
+        text: format!("filler {n:03} {}", fill.to_string().repeat(240)),
+        bindings: vec![Binding::Always],
+        severity: None,
+        project: Some("some-project".to_string()),
+        tags,
+        expires: None,
+        key: None,
+        falsifier: Some("the filler turns out to matter".to_string()),
+        check: None,
+    };
+    model::store::declare(store, "seed", "seed", "owner", &item).unwrap();
 }
 
 /// A pin of a rule that names a place is refused, with nothing written, and says why.
@@ -66,27 +89,25 @@ async fn a_pin_of_a_rule_bound_to_a_place_is_refused_and_says_why() {
     args.targets = vec![TargetArg { kind: "path".to_string(), value: "src/place_1.rs".to_string() }];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
-    for because in [Some("fixture: short".to_string())] {
-        let reply = srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "place-1".to_string(), because })).await;
-        assert!(reply.starts_with("REFUSED"), "{reply}");
-        assert!(reply.contains("arrives when it is needed") && reply.contains("hold in every conversation"), "{reply}");
-        assert!(reply.contains("`because`") && reply.contains("20 characters"), "the way out is named: {reply}");
-        assert!(!still_pinned(&srv, "place-1"), "nothing was written");
-    }
+    let reply = srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "place-1".to_string(), because: Some(short_go("place-1")) })).await;
+    assert!(reply.starts_with("REFUSED"), "{reply}");
+    assert!(reply.contains("arrives when it is needed") && reply.contains("hold in every conversation"), "{reply}");
+    assert!(reply.contains("`because`") && reply.contains("20 characters"), "the way out is named: {reply}");
+    assert!(!still_pinned(&srv, "place-1"), "nothing was written");
     // The same through remember and through revise.
     let mut pinned = base_remember("place-2");
-    pinned.because = Some("fixture: short".to_string());
+    pinned.because = Some(short_go("place-2"));
     pinned.project = Some("some-project".to_string());
     pinned.targets = vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }];
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(pinned)).await;
     assert!(reply.starts_with("REFUSED") && reply.contains("arrives when it is needed"), "{reply}");
     assert!(model::store::show(&srv.store.lock().unwrap(), "place-2").is_err(), "nothing was stored");
     let reply = srv
-        .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs { id: "place-1".to_string(), because: Some("fixture: short".to_string()), always: Some(true), targets: Some(vec![TargetArg { kind: "path".to_string(), value: "src/place_1.rs".to_string() }]), ..Default::default() }))
+        .revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs { id: "place-1".to_string(), because: Some(short_go("place-1")), always: Some(true), targets: Some(vec![TargetArg { kind: "path".to_string(), value: "src/place_1.rs".to_string() }]), ..Default::default() }))
         .await;
     assert!(reply.starts_with("REFUSED") && reply.contains("arrives when it is needed"), "{reply}");
     // A pin with no place binding is not affected.
-    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(plain_pin("plain-1", "Keep every answer short and plain.", Some("fixture: ok")))).await;
+    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(plain_pin("plain-1", "Keep every answer short and plain.", Some(&owner_go("plain-1"))))).await;
     assert!(reply.starts_with("stored"), "{reply}");
 }
 
@@ -101,14 +122,14 @@ async fn a_place_bound_pin_with_a_reason_is_written_and_kept_in_the_history() {
     args.project = Some("some-project".to_string());
     args.targets = vec![TargetArg { kind: "path".to_string(), value: "src/place_3.rs".to_string() }];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
-    let reason = "fixture: every session touches this file, so it must hold in every conversation";
-    let reply = srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "place-3".to_string(), because: Some(reason.to_string()) })).await;
+    let reason = owner_go("place-3");
+    let reply = srv.pin(Meta::new(), RawArgs::default(), Parameters(PinArgs { id: "place-3".to_string(), because: Some(reason.clone()) })).await;
     assert!(reply.starts_with("pinned"), "{reply}");
     let store = srv.store.lock().unwrap();
     let item = model::store::show(&store, "place-3").unwrap();
     assert!(item.bindings.contains(&Binding::Always) && model::store::is_place_reason_pin(&item), "{item:?}");
     let history = model::store::history(&store, "place-3").unwrap();
-    assert!(history.iter().any(|r| r.because.as_deref() == Some(reason)), "the reason is in the history");
+    assert!(history.iter().any(|r| r.because.as_deref() == Some(reason.as_str())), "the reason is in the history");
     let (place, overflow) = model::store::pin_exceptions(&store);
     assert_eq!(place, vec![("place-3".to_string(), Some("some-project".to_string()))]);
     assert!(overflow.is_empty());
@@ -119,9 +140,10 @@ async fn a_place_bound_pin_with_a_reason_is_written_and_kept_in_the_history() {
 async fn a_pin_that_does_not_fit_the_full_block_is_refused_with_the_steps_in_order() {
     let (_dir, _db, srv) = unpin_fixture();
     fill_pinned_block(&srv, 300);
+    fill_overflow_budget(&srv, 300);
     let text = format!("Hold the line on this: {}", "v".repeat(270));
-    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(plain_pin("too-many", &text, Some("fixture: no room")))).await;
-    assert!(reply.starts_with("REFUSED") && reply.contains("session start block of project 'some-project'"), "{reply}");
+    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(plain_pin("too-many", &text, Some(&owner_go("too-many"))))).await;
+    assert!(reply.starts_with("REFUSED") && reply.contains("overflow pins of project 'some-project'"), "{reply}");
     let (fold, down, owner) = (reply.find("(1) FOLD"), reply.find("(2) UNPIN OR RETRACT"), reply.find("(3) If none can go, ASK THE OWNER"));
     assert!(fold.is_some() && down > fold && owner > down, "{reply}");
     assert!(model::store::show(&srv.store.lock().unwrap(), "too-many").is_err(), "nothing was stored");
@@ -137,7 +159,7 @@ async fn the_owners_checked_go_writes_an_overflow_pin_and_an_unchecked_quote_doe
     let (dir, db, srv) = unpin_fixture();
     fill_pinned_block(&srv, 300);
     let text = format!("Hold the line on this: {}", "v".repeat(270));
-    let message = "Ja, zet overflow-1 maar vast, dat geldt in elk gesprek.";
+    let message = "Ja, overflow-1 mag in elk gesprek meekomen.";
     let transcript = dir.path().join("session.jsonl");
     let line = serde_json::json!({"type": "user", "message": {"role": "user", "content": message}});
     std::fs::write(&transcript, format!("{line}\n")).unwrap();
@@ -227,8 +249,9 @@ async fn a_pin_needs_the_owners_own_message_and_a_pinned_note_can_still_be_revis
 async fn the_exception_tags_cannot_be_written_by_the_caller() {
     let (_dir, _db, srv) = unpin_fixture();
     fill_pinned_block(&srv, 300);
+    fill_overflow_budget(&srv, 300);
     let text = format!("Hold the line on this: {}", "v".repeat(270));
-    let mut args = plain_pin("forged-1", &text, Some("fixture: x"));
+    let mut args = plain_pin("forged-1", &text, Some(&owner_go("forged-1")));
     args.tags = vec![model::store::OVERFLOW_PIN_TAG.to_string()];
     let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await;
     assert!(reply.starts_with("REFUSED") && reply.contains("(3) If none can go"), "{reply}");

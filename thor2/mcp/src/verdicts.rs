@@ -89,6 +89,26 @@ impl MarkRecord {
             None => String::new(),
         }
     }
+
+    /// The answer to a repeat of this verdict: nothing is counted again.
+    pub(crate) fn already_judged(self) -> String {
+        format!("already judged {} this session{}; not counted again", self.verdict_word(), self.seq_suffix())
+    }
+
+    /// The clause a reply adds when a DIFFERENT verdict follows this one in the same session.
+    pub(crate) fn stands_in_history(self) -> String {
+        format!(
+            " - this session's earlier {}{} stands in history; the later verdict is the one that stands",
+            self.verdict_word(),
+            self.seq_suffix()
+        )
+    }
+}
+
+/// Whether the rule itself differs: its text, check or bindings. A change to anything else does
+/// not make an earlier verdict about the rule stale.
+fn rule_differs(before: &model::item::Item, after: &model::item::Item) -> bool {
+    before.text != after.text || before.check != after.check || before.bindings != after.bindings
 }
 
 /// The sentence a revise adds when this session had already judged the item
@@ -102,7 +122,7 @@ pub(crate) fn verdict_set_aside_by_revise(
     after: &model::item::Item,
     revise_seq: i64,
 ) -> Option<String> {
-    if before.text == after.text && before.check == after.check && before.bindings == after.bindings {
+    if !rule_differs(before, after) {
         return None;
     }
     let events = store.get_events_by_entity(&after.id).ok()?;
@@ -137,5 +157,5 @@ pub(crate) fn revise_changed_the_rule(events: &[thor_core::event_store::Event], 
     else {
         return false;
     };
-    before.text != now.text || before.check != now.check || before.bindings != now.bindings
+    rule_differs(&before, &now)
 }

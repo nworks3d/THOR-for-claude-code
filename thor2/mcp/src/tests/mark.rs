@@ -495,11 +495,9 @@ async fn a_verdict_that_was_set_aside_can_be_given_again_and_the_reply_says_why(
     assert!(third.contains("not counted again"), "the fresh verdict is a normal one again: {third}");
 }
 
-/// Why: (Printer-stuff eval 1):
-/// six items judged earlier in a long session fired 40+ more times,
-/// doctor listed them as owed again, the second `mark` was refused, and
-/// the project's debt stayed at 10 with no way to pay it down in that
-/// same session. `serve::usefulness::JUDGEMENT_DEBT_AFTER` (40) sessions
+/// An item judged earlier in a long session that fires many more times is owed a verdict again,
+/// and the second `mark` must be accepted so the debt can be paid down in that same session.
+/// `serve::usefulness::JUDGEMENT_DEBT_AFTER` (40) sessions
 /// served the item since the earlier verdict's own event seq (once per
 /// session) is enough to write the verdict again, with a reply
 /// that says why.

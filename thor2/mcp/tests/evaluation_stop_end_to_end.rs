@@ -31,7 +31,7 @@ fn worked(s: &Session, minutes: i64) {
             anchor_unix: Some(now - minutes * 60),
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
-            // It ended a turn here before: a first Stop is never held (Q10).
+            // It ended a turn here before: a first Stop is never held.
             stops: 1,
             ..Default::default()
         },
@@ -178,7 +178,7 @@ fn the_model_cli_cannot_file_an_evaluation() {
     assert_eq!(all_events(&s.db), before, "nothing written");
 }
 
-/// EV Z11 / Z1 c (R16.1, R16.3): a report that reached the log past the
+/// EV Z11 / Z1 c (R16.3): a report that reached the log past the
 /// filing gate - written raw, the shape an older `mcp.exe` leaves - does not
 /// count at the Stop: the turn is held, the report named, the reason given,
 /// and the validator records it invalid. Measured on the installed build
@@ -350,7 +350,7 @@ fn a_shell_serve_mark_neither_clears_debt_nor_shrinks_a_list() {
     assert_eq!(start.frozen.judgement, vec!["listed-a".to_string(), "listed-b".to_string()], "the list did not shrink");
 }
 
-/// D14 (R16.7, R16.9): after an attested filing the session's transcript is
+/// D14 (R16.9): after an attested filing the session's transcript is
 /// deleted - the report is invalid, never drift; a transcript of a shape THOR
 /// cannot read is drift - nothing counts, and the Stop says so without
 /// holding the turn for what cannot be filed.
