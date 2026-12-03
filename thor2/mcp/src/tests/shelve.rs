@@ -1,8 +1,13 @@
 use super::*;
+use crate::shelf::ASK_IF_LONGER_THAN;
 
-/// The agent door has to be able to CORRECT what it filed, or the only
-/// way to fix a typo is a second entry saying the same thing better -
-/// which is how a shelf stops being worth reading.
+/// A body just past the point where an entry is asked whether it is one thing.
+fn long_body() -> String {
+    "x".repeat(ASK_IF_LONGER_THAN + 300)
+}
+
+/// The agent door can correct what it filed: without that the only way to fix a typo is a
+/// second entry saying the same thing better, which is how a shelf stops being worth reading.
 #[tokio::test]
 async fn shelve_with_a_number_corrects_that_entry_instead_of_filing_a_second_one() {
     let dir = tempfile::tempdir().unwrap();
@@ -45,10 +50,8 @@ async fn shelve_with_a_number_corrects_that_entry_instead_of_filing_a_second_one
     assert_eq!(lib.history(id).unwrap().len(), 1, "and the old version is kept");
 }
 
-/// THE PILE THIS REFUSES, measured the night it was written: a schema, an
-/// injury, the equipment, a measurement and a nutrition plan arrived as one
-/// entry, twice, from two different models. Prose in the tool description
-/// moved one of them and not the other.
+/// A long body with no answer is refused, and the refusal says to split it: a schema, an
+/// injury, the equipment, a measurement and a nutrition plan must not arrive as one entry.
 #[tokio::test]
 async fn a_long_body_with_no_answer_is_refused_and_says_to_split_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -61,7 +64,7 @@ async fn a_long_body_with_no_answer_is_refused_and_says_to_split_it() {
             id: None,
             shelf: "fitness".to_string(),
             title: "Alles over mijn training".to_string(),
-            body: "x".repeat(900),
+            body: long_body(),
             labels: vec![],
             one_thing_because: None,
             ..Default::default()
@@ -72,10 +75,9 @@ async fn a_long_body_with_no_answer_is_refused_and_says_to_split_it() {
     assert!(reply.contains("one_thing_because"), "and the second is naming the one thing: {reply}");
 }
 
-/// Why: measured on the cheapest model: it read the
-/// escape hatch in the tool schema, filled it in on its FIRST call, and
-/// never saw the refusal - so the pile landed with a reason that listed
-/// four things while claiming to name one.
+/// A reason given on the first call, before the question was asked, does not count: a model
+/// that fills in the escape hatch up front would otherwise land a pile with a reason that
+/// lists four things while claiming to name one.
 #[tokio::test]
 async fn an_answer_given_before_the_question_was_asked_does_not_count() {
     let dir = tempfile::tempdir().unwrap();
@@ -88,7 +90,7 @@ async fn an_answer_given_before_the_question_was_asked_does_not_count() {
             id: None,
             shelf: "fitness".to_string(),
             title: "Bovenlichaamtraining na 8 maanden pauze".to_string(),
-            body: "x".repeat(1013),
+            body: long_body(),
             labels: vec![],
             one_thing_because: Some(
                 "Dit is een trainingsplan met schema, gewichten, voeding en preventie".to_string(),
@@ -99,9 +101,8 @@ async fn an_answer_given_before_the_question_was_asked_does_not_count() {
     assert!(reply.contains("REFUSED"), "the pile must stop at the question: {reply}");
 }
 
-/// A long entry that IS one thing goes in - the owner's own library holds a
-/// pizza dough recipe of 1478 characters, and refusing that to catch a pile
-/// would be the cure being worse.
+/// A long entry that is one thing goes in: refusing a long pizza dough recipe to catch a
+/// pile would be the cure being worse.
 #[tokio::test]
 async fn a_long_body_that_names_the_one_thing_it_is_lands() {
     let dir = tempfile::tempdir().unwrap();
@@ -113,13 +114,13 @@ async fn a_long_body_that_names_the_one_thing_it_is_lands() {
         id: None,
         shelf: "eten".to_string(),
         title: "Pizzadeeg voor de Kamado".to_string(),
-        body: "x".repeat(900),
+        body: long_body(),
         labels: vec![],
         one_thing_because: Some("dit is een recept voor pizzadeeg".to_string()),
         ..Default::default()
     };
-    // The first call is refused even WITH the reason: answering a question
-    // that was never asked is what let a five-part pile in.
+    // The first call is refused even with the reason: answering a question that was never
+    // asked is what would let a five-part pile in.
     let first = srv.shelve(RawArgs::default(), Parameters(args())).await;
     assert!(first.contains("REFUSED"), "the question comes first: {first}");
     let second = srv.shelve(RawArgs::default(), Parameters(args())).await;
@@ -139,7 +140,7 @@ async fn a_one_word_excuse_does_not_get_a_pile_past_the_question() {
         id: None,
         shelf: "eten".to_string(),
         title: "Van alles".to_string(),
-        body: "x".repeat(900),
+        body: long_body(),
         labels: vec![],
         one_thing_because: Some("ja".to_string()),
         ..Default::default()
@@ -149,8 +150,7 @@ async fn a_one_word_excuse_does_not_get_a_pile_past_the_question() {
     assert!(again.contains("REFUSED"), "a tick is not an answer, however often it is sent: {again}");
 }
 
-/// The ordinary entry - and 74 of the owner's 84 are under 300 characters -
-/// is never asked anything.
+/// The ordinary entry is never asked anything.
 #[tokio::test]
 async fn a_normal_sized_entry_is_never_asked_the_question() {
     let dir = tempfile::tempdir().unwrap();
@@ -172,11 +172,8 @@ async fn a_normal_sized_entry_is_never_asked_the_question() {
     assert!(reply.starts_with("filed"), "{reply}");
 }
 
-/// Why: creation lives not only behind the `library`
-/// command-line binary, so an agent that asked the owner what to call a
-/// new shelf and got an answer still had no way to act on it. The
-/// refusal itself has to name the field that finishes the job, or asking
-/// is a dead end.
+/// Creating a shelf is reachable from the agent door, so the refusal names the field that
+/// finishes the job once the owner has answered; without it asking would be a dead end.
 #[tokio::test]
 async fn filing_onto_an_unknown_shelf_is_refused_and_names_the_field_to_answer_with() {
     let dir = tempfile::tempdir().unwrap();
@@ -280,9 +277,8 @@ async fn a_new_shelf_past_the_ceiling_is_refused_even_when_the_owner_named_it() 
     assert_eq!(seed.shelves().unwrap().len(), ::library::MAX_SHELVES, "still at the ceiling, not past it");
 }
 
-/// NOTHING IS EVER DELETED, now reachable from the agent's own door: a
-/// retired entry disappears from the shelf listing and from search, and
-/// `library` still returns it whole, by number, marked retired.
+/// Nothing is ever deleted: a retired entry disappears from the shelf listing and from
+/// search, and `library` still returns it whole, by number, marked retired.
 #[tokio::test]
 async fn retiring_an_entry_through_shelve_hides_it_from_listing_and_search_but_not_from_get() {
     let dir = tempfile::tempdir().unwrap();
@@ -361,9 +357,8 @@ async fn retire_without_an_id_is_refused() {
     assert!(reply.contains("needs an id"), "{reply}");
 }
 
-/// ONE THING PER CALL: retire may not smuggle a correction in beside it,
-/// or nobody could later tell whether the new wording was ever read
-/// before the entry left the shelf.
+/// One thing per call: retire may not carry a correction beside it, or nobody could later
+/// tell whether the new wording was ever read before the entry left the shelf.
 #[tokio::test]
 async fn retire_together_with_a_body_change_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -423,4 +418,24 @@ async fn retire_without_a_reason_is_refused() {
 
     let lib = ::library::Library::open(&dir.path().join("library.db")).unwrap();
     assert!(!lib.get(id).unwrap().unwrap().retired, "nothing must have happened at all");
+}
+
+/// The question starts past `ASK_IF_LONGER_THAN` characters: a body of exactly that length
+/// is filed, one character more is asked.
+#[tokio::test]
+async fn the_question_starts_one_character_past_the_threshold() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = ThorMcpServer::new(EventStore::in_memory().unwrap()).with_library(dir.path().join("library.db"));
+    ::library::Library::open(&dir.path().join("library.db")).unwrap().create_shelf("eten", "").unwrap();
+    let file = |title: &str, length: usize| {
+        srv.shelve(
+            RawArgs::default(),
+            Parameters(ShelveArgs { shelf: "eten".to_string(), title: title.to_string(), body: "x".repeat(length), ..Default::default() }),
+        )
+    };
+
+    let at = file("Precies op de grens", ASK_IF_LONGER_THAN).await;
+    assert!(at.starts_with("filed"), "{at}");
+    let past = file("Een teken voorbij de grens", ASK_IF_LONGER_THAN + 1).await;
+    assert!(past.contains("REFUSED") && past.contains("one_thing_because"), "{past}");
 }

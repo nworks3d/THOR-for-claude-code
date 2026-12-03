@@ -328,8 +328,8 @@ mod tests {
         }
     }
 
-    /// THE DEFECT: the header alone was refused, so a rule that forbids
-    /// committing a private key could not name the header it forbids.
+    /// A PEM header alone is not a secret: a rule that forbids committing a private key can
+    /// name the header it forbids.
     #[test]
     fn a_pem_header_named_in_a_sentence_is_not_found() {
         for text in [

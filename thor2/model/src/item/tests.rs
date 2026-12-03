@@ -48,6 +48,25 @@ fn sample_chunk() -> Item {
     }
 }
 
+/// A lookup with every field a lookup can carry populated: the one kind that can hold bindings
+/// and a key together (`expires` stays `None`, since only a Report may expire and a Report
+/// carries neither bindings nor a key). Its serialised bytes are pinned in the golden tests.
+fn golden_lookup() -> Item {
+    Item {
+        id: "golden-lookup-1".to_string(),
+        kind: Kind::Lookup,
+        text: "the release checklist lives in RELEASE.md".to_string(),
+        bindings: vec![Binding::Target { kind: TargetKind::Path, value: "RELEASE.md".to_string() }],
+        severity: Some(Severity::HouseStyle),
+        project: Some("thor2".to_string()),
+        tags: vec!["release".to_string(), "process".to_string()],
+        expires: None,
+        key: Some("release-checklist".to_string()),
+        falsifier: Some("the release checklist moves out of RELEASE.md".to_string()),
+        check: None,
+    }
+}
+
 #[test]
 fn canonical_json_round_trips_a_rule() {
     let item = sample_rule();
@@ -74,10 +93,8 @@ fn canonical_json_round_trips_a_chunk() {
 
 #[test]
 fn canonical_json_field_order_is_deterministic() {
-    // The struct's declared field order IS the wire order: id, kind, text,
-    // bindings, severity, project, tags, expires, key. Assert the keys
-    // appear in exactly that order in the serialised string, so a future
-    // field reorder in this file is caught here rather than silently
+    // The struct's declared field order is the wire order: the keys appear in exactly that
+    // order in the serialised string, so a field reorder is caught here rather than silently
     // changing what gets hashed into the log.
     let json = serde_json::to_string(&sample_rule()).unwrap();
     let positions: Vec<usize> = [
@@ -90,14 +107,6 @@ fn canonical_json_field_order_is_deterministic() {
     let mut sorted = positions.clone();
     sorted.sort_unstable();
     assert_eq!(positions, sorted, "field order drifted from id/kind/text/bindings/severity/project/tags/expires/key/falsifier: {json}");
-}
-
-#[test]
-fn serializing_twice_gives_byte_identical_output() {
-    let item = sample_rule();
-    let a = serde_json::to_string(&item).unwrap();
-    let b = serde_json::to_string(&item).unwrap();
-    assert_eq!(a, b);
 }
 
 #[test]
@@ -135,11 +144,8 @@ fn severity_orders_heaviest_first() {
 
 #[test]
 fn a_body_written_before_the_falsifier_field_existed_still_parses() {
-    // Every one of the 2955 already-migrated Rule/Orientation items in the
-    // real store was serialised before this field existed, so its JSON
-    // body has no "falsifier" key at all - not even null. This is the
-    // exact shape of a pre-migration body: constructed here by hand
-    // (never read from a real store) with the key omitted entirely.
+    // A body from before the field existed has no "falsifier" key at all, not even null.
+    // Constructed by hand with the key omitted entirely.
     let old_body = r#"{"id":"pre-existing-1","kind":"rule","text":"never force-push to main","bindings":[],"severity":"irreversible","project":null,"tags":[],"expires":null,"key":null}"#;
     let item: Item = serde_json::from_str(old_body).expect("a body with no falsifier key must still parse");
     assert_eq!(item.falsifier, None, "a body written before this field existed must default to None, not fail to parse");
@@ -156,21 +162,13 @@ fn a_falsifier_round_trips_through_canonical_json() {
 
 // ----------------------------------------------------------- check field
 //
-// Why: every item already in a real store was
-// written before this field existed, so its stored body has no "check"
-// key at all. The canonical body is exactly what gets hashed into the
-// event log's chain (see `store::canonical_body`), and a hash is a pure
-// function of its input bytes - so if adding this field changed so much
-// as one byte of how an already-migrated item (which never sets it)
-// serialises, every one of those items' hashes would change too. Each
-// test below is named after the exact failure mode it pins shut.
+// Every item already stored was written before this field existed, so its body has no
+// "check" key. The canonical body is what is hashed into the event log's chain, so an item
+// that never sets the field must serialise to exactly the bytes it always did.
 
 #[test]
 fn a_body_written_before_the_check_field_existed_still_parses() {
-    // The realistic shape of a body on disk today: falsifier already
-    // exists (it predates this field), "check" does not - constructed
-    // here by hand, never read from a real store, with the key omitted
-    // entirely.
+    // The shape of a stored body: the falsifier exists, the "check" key is omitted entirely.
     let old_body = r#"{"id":"pre-existing-1","kind":"rule","text":"never force-push to main","bindings":[],"severity":"irreversible","project":null,"tags":[],"expires":null,"key":null,"falsifier":"a force-push to main lands with no incident"}"#;
     let item: Item = serde_json::from_str(old_body).expect("a body with no check key must still parse");
     assert_eq!(item.check, None, "a body written before this field existed must default to None, not fail to parse");
@@ -178,14 +176,8 @@ fn a_body_written_before_the_check_field_existed_still_parses() {
 
 #[test]
 fn an_item_without_a_check_serialises_with_no_check_key_at_all() {
-    // Not `"check":null` - the key must be fully absent, exactly as it
-    // was before this field existed. `canonical_json_field_order_is_
-    // deterministic` (above) already pins the other nine fields' exact
-    // order using this same `sample_rule()` fixture (which leaves
-    // `check` at its default `None`); this test is the other half - the
-    // one new field contributes nothing at all to the serialised bytes
-    // when unset, which is what keeps the hash stable for every item
-    // already in a real store.
+    // Not `"check":null`: the key is fully absent, so the field contributes nothing to the
+    // serialised bytes when unset and every stored item keeps its hash.
     let item = sample_rule();
     let json = serde_json::to_string(&item).unwrap();
     assert!(
@@ -196,47 +188,11 @@ fn an_item_without_a_check_serialises_with_no_check_key_at_all() {
 
 #[test]
 fn a_fully_populated_item_without_a_check_serialises_byte_for_byte_as_a_golden_literal() {
-    // Why: the two tests above prove the "check" key is
-    // absent when unset, and that an old (pre-`check`, pre-`falsifier`)
-    // body still parses - but neither one proves END TO END that a
-    // COMPLETE item, every other field populated, still serialises to
-    // exactly the bytes it always did. `canonical_json_field_order_is_
-    // deterministic` (in the falsifier section above) only checks the
-    // POSITION of each key via `.find()`, not the full body, so a value
-    // inside one of the other nine fields could still drift - a
-    // `Binding` shape change, a `Severity` spelling change, a stray
-    // space from a serde attribute edit - without either existing test
-    // noticing. This pins the WHOLE canonical body, byte for byte,
-    // against a hand-written literal: the golden value. It is written
-    // out in full here, not derived by calling `serde_json` a second
-    // time inside the test, so the test actually fails the moment the
-    // shape drifts in any way, rather than trivially agreeing with
-    // itself.
-    //
-    // Kind::Lookup, not Kind::Rule, is the fixture here on purpose: it
-    // is the one kind that can carry a real, non-empty `bindings` AND a
-    // real `key` at the same time (`gate::declare` ground 6 requires
-    // the key; nothing forbids the binding), which populates more of
-    // the "every other field" surface than any other kind can. `expires`
-    // is the one field that stays `None` regardless - by the schema's
-    // own design (`gate::declare` ground 2) only a `Report` may ever
-    // carry it, and a `Report` cannot carry a binding (ground 3) or a
-    // key, so no single item can have both a populated `bindings`/`key`
-    // and a populated `expires` - this is not an oversight, it is the
-    // schema.
-    let item = Item {
-        id: "golden-lookup-1".to_string(),
-        kind: Kind::Lookup,
-        text: "the release checklist lives in RELEASE.md".to_string(),
-        bindings: vec![Binding::Target { kind: TargetKind::Path, value: "RELEASE.md".to_string() }],
-        severity: Some(Severity::HouseStyle),
-        project: Some("thor2".to_string()),
-        tags: vec!["release".to_string(), "process".to_string()],
-        expires: None,
-        key: Some("release-checklist".to_string()),
-        falsifier: Some("the release checklist moves out of RELEASE.md".to_string()),
-        check: None,
-    };
+    // The whole canonical body, byte for byte, against a hand-written literal. The field
+    // order test above only checks where each key sits, so a drifting value (a `Binding`
+    // shape, a `Severity` spelling, a stray space) would pass it. The literal is written out in
+    // full, not derived by serialising twice, so the test fails the moment the shape drifts.
+    let item = golden_lookup();
     let json = serde_json::to_string(&item).unwrap();
     let golden = r#"{"id":"golden-lookup-1","kind":"lookup","text":"the release checklist lives in RELEASE.md","bindings":[{"target":{"kind":"path","value":"RELEASE.md"}}],"severity":"house_style","project":"thor2","tags":["release","process"],"expires":null,"key":"release-checklist","falsifier":"the release checklist moves out of RELEASE.md"}"#;
     assert_eq!(
@@ -277,10 +233,7 @@ fn a_check_round_trips_through_a_full_item() {
 
 #[test]
 fn a_check_appears_after_falsifier_in_field_order_when_present() {
-    // The struct's declared field order is the wire order (see this
-    // file's own module doc comment and `canonical_json_field_order_is_
-    // deterministic` above): `check` is declared last, right after
-    // `falsifier`, so it must serialise last too, whenever it is set.
+    // `check` is declared last, right after `falsifier`, so it serialises last whenever it is set.
     let mut item = sample_rule();
     item.check = Some(Check::PathExists { path: "README.md".to_string() });
     let json = serde_json::to_string(&item).unwrap();
@@ -291,18 +244,10 @@ fn a_check_appears_after_falsifier_in_field_order_when_present() {
 
 // ------------------------------------------- check field - AbsentAll variant
 //
-// Why: every item already in a real store that
-// carries a `Check::PathExists`/`Contains`/`Absent` was serialised
-// before `AbsentAll` existed. `Check` has no `#[serde(tag = ...)]` of
-// its own, so it uses serde's default externally-tagged representation
-// - each variant's own wire shape depends only on ITS OWN name and
-// fields, never on how many OTHER variants the enum happens to declare.
-// Adding a fourth variant must therefore change nothing about how the
-// three existing ones serialise or parse. Proven two ways, mirroring
-// the falsifier/check-field sections above: a hand-written OLD-style
-// body (never mentioning "absent_all") still parses, and a `Check::
-// Absent` value still serialises to the exact same golden literal it
-// always did.
+// `Check` uses serde's default externally-tagged form, so each variant's wire shape depends
+// only on its own name and fields. Adding a variant changes nothing about how the others
+// serialise or parse: an older body that never mentions "absent_all" still parses, and a
+// `Check::Absent` serialises to the same golden literal as before.
 
 #[test]
 fn a_stored_body_carrying_the_old_absent_form_still_parses_after_absent_all_exists() {
@@ -357,25 +302,8 @@ fn absent_all_serialises_its_literal_list_as_a_json_array_in_declared_order() {
 
 #[test]
 fn a_fully_populated_item_carrying_absent_all_serialises_byte_for_byte_as_a_golden_literal() {
-    // The AbsentAll counterpart to `a_fully_populated_item_without_a_
-    // check_serialises_byte_for_byte_as_a_golden_literal` above: pins
-    // the WHOLE canonical body, byte for byte, against a hand-written
-    // literal, so a future change to `AbsentAll`'s own field order or
-    // shape is caught here rather than silently changing what gets
-    // hashed into the log for every item that comes to carry one.
-    let mut item = Item {
-        id: "golden-lookup-1".to_string(),
-        kind: Kind::Lookup,
-        text: "the release checklist lives in RELEASE.md".to_string(),
-        bindings: vec![Binding::Target { kind: TargetKind::Path, value: "RELEASE.md".to_string() }],
-        severity: Some(Severity::HouseStyle),
-        project: Some("thor2".to_string()),
-        tags: vec!["release".to_string(), "process".to_string()],
-        expires: None,
-        key: Some("release-checklist".to_string()),
-        falsifier: Some("the release checklist moves out of RELEASE.md".to_string()),
-        check: None,
-    };
+    // The whole canonical body of an item carrying AbsentAll, against a hand-written literal.
+    let mut item = golden_lookup();
     item.check = Some(Check::AbsentAll {
         path: "RELEASE.md".to_string(),
         literals: vec!["TODO".to_string(), "FIXME".to_string()],
@@ -385,11 +313,8 @@ fn a_fully_populated_item_carrying_absent_all_serialises_byte_for_byte_as_a_gold
     assert_eq!(json, golden, "the canonical body for an item carrying AbsentAll drifted from the golden literal: {json}");
 }
 
-/// THE COMPATIBILITY THIS KEEPS, and it broke within the hour: the first
-/// item ever written with a conditional check carried a bare string where
-/// the set now lives, and a newer build could no longer read it - not the
-/// item, and therefore not the whole entity. A store must never stop
-/// being readable by the build that follows it.
+/// A store never stops being readable by the build that follows it: the first conditional
+/// check carried a bare string where the set now lives, and a newer build must still read it.
 #[test]
 fn a_conditional_check_written_before_the_set_existed_still_loads() {
     let old = r#"{"requires":{"when":"agent(","required":"model"}}"#;
@@ -424,25 +349,8 @@ fn requires_serialises_its_pair_as_when_and_a_required_array_in_declared_order()
 
 #[test]
 fn a_fully_populated_item_carrying_requires_serialises_byte_for_byte_as_a_golden_literal() {
-    // The Requires counterpart to `a_fully_populated_item_carrying_
-    // forbidden_serialises_byte_for_byte_as_a_golden_literal` above: pins
-    // the WHOLE canonical body, byte for byte, against a hand-written
-    // literal, so a future change to `Requires`'s own field order or
-    // shape is caught here rather than silently changing what gets
-    // hashed into the log for every item that comes to carry one.
-    let mut item = Item {
-        id: "golden-lookup-1".to_string(),
-        kind: Kind::Lookup,
-        text: "the release checklist lives in RELEASE.md".to_string(),
-        bindings: vec![Binding::Target { kind: TargetKind::Path, value: "RELEASE.md".to_string() }],
-        severity: Some(Severity::HouseStyle),
-        project: Some("thor2".to_string()),
-        tags: vec!["release".to_string(), "process".to_string()],
-        expires: None,
-        key: Some("release-checklist".to_string()),
-        falsifier: Some("the release checklist moves out of RELEASE.md".to_string()),
-        check: None,
-    };
+    // The whole canonical body of an item carrying Requires, against a hand-written literal.
+    let mut item = golden_lookup();
     item.check = Some(Check::Requires { when: "git commit".to_string(), required: vec!["issue:".to_string()], exempt: Vec::new() });
     let json = serde_json::to_string(&item).unwrap();
     let golden = r#"{"id":"golden-lookup-1","kind":"lookup","text":"the release checklist lives in RELEASE.md","bindings":[{"target":{"kind":"path","value":"RELEASE.md"}}],"severity":"house_style","project":"thor2","tags":["release","process"],"expires":null,"key":"release-checklist","falsifier":"the release checklist moves out of RELEASE.md","check":{"requires":{"when":"git commit","required":["issue:"]}}}"#;
@@ -451,18 +359,9 @@ fn a_fully_populated_item_carrying_requires_serialises_byte_for_byte_as_a_golden
 
 // -------------------------------------------- check field - Forbidden variant
 //
-// Why: every item already in a real store that
-// carries a `Check::PathExists`/`Contains`/`Absent`/`AbsentAll` was
-// serialised before `Forbidden` existed. `Check` has no `#[serde(tag =
-// ...)]` of its own, so - exactly as the "AbsentAll variant" section
-// above already proved once for the first four - each variant's own
-// wire shape depends only on ITS OWN name and fields, never on how many
-// OTHER variants the enum happens to declare. Adding a fifth variant
-// must therefore change nothing about how the four existing ones
-// serialise or parse. Proven the same two ways as before: a
-// hand-written OLD-style body (never mentioning "forbidden") still
-// parses for each of the four, and each of the four still serialises to
-// the exact same golden literal it always did.
+// As with AbsentAll, adding `Forbidden` changes nothing about how the four older checks
+// serialise or parse: an older body never mentioning "forbidden" still parses for each of
+// them, and each still serialises to the same golden literal.
 
 #[test]
 fn a_stored_body_carrying_the_old_absent_form_still_parses_after_forbidden_exists() {
@@ -487,9 +386,7 @@ fn a_stored_body_carrying_contains_still_parses_after_forbidden_exists() {
 
 #[test]
 fn a_stored_body_carrying_absent_all_still_parses_after_forbidden_exists() {
-    // Unlike the three above, AbsentAll itself did not predate THIS
-    // variant's own predecessor test section - it is now also an "old"
-    // form in exactly the sense this whole section exists to protect.
+    // AbsentAll is itself an older form here, in the sense this section protects.
     let old_body = r#"{"id":"pre-existing-8","kind":"orientation","text":"docs/STYLE.md keeps no stray TODO or FIXME markers","bindings":[],"severity":null,"project":null,"tags":[],"expires":null,"key":null,"falsifier":"a TODO or FIXME marker lands in docs/STYLE.md and stays a week","check":{"absent_all":{"path":"docs/STYLE.md","literals":["TODO","FIXME"]}}}"#;
     let item: Item = serde_json::from_str(old_body).expect("a body carrying the old AbsentAll form must still parse");
     assert_eq!(
@@ -537,36 +434,16 @@ fn forbidden_serialises_its_literal_list_as_a_json_array_in_declared_order() {
 
 #[test]
 fn forbidden_serialises_with_no_path_key_at_all() {
-    // Why: Forbidden is deliberately the one form
-    // with nothing to anchor - if a future edit ever gave it a path
-    // field (even one nothing reads), this catches it directly, rather
-    // than relying on the golden-literal test below alone to notice a
-    // stray key.
+    // Forbidden is the one form with nothing to anchor: a path field, even one nothing
+    // reads, is caught here directly.
     let json = serde_json::to_string(&Check::Forbidden { literals: vec!["TODO".to_string()] }).unwrap();
     assert!(!json.contains("\"path\""), "Forbidden must carry no path key at all: {json}");
 }
 
 #[test]
 fn a_fully_populated_item_carrying_forbidden_serialises_byte_for_byte_as_a_golden_literal() {
-    // The Forbidden counterpart to `a_fully_populated_item_carrying_
-    // absent_all_serialises_byte_for_byte_as_a_golden_literal` above:
-    // pins the WHOLE canonical body, byte for byte, against a
-    // hand-written literal, so a future change to `Forbidden`'s own
-    // field shape is caught here rather than silently changing what
-    // gets hashed into the log for every item that comes to carry one.
-    let mut item = Item {
-        id: "golden-lookup-1".to_string(),
-        kind: Kind::Lookup,
-        text: "the release checklist lives in RELEASE.md".to_string(),
-        bindings: vec![Binding::Target { kind: TargetKind::Path, value: "RELEASE.md".to_string() }],
-        severity: Some(Severity::HouseStyle),
-        project: Some("thor2".to_string()),
-        tags: vec!["release".to_string(), "process".to_string()],
-        expires: None,
-        key: Some("release-checklist".to_string()),
-        falsifier: Some("the release checklist moves out of RELEASE.md".to_string()),
-        check: None,
-    };
+    // The whole canonical body of an item carrying Forbidden, against a hand-written literal.
+    let mut item = golden_lookup();
     item.check = Some(Check::Forbidden { literals: vec!["TODO".to_string(), "FIXME".to_string()] });
     let json = serde_json::to_string(&item).unwrap();
     let golden = r#"{"id":"golden-lookup-1","kind":"lookup","text":"the release checklist lives in RELEASE.md","bindings":[{"target":{"kind":"path","value":"RELEASE.md"}}],"severity":"house_style","project":"thor2","tags":["release","process"],"expires":null,"key":"release-checklist","falsifier":"the release checklist moves out of RELEASE.md","check":{"forbidden":{"literals":["TODO","FIXME"]}}}"#;

@@ -4,10 +4,8 @@ use super::*;
 
 #[test]
 fn a_target_the_sentence_never_names_is_accepted() {
-    // Ground 7 does not refuse this. Measured over 2962 real items it cost
-    // 19% of them and every sampled case was correct, so the rule is gone.
-    // This test pins its removal: a sentence delivered at a file need not
-    // repeat that file's name.
+    // A sentence delivered at a file need not repeat that file's name, so a target the text
+    // never names is accepted.
     let mut item = base(Kind::Orientation);
     item.text = "put every import before the first test() call".to_string();
     item.bindings = vec![Binding::Target {
@@ -142,9 +140,7 @@ fn a_specific_route_target_is_accepted() {
 
 #[test]
 fn a_route_with_a_query_string_is_accepted() {
-    // '?' is ordinary route syntax (a query string), not a glob wildcard -
-    // measured on the real data this migration parked: 2 of 55 http-route
-    // items carry a literal '?' and neither is a wildcard.
+    // '?' is ordinary route syntax (a query string), not a glob wildcard.
     let mut item = base(Kind::Orientation);
     item.text = "PUT /admin/orders/:id?preview=1 previews the update".to_string();
     item.bindings = vec![Binding::Target {
@@ -270,10 +266,9 @@ fn a_plain_integer_after_a_line_word_is_still_a_line_number() {
 
 #[test]
 fn a_report_with_a_line_number_reference_is_accepted() {
-    // A Report never reaches a gate (Kind::can_fire is false), so ground
-    // 11 - like the char limit and the falsifier requirement - never
-    // applies to one: a line number in an archived write-up is not the
-    // same defect as one baked into a standing Rule or Orientation.
+    // A Report never reaches a gate (Kind::can_fire is false), so the line-number ground, like
+    // the char limit and the falsifier requirement, never applies to one: a line number in an
+    // archived write-up is not the same defect as one baked into a standing Rule or Orientation.
     let mut item = base(Kind::Report);
     item.text = "the crash happened at guard.rs:610".to_string();
     assert!(declare(&item).is_ok());
@@ -283,11 +278,9 @@ fn a_report_with_a_line_number_reference_is_accepted() {
 
 #[test]
 fn a_path_target_with_a_line_number_is_refused() {
-    // The real defect this closes: a census of the store found an item
-    // anchored to the target value "thor/src/courier.rs:716" - a line
-    // number in the ANCHOR, not just the text. Worse than the text case,
-    // because the anchor decides whether the item ever fires at all, and
-    // this value can never match a real file path.
+    // A line number in the ANCHOR ("thor/src/courier.rs:716") is worse than one in the text:
+    // the anchor decides whether the item ever fires, and this value can never match a real
+    // file path.
     let mut item = base(Kind::Orientation);
     item.text = "the courier retry backoff is documented here".to_string();
     item.bindings = vec![Binding::Target {
@@ -364,12 +357,9 @@ fn a_command_target_with_a_colon_and_digits_is_accepted() {
 
 // -------------------------------------------------------- ground 16
 //
-// Why: a census of the real store found 29 anchors
-// that can never fire because their Target value has one of three
-// shapes - a web route stored as a Path, a value that is not a path at
-// all, or an unexpanded environment-variable template - and nothing
-// told whoever wrote them; they stay silent forever. Each test below
-// names the value in the refusal, per this module's own doctrine.
+// A Target value that can never match anything stays silent forever, so the gate refuses the
+// three shapes of it: a web route stored as a Path, a value that is not a path at all, and an
+// unexpanded environment-variable template. Each test below names the value in the refusal.
 
 #[test]
 fn an_env_template_path_target_is_refused() {
@@ -425,12 +415,8 @@ fn a_bare_word_path_target_is_refused() {
 
 #[test]
 fn a_bare_word_dir_target_is_accepted() {
-    // Why: a directory has no "file extension" to
-    // begin with, so refusing a bare, unqualified directory name would
-    // refuse the ORDINARY way this store already anchors a real rule
-    // (see serve's own "frozen"/"node_modules"/".git" fixtures) - a
-    // wrongly refused legitimate anchor, which this ground must never
-    // produce.
+    // A directory has no file extension, so refusing a bare directory name would refuse the
+    // ordinary way a rule is anchored ("frozen", "node_modules", ".git").
     let mut item = base(Kind::Orientation);
     item.text = "frozen is a frozen archive and must never be written to".to_string();
     item.bindings = vec![Binding::Target { kind: TargetKind::Dir, value: "frozen".to_string() }];

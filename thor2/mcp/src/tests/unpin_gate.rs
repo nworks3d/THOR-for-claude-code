@@ -1,7 +1,7 @@
 use super::*;
 
-/// A pinned note created and then REVISED just now: in use by the rule's third test
-/// (a creation alone is no maintenance).
+/// A pinned note created and then revised just now: it counts as maintained (a creation
+/// alone is no maintenance).
 async fn pinned_note_revised_now(srv: &ThorMcpServer, id: &str) {
     pinned_note(srv, id, &serve::time::now_iso8601()).await;
     let reply = srv
@@ -25,7 +25,7 @@ async fn an_unpin_without_a_reason_is_refused_and_writes_nothing() {
     assert!(still_pinned(&srv, "up-none"));
 }
 
-/// (c) revised in the last 30 days: someone just maintained it.
+/// A note revised in the last 30 days is refused: someone just maintained it.
 #[tokio::test]
 async fn an_unpin_of_a_note_revised_in_the_last_thirty_days_is_refused() {
     let (_dir, _db, srv) = unpin_fixture();
@@ -36,7 +36,7 @@ async fn an_unpin_of_a_note_revised_in_the_last_thirty_days_is_refused() {
     assert!(still_pinned(&srv, "up-new"), "a refused unpin writes nothing");
 }
 
-/// (b) a useful mark in the last 90 days: it is still used.
+/// A note with a useful mark in the last 90 days is refused: it is still used.
 #[tokio::test]
 async fn an_unpin_of_a_note_marked_useful_in_the_last_ninety_days_is_refused() {
     let (_dir, _db, srv) = unpin_fixture();
@@ -53,7 +53,7 @@ async fn an_unpin_of_a_note_marked_useful_in_the_last_ninety_days_is_refused() {
     assert!(try_unpin(&srv, "up-old-mark", Some(STALE_BECAUSE)).await.starts_with("unpinned"));
 }
 
-/// (a) a check that holds right now; once the check fails the note is proven
+/// A check that holds right now refuses the unpin; once the check fails the note is proven
 /// stale and the unpin goes through with its reason, which the history keeps.
 #[tokio::test]
 async fn a_check_that_holds_refuses_and_a_check_that_failed_lets_the_unpin_through() {
@@ -94,7 +94,7 @@ async fn a_check_that_holds_refuses_and_a_check_that_failed_lets_the_unpin_throu
     assert_eq!(listed[0].stamp.kind, model::store::UNPIN_CHECK_FAILED, "a check that failed: proven out of date");
 }
 
-/// THE OWNER'S OWN DECISION: his whole message, quoted and witnessed by the
+/// The owner's own decision: his whole message, quoted and witnessed by the
 /// hook, lets the unpin through although the note was just marked useful; a
 /// piece of it, or a quote nobody witnessed, does not.
 #[tokio::test]
@@ -150,7 +150,7 @@ async fn try_revise_unpin(srv: &ThorMcpServer, id: &str, because: Option<&str>) 
     .await
 }
 
-/// ITEM 6: a revise that removes `Always`, and a retract of a pinned note, pass the
+/// A revise that removes `Always`, and a retract of a pinned note, pass the
 /// SAME gate as the unpin tool: refused while the note is in use (the refusal for a
 /// retract says to rewrite the text or bring the owner's words), through when its
 /// check failed, and through on the owner's own words.
@@ -197,7 +197,7 @@ async fn a_revise_that_drops_the_pin_and_a_retract_pass_the_same_gate_as_unpin()
     assert!(is_retracted(&srv, "gate-new"));
 }
 
-/// ITEM 3: an "ok" lifts the refusal only for the note the assistant had just asked
+/// An "ok" lifts the refusal only for the note the assistant had just asked
 /// about; an "ok" about something else unlocks nothing.
 #[tokio::test]
 async fn an_ok_about_another_note_does_not_unlock_an_unpin() {
@@ -225,7 +225,7 @@ async fn an_ok_about_another_note_does_not_unlock_an_unpin() {
     assert!(try_unpin(&srv, "ask-a", Some(because)).await.starts_with("unpinned"), "the ok answered a question about ask-a");
 }
 
-/// ITEM 2: the label comes from the event's own stamp. An unwitnessed reason that
+/// The label comes from the event's own stamp. An unwitnessed reason that
 /// imitates the owner's label is listed as unwitnessed, in the owner's words for it.
 #[tokio::test]
 async fn a_reason_that_imitates_the_owners_label_is_listed_as_unwitnessed() {
@@ -239,7 +239,7 @@ async fn a_reason_that_imitates_the_owners_label_is_listed_as_unwitnessed() {
     assert!(model::store::unpin_line(&listed[0]).contains("without the owner's own words"), "{listed:?}");
 }
 
-/// ITEM 7: from a copy, a queued take-down of a pinned note says in one plain line that
+/// From a copy, a queued take-down of a pinned note says in one plain line that
 /// it is done on the main machine, and nothing is written locally.
 #[tokio::test]
 async fn a_queued_take_down_from_a_copy_says_it_is_done_on_the_main_machine() {
@@ -273,14 +273,14 @@ async fn a_queued_take_down_from_a_copy_says_it_is_done_on_the_main_machine() {
     assert!(still_pinned(&srv, "rp-pinned"), "nothing is written on a copy");
 }
 
-// ------------------------------------------------ the last review round
+// ------------------------------------------------ folding a note into a survivor
 
 async fn shorten(srv: &ThorMcpServer, id: &str, text: &str) -> String {
     srv.revise(Meta::new(), RawArgs::default(), Parameters(ReviseArgs { id: id.to_string(), text: Some(text.to_string()), ..Default::default() }))
         .await
 }
 
-/// A FOLD counts only when the survivor's id stands in the reason as a whole word, the
+/// A fold counts only when the survivor's id stands in the reason as a whole word, the
 /// survivor is live, pinned, OLD (created over 24 hours ago) and was rewritten in the
 /// last hour after the retracted note's last change. Anything else is no fold.
 #[tokio::test]
@@ -301,7 +301,7 @@ async fn only_an_honest_fold_into_an_old_rewritten_pinned_survivor_passes_and_th
     let unrelated = try_retract(&srv, "fold-a", "folded into keep-pin, which now carries the point about dinner").await;
     assert!(unrelated.starts_with("REFUSED") && unrelated.contains("not rewritten in the last 60 minutes"), "{unrelated}");
     assert!(unrelated.contains("rewrite the surviving pinned note so it carries this point, then retract this one naming its id"), "{unrelated}");
-    // A fold into an old pinned note that was NOT rewritten is refused (fold-b, so far).
+    // A fold into an old pinned note that was not rewritten is refused.
     assert!(try_retract(&srv, "fold-a", "folded into fold-b, which now carries the point about dinner").await.starts_with("REFUSED"));
     // A fold into a note pinned in THIS session (created just now, even if rewritten) is refused.
     pinned_note_revised_now(&srv, "fold-c").await;
@@ -387,7 +387,7 @@ async fn a_filler_sentence_is_no_fold() {
     assert!(!is_retracted(&srv, "fold-a"));
 }
 
-/// A WORD SALAD IS NO FOLD: the survivor's added text must carry a real share of the retracted
+/// A word salad is no fold: the survivor's added text must carry a real share of the retracted
 /// note's own words (two thirds, at least three), not a handful picked out of a long note. A
 /// survivor that already said the words, with a filler sentence added, is none either.
 #[tokio::test]
@@ -467,7 +467,7 @@ async fn a_rewrite_that_was_reverted_is_no_fold() {
     assert!(try_retract(&srv, "fold-a", "folded into fold-b, which now carries the point about dinner.").await.starts_with("retracted"));
 }
 
-/// ITEM 3: a revise that gives targets and does not mention `always` KEEPS the pin; an
+/// A revise that gives targets and does not mention `always` KEEPS the pin; an
 /// explicit `always: false` is the take-down and passes the gate: refused on a note in
 /// use (naming the gate), through and listed on a stale one.
 #[tokio::test]

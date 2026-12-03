@@ -151,23 +151,16 @@ fn parse_target_arg(s: &str) -> Result<Binding, String> {
     Ok(Binding::Target { kind, value: value.to_string() })
 }
 
-// The four flat `--check-kind`/`--check-path`/`--check-literal`/
-// `--check-literals` flags are turned into `model::item::Check` by
-// `model::gate::build_check` - the one shared home this CLI and
-// `mcp/src/tools_declare.rs`'s tools both call, right beside `check_check` and
-// `parse_moment` there (see `parse_moment_arg` above, which already calls
-// `gate::parse_moment` rather than re-deciding the action vocabulary here).
-// It is shared by the two binaries, not copied into each; `--check-literals`
-// (the `absent_all` set form) goes through that same function too, never a
-// second copy of its argument-shape rules here.
+// The four flat `--check-kind`/`--check-path`/`--check-literal`/`--check-literals` flags are
+// turned into a `model::item::Check` by `model::gate::build_check`, the one function this CLI
+// and the tool server's tools both call; the argument-shape rules live there and nowhere else.
 
 /// The checkout this command was run in, for the write gate's neighbourhood
 /// toll (`store::declare_in`), or `None` outside one.
 ///
-/// Resolved by walking up for a `.git`, rather than by asking `serve`: this
-/// crate sits UNDER serve in the workspace, and inverting that dependency to
-/// share eight lines would be the tail wagging the dog. `None` simply means
-/// no toll, the same fail-open rule every check here follows when it has no
+/// Resolved by walking up for a `.git`, so a linked worktree is its own checkout here (the
+/// project resolution in `model::checkout::git_root` points a worktree at its main checkout
+/// instead). `None` means no toll, the same fail-open rule every check follows when it has no
 /// anchor to resolve.
 fn checkout_root() -> Option<std::path::PathBuf> {
     let mut dir = std::env::current_dir().ok()?;
@@ -311,12 +304,9 @@ mod tests {
     use super::*;
     use model::item::Check;
 
-    // `build_check`'s own pure-logic test set (every accepted/refused
-    // argument combination) now lives once, canonically, in `model/src/gate/
-    // tests/build_check.rs`, beside the function's other gate tests - this file
-    // does not duplicate that same test set. What stays here is what only this CLI can
-    // prove: the clap flag wiring below, and the end-to-end store round trip
-    // further down.
+    // `build_check`'s own cases (every accepted and refused argument combination) are tested
+    // in `model/src/gate/tests/build_check.rs`. What stays here is what only this CLI can
+    // prove: the clap flag wiring below and the end-to-end store round trip further down.
 
     // ------------------------------------------------------ clap wiring
 
@@ -374,14 +364,9 @@ mod tests {
         }
     }
 
-    /// Why: `--check-literals` is a repeatable flag
-    /// (see `Check::AbsentAll` and `gate::build_check`'s own doc comment for
-    /// why a repeatable flag was chosen over a delimited single string) - if
-    /// it were accidentally wired with `value_delimiter` instead of plain
-    /// repetition, a literal that happens to contain the delimiter character
-    /// would silently split into two entries. Proven here the same way
-    /// `declare_check_flags_parse_into_the_expected_fields` proves the
-    /// singular flags: parse real argv, inspect the resulting Vec.
+    /// `--check-literals` is a repeatable flag, not a delimited one: wired with
+    /// `value_delimiter`, a literal that contains the delimiter would silently split into two
+    /// entries. Parse real argv and inspect the resulting list.
     #[test]
     fn declare_check_literals_flag_parses_one_entry_per_repetition() {
         let cli = Cli::try_parse_from([
@@ -456,7 +441,7 @@ mod tests {
             _ => panic!("expected Declare"),
         }
 
-        for name in ["eval-machine", "installer", "retest", "attester", "hook"] {
+        for &name in store::RESERVED_ACTORS {
             let refusal = store::refuse_reserved_actor(name).expect_err(name);
             assert_eq!(
                 refusal.to_string(),
@@ -478,11 +463,9 @@ mod tests {
 
     // -------------------------------------------------- end-to-end (store)
     //
-    // Exercises the SAME item-construction path `main`'s `Command::Declare`
-    // arm uses (bindings, then build_check, then the Item literal), against
-    // a real in-memory store - proving the CLI's new flags actually round-
-    // trip through model::store::declare/show, not just that build_check
-    // returns the right Rust value in isolation.
+    // The same item-construction path `main`'s `Command::Declare` arm uses (bindings, then
+    // build_check, then the Item literal) against a real in-memory store: the flags round-trip
+    // through model::store::declare and show, not only through build_check.
 
     fn declare_item_with_check(id: &str, text: &str, check: Option<Check>) -> Item {
         Item {
@@ -513,30 +496,10 @@ mod tests {
         assert_eq!(back.check, Some(Check::PathExists { path: "CHANGELOG.md".to_string() }));
     }
 
-    #[test]
-    fn declare_with_a_refused_check_combination_writes_nothing() {
-        let db = thor_core::event_store::EventStore::in_memory().unwrap();
-        // path_exists + a literal: refused by gate::build_check before an
-        // Item is even constructed - main exits 1 before ever calling
-        // open_store, let alone store::declare. Reproduced here at the
-        // build_check layer (nothing to write yet) plus a direct proof the
-        // store stays empty.
-        let err =
-            gate::build_check(Some("path_exists"), Some("README.md".to_string()), Some("GPLv3".to_string()), vec![]);
-        assert!(err.is_err());
-        assert!(db.get_all_events().unwrap().is_empty(), "a refused check must leave the store untouched");
-    }
-
     // ------------------------------------------------- absent_all (the CLI)
     //
-    // Why: `Check::AbsentAll` existed on the model, and
-    // `gate::build_check` could construct one, but nothing on this CLI's own
-    // `--check-literals` flag had ever been proven to reach a real stored
-    // item through the same path `main`'s `Command::Declare` arm takes - see
-    // this task's own report. Mirrors `declare_with_an_accepted_check_
-    // combination_round_trips_into_the_store` above, exercising the SAME
-    // item-construction path (bindings, then build_check, then the Item
-    // literal) with a repeated --check-literals-shaped Vec this time.
+    // A repeated `--check-literals`-shaped list reaches a real stored item through the same
+    // path as the single-literal checks above.
 
     #[test]
     fn declare_with_an_absent_all_check_round_trips_into_the_store() {
@@ -556,41 +519,9 @@ mod tests {
         assert_eq!(back.check, Some(Check::AbsentAll { path: "docs/STYLE.md".to_string(), literals }));
     }
 
-    #[test]
-    fn declare_with_an_empty_absent_all_literal_list_writes_nothing() {
-        // The empty-list refusal from gate::build_check itself (never
-        // reaching store::declare at all) - mirrors declare_with_a_refused_
-        // check_combination_writes_nothing above for the new set form.
-        let db = thor_core::event_store::EventStore::in_memory().unwrap();
-        let err = gate::build_check(Some("absent_all"), Some("docs/STYLE.md".to_string()), None, vec![]);
-        assert!(err.is_err());
-        assert!(db.get_all_events().unwrap().is_empty(), "a refused check must leave the store untouched");
-    }
-
-    #[test]
-    fn declare_with_both_check_literal_and_check_literals_writes_nothing() {
-        // The other refusal ground point 3 of this task adds: giving both
-        // the single and the set form at once is refused before an Item is
-        // ever built.
-        let db = thor_core::event_store::EventStore::in_memory().unwrap();
-        let err = gate::build_check(
-            Some("absent_all"),
-            Some("docs/STYLE.md".to_string()),
-            Some("TODO".to_string()),
-            vec!["FIXME".to_string()],
-        );
-        assert!(err.is_err());
-        assert!(db.get_all_events().unwrap().is_empty(), "a refused check must leave the store untouched");
-    }
-
     // -------------------------------------------------- forbidden (the CLI)
     //
-    // Why: `Check::Forbidden` existed on the model, and
-    // `gate::build_check` could construct one, but nothing on this CLI's own
-    // flags had ever been proven to reach a real stored item through the
-    // SAME path `main`'s `Command::Declare` arm takes - mirrors
-    // `declare_with_an_absent_all_check_round_trips_into_the_store` above,
-    // with no `--check-path` at all this time, since forbidden carries none.
+    // Like absent_all, with no `--check-path` at all, since a forbidden check carries none.
 
     #[test]
     fn declare_with_a_forbidden_check_round_trips_into_the_store() {
@@ -606,33 +537,5 @@ mod tests {
         store::declare(&mut db, "s", "l", "test", &item).unwrap();
         let back = store::show(&db, "cli-check-forbidden-1").unwrap();
         assert_eq!(back.check, Some(Check::Forbidden { literals }));
-    }
-
-    #[test]
-    fn declare_with_an_empty_forbidden_literal_list_writes_nothing() {
-        // The empty-list refusal from gate::build_check itself (never
-        // reaching store::declare at all) - mirrors declare_with_an_empty_
-        // absent_all_literal_list_writes_nothing above for this form.
-        let db = thor_core::event_store::EventStore::in_memory().unwrap();
-        let err = gate::build_check(Some("forbidden"), None, None, vec![]);
-        assert!(err.is_err());
-        assert!(db.get_all_events().unwrap().is_empty(), "a refused check must leave the store untouched");
-    }
-
-    #[test]
-    fn declare_with_a_forbidden_check_given_a_check_path_writes_nothing() {
-        // THE GROUND UNIQUE TO THIS KIND: forbidden carries no path at all -
-        // a `--check-path` given alongside `--check-kind forbidden` must be
-        // refused before an Item is ever built, the same as every other
-        // refused combination above, never silently accepted and dropped.
-        let db = thor_core::event_store::EventStore::in_memory().unwrap();
-        let err = gate::build_check(
-            Some("forbidden"),
-            Some("docs/STYLE.md".to_string()),
-            None,
-            vec!["TODO".to_string()],
-        );
-        assert!(err.is_err());
-        assert!(db.get_all_events().unwrap().is_empty(), "a refused check must leave the store untouched");
     }
 }

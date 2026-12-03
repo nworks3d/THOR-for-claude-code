@@ -54,11 +54,9 @@ fn a_requires_check_naming_its_own_trigger_as_a_required_answer_is_refused() {
 
 #[test]
 fn a_short_plain_required_answer_is_not_refused_for_being_short() {
-    // Why: ground 18's "too short and too ordinary"
-    // bar exists for a literal whose PRESENCE blocks a write - it is the
-    // wrong bar for one whose presence is what the caller must say to
-    // pass, and this ground deliberately does not apply it (see
-    // `check_requires`'s own doc comment). "ok" must still be accepted.
+    // Ground 18's "too short and too ordinary" bar is for a literal whose presence blocks a
+    // write. It is the wrong bar for one the caller must say to pass, and this ground does not
+    // apply it (see `check_requires`): "ok" is accepted.
     let mut item = base(Kind::Rule);
     item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: "git commit".to_string() }];
     item.check = Some(Check::Requires { when: "git commit".to_string(), required: vec!["ok".to_string()], exempt: Vec::new() });
@@ -79,16 +77,10 @@ fn a_well_formed_requires_check_bound_to_a_command_is_accepted() {
 
 // -------------------------------------------------------- ground 23
 //
-// Why: and it happened the hour this form was
-// built: a rule triggered by "agent(" and bound Always refused the very
-// message ASKING someone to write such a call, because Always must not be
-// narrowed by matching the trigger against the call's own words - a
-// match now removed entirely (see `serve::absent_guard::
-// find_requires_violation_in`'s own doc comment, and its
-// `a_grep_for_the_trigger_text_is_never_refused` test). Bound Always, a
-// `Requires` check has nothing left to narrow with, so the gate refuses
-// the shape outright rather than silently building either a check that
-// can never fire or one that fires on everything.
+// Bound Always, a `Requires` check has nothing to narrow its trigger with: a rule triggered by
+// "agent(" and bound Always would refuse even a message asking someone to write such a call
+// (see `serve::absent_guard::find_requires_violation_in`). The gate refuses the shape
+// outright rather than build a check that can never fire or one that fires on everything.
 
 #[test]
 fn a_requires_check_bound_always_is_refused() {
@@ -107,7 +99,8 @@ fn a_requires_check_moved_off_always_onto_a_command_is_accepted() {
     let mut item = base(Kind::Rule);
     item.bindings = vec![Binding::Always];
     item.check = Some(Check::Requires { when: "Agent".to_string(), required: vec!["haiku".to_string()], exempt: Vec::new() });
-    assert!(declare(&naming(&item)).is_err());
+    let err = declare(&naming(&item)).unwrap_err();
+    assert!(err.problem.contains("Always"), "refused for its Always binding: {}", err.problem);
 
     item.bindings = vec![Binding::Target { kind: TargetKind::Command, value: "Agent".to_string() }];
     assert!(declare(&naming(&item)).is_ok(), "the same check, bound to the command it is about, is not refused");
@@ -129,14 +122,10 @@ fn pinning_a_command_bound_requires_item_is_refused() {
     assert!(err.problem.contains("Always"), "{}", err.problem);
 }
 
-/// THE REAL RULE ALREADY ON THE OWNER'S OWN MACHINE, preserved rather
-/// than probed against the real store: bound to TWO command targets
-/// ("Agent" and "Workflow"), triggered by "Agent" alone, requiring one of
-/// several cheap models. Not a fixture invented for this ground - this is
-/// the shape `zwerm-noemt-altijd-een-model` is actually stored in, proven
-/// here to still declare cleanly under the new semantics.
+/// A rule bound to two command targets ("Agent" and "Workflow"), triggered by "Agent" alone,
+/// requiring one of several cheap models: the shape a real model-naming rule is stored in.
 #[test]
-fn the_real_stored_cheap_model_rule_still_declares() {
+fn a_rule_bound_to_two_commands_and_triggered_by_one_declares() {
     let mut item = base(Kind::Rule);
     item.text = "name a cheap model (haiku or sonnet) on every agent or workflow you spawn".to_string();
     item.bindings = vec![
@@ -148,26 +137,19 @@ fn the_real_stored_cheap_model_rule_still_declares() {
         required: vec!["haiku".to_string(), "sonnet".to_string()],
         exempt: Vec::new(),
     });
-    assert!(declare(&item).is_ok(), "the rule already on the owner's machine must still declare");
+    assert!(declare(&item).is_ok(), "{:?}", declare(&item));
 }
 
 // -------------------------------------------------------- ground 24
 //
-// THE DEAD BINDING THIS CLOSES, measured on the owner's real store
-// before `serve::absent_guard::find_requires_violation_in` stopped
-// comparing `when` against the call a second time:
-// `zwerm-noemt-altijd-een-model` bound to TWO commands ("Agent" and
-// "Workflow"), triggered by "Agent" alone - so a call through the
-// "Workflow" binding matched the REACH, then silently failed the old
-// second comparison and passed through unwatched. The guard no longer
-// has that comparison to get wrong; this ground instead keeps the
-// STORED trigger honest, so a reader (or any future code that reads
-// `when` again) is never pointed at a binding this item does not carry.
+// The guard (`serve::absent_guard::find_requires_violation_in`) does not compare `when`
+// against the call a second time, so a rule bound to two commands and triggered by one
+// watches both. This ground keeps the stored trigger honest, so a reader is never pointed at
+// a binding the item does not carry.
 
-/// A trigger that names none of the bindings is read as a literal INSIDE
-/// the bound command, so it has to be specific enough to
-/// mean something there: one plain word ("push", "dev") would pick out
-/// half of all calls, or none of the ones meant.
+/// A trigger that names none of the bindings is read as a literal inside the bound command,
+/// so it has to be specific enough to mean something there: one plain word ("push", "dev")
+/// would pick out half of all calls, or none of the ones meant.
 #[test]
 fn a_requires_check_whose_trigger_is_one_plain_word_is_refused() {
     for (binding, when) in [("git commit", "push"), ("ssh", "dev"), ("ssh", "-p")] {
@@ -181,10 +163,9 @@ fn a_requires_check_whose_trigger_is_one_plain_word_is_refused() {
     }
 }
 
-/// THE CATCH THIS MAKES POSSIBLE: "a dev compose run over ssh
-/// must name the dev compose file". The rule stays bound to `ssh` - the
-/// command that actually runs - and demands its answer only when the
-/// literal that marks the dev stack appears inside it.
+/// "A dev compose run over ssh must name the dev compose file": the rule stays bound to `ssh`,
+/// the command that runs, and demands its answer only when the literal that marks the dev
+/// stack appears inside it.
 #[test]
 fn a_specific_trigger_inside_the_bound_command_is_accepted() {
     let mut item = base(Kind::Rule);
@@ -197,10 +178,8 @@ fn a_specific_trigger_inside_the_bound_command_is_accepted() {
     assert!(declare(&naming(&item)).is_ok(), "{:?}", declare(&naming(&item)));
 }
 
-/// THE FLIP FROM THE PREVIOUS DESIGN. A broader binding with a narrower
-/// trigger was refused while the trigger had to equal a binding; it is
-/// the ordinary inner-trigger shape now, and the guard demands the
-/// answer only on a call that carries the narrower words.
+/// A broader binding with a narrower trigger is the ordinary inner-trigger shape: the guard
+/// demands the answer only on a call that carries the narrower words.
 #[test]
 fn a_trigger_narrower_than_its_binding_is_an_inner_trigger() {
     let mut item = base(Kind::Rule);
@@ -232,11 +211,8 @@ fn a_trigger_equal_to_its_single_binding_is_accepted() {
     assert!(declare(&naming(&item)).is_ok());
 }
 
-/// The shape the whole ground exists for: `when` naming only ONE of
-/// several bindings is not a dead binding any more, it is the ordinary
-/// way to store this rule - `the_real_stored_cheap_model_rule_still_
-/// declares` above already proves the full real-world item; this pins
-/// the minimal case right beside the ground that allows it.
+/// `when` naming only one of several bindings is the ordinary way to store such a rule (the
+/// two-command case above is the full item); this pins the minimal case.
 #[test]
 fn a_trigger_equal_to_one_of_several_bindings_is_accepted() {
     let mut item = base(Kind::Rule);
@@ -248,8 +224,7 @@ fn a_trigger_equal_to_one_of_several_bindings_is_accepted() {
     assert!(declare(&naming(&item)).is_ok(), "naming only one of several bindings is not a dead binding any more");
 }
 
-/// THE STAR: an inner trigger ending in one `*` is a prefix
-/// at the guard ("/thor*" finds "/thor-probe-eval"). It is accepted when
+/// An inner trigger ending in one `*` is a prefix at the guard ("/thor*" finds "/thor-probe-eval"). It is accepted when
 /// the stem is specific, and refused in every other shape, each with the
 /// fix spelled out.
 #[test]
@@ -293,9 +268,8 @@ fn inner_trigger_specificity_reads_the_stem_of_a_star_trigger() {
     assert!(inner_trigger_is_specific("-p acme*"));
 }
 
-/// "Normalised the way the guard normalises" means case-insensitively,
-/// the same as `serve::absent_guard::command_anchor_names` itself
-/// lowercases both sides before comparing words.
+/// A trigger is compared the way the guard compares it, case-insensitively:
+/// `serve::absent_guard::command_anchor_names` lowercases both sides before comparing words.
 #[test]
 fn a_trigger_matching_a_binding_only_by_case_is_accepted() {
     let mut item = base(Kind::Rule);

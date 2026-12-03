@@ -73,8 +73,26 @@ mod tests {
         write_in_one_piece(&path, b"new").unwrap();
         write_in_one_piece_durably(&path, b"newer").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "newer");
-        let names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, vec!["state.json".to_string()]);
+        assert_eq!(file_names(dir.path()), vec!["state.json".to_string()]);
+    }
+
+    #[test]
+    fn a_write_that_cannot_replace_the_target_fails_and_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("state.json");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_in_one_piece(&target, b"new").is_err(), "a folder cannot be renamed over by a file");
+        assert_eq!(file_names(dir.path()), vec!["state.json".to_string()], "the cut-off temporary file is removed");
+        assert!(target.is_dir(), "the target is untouched");
+
+        let missing_parent = dir.path().join("no-such-folder").join("state.json");
+        assert!(write_in_one_piece(&missing_parent, b"new").is_err());
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
     }
 
     #[test]
@@ -87,6 +105,9 @@ mod tests {
                 scope.spawn(move || write_in_one_piece(path, format!("writer {n}").as_bytes()).unwrap());
             }
         });
-        assert!(std::fs::read_to_string(&path).unwrap().starts_with("writer "));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let writer = text.strip_prefix("writer ").unwrap_or_else(|| panic!("whole text of one writer expected, got {text:?}"));
+        assert!(writer.len() == 1 && writer.parse::<u32>().is_ok_and(|n| n < 8), "{text:?}");
+        assert_eq!(file_names(dir.path()), vec!["state.json".to_string()]);
     }
 }

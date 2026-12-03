@@ -37,15 +37,33 @@ fn put_refusing_at(store: &mut EventStore, id: &str, project: Option<&str>, path
     legacy_tried(store, &item, &sealed(&item, RecordedVerdict::RuleWired));
 }
 
+/// The list is a share of what is owed, kept between the minimum and the maximum.
 #[test]
-fn the_judgement_threshold_and_caps_are_the_owners_numbers() {
-    assert_eq!(JUDGEMENT_DEBT_AFTER, 10);
-    assert_eq!((EVALUATION_JUDGEMENT_LIST_MIN, EVALUATION_JUDGEMENT_LIST_MAX, EVALUATION_JUDGEMENT_BACKLOG_EVALUATIONS), (5, 15, 4));
-    assert_eq!(EVALUATION_OUTRANKED_LIST, 3);
+fn the_judgement_list_cap_is_a_share_of_the_backlog_between_its_bounds() {
+    let share = EVALUATION_JUDGEMENT_BACKLOG_EVALUATIONS;
+    assert_eq!(judgement_list_cap(0), EVALUATION_JUDGEMENT_LIST_MIN, "an empty backlog still asks for the minimum");
+    assert_eq!(judgement_list_cap(EVALUATION_JUDGEMENT_LIST_MIN * share), EVALUATION_JUDGEMENT_LIST_MIN);
+    assert_eq!(judgement_list_cap((EVALUATION_JUDGEMENT_LIST_MIN + 1) * share), EVALUATION_JUDGEMENT_LIST_MIN + 1);
+    assert_eq!(judgement_list_cap((EVALUATION_JUDGEMENT_LIST_MAX + 1) * share), EVALUATION_JUDGEMENT_LIST_MAX);
+    assert_eq!(judgement_list_cap(usize::MAX / 2), EVALUATION_JUDGEMENT_LIST_MAX);
+}
+
+/// A backlog above the minimum lists its share, not the minimum.
+#[test]
+fn a_larger_backlog_lists_its_share_of_the_most_served() {
+    let owed = (EVALUATION_JUDGEMENT_LIST_MIN + 2) * EVALUATION_JUDGEMENT_BACKLOG_EVALUATIONS;
+    let mut store = EventStore::in_memory().unwrap();
+    for n in 0..owed {
+        declare_noted(&mut store, &light_command_rule(&format!("share-{n:02}"), "share"));
+        serve_in(&mut store, "s", &format!("share-{n:02}"), JUDGEMENT_DEBT_AFTER + n);
+    }
+    let list = evaluation_judgement_list(&store, Some("share"), "s", i64::MAX).unwrap();
+    assert_eq!(list.len(), EVALUATION_JUDGEMENT_LIST_MIN + 2, "{list:?}");
+    assert_eq!(list[0], format!("share-{:02}", owed - 1), "the most served comes first");
 }
 
 #[test]
-fn the_judgement_list_holds_at_most_five_items_the_most_served_first() {
+fn a_small_backlog_lists_the_minimum_the_most_served_first() {
     let mut store = EventStore::in_memory().unwrap();
     for n in 0..8 {
         declare_noted(&mut store, &light_command_rule(&format!("cap-rule-{n}"), "cap"));
@@ -53,6 +71,7 @@ fn the_judgement_list_holds_at_most_five_items_the_most_served_first() {
         serve_in(&mut store, "s", &format!("cap-rule-{n}"), JUDGEMENT_DEBT_AFTER + n);
     }
     let list = evaluation_judgement_list(&store, Some("cap"), "s", i64::MAX).unwrap();
+    assert_eq!(list.len(), EVALUATION_JUDGEMENT_LIST_MIN, "{list:?}");
     assert_eq!(list, ["cap-rule-7", "cap-rule-6", "cap-rule-5", "cap-rule-4", "cap-rule-3"], "{list:?}");
     assert_eq!(judgement_debt_in_project(&store, Some("cap")).unwrap().len(), 8, "the rest stays owed store-wide");
 }

@@ -1,44 +1,27 @@
 use super::*;
 
-/// `tags` without THOR's own `teeth:` label - the label every tried
-/// Rule/Orientation carries which a test about the
-/// writer's own tags does not care about.
+/// `tags` without THOR's own `teeth:` label, which every tried rule or orientation carries
+/// and a test about the writer's own tags does not care about.
 fn teeth_free(tags: &[String]) -> Vec<String> {
     tags.iter().filter(|t| !t.starts_with(model::store::TEETH_TAG_PREFIX)).cloned().collect()
 }
 
-/// THE LABEL IS NOT THE WRITER'S: an explicit `tags: []` clear - the
-/// harness-level way to clear the whole list - clears every tag of the
-/// writer's, and THOR's own label survives, because a tags-only revise
-/// runs no trial and keeps the verdict it had (G8.8).
+/// The label is not the writer's: an explicit `tags: []` clears every tag of the writer's
+/// and THOR's own label survives, because a tags-only revise runs no trial and keeps the
+/// verdict it had.
 #[tokio::test]
 async fn revise_clearing_tags_on_a_checked_item_still_keeps_the_existing_teeth_tag() {
     let srv = server();
-    let mut args = RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-        id: "stable-checked-1".to_string(),
-        kind: "rule".to_string(),
+    let args = RememberArgs {
         text: "never force-push with --force".to_string(),
-        severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
+        tags: vec!["gotcha".to_string()],
         falsifier: Some("a force-push lands with no incident".to_string()),
         check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
         check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
         targets: vec![TargetArg { kind: "command".to_string(), value: "git push".to_string() }],
         always: false,
+        ..base_remember("stable-checked-1")
     };
-    args.tags = vec!["gotcha".to_string()];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored "));
     let before_item: Item =
         serde_json::from_str(&srv.get(Parameters(GetArgs { id: "stable-checked-1".to_string(), fired: None })).await).unwrap();
@@ -64,57 +47,17 @@ async fn revise_clearing_tags_on_a_checked_item_still_keeps_the_existing_teeth_t
 async fn revise_that_omits_tags_keeps_the_current_tags() {
     let srv = server();
     let mut args = base_remember("keep-tags-1");
-    // Ground 11 (`gate::shape_problems`) asks a Rule the "no-literal"
-    // question whenever it is heavy (irreversible/costly severity) OR
-    // its own text names something concrete, unless it carries a check
-    // or already answered the question in its tags. House style plus
-    // base_remember's plain default text ("never force-push to main",
-    // which names nothing concrete on its own - see that fixture's own
-    // comment) keeps BOTH halves of that OR false, so this fixture's
-    // tags can be anything this test wants them to be, not specifically
-    // the no-literal reason base_remember sets.
+    // The gate (`gate::shape_problems`) asks a rule whether it can name a literal when it is
+    // heavy or its text names something concrete, unless it carries a check or already
+    // answered in its tags. House style plus the fixture's plain text keep both false, so
+    // the tags here can be anything the test wants.
     args.severity = Some("house_style".to_string());
     args.tags = vec!["safety".to_string(), "ci".to_string()];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
-    let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "keep-tags-1".to_string(),
-        // Same edit `revise_updates_text_and_keeps_untouched_fields`
-        // uses: plain prose, nothing that reads as a command, flag or
-        // path - ground 11 (see `gate::shape_problems`) reruns on the
-        // REVISED text too, and a literal-looking edit here would
-        // refuse this call for an unrelated reason, not the one this
-        // test is about.
-        text: Some("never force-push to main, ever".to_string()),
-        severity: None,
-        project: None,
-        tags: None, // omitted - must keep the current tags untouched
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
-    };
+    // Plain prose: the gate reruns its shape checks on the revised text, and a
+    // literal-looking edit would refuse this call for an unrelated reason.
+    let revise_args = ReviseArgs { text: Some("never force-push to main, ever".to_string()), ..bare_revise("keep-tags-1") };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
 
@@ -131,45 +74,15 @@ async fn revise_that_omits_tags_keeps_the_current_tags() {
 async fn revise_clearing_a_populated_tags_list_succeeds_and_the_reply_says_so() {
     let srv = server();
     let mut args = base_remember("clear-tags-1");
-    // See the sibling test above on why this needs to be house_style,
-    // not just a lighter tag: ground 11 keys on severity OR a literal
-    // in the text, and this fixture's tags replace base_remember's own
-    // no-literal answer.
+    // House style, as in the test above: the tags replace the fixture's own answer to the
+    // gate's literal question, so the rule must not be heavy.
     args.severity = Some("house_style".to_string());
     args.tags = vec!["safety".to_string(), "ci".to_string()];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "clear-tags-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: Some(vec![]), // deliberate clear, per the documented convention
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        tags: Some(vec![]),
+        ..bare_revise("clear-tags-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "expected a deliberate clear to succeed, got: {reply}");
@@ -188,42 +101,14 @@ async fn revise_clearing_a_populated_tags_list_succeeds_and_the_reply_says_so() 
 async fn revise_with_a_new_tags_list_replaces_the_whole_set() {
     let srv = server();
     let mut args = base_remember("replace-tags-1");
-    // See the first tags test above on why this needs to be house_style.
+    // House style, as in the first tags test above.
     args.severity = Some("house_style".to_string());
     args.tags = vec!["safety".to_string()];
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
-        id: "replace-tags-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
         tags: Some(vec!["reviewed".to_string(), "ci".to_string()]),
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..bare_revise("replace-tags-1")
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -238,22 +123,3 @@ async fn revise_with_a_new_tags_list_replaces_the_whole_set() {
         "a new list must replace the whole set, old tags included"
     );
 }
-
-// -------------------------------------------------------- clear_* flags
-//
-// Why: bitten twice through this real tool surface
-// Every clearing test above types the
-// field's own empty string, the one spelling `ReviseArgs`' doc comments
-// have ever documented - and an assistant's own tool-call layer drops
-// that empty-string argument before it ever reaches this server, so the
-// documented clear was never actually reachable from the very caller the
-// documentation is written for. Both sessions gave up, retracted the
-// rule they meant to correct, and stored a fresh one with no check -
-// silently losing its history instead of fixing it. `clear_severity`,
-// `clear_project`, `clear_expires`, `clear_key`, `clear_falsifier` and
-// `clear_check` (see `merge_clear_flag`'s own doc comment) are the fix: a
-// plain JSON boolean survives every tool-call layer this crate has
-// measured a string getting dropped by, folded into the exact same
-// `ClearedFields` handling the empty string has always used - never a
-// second mechanism. Each test below is named after the exact property it
-// pins, and fails when the fix it names is reverted.

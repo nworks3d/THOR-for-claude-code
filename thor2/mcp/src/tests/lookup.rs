@@ -1,12 +1,19 @@
 use super::*;
 
-fn big_report(id: &str, text: String) -> RememberArgs {
-    RememberArgs { text, expires: Some("2027-01-01".to_string()), ..blank_report(id) }
+/// A Report that never lapses while these tests run: lookup withholds a Report whose
+/// `expires` date has passed.
+const FAR_FUTURE: &str = "2999-12-31";
+
+fn report(id: &str) -> RememberArgs {
+    RememberArgs { expires: Some(FAR_FUTURE.to_string()), ..blank_report(id) }
 }
 
-/// Field case: a lookup returned 115k to 175k characters and Claude Code
-/// refused it. Long Report bodies are cut with their id and the way to read
-/// the rest; a short rule stays whole and keeps its rank.
+fn big_report(id: &str, text: String) -> RememberArgs {
+    RememberArgs { text, ..report(id) }
+}
+
+/// A lookup answer stays small enough for Claude Code to accept. Long Report bodies are cut
+/// with their id and the way to read the rest; a short rule stays whole and keeps its rank.
 #[tokio::test]
 async fn a_lookup_answer_is_capped_and_a_short_rule_is_never_pushed_out_by_a_long_report() {
     let srv = server_knowing(&["test-project"]);
@@ -85,17 +92,15 @@ fn a_lookup_of_a_whole_id_shows_that_item_whole_and_the_rest_short() {
 
 #[tokio::test]
 async fn lookup_finds_across_project_boundaries() {
-    // Named after the defect it prevents: session start scopes to a
-    // project on purpose, but lookup (surface 4) must not - an item
-    // declared under a DIFFERENT project must still come back.
+    // Session start scopes to a project on purpose, but lookup does not: an item
+    // declared under a different project still comes back.
     let srv = server_knowing(&["project-a", "project-b"]);
     let mut a = RememberArgs {
         kind: "report".to_string(),
-        expires: Some("2027-01-01".to_string()),
         falsifier: None,
         always: false,
         project: Some("project-a".to_string()),
-        ..blank_report("cross-proj-a")
+        ..report("cross-proj-a")
     };
     // Distinct text on purpose (past the near-duplicate refusal in
     // model::store::declare, which is keyed on kind + text and does not
@@ -103,9 +108,8 @@ async fn lookup_finds_across_project_boundaries() {
     // below matches on, and it appears in both without the two texts
     // being the same fact reworded.
     a.text = "shared filament tuning notes for PLA nozzle temperature".to_string();
-    let mut b = RememberArgs { project: Some("project-b".to_string()), ..blank_report("cross-proj-b") };
+    let mut b = RememberArgs { project: Some("project-b".to_string()), ..report("cross-proj-b") };
     b.text = "shared filament tuning notes for ABS bed adhesion settings".to_string();
-    b.expires = Some("2027-01-01".to_string());
 
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(a)).await.starts_with("stored"));
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(b)).await.starts_with("stored"));
@@ -117,15 +121,15 @@ async fn lookup_finds_across_project_boundaries() {
     assert!(reply.contains("cross-proj-b"), "expected an item from a different project too: {reply}");
 }
 
-/// The agent's tool and the CLI's `search` finish an answer through one function
-/// (`serve::lookup::finish`): evaluation reports are left out and counted, and come back on
-/// `kind: report`, on `include_evaluations`, and on an exact id.
+/// The `lookup` tool leaves evaluation reports out and counts them; they come back on
+/// `kind: report`, on `include_evaluations`, and on an exact id. (The command line door is
+/// held to the same answer in `tests/both_doors_onto_lookup_search_the_same_way.rs`.)
 #[tokio::test]
-async fn both_doors_onto_lookup_leave_out_evaluation_reports_alike() {
+async fn the_lookup_tool_leaves_out_evaluation_reports_and_counts_them() {
     let srv = server_knowing(&["test-project"]);
-    let mut weekly = blank_report("eval-shop-2026-12-01");
+    let mut weekly = report("eval-shop-2026-12-01");
     weekly.text = "weekly review of the shop notes".to_string();
-    let mut plain = blank_report("shop-notes");
+    let mut plain = report("shop-notes");
     plain.text = "plain notes about the shop".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(plain)).await.starts_with("stored"));
     let filed = remembered_item(&weekly).unwrap();
@@ -156,7 +160,7 @@ async fn both_doors_onto_lookup_leave_out_evaluation_reports_alike() {
 #[tokio::test]
 async fn lookup_by_key_answers_only_the_exact_lookup() {
     let srv = server_knowing(&["release-checklist", "test-project"]);
-    let mut lookup_item = blank_report("release-checklist-item");
+    let mut lookup_item = report("release-checklist-item");
     lookup_item.kind = "lookup".to_string();
     lookup_item.text = "the release checklist lives in RELEASE.md".to_string();
     lookup_item.key = Some("release-checklist".to_string());
@@ -174,21 +178,15 @@ async fn lookup_by_key_answers_only_the_exact_lookup() {
     assert!(miss.contains("no lookup found"), "{miss}");
 }
 
-/// CHANGED DELIBERATELY and the old promise is written out
-/// so the change is not silent: calling `lookup` with neither argument used
-/// to be a named error telling you to pass one. It now answers the question
-/// that error made unanswerable - which addresses exist.
+/// Calling `lookup` with neither argument answers which addresses exist.
 ///
-/// Why: the store held 2 `Lookup` items out of 3523 and
-/// neither had ever been served. `search` filters that kind out by design,
-/// so the only way in is an exact key - and nothing could ask which keys
-/// there are. A holder nobody can discover is a write-only holder, which is
-/// why lists ended up stored as loose facts instead, where an answer is
-/// capped and still looks complete.
+/// `search` filters the `Lookup` kind out by design, so the only way in is an exact key;
+/// without a catalogue nothing could ask which keys there are, and a holder nobody can
+/// discover is a write-only holder.
 #[tokio::test]
 async fn lookup_with_neither_query_nor_key_returns_the_catalogue() {
     let srv = server_knowing(&["boeken", "test-project"]);
-    let mut register = blank_report("reg-boeken");
+    let mut register = report("reg-boeken");
     register.kind = "lookup".to_string();
     register.key = Some("boeken 2026-08".to_string());
     register.text = "2026-08-11 Dune\n2026-08-16 Piranesi".to_string();
@@ -206,7 +204,7 @@ async fn lookup_with_neither_query_nor_key_returns_the_catalogue() {
 #[tokio::test]
 async fn a_register_announces_its_own_scope() {
     let srv = server_knowing(&["uitgaven"]);
-    let mut register = blank_report("reg-uitgaven-2026-08");
+    let mut register = report("reg-uitgaven-2026-08");
     register.kind = "lookup".to_string();
     register.key = Some("uitgaven 2026-08".to_string());
     register.text = "2026-08-16 tandarts 85 euro".to_string();
@@ -217,13 +215,10 @@ async fn a_register_announces_its_own_scope() {
     assert!(reply.contains("scope uitgaven"), "the first word of the key is the scope: {reply}");
 }
 
-/// THE COMPLAINT THIS ANSWERS, from the owner a collection
-/// must work like an index, not like one page with a thousand lines on it.
-///
-/// So a collection GROWS by writing another ordinary item carrying the same
-/// scope - never by appending to a page that already exists - and opening
-/// the scope lists them, one line each. Two books, two items, two lines,
-/// with the second one not glued onto the first.
+/// A collection works like an index, not like one page with a thousand lines on it: it
+/// grows by writing another ordinary item carrying the same scope, never by appending to
+/// a page that already exists, and opening the scope lists them one line each. Two books,
+/// two items, two lines, with the second one not glued onto the first.
 #[tokio::test]
 async fn a_second_entry_in_a_scope_is_its_own_item_not_a_line_glued_onto_the_first() {
     let srv = server_knowing(&["boeken"]);
@@ -231,7 +226,7 @@ async fn a_second_entry_in_a_scope_is_its_own_item_not_a_line_glued_onto_the_fir
         ("boek-dune", "2026-08-11 Dune - Frank Herbert, uitgelezen"),
         ("boek-piranesi", "2026-08-16 Piranesi - Susanna Clarke, halverwege"),
     ] {
-        let mut book = blank_report(id);
+        let mut book = report(id);
         book.project = Some("boeken".to_string());
         book.text = text.to_string();
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(book)).await.starts_with("stored"));
@@ -255,7 +250,7 @@ async fn a_scope_narrows_a_query_to_that_scope_alone() {
         ("boek-desem", "Desem - het complete handboek over gist", "boeken"),
         ("recept-desem", "Desembrood bakken: 20 uur rijzen op kamertemperatuur", "eten"),
     ] {
-        let mut it = blank_report(id);
+        let mut it = report(id);
         it.project = Some(scope.to_string());
         it.text = text.to_string();
         assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(it)).await.starts_with("stored"));
@@ -284,7 +279,7 @@ async fn a_scope_narrows_a_query_to_that_scope_alone() {
 #[tokio::test]
 async fn any_other_refusal_does_not_get_the_scope_list_stapled_to_it() {
     let srv = server();
-    let mut too_long = blank_report("rule-too-long");
+    let mut too_long = report("rule-too-long");
     too_long.kind = "rule".to_string();
     too_long.project = None;
     too_long.text = "x".repeat(400);
@@ -308,50 +303,38 @@ async fn an_unknown_scope_names_itself_and_points_back_at_the_catalogue() {
     assert!(reply.contains("no arguments"), "the way back is named: {reply}");
 }
 
-/// Guards the cached embedder: the server keeps a loaded embedder (see `ThorMcpServer`'s own
-/// `embedder_cache` field and `serve::lookup::search_best_effort_cached`) instead of reloading the
-/// ONNX model from disk on every `lookup`. This wires a (fresh, empty) vectors sidecar so `lookup`
-/// takes the SAME code path production does (`Some(path) =>
-/// search_best_effort_cached`/`search`, see the `lookup` tool's own
-/// match), then calls it twice and asserts the two answers agree - the
-/// regression guard this workspace's own convention prefers when a
-/// direct load-count is not practical to assert (see
-/// `serve/src/lookup/semantic_search_tests.rs`'s `search_best_effort_cached_reuses_the_same_
-/// cache_slot_across_two_calls` for why a genuine "loaded exactly once"
-/// counter needs a real ONNX model this test suite deliberately does not
-/// ship, feature build or not).
+/// With a vectors sidecar wired the `lookup` tool takes the same path production does
+/// (`serve::lookup::search_best_effort_cached`). Two lookups in a row on one server answer
+/// identically, and a sidecar with no usable model leaves the server's embedder cache
+/// empty. That the cache is reused rather than reloaded cannot be observed without a real
+/// model, so it is pinned in the `serve` crate (`semantic_search_tests.rs`) instead.
 #[tokio::test]
-async fn two_consecutive_lookups_on_the_same_server_answer_identically() {
+async fn two_consecutive_lookups_with_a_vectors_sidecar_answer_identically() {
     let vectors_dir = tempfile::tempdir().unwrap();
     let vectors_path = vectors_dir.path().join("v.db");
     let srv = ThorMcpServer::new(file_store()).with_vectors(vectors_path);
     srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("cache-regression-1"))).await;
 
-    let first = srv
-        .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None, include_evaluations: None }))
-        .await;
-    let second = srv
-        .lookup(Parameters(LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None, include_evaluations: None }))
-        .await;
+    let ask = || LookupArgs { scope: None, query: Some("force-push".to_string()), key: None, kind: None, include_evaluations: None };
+    let first = srv.lookup(Parameters(ask())).await;
+    let second = srv.lookup(Parameters(ask())).await;
     assert_eq!(first, second, "two consecutive lookups on the same server must answer identically");
     assert!(first.contains("cache-regression-1"), "{first}");
+    #[cfg(feature = "semantic")]
+    assert!(srv.embedder_cache.lock().unwrap().is_none(), "a sidecar with no model must never fill the embedder cache");
 }
 
 // ------------------------------------------------------ lookup: kind
 
-/// Why: three
-/// natural-language questions returned 8 to 9 long Reports out of every 10
-/// hits, with the short Rule that actually answered the question nowhere
-/// in the top ten - a caller had no way to say "rules and orientations
-/// only". `kind` is tolerant of an obvious plural, so this also proves
-/// "rules" (not just "rule") is accepted.
+/// A caller can say "rules and orientations only", so a short Rule is not buried under long
+/// Reports. `kind` is tolerant of an obvious plural, so "rules" (not just "rule") is accepted.
 #[tokio::test]
 async fn lookup_kind_returns_only_the_requested_kind() {
     let srv = server_knowing(&["test-project"]);
     let mut rule = base_remember("widget-rule");
     rule.text = "never ship a widget without a size chart".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(rule)).await.starts_with("stored"));
-    let mut report = blank_report("widget-report");
+    let mut report = report("widget-report");
     report.text = "a long report about the widget rollout last quarter".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
@@ -370,26 +353,22 @@ async fn lookup_kind_returns_only_the_requested_kind() {
 
 /// `kind` narrows on top of `scope`, which narrows on top of the ranked
 /// `query` hits - all three must compose rather than only the last one
-/// given taking effect. THE FIXTURE ON PURPOSE puts the Rule in the SAME
-/// scope as the matching Report: `scope` alone would already exclude a
-/// same-scope Rule from a different lane, so proving composition (rather
-/// than just proving scope narrowing works) needs a same-scope, same-query
-/// hit of the wrong kind for `kind` to be the one thing that drops it.
+/// given taking effect. The Rule sits in the same scope as the matching Report, so `kind`
+/// is the one thing that can drop it: scope narrowing alone would keep it.
 #[tokio::test]
 async fn lookup_kind_composes_with_scope_and_query() {
     let srv = server_knowing(&["boeken", "eten"]);
-    let mut in_scope_report = blank_report("widget-in-boeken");
+    let mut in_scope_report = report("widget-in-boeken");
     in_scope_report.project = Some("boeken".to_string());
     in_scope_report.text = "widget assembly notes filed under boeken".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(in_scope_report)).await.starts_with("stored"));
 
-    let mut other_scope_report = blank_report("widget-in-eten");
+    let mut other_scope_report = report("widget-in-eten");
     other_scope_report.project = Some("eten".to_string());
     other_scope_report.text = "widget shaped cookie cutter notes filed under eten".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(other_scope_report)).await.starts_with("stored"));
 
-    // Same scope as `in_scope_report` above, on purpose - see this test's
-    // own doc comment for why that is the point.
+    // Same scope as `in_scope_report`, so only `kind` can drop it.
     let mut rule = base_remember("widget-rule-in-boeken");
     rule.project = Some("boeken".to_string());
     rule.text = "never ship a widget without testing it first".to_string();
@@ -438,7 +417,7 @@ async fn lookup_kind_of_lookup_itself_is_refused_and_points_at_key() {
 #[tokio::test]
 async fn lookup_kind_unknown_value_is_refused_and_names_the_four_that_work() {
     let srv = server_knowing(&["test-project"]);
-    let mut report = blank_report("findable-1");
+    let mut report = report("findable-1");
     report.text = "this findable item must never be reached because the kind argument is invalid".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
@@ -468,7 +447,7 @@ async fn lookup_kind_unknown_value_is_refused_and_names_the_four_that_work() {
 #[tokio::test]
 async fn lookup_no_matches_names_the_kind_that_was_asked_for() {
     let srv = server_knowing(&["test-project"]);
-    let mut report = blank_report("gizmo-1");
+    let mut report = report("gizmo-1");
     report.text = "a gizmo has nothing to do with the other word".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
@@ -485,15 +464,12 @@ async fn lookup_no_matches_names_the_kind_that_was_asked_for() {
     assert!(reply.contains("Rule"), "a thin answer must name the kind that was asked for: {reply}");
 }
 
-/// Why: a kind-filtered search that finds nothing
-/// reads exactly like an empty memory unless it also says how many hits
-/// of OTHER kinds the very same (unfiltered) ranking found - a bare "no
-/// matches" there is a lie by omission about what the ranking actually
-/// did.
+/// A kind-filtered search that finds nothing says how many hits of other kinds the same
+/// unfiltered ranking found; a bare "no matches" would read like an empty memory.
 #[tokio::test]
 async fn lookup_kind_filtered_empty_reply_names_how_many_other_kind_hits_there_were() {
     let srv = server_knowing(&["test-project"]);
-    let mut report = blank_report("gizmo-1");
+    let mut report = report("gizmo-1");
     report.text = "a gizmo has nothing to do with the other word".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
@@ -516,7 +492,7 @@ async fn lookup_kind_filtered_empty_reply_names_how_many_other_kind_hits_there_w
 #[tokio::test]
 async fn lookup_reply_never_carries_the_meaning_only_note_when_a_literal_hit_was_found() {
     let srv = server_knowing(&["test-project"]);
-    let mut report = blank_report("gizmo-1");
+    let mut report = report("gizmo-1");
     report.text = "a gizmo has nothing to do with the other word".to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
 
@@ -532,7 +508,7 @@ async fn lookup_reply_never_carries_the_meaning_only_note_when_a_literal_hit_was
 
 async fn lookup_reply_for(text: &str, query: &str) -> String {
     let srv = server_knowing(&["test-project"]);
-    let mut report = blank_report("gizmo-1");
+    let mut report = report("gizmo-1");
     report.text = text.to_string();
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(report)).await.starts_with("stored"));
     srv.lookup(Parameters(LookupArgs { scope: None, query: Some(query.to_string()), key: None, kind: None, include_evaluations: None }))
@@ -543,11 +519,11 @@ async fn lookup_reply_for(text: &str, query: &str) -> String {
 #[tokio::test]
 async fn lookup_without_a_literal_answer_says_to_look_in_the_projects_files() {
     let hint = serve::lookup::LOOK_IN_FILES_HINT;
-    // (a) no matches at all
+    // no matches at all
     let reply = lookup_reply_for("a gizmo has nothing to do with the other word", "zzzqqq").await;
     assert!(reply.contains("no matches for 'zzzqqq'"), "{reply}");
     assert!(reply.contains(hint), "{reply}");
-    // (c) word stems only
+    // word stems only
     let reply = lookup_reply_for("Checking happens before the release", "checkings release").await;
     assert!(reply.contains("word stems"), "{reply}");
     assert!(reply.contains(hint), "{reply}");

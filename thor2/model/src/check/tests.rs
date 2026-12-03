@@ -213,18 +213,10 @@ fn a_file_at_exactly_the_size_limit_can_still_run() {
 
 // ------------------------------------------------ a DIRECTORY check_path
 //
-// Why: see `read_bounded_targets`'s own doc comment for
-// the full case this was built from - one literal, two files, in the
-// same directory, that a single-file `Absent`/`AbsentAll`/`Contains`
-// could only ever anchor one of. Each test below is named after the
-// exact behaviour it pins shut.
-//
-// THIS RETIRES `a_check_against_a_directory_instead_of_a_file_cannot_
-// run_and_does_not_panic`: a `Contains` check against a
-// directory reports `CannotRun` only when the directory cannot be read. A directory
-// has a real meaning for this form, so an empty directory has a real, decided
-// answer: `a_contains_check_against_an_empty_directory_fails` below pins it,
-// `Fails`, never `CannotRun`, because there is no file here that failed to be read.
+// A directory as `check_path` anchors one literal across every direct file in it (see
+// `read_bounded_targets`). A check against a directory reports `CannotRun` only when the
+// directory cannot be read; an empty directory has a decided answer, `Fails`, because no
+// file failed to be read.
 
 #[test]
 fn an_absent_check_holds_against_a_directory_where_no_direct_file_carries_the_literal() {
@@ -333,9 +325,7 @@ fn an_empty_directory_holds_for_absent_and_absent_all() {
 
 #[test]
 fn a_contains_check_against_an_empty_directory_fails() {
-    // The successor to the retired `a_check_against_a_directory_instead_
-    // of_a_file_cannot_run_and_does_not_panic` - see this section's own
-    // banner comment above.
+    // `Fails`, never `CannotRun`: see this section's banner comment above.
     let dir = tempfile::tempdir().unwrap();
     let empty = dir.path().join("empty");
     fs::create_dir(&empty).unwrap();
@@ -345,12 +335,9 @@ fn a_contains_check_against_an_empty_directory_fails() {
 
 #[test]
 fn a_directory_check_cannot_run_when_one_direct_file_is_unreadable() {
-    // Why: silently skipping a file this runner
-    // could not read (too large, not UTF-8) and answering from the
-    // readable rest would let a violation hide in exactly the file that
-    // was skipped - proven here by putting the offending literal ONLY in
-    // the oversized file, with a perfectly clean, readable file beside it
-    // that alone would report Holds.
+    // Skipping a file this runner could not read (too large) and answering from the readable
+    // rest would let a violation hide in exactly the file that was skipped. A clean, readable
+    // file sits beside the oversized one and alone would report Holds.
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("clean.cfg"), b"fan_speed: 100").unwrap();
     let oversized = vec![b'a'; (MAX_CHECK_FILE_BYTES + 1) as usize];
@@ -365,10 +352,9 @@ fn a_directory_check_cannot_run_when_one_direct_file_is_unreadable() {
 
 #[test]
 fn an_absent_check_over_a_directory_reads_past_a_file_that_is_not_text() {
-    // One zip (a.3mf) in a fixtures directory made the
-    // whole directory CannotRun, so the check could not be tried and a
-    // true guard had to be cleared. An ASCII literal survives a lossy
-    // read, so the binary file is read lossily instead of sinking the answer.
+    // A binary file (a zip) in a fixtures directory must not make the whole directory
+    // CannotRun. An ASCII literal survives a lossy read, so the binary file is read lossily
+    // instead of sinking the answer.
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("clean.js"), b"const a = 1;").unwrap();
     fs::write(dir.path().join("plate.3mf"), [0x50u8, 0x4B, 0x03, 0x04, 0xFF, 0xFE, 0x00, 0xFF]).unwrap();
@@ -749,9 +735,8 @@ fn a_literal_that_is_also_in_code_or_absent_or_in_markdown_is_not_comment_only()
     assert!(!literal_only_in_comments("#define WIDGETS 1\n", "pins.h", "WIDGETS"));
 }
 
-/// The literal of `device-approve.js` sat in a header
-/// comment and in the HELP template literal, and a check on it was labelled
-/// "proven guard". Help text is commentary too.
+/// A literal that sits only in a header comment and in a HELP template literal is comment
+/// only: help text is commentary too.
 #[test]
 fn a_literal_only_in_comments_and_help_text_is_comment_only() {
     let script = "/**\n * a device sees \"not approved yet\" here\n */\nconst HELP = `\nWHAT A MARK IS\n  A device that is not approved yet sees a code.\n`;\nrun(HELP);\n";

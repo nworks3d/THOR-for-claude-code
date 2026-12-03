@@ -42,7 +42,7 @@ fn a_code_answer_names_another_checkout_and_a_cut_list() {
     assert_eq!((shown_of(3, 3), shown_of(3, 12)), ("3".to_string(), "3 of 12".to_string()));
 }
 
-/// Defect 63: `targets` given as a plain string names the shape wanted.
+/// `targets` given as a plain string names the shape wanted.
 #[test]
 fn a_wrong_targets_shape_names_the_shape_wanted() {
     let remember = |targets: serde_json::Value| {
@@ -238,6 +238,12 @@ async fn two_edit_modes_at_once_are_refused() {
         }))
         .await;
     assert!(reply.contains("REFUSED"), "{reply}");
+    assert!(reply.contains("text and append"), "the refusal names the two modes given: {reply}");
+    assert_eq!(
+        body(&srv, "rep-3").await,
+        "the changelog lives in CHANGELOG.md at the repo root",
+        "a refused edit must change nothing"
+    );
 }
 
 #[tokio::test]
@@ -252,6 +258,12 @@ async fn replace_from_without_replace_to_is_refused() {
         }))
         .await;
     assert!(reply.contains("REFUSED"), "{reply}");
+    assert!(reply.contains("replace_from needs replace_to"), "the refusal names what is missing: {reply}");
+    assert_eq!(
+        body(&srv, "rep-4").await,
+        "the changelog lives in CHANGELOG.md at the repo root",
+        "a refused edit must change nothing"
+    );
 }
 
 /// The property that makes the small edits safe: they are a convenience

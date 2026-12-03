@@ -1,23 +1,14 @@
 //! The global tier is `None`. Never a project named "global".
 //!
-//! Why: one step before it shipped.
-//! Target identity was normalised from the first commit; project identity was
-//! not, so whatever a source wrote became the value. 1.0 spells the global
-//! tier as the literal word `global` in its footer, and the migration carried
-//! that word through as if it named a project: 74 of the owner's global rules
-//! came out owned by a project called "global", two more by "null".
-//!
-//! That was invisible for as long as nothing scoped by project - those rules
-//! matched everywhere, which was accidentally correct. Adding the (correct)
-//! project filter to the moment surface would have made them match NOWHERE.
-//! They are the cross-project rules: the ones that belong to no project by
-//! definition, and the ones that matter most. A correct filter over an
-//! unnormalised value silently deletes the entire global tier.
-//!
-//! Which is why this is pinned at the WRITE path and not at a read: a read
-//! that tolerates "global" is a compensating mechanism, and it
-//! would have to be repeated in every surface that ever scopes.
+//! A source that spells the global tier as the literal word `global` (or `null`) must not
+//! produce a project of that name: project identity is normalised at the write path, so
+//! such a rule stays in the global tier and matches in every project. A project filter over
+//! an unnormalised value would silently delete the whole global tier, which is why this is
+//! pinned at the write and not tolerated at each read.
 
+mod common;
+
+use common::item;
 use model::item::{Binding, Item, Kind};
 use model::normalize::normalize_project;
 use model::store;
@@ -25,17 +16,14 @@ use thor_core::event_store::EventStore;
 
 fn rule(id: &str, project: Option<&str>) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: "never force-push to main".to_string(),
-        bindings: vec![Binding::Moment(intent::Action::Push)],
-        severity: None,
         project: project.map(str::to_string),
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push to main lands with no incident".to_string()),
-        check: None,
+        ..item(
+            id,
+            Kind::Rule,
+            "never force-push to main",
+            vec![Binding::Moment(intent::Action::Push)],
+            "a force-push to main lands with no incident",
+        )
     }
 }
 
@@ -92,8 +80,7 @@ fn dropping_a_real_project_is_still_refused() {
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &rule("p1", Some("acme-shop"))).unwrap();
     let existing = store::show(&db, "p1").unwrap();
-    assert!(
-        store::revise(&mut db, "s", "l", "a", &existing, &rule("p1", None)).is_err(),
-        "silently dropping a real project must still be refused"
-    );
+    let err = store::revise(&mut db, "s", "l", "a", &existing, &rule("p1", None))
+        .expect_err("silently dropping a real project must be refused");
+    assert!(format!("{err:?}").contains("'project' field"), "the refusal names the dropped project: {err:?}");
 }
