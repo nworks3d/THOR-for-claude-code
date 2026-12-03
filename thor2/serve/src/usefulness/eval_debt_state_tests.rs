@@ -444,3 +444,28 @@ fn a_stop_with_no_new_report_never_resets_an_existing_ask_count() {
     assert_eq!(state.asked_count, 2, "no new report was seen, so the count must stay exactly as it was");
     assert_eq!(state.first_asked_since_report, Some(1_000));
 }
+
+/// A sidecar written before the two untested-edit counters were removed still carries them. They
+/// are ignored, every other value is kept, and the file is not set aside as damaged.
+#[test]
+fn a_sidecar_with_the_removed_work_counters_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let path = eval_debt_state_path(&db);
+    let old = r#"{"demo": {"tracking_since": 1700000000,
+        "sessions": {"s-1": {"anchor_unix": 1700000100, "accrued_secs": 600, "last_event_unix": 1700000700,
+                             "edits_since_test": 4, "compacted_since_anchor": true, "stops": 2}},
+        "work": {"anchor_unix": 1700000100, "accrued_secs": 900, "last_event_unix": 1700000900,
+                 "edits_since_test": 1, "compacted_since_anchor": false, "stops": 3}}}"#;
+    std::fs::write(&path, old).unwrap();
+
+    let (_lock, state) = lock_and_read_eval_debt_state(&db);
+    let state = state.expect("readable");
+    assert!(!path.with_file_name("eval-debt-state.json.corrupt").exists(), "a valid old file is not damage");
+    let demo = &state["demo"];
+    assert_eq!(demo.tracking_since, Some(1_700_000_000));
+    assert_eq!(demo.sessions["s-1"].accrued_secs, 600);
+    assert_eq!(demo.sessions["s-1"].stops, 2);
+    assert_eq!(demo.work.accrued_secs, 900);
+    assert_eq!(demo.work.stops, 3);
+}

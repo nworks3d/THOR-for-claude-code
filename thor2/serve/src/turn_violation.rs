@@ -96,8 +96,23 @@ struct SessionRecord {
     /// A Stop evaluated this record: the turn it belongs to was not cut off.
     #[serde(default)]
     stopped: bool,
+    #[serde(deserialize_with = "readable_entries")]
     start: BTreeMap<String, Watched>,
+    #[serde(deserialize_with = "readable_entries")]
     open: BTreeMap<String, Open>,
+}
+
+/// Reads a map of per-rule entries, dropping each entry that cannot be read in the current shape.
+/// An earlier build stored a watched check as the text of its Debug form, which cannot be rebuilt
+/// into a check. That entry only mattered for the turn it was taken in, so it is dropped on its
+/// own: the rest of the file stays, and the file is not set aside as damaged.
+fn readable_entries<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw.into_iter().filter_map(|(id, value)| serde_json::from_value(value).ok().map(|entry| (id, entry))).collect())
 }
 
 type Sidecar = BTreeMap<String, SessionRecord>;
@@ -551,5 +566,79 @@ mod tests {
     #[test]
     fn a_long_rule_text_is_cut_not_dumped() {
         assert!(short(&"word ".repeat(200)).chars().count() <= 203);
+    }
+
+    /// A sidecar as the build before the structured check wrote it: each watched check is the text
+    /// of its Debug form. Taken from a real file, with neutral names.
+    const OLD_FORMAT: &str = r#"{
+      "session-a": {
+        "at": 1700000000, "root": "/work/project", "head": "refs/heads/main@abc", "reflog": 12,
+        "current": true, "stopped": false,
+        "start": {
+          "a-old": {"check": "Absent { path: \"src/one.rs\", literal: \"forbidden\" }", "start_fails": false},
+          "a-new": {"check": {"absent": {"path": "src/two.rs", "literal": "forbidden"}}, "start_fails": true}
+        },
+        "open": {
+          "b-old": {"check": "Absent { path: \"src/one.rs\", literal: \"forbidden\" }", "holds": 1, "told": false}
+        }
+      },
+      "session-b": {
+        "at": 1700000100, "root": "/work/other", "head": null, "reflog": 0,
+        "current": false, "stopped": true,
+        "start": {"c-old": {"check": "Absent { path: \"x\", literal: \"y\" }", "start_fails": false}},
+        "open": {}
+      }
+    }"#;
+
+    #[test]
+    fn a_file_in_the_old_format_loads_and_keeps_what_it_can_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let path = default_path(&db);
+        std::fs::write(&path, OLD_FORMAT).unwrap();
+
+        assert!(has_snapshot(&db, "session-a"), "the session is kept, not read as nothing");
+        let kept = update(&path, |all| all.clone()).unwrap();
+        assert_eq!(kept.len(), 2, "both sessions are kept");
+        let a = &kept["session-a"];
+        assert_eq!(a.start.keys().collect::<Vec<_>>(), vec!["a-new"], "only the entry in the new form stays");
+        assert!(a.start["a-new"].start_fails);
+        assert!(a.open.is_empty(), "an open entry in the old form is dropped on its own");
+        assert!(kept["session-b"].start.is_empty() && kept["session-b"].stopped);
+        assert!(!path.with_file_name("turn-violations.json.corrupt").exists(), "a valid old file is not damage");
+    }
+
+    #[test]
+    fn the_next_write_stores_the_new_format_and_it_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let path = default_path(&db);
+        std::fs::write(&path, OLD_FORMAT).unwrap();
+        update(&path, |all| {
+            let record = all.get_mut("session-a").unwrap();
+            record.open.insert(
+                "d-new".into(),
+                Open { check: Check::Absent { path: "src/three.rs".into(), literal: "z".into() }, holds: 1, told: true },
+            );
+        })
+        .unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("Absent {"), "no old text form is written back");
+        let again = read(&path);
+        assert_eq!(again["session-a"].open["d-new"].holds, 1);
+        assert!(again["session-a"].open["d-new"].told);
+        assert!(matches!(again["session-a"].start["a-new"].check, Check::Absent { .. }));
+    }
+
+    #[test]
+    fn a_file_that_is_not_json_is_still_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let path = default_path(&db);
+        std::fs::write(&path, "{ \"session-a\": {").unwrap();
+        let kept = update(&path, |all| all.len()).unwrap();
+        assert_eq!(kept, 0, "it starts from nothing");
+        assert!(path.with_file_name("turn-violations.json.corrupt").exists());
     }
 }

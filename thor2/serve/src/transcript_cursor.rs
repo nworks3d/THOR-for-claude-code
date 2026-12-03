@@ -156,3 +156,35 @@ impl Cursors {
         self.changed = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cursors file of the build before the tidy-step timeline had its own carry: no `order`
+    /// key in any cursor. It must load as it is, keeping the offset, not read as nothing.
+    #[test]
+    fn a_cursor_file_without_the_timeline_carry_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let transcript = dir.path().join("session.jsonl");
+        std::fs::write(&transcript, "{}
+{}
+").unwrap();
+        let seen = stamp(&transcript).unwrap();
+
+        let mut cursors = Cursors::load_beside(Some(&db));
+        cursors.set("hook-faults", &transcript, seen, 3);
+        cursors.save();
+        let file = dir.path().join(FILE_NAME);
+        let mut value: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        for cursor in value.as_object_mut().unwrap().values_mut() {
+            assert!(cursor.as_object_mut().unwrap().remove("order").is_some(), "the new build writes the field");
+        }
+        std::fs::write(&file, value.to_string()).unwrap();
+
+        let loaded = Cursors::load_beside(Some(&db));
+        assert_eq!(loaded.start("hook-faults", &transcript), 3, "the saved offset is kept");
+        assert_eq!(loaded.order_carry("hook-faults", &transcript, 3), Default::default());
+    }
+}
