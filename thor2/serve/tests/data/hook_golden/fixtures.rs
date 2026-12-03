@@ -17,9 +17,16 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+use model::item::{Binding, Check, Item, Severity, TargetKind};
+
+#[path = "../../common/hook.rs"]
+mod hook;
+#[path = "../../common/checkout.rs"]
+mod checkout;
+#[path = "../../common/rules.rs"]
+mod rules;
+use rules::{forbidden, requires, rule_item};
 
 /// The session every payload names. A held (`--no-record`) hook call keeps no
 /// marker, so one session for every case changes nothing between them.
@@ -48,17 +55,12 @@ impl Case {
 
 fn rule(id: &str, text: &str, bindings: Vec<Binding>, severity: Option<Severity>, project: Option<&str>, check: Check) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: text.to_string(),
         bindings,
         severity,
         project: project.map(str::to_string),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some(format!("the fixture rule {id} turns out to be wrong")),
         check: Some(check),
+        ..rule_item(id, text)
     }
 }
 
@@ -70,20 +72,10 @@ fn contains(path: &str, literal: &str) -> Check {
     Check::Contains { path: path.to_string(), literal: literal.to_string() }
 }
 
-fn forbidden(literals: &[&str]) -> Check {
-    Check::Forbidden { literals: literals.iter().map(|l| l.to_string()).collect() }
-}
-
-fn requires(when: &str, required: &[&str]) -> Check {
-    Check::Requires { when: when.to_string(), required: required.iter().map(|r| r.to_string()).collect(), exempt: Vec::new() }
-}
-
 /// A working folder of project `project`: a `.thor-project` marker (so no git
 /// is needed to resolve it) and the files named, relative to the folder.
 fn folder(base: &Path, fixture: &str, project: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = base.join(fixture).join(project);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
+    let dir = checkout::marker_checkout(&base.join(fixture), project);
     for (name, text) in files {
         let path = dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -99,11 +91,10 @@ fn store(base: &Path, fixture: &str, items: &[Item]) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     let db = dir.join("thor.db");
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-    // Written raw - the exact body the write gate wrote when these goldens
-    // were recorded (the project normalised, the canonical body) - because
-    // The gate refuses a check whose literal the text does not
-    // name (A4), and several fixtures here were written before that ground:
-    // the oracle is about the hook, never about the gate.
+    // Written raw, as the body the write gate wrote when these goldens were
+    // recorded (the project normalised, the canonical body): the gate refuses
+    // a check whose literal the rule's text does not name, and several
+    // fixtures here do not name theirs. The oracle is about the hook, not the gate.
     for item in items {
         let mut item = item.clone();
         item.project = model::normalize::normalize_project(item.project.as_deref());
@@ -675,24 +666,11 @@ fn file_arm_order(base: &Path) -> Fixture {
 /// Run `exe hook --no-record` over `case`, the payload written to a file in
 /// `payloads` and fed as stdin. Returns (exit code, stdout, stderr).
 pub fn run_hook(exe: &Path, db: &Path, payloads: &Path, case: &Case) -> (i32, String, String) {
+    // The payload also lands in a file, so a failing case can be replayed by hand.
     std::fs::create_dir_all(payloads).unwrap();
-    let payload_file = payloads.join(format!("{}.{}.json", case.fixture, case.name));
-    std::fs::write(&payload_file, case.payload.to_string()).unwrap();
-    let stdin = std::fs::File::open(&payload_file).unwrap();
-    let mut command = Command::new(exe);
-    crate::common::apply_sandbox(&mut command);
-    let out = command
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .arg("--no-record")
-        .stdin(Stdio::from(stdin))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .unwrap_or_else(|e| panic!("could not run {}: {e}", exe.display()));
-    let code = out.status.code().unwrap_or(-1);
-    (code, String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    std::fs::write(payloads.join(format!("{}.{}.json", case.fixture, case.name)), case.payload.to_string()).unwrap();
+    let ran = hook::hook_program(exe, db).arg("--no-record").run(case.payload.to_string());
+    (ran.status.code().unwrap_or(-1), ran.stdout, ran.stderr)
 }
 
 /// Every spelling a path can take in the hook's output: as given, with

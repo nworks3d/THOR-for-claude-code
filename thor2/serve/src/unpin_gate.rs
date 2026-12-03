@@ -152,7 +152,7 @@ pub fn still_in_use(store: &EventStore, item: &Item, root: &Path, now: i64) -> R
 /// The refusal for a note whose history could not be read.
 fn unreadable_history(id: &str, error: &dyn std::fmt::Display) -> String {
     format!(
-        "REFUSED: nothing was changed. The history of '{id}' could not be read ({error}), so THOR cannot tell whether the          note is still in use. Try again once the memory can be read."
+        "REFUSED: nothing was changed. The history of '{id}' could not be read ({error}), so THOR cannot tell whether the note is still in use. Try again once the memory can be read."
     )
 }
 

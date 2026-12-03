@@ -1,13 +1,11 @@
 //! A headless session is not served what is written for the owner's interactive
-//! chat, and a session start ranks what this project has been using first
+//! chat, and a session start ranks what this project has been using first.
 //!
-//! Field test 6: a `claude -p` run was served "delegate everything
-//! to a background agent" facts, did so, and its worker could get no shell
-//! permission, so nothing was done. Such a fact is tagged `interactive-only`; it
-//! stays out of the session start and the prompt injection of a session whose
-//! entrypoint is an `sdk...` one. The same run also found 28 of 33 start facts
-//! beside the point, so the start block puts the facts this project's own
-//! sessions were shown lately first.
+//! A fact such as "delegate everything to a background agent" is useless to a
+//! `claude -p` run, whose worker can get no shell permission. Such a fact is
+//! tagged `interactive-only`; it stays out of the session start and the prompt
+//! injection of a session whose entrypoint is an `sdk...` one. The start block
+//! puts the facts this project's own sessions were shown lately first.
 
 mod common;
 #[path = "common/register.rs"]
@@ -39,7 +37,7 @@ fn always(id: &str, text: &str, severity: Option<Severity>, tags: &[&str]) -> It
 }
 
 fn hook(db: &Path, cwd: &Path, entrypoint: Option<&str>, payload: serde_json::Value) -> String {
-    let mut call = hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT");
+    let mut call = hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove(serve::session_start::ATTENDED_ENV);
     if let Some(entrypoint) = entrypoint {
         call = call.env("CLAUDE_CODE_ENTRYPOINT", entrypoint);
     }
@@ -196,26 +194,15 @@ fn this_projects_facts_come_first_then_heavy_ones_then_what_was_shown_lately_amo
         store_overflowing(&mut s, &bulky("zz-heavy", Some(Severity::Irreversible), None));
         store_overflowing(&mut s, &bulky("zz-costly-here", Some(Severity::Costly), Some("sample-quote-repo")));
     }
-    let now = serve::time::now_unix();
-    std::fs::write(
-        dir.path().join("eval-debt-state.json"),
-        serde_json::json!({ "sample-quote-repo": { "sessions": { "sess-a": { "last_event_unix": now - 3_600 } } } }).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("volume-log.jsonl"),
-        format!(
-            "{}
-{}\n",
-            serde_json::json!({ "t": now - 3_000, "k": "show", "s": "sess-a", "i": ["zz-recent"], "r": 0 }),
-            serde_json::json!({ "t": now - 3_000, "k": "show", "s": "sess-elsewhere", "i": ["aa-light-29"], "r": 0 }),
-        ),
-    )
-    .unwrap();
+    // The two files are written by the real recorders: a session that worked in
+    // this project, and what two sessions were shown.
+    serve::usefulness::record_hook_event(&db, Some("sample-quote-repo"), "sess-a", false, serve::time::now_unix() - 3_600).unwrap();
+    serve::volume::record_showing(&db, "sess-a", &["zz-recent"], 0);
+    serve::volume::record_showing(&db, "sess-elsewhere", &["aa-light-29"], 0);
 
     let block = start(&db, &repo, Some("claude-desktop"), "s-rank", None);
     let shown = ids_in(&block);
-    assert!(block.len() <= 9_800, "the cap holds: {} bytes", block.len());
+    assert!(block.len() <= model::item::HOOK_OUTPUT_LIMIT_BYTES, "the cap holds: {} bytes", block.len());
     assert!(block.contains("more standing rule(s) did not fit"), "the left-out line stays: {block}");
     assert_eq!(shown[0], "zz-costly-here", "this project's own fact comes first: {shown:?}");
     assert_eq!(shown[1], "zz-heavy", "then the global heavy ones: {shown:?}");

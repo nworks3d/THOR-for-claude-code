@@ -9,14 +9,14 @@
 //! old rules - the batch record on the same id. A hook cut off in between
 //! leaves a start with no batch, and the session's next Stop finishes it.
 //!
-//! a fresh evaluation filed its report eight times and
-//! was refused eight times, on a judgement list that grew between attempts
-//! (the evaluation's own writes fired the remember-bound rules, and parallel
-//! sessions fired items it never saw). It ended up marking sixty items
-//! useful. The list was then fixed at the start - in a sidecar any local
-//! process could edit. it is fixed in the log itself.
+//! The judgement list is fixed at the start, in the log itself: the
+//! evaluation's own writes fire the remember-bound rules and parallel
+//! sessions fire items it never saw, so a list that grows between attempts
+//! would refuse every filing.
 
 mod common;
+#[path = "common/checkout.rs"]
+mod checkout;
 #[path = "common/hook.rs"]
 mod hook;
 
@@ -40,10 +40,7 @@ impl Sandbox {
     }
 
     fn project_dir(&self, project: &str) -> PathBuf {
-        let dir = self.home.path().join("checkouts").join(project);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-        dir
+        checkout::marker_checkout(&self.home.path().join("checkouts"), project)
     }
 
     fn eval_command(&self) {
@@ -126,7 +123,7 @@ fn make_the_evaluation_due(db: &Path, project: &str, session: &str) {
             anchor_unix: Some(now - 90 * 60),
             accrued_secs: 90 * 60,
             last_event_unix: Some(now),
-            // It ended a turn here before: a first Stop is never held (Q10).
+            // It ended a turn here before: a first Stop is never held.
             stops: 1,
         },
     );
@@ -259,7 +256,7 @@ fn stop_ask_writes_one_start_record() {
     assert_eq!(only_start(&db, "s1"), start);
 }
 
-/// R13.1: a skill call while no evaluation is due starts nothing - the log
+/// A skill call while no evaluation is due starts nothing - the log
 /// gains no start event - and says so in plain words.
 #[test]
 fn skill_call_before_the_debt_starts_nothing() {
@@ -281,7 +278,7 @@ fn skill_call_before_the_debt_starts_nothing() {
 
 /// While the evaluation IS due, the same skill call starts it - and a second
 /// call, under either name, is told to continue the open one: the start note
-/// again, and no second start event (R13.3).
+/// again, and no second start event.
 #[test]
 fn skill_call_during_an_open_evaluation_says_continue_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -320,7 +317,7 @@ fn skill_call_during_an_open_evaluation_says_continue_it() {
     assert_eq!(starts_created(&db), 1);
 }
 
-/// F16: `/t-eval` and `/thor-eval` are the same signal, and so is a name the
+/// `/t-eval` and `/thor-eval` are the same signal, and so is a name the
 /// owner listed beside the store.
 #[test]
 fn both_command_names_start_one() {
@@ -341,7 +338,7 @@ fn both_command_names_start_one() {
     }
 }
 
-/// G13.1: the owner's typed command starts an evaluation whether or not one
+/// The owner's typed command starts an evaluation whether or not one
 /// is due; the log holds one start event whose frozen judgement list equals
 /// the ids in the note. Typing it again keeps the open one.
 #[test]
@@ -378,12 +375,21 @@ fn agent_id_prompt_starts_nothing() {
     let sandbox = Sandbox::new();
     let cwd = sandbox.project_dir("proj");
     EventStore::new(&db).unwrap();
+    {
+        let mut store = EventStore::open_existing(&db).unwrap();
+        fired_rule(&mut store, "seen-here", "proj", "s1", AFTER);
+    }
     let mut from_agent = prompt("s1", &cwd, "/t-eval");
     from_agent["agent_id"] = serde_json::json!("a1");
     let note = context(&run_hook(&db, from_agent, &sandbox));
     assert!(!note.contains("evaluation of"), "{note}");
     run_hook(&db, prompt("s1", &cwd, "Fix the Decline button. End with /thor-eval."), &sandbox);
     assert!(start_events(&db).is_empty());
+
+    // Control: the owner typing the same command in this store starts one.
+    let typed = context(&run_hook(&db, prompt("s1", &cwd, "/t-eval"), &sandbox));
+    assert!(typed.contains("The evaluation of 'proj' started"), "{typed}");
+    assert_eq!(starts_created(&db), 1);
 }
 
 /// The old handover file is never read again: one planted beside the store -
@@ -438,7 +444,7 @@ fn a_planted_handover_sidecar_changes_nothing() {
     assert_eq!(only_start(&db, "s1"), start);
 }
 
-/// R14.8 (F10): the hook that started an evaluation was killed after the
+/// The hook that started an evaluation was killed after the
 /// start record and before the batch record. A filing attempted in between
 /// is refused with the "still deciding" sentence; the session's next Stop
 /// finishes THOR's pass, writes the batch record and shows the start note.

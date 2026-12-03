@@ -217,9 +217,12 @@ fn the_outcome_is_the_same_from_any_working_folder() {
     let f = fixture();
     let from_scratch = stdout(&serve_in(&f.db, &f.scratch, &["retest", "--id", "co-rule"]));
     let from_beta = stdout(&serve_in(&f.db, &f.beta, &["retest", "--id", "co-rule"]));
-    let from_temp = stdout(&serve_in(&f.db, &std::env::temp_dir(), &["retest", "--id", "co-rule"]));
+    let elsewhere = f._tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let from_elsewhere = stdout(&serve_in(&f.db, &elsewhere, &["retest", "--id", "co-rule"]));
+    assert!(from_scratch.contains("verdict: rule track, proven"), "fixture sanity: {from_scratch}");
     assert_eq!(from_scratch, from_beta);
-    assert_eq!(from_scratch, from_temp);
+    assert_eq!(from_scratch, from_elsewhere);
 }
 
 #[test]
@@ -246,9 +249,12 @@ fn no_event_is_ever_stamped_teeth_probe() {
         vec!["retest", "--id", "f-rule", "--apply"],
         vec!["retest", "--all", "--apply"],
     ] {
-        let _ = serve_in(&f.db, &f.scratch, &args);
+        let out = serve_in(&f.db, &f.scratch, &args);
+        assert!(out.status.code().is_some_and(|code| code <= 4), "{args:?} ran: {out:?}");
     }
-    assert!(!events(&f.db).iter().any(|e| e.actor == model::store::TEETH_PROBE_ACTOR));
+    let all = events(&f.db);
+    assert!(all.iter().any(|e| e.actor == "retest"), "control: the applied runs wrote their events");
+    assert!(!all.iter().any(|e| e.actor == model::store::TEETH_PROBE_ACTOR));
 }
 
 #[test]

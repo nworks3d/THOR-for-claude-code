@@ -110,11 +110,10 @@ pub(crate) fn served_in(store: &mut EventStore, project: &str, session: &str, da
     serve::deliver::record_delivery(store, session, session, serve::usefulness::ASSISTANT_DELIVERY_ACTOR, &at, &[id]);
 }
 
-/// R17.1 (EV B8): S1 works 40 minutes in the project (a hook event every two
-/// minutes), then S2 works 25. Neither session reaches an hour, the project
-/// does: S1's Stops stay quiet (40 project minutes), S2's first Stop is free
-/// (Q10), and S2's next Stop holds the turn. Driven through the real hook,
-/// with the sidecar aged two minutes between events.
+/// S1 works in the project, then S2 does (a hook event every quarter of an
+/// hour, the sidecar aged between events so the work clock sees the gaps).
+/// Neither session reaches the first-evaluation hour, the project does: S1's
+/// Stops stay quiet, S2's first Stop is free, and S2's next Stop holds the turn.
 #[test]
 fn two_short_sessions_add_up() {
     let dir = tempfile::tempdir().unwrap();
@@ -124,19 +123,24 @@ fn two_short_sessions_add_up() {
     drop(EventStore::new(&db).unwrap());
     listed_item(&db, "fxp");
     let (s1, s2) = (uuid(1), uuid(2));
-    for _ in 0..=20 {
+    // Every gap stays under the pause after which work stops counting.
+    let gap_secs = 15 * 60;
+    assert!(gap_secs < serve::usefulness::EVAL_PAUSE_MINUTES * 60);
+    let first_work_secs = serve::usefulness::EVAL_FIRST_WORK_MINUTES * 60;
+    for _ in 0..3 {
         run_hook(&db, &pretooluse_payload(&s1, &fxp), &sandbox);
-        age_sidecar(&db, 120);
+        age_sidecar(&db, gap_secs);
     }
-    assert!(!is_block(&run_hook(&db, &stop_payload(&s1, &fxp), &sandbox)), "S1 alone: 40 minutes");
+    assert!(!is_block(&run_hook(&db, &stop_payload(&s1, &fxp), &sandbox)), "S1 alone: under the first hour");
     assert!(!is_block(&run_hook(&db, &stop_payload(&s1, &fxp), &sandbox)), "S1 alone, again");
-    for _ in 0..=12 {
+    for _ in 0..3 {
         run_hook(&db, &pretooluse_payload(&s2, &fxp), &sandbox);
-        age_sidecar(&db, 120);
+        age_sidecar(&db, gap_secs);
     }
     let state = serve::usefulness::project_eval_state(&db, Some("fxp"));
-    assert!(state.work.accrued_secs >= 64 * 60, "the project's clock holds both: {:?}", state.work);
-    assert!(state.sessions[&s2].accrued_secs < 30 * 60, "S2's own: {:?}", state.sessions[&s2]);
+    assert!(state.work.accrued_secs >= first_work_secs, "the project's clock holds both: {:?}", state.work);
+    assert!(state.sessions[&s1].accrued_secs < first_work_secs, "S1's own: {:?}", state.sessions[&s1]);
+    assert!(state.sessions[&s2].accrued_secs < first_work_secs, "S2's own: {:?}", state.sessions[&s2]);
     let first = run_hook(&db, &stop_payload(&s2, &fxp), &sandbox);
     assert!(!is_block(&first), "S2's first Stop is never held: {first}");
     let second = run_hook(&db, &stop_payload(&s2, &fxp), &sandbox);
@@ -144,7 +148,7 @@ fn two_short_sessions_add_up() {
     assert!(second.contains("every session together"), "the ask names the project's clock: {second}");
 }
 
-/// G17.3 (F14): a session with four minutes of its own work in an overdue
+/// A session with four minutes of its own work in an overdue
 /// project is never held, on any Stop; the next session, with twelve, is held
 /// at its second Stop.
 #[test]
@@ -166,7 +170,7 @@ fn a_session_without_ten_minutes_of_its_own_is_never_held() {
     assert!(is_block(&run_hook(&db, &stop_payload(&next, &fxp), &sandbox)), "its second Stop is held");
 }
 
-/// G17.1 second half (Q10): a brand-new session's first Stop in a project
+/// A brand-new session's first Stop in a project
 /// that is already due is never held; its second Stop is.
 #[test]
 fn first_stop_of_a_session_is_never_held() {
@@ -200,7 +204,7 @@ fn first_stop_of_a_session_is_never_held() {
     assert!(is_block(&out), "two turns in its transcript: a zeroed Stop count frees nothing: {out}");
 }
 
-/// R17.4 (D11): the ask follows the work, not the folder - S2 worked 25
+/// The ask follows the work, not the folder: S2 worked 25
 /// minutes in fxp (the project is due), then its folder moved into gamma,
 /// a project with no debt: its next Stop still asks for fxp, and says so. A
 /// move into a folder of no project does not silence it either.
@@ -223,7 +227,7 @@ fn the_ask_follows_the_work_not_the_folder() {
     assert!(is_block(&elsewhere) && elsewhere.contains("evaluation of 'fxp' is still open"), "{elsewhere}");
 }
 
-/// G17.5 (D11): a session that worked only in its folder's own project is
+/// A session that worked only in its folder's own project is
 /// asked about that project only, exactly as before - no line about another
 /// project.
 #[test]
@@ -241,7 +245,7 @@ fn a_session_in_its_own_project_is_asked_about_that_project_only() {
     assert!(!out.contains("this folder belongs to"), "{out}");
 }
 
-/// G17.1 first half (D12): S1 holds an open evaluation start ten minutes old
+/// S1 holds an open evaluation start ten minutes old
 /// and gave a verdict two minutes ago: S2's Stop is not held - one line says
 /// where the evaluation runs.
 #[test]
@@ -267,8 +271,7 @@ fn a_running_evaluation_elsewhere_is_not_asked_twice() {
     assert!(out.contains(&format!("[THOR] the evaluation of fxp is running in session {s1}")), "{out}");
 }
 
-/// R17.2 (EV B8): the sidecar's minutes zeroed for S2
-/// between Stops. S2's own transcript shows 25 minutes of work in the
+/// The sidecar's minutes are zeroed for S2 between Stops. S2's own transcript shows 25 minutes of work in the
 /// project, so the ask still lands: with the project's clock intact the
 /// transcript restores S2's own minutes; with the project's zeroed too, the
 /// weekly floor (log activity, no valid evaluation) makes it due.
@@ -307,12 +310,11 @@ fn zeroed_sidecar_is_overruled_by_the_transcript() {
     assert!(is_block(&out) && out.contains("(the weekly floor)"), "{out}");
 }
 
-/// R17.6 (D13): the project's minutes zeroed; S2 has 12 minutes of its own
-/// (under the hour, so the clock alone would not ask); the log shows fxp
-/// activity on three of the last seven days and the newest valid evaluation
-/// is eight days old: S2's second Stop is held. G17.4: with no activity in
-/// the last seven days, or a valid evaluation three days old, the floor
-/// makes nothing due.
+/// The project's minutes are zeroed; S2 has 12 minutes of its own (under the
+/// hour, so the clock alone would not ask); the log shows fxp activity on three
+/// of the last seven days and the newest valid evaluation is eight days old:
+/// S2's second Stop is held. With no activity in the last seven days, or a
+/// valid evaluation three days old, the floor makes nothing due.
 #[test]
 fn zeroed_project_clock_meets_the_weekly_floor() {
     let sandbox = Sandbox::new();
@@ -354,10 +356,4 @@ fn zeroed_project_clock_meets_the_weekly_floor() {
     assert!(!is_block(&quiet), "a valid evaluation three days old: {quiet}");
 }
 
-// ----------------------------------------------------------------
-//
-// NEW-1 (C3): the Response Guard's block returned before the Stop was counted
-// and before the evaluation was asked, and its retry cannot hold the turn - so
-// a session whose replies were always long or had no summary was never asked
-// and its Stops were never counted. The ask now rides with the guard's block,
-// and every first-pass Stop is counted, whoever holds it.
+

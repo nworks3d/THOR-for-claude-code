@@ -6,17 +6,10 @@ fn a_real_session_id_is_used_as_is() {
     assert_eq!(resolve_session_id(&payload), "abc-123");
 }
 
-/// Why: measured against a copy of the live store on
-/// The old fallback was the bare literal `"hook"`, shared by
-/// every call that ever reached it - a scratch probe over a copy of the
-/// real store found 27 distinct items already served under that one
-/// literal session_id, proof this path has fired for real and every
-/// firing landed in the same bucket. Two calls that both lack a
-/// `session_id` must never collide on the value this function hands
-/// back, or `served_ids_in_session` inherits one caller's history for
-/// the other - the exact cross-session leak `judgement_debt`'s own
-/// session filter exists to prevent, just moved into the identity
-/// instead of the filter.
+/// Two calls that both lack a `session_id` never resolve to the same value:
+/// a shared bucket (the bare literal `"hook"` once was one) would let
+/// `served_ids_in_session` hand one caller's history to the other, the
+/// cross-session leak `judgement_debt`'s session filter exists to prevent.
 #[test]
 fn two_payloads_missing_session_id_never_resolve_to_the_same_identity() {
     let missing = serde_json::json!({});

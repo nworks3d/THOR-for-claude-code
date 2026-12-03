@@ -11,7 +11,9 @@ use hook::run_hook;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
-
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
+use bash_payload::bash_payload;
 
 use std::path::{Path, PathBuf};
 
@@ -19,14 +21,7 @@ const FLOW_NOTE: &str = "changelog-with-every-user-visible-change";
 const OTHER_NOTE: &str = "an-ordinary-commit-note";
 
 fn commit_payload(session_id: &str, cwd: &Path) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Bash",
-        "tool_input": { "command": "git commit -m x" },
-    })
-    .to_string()
+    bash_payload(session_id, cwd, "git commit -m x")
 }
 
 fn context_of(out: &str) -> String {
@@ -96,6 +91,7 @@ fn a_folder_that_is_not_a_code_project_is_never_asked() {
     std::fs::write(plain.join(".thor-project"), "kitchen-renovation\n").unwrap();
     let ctx = context_of(&run_hook(&db, &commit_payload("s1", &plain)));
     assert!(!ctx.contains("Shall I keep a changelog"), "{ctx}");
+    assert!(ctx.contains(OTHER_NOTE), "the commit moment fired, so only the question is absent: {ctx}");
 }
 
 #[test]

@@ -1,27 +1,28 @@
-//! The judge reentrancy guard (`serve::reentry`, see its own doc comment and
-//! `JUDGE-TRANSPORT.md`'s "Judge reentrancy" section for the whole hazard
-//! this closes), proven end to end against the real compiled `serve` binary
-//! and the `fake_judge` test fixture's `respawn` mode - the one thing a pure
-//! unit test cannot exercise: a REAL nested process tree, marked the exact
-//! way an actual headless `claude` CLI child session would be.
+//! The judge reentrancy guard (`serve::reentry`; `JUDGE-TRANSPORT.md`'s "Judge
+//! reentrancy" section describes the hazard), proven end to end against the
+//! real compiled `serve` binary and the `fake_judge` fixture's `respawn` mode:
+//! a real nested process tree, marked the way a headless `claude` CLI child
+//! session would be.
 //!
-//! `serve::reentry`'s own unit tests (`serve/src/reentry.rs`) cover the pure
-//! depth/parsing logic; `judge::tests::the_judge_refuses_to_spawn_when_the_
-//! mark_is_already_present` (`serve/src/judge.rs`) covers the judge
-//! transport's own hard refusal in isolation, by mutating this ONE process'
-//! own environment directly. Every test in THIS file instead sets
-//! `THOR_JUDGE_DEPTH` only on a spawned `Command` (never on the test process
-//! itself), so nothing here needs to worry about racing other tests that
-//! happen to run in parallel in the same binary.
+//! `serve/src/reentry.rs` has the unit tests of the depth parsing, and
+//! `serve/src/judge.rs` covers the judge transport's own refusal in isolation.
+//! Every test here sets `THOR_JUDGE_DEPTH` only on a spawned `Command`, never
+//! on the test process, so parallel tests never race on it.
 
 mod common;
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
 #[path = "common/stop_payload.rs"]
 mod stop_payload;
+use bash_payload::bash_payload;
+use prompt_payload::prompt_payload;
 use stop_payload::stop_payload;
 
-use model::item::{Binding, Item, Kind, Severity};
+use model::item::{Binding, Item, Kind, Severity, TargetKind};
 use model::store;
 use std::path::Path;
 use thor_core::event_store::EventStore;
@@ -36,14 +37,17 @@ fn always_rule(id: &str) -> Item {
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: None,
-        // Gate ground 11: a synthetic standing rule has no literal to catch.
-        tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
+        tags: vec![],
         expires: None,
         key: None,
         falsifier: Some("this rule turns out to be wrong for this synthetic fixture".to_string()),
         check: None,
     }
 }
+
+/// The command the orientation of the fixture is bound to.
+const NOTED_COMMAND: &str = "pdftool";
+const DECISION_PROMPT: &str = "from now on always run the linter first";
 
 fn session_start_payload(session_id: &str) -> String {
     serde_json::json!({
@@ -53,30 +57,38 @@ fn session_start_payload(session_id: &str) -> String {
     .to_string()
 }
 
-fn prompt_payload(session_id: &str, text: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "prompt": text,
-    })
-    .to_string()
+fn prompt(cwd: &Path, session_id: &str) -> String {
+    prompt_payload(session_id, cwd, DECISION_PROMPT)
 }
 
-fn pretool_payload(session_id: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "tool_name": "Read",
-        "tool_input": {},
-    })
-    .to_string()
+/// A Bash call to the command the fixture's orientation is bound to.
+fn pretool_payload(cwd: &Path, session_id: &str) -> String {
+    bash_payload(session_id, cwd, &format!("{NOTED_COMMAND} --version"))
+}
+
+/// An orientation bound to [`NOTED_COMMAND`]: an ordinary PreToolUse call to it prints it.
+fn command_note() -> Item {
+    Item {
+        id: "command-note".to_string(),
+        kind: Kind::Orientation,
+        text: "COMMANDNOTE pdftool embeds its fonts".to_string(),
+        bindings: vec![Binding::Target { kind: TargetKind::Command, value: NOTED_COMMAND.to_string() }],
+        severity: None,
+        project: None,
+        tags: vec![],
+        expires: None,
+        key: None,
+        falsifier: Some("command-note turns out to be wrong".to_string()),
+        check: None,
+    }
 }
 
 /// Runs `serve --db <db> hook`, optionally marking the CHILD process (never
 /// this test process) with `THOR_JUDGE_DEPTH`, the same way `judge::
 /// run_judge_command` marks the real judge command it spawns.
 fn run_hook(db: &Path, payload: &str, marked_depth: Option<&str>) -> hook::Ran {
-    let mut call = hook::hook(db);
+    // An inherited mark would turn every unmarked call into a marked one.
+    let mut call = hook::hook(db).current_dir(db.parent().unwrap()).env_remove(JUDGE_DEPTH_ENV);
     if let Some(depth) = marked_depth {
         call = call.env(JUDGE_DEPTH_ENV, depth);
     }
@@ -94,6 +106,7 @@ fn fixture_with_always_rule() -> (tempfile::TempDir, std::path::PathBuf) {
     {
         let mut store = EventStore::new(&db).unwrap();
         store::declare(&mut store, "setup", "setup", "setup", &always_rule("standing-rule")).unwrap();
+        store::declare(&mut store, "setup", "setup", "setup", &command_note()).unwrap();
     }
     (dir, db)
 }
@@ -103,58 +116,59 @@ fn times_served(db: &Path, id: &str) -> usize {
     serve::audit::audit_rows(&store).unwrap().into_iter().find(|r| r.id == id).map(|r| r.stats.times_served).unwrap_or(0)
 }
 
-// --------------------------------------------------------------------------
-
-/// Why: a `serve hook` process that is itself a
-/// descendant of a judge invocation (marked via `THOR_JUDGE_DEPTH`, inherited
-/// exactly the way a real child Claude Code session's own hook process would
-/// be) still injects a standing rule at SessionStart, or still records a
-/// capture debt at UserPromptSubmit - polluting the judge's own context and
-/// the store's own usage statistics, the exact hazard `JUDGE-TRANSPORT.md`'s
-/// "Judge reentrancy" section exists to close.
+/// A `serve hook` process descended from a judge invocation (marked via
+/// `THOR_JUDGE_DEPTH`, inherited the way a child Claude Code session's hook
+/// process inherits it) injects no standing rule at SessionStart, prints no
+/// note at PreToolUse, writes no capture debt at UserPromptSubmit and says
+/// nothing at Stop. The unmarked contrasts are in the tests below.
 #[test]
 fn a_marked_hook_invocation_injects_nothing_and_writes_nothing() {
     let (dir, db) = fixture_with_always_rule();
 
-    // SessionStart: an ordinary, unmarked call injects the standing rule and
-    // records its delivery - proven for contrast in
-    // `an_unmarked_ordinary_hook_invocation_is_completely_unaffected` below.
-    // Marked, it must produce nothing at all.
+    // SessionStart: marked, it produces nothing at all.
     let out = run_hook(&db, &session_start_payload("s1"), Some("1"));
     assert!(out.stdout.is_empty(), "a marked SessionStart must inject nothing, got: {:?}", out.stdout);
     assert_eq!(times_served(&db, "standing-rule"), 0, "a marked SessionStart must never record a delivery");
 
-    // UserPromptSubmit, with a plainly decision-shaped prompt: an ordinary,
-    // unmarked call flags a capture debt (C1) - proven below. Marked, it
-    // must write no marker file at all.
-    let out = run_hook(&db, &prompt_payload("s1", "from now on always run the linter first"), Some("1"));
+    // UserPromptSubmit, with a plainly decision-shaped prompt: marked, it
+    // writes no marker file at all.
+    let out = run_hook(&db, &prompt(dir.path(), "s1"), Some("1"));
     assert!(out.stdout.is_empty(), "a marked UserPromptSubmit must inject nothing, got: {:?}", out.stdout);
     let marker_path = dir.path().join("capture-owed.json");
     assert!(!marker_path.exists(), "a marked UserPromptSubmit must never write a capture marker at all");
 
-    // PreToolUse and Stop: neither surface produces output here either (no
-    // file touched, no debt owed, nothing declared for Stop to judge) - the
-    // point is that the marked process does not even reach far enough to
-    // try, proven together with the exit-status test below.
-    let out = run_hook(&db, &pretool_payload("s1"), Some("1"));
-    assert!(out.stdout.is_empty());
-    let out = run_hook(&db, &stop_payload("s1"), Some("1"));
-    assert!(out.stdout.is_empty());
+    // PreToolUse: a call to the command the note is bound to prints nothing.
+    let out = run_hook(&db, &pretool_payload(dir.path(), "s1"), Some("1"));
+    assert!(out.stdout.is_empty(), "a marked PreToolUse must print nothing, got: {:?}", out.stdout);
+    assert_eq!(times_served(&db, "command-note"), 0, "a marked PreToolUse must never record a delivery");
 }
 
-/// Why: a marked hook invocation is distinguishable
-/// from an ordinary hook call by its EXIT STATUS or stderr - reading as a
-/// crash or a refusal instead of "a hook that had nothing to say", the one
-/// shape every real Claude Code hook (SessionStart, UserPromptSubmit,
-/// PreToolUse, Stop) is allowed to take.
+/// A capture debt an ordinary prompt flagged is left alone by a marked Stop,
+/// and the same Stop unmarked holds the turn for it.
+#[test]
+fn a_marked_stop_leaves_an_owed_capture_debt_alone() {
+    let (dir, db) = fixture_with_always_rule();
+    run_hook(&db, &prompt(dir.path(), "s1"), None);
+    assert!(dir.path().join("capture-owed.json").exists(), "fixture sanity: the debt is owed");
+
+    let marked = run_hook(&db, &stop_payload("s1"), Some("1"));
+    assert!(marked.stdout.is_empty(), "a marked Stop must say nothing, got: {:?}", marked.stdout);
+
+    let unmarked = run_hook(&db, &stop_payload("s1"), None);
+    assert!(unmarked.stdout.contains("NEW durable decision"), "an ordinary Stop holds the turn for the debt: {:?}", unmarked.stdout);
+}
+
+/// A marked hook invocation reads as "a hook that had nothing to say", the
+/// one shape every Claude Code hook may take: exit 0 and an empty stderr, never
+/// a crash or a refusal.
 #[test]
 fn a_marked_hook_invocation_exits_successfully_not_as_an_error() {
-    let (_dir, db) = fixture_with_always_rule();
+    let (dir, db) = fixture_with_always_rule();
 
     for payload in [
         session_start_payload("s1"),
-        prompt_payload("s1", "from now on always run the linter first"),
-        pretool_payload("s1"),
+        prompt(dir.path(), "s1"),
+        pretool_payload(dir.path(), "s1"),
         stop_payload("s1"),
     ] {
         let out = run_hook(&db, &payload, Some("1"));
@@ -174,12 +188,10 @@ fn a_marked_hook_invocation_exits_successfully_not_as_an_error() {
     assert!(out.stdout.is_empty());
 }
 
-/// Why: the guard is meant to fire ONLY for a process
-/// descended from a judge call - an ORDINARY hook invocation, with no
-/// `THOR_JUDGE_DEPTH` in its environment at all (every real Claude Code hook
-/// today, since the judge is not switched on anywhere yet), must behave
-/// EXACTLY as it did before this guard existed. This is the single most
-/// important property in the whole task: invisible in normal operation.
+/// The guard fires only for a process descended from a judge call: an ordinary
+/// hook invocation, with no `THOR_JUDGE_DEPTH` in its environment, injects the
+/// standing rule, records its delivery, prints the command's note and flags a
+/// capture debt.
 #[test]
 fn an_unmarked_ordinary_hook_invocation_is_completely_unaffected() {
     let (dir, db) = fixture_with_always_rule();
@@ -192,23 +204,22 @@ fn an_unmarked_ordinary_hook_invocation_is_completely_unaffected() {
     );
     assert_eq!(times_served(&db, "standing-rule"), 1, "an unmarked SessionStart must still record its delivery");
 
-    let out = run_hook(&db, &prompt_payload("s1", "from now on always run the linter first"), None);
+    let out = run_hook(&db, &pretool_payload(dir.path(), "s1"), None);
+    assert!(out.stdout.contains("COMMANDNOTE"), "an unmarked PreToolUse must still print the note: {:?}", out.stdout);
+
+    let out = run_hook(&db, &prompt(dir.path(), "s1"), None);
     assert!(out.status.success());
     let marker_path = dir.path().join("capture-owed.json");
     assert!(marker_path.exists(), "an unmarked UserPromptSubmit must still flag a capture debt as before");
 }
 
-/// Why: THOR's Stop hook spawns the judge, whose child
-/// session's own Stop hook (simulated here by `fake_judge`'s `respawn` mode -
-/// see its own doc comment in `serve/src/bin/fake_judge.rs`) fires ANOTHER
-/// judge call, unbounded - each level spawning processes and, with a real
-/// hosted model configured, burning real tokens. Proven here against a REAL
-/// process tree, not a mock: the configured "judge" command re-invokes the
-/// real, compiled `serve hook` binary the exact way a nested Claude Code
-/// session's own Stop hook would, feeding it a genuine, owed capture marker
-/// for the SAME session - so without the guard, the inner call would have
-/// every reason to spawn the judge again. The reentrancy guard must stop it
-/// cold at depth 1 instead of letting it recurse.
+/// THOR's Stop hook spawns the judge, whose child session's own Stop hook
+/// (simulated by `fake_judge`'s `respawn` mode, see `serve/src/bin/fake_judge.rs`)
+/// would fire another judge call without end. Here the configured "judge"
+/// command re-invokes the real compiled `serve hook` the way a nested Claude
+/// Code session's Stop hook would, with an owed capture marker for the same
+/// session, so without the guard the inner call would spawn the judge again.
+/// The guard stops it at depth 1.
 #[test]
 fn a_judge_child_that_re_invokes_serve_terminates_instead_of_recursing() {
     let dir = tempfile::tempdir().unwrap();
@@ -239,7 +250,7 @@ fn a_judge_child_that_re_invokes_serve_terminates_instead_of_recursing() {
     // Flag a real, unpaid capture debt for session s1 first - the
     // precondition for the OUTER Stop call below to reach `classify_capture`
     // (and hence the judge) at all.
-    let out = run_hook(&db, &prompt_payload("s1", "from now on always run the linter first"), None);
+    let out = run_hook(&db, &prompt(dir.path(), "s1"), None);
     assert!(out.status.success());
 
     let start = std::time::Instant::now();

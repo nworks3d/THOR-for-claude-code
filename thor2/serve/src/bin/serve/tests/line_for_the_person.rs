@@ -88,6 +88,7 @@ fn the_crowded_place_hold_is_short_and_names_the_calls() {
         .map(|s| s.to_string())
         .collect();
     let text = crowded_hold_text("my-first-rule", "the moment 'commit'", &names);
+    // The hold is meant to fit a short screen: 700 characters is the budget this test pins.
     assert!(text.chars().count() <= 700, "{} chars: {text}", text.chars().count());
     for call in ["revise(id: 'my-first-rule', targets:", "retract(id: 'my-first-rule'", "crowded-on-purpose"] {
         assert!(text.contains(call), "{call}: {text}");

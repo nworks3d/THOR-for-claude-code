@@ -35,18 +35,7 @@ fn base(id: &str, kind: Kind) -> LiveItem {
 /// itself is never matched by `select` (see `binding_matches`'s own doc
 /// comment) and deliberately has no representation here any more.
 fn input_matching_base() -> ServeInput {
-    ServeInput {
-        moments: vec![Action::Configure],
-        targets: vec![],
-        context: String::new(),
-        project: None,
-        command: None,
-        file: None,
-        root: None,
-        shell_call: false,
-        dialect: Default::default(),
-        routes: vec![],
-    }
+    ServeInput { moments: vec![Action::Configure], ..Default::default() }
 }
 
 // ------------------------------------------------------ starter cap

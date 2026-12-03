@@ -125,7 +125,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
     if event.actor == model::store::EVAL_MACHINE_ACTOR {
         return judge_machine_filed(store, event, filed, record);
     }
-    // (1) a THOR call at all: a stamp, a tool call id, a Claude Code session.
+    // The filing is a THOR call at all: a stamp, a tool call id, a Claude Code session.
     let claim = match attest::claim_of(event) {
         Ok(claim) => claim,
         Err(_) if filed_before_checks(store, event) => return invalid(before_checks_words()),
@@ -147,7 +147,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
             "session {session}'s transcript is larger than 64 KB and holds no tool call in a shape THOR can read"
         ));
     }
-    // (1) the three lines: the recorded verification when this Stop (or an
+    // The three attestation lines: the recorded verification when this Stop (or an
     // earlier one) wrote it, else read now.
     let recorded = store.get_events_by_entity(&event.entity_id).ok().and_then(|events| {
         model::store::recorded_write_verdicts(&events).remove(&event.seq)
@@ -165,7 +165,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
         },
     };
     record.agent = agent.clone();
-    // (5) filed_at: the transcript timestamp of the filing call's result.
+    // filed_at: the transcript timestamp of the filing call's result.
     let filed_at = match attest::find_call(&files, &claim.tool_use_id) {
         Found::Call(call) => {
             call.result_times.iter().find(|(text, _)| attest::names_seq(text, event.seq)).map(|(_, at)| at.clone())
@@ -180,7 +180,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
         ));
     };
     record.filed_at = Some(filed_at.clone());
-    // (2) the machine block names N and F; the start record of (S, project)
+    // The machine block names N and F; the start record of (S, project)
     // at N, as the log stood at F.
     let Some(block) = model::gate::machine_block(&filed.text) else {
         return invalid(
@@ -232,7 +232,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
             start.id
         ));
     }
-    // (6) D10, judged by every verification on the log now.
+    // Writes outside the evaluation window, judged by every verification on the log now.
     let written = match model::store::frozen_writes_judged(store, &start, Some(f), None) {
         Ok(written) => written,
         Err(error) => return Validation::Pending(format!("the writes of its window cannot be read yet ({error})")),
@@ -247,7 +247,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
     if let Some((id, seq)) = written.pending.first() {
         return Validation::Pending(format!("the write to '{id}' at log seq {seq} is not verified yet"));
     }
-    // (4) the machine block, byte for byte.
+    // The machine block, byte for byte.
     let expected = format!(
         "{}\n\n{}\n",
         model::store::render_machine_section(&at_filing, &start, f),
@@ -273,7 +273,7 @@ pub(crate) fn judge(store: &EventStore, event: &Event, filed: &Item, root: Optio
              past the filing gate; it first differs at line {line} of its machine section"
         ));
     }
-    // (3) the filing gate, run again on the log as it stood at F.
+    // The filing gate, run again on the log as it stood at F.
     let ctx = FilingContext::new(model::store::INFLIGHT_SEEN, start.clone());
     if let Some(refusal) = model::store::evaluation_filing_refusal(&at_filing, filed, ctx.as_ref()) {
         return invalid(format!(

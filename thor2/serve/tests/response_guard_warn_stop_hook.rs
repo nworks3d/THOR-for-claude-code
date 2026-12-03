@@ -1,30 +1,31 @@
-//! Wires `respond::guard_verdict`'s WARN tier into `hook_once`'s `Stop` arm -
-//! end to end, through the real compiled `serve hook` binary, the same
-//! discipline every sibling Stop-hook test file in this directory uses
-//! (`response_guard_stop_hook.rs` for BLOCK, `capture_guard_hook.rs` /
-//! `capture_guard_self_adjudicate.rs` for Lane C, `stale_guard_stop_hook.rs`
-//! for the maintenance guard).
+//! Wires `respond::guard_verdict`'s WARN tier into `hook_once`'s `Stop` arm,
+//! end to end through the real compiled `serve hook` binary, like the sibling
+//! Stop-hook test files (`response_guard_stop_hook.rs` for BLOCK,
+//! `capture_guard_hook.rs` / `capture_guard_self_adjudicate.rs` for the capture
+//! check, `stale_guard_stop_hook.rs` for the maintenance guard).
 //!
-//! Why: before this wiring, a
-//! rulebook rule could carry `"tier":"warn"` and `respond::guard_verdict`
-//! would faithfully compute its text into `GuardVerdict::warn_reason` - and
-//! then nothing ever read that field. The tier looked like a real capability
-//! and was not one. Each test below is named after one way that could still
-//! go wrong even once something DOES read it: the warn could leak into a
-//! block, or it could swallow/delay a block that should have fired after it,
-//! or a block could stop being immediate once the warn path exists alongside
-//! it, or the ordinary untiered case could regress.
+//! A rulebook rule can carry `"tier":"warn"`, and the Stop hook reads the text
+//! of its warning. Each test pins one way that wiring could go wrong: the warn
+//! leaks into a block, it swallows or delays a block that should fire after
+//! it, a block stops being immediate, or the ordinary untiered rule regresses.
 //!
-//! All rulebook text and prompt/reply text here is generic and synthetic,
-//! never copied from a real session, matching this workspace's own stance on
-//! test fixtures (see `capture_guard_self_adjudicate.rs`'s own doc comment).
+//! All rulebook text and prompt/reply text here is generic and synthetic.
 
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
-use hook::run_hook;
+#[path = "common/prompt_payload.rs"]
+mod prompt_payload;
+use prompt_payload::prompt_payload;
 
 use std::path::Path;
+
+/// The stdout of one `serve hook` run in the store's own folder: the Stop
+/// payloads here carry no `cwd`, so the folder the process runs in must not be
+/// the repository the tests were started from.
+fn run_hook(db: &Path, payload: &str) -> String {
+    hook::hook(db).current_dir(db.parent().unwrap()).run(payload).stdout_clean()
+}
 
 fn stop_payload(session_id: &str, last_assistant_message: &str, already_fired: bool) -> String {
     serde_json::json!({
@@ -48,29 +49,17 @@ fn subagent_stop_payload(session_id: &str, last_assistant_message: &str) -> Stri
     .to_string()
 }
 
-/// Drives Lane C's C1 (`UserPromptSubmit`) with a real, decision-shaped
-/// prompt, so `capture_stop_check` finds a genuine unpaid debt at Stop - the
-/// exact phrase `capture_guard_self_adjudicate.rs`'s own
-/// `the_default_mode_blocks_once_on_an_owed_capture_with_nothing_configured_at_all`
-/// already proves trips the compiled-in narrow trigger default under the
-/// default (nothing-configured) `SelfAdjudicate` mode.
+/// Sends a real, decision-shaped prompt through `UserPromptSubmit`, so
+/// `capture_stop_check` finds an unpaid capture debt at Stop. The phrase trips
+/// the compiled-in narrow trigger under the default (nothing-configured)
+/// `SelfAdjudicate` mode, as `capture_guard_self_adjudicate.rs` proves.
 fn flag_a_real_capture_debt(db: &Path, session_id: &str, cwd: &Path) {
-    let payload = serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "prompt": "from now on always run the linter first",
-    })
-    .to_string();
-    run_hook(db, &payload);
+    run_hook(db, &prompt_payload(session_id, cwd, "from now on always run the linter first"));
 }
 
-/// Write `absent-guard-stale.json` directly beside the store, with exactly
-/// one outstanding entry - the same fixture shape and the same isolation
-/// choice `stale_guard_stop_hook.rs`'s own `write_stale_sidecar` uses (the
-/// staleness sidecar is written directly rather than through a real
-/// PreToolUse write that goes stale, so this file's tests are about the
-/// Stop-time ordering, not about how an entry gets into the sidecar).
+/// Writes `absent-guard-stale.json` directly beside the store, with exactly
+/// one outstanding entry, the way `stale_guard_stop_hook.rs` does: these tests
+/// are about the Stop-time ordering, not about how an entry gets into the sidecar.
 fn write_stale_sidecar(dir: &Path, id: &str) {
     let sidecar = serde_json::json!({
         id: {
@@ -90,12 +79,10 @@ fn fresh_store(dir: &Path) -> std::path::PathBuf {
     db
 }
 
-// `owner_reading_only: true` because this rule is squarely about the SHAPE
-// of a reply for the owner's own reading (a tone he finds too directive) -
-// see `a_pending_warn_never_reaches_a_subagents_stop` below, and
-// `serve/src/respond/verdict.rs`'s own "reader scope" doc comment (above
-// `evaluate_opt_in`) for the field this fixture exists to prove against the
-// real compiled binary.
+// `owner_reading_only: true` because this rule is about the shape of a reply
+// for the owner's own reading (a tone he finds too directive); see
+// `a_pending_warn_never_reaches_a_subagents_stop` below and the "reader scope"
+// doc comment above `evaluate_opt_in` in `serve/src/respond/verdict.rs`.
 const WARN_ONLY_RULEBOOK: &str = r#"[
   {"id":"prefer-warn","tier":"warn","owner_reading_only":true,
    "any_of":["ik zou liever dit anders zien"],"none_of":["any_of"],
@@ -114,39 +101,23 @@ const UNTIERED_RULEBOOK: &str = r#"[
    "reminder":"no tier key at all, must still block"}
 ]"#;
 
+const UNMARKED_WARN_RULEBOOK: &str = r#"[
+  {"id":"unmarked-warn","tier":"warn",
+   "any_of":["ik zou liever dit anders zien"],"none_of":["any_of"],
+   "reminder":"this rule declares no owner_reading_only key at all"}
+]"#;
+
 const WARN_MESSAGE: &str = "ik zou liever dit anders zien, maar het is jouw project.";
 
 // -------------------------------------------------------------------- warn
 
-/// Why: a rule marked `tier: "warn"` fires and its text
-/// is simply lost - the exact gap this task exists to close. A matching
-/// reply with nothing else pending must produce visible text, on the `Stop`
-/// event, that carries no `"decision"` key at all (see `HookOutput::Warn`'s
-/// own doc comment in `serve/hook_output.rs` for why that specific absence is the whole
-/// safety argument for this shape).
-#[test]
-fn a_warn_tier_rule_produces_visible_text_and_does_not_block() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = fresh_store(dir.path());
-    std::fs::write(dir.path().join("guard-response-rulebook.json"), WARN_ONLY_RULEBOOK).unwrap();
-
-    let out = run_hook(&db, &stop_payload("s1", WARN_MESSAGE, false));
-    let v: serde_json::Value =
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected JSON output, got {out:?}: {e}"));
-
-    assert!(v.get("decision").is_none(), "a warn must never carry a \"decision\" key: {out}");
-    assert!(v.get("hookSpecificOutput").is_none(), "a warn must never carry model context: {out}");
-    let text = v["systemMessage"].as_str().unwrap_or_else(|| panic!("expected a string systemMessage: {out}"));
-    assert!(text.contains("preference"), "{text}");
-}
-
-/// Why: a Stop warn that carried
-/// `hookSpecificOutput.additionalContext` made Claude Code CONTINUE the
-/// conversation ("The conversation continues so Claude can act on the
-/// feedback"), so a notice that said "this Stop does not hold the turn" held
-/// it anyway, once per Stop, until Claude Code overrode the hook after 9. A
-/// warn is for the owner: a top-level `systemMessage` only, never model
-/// context, never a `"decision"` key.
+/// A rule marked `tier: "warn"` that matches a reply, with nothing else pending,
+/// produces visible text on the `Stop` event that carries no `"decision"` key
+/// (see `HookOutput::Warn` in `serve/hook_output.rs`). A warn is for the owner:
+/// a top-level `systemMessage` only, never `hookSpecificOutput.additionalContext`
+/// (at Stop that continues the conversation, so a notice that says "this Stop
+/// does not hold the turn" would hold it anyway). It is also the main-session
+/// control of the subagent tests below.
 #[test]
 fn a_warn_emits_a_top_level_system_message_and_never_carries_additional_context() {
     let dir = tempfile::tempdir().unwrap();
@@ -165,10 +136,8 @@ fn a_warn_emits_a_top_level_system_message_and_never_carries_additional_context(
     assert!(system_message.contains("preference"), "{system_message}");
 }
 
-/// Why: a warn-tier match at Stop silently eats a real,
-/// unpaid Lane-C capture debt instead of merely riding along in front of it -
-/// the ordering guarantee this task's whole wiring exists to keep for the
-/// capture check specifically.
+/// A warn-tier match at Stop does not eat an unpaid capture debt: the capture
+/// check still blocks in the same Stop call.
 #[test]
 fn a_warn_does_not_suppress_a_later_capture_guard_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -186,9 +155,9 @@ fn a_warn_does_not_suppress_a_later_capture_guard_block() {
     );
 }
 
-/// Same guarantee, proven for the OTHER surface that sits after the Response
-/// Guard in the `Stop` arm: the stale-rule maintenance guard. A warn must
-/// neither suppress nor merely delay its block past this same Stop call.
+/// The same guarantee for the other surface after the Response Guard in the
+/// `Stop` arm, the stale-rule maintenance guard: a warn neither suppresses
+/// nor delays its block past this Stop call.
 #[test]
 fn a_warn_does_not_delay_the_maintenance_guards_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -205,15 +174,11 @@ fn a_warn_does_not_delay_the_maintenance_guards_block() {
 
 // ------------------------------------------------------------------- block
 
-/// Why: introducing the warn path anywhere weakens the
-/// existing guarantee that a BLOCK returns immediately - either by letting a
-/// later surface's block overwrite or merge with it, or by letting Lane C /
-/// the maintenance guard run at all when they should never even be reached.
-/// Both the capture guard and the maintenance guard are armed here so either
-/// would ALSO block if reached; the capture marker's raw bytes are compared
-/// before and after to prove `capture_stop_check` never even ran (it
-/// rewrites that file on every real invocation - see its own doc comment),
-/// not merely that its text lost some race.
+/// A BLOCK returns immediately: a later surface's block neither overwrites nor
+/// merges with it, and the capture and maintenance guards are never reached.
+/// Both are armed here, so either would also block if reached; the capture
+/// marker's raw bytes are compared before and after to prove
+/// `capture_stop_check` never ran (it rewrites that file on every invocation).
 #[test]
 fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
     let dir = tempfile::tempdir().unwrap();
@@ -222,7 +187,7 @@ fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
 
     flag_a_real_capture_debt(&db, "s1", dir.path());
     let marker_path = dir.path().join("capture-owed.json");
-    let marker_before = std::fs::read_to_string(&marker_path).expect("C1 must have written a marker");
+    let marker_before = std::fs::read_to_string(&marker_path).expect("the capture debt must have written a marker");
     write_stale_sidecar(dir.path(), "r1");
 
     let out = run_hook(&db, &stop_payload("s1", "dat nooit meer doen, begrepen?", false));
@@ -240,11 +205,9 @@ fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
     );
 }
 
-/// Why: switching `hook_once` from `respond::block_reason`
-/// to `respond::guard_verdict` silently changes behaviour for the ordinary,
-/// untiered rule shape every rulebook shipped before this task actually uses
-/// (`respond/tests/basics.rs`'s own `an_unknown_or_missing_tier_defaults_to_block` proves
-/// the pure default; this proves the WIRING still reaches it).
+/// An ordinary untiered rule still blocks. `respond/tests/basics.rs` proves the
+/// pure default (`an_unknown_or_missing_tier_defaults_to_block`); this proves
+/// the wiring in `hook_once` still reaches it.
 #[test]
 fn a_rule_with_no_tier_still_blocks_exactly_as_today() {
     let dir = tempfile::tempdir().unwrap();
@@ -259,18 +222,12 @@ fn a_rule_with_no_tier_still_blocks_exactly_as_today() {
 
 // ---------------------------------------------------------------- subagent
 
-/// Why: the Response
-/// Guard's rulebook judges the SHAPE of a reply for the OWNER's own reading
-/// (length, a summary first, evidence for a claim). An agent's reply is read
-/// by the MAIN SESSION, not by him, and is judged there - so a rule marked
-/// `owner_reading_only` (WARN_ONLY_RULEBOOK's "prefer-warn" is one) does not
-/// reach a subagent's own Stop, warn tier included, not only block
-/// (`a_block_still_returns_immediately_and_nothing_after_it_runs` above
-/// already covers block; this is the warn tier's own proof). See
-/// `serve/tests/response_guard_subagent_gate.rs`'s own module doc comment
-/// for why only a rule marked this way is exempt, and `JUDGE-TRANSPORT.md`'s
-/// own "Subagent gating" section for the same behaviour documented at the
-/// design level.
+/// The Response Guard's rulebook judges the shape of a reply for the owner's
+/// reading. An agent's reply is read by the main session, so a rule marked
+/// `owner_reading_only` (`prefer-warn` is one) does not reach a subagent's own
+/// Stop, warn tier included. `response_guard_subagent_gate.rs` covers the block
+/// tier and says why only a marked rule is exempt; `JUDGE-TRANSPORT.md`'s
+/// "Subagent gating" section describes the behaviour.
 #[test]
 fn a_pending_warn_never_reaches_a_subagents_stop() {
     let dir = tempfile::tempdir().unwrap();
@@ -281,41 +238,12 @@ fn a_pending_warn_never_reaches_a_subagents_stop() {
     assert!(out.trim().is_empty(), "a subagent's Stop must never carry a Response Guard warn: {out}");
 }
 
-/// The scoping half of the same proof: the SAME rulebook and message, minus
-/// `agent_id`, still reaches the owner's own main session exactly as
-/// `a_warn_tier_rule_produces_visible_text_and_does_not_block` above already
-/// proves - restated here, side by side with the subagent case, so this
-/// file shows the fix is scoped to subagent status and not a silent kill
-/// switch for the warn tier as a whole.
-#[test]
-fn the_owners_own_main_session_still_gets_the_pending_warn() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = fresh_store(dir.path());
-    std::fs::write(dir.path().join("guard-response-rulebook.json"), WARN_ONLY_RULEBOOK).unwrap();
-
-    let out = run_hook(&db, &stop_payload("s1", WARN_MESSAGE, false));
-    let v: serde_json::Value =
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected JSON output, got {out:?}: {e}"));
-    assert!(v.get("decision").is_none(), "a warn must never carry a \"decision\" key: {out}");
-    let text = v["systemMessage"].as_str().unwrap_or_else(|| panic!("expected a string systemMessage: {out}"));
-    assert!(text.contains("preference"), "{text}");
-}
-
-/// Why: an UNMARKED warn-tier rule (no
-/// `owner_reading_only` key at all) must still reach a subagent's own Stop -
-/// the warn tier's own proof of `response_guard_subagent_gate.rs`'s
-/// `a_subagent_reply_that_breaks_an_unmarked_rule_is_still_blocked`, which
-/// only covers the block tier. `claim-no-access-without-checking` and
-/// `ask-user-to-check-or-fetch`, two of the owner's own live honesty rules,
-/// are unmarked exactly like this fixture; this proves that shape survives
-/// end to end for the WARN tier too, not only block.
+/// An unmarked warn-tier rule (no `owner_reading_only` key) still reaches a
+/// subagent's own Stop: the warn tier's counterpart of
+/// `a_subagent_reply_that_breaks_an_unmarked_rule_is_still_blocked` in
+/// `response_guard_subagent_gate.rs`, which covers the block tier.
 #[test]
 fn an_unmarked_warn_tier_rule_still_reaches_a_subagents_stop() {
-    const UNMARKED_WARN_RULEBOOK: &str = r#"[
-      {"id":"unmarked-warn","tier":"warn",
-       "any_of":["ik zou liever dit anders zien"],"none_of":["any_of"],
-       "reminder":"this rule declares no owner_reading_only key at all"}
-    ]"#;
     let dir = tempfile::tempdir().unwrap();
     let db = fresh_store(dir.path());
     std::fs::write(dir.path().join("guard-response-rulebook.json"), UNMARKED_WARN_RULEBOOK).unwrap();
@@ -330,15 +258,11 @@ fn an_unmarked_warn_tier_rule_still_reaches_a_subagents_stop() {
 
 // -------------------------------------------------------- other surfaces
 
-/// Why: giving `Warn` its own top-level `systemMessage`
-/// by editing the wrong match arm in `cmd_hook`, so it leaks onto `Context`
-/// too - the shape `SessionStart`, `UserPromptSubmit` and `PreToolUse` all
-/// still share (see `HookOutput::Context`'s own doc comment). All three
-/// render through that one match arm, so proving it here for `PreToolUse`
-/// (the one this file can trigger with the least fixture, same fixture shape
-/// `hook_fails_open.rs`'s own `the_same_binary_does_print_a_block_when_nothing_is_wrong`
-/// already uses) proves it for all three - this task's own instructions were
-/// to leave that arm untouched.
+/// `Warn` has its own top-level `systemMessage`, and it does not leak onto
+/// `Context`, the shape `SessionStart`, `UserPromptSubmit` and `PreToolUse`
+/// share (see `HookOutput::Context`). All three render through one match arm,
+/// so proving it for `PreToolUse`, the one that needs the least fixture, proves
+/// it for all three.
 #[test]
 fn a_context_surface_still_renders_with_no_system_message() {
     let dir = tempfile::tempdir().unwrap();
@@ -352,8 +276,8 @@ fn a_context_surface_still_renders_with_no_system_message() {
             bindings: vec![model::item::Binding::Moment(intent::Action::Push)],
             severity: Some(model::item::Severity::Irreversible),
             project: None,
-            // Gate ground 11: this file tests the response guard, and the rule
-            // is bound to a moment with no literal to catch.
+            // This file tests the response guard, and the rule is bound to a
+            // moment with no literal to catch.
             tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
             expires: None,
             key: None,
@@ -382,16 +306,6 @@ fn a_context_surface_still_renders_with_no_system_message() {
     assert!(context.contains("never force-push to main"), "{context}");
 }
 
-fn prompt_payload(session_id: &str, cwd: &Path, prompt: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "UserPromptSubmit",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "prompt": prompt,
-    })
-    .to_string()
-}
-
 fn context_of(out: &str) -> String {
     serde_json::from_str::<serde_json::Value>(out.trim())
         .ok()
@@ -399,8 +313,8 @@ fn context_of(out: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A Stop warning is the owner's line at Stop (it may not wake the
-/// model), but the agent still has to learn it. It is queued once and handed
+/// A Stop warning is the owner's line at Stop (it may not wake the model),
+/// but the agent still has to learn it. It is queued once and handed
 /// to the same session as context when its next turn starts - at most three,
 /// never twice, never to another session.
 #[test]
@@ -430,14 +344,19 @@ fn a_stop_warning_reaches_the_agent_at_its_next_prompt_once() {
 
 /// A subagent's Stop warning is never queued for the session: its reply is
 /// read by the session that spawned it, not handed back at the owner's turn.
+/// The rule is unmarked, so the subagent's Stop does warn (the control below
+/// asserts it), and the same warning from a main session is queued
+/// (`a_stop_warning_reaches_the_agent_at_its_next_prompt_once`).
 #[test]
 fn a_subagents_stop_warning_is_not_queued() {
     let dir = tempfile::tempdir().unwrap();
     let db = fresh_store(dir.path());
-    std::fs::write(dir.path().join("guard-response-rulebook.json"), BLOCK_TIER_RULEBOOK).unwrap();
+    std::fs::write(dir.path().join("guard-response-rulebook.json"), UNMARKED_WARN_RULEBOOK).unwrap();
     let cwd = dir.path().join("no-project");
     std::fs::create_dir_all(&cwd).unwrap();
-    run_hook(&db, &subagent_stop_payload("s1", "ok"));
+    let stop = run_hook(&db, &subagent_stop_payload("s1", WARN_MESSAGE));
+    assert!(stop.contains("no owner_reading_only key"), "control: the subagent's Stop does warn: {stop}");
     let next = run_hook(&db, &prompt_payload("s1", &cwd, "something unrelated to anything"));
     assert!(!context_of(&next).contains("At the end of your last turn"), "{next}");
+    assert!(!context_of(&next).contains("no owner_reading_only key"), "{next}");
 }

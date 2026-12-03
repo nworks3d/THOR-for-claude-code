@@ -3,8 +3,7 @@
 //! for that one answer, and nothing else: the call stays an agent's call, so
 //! no memory-upkeep debt of the owner's session is asked of it.
 //!
-//! WHY. An agent's answer is normally read by the session that
-//! spawned it, so the rules about how an answer reads to the owner (short,
+//! An agent's answer is normally read by the session that spawned it, so the rules about how an answer reads to the owner (short,
 //! a plain summary first, no reflexive disclaimers) step aside for it. A local
 //! model's answer is different: the owner reads it himself, in his own chat,
 //! with no session in between. Its conductor calls the Stop hook as an agent
@@ -65,9 +64,9 @@ fn decision(out: &str) -> Option<String> {
     v.get("decision").and_then(|d| d.as_str()).map(str::to_string)
 }
 
-/// Why: a local model's answer, read by the owner
-/// himself, was waved through every rule about how an answer reads to him,
-/// because the call had to carry `agent_id` to stay out of his session's debts.
+/// A local model's answer, read by the owner himself, is held by the rules
+/// about how an answer reads to him, although the call carries `agent_id` to
+/// stay out of his session's debts.
 #[test]
 fn an_agent_answer_the_owner_reads_is_held_by_an_owner_reading_rule() {
     let tmp = tempfile::tempdir().unwrap();

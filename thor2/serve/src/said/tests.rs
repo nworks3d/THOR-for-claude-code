@@ -195,6 +195,7 @@ fn a_project_name_with_a_space_passes_in_every_quoting_form() {
     assert!(!runs_said("serve --db x said --project 'Trade'", "Trade bot"));
     assert!(!runs_said("serve --db x said --project Trade bot", "Trade bot"), "an unquoted space ends the name");
     assert!(!runs_said("serve --db x said --project 'Other bot'", "Trade bot"));
+    assert!(runs_said("serve --db x said --project \"Trade bot", "Trade bot"), "an unterminated quote runs to the end of the command");
     assert!(!runs_said("serve --db x said --project \"Trade bot", "Trade bot x"));
 }
 
@@ -307,6 +308,17 @@ fn a_file_that_grows_between_two_reads_gives_the_full_read_of_the_final_file() {
     assert!(got.list.iter().any(|s| s.text.contains("appended while")) && got.list.iter().any(|s| s.text.contains("second appended")));
 }
 
+/// Reads under an expired deadline until the list is whole; a reader that
+/// never finishes fails the test instead of hanging it.
+fn finish(root: &Path, progress: &mut Progress) -> Collected {
+    for _ in 0..1_000 {
+        if let Some(done) = collect_resumable(root, "demo", T0 - 1, T0 + 1_000_000, Some(Instant::now()), progress) {
+            return done;
+        }
+    }
+    panic!("the read never finished");
+}
+
 #[test]
 fn a_file_replaced_by_a_shorter_or_other_one_is_read_again_from_its_start() {
     let dir = tempfile::tempdir().unwrap();
@@ -322,11 +334,7 @@ fn a_file_replaced_by_a_shorter_or_other_one_is_read_again_from_its_start() {
     // Shorter.
     let lines: Vec<String> = (0..5).map(|i| user(&at(i), &format!("a different short file, message {i} long enough"), "")).collect();
     session(&root, "a", "s1", &mine, &lines);
-    let got = loop {
-        if let Some(done) = collect_resumable(&root, "demo", T0 - 1, T0 + 1_000_000, Some(Instant::now()), &mut progress) {
-            break done;
-        }
-    };
+    let got = finish(&root, &mut progress);
     assert_eq!(got, collect_in_full(&root, "demo", T0 - 1, T0 + 1_000_000));
     assert_eq!(got.list.len(), 5);
     // The same length with other bytes at the start: the guard sees it.
@@ -334,15 +342,11 @@ fn a_file_replaced_by_a_shorter_or_other_one_is_read_again_from_its_start() {
     for _ in 0..3 {
         let _ = collect_resumable(&root, "demo", T0 - 1, T0 + 1_000_000, Some(Instant::now()), &mut progress);
     }
-    let lines: Vec<String> = (0..5).map(|i| user(&at(i), &format!("another short file of equal length {i} long enough"), "")).collect();
+    let lines: Vec<String> = (0..5).map(|i| user(&at(i), &format!("another short file, same bytes: {i} long enough"), "")).collect();
     let before = std::fs::metadata(&key).unwrap().len();
     session(&root, "a", "s1", &mine, &lines);
-    assert!(std::fs::metadata(&key).unwrap().len() >= before);
-    let got = loop {
-        if let Some(done) = collect_resumable(&root, "demo", T0 - 1, T0 + 1_000_000, Some(Instant::now()), &mut progress) {
-            break done;
-        }
-    };
+    assert_eq!(std::fs::metadata(&key).unwrap().len(), before, "fixture: the rewrite has the same size");
+    let got = finish(&root, &mut progress);
     assert_eq!(got, collect_in_full(&root, "demo", T0 - 1, T0 + 1_000_000));
     assert!(got.list.iter().all(|s| s.text.starts_with("another short file")), "{:?}", texts(&got));
 }

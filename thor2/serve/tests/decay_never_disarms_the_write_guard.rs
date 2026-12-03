@@ -71,11 +71,9 @@ fn run_why(db: &Path, cwd: &Path, file: &str) -> String {
 
 /// A real store with one live Rule anchored to `notes.md` (relative to
 /// `dir`), severity `Irreversible`, carrying a still-current `Check::Absent`
-/// forbidding the literal `SECRET` - exactly the fixture the investigation
-/// this file proves was asked for. `notes.md` is created on disk right here
-/// so the anchor's currency actually holds (see
-/// `absent_guard::anchor_is_current`). Returns the store path and the item's
-/// own id.
+/// forbidding the literal `SECRET`. `notes.md` is created on disk right here
+/// so the anchor's currency holds (see `absent_guard::anchor_is_current`).
+/// Returns the store path and the item's own id.
 fn fixture_with_secret_rule(dir: &Path) -> (std::path::PathBuf, String) {
     fixture_rule(dir, true)
 }
@@ -121,12 +119,10 @@ fn mark_noise_twice(db: &Path, id: &str) {
     serve::mark::record_noise(&mut store, "s", "l", "a", "2026-09-08T00:01:00Z", id, None).unwrap();
 }
 
-/// THE MAIN PROOF. Two noise marks, no useful mark since, then a real
-/// PreToolUse `Edit` introducing the exact forbidden literal - through the
-/// real compiled binary, the same one Claude Code's own hook invocation
-/// spawns. If the hypothesised hole were real this would come back empty (or
-/// a plain, non-blocking context render); it comes back a `block` decision
-/// naming the very rule that was twice called noise.
+/// Two noise marks, no useful mark since, then a real PreToolUse `Edit`
+/// introducing the exact forbidden literal, through the real compiled binary.
+/// The answer is a `block` decision naming the very rule that was twice
+/// called noise.
 #[test]
 fn two_noise_marks_since_the_last_useful_one_do_not_disarm_the_write_guard() {
     let dir = tempfile::tempdir().unwrap();
@@ -145,11 +141,9 @@ fn two_noise_marks_since_the_last_useful_one_do_not_disarm_the_write_guard() {
     assert!(reason.contains(&id), "the block must still name the retired rule's own id: {reason}");
 }
 
-/// THE OTHER HALF, so the first test is never mistaken for "decay simply
-/// never fires any more": the SAME two noise marks really do retire a plain
-/// note (one with no check that can refuse) from the informational surface -
-/// `serve why`, run through the same compiled binary, exactly the way a
-/// person standing in `dir` would run it.
+/// The same two noise marks do retire a plain note (one with no check that
+/// can refuse) from the informational surface `serve why`, run through the
+/// same compiled binary the way a person standing in `dir` would run it.
 #[test]
 fn a_plain_note_twice_called_noise_no_longer_appears_in_serve_why() {
     let dir = tempfile::tempdir().unwrap();
@@ -167,9 +161,9 @@ fn a_plain_note_twice_called_noise_no_longer_appears_in_serve_why() {
     );
 }
 
-/// a rule whose check can refuse is never retired from
-/// showing: the guard refuses with it whatever decay does, so a refusal must
-/// not come from a rule the user is never shown.
+/// A rule whose check can refuse is never retired from showing: the guard
+/// refuses with it whatever decay does, so a refusal never comes from a rule
+/// the user is never shown.
 #[test]
 fn a_rule_that_can_refuse_stays_in_serve_why_after_two_noise_marks() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,13 +1,11 @@
-//! RED and GREEN for the door, ported from the prototype that measured it
-//! (neutral names). RED = the real guard must refuse; GREEN = it must let the
-//! call through. Where a case says what the matcher before this module did,
-//! that is read off `head`, a frozen copy of it kept for exactly that purpose.
+//! RED and GREEN for the door: RED = the real guard must refuse; GREEN = it
+//! must let the call through. Where a case says what the matcher before this
+//! module did, that is read off `head`, a frozen copy of that matcher.
 
 use super::*;
 use crate::absent_guard;
 use crate::live::LiveItem;
 use model::item::{Binding, Check, Item, Kind, TargetKind};
-use std::path::Path;
 
 mod compound;
 mod boundaries;
@@ -112,11 +110,18 @@ fn rule(anchors: &[&str], check: Check) -> Vec<LiveItem> {
     vec![LiveItem { id: item.id.clone(), item }]
 }
 
+/// An empty folder that stands for the checkout a call runs in, so no case
+/// depends on the folder the test binary was started from.
+fn empty_root() -> &'static std::path::Path {
+    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| tempfile::tempdir().expect("a temp folder")).path()
+}
+
 /// (HEAD today, the real guard now) for a forbidden rule, in `d`.
 fn fb_in(anchors: &[&str], lits: &[&str], cmd: &str, d: Dialect) -> (bool, bool) {
     let items = rule(anchors, Check::Forbidden { literals: s(lits) });
     let segs = segments(cmd, d);
-    let now = absent_guard::find_command_violation_in(&items, &segs, None, Some(Path::new("."))).is_some();
+    let now = absent_guard::find_command_violation_in(&items, &segs, None, Some(empty_root())).is_some();
     (head::forbidden_refuses(&s(anchors), &s(lits), cmd), now)
 }
 
@@ -143,9 +148,7 @@ const ATTR: &[&str] = &["Co-Authored-By", "Co-authored-by", "Generated with"];
 /// The folder of a call's last `git push` segment, certain and as if every
 /// `cd` took effect.
 fn push_dirs(c: &str) -> (Option<String>, Option<String>) {
-    let segs = segments(c, Dialect::Sh);
-    let s = segs.iter().rev().find(|s| s.head_text().starts_with("git push")).expect("a git push segment");
-    (s.dir.as_deref().map(str::to_string), s.any_cd_dir.as_deref().map(str::to_string))
+    push_dirs_in(c, Dialect::Sh)
 }
 
 /// The folder of a call's last `git push` segment in `d`, certain and as if
@@ -167,8 +170,8 @@ fn ps_words(cmd: &str) -> Vec<String> {
     segments(cmd, Dialect::PowerShell).into_iter().map(|g| g.words.join(" ")).collect()
 }
 
-/// Whether the rule `install-exe-zonder-db-kiest-lege-store` (anchor
-/// `install.exe`, requires `--db`) refuses `cmd`, a PowerShell call.
+/// Whether a rule anchored to `install.exe` that requires `--db` refuses
+/// `cmd`, a PowerShell call.
 fn install_rule_refuses(cmd: &str) -> bool {
     let items = rule(&["install.exe"], Check::Requires { when: "install.exe".to_string(), required: s(&["--db"]), exempt: Vec::new() });
     absent_guard::find_requires_violation(&items, "PowerShell", Some(cmd), cmd).is_some()

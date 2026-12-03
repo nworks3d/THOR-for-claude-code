@@ -59,15 +59,21 @@ fn fixture() -> Fixture {
     Fixture { _dir: dir, db, kitchen, garden, nowhere }
 }
 
-/// What the serve binary printed for one hook payload, run in `cwd` as an
-/// interactive session of the app (`entrypoint`).
+/// What the serve binary printed for one hook payload, run in `cwd` as a
+/// session of kind `entrypoint`. The run must exit 0 and write nothing to
+/// stderr, so a test that expects silence cannot pass on a crashed hook.
 fn hook_raw(f: &Fixture, cwd: &Path, payload: serde_json::Value, entrypoint: &str) -> String {
     let mut payload = payload;
     payload["cwd"] = serde_json::json!(cwd.to_str().unwrap());
     if payload.get("session_id").is_none() {
         payload["session_id"] = serde_json::json!("other-project-test");
     }
-    hook::hook(&f.db).env("CLAUDE_CODE_ENTRYPOINT", entrypoint).current_dir(cwd).run(payload).stdout
+    hook::hook(&f.db)
+        .env("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+        .env_remove(serve::session_start::ATTENDED_ENV)
+        .current_dir(cwd)
+        .run(payload)
+        .stdout_clean()
 }
 
 fn hook(f: &Fixture, cwd: &Path, payload: serde_json::Value) -> String {
@@ -344,7 +350,7 @@ fn the_beginner_flow_gets_no_second_folder_question() {
     // The tidy note gone too, but this very session retracted the setup note: still none.
     {
         let mut store = EventStore::new(&f.db).unwrap();
-        let _ = model::store::retract(&mut store, "s", "l", "fixture", model::store::ORDER_NOTE_ID, "settled", None);
+        model::store::settle_order_note(&mut store, "fixture").unwrap();
     }
     let mut lines = std::fs::read_to_string(&log).unwrap();
     lines.push_str(&serde_json::json!({ "type": "assistant", "message": { "content": [

@@ -1,5 +1,5 @@
 //! Units of THOR's machine pass at an evaluation start (`machine_pass`,
-//! `begin`, `decide`, `resume` - the watertight teeth build): what
+//! `begin`, `decide`, `resume`): what
 //! the machine decides itself, what it hands to the agent, what it leaves to
 //! the owner through its own open points, and how its two writes are ordered
 //! around a time box.
@@ -79,9 +79,9 @@ impl Fx {
     }
 
     /// Close every other session's open evaluation of `project` as
-    /// superseded, the way a start finds one whose session went quiet (step
-    /// 24: one project runs one evaluation at a time). These cases are about
-    /// what one start leaves the next, not about two running at once.
+    /// superseded, the way a start finds one whose session went quiet (one
+    /// project runs one evaluation at a time). These cases are about what one
+    /// start leaves the next, not about two running at once.
     fn quiet_others(&mut self, session: &str, project: &str) {
         let now = crate::time::now_unix();
         for other in model::store::open_evaluation_starts_of_project(&self.store, project, now) {
@@ -97,9 +97,17 @@ impl Fx {
     /// box nothing here runs out of.
     fn start(&mut self, session: &str, project: &str) -> EvaluationStart {
         self.quiet_others(session, project);
-        let began = begin(&self.db, &mut self.store, session, project, "command").unwrap();
+        let began = self.begin(session, project, "command");
         assert!(began.fresh, "a fresh start for {session}");
         decide(&mut self.store, began.start, WIDE)
+    }
+
+    /// `begin` reading the owner's messages from the fixture's own empty
+    /// transcripts folder, never from the real `~/.claude/projects`.
+    fn begin(&mut self, session: &str, project: &str, started_by: &str) -> Started {
+        let transcripts = self.dir.path().join("transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        try_begin_in(&self.db, &mut self.store, session, project, started_by, Some(&transcripts)).ok().unwrap()
     }
 
     fn events_of(&self, id: &str) -> Vec<Event> {

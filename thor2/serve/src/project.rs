@@ -1,10 +1,8 @@
 //! "Which project is this session in", resolved from a filesystem location -
-//! the ONE door the serving crates use for this resolution. Before this
-//! module existed, `serve session-start` and the `hook` channel's SessionStart
-//! branch both required the caller to name the project explicitly (see
-//! `bin/serve.rs`'s old doc comment: "there is no cwd-to-project resolver in
-//! this workspace"); CONTRACT.md's "session start hands back this project's
-//! standing rules" cannot hold without one, so this closes that gap.
+//! the ONE door the serving crates use for this resolution. `serve
+//! session-start` and the `hook` channel's SessionStart branch resolve the
+//! project from the working folder here, which CONTRACT.md's "session start
+//! hands back this project's standing rules" needs.
 //!
 //! Resolution order, cheapest and most explicit first:
 //! 1. A marker file (see [`MARKER_FILE_NAMES`]) directly in the starting
@@ -23,21 +21,20 @@
 //! hyphens, and a plain folder whose own name matches a scope belongs
 //! to it - so a folder never opens a second spelling of a project.
 //!
-//! Steps 2 to 4 exist because both of this module's measured defects had one
-//! shape: an item named a project that resolution could never produce. See
-//! [`MARKER_FILE_NAMES`] and [`git_root`] for the two cases, and
-//! [`orphaned_project_keys`] for the inventory that makes the next one
-//! visible instead of silent.
+//! Steps 2 to 4 exist because an item can name a project that resolution
+//! could never produce. See [`MARKER_FILE_NAMES`] and [`git_root`] for the two
+//! cases, and [`orphaned_project_keys`] for the inventory that makes the next
+//! one visible instead of silent.
 //!
 //! Every step degrades to `None` on anything unreadable (a missing directory,
 //! a permission error) rather than erroring - this is a READ used by an
 //! injection surface (session start), so it must never block and never speak
-//! on failure (R5), exactly like `live::live_items`.
+//! on failure, exactly like `live::live_items`.
 //!
 //! The resolution itself, and the check of a project's registered working
-//! copy, live in `model::checkout` of the two-tracks build (a
-//! rule's settlement, read by the filing gate inside `model::store`, needs the
-//! same judgement the retest makes) and are re-exported here unchanged, so
+//! copy, live in `model::checkout` (a rule's settlement, read by the filing
+//! gate inside `model::store`, needs the same judgement the retest makes) and
+//! are re-exported here unchanged, so
 //! every caller keeps this path. `serve/tests/single_project_resolution.rs`
 //! greps the whole workspace for a second definition and fails if one appears.
 
@@ -126,16 +123,10 @@ fn kept_scopes(store: &thor_core::event_store::EventStore, db: &Path, keep: bool
 ///   project's rules inside another is worse than serving fewer, because a
 ///   rule that does not apply here teaches the reader to skim past the block.
 ///
-/// Why: measured on the live store. Session
-/// start already scoped by project; the moment-of-action surface did not, so
-/// every moment-bound rule in the store competed for that surface's four
-/// slots in every project. The store holds 136 moment-bound rules belonging
-/// to one business project against 66 for this one and 74 global, so a coding
-/// session here was mostly being shown another project's rules - `deploy`
-/// alone had 48 applicable and showed 4. It was caught in the act: writing a
-/// Dockerfile for the NAS drew rules about a website's dev directory, an
-/// admin HTTP route and a production database wipe. Every one of those rules
-/// is correct. Not one of them was about this.
+/// The moment-of-action surface scopes by project the way session start does:
+/// otherwise every moment-bound rule in the store competes for that surface's
+/// four slots in every project, and a session is mostly shown another
+/// project's rules, each correct and none about the task at hand.
 pub fn applies_to(item_project: Option<&str>, session_project: Option<&str>) -> bool {
     match item_project {
         None => true,
@@ -149,12 +140,11 @@ pub fn applies_to(item_project: Option<&str>, session_project: Option<&str>) -> 
 /// (`usefulness::last_project_of_session`). The ONE answer the Stop hook's
 /// debts, the work clock and the hard guards all use.
 ///
-/// THE DODGE THIS CLOSES (D4). The guards used the folder's own answer alone,
-/// so one `cd` into a folder of no project - a scratch folder, a temp dir -
-/// switched off every guard scoped to the project the session was working
-/// in, while the Stop hook and the work clock already kept it. A folder that
-/// resolves to a project still wins, so a session that moves into ANOTHER
-/// project is judged under that project's rules.
+/// A `cd` into a folder of no project (a scratch folder, a temp dir) does not
+/// switch off the guards scoped to the project the session was working in: the
+/// folder's own answer alone would, while the Stop hook and the work clock
+/// keep the project. A folder that resolves to a project still wins, so a
+/// session that moves into ANOTHER project is judged under that project's rules.
 ///
 /// This answer keeps the guards that read only the TEXT of a call (a
 /// command, a requires trigger, an always-forbidden literal). The guards
@@ -162,7 +152,7 @@ pub fn applies_to(item_project: Option<&str>, session_project: Option<&str>) -> 
 /// they resolve against the project's registered checkout, not the folder.
 ///
 /// The fallback reads a sidecar beside the store, which any local process can
-/// write (N3): forging it can drop the fallback or name another project, but
+/// write: forging it can drop the fallback or name another project, but
 /// never overrides a folder that resolves to one. Serving (what a session is
 /// shown) keeps the folder's own answer and does not use this.
 pub fn session_project(db: &Path, session_id: &str, cwd: Option<&Path>) -> Option<String> {
@@ -181,20 +171,18 @@ pub fn session_project(db: &Path, session_id: &str, cwd: Option<&Path>) -> Optio
 /// - Anything else: `checkout_top(cwd)`, which for a folder of no project is
 ///   the folder itself - exactly as before.
 ///
-/// THE HALF OF D4 THIS CLOSES. The path-anchored guards (contains, absent,
-/// absent_all, location) take no project filter: their anchors are resolved
-/// against this root. With the folder as the root, a session that worked in
-/// a checkout and then stood in a scratch folder could Edit or `rm` that
-/// checkout's own files by their absolute path with every one of those
-/// guards off - the fallback project kept only the text guards. With the
-/// registered checkout as the root, the project's real files keep their
-/// guards from anywhere, and a scratch COPY of one of them is no longer
-/// judged as if it were the project's file.
+/// The path-anchored guards (contains, absent, absent_all, location) take no
+/// project filter: their anchors are resolved against this root. With the
+/// folder as the root, a session that worked in a checkout and then stood in
+/// a scratch folder could Edit or `rm` that checkout's files by absolute path
+/// with those guards off. With the registered checkout as the root, the
+/// project's real files keep their guards from anywhere, and a scratch COPY
+/// of one of them is not judged as if it were the project's file.
 ///
 /// Only the registration is trusted for this (`registered_checkout`, the
 /// installer's own events, validated on every read), never the sidecar that
 /// supplied the fallback project: that sidecar is writable by any local
-/// process (N3), so a root read from it could be pointed at a copy. A project
+/// process, so a root read from it could be pointed at a copy. A project
 /// with no valid registration keeps the folder as its root, and so keeps only
 /// its text guards after a drift until its checkout is registered
 /// (`install.exe --register-root --db "<store>"`, run from the checkout).
@@ -219,8 +207,8 @@ pub const REGISTRATION_NOTICE_DAYS: i64 = 7;
 
 /// The one line a session start in `project` shows for
 /// `REGISTRATION_NOTICE_DAYS` after its working copy was registered or moved
-/// (N11: the first registration is first-come, so whoever registered it is
-/// named where the owner looks). `None` outside that window, for a project
+/// (the first registration is first-come, so whoever registered it is named
+/// where the owner looks). `None` outside that window, for a project
 /// with no registration, or one whose time cannot be read.
 pub fn registration_notice(
     store: &thor_core::event_store::EventStore,
