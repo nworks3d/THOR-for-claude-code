@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const DAY: i64 = 86_400;
 /// 00:00:00 UTC.
@@ -153,6 +153,20 @@ fn text_is_decoded_whatever_an_editor_wrote() {
     let be: Vec<u8> = [0xFE, 0xFF].into_iter().chain("STATUS: live".encode_utf16().flat_map(u16::to_be_bytes)).collect();
     assert_eq!(decode_text(&be), "STATUS: live");
     assert_eq!(decode_text(b"plain"), "plain");
+}
+
+#[test]
+fn text_that_is_cut_or_broken_is_decoded_without_a_panic() {
+    // A read cut in the middle of a letter: the odd last byte is dropped.
+    assert_eq!(decode_text(&[0xFF, 0xFE, b'A', 0, b'B']), "A");
+    assert_eq!(decode_text(&[0xFE, 0xFF, 0, b'A', 0]), "A");
+    // Only the byte-order mark, or nothing at all.
+    assert_eq!(decode_text(&[0xFF, 0xFE]), "");
+    assert_eq!(decode_text(b""), "");
+    // An unpaired surrogate becomes the replacement character, and what follows is kept.
+    assert_eq!(decode_text(&[0xFF, 0xFE, 0x00, 0xD8, b'A', 0]), "\u{fffd}A");
+    // Bytes that are no UTF-8 are replaced, not refused.
+    assert_eq!(decode_text(&[b'o', b'k', b' ', 0xFF, 0xFD, b' ', b'e']), "ok \u{fffd}\u{fffd} e");
 }
 
 #[test]
@@ -374,22 +388,43 @@ fn a_folder_that_has_not_changed_is_not_read_again() {
 
 // ----------------------------------------------------- session start
 
-static TEMP_READS: AtomicUsize = AtomicUsize::new(0);
+/// Every folder `counting_temp` has read, so a test counts the reads of its own folder only.
+static TEMP_READS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 fn counting_temp(root: &Path) -> std::io::Result<Vec<TempEntry>> {
-    TEMP_READS.fetch_add(1, Ordering::SeqCst);
+    TEMP_READS.lock().unwrap().push(root.to_path_buf());
     read_temp_folder(root)
 }
 
-fn slow_temp(_: &Path) -> std::io::Result<Vec<TempEntry>> {
-    std::thread::sleep(Duration::from_secs(3));
+fn temp_reads_of(root: &Path) -> usize {
+    TEMP_READS.lock().unwrap().iter().filter(|read| read.as_path() == root).count()
+}
+
+/// What a hung share does: it never answers. The reader waits until the test that
+/// configured the folder has removed it (the test's temporary folder goes at the end
+/// of the test), or for a minute at the most.
+fn hang_until_the_folder_is_gone(root: &Path) {
+    for _ in 0..6_000 {
+        if !root.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn slow_temp(root: &Path) -> std::io::Result<Vec<TempEntry>> {
+    hang_until_the_folder_is_gone(root);
     Ok(Vec::new())
 }
 
-fn slow_tools(_: &Path, _: Option<&str>) -> std::io::Result<ToolsRead> {
-    std::thread::sleep(Duration::from_secs(3));
+fn slow_tools(root: &Path, _: Option<&str>) -> std::io::Result<ToolsRead> {
+    hang_until_the_folder_is_gone(root);
     Err(std::io::Error::other("never answers in time"))
 }
+
+/// A bound on how long a call may take while a reader hangs: the call is cut at its own
+/// limit, so reaching this means it waited for the reader.
+const HANG_GUARD: Duration = Duration::from_secs(20);
 
 fn broken_tools(_: &Path, _: Option<&str>) -> std::io::Result<ToolsRead> {
     Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access is denied"))
@@ -481,17 +516,17 @@ fn a_share_that_does_not_answer_gives_the_old_overview_or_silence() {
     let slow = Readers { temp: slow_temp, tools: slow_tools };
     let limit = Duration::from_millis(250);
 
-    // No cache yet: silent, and quick.
+    // No cache yet: silent.
     let started = Instant::now();
     let silent = START(&db, NOW, true, true, limit, &slow);
-    assert!(started.elapsed() < Duration::from_millis(1500), "waited {:?}", started.elapsed());
+    assert!(started.elapsed() < HANG_GUARD, "waited {:?}", started.elapsed());
     assert_eq!(silent, StartLines::default());
 
-    // With a cache from an earlier day: the old answer, said to be old, and quick.
+    // With a cache from an earlier day: the old answer, said to be old.
     START(&db, NOW - 3 * DAY, false, true, HOOK_READ_LIMIT, &READERS);
     let started = Instant::now();
     let stale = START(&db, NOW, true, true, limit, &slow);
-    assert!(started.elapsed() < Duration::from_millis(1500), "waited {:?}", started.elapsed());
+    assert!(started.elapsed() < HANG_GUARD, "waited {:?}", started.elapsed());
     let overview = stale.tools_overview.expect("the cached overview");
     let date = &time::iso8601_from_unix(NOW - 3 * DAY)[..10];
     assert!(overview.starts_with(&format!("Helper tools available in {} (list from {date};", tools.display())), "{overview}");
@@ -523,7 +558,6 @@ fn the_temp_notice_comes_once_a_day_and_a_quiet_day_is_not_even_read() {
     make_production(&temp, "2026-10-15_shop_busy", Some("STATUS: in progress"));
     let counting = Readers { temp: counting_temp, ..READERS };
 
-    let before = TEMP_READS.load(Ordering::SeqCst);
     let first = START(&db, NOW, true, true, HOOK_READ_LIMIT, &counting);
     let line = first.temp_notice.expect("the first start of the day says it");
     assert!(line.contains("1 production folder(s) say they may be deleted (2026-10-01_shop_done)"), "{line}");
@@ -532,7 +566,7 @@ fn the_temp_notice_comes_once_a_day_and_a_quiet_day_is_not_even_read() {
 
     let second = START(&db, NOW + 3_600, true, true, HOOK_READ_LIMIT, &counting);
     assert_eq!(second.temp_notice, None, "once a day");
-    assert_eq!(TEMP_READS.load(Ordering::SeqCst) - before, 1, "the second start did not read the folder");
+    assert_eq!(temp_reads_of(&temp), 1, "the second start did not read the folder");
 
     let next_day = START(&db, NOW + DAY + 60, true, true, HOOK_READ_LIMIT, &counting);
     assert!(next_day.temp_notice.is_some(), "a day later it is due again");
@@ -660,7 +694,7 @@ fn doctor_names_a_folder_that_does_not_answer() {
     let slow = Readers { temp: slow_temp, tools: slow_tools };
     let started = Instant::now();
     let lines = doctor_lines(&db, NOW, Duration::from_millis(250), &slow);
-    assert!(started.elapsed() < Duration::from_millis(1500), "waited {:?}", started.elapsed());
+    assert!(started.elapsed() < HANG_GUARD, "waited {:?}", started.elapsed());
     assert_eq!(lines.notes.len(), 2);
     assert!(lines.notes[0].contains("did not answer within 1 second.") && lines.notes[0].contains("network share"), "{:?}", lines.notes);
     assert!(lines.detail[1].contains("did not answer within 1 second"), "{:?}", lines.detail);
