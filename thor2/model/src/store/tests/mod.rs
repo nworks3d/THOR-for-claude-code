@@ -631,31 +631,14 @@ pub(super) fn plain_note(id: &str) -> Item {
 
 pub(super) fn trial_fields(item: &Item, verdict: RecordedVerdict) -> TrialFields {
     TrialFields {
-        v: TRIAL_RECORD_VERSION,
-        fingerprint: fingerprint(item),
-        root: None,
         project: item.project.clone(),
-        head_commit: None,
         candidates: gate::teeth_candidates(item),
         attempts: vec![
             TrialAttempt { form: "git push --force x".to_string(), via: "Bash".to_string(), outcome: AttemptOutcome::Refused },
             TrialAttempt { form: "git push".to_string(), via: "Bash".to_string(), outcome: AttemptOutcome::LetThrough },
         ],
-        corpus: TrialCorpus { reached: 0, whole_hits: 0, cut: 0, stopped_forcing: Vec::new() },
-        clean_failed: Vec::new(),
-        disputes: TrialDisputes { legitimate_calls: Vec::new(), may_change: Vec::new() },
-        accept_refusing: Vec::new(),
-        history: Vec::new(),
-        pending: None,
         a4: gate::unnamed_literals(item),
-        verdict,
-        evidence: Vec::new(),
-        uncommitted: false,
-        parent_rev: None,
-        file_blob: None,
-        a4_old_stock: None,
-        unreached: None,
-        matcher_rev: None,
+        ..TrialFields::fixture(item, verdict)
     }
 }
 
