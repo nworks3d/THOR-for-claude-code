@@ -14,6 +14,8 @@
 //! Same instrument, same reason, as `single_project_resolution.rs`,
 //! `single_normalization.rs` and `model/tests/single_can_fire_definition.rs`.
 
+#[path = "common/rules.rs"]
+mod rules;
 #[path = "common/source_walk.rs"]
 mod source_walk;
 use source_walk::rs_files;
@@ -22,7 +24,7 @@ mod uncommented;
 use uncommented::without_comments;
 
 use intent::Action;
-use model::item::{Binding, Item, Kind, Severity};
+use model::item::{Binding, Item, Severity};
 use serve::input::ServeInput;
 use std::path::Path;
 use thor_core::event_store::{EventKind, EventStore};
@@ -89,17 +91,11 @@ fn the_project_scope_comparison_is_written_out_exactly_once() {
 
 fn note_of(id: &str, project: &str, binding: Binding) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
         text: format!("{id} belongs to project {project}"),
         bindings: vec![binding],
         severity: Some(Severity::HouseStyle),
         project: Some(project.to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("the fixture note turns out to matter".to_string()),
-        check: None,
+        ..rules::rule_item(id, "")
     }
 }
 

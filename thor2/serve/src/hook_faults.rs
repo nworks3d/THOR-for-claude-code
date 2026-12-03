@@ -1,6 +1,6 @@
 //! Hook launch failures, read from Claude Code's own records.
 //!
-//! Why: When Claude Code cannot start a THOR hook (Windows
+//! When Claude Code cannot start a THOR hook (Windows
 //! Smart App Control or an antivirus blocking `serve.exe`, a permission, the
 //! wrong shell), it writes an attachment of type `hook_non_blocking_error`
 //! into the session's transcript and carries on without THOR. Nothing THOR

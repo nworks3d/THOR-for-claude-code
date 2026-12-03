@@ -247,7 +247,7 @@ fn a_redirect_with_no_producer_empties_the_file() {
     assert_eq!(shell_write_targets(": > f"), vec![emptied("f")], "the shell no-op idiom names no producer either");
 }
 
-/// RH1: the redirect of `{ ...; } > f` and `( ... ) > f`
+/// The redirect of `{ ...; } > f` and `( ... ) > f`
 /// belongs to the group, not to a command of its own, and the group's
 /// commands are what write the file - it is rewritten, never emptied.
 #[test]
@@ -335,10 +335,15 @@ fn a_bash_lc_wrapper_is_also_unwrapped() {
 }
 
 #[test]
-fn a_powershell_command_wrapper_is_unwrapped_even_if_the_inner_shape_is_unrecognised() {
-    // Unwrapping succeeds; the inner text just is not one of the POSIX
-    // verbs this function knows, which is an acceptable missed case, not
-    // a wrong answer - see `shell_write_targets`'s own doc comment.
+fn a_powershell_command_wrapper_is_unwrapped_to_the_posix_verb_inside() {
+    assert_eq!(shell_write_targets("powershell -Command \"rm file.txt\""), vec![removed("file.txt")]);
+}
+
+#[test]
+fn a_powershell_verb_that_is_not_a_posix_verb_yields_nothing() {
+    // The inner text is not one of the POSIX verbs this function knows, which
+    // is an acceptable missed case, not a wrong answer - see
+    // `shell_write_targets`'s own doc comment.
     assert_eq!(shell_write_targets("powershell -Command \"Remove-Item file.txt\""), Vec::<ShellWrite>::new());
 }
 
@@ -354,9 +359,9 @@ fn a_status_check_yields_nothing() {
 
 // ------------------------------------- the same segments as every tooth
 //
-// The shapes the old tokenizer missed
-// a space, `$(...)` was never read, and a wrapper was unwrapped only at
-// the head of the line), and the ones that must stay data.
+// Writes are read from the same segments every command tooth reads: a write
+// on its own line, inside `$(...)`, and inside a wrapper that is not at the
+// head of the line are all found, and what is only data stays data.
 
 /// sh form: a newline ends a command, so `rm` is the head of its own line.
 #[test]
@@ -409,8 +414,9 @@ fn a_write_under_sudo_or_by_full_path_is_found() {
     assert_eq!(shell_write_targets("/bin/rm CLAUDE.md"), vec![removed("CLAUDE.md")]);
 }
 
-/// sh form: a file descriptor redirection names no file of its own, and
-/// the redirect target is never a word of the verb it follows.
+/// sh form: a redirect target is a write of its own (the file it names is
+/// rewritten) and never a word of the verb it follows, while an fd
+/// duplication (`2>&1`) names no file at all.
 #[test]
 fn a_redirect_target_is_not_an_argument_of_the_verb() {
     assert_eq!(shell_write_targets("rm a 2>/dev/null"), vec![removed("a"), rewritten("/dev/null")]);

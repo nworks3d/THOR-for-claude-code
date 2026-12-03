@@ -1,4 +1,4 @@
-//! Tests of the ordinary forms of a write, relative paths, the real calls and other spellings of a path.
+//! Tests of the ordinary forms of a write, relative paths, one-line programs and other spellings of a path.
 
 use super::*;
 
@@ -73,34 +73,6 @@ fn the_steps_the_docs_tell_the_assistant_to_take_are_free() {
 fn the_refusal_says_what_to_do_instead() {
     let text = refusal_text();
     assert!(text.contains("install program") && text.contains("tell the person"), "{text}");
-}
-
-/// Not run by default: replays the real-call record of a folder (THOR_REPLAY_DIR holds a
-/// real-calls.jsonl, THOR_REPLAY_STORE and THOR_REPLAY_PROGRAMS name the folders to protect,
-/// THOR_REPLAY_CLAUDE Claude Code's folder) and lists every call this guard would refuse.
-#[test]
-#[ignore]
-fn replay_the_real_calls() {
-    let var = |n: &str| std::env::var(n).unwrap_or_default();
-    let dir = PathBuf::from(var("THOR_REPLAY_DIR"));
-    let g = Protected::new(
-        Some(Path::new(&var("THOR_REPLAY_STORE"))),
-        Some(Path::new(&var("THOR_REPLAY_PROGRAMS"))),
-        &[PathBuf::from(var("THOR_REPLAY_CLAUDE"))],
-    );
-    let calls = crate::corpus::load_calls(&dir.join("thor.db"), crate::time::now_unix() - 5 * 86_400);
-    let (mut total, mut refused, mut refused_ok) = (0, 0, 0);
-    for call in &calls {
-        total += 1;
-        if refusal(&g, &call.tool, Some(&call.input), None).is_some() {
-            refused += 1;
-            if call.ok == Some(true) {
-                refused_ok += 1;
-            }
-            println!("REFUSED ok={:?} {} {}", call.ok, call.tool, call.input.to_string().chars().take(900).collect::<String>());
-        }
-    }
-    println!("calls {total}, refused {refused}, of which ran fine {refused_ok}");
 }
 
 #[test]
@@ -208,23 +180,28 @@ fn other_spellings_of_a_protected_path_are_refused() {
     }
 }
 
+/// An 8.3 short name (`LONGFO~1`) of a folder that exists is read as the folder it stands for.
+/// The short name comes from the file system itself, so the test needs a volume that makes
+/// short names and says so when it does not.
+#[cfg(windows)]
 #[test]
 fn a_short_8_3_name_is_read_as_the_folder_it_stands_for() {
-    let tmp = std::env::temp_dir().join("thor-guard-8dot3-folder-with-a-long-name");
-    let _ = std::fs::create_dir_all(&tmp);
-    let listing = std::process::Command::new("cmd").args(["/c", &format!("for %I in (\"{}\") do @echo %~sI", tmp.display())]).output();
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = dir.path().join("thor-guard-8dot3-folder-with-a-long-name");
+    std::fs::create_dir_all(&tmp).unwrap();
+    // The argument goes to cmd as written: the usual quoting of a Rust argument would escape its quotes.
+    use std::os::windows::process::CommandExt;
+    let listing = std::process::Command::new("cmd").raw_arg(format!("/c for %I in (\"{}\") do @echo %~sI", tmp.display())).output();
     let short = listing.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    // Only when the folder itself got a short name: a temp path such as
-    // C:\Users\RUNNER~1\... already holds a `~` on a volume that makes no
-    // short names, and the listing then echoes its input unresolved.
     let short_path = std::path::Path::new(&short);
     let folder_is_short = short_path.file_name().is_some_and(|n| n.to_string_lossy().contains('~'));
-    if cfg!(windows) && folder_is_short && short_path.is_dir() {
-        let g = Protected::new(Some(&tmp), None, &[]);
-        let input = serde_json::json!({ "command": format!("echo x > {short}\\thor.db") });
-        assert!(refusal(&g, "Bash", Some(&input), None).is_some(), "{short}");
-        let other = serde_json::json!({ "command": format!("echo x > {short}\\notes.txt") });
-        assert!(refusal(&g, "Bash", Some(&other), None).is_none());
-    }
-    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(
+        folder_is_short && short_path.is_dir(),
+        "this volume made no 8.3 name for {tmp:?} (got {short:?}); switch short names on for it with `fsutil 8dot3name set <volume>: 0`"
+    );
+    let g = Protected::new(Some(&tmp), None, &[]);
+    let input = serde_json::json!({ "command": format!("echo x > {short}\\thor.db") });
+    assert!(refusal(&g, "Bash", Some(&input), None).is_some(), "{short}");
+    let other = serde_json::json!({ "command": format!("echo x > {short}\\notes.txt") });
+    assert!(refusal(&g, "Bash", Some(&other), None).is_none());
 }

@@ -63,7 +63,7 @@ pub(crate) fn proof_call(out: &str) -> serde_json::Value {
     })
 }
 
-/// R-copy-1: a copy whose session has the connector's tools - shown by the
+/// A copy whose session has the connector's tools - shown by the
 /// session's own transcript, no address anywhere - is asked the weekly check at
 /// its Stop, with the copy's own instructions, and nothing on the copy's log
 /// changes.
@@ -85,7 +85,7 @@ fn a_copy_stop_asks_the_weekly_check_when_the_session_has_the_connector() {
     assert_eq!(before, after, "the copy's log is untouched");
 }
 
-/// R-copy-2: after the report is filed through the connector, the next Stop
+/// After the report is filed through the connector, the next Stop
 /// hands the session the exact call that sends the proof - once - and the main
 /// machine's verifier accepts that proof for the queued report and refuses it
 /// for a report whose text differs.
@@ -128,7 +128,7 @@ fn a_filed_report_is_handed_the_call_that_sends_its_proof_once() {
     }
 }
 
-/// R-copy-2b: the whole road without a second machine. The real hook hands the
+/// The whole road without a second machine. The real hook hands the
 /// call; the call's arguments are queued the way the connector queues them; the
 /// real drain code (`copy_eval::absorb` and `settle`, which `sync drain` runs)
 /// files the report on a main log, where it counts, with the machine section
@@ -190,9 +190,9 @@ pub(crate) fn copy_asked_before(sent_days_ago: Option<i64>, n: u32) -> String {
     run_hook(&db, &stop_payload(&s, &fxp), &sandbox)
 }
 
-/// Field report a copy asked again one day after its report was
-/// sent, while the report was still queued. A proven report holds the next ask
-/// off for the weekly rhythm; one never proven is asked as before.
+/// A copy is not asked again one day after its report was
+/// sent, while the report was still queued: a proven report holds the next ask
+/// off for the weekly rhythm, and one never proven is asked as before.
 #[test]
 fn a_copy_is_not_asked_again_before_the_weekly_rhythm_after_a_proven_report() {
     let two_days = copy_asked_before(Some(2), 60);
@@ -203,7 +203,7 @@ fn a_copy_is_not_asked_again_before_the_weekly_rhythm_after_a_proven_report() {
     assert!(is_block(&never_proven), "never proven, asked as before: {never_proven}");
 }
 
-/// R-copy-3: a copy with a connector marker is asked even when its session
+/// A copy with a connector marker is asked even when its session
 /// shows no tools yet (the marker is the owner's word that it is wired).
 #[test]
 fn a_copy_with_a_connector_marker_is_asked_without_a_sign_in_the_transcript() {
@@ -214,7 +214,7 @@ fn a_copy_with_a_connector_marker_is_asked_without_a_sign_in_the_transcript() {
     assert!(is_block(&out) && out.contains("mcp__thor__remember"), "{out}");
 }
 
-/// R-copy-3b: a copy with no sign of a connector - nothing wired, and a
+/// A copy with no sign of a connector - nothing wired, and a
 /// session that never used or listed a THOR tool (the words in a prompt prove
 /// nothing) - stays as it was: nothing held, nothing said.
 #[test]
@@ -229,7 +229,7 @@ fn a_copy_with_no_sign_of_a_connector_is_never_held_for_the_weekly_check() {
     assert!(!is_block(&out) && !out.contains("connector") && !out.contains("weekly"), "{out}");
 }
 
-/// R-copy-4: the session start of a copy with a connector marker says in one
+/// The session start of a copy with a connector marker says in one
 /// sentence where its writes go; one without keeps the sentence about the main
 /// machine.
 #[test]

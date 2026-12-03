@@ -30,8 +30,8 @@ fn serve_n(store: &mut EventStore, id: &str, times: usize) {
     }
 }
 
-/// A live evaluation-report Report, correctly tagged and scoped - ground
-/// 21 (`model::gate`) refuses a Report with no project at all except one
+/// A live evaluation-report Report, correctly tagged and scoped: the write
+/// gate (`model::gate`) refuses a Report with no project at all except one
 /// exempt id, so every fixture Report here needs a real project.
 fn declare_report(store: &mut EventStore, id: &str, project: &str, tags: &[&str]) {
     let item = Item {
@@ -48,10 +48,10 @@ fn declare_report(store: &mut EventStore, id: &str, project: &str, tags: &[&str]
         check: None,
     };
     if model::gate::is_evaluation_report(&item) {
-        // An evaluation report is filed only through a THOR tool call
-        // and counts only once the Stop validated it (step
-        // 16): the shared fixture files it for a quiet evaluation of the
-        // project, the way Claude Code files one, and validates it.
+        // An evaluation report is filed only through a THOR tool call and
+        // counts only once the Stop validated it: the shared fixture files it
+        // for a quiet evaluation of the project, the way Claude Code files one,
+        // and validates it.
         let transcripts = tempfile::tempdir().unwrap();
         let session = crate::attest::fixture::SESSION;
         crate::eval_filing::fixture::valid_filing(store, transcripts.path(), session, &item, &format!("toolu_{id}"));
@@ -197,11 +197,10 @@ fn tracking_since_is_set_on_the_first_stop_and_never_moves_after() {
     assert_eq!(second.tracking_since, Some(1_000), "the clock must not restart on a later Stop in the same project");
 }
 
-/// Case: a low debt never clears the clock -
-/// the defect the old ceiling-gated version had by design (falling back
-/// under the ceiling cleared `over_ceiling_since` outright). `owe` below
-/// crosses the old ceiling, and a verdict then drops the
-/// count back to zero; `tracking_since` must not move either time.
+/// A low debt never clears the clock: falling back under a ceiling does not
+/// clear `tracking_since`. `owe` below builds a real backlog, and a verdict
+/// then drops the count back to zero; `tracking_since` must not move either
+/// time.
 #[test]
 fn a_low_or_falling_debt_never_clears_tracking_since() {
     let dir = tempfile::tempdir().unwrap();
@@ -217,20 +216,14 @@ fn a_low_or_falling_debt_never_clears_tracking_since() {
     assert_eq!(dropped.tracking_since, Some(1_000), "a verdict that drops the backlog back down must not clear the clock");
 }
 
-/// Case: an old sidecar carries over as the
-/// clock. A sidecar written carrying the field under
-/// its old name, must still supply the same instant as `tracking_since`
-/// - the whole point of the `serde(alias)` on that field: the clock the
-///   owner's machine already started keeps running under the new name
-///   instead of silently resetting to `None` on the first read after the
-///   upgrade.
+/// An old sidecar carries over as the clock. A sidecar that carries the field
+/// under its old name still supplies the same instant as `tracking_since`: the
+/// `serde(alias)` on that field keeps a clock already started running under
+/// the new name instead of silently resetting it to `None` on the first read.
 ///
-/// ALSO PROVES the same for `asked_count`/`first_asked_since_report`
-/// (added by the fourth rewrite, this file's own "evaluation debt"
-/// section) the OTHER direction: a sidecar entry written before those
-/// two fields existed at all - this exact JSON shape, with neither key
-/// present - must still parse, reading them as their all-default
-/// "nothing asked yet" values rather than a parse failure.
+/// The same sidecar, with neither `asked_count` nor
+/// `first_asked_since_report` in it, still parses and reads them as their
+/// all-default "nothing asked yet" values rather than as a parse failure.
 #[test]
 fn an_old_sidecar_field_name_carries_over_as_tracking_since() {
     let dir = tempfile::tempdir().unwrap();
@@ -281,10 +274,9 @@ fn the_same_report_seen_again_never_restamps_last_evaluation_seen() {
     assert_eq!(again.last_evaluation_seen, first.last_evaluation_seen, "the same report never restamps the clock");
 }
 
-/// Z10, Z11 at the unit level: a report that is only ON FILE - written
-/// past the tool server's gate, the way an older binary leaves one - sets
-/// nothing; and a hand-edited sidecar is put back to what the log says at
-/// the next Stop.
+/// A report that is only ON FILE - written past the tool server's gate, the
+/// way an older binary leaves one - sets nothing; and a hand-edited sidecar is
+/// put back to what the log says at the next Stop.
 #[test]
 fn only_a_valid_report_sets_the_facts_and_an_edited_sidecar_is_overwritten() {
     let dir = tempfile::tempdir().unwrap();
@@ -373,10 +365,8 @@ fn a_report_filed_for_a_different_project_never_silences_this_one() {
 //
 // `record_eval_debt_asked` (called only when the Stop hook actually
 // fires, never on every Stop the way `update_eval_debt_state` above is)
-// and its own reset, (fourth rewrite, this file's own
-// "evaluation debt" section) to replace the retired once-per-session
-// sidecar. Case: "the ask counter increments
-// per blocked turn and resets when a report is seen".
+// and its own reset: the ask counter increments per blocked turn and resets
+// when a report is seen.
 
 #[test]
 fn record_eval_debt_asked_increments_the_count_every_call() {

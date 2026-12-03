@@ -1,15 +1,12 @@
 //! NO JUDGEMENT ASK AND NO RULE-UPKEEP ASK AT A TURN'S END, end to end
 //! through the real compiled `serve hook` binary.
 //!
-//! The owner's "1x per sessie is meer dan voldoende",
-//! "wat ik wil vermijden is dat een sessie nu elk kwartier iets krijgt om te
-//! beoordelen", "liever 1 blok dan random continu lopen zeuren - daar dient de
-//! eval voor". So no Stop holds a turn for the items that fired repeatedly
-//! since they were last judged, nor for the old rules THOR's trial has not
-//! decided: both are asked inside the project's evaluation only (its frozen
-//! judgement list, its batch and its A4 list), at most once per 16 hours per
-//! project. A fact also counts once per SESSION toward the 40 that make a
-//! verdict owed.
+//! No Stop holds a turn for the items that fired repeatedly since they were
+//! last judged, nor for the old rules THOR's trial has not decided: both are
+//! asked inside the project's evaluation only (its frozen judgement list, its
+//! batch and its A4 list), at most once per 16 hours per project. A fact also
+//! counts once per SESSION toward the `JUDGEMENT_DEBT_AFTER` sessions that
+//! make a verdict owed.
 //!
 //! Every test runs the hook with `HOME`/`USERPROFILE` pointed at a throwaway
 //! sandbox. The payloads that must prove the judgement behaviour alone name a
@@ -21,10 +18,14 @@ mod checkout;
 use checkout::marker_checkout as checkout;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/stop_payload.rs"]
+mod shared_stop;
 
 use std::path::{Path, PathBuf};
 
-use model::item::{Binding, Item, Kind, TargetKind};
+use model::item::{Binding, Item, TargetKind};
 use thor_core::event_store::EventStore;
 
 const AFTER: usize = serve::usefulness::JUDGEMENT_DEBT_AFTER;
@@ -51,15 +52,11 @@ fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
     hook::hook(db).home(sandbox.home.path()).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_clean()
 }
 
+/// The shared Stop payload (an empty last message), run in `cwd`.
 fn stop_payload(session_id: &str, cwd: &Path) -> String {
-    serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": session_id,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-        "cwd": cwd.to_string_lossy(),
-    })
-    .to_string()
+    let mut payload: serde_json::Value = serde_json::from_str(&shared_stop::stop_payload(session_id)).unwrap();
+    payload["cwd"] = serde_json::json!(cwd.to_string_lossy());
+    payload.to_string()
 }
 
 fn read_payload(session: &str, cwd: &Path) -> String {
@@ -85,17 +82,10 @@ fn declare_pinned_items(store: &mut EventStore, n: usize, session_id: &str) {
     for i in 0..n {
         let id = format!("pinned-{i:02}");
         let item = Item {
-            id: id.clone(),
-            kind: Kind::Rule,
             text: format!("fixture pinned item number {i}"),
             bindings: vec![Binding::Always],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
             falsifier: Some(format!("fixture pinned item number {i} turns out to be wrong")),
-            check: None,
+            ..rules::rule_item(&id, "")
         };
         model::store::declare(store, "fixture", "fixture", "fixture", &item).unwrap();
         serve::teeth::fixture::decide(store, &id);
@@ -109,17 +99,10 @@ fn declare_trigger_items(store: &mut EventStore, n: usize, session_id: &str) {
     for i in 0..n {
         let id = format!("trigger-{i:02}");
         let item = Item {
-            id: id.clone(),
-            kind: Kind::Rule,
             text: format!("fixture trigger-bound item number {i}"),
             bindings: vec![Binding::Target { kind: TargetKind::Command, value: format!("fixture-trigger-command-{i:02}") }],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
             falsifier: Some(format!("fixture trigger-bound item number {i} turns out to be wrong")),
-            check: None,
+            ..rules::rule_item(&id, "")
         };
         model::store::declare(store, "fixture", "fixture", "fixture", &item).unwrap();
         serve::teeth::fixture::decide(store, &id);
@@ -211,17 +194,10 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
     let db3 = third.path().join("thor.db");
     let mut store = EventStore::new(&db3).unwrap();
     let item = Item {
-        id: id.clone(),
-        kind: Kind::Rule,
         text: "fixture one-session item".to_string(),
         bindings: vec![Binding::Target { kind: TargetKind::Command, value: "fixture-one-session".to_string() }],
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the fixture turns out to be wrong".to_string()),
-        check: None,
+        ..rules::rule_item(&id, "")
     };
     model::store::declare(&mut store, "fixture", "fixture", "fixture", &item).unwrap();
     serve::teeth::fixture::decide(&mut store, &id);
@@ -246,17 +222,12 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
 /// such a rule sits in an older store (the write gate refuses it fresh).
 fn legacy_unanswered(store: &mut EventStore, id: &str, project: &str) {
     let item = Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
         text: format!("probe rule {id} about a costly mistake"),
         bindings: vec![Binding::Moment(intent::Action::Deploy)],
         severity: Some(model::item::Severity::Irreversible),
         project: Some(project.to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the mistake turns out to cost nothing".to_string()),
-        check: None,
+        ..rules::rule_item(id, "")
     };
     let body = serde_json::to_string(&item).unwrap();
     store.append_event("legacy", id, "migration", thor_core::event_store::EventKind::FactCreated, id, None, &body).unwrap();

@@ -163,7 +163,7 @@ fn a_go_is_found_in_a_real_transcript_beside_foreign_lines() {
     assert!(!owner_go_recorded(&db, "another-note", quote, Some(SESSION), now), "another note");
     assert!(!owner_go_recorded(&db, "fixture-note-id", quote, Some("another-session"), now), "another session");
 
-    // THE PROOF IT CAN FAIL: a record that does not hold his message finds no go, whatever the
+    // The control that proves it can fail: a record that does not hold his message finds no go, whatever the
     // transcript says.
     let empty = tempfile::tempdir().unwrap();
     let bare = empty.path().join("thor.db");
@@ -334,7 +334,7 @@ fn the_name_lock_refuses_every_spelling_of_a_write_and_not_a_mere_mention() {
     ] {
         assert!(ps(write), "{write}");
     }
-    // Naming the file is not writing it: the real replay was a script that edits this very source
+    // Naming the file is not writing it: a script that edits this very source
     // file and carries the name in a comment.
     for mention in [
         "python - <<'EOF'\n# the record file is unpin-owner-go.json\nopen('unpin_gate.rs','w').write('x')\nEOF",
@@ -385,7 +385,7 @@ fn a_go_before_a_huge_turn_is_still_found() {
     let transcript = dir.path().join("t.jsonl");
     let big = "x".repeat(1024 * 1024);
     let mut lines = vec![assistant_line("m1", "Shall I unpin note-far?"), user_line("ja, doe maar, haal hem weg")];
-    for n in 0..20 {
+    for n in 0..(crate::attest::TRANSCRIPT_TAIL_BYTES as usize / big.len() + 1) {
         lines.push(serde_json::json!({"type": "assistant", "message": {"id": format!("t{n}"), "content": [{"type": "tool_use", "name": "Bash", "input": {"command": big}}]}}).to_string());
     }
     std::fs::write(&transcript, lines.join("\n") + "\n").unwrap();

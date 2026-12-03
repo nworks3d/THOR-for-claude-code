@@ -4,11 +4,11 @@
 //! project, with a rule that fires, a rule that refuses, and a prompt the
 //! capture guard flags.
 //!
-//! MEASURED (on a copy of a real store): a `--no-record` hook call
-//! still wrote a session line into `eval-debt-state.json` beside the store.
-//! The flag skipped the delivery events and nothing else, so a measurement run
-//! bent the very state (evaluation accrual, watermarks, guard markers) that
-//! maintenance reads.
+//! The flag must skip every write, not only the delivery events: a measurement
+//! run that wrote a session line into `eval-debt-state.json` would bend the
+//! very state (evaluation accrual, watermarks, guard markers) that maintenance
+//! reads. The snapshot covers the whole temporary folder, so a file written
+//! beside the transcript is seen too.
 
 mod common;
 #[path = "common/named.rs"]
@@ -16,8 +16,10 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -49,17 +51,12 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 fn item(id: &str, bindings: Vec<Binding>, severity: Option<Severity>, check: Option<Check>) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
         text: format!("probe rule {id} for the no-record hook run"),
         bindings,
         severity,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("a no-record run turns out to change the store directory".to_string()),
         check,
+        ..rules::rule_item(id, "")
     }
 }
 
@@ -126,17 +123,16 @@ fn session(db: &Path, work: &Path, no_record: bool) -> Vec<String> {
 fn a_no_record_session_leaves_every_file_beside_the_store_byte_identical() {
     let tmp = tempfile::tempdir().unwrap();
     let (db, work) = fixture(tmp.path());
-    let store_dir = db.parent().unwrap().to_path_buf();
-    let before = snapshot(&store_dir);
+    let before = snapshot(tmp.path());
 
     let outs = session(&db, &work, true);
     assert!(outs[0].contains("always-shown"), "fixture sanity: session start shows the pinned rule: {}", outs[0]);
     assert!(outs[2].contains("status-note"), "fixture sanity: the rule on git status fires: {}", outs[2]);
     assert!(outs[3].contains("\"block\""), "fixture sanity: the force push is refused: {}", outs[3]);
 
-    let after = snapshot(&store_dir);
+    let after = snapshot(tmp.path());
     let changed: Vec<&String> = before.keys().chain(after.keys()).filter(|k| before.get(*k) != after.get(*k)).collect();
-    assert!(changed.is_empty(), "--no-record must leave the store directory byte-identical, changed: {changed:?}");
+    assert!(changed.is_empty(), "--no-record must leave every file byte-identical, changed: {changed:?}");
 }
 
 /// The control: the same session WITHOUT the flag does change the directory,

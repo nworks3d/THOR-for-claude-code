@@ -139,7 +139,7 @@ fn json_form_has_the_same_facts() {
     assert_eq!(v["folders"][0]["ordered"], false);
     assert_eq!(v["folders"][1]["ordered"], true);
     assert_eq!(v["folders"][0]["sessions"][0]["prompts"], 2);
-    // The draft in Desktop is gone: only the file that still exists is loose (fix: gone files are dropped).
+    // The draft in Desktop is gone: only the file that still exists is loose.
     assert_eq!(v["loose_files"].as_array().unwrap().len(), 1);
 }
 
@@ -147,13 +147,14 @@ fn json_form_has_the_same_facts() {
 fn many_sessions_are_capped_and_the_rest_counted() {
     let f = Fixture::new();
     let desktop = f.home().join("Desktop");
-    for i in 0..45 {
+    let cap = serve::inventory::MAX_SESSIONS;
+    for i in 0..cap + 5 {
         f.session(&format!("s{i:03}"), &desktop, "2026-04-01", &[user(&format!("question {i}"))]);
     }
     let mut buf = Vec::new();
     let args = inventory_args(&f, &[], &mut buf);
     let (text, _) = serve(&args);
-    assert!(text.contains("listed: 40 (5 left out: 5 not in order, 0 in order)"), "{text}");
+    assert!(text.contains(&format!("listed: {cap} (5 left out: 5 not in order, 0 in order)")), "{text}");
 }
 
 #[test]
@@ -194,6 +195,36 @@ fn digest_reads_cheaply_and_never_shows_a_secret() {
     let long_line = text.lines().find(|l| l.starts_with("PERSON") && l.contains("long")).unwrap();
     assert!(long_line.chars().count() < 700, "{}", long_line.len());
     assert!(text.chars().count() < 21_000);
+}
+
+#[test]
+fn a_digest_of_a_missing_file_or_an_unreadable_one_fails_plainly() {
+    let f = Fixture::new();
+    let missing = f.projects().join("nothing-here.jsonl").display().to_string();
+    let (text, ok) = serve(&["inventory", "--digest", &missing]);
+    assert!(!ok, "a missing transcript must not look like an empty digest: {text}");
+    assert!(!text.contains("panicked"), "{text}");
+
+    // A folder where a transcript is expected cannot be read either.
+    let folder = f.projects().display().to_string();
+    let (text, ok) = serve(&["inventory", "--digest", &folder]);
+    assert!(!ok, "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+}
+
+/// A transcript that cannot be read (here a folder where a file should be) is left out of the
+/// listing; the sessions beside it are still listed and the run does not fail.
+#[test]
+fn a_transcript_that_cannot_be_read_does_not_stop_the_listing() {
+    let f = Fixture::new();
+    let desktop = f.home().join("Desktop");
+    f.session("good1111", &desktop, "2026-05-03", &[user("A readable question")]);
+    std::fs::create_dir_all(f.projects().join("encoded-folder").join("unreadable.jsonl")).unwrap();
+    let mut buf = Vec::new();
+    let args = inventory_args(&f, &[], &mut buf);
+    let (text, ok) = serve(&args);
+    assert!(ok && text.contains("first prompt: A readable question"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
 }
 
 #[test]
@@ -244,16 +275,17 @@ fn the_cap_keeps_unordered_sessions_before_ordered_ones() {
     let desktop = f.home().join("Desktop");
     let repo = f.home().join("dev").join("site");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
-    // Three ordered sessions, NEWER than 42 unordered ones.
+    // Three ordered sessions, NEWER than the unordered ones, which alone overfill the cap by two.
+    let cap = serve::inventory::MAX_SESSIONS;
     for i in 0..3 {
         f.session(&format!("ord{i}"), &repo, "2026-06-01", &[user(&format!("repo question {i}"))]);
     }
-    for i in 0..42 {
+    for i in 0..cap + 2 {
         f.session(&format!("un{i:02}"), &desktop, "2026-04-01", &[user(&format!("desktop question {i}"))]);
     }
     let mut buf = Vec::new();
     let args = inventory_args(&f, &[], &mut buf);
     let (text, _) = serve(&args);
-    assert!(text.contains("listed: 40 (5 left out: 2 not in order, 3 in order)"), "{text}");
+    assert!(text.contains(&format!("listed: {cap} (5 left out: 2 not in order, 3 in order)")), "{text}");
     assert!(!text.contains("repo question"), "no ordered session is listed while unordered ones are left out: {text}");
 }

@@ -18,6 +18,9 @@ use std::path::Path;
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
 
+#[path = "common/rules.rs"]
+mod rules;
+
 const S1: &str = "5e1f0c3a-0000-4000-8000-000000002401";
 const S2: &str = "5e1f0c3a-0000-4000-8000-000000002402";
 const PROJECT: &str = "fxp";
@@ -26,17 +29,11 @@ const PROJECT: &str = "fxp";
 /// leaves it alone and only the judgement list holds it.
 fn noted_rule(store: &mut EventStore, id: &str) {
     let item = Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
         text: format!("Fixture rule {id}: run the demo linter before a release."),
         bindings: vec![Binding::Target { kind: TargetKind::Command, value: format!("demo-lint-{id}") }],
-        severity: None,
         project: Some(PROJECT.to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the demo linter turns out to be optional".to_string()),
-        check: None,
+        ..rules::rule_item(id, "")
     };
     model::store::declare(store, "fixture", "fixture", "fixture", &item).unwrap();
     serve::teeth::fixture::decide(store, id);
@@ -77,17 +74,12 @@ fn reworded_by_s2(store: &mut EventStore, id: &str) -> i64 {
 
 fn report(id: &str) -> Item {
     Item {
-        id: id.to_string(),
         kind: Kind::Report,
         text: "S1 judged its list; one item was settled by the other session.".to_string(),
-        bindings: vec![],
-        severity: None,
         project: Some(PROJECT.to_string()),
         tags: vec![model::store::EVALUATION_REPORT_TAG.to_string()],
-        expires: None,
-        key: None,
         falsifier: None,
-        check: None,
+        ..rules::rule_item(id, "")
     }
 }
 

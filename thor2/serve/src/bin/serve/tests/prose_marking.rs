@@ -23,13 +23,12 @@ fn ranked_command_item(id: &str, check: Option<Check>) -> RankedItem {
 
 // ------------------------------------------------- check's own marking
 
-/// Why: `render_text` is the one shared renderer
-/// for `check`, `hook` and `prompt` alike (see `mark_prohibitions`'s own
-/// doc comment) - marking INSIDE it would leak straight into the hook's
-/// own `additionalContext`, which must never change. `mark_prohibitions`
-/// must therefore only ever ADD a line, never touch one that was already
-/// there: every line `render_text` produced must still be found, whole,
-/// in the marked output, plus the new marker.
+/// `render_text` is the one shared renderer for `check`, `hook` and `prompt`
+/// alike (see `mark_prohibitions`'s own doc comment): marking INSIDE it would
+/// leak straight into the hook's own `additionalContext`, which must never
+/// change. `mark_prohibitions` therefore only ever ADDs a line, never touches
+/// one that was already there: every line `render_text` produced is still
+/// found, whole, in the marked output, plus the new marker.
 #[test]
 fn marking_a_prohibited_item_keeps_every_original_line_and_adds_the_marker() {
     let shown = vec![
@@ -68,15 +67,13 @@ fn a_block_with_no_prohibition_is_returned_unchanged() {
     assert_eq!(before, after, "nothing to mark means nothing added");
 }
 
-/// THE EXACT DEFECT THIS CLOSES: a rule that really would refuse the
-/// command being asked about, but lost its place in the shown block to
-/// heavier items, must not be invisible to `check`'s own prose - a
-/// reader of that prose was told nothing was wrong. Four
-/// heavier, unrelated items fill `MAX_ITEMS`; a fifth, lighter one
-/// carries a real `Forbidden` check matching the command but never makes
-/// the block. The existing block (the four heavier items' own bullets)
-/// must stay byte-for-byte what it always was; the fifth is named
-/// UNDERNEATH it, never inside it.
+/// A rule that really would refuse the command being asked about, but lost its
+/// place in the shown block to heavier items, is not invisible to `check`'s own
+/// prose, which would otherwise tell the reader that nothing is wrong.
+/// `MAX_ITEMS` heavier, unrelated items fill the block; a lighter one carries a
+/// real `Forbidden` check matching the command but never makes the block. The
+/// existing block (the heavier items' own bullets) stays byte-for-byte what it
+/// was; the lighter one is named UNDERNEATH it, never inside it.
 #[test]
 fn a_prohibition_outranked_at_its_own_anchor_is_named_underneath_the_block_instead_of_staying_invisible() {
     let heavier: Vec<RankedItem> = (0..model::item::MAX_ITEMS)

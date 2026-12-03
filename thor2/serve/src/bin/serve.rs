@@ -521,12 +521,12 @@ struct TargetArgs {
     /// shortest form of `--file` below, and the one a new user reaches for
     /// first.
     ///
-    /// Why: A hint this binary must not print for a withheld
-    /// item read "run `serve why`" with nothing after it - not a flag this
-    /// parser accepted. The block now names the hidden ids instead (step
-    /// 29), but this positional stays, so the shortest thing a new user
-    /// actually types - the bare path, no flag remembered - works. Refused together with `--file` (never silently picking one)
-    /// rather than left to guess which wins.
+    /// A hint for a withheld item once read "run `serve why`" with nothing
+    /// after it, which was not a flag this parser accepted. The block now names
+    /// the hidden ids instead, but this positional stays, so the shortest thing
+    /// a new user types - the bare path, no flag remembered - works. Refused
+    /// together with `--file` (never silently picking one) rather than left to
+    /// guess which wins.
     #[arg(value_name = "PATH", conflicts_with = "file")]
     path: Option<String>,
     /// A command about to run (derives its own moments; also a Command doel).
@@ -611,12 +611,11 @@ fn build_input(args: &TargetArgs) -> ServeInput {
 
 fn main() {
     serve::trace::point("process start");
-    // Why: no binary in the workspace
-    // answered `--version` - checked here, before `Cli::parse()`, so this
-    // still answers even if some future required top-level arg would
-    // otherwise make clap's own `#[command(version)]` path harder to reason
-    // about from this one locked call site. See `thor_core::is_version_flag`
-    // for why this reads that shared predicate instead of a local literal.
+    // `--version` is answered here, before `Cli::parse()`, so it still works
+    // even if some future required top-level arg would otherwise make clap's
+    // own `#[command(version)]` path harder to reason about from this one
+    // call site. See `thor_core::is_version_flag` for why this reads that
+    // shared predicate instead of a local literal.
     if std::env::args().any(|a| thor_core::is_version_flag(&a)) {
         println!("{}", serve::version_line("serve"));
         return;

@@ -129,7 +129,7 @@ fn a_route_already_bound_is_not_listed_and_nothing_is_written() {
 /// Host binding that names that port, so the probe no longer lists them
 /// (the binding fires on them).
 #[test]
-fn a_call_the_host_binding_with_a_port_now_reaches_is_not_listed() {
+fn a_call_the_host_binding_with_a_port_reaches_is_not_listed() {
     let store = store_with(&fusion_rule());
     let calls = vec![
         call("c1", 100, "Bash", json!({ "command": format!("curl http://{HOST}/x") })),
@@ -297,16 +297,16 @@ fn a_probe_past_its_deadline_stops_early() {
     assert!(stopped_at.is_none() && gaps.is_empty());
 }
 
-// ------------------------------------------------ B: the extended probe
+// ------------------------------------------------ the extended probe
 
 fn in_folder(id: &str, t: i64, tool: &str, cwd: &str, command: &str) -> CallRow {
     serde_json::from_value(json!({ "k": "c", "id": id, "t": t, "tool": tool, "cwd": cwd, "in": { "command": command } })).unwrap()
 }
 
-fn script_folder(name: &str, content: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("thor-route-probe-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("run.ps1"), content).unwrap();
+/// A folder of its own, removed when the returned guard drops, holding `run.ps1`.
+fn script_folder(content: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("run.ps1"), content).unwrap();
     dir
 }
 
@@ -316,9 +316,9 @@ fn script_folder(name: &str, content: &str) -> PathBuf {
 /// hook already reaches it.
 #[test]
 fn a_script_on_the_disk_is_found_by_its_content_and_labelled_as_reached() {
-    let dir = script_folder("disk", &format!("$u = 'http://{HOST}/create'\n"));
+    let dir = script_folder(&format!("$u = 'http://{HOST}/create'\n"));
     let store = store_with(&fusion_rule());
-    let cwd = dir.to_string_lossy().to_string();
+    let cwd = dir.path().to_string_lossy().to_string();
     let calls = vec![in_folder("p1", 200, "PowerShell", &cwd, "powershell -File run.ps1")];
     let needles = needles_of(&rules_of(&store));
     let disk = disk_scripts(&calls, &needles, None);
@@ -338,20 +338,23 @@ fn a_script_on_the_disk_is_found_by_its_content_and_labelled_as_reached() {
 #[test]
 fn a_script_gone_from_the_disk_is_labelled_as_unreachable_with_its_reason() {
     let store = store_with(&fusion_rule());
-    let calls = vec![
-        call("w1", 100, "Write", json!({ "file_path": "C:/gone/fusion-script.ps1", "content": format!("curl http://{HOST}/x") })),
-        call("p1", 200, "PowerShell", json!({ "command": "powershell -File C:/gone/fusion-script.ps1" })),
-        call("p2", 300, "PowerShell", json!({ "command": "powershell -File $env:W/fusion-script.ps1" })),
-    ];
-    let needles = needles_of(&rules_of(&store));
-    let disk = disk_scripts(&calls, &needles, None);
-    let (gaps, _) = probe_with(&store, &calls, None, &disk);
-    assert_eq!(gaps.len(), 1, "{gaps:?}");
-    match gaps[0].reach {
-        Reach::Cannot(why) => assert!(why.contains("not on the disk") || why.contains("variable"), "{why}"),
-        other => panic!("{other:?}"),
+    let write = call("w1", 100, "Write", json!({ "file_path": "C:/gone/fusion-script.ps1", "content": format!("curl http://{HOST}/x") }));
+    // One run of the script per case, so each reason is asserted for its own call.
+    for (command, reason) in [
+        ("powershell -File C:/gone/fusion-script.ps1", "not on the disk"),
+        ("powershell -File fusion-script.ps1", "folder cannot be told"),
+    ] {
+        let calls = vec![write.clone(), call("p1", 200, "PowerShell", json!({ "command": command }))];
+        let needles = needles_of(&rules_of(&store));
+        let disk = disk_scripts(&calls, &needles, None);
+        let (gaps, _) = probe_with(&store, &calls, None, &disk);
+        assert_eq!(gaps.len(), 1, "{command}: {gaps:?}");
+        match gaps[0].reach {
+            Reach::Cannot(why) => assert!(why.contains(reason), "{command}: {why}"),
+            other => panic!("{command}: {other:?}"),
+        }
+        assert!(lines(&gaps)[0].contains("cannot reach this"), "{}", lines(&gaps)[0]);
     }
-    assert!(lines(&gaps)[0].contains("cannot reach this"), "{}", lines(&gaps)[0]);
 }
 
 /// The tool-name route: a script that holds the last part of a bound MCP

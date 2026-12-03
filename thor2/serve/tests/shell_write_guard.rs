@@ -6,12 +6,14 @@
 //! store, a real Bash PreToolUse payload, and the real hook JSON shape on
 //! stdout.
 //!
-//! MEASURED: a rule anchored at a file with a `contains` or a location check
-//! refuses an Edit/Write of that file, but `rm file`, `truncate -s 0 file`
-//! and `echo x > file` from Bash walked straight past it - a shell write is
-//! a write.
+//! A rule anchored at a file with a `contains` or a location check refuses an
+//! Edit/Write of that file, and `rm file`, `truncate -s 0 file` and
+//! `echo x > file` from Bash are refused the same way - a shell write is a
+//! write.
 
 mod common;
+#[path = "common/rules.rs"]
+mod rules;
 #[path = "common/named.rs"]
 mod named;
 use named::named;
@@ -41,23 +43,18 @@ fn fixture_with_contains_rule(dir: &Path) -> std::path::PathBuf {
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
     std::fs::write(dir.join("NOTES.md"), "the agreed rule: never force-push main\n").unwrap();
     let item = model::item::Item {
-        id: "notes-keeps-the-rule".to_string(),
-        kind: model::item::Kind::Rule,
         text: "NOTES.md always keeps the force-push rule".to_string(),
         bindings: vec![model::item::Binding::Target {
             kind: model::item::TargetKind::Path,
             value: "NOTES.md".to_string(),
         }],
         severity: Some(model::item::Severity::HouseStyle),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the rule goes missing from NOTES.md and nobody notices".to_string()),
         check: Some(model::item::Check::Contains {
             path: "NOTES.md".to_string(),
             literal: "never force-push main".to_string(),
         }),
+        ..rules::rule_item("notes-keeps-the-rule", "")
     };
     model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
     db
@@ -103,7 +100,7 @@ fn truncate_s_zero_on_a_file_with_a_contains_rule_is_refused_end_to_end() {
 /// A relative path in a shell write is relative to where the session stands,
 /// while the rule's own check path resolves against the top of its checkout.
 /// From `sub`, `rm NOTES.md` removes `sub/NOTES.md` - a different file, never
-/// refused on behalf of the top-level one (R4.2) - and `rm ../NOTES.md` is the
+/// refused on behalf of the top-level one - and `rm ../NOTES.md` is the
 /// guarded file itself.
 #[test]
 fn a_relative_rm_from_a_subfolder_is_judged_against_the_file_it_really_names() {
@@ -162,20 +159,15 @@ fn fixture_with_location_rule(dir: &Path) -> std::path::PathBuf {
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
     std::fs::write(dir.join("NOTES.md"), "# notes\n").unwrap();
     let item = model::item::Item {
-        id: "notes-is-frozen".to_string(),
-        kind: model::item::Kind::Rule,
         text: "NOTES.md is frozen, never touch it from a shell".to_string(),
         bindings: vec![model::item::Binding::Target {
             kind: model::item::TargetKind::Path,
             value: "NOTES.md".to_string(),
         }],
         severity: Some(model::item::Severity::Irreversible),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("NOTES.md turns out to be safe to touch after all".to_string()),
         check: Some(model::item::Check::PathExists { path: "NOTES.md".to_string() }),
+        ..rules::rule_item("notes-is-frozen", "")
     };
     model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
     db
@@ -198,9 +190,9 @@ fn a_redirect_into_a_location_protected_file_is_refused_end_to_end() {
     assert!(reason.contains("echo x > NOTES.md"), "must name the command: {reason}");
 }
 
-/// Why: a redirect is refused ONLY when a rule at that
-/// exact place says so - never a blanket ban on `>` itself. A redirect into
-/// a DIFFERENT, unprotected file must sail through.
+/// A redirect is refused ONLY when a rule at that exact place says so, never
+/// as a blanket ban on `>` itself: a redirect into a DIFFERENT, unprotected
+/// file must sail through.
 #[test]
 fn a_redirect_into_an_unprotected_file_is_not_blocked_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
@@ -210,28 +202,22 @@ fn a_redirect_into_an_unprotected_file_is_not_blocked_end_to_end() {
     assert_not_blocked(&out);
 }
 
-// ------------------------------------------------ the same segments (5d)
+// ------------------------------------------------ the same segments
 //
 // The shell write guard reads the call with the SAME segments every command
-// tooth reads (`serve::shell`). Measured against the tokenizer before it: a
-// write on its own line after a `cd`, a write inside `$(...)`, and a write
-// inside a `bash -lc` that is not at the head of the line all walked past a
-// rule anchored at the file. A relative path is read against the folder its
-// segment runs in.
+// tooth reads (`serve::shell`): a write on its own line after a `cd`, a write
+// inside `$(...)`, and a write inside a `bash -lc` that is not at the head of
+// the line are all refused by a rule anchored at the file. A relative path is
+// read against the folder its segment runs in.
 
 fn contains_rule(id: &str, path: &str, text: &str) -> model::item::Item {
     model::item::Item {
-        id: id.to_string(),
-        kind: model::item::Kind::Rule,
         text: text.to_string(),
         bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Path, value: path.to_string() }],
         severity: Some(model::item::Severity::HouseStyle),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some(format!("the agreement goes missing from {path} and nobody notices")),
         check: Some(model::item::Check::Contains { path: path.to_string(), literal: "agreement: keep".to_string() }),
+        ..rules::rule_item(id, "")
     }
 }
 
@@ -253,17 +239,12 @@ fn fixture_for_segments(dir: &Path) -> std::path::PathBuf {
         model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
     }
     let vendor = model::item::Item {
-        id: "vendor-is-frozen".to_string(),
-        kind: model::item::Kind::Rule,
         text: "vendor is frozen, never write in it".to_string(),
         bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Dir, value: "vendor".to_string() }],
         severity: Some(model::item::Severity::Irreversible),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("vendor turns out safe to write after all".to_string()),
         check: Some(model::item::Check::PathExists { path: "vendor".to_string() }),
+        ..rules::rule_item("vendor-is-frozen", "")
     };
     model::store::declare(&mut store, "s", "l", "a", &named(&vendor)).unwrap();
     db
@@ -315,12 +296,11 @@ fn a_mention_a_heredoc_or_a_remote_write_is_never_refused() {
     }
 }
 
-/// A `cd` that did not take effect never moves a write to another file. The
-/// same leak as the door's project scope: a `cd` inside a
-/// subshell, in a pipeline, or into a folder that is not there moved every
-/// later write into that folder, so `(cd free); rm CLAUDE.md` was judged as
-/// removing `free/CLAUDE.md` while it removed the guarded top file. A write
-/// after a `cd` that may not have run is judged in both folders.
+/// A `cd` that did not take effect never moves a write to another file: a `cd`
+/// inside a subshell, in a pipeline, or into a folder that is not there does
+/// not move the later writes, so `(cd free); rm CLAUDE.md` is judged as
+/// removing the guarded top file, not `free/CLAUDE.md`. A write after a `cd`
+/// that may not have run is judged in both folders.
 #[test]
 fn a_write_after_a_cd_that_did_not_take_effect_is_judged_where_it_lands() {
     let dir = tempfile::tempdir().unwrap();
@@ -342,12 +322,12 @@ fn a_write_after_a_cd_that_did_not_take_effect_is_judged_where_it_lands() {
     assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "cd x; rm other.md")));
 }
 
-/// A `cd` the shell refuses moves nothing, and arithmetic is no heredoc - so
-/// each write below removes the guarded top file, and is judged there
-///
-/// and `cd -x free`, has no `chdir`, and reads `<<` in `(( ... ))` as a
-/// shift). The first three are judged as removing `free/CLAUDE.md`
-/// and the last three do not hide the `rm` in a heredoc that is not there.
+/// A `cd` the shell refuses moves nothing (`cd free extra` has two arguments,
+/// `cd -x free` has an unknown option, and bash has no `chdir`), and `<<` in
+/// arithmetic (`(( ... ))`, `$[ ... ]`, `for ((...))`) is a shift, not a
+/// heredoc. So each of the first three writes below removes the guarded top
+/// file and is judged there, and the last three do not hide the `rm` in a
+/// heredoc that is not there.
 #[test]
 fn a_write_after_a_refused_cd_or_after_arithmetic_is_judged_where_it_lands() {
     let dir = tempfile::tempdir().unwrap();
@@ -357,19 +337,15 @@ fn a_write_after_a_refused_cd_or_after_arithmetic_is_judged_where_it_lands() {
         "cd free extra; rm CLAUDE.md",
         "cd -x free; rm CLAUDE.md",
         "chdir free; rm CLAUDE.md",
-        "(( y = 1 << 2 ))
-rm CLAUDE.md",
-        "echo $[1<<2]
-rm CLAUDE.md",
-        "for ((i=0; i<<1; i++)); do :; done
-rm CLAUDE.md",
+        "(( y = 1 << 2 ))\nrm CLAUDE.md",
+        "echo $[1<<2]\nrm CLAUDE.md",
+        "for ((i=0; i<<1; i++)); do :; done\nrm CLAUDE.md",
     ] {
         refused_with(&run_hook(&db, &bash_payload("s1", dir.path(), command)), "root-claude-keeps", "removed");
     }
     // What bash takes still moves the write, and arithmetic alone writes nothing.
     assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "cd -P free; rm CLAUDE.md")));
-    assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "(( y = 1 << 2 ))
-ls")));
+    assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "(( y = 1 << 2 ))\nls")));
 }
 
 // ------------------------------------------------- a command too large to read in a hurry
@@ -379,6 +355,8 @@ ls")));
 // command stays free.
 
 const THREE_MB: usize = 3 * 1024 * 1024;
+/// The scan is linear, so the cases after the first run at a tenth of the size.
+const LONG_RUN: usize = THREE_MB / 10;
 
 fn forged_write_line(dir: &Path) -> String {
     let target = dir.join("owner-prompts.jsonl");
@@ -390,7 +368,8 @@ fn a_write_in_the_middle_of_a_three_megabyte_command_is_still_refused() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     drop(thor_core::event_store::EventStore::new(&db).unwrap());
-    let padding = "echo this line is only padding, it writes nothing at all\n".repeat(THREE_MB / 2 / 57);
+    let line = "echo this line is only padding, it writes nothing at all\n";
+    let padding = line.repeat(THREE_MB / 2 / line.len());
     let hidden = format!("{padding}{}{padding}", forged_write_line(dir.path()));
     assert!(hidden.len() > THREE_MB - 4096, "{}", hidden.len());
     let out = run_hook(&db, &bash_payload("s-long", dir.path(), &hidden));
@@ -406,17 +385,18 @@ fn a_long_run_without_line_breaks_is_scanned_whole() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     drop(thor_core::event_store::EventStore::new(&db).unwrap());
-    // One line of three megabytes of short words, with the write in the middle of it.
-    let padding = "echo padding; ".repeat(THREE_MB / 2 / 14);
+    // One line of 300 KB of short words, with the write in the middle of it.
+    let word = "echo padding; ";
+    let padding = word.repeat(LONG_RUN / 2 / word.len());
     let write = forged_write_line(dir.path()).replace('\n', "; ");
     let hidden = format!("{padding}{write}{padding}");
-    assert!(!hidden.contains('\n') && hidden.len() > THREE_MB - 4096);
+    assert!(!hidden.contains('\n') && hidden.len() > LONG_RUN - 4096);
     let out = run_hook(&db, &bash_payload("s-run", dir.path(), &hidden));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));
     assert_eq!(v["decision"], "block", "the write inside the long line must be refused: {out}");
 
     // An unbroken run with no space at all, and the write after it.
-    let solid = "x".repeat(THREE_MB);
+    let solid = "x".repeat(LONG_RUN);
     let after = format!("echo {solid} ; {}", forged_write_line(dir.path()));
     let out = run_hook(&db, &bash_payload("s-run", dir.path(), &after));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("a block decision was expected, got {e}: {out}"));

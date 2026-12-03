@@ -135,11 +135,11 @@ fn a_held_turn_is_held_again_at_most_four_times() {
     assert_eq!(blocks, 5, "the first hold plus four re-holds, never more");
 }
 
-/// FIELD TEST 13, D2: after a filing of THIS session was refused as version
-/// skew, the Stop must not start a fresh evaluation and hold the turn for it
-/// (the second report would be dead the same way, and the hold left no other
-/// way out). It says one plain line instead, until the session's transcript
-/// shows it started again - then it is asked normally.
+/// After a filing of THIS session was refused as version skew, the Stop does
+/// not start a fresh evaluation and hold the turn for it (the second report
+/// would be dead the same way, and the hold would leave no other way out). It
+/// says one plain line instead, until the session's transcript shows it
+/// started again - then it is asked normally.
 #[test]
 fn after_a_skew_refusal_the_stop_says_restart_and_does_not_hold_until_the_session_restarted() {
     let dir = tempfile::tempdir().unwrap();
@@ -198,14 +198,14 @@ fn after_a_skew_refusal_the_stop_says_restart_and_does_not_hold_until_the_sessio
     drop(file);
     let out = run_hook(&db, &stop_payload(&session, &project_dir), &sandbox);
     assert!(is_block(&out), "after the restart the ask holds the turn as usual: {out}");
-    assert!(out.contains("the report 'eval-thor-fixture-2026-10-08'") || out.contains("eval-thor-fixture-2026-10-08"), "{out}");
+    assert!(out.contains("report 'eval-thor-fixture-2026-10-08' is on file but does not count"), "{out}");
 }
 
-/// FIELD TEST 14, H1: a session whose last start is older than the installed
-/// tool server (`mcp` beside the checker) is told to restart, in one line,
-/// before any dead report exists - and is not asked nor held. A session that
-/// started after the install is asked as usual. The checker is a copy of the
-/// real binary in a folder of its own, beside a fake `mcp` of a chosen age.
+/// A session whose last start is older than the installed tool server (`mcp`
+/// beside the checker) is told to restart, in one line, before any dead report
+/// exists - and is not asked nor held. A session that started after the
+/// install is asked as usual. The checker is a link to the real binary in a
+/// folder of its own, beside a fake `mcp` of a chosen age.
 #[test]
 fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh_one_is_held() {
     let dir = tempfile::tempdir().unwrap();
@@ -215,7 +215,9 @@ fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let serve_copy = bin.join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_serve"), &serve_copy).unwrap();
+    if std::fs::hard_link(isolated_serve(), &serve_copy).is_err() {
+        std::fs::copy(isolated_serve(), &serve_copy).unwrap();
+    }
     let mcp = bin.join(format!("mcp{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&mcp, b"fake tool server").unwrap();
     let now = serve::time::now_unix();

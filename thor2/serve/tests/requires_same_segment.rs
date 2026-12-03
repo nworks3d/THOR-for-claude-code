@@ -1,51 +1,37 @@
 //! A `requires` check looks for its required literals in the SAME command
 //! segment as the call that triggers it, not anywhere in the line.
 //!
-//! Field `git log... -- x.test.js && cd server && node --test
-//! 2>&1 | tail -25` was not refused by the rule that wants `node --test` to
-//! carry a reporter, a timeout or a `.test.js` file, because the `.test.js`
-//! in the `git log` part satisfied it. A different command on the same line
-//! is not an answer.
+//! `git log... -- x.test.js && cd server && node --test 2>&1 | tail -25` is
+//! refused by the rule that wants `node --test` to carry a reporter, a timeout
+//! or a `.test.js` file, because the `.test.js` in the `git log` part is a
+//! different command and so is not an answer.
 
 mod common;
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
+use bash_payload::bash_payload;
+use model::item::{Binding, Item, TargetKind};
 use std::path::{Path, PathBuf};
 
 fn fixture(dir: &Path) -> PathBuf {
     let db = dir.join("thor.db");
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-    let item = model::item::Item {
-        id: "node-test-needs-a-timeout".to_string(),
-        kind: model::item::Kind::Rule,
-        text: "node --test must carry --test-reporter, --test-timeout or a .test.js file".to_string(),
-        bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Command, value: "node --test".to_string() }],
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a bare node --test never hangs without output".to_string()),
-        check: Some(model::item::Check::Requires {
-            when: "node --test".to_string(),
-            required: vec!["--test-reporter".to_string(), "--test-timeout".to_string(), ".test.js".to_string()],
-            exempt: Vec::new(),
-        }),
+    let item = Item {
+        bindings: vec![Binding::Target { kind: TargetKind::Command, value: "node --test".to_string() }],
+        check: Some(rules::requires("node --test", &["--test-reporter", "--test-timeout", ".test.js"])),
+        ..rules::rule_item("node-test-needs-a-timeout", "node --test must carry --test-reporter, --test-timeout or a .test.js file")
     };
     model::store::declare(&mut store, "s", "l", "a", &item).expect("the write gate must accept the rule");
     db
 }
 
 fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
-    let payload = serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": "s1",
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Bash",
-        "tool_input": {"command": command},
-    });
-    hook::hook(db).run(payload).stdout_ok()
+    hook::hook(db).run(bash_payload("s1", cwd, command)).stdout_ok()
 }
 
 fn blocked(out: &str) -> bool {

@@ -1,7 +1,5 @@
-//! RED and GREEN for the door, ported from the prototype that measured it
-//! (neutral names). RED = the real guard must refuse; GREEN = it must let the
-//! call through. Where a case says what the matcher before this module did,
-//! that is read off `head`, a frozen copy of it kept for exactly that purpose.
+//! RED and GREEN for the door. RED = the real guard must refuse; GREEN = it
+//! must let the call through.
 
 use super::*;
 use crate::absent_guard;
@@ -16,80 +14,6 @@ mod directories;
 mod powershell;
 mod requires_answers;
 mod exemptions;
-
-/// The matcher before segments and token boundaries, copied verbatim: the
-/// anchor against the first words of the whole line, the literal anywhere in
-/// it, an inner trigger as whole words. Test-only: it pins what changed.
-mod head {
-    pub fn strip_invocation_wrapper(command: &str) -> String {
-        let mut words: Vec<&str> = command.split_whitespace().collect();
-        while let Some(first) = words.first() {
-            if *first == "sudo" || (first.contains('=') && !first.starts_with('-')) {
-                words.remove(0);
-            } else {
-                break;
-            }
-        }
-        if let Some(first) = words.first_mut() {
-            let base = first.rsplit(['/', '\\']).next().unwrap_or(first);
-            *first = base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base);
-        }
-        words.join(" ")
-    }
-
-    pub fn command_anchor_matches(anchor: &str, command: &str) -> bool {
-        let anchor_words: Vec<String> = anchor.split_whitespace().map(str::to_lowercase).collect();
-        if anchor_words.is_empty() {
-            return false;
-        }
-        let command_words: Vec<String> =
-            command.split_whitespace().take(anchor_words.len()).map(str::to_lowercase).collect();
-        command_words == anchor_words
-    }
-
-    pub fn command_anchor_names(anchor: &str, command: &str) -> bool {
-        command_anchor_matches(anchor, command) || command_anchor_matches(anchor, &strip_invocation_wrapper(command))
-    }
-
-    pub fn contains_as_words(haystack: &str, needle: &str) -> bool {
-        let needle = needle.trim();
-        if needle.is_empty() {
-            return false;
-        }
-        let joins = |c: char| c.is_alphanumeric() || "-_.".contains(c);
-        haystack.match_indices(needle).any(|(at, _)| {
-            let before = haystack[..at].chars().next_back();
-            let after = haystack[at + needle.len()..].chars().next();
-            let starts_clean = before.is_none_or(|c| !joins(c) || !needle.starts_with(joins));
-            let ends_clean = after.is_none_or(|c| !joins(c) || !needle.ends_with(joins));
-            starts_clean && ends_clean
-        })
-    }
-
-    pub fn same_trigger_words(when: &str, binding: &str) -> bool {
-        let when_words: Vec<String> = when.split_whitespace().map(str::to_lowercase).collect();
-        !when_words.is_empty() && when_words == binding.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>()
-    }
-
-    pub fn forbidden_refuses(anchors: &[String], literals: &[String], command: &str) -> bool {
-        let normalised = strip_invocation_wrapper(command);
-        if !anchors.iter().any(|a| command_anchor_matches(a, command) || command_anchor_matches(a, &normalised)) {
-            return false;
-        }
-        literals.iter().any(|l| command.contains(l.as_str()))
-    }
-
-    pub fn requires_refuses(anchors: &[String], when: &str, required: &[String], command: &str) -> bool {
-        if !anchors.iter().any(|a| command_anchor_names(a, command)) {
-            return false;
-        }
-        let inner = !anchors.iter().any(|a| same_trigger_words(when, a));
-        if inner && !contains_as_words(command, when) {
-            return false;
-        }
-        !required.iter().any(|r| command.contains(r.as_str()))
-    }
-}
 
 fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
@@ -112,28 +36,26 @@ fn rule(anchors: &[&str], check: Check) -> Vec<LiveItem> {
     vec![LiveItem { id: item.id.clone(), item }]
 }
 
-/// (HEAD today, the real guard now) for a forbidden rule, in `d`.
-fn fb_in(anchors: &[&str], lits: &[&str], cmd: &str, d: Dialect) -> (bool, bool) {
+/// Whether the real guard refuses `cmd`, read in `d`, under a forbidden rule.
+fn fb_in(anchors: &[&str], lits: &[&str], cmd: &str, d: Dialect) -> bool {
     let items = rule(anchors, Check::Forbidden { literals: s(lits) });
     let segs = segments(cmd, d);
-    let now = absent_guard::find_command_violation_in(&items, &segs, None, Some(Path::new("."))).is_some();
-    (head::forbidden_refuses(&s(anchors), &s(lits), cmd), now)
+    absent_guard::find_command_violation_in(&items, &segs, None, Some(Path::new("."))).is_some()
 }
 
-fn fb(anchors: &[&str], lits: &[&str], cmd: &str) -> (bool, bool) {
+fn fb(anchors: &[&str], lits: &[&str], cmd: &str) -> bool {
     fb_in(anchors, lits, cmd, Dialect::Sh)
 }
 
-fn fb_ps(anchors: &[&str], lits: &[&str], cmd: &str) -> (bool, bool) {
+fn fb_ps(anchors: &[&str], lits: &[&str], cmd: &str) -> bool {
     fb_in(anchors, lits, cmd, Dialect::PowerShell)
 }
 
-/// (HEAD today, the real guard now) for a requires rule, the call's content
-/// being the command itself (a Bash call's only input value).
-fn rq(anchors: &[&str], when: &str, req: &[&str], cmd: &str) -> (bool, bool) {
+/// Whether the real guard refuses `cmd` under a requires rule, the call's
+/// content being the command itself (a Bash call's only input value).
+fn rq(anchors: &[&str], when: &str, req: &[&str], cmd: &str) -> bool {
     let items = rule(anchors, Check::Requires { when: when.to_string(), required: s(req), exempt: Vec::new() });
-    let now = absent_guard::find_requires_violation(&items, "Bash", Some(cmd), cmd).is_some();
-    (head::requires_refuses(&s(anchors), when, &s(req), cmd), now)
+    absent_guard::find_requires_violation(&items, "Bash", Some(cmd), cmd).is_some()
 }
 
 const PROD: &[&str] = &["acme-prod node -e", "acme-prod node --input-type=module"];

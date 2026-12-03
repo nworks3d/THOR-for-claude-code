@@ -58,7 +58,7 @@ fn a_powershell_paren_group_is_a_word_only_when_a_word_is_open() {
         "Write-Host x.Add(docker exec acme-prod node -e 1) -Wait",
         "Start-Process p -ArgumentList @('a', $(docker exec acme-prod node -e 1)) -Wait",
     ] {
-        assert!(fb_ps(&["docker exec"], PROD, cmd).1, "must be refused: {cmd}");
+        assert!(fb_ps(&["docker exec"], PROD, cmd), "must be refused: {cmd}");
     }
     // Bash is untouched: there a `)` always ends the command.
     let sh: Vec<String> = segments("echo a (b) -Wait", Dialect::Sh).into_iter().map(|g| g.words.join(" ")).collect();
@@ -73,7 +73,7 @@ fn a_deep_nest_of_powershell_word_groups_never_crashes() {
     let n = 20_000;
     let nest = format!("x {}{}", "f(".repeat(n), ")".repeat(n));
     for cmd in [format!("{bad}; {nest}"), format!("{nest}; {bad}")] {
-        assert!(fb_ps(&["docker exec"], PROD, &cmd).1, "must be refused: {} bytes", cmd.len());
+        assert!(fb_ps(&["docker exec"], PROD, &cmd), "must be refused: {} bytes", cmd.len());
     }
 }
 
@@ -120,11 +120,11 @@ fn a_backslash_or_dot_slash_spelling_of_the_anchors_path_word_reaches_it() {
 fn a_forbidden_check_on_the_anchor_refuses_the_backslash_spelling() {
     let anchors = ["node tools/push.mjs"];
     for cmd in [r"node tools\push.mjs 10.0.0.9 --live", r"node .\tools\push.mjs 10.0.0.9 --live", r"cd x; node tools\push.mjs --live"] {
-        assert!(fb_ps(&anchors, &["--live"], cmd).1, "must be refused: {cmd}");
+        assert!(fb_ps(&anchors, &["--live"], cmd), "must be refused: {cmd}");
     }
-    assert!(fb(&anchors, &["--live"], "node tools/push.mjs 10.0.0.9 --live").1);
+    assert!(fb(&anchors, &["--live"], "node tools/push.mjs 10.0.0.9 --live"));
     for cmd in [r"node tools\pushx.mjs 10.0.0.9 --live", r"node other\push.mjs 10.0.0.9 --live", r"node tools\push.mjs 10.0.0.9"] {
-        assert!(!fb_ps(&anchors, &["--live"], cmd).1, "must pass: {cmd}");
+        assert!(!fb_ps(&anchors, &["--live"], cmd), "must pass: {cmd}");
     }
 }
 

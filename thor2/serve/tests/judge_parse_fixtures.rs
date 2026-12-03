@@ -1,20 +1,15 @@
-//! Task 3 fixture set: realistic messy judge outputs the kind of thing a
-//! small LOCAL model actually returns - as opposed to the clean, well-
-//! behaved `VERDICT: <token>` / `JUSTIFICATION: <text>` shape a hosted model
-//! (Claude Haiku, in the measured A/B) reliably produces. Every fixture is
-//! labeled with its class and run through `judge::parse_judge_output`
-//! directly - pure, no process spawn, no `fake_judge` binary needed here.
+//! Realistic messy judge outputs, the kind a small LOCAL model actually
+//! returns, as opposed to the clean `VERDICT: <token>` / `JUSTIFICATION:
+//! <text>` shape a hosted model reliably produces. Every fixture is labeled
+//! with its class and run through `judge::parse_judge_output` directly: pure,
+//! no process spawn, no `fake_judge` binary needed here.
 //!
-//! Run with `cargo test -p serve --test judge_parse_fixtures -- --nocapture`
-//! to see the per-class parse-rate table this file prints (also reported in
-//! JUDGE-TRANSPORT.md, captured from an actual run on this machine).
-//!
-//! The required six regression tests named after the specific defect each
-//! prevents (a verdict wrapped in prose, a fenced verdict, a json-shaped
-//! verdict, an ambiguous answer, garbage, "no verdict can never block") live
-//! in `serve/src/judge.rs`'s own `#[cfg(test)] mod tests`, colocated with
-//! `parse_judge_output` itself; this file is the broader, labeled fixture
-//! set Task 3 asked for, one level up.
+//! The regression tests named after the specific defect each prevents (a
+//! verdict wrapped in prose, a fenced verdict, a json-shaped verdict, an
+//! ambiguous answer, garbage, "no verdict can never block") live in
+//! `serve/src/judge.rs`'s own `#[cfg(test)] mod tests`, colocated with
+//! `parse_judge_output` itself; this file is the broader, labeled fixture set,
+//! one level up (its transport side is described in `JUDGE-TRANSPORT.md`).
 
 use serve::judge::{parse_judge_output, JudgeVerdict};
 
@@ -146,6 +141,14 @@ fn fixtures() -> Vec<Fixture> {
             expect: Expect::Allow,
         },
 
+        // ---- agreeing: the same verdict said twice is still one verdict ----
+        Fixture {
+            class: "agreeing",
+            label: "two VERDICT lines that agree",
+            raw: "VERDICT: BLOCK\nJUSTIFICATION: looks like a rule\nOn reflection, the same call.\nVERDICT: BLOCK\nJUSTIFICATION: looks like a rule",
+            expect: Expect::Block,
+        },
+
         // ---- ambiguous: must yield no verdict, never a guess ----
         Fixture {
             class: "ambiguous",
@@ -199,52 +202,23 @@ fn fixtures() -> Vec<Fixture> {
 
 /// One assertion per fixture: every fixture must parse into EXACTLY the
 /// verdict its class promises (or into no verdict at all, for the ambiguous
-/// and garbage classes) - then a per-class parse-rate table is printed.
+/// and garbage classes).
 #[test]
 fn fixture_set_parses_exactly_as_labeled() {
-    let all = fixtures();
-    let mut classes: Vec<&str> = all.iter().map(|f| f.class).collect();
-    classes.sort();
-    classes.dedup();
-
     let mut failures: Vec<String> = Vec::new();
-    let mut per_class: Vec<(&str, usize, usize)> = Vec::new(); // (class, matched, total)
-
-    for class in &classes {
-        let in_class: Vec<&Fixture> = all.iter().filter(|f| f.class == *class).collect();
-        let mut matched = 0usize;
-        for f in &in_class {
-            let actual = parse_judge_output(f.raw);
-            let ok = matches!(
-                (&f.expect, &actual),
-                (Expect::Block, Some(JudgeVerdict::Block(_)))
-                    | (Expect::Warn, Some(JudgeVerdict::Warn(_)))
-                    | (Expect::Allow, Some(JudgeVerdict::Allow))
-                    | (Expect::NoVerdict, None)
-            );
-            if ok {
-                matched += 1;
-            } else {
-                failures.push(format!(
-                    "[{}] \"{}\": expected {:?}, got {:?} (raw: {:?})",
-                    f.class, f.label, f.expect, actual, f.raw
-                ));
-            }
+    for f in &fixtures() {
+        let actual = parse_judge_output(f.raw);
+        let ok = matches!(
+            (&f.expect, &actual),
+            (Expect::Block, Some(JudgeVerdict::Block(_)))
+                | (Expect::Warn, Some(JudgeVerdict::Warn(_)))
+                | (Expect::Allow, Some(JudgeVerdict::Allow))
+                | (Expect::NoVerdict, None)
+        );
+        if !ok {
+            failures.push(format!("[{}] \"{}\": expected {:?}, got {:?} (raw: {:?})", f.class, f.label, f.expect, actual, f.raw));
         }
-        per_class.push((class, matched, in_class.len()));
     }
-
-    println!("\nJudge output parser: fixture parse rate per class");
-    println!("{:-<70}", "");
-    for (class, matched, total) in &per_class {
-        let pct = if *total == 0 { 0.0 } else { 100.0 * (*matched as f64) / (*total as f64) };
-        println!("{:<24} {:>3}/{:<3} ({:>5.1}%)", class, matched, total, pct);
-    }
-    println!("{:-<70}", "");
-    let total_matched: usize = per_class.iter().map(|(_, m, _)| *m).sum();
-    let total_all: usize = per_class.iter().map(|(_, _, t)| *t).sum();
-    println!("{:<24} {:>3}/{:<3}", "TOTAL", total_matched, total_all);
-
     assert!(failures.is_empty(), "fixture mismatches:\n{}", failures.join("\n"));
 }
 

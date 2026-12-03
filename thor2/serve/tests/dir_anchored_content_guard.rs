@@ -1,24 +1,19 @@
 //! The CONTENT guard's Dir-anchored half (`serve::absent_guard::
 //! find_dir_content_violation` / `stale_in_dir_content`), end to end through
-//! the real compiled `serve hook` binary - mirrors `absent_check_guard.rs`'s
-//! and `location_guard.rs`'s own shape for exactly the same reason: the pure
-//! decision logic already has its own unit tests in `serve::absent_guard`'s
-//! own test module; this file proves the WIRING - the real store, the real
-//! marker file on disk, and the real hook JSON shape on stdout, for a real
-//! Write PreToolUse payload whose target file sits inside a directory a
-//! content rule protects.
+//! the real compiled `serve hook` binary. It has the same shape as
+//! `absent_check_guard.rs` and `location_guard.rs`: the pure decision logic
+//! has its own unit tests in `serve::absent_guard`'s test module, and this
+//! file proves the WIRING - the real store, the real marker file on disk, and
+//! the real hook JSON shape on stdout, for a real Write PreToolUse payload
+//! whose target file sits inside a directory a content rule protects.
 //!
-//! WHY THIS FILE EXISTS. A rule bound to a Dir target must not be silent
-//! forever: `rank::select` drops it on a KIND mismatch before it compares a
-//! single path, so the content guard's Path-only pool could never surface
-//! one. Every content rule anchored to a directory was therefore dead, and
-//! nothing told the author. These two tests were written against that gap
-//! and failed with empty stdout before the file guard (now
-//! `serve::guard_verdict::file_write`) was wired to
-//! call `find_dir_content_violation` from the Path+Dir-narrowed pool it
-//! already fetches for the location guard. They pass because that wiring
-//! landed; if either ever goes silent again, the same class of rule has
-//! gone dead again.
+//! A rule bound to a Dir target must never be silent: `rank::select` drops it
+//! on a KIND mismatch before it compares a single path, so the content guard's
+//! Path-only pool could never surface one. The file guard
+//! (`serve::guard_verdict::file_write`) therefore calls
+//! `find_dir_content_violation` from the Path+Dir-narrowed pool it already
+//! fetches for the location guard. If either test below goes silent, a content
+//! rule anchored to a directory has gone dead again.
 
 mod common;
 #[path = "common/named.rs"]

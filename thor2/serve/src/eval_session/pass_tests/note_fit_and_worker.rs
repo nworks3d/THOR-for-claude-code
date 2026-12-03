@@ -50,7 +50,7 @@ fn the_start_note_lists_the_pinned_notes_to_re_read_and_never_offers_an_unpin() 
     frozen.reread = vec!["pinned-one".to_string(), "pinned-two".to_string()];
     let note = render_start_note("evaluation-start-demo-500", &frozen);
     assert!(note.contains("1b. PINNED NOTES TO RE-READ - 2 pinned note(s)"), "{note}");
-    assert!(note.contains("'pinned-one', 'pinned-two'") || note.contains("pinned-one"), "{note}");
+    assert!(note.contains("'pinned-one', 'pinned-two'"), "{note}");
     assert!(note.contains("mcp__thor__mark(id: \"pinned-one\")") && note.contains("mcp__thor__revise(id: \"pinned-two\""), "{note}");
     assert!(note.contains("do not unpin it, and do not mark it noise"), "{note}");
     assert!(!note.contains("unpin it if"), "the note never suggests an unpin: {note}");
@@ -96,9 +96,9 @@ pub(crate) fn realistic_busy_frozen() -> Frozen {
     frozen
 }
 
-/// The note that was cut on a real machine (15 items, 3 re-reads, 8 refusal
-/// outcomes, item f) now fits whole: the instruction is said once for the list,
-/// each item is one short line, and every id is there.
+/// A busy note (15 items, 3 re-reads, 8 refusal outcomes, the owner-messages
+/// item) fits whole: the instruction is said once for the list, each item is
+/// one short line, and every id is there.
 #[test]
 fn a_realistic_busy_note_fits_the_budget_with_every_id_and_no_cut() {
     let frozen = realistic_busy_frozen();

@@ -76,11 +76,11 @@ fn a_deep_nest_never_crashes_and_the_command_beside_it_is_still_refused() {
     for (open, close) in [("$(", ")"), ("<(", ")"), ("\"$(", ")\"")] {
         let nest = format!(": {}{}", open.repeat(n), close.repeat(n));
         for cmd in [format!("{bad}; {nest}"), format!("{nest}; {bad}")] {
-            assert!(fb(&["docker exec"], PROD, &cmd).1, "must be refused: {open} nest, {} bytes", cmd.len());
+            assert!(fb(&["docker exec"], PROD, &cmd), "must be refused: {open} nest, {} bytes", cmd.len());
         }
     }
     let ps = format!("{bad}; {}{}", "$(".repeat(n), ")".repeat(n));
-    assert!(fb_ps(&["docker exec"], PROD, &ps).1, "PowerShell subexpressions take the same road");
+    assert!(fb_ps(&["docker exec"], PROD, &ps), "PowerShell subexpressions take the same road");
 }
 
 /// A command nested deeper than the reader descends is no way past a rule:
@@ -91,10 +91,10 @@ fn a_deep_nest_never_crashes_and_the_command_beside_it_is_still_refused() {
 fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
     let bad = "docker exec acme-prod node -e 1";
     let deep = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH), ")".repeat(MAX_DEPTH));
-    assert!(fb(&["docker exec"], PROD, &deep).1, "{deep}");
+    assert!(fb(&["docker exec"], PROD, &deep), "{deep}");
     assert!(segments(&deep, Dialect::Sh).iter().any(|s| s.flat), "read flat as well");
     let hops = format!("{}{bad}", "ssh h ".repeat(MAX_DEPTH + 2));
-    assert!(fb(&["docker exec"], PROD, &hops).1, "{hops}");
+    assert!(fb(&["docker exec"], PROD, &hops), "{hops}");
     // `docker exec` is itself a wrapper now: its own command is one level deeper, so the deepest
     // call that is still read in full sits one level higher than for a plain command.
     let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 2), ")".repeat(MAX_DEPTH - 2));
@@ -109,7 +109,7 @@ fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
 fn an_ordinary_call_is_never_read_flat() {
     for cmd in ["echo \"docker exec acme-prod node -e\"", "git commit -m \"docker exec acme-prod node -e 1\""] {
         assert!(segments(cmd, Dialect::Sh).iter().all(|s| !s.flat), "{cmd}");
-        assert!(!fb(&["docker exec"], PROD, cmd).1, "{cmd}");
+        assert!(!fb(&["docker exec"], PROD, cmd), "{cmd}");
     }
 }
 
@@ -127,7 +127,7 @@ pub(super) fn assert_reading_is_linear(shape: impl Fn(usize) -> String, units: u
         (0..3)
             .map(|_| {
                 let started = std::time::Instant::now();
-                let refused = fb_in(&["docker exec"], PROD, &cmd, d).1;
+                let refused = fb_in(&["docker exec"], PROD, &cmd, d);
                 let spent = started.elapsed();
                 assert!(refused, "the command after {:?}... must still be refused", &cmd[..12.min(cmd.len())]);
                 spent

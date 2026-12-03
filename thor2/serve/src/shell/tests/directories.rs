@@ -52,14 +52,14 @@ fn the_place_a_cd_names_travels_into_wrappers_and_ends_with_its_subshell() {
         "cd //nas-share/docker/acme-prod && bash <<'EOF'\ngit reset --hard origin/main\nEOF",
         "cd //nas-share/docker/acme-prod\ngit reset --hard origin/main",
     ] {
-        assert!(fb(&["git reset"], lits, c).1, "must be refused: {c}");
+        assert!(fb(&["git reset"], lits, c), "must be refused: {c}");
     }
     for c in [
         "(cd //nas-share/docker/acme-prod && ls) && git reset --hard origin/main",
         "cd //nas-share/docker/acme-prod | cat; git reset --hard origin/main",
         "cd //nas-share/docker/acme-prod && ssh nas 'git reset --hard origin/main'",
     ] {
-        assert!(!fb(&["git reset"], lits, c).1, "must pass: {c}");
+        assert!(!fb(&["git reset"], lits, c), "must pass: {c}");
     }
 }
 
@@ -68,8 +68,8 @@ fn the_place_a_cd_names_travels_into_wrappers_and_ends_with_its_subshell() {
 /// the command after it.
 #[test]
 fn ansi_c_quoting_hides_no_command() {
-    assert!(fb(&["docker exec"], PROD, "echo $'it\\'s'; docker exec acme-prod node -e 1; echo 'x'").1);
-    assert!(!fb(&["docker exec"], PROD, "echo $'docker exec acme-prod node -e 1\\n'").1);
+    assert!(fb(&["docker exec"], PROD, "echo $'it\\'s'; docker exec acme-prod node -e 1; echo 'x'"));
+    assert!(!fb(&["docker exec"], PROD, "echo $'docker exec acme-prod node -e 1\\n'"));
     assert_eq!(segments("echo $'a\\'b' c", Dialect::Sh)[0].words, s(&["echo", "a'b", "c"]));
 }
 
@@ -247,12 +247,12 @@ fn arithmetic_hides_no_command() {
         format!("(({bad}) )"),
         format!("echo $(({bad}) )"),
     ] {
-        assert!(fb(&["docker exec"], PROD, &c).1, "must be refused: {c:?}");
+        assert!(fb(&["docker exec"], PROD, &c), "must be refused: {c:?}");
     }
     // Arithmetic is data: what it merely holds runs nowhere, and bash
     // refuses `((docker exec ...))` as an arithmetic error.
     for c in [format!("(({bad}))"), format!("echo $(({bad}))"), format!("echo $[{bad}]"), "(( x << 2 ))".to_string()] {
-        assert!(!fb(&["docker exec"], PROD, &c).1, "must pass: {c:?}");
+        assert!(!fb(&["docker exec"], PROD, &c), "must pass: {c:?}");
     }
     assert_eq!(segments("(( x = 1 << 2 ))\nls", Dialect::Sh).last().map(|s| s.head_text()), Some("ls".to_string()));
 }
@@ -296,5 +296,5 @@ fn a_folder_is_shared_by_every_segment_never_copied() {
 #[test]
 fn a_deep_directory_stack_never_crashes_the_reader() {
     let cmd = format!("{}docker exec acme-prod node -e 1", "pushd /x; ".repeat(300_000));
-    assert!(fb(&["docker exec"], PROD, &cmd).1);
+    assert!(fb(&["docker exec"], PROD, &cmd));
 }

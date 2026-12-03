@@ -482,11 +482,9 @@ mod tests {
 
     // -------------------------------------------------------------------- id
 
-    /// Why: a served fact carried no id at all, so an
-    /// assistant that noticed the fact was wrong had no way to correct it
-    /// directly - it had to guess search terms to find the item again first,
-    /// turning a one-call `revise` into three steps. Every shown item now
-    /// carries its id.
+    /// Every shown item carries its id, so an assistant that notices a served
+    /// fact is wrong can correct it with one `revise` instead of guessing
+    /// search terms to find the item again first.
     #[test]
     fn a_served_item_shows_its_id() {
         let sel = cap(vec![ranked("i0", 10)]);
@@ -515,7 +513,7 @@ mod tests {
     /// text budget, so adding it silently truncates more of the fact's body
     /// than before. Proven at the exact worst case the module doc comment
     /// already reasons about
-    /// (`four_max_length_items_always_fit_the_1200_char_budget`) - four items
+    /// (`four_max_length_items_always_fit_the_char_budget`) - four items
     /// at the write gate's own `MAX_TEXT_CHARS` ceiling - now each also
     /// carrying a realistically long id, distinct from the body's own filler
     /// character so a dropped body character could never hide inside it.
