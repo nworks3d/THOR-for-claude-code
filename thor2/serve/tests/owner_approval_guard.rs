@@ -1,14 +1,12 @@
-//! THE OWNER'S GO, end to end through the real `serve hook` binary.
+//! The owner's go, end to end through the real `serve hook` binary.
 //!
-//! two guards whose point is to stop an agent - never
-//! send an e-mail, keep away from prod - were `requires` checks satisfied by a
-//! marker in the call itself ("go-<owner>"). Any agent could type it, and the
-//! rule that a check's literal must be named in the rule's text put the marker
-//! in the served text of both. A requires check marked with the
-//! owner-approval tag is satisfied only by the OWNER's own message in this
-//! session - a real user turn of the transcript, this turn or the one before;
-//! never the call itself, a tool result, a subagent's hand-back or quoted text.
-//! A transcript THOR cannot read refuses (fail closed).
+//! A guard whose point is to stop an agent (never send an e-mail, keep away from
+//! prod) must not be satisfied by a marker the agent types in the call itself
+//! ("go-<owner>"). A requires check marked with the owner-approval tag is
+//! satisfied only by the OWNER's own message in this session - a real user turn of
+//! the transcript, this turn or the one before; never the call itself, a tool
+//! result, a subagent's hand-back or quoted text. A transcript THOR cannot read
+//! refuses (fail closed).
 
 mod common;
 #[path = "common/named.rs"]
@@ -140,6 +138,21 @@ fn the_owner_saying_it_in_his_own_message_lets_the_call_through() {
     assert!(!blocked(&fx.bash("deploy-prod --now")));
     fx.write_transcript(&[owner("go-owner"), owner("check the logs"), owner("now deploy")]);
     assert!(blocked(&fx.bash("deploy-prod --now")), "a go from two turns back no longer counts");
+}
+
+/// The owner's go is read as a word of its own: case does not matter and punctuation around it
+/// does not matter, but a longer word that merely contains it is not his go.
+#[test]
+fn the_go_word_counts_in_any_case_and_with_punctuation_but_not_inside_a_longer_word() {
+    let fx = Fx::new(approval());
+    for said in ["Go-Owner.", "GO-OWNER!", "ok (go-owner), now"] {
+        fx.write_transcript(&[owner(said)]);
+        assert!(!blocked(&fx.bash("deploy-prod --now")), "{said:?} is his go");
+    }
+    for said in ["go-owners", "nogo-owner", "go-owner-x", "go-owner_2"] {
+        fx.write_transcript(&[owner(said)]);
+        assert!(blocked(&fx.bash("deploy-prod --now")), "{said:?} is not his go");
+    }
 }
 
 #[test]

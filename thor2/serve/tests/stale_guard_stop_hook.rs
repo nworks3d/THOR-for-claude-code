@@ -18,6 +18,9 @@ mod common;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/store.rs"]
+mod store;
+use store::store_with;
 #[path = "common/stop_payload.rs"]
 mod stop_payload;
 use stop_payload::stop_payload;
@@ -62,15 +65,12 @@ fn declare_test_item(store: &mut thor_core::event_store::EventStore, id: &str) {
 
 // ------------------------------------------------------------- the block
 
-/// Why: a rule the Absent-check guard already recorded
-/// as unable to prove its own currency sits in the sidecar forever, never
-/// surfaced to anyone - this proves the block actually fires, and that its
-/// reason names the id and the outcome so a reader can find and fix it.
+/// A rule the Absent-check guard recorded as unable to prove its own currency is
+/// surfaced: the block fires, and its reason names the id and the outcome so a
+/// reader can find and fix it.
 #[test]
 fn an_outstanding_stale_entry_blocks_turn_end_once_and_names_the_id_and_outcome() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r1", "failed", "the file NOTES.md must not contain 'forbidden'", "NOTES.md", 0, 1);
 
     let out = run_hook(&db, &stop_payload("s1"));
@@ -83,14 +83,12 @@ fn an_outstanding_stale_entry_blocks_turn_end_once_and_names_the_id_and_outcome(
     assert!(reason.contains("NOTES.md"), "must name the file: {reason}");
 }
 
-/// Why: a `could_not_run` outcome (the check could not
-/// even be attempted - an escaping path, no resolvable root) is rendered
-/// identically to a `failed` one, hiding which of the two actually happened.
+/// A `could_not_run` outcome (the check could not even be attempted - an escaping
+/// path, no resolvable root) is worded differently from a `failed` one, so the
+/// block shows which of the two happened.
 #[test]
 fn an_entry_whose_check_could_not_run_is_labeled_distinctly_in_the_block() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r2", "could_not_run", "Absent { path: \"../escape.txt\" }", "whatever.md", 0, 1);
 
     let out = run_hook(&db, &stop_payload("s1"));
@@ -99,14 +97,11 @@ fn an_entry_whose_check_could_not_run_is_labeled_distinctly_in_the_block() {
     assert!(v["reason"].as_str().unwrap().contains("COULD NOT RUN"), "{out}");
 }
 
-/// Why: the same session gets told about the same
-/// outstanding entry on every Stop for the rest of the session - the "once
-/// per session, ever" contract this guard exists to keep.
+/// The same session is told about the same outstanding entry once, not on every
+/// Stop for the rest of the session.
 #[test]
 fn the_same_session_is_never_blocked_twice() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
 
     let first = run_hook(&db, &stop_payload("s1"));
@@ -121,9 +116,7 @@ fn the_same_session_is_never_blocked_twice() {
 /// told - the marker is session-keyed, never global.
 #[test]
 fn a_different_session_is_still_blocked_by_the_same_outstanding_entry() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
 
     let first = run_hook(&db, &stop_payload("s1"));
@@ -136,8 +129,7 @@ fn a_different_session_is_still_blocked_by_the_same_outstanding_entry() {
 
 // -------------------------------------------------------------- settlement
 
-/// Why: an item the owner already revised since the
-/// staleness was recorded keeps being reported as if nothing had happened.
+/// An item the owner revised since the staleness was recorded is no longer reported.
 #[test]
 fn an_entry_whose_item_was_revised_after_it_was_recorded_no_longer_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,8 +154,7 @@ fn an_entry_whose_item_was_revised_after_it_was_recorded_no_longer_blocks() {
     assert!(out.trim().is_empty(), "a revised item must no longer block: {out}");
 }
 
-/// Why: an item the owner already retracted since the
-/// staleness was recorded keeps being reported as if it still applied.
+/// An item the owner retracted since the staleness was recorded is no longer reported.
 #[test]
 fn an_entry_whose_item_was_retracted_after_it_was_recorded_no_longer_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -180,11 +171,9 @@ fn an_entry_whose_item_was_retracted_after_it_was_recorded_no_longer_blocks() {
     assert!(out.trim().is_empty(), "a retracted item must no longer block: {out}");
 }
 
-/// Why: (precision of "since it was recorded"): a
-/// revise that happened BEFORE the staleness was last recorded must NOT
-/// settle it - otherwise any item ever revised for any unrelated reason,
-/// however long ago, would silently clear every future staleness against
-/// it, defeating the guard.
+/// A revise that happened BEFORE the staleness was last recorded does not settle
+/// it: otherwise any item ever revised for any unrelated reason, however long
+/// ago, would silently clear every future staleness against it.
 #[test]
 fn an_item_revised_before_the_entry_was_recorded_still_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -212,9 +201,7 @@ fn an_item_revised_before_the_entry_was_recorded_still_blocks() {
 /// Nothing in the sidecar at all - the ordinary, overwhelmingly common case.
 #[test]
 fn nothing_outstanding_means_no_block() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (_dir, db) = store_with(&[]);
     // No staleness sidecar written at all.
 
     let out = run_hook(&db, &stop_payload("s1"));
@@ -223,14 +210,10 @@ fn nothing_outstanding_means_no_block() {
 
 // ------------------------------------------------------------- off switch
 
-/// Why: with no documented way to turn this guard off,
-/// the only recourse for a deployment that wants it disabled is deleting or
-/// editing the sidecar itself - this proves the documented switch works.
+/// The documented off switch disables the guard.
 #[test]
 fn the_off_switch_disables_the_guard_entirely() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
     std::fs::write(dir.path().join("stale-guard-mode.json"), r#"{"mode":"off"}"#).unwrap();
 
@@ -240,13 +223,10 @@ fn the_off_switch_disables_the_guard_entirely() {
 
 // ------------------------------------------------------------- fail-open
 
-/// Why: a corrupt (unparseable) staleness sidecar
-/// crashes the hook or, worse, is misread as something that must block.
+/// A corrupt (unparseable) staleness sidecar neither crashes the hook nor blocks.
 #[test]
 fn a_corrupt_stale_sidecar_never_blocks() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     std::fs::write(dir.path().join("absent-guard-stale.json"), "{ not json").unwrap();
 
     let out = run_hook(&db, &stop_payload("s1"));
@@ -274,9 +254,7 @@ fn a_store_that_will_not_open_never_blocks_even_with_an_outstanding_entry() {
 /// and this guard still blocks normally.
 #[test]
 fn a_malformed_block_marker_never_prevents_a_real_block() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
     std::fs::write(dir.path().join("stale-guard-blocked.json"), "{ not json").unwrap();
 
@@ -295,15 +273,12 @@ const RESPONSE_RULEBOOK: &str = r#"[
    "reminder":"open with a TLDR in plain language"}
 ]"#;
 
-/// Why: adding a third Stop-time check disturbs the
-/// first one - the Response Guard must still fire exactly as it did before
-/// this guard existed, even with an outstanding stale entry ALSO present,
-/// and its own reason (not this guard's) must be what comes back.
+/// The Response Guard fires exactly as it does without this guard, even with an
+/// outstanding stale entry also present, and its own reason (not this guard's)
+/// is what comes back.
 #[test]
 fn the_response_guards_own_behavior_at_stop_is_unchanged() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     std::fs::write(dir.path().join("guard-response-rulebook.json"), RESPONSE_RULEBOOK).unwrap();
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
 
@@ -330,9 +305,7 @@ fn the_response_guards_own_behavior_at_stop_is_unchanged() {
 /// safety this test exists for is unaffected.
 #[test]
 fn a_guard_that_already_fired_this_turn_still_suppresses_everything_after_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     std::fs::write(dir.path().join("guard-response-rulebook.json"), RESPONSE_RULEBOOK).unwrap();
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);
 
@@ -356,15 +329,12 @@ const CAPTURE_RULEBOOK: &str = r#"[
    "none_of":["any_of","for example","?"]}
 ]"#;
 
-/// Why: Lane C's capture guard, which already sits
-/// between the Response Guard and this new guard, is disturbed by this
-/// guard's addition - its own block must still win, and this guard must
-/// never even run when Lane C already had something to say.
+/// The capture guard, which sits between the Response Guard and this guard, keeps
+/// its own block: it wins, and this guard does not run when the capture guard
+/// already had something to say.
 #[test]
 fn the_capture_guards_own_behavior_at_stop_is_unchanged() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
+    let (dir, db) = store_with(&[]);
     std::fs::write(dir.path().join("guard-capture-mode.json"), r#"{"mode":"self"}"#).unwrap();
     std::fs::write(dir.path().join("guard-capture-rulebook.json"), CAPTURE_RULEBOOK).unwrap();
     write_stale_sidecar(dir.path(), "r1", "failed", "Absent { path: \"NOTES.md\" }", "NOTES.md", 0, 1);

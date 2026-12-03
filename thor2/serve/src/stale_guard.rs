@@ -549,9 +549,8 @@ mod tests {
         assert!(!msg.contains("r2: FAILED"), "{msg}");
     }
 
-    /// Why: an unbounded list makes the block message
-    /// itself unreadable - the cap must hold, and the count of what was left
-    /// out must still be honest.
+    /// An unbounded list would make the block message unreadable: the cap holds, and
+    /// the count of what was left out is honest.
     #[test]
     fn the_list_is_capped_at_ten_entries_and_says_how_many_more() {
         let entries: Vec<Outstanding> = (0..13)
@@ -562,7 +561,7 @@ mod tests {
             assert!(msg.contains(&format!("r{i:02}")), "entry {i} must be listed: {msg}");
         }
         assert!(!msg.contains("r10:"), "an 11th entry must not be listed: {msg}");
-        assert!(msg.contains('3'), "must say how many more remain: {msg}");
+        assert!(msg.contains("...and 3 more not shown."), "must say how many more remain: {msg}");
     }
 
     /// The converse of the cap: ten or fewer entries never claims there are

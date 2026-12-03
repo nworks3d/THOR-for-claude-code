@@ -12,28 +12,25 @@ fn prove_and_teeth_never_call_a_guard_arm_directly() {
         let code = text.split("#[cfg(test)]").next().unwrap_or(text);
         code.lines().filter(|l| !l.trim_start().starts_with("//")).any(|l| l.contains("absent_guard::find_"))
     };
-    let sources = [
-        ("prove.rs", include_str!("../../prove.rs")),
-        ("prove/reality.rs", include_str!("../../prove/reality.rs")),
-        ("prove/proof.rs", include_str!("../../prove/proof.rs")),
-        ("prove/teeth_box.rs", include_str!("../../prove/teeth_box.rs")),
-        ("teeth.rs", include_str!("../../teeth.rs")),
-        ("teeth/at_write.rs", include_str!("../at_write.rs")),
-        ("teeth/derivation.rs", include_str!("../derivation.rs")),
-        ("teeth/fixture.rs", include_str!("../fixture.rs")),
-        ("teeth/forms.rs", include_str!("../forms.rs")),
-        ("teeth/matcher.rs", include_str!("../matcher.rs")),
-        ("teeth/outcome.rs", include_str!("../outcome.rs")),
-        ("teeth/pipeline.rs", include_str!("../pipeline.rs")),
-        ("teeth/replay.rs", include_str!("../replay.rs")),
-        ("teeth/retest.rs", include_str!("../retest.rs")),
-        ("teeth/work.rs", include_str!("../work.rs")),
-        ("teeth/work_decide.rs", include_str!("../work_decide.rs")),
-        ("teeth/work_forcing.rs", include_str!("../work_forcing.rs")),
-        ("teeth/work_steps.rs", include_str!("../work_steps.rs")),
-    ];
+    // Every source file of the trial, read from disk, so a new file is scanned without being listed.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src.join("prove.rs"), src.join("teeth.rs")];
+    for folder in ["prove", "teeth"] {
+        for entry in std::fs::read_dir(src.join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let is_test_file = path.file_name().is_some_and(|name| name == "tests" || name == "tests.rs");
+            if path.extension().is_some_and(|ext| ext == "rs") && !is_test_file {
+                files.push(path);
+            }
+        }
+    }
+    assert!(files.len() >= 18, "the trial's source files were found: {files:?}");
+    let sources: Vec<(String, String)> = files
+        .into_iter()
+        .map(|path| (path.display().to_string(), std::fs::read_to_string(&path).unwrap()))
+        .collect();
     for (name, text) in sources {
-        assert!(!offenders(text), "{name} calls an absent_guard::find_* arm directly");
+        assert!(!offenders(&text), "{name} calls an absent_guard::find_* arm directly");
     }
     // Red: the same scan finds one.
     assert!(offenders("fn f() { absent_guard::find_command_violation(&a, b, None); }"));

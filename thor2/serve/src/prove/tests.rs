@@ -214,7 +214,7 @@ fn a_requires_check_whose_own_command_binding_is_present_is_proven_by_being_refu
     }
 }
 
-/// Defensive, not reachable through the gate (ground 23/1 already force
+/// Defensive, not reachable through the gate (the write gate already forces
 /// a Requires check onto at least one Command binding at write time) -
 /// this module never assumes a caller it cannot see could not hand it
 /// this shape directly.
@@ -555,8 +555,7 @@ fn a_real_refusal_the_current_check_still_makes_proves_the_guard() {
 
 /// A working check swapped for an invented one keeps none of the old
 /// check's record: the old refusal is tried again against the NEW check,
-/// which does not refuse it. Measured on a copy of a real store: the Stop
-/// hook pushed exactly this swap, to earn a "proven" label.
+/// which does not refuse it. The Stop hook once pushed exactly this swap, to earn a "proven" label.
 #[test]
 fn a_refusal_earned_by_an_older_literal_never_vouches_for_a_new_one() {
     let item = rule(
@@ -568,7 +567,7 @@ fn a_refusal_earned_by_an_older_literal_never_vouches_for_a_new_one() {
     assert!(!matches!(teeth_box("r1", &item, None, &old_refusal), TeethBox::ProvenGuard { .. }));
 }
 
-/// N12: a call the rule was served on proves nothing, whatever the check
+/// A call the rule was served on proves nothing, whatever the check
 /// would do with it - a hand-fed payload makes served events as easily as
 /// a real session. Only an attested refusal is evidence (`reality`).
 #[test]

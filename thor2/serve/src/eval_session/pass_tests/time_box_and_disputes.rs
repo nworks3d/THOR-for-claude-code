@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// R14.7 and G14.6 (F10): a box too small to reach anything - the batch
-/// record says how many were not reached, none of them holds the filing, and
-/// the next start begins with them, in the order they were left. R14.8's
-/// marker: a start record with no batch is finished by `resume`.
+/// A box too small to reach anything: the batch record says how many were not
+/// reached, none of them holds the filing, and the next start begins with them,
+/// in the order they were left. A start record with no batch (a hook killed
+/// between its two writes) is finished by `resume`.
 #[test]
 fn the_pass_stops_at_its_time_box_and_resumes() {
     let mut fx = Fx::new();
@@ -118,7 +118,7 @@ fn rules_left_unreached_by_the_time_box_lead_the_next_start_until_every_rule_had
     assert_eq!(reached(&fourth), ids[0..3].to_vec(), "the ones tried longest ago go first");
 }
 
-/// F10: the pass never runs `git log -S` - the search that made a machine
+/// The pass never runs `git log -S` - the search that made a machine
 /// pass outrun the hook timeout. An absent check whose literal once lived in
 /// the file's history gets no history evidence from the pass, and this
 /// module never names the search.
@@ -141,24 +141,28 @@ fn the_pass_never_runs_git_log_s() {
         "the pass searched no history: {:?}",
         record.fields().evidence
     );
-    let sources = [
-        include_str!("../../eval_session.rs"),
-        include_str!("../commands.rs"),
-        include_str!("../start.rs"),
-        include_str!("../candidates.rs"),
-        include_str!("../points.rs"),
-        include_str!("../machine_pass.rs"),
-        include_str!("../fired.rs"),
-        include_str!("../note_budget.rs"),
-        include_str!("../note_sections.rs"),
-        include_str!("../ask.rs"),
-    ];
-    for source in sources {
-        assert!(!source.contains("lived_in_history") && !source.contains("\"-S\""), "the pass must never call the history search");
+    // Every source file of the module, read from disk, so a new file is scanned without being listed.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = vec![src.join("eval_session.rs")];
+    for entry in fs::read_dir(src.join("eval_session")).unwrap() {
+        let path = entry.unwrap().path();
+        let is_test_file = path.file_name().is_some_and(|name| name == "tests.rs" || name == "pass_tests.rs");
+        if path.extension().is_some_and(|ext| ext == "rs") && !is_test_file {
+            sources.push(path);
+        }
+    }
+    assert!(sources.len() >= 10, "the module's source files were found: {sources:?}");
+    for path in sources {
+        let source = fs::read_to_string(&path).unwrap();
+        assert!(
+            !source.contains("lived_in_history") && !source.contains("\"-S\""),
+            "the pass must never call the history search: {}",
+            path.display()
+        );
     }
 }
 
-/// R14.9 and G14.7 (F11): a contains rule whose literal an uncommitted edit
+/// A contains rule whose literal an uncommitted edit
 /// removed from the registered working tree, while the default branch still
 /// holds it - a machine blocker, one point about that file, never the
 /// agent's. Once the edit is dropped the next start closes the point, and
@@ -224,7 +228,7 @@ fn a_literal_gone_from_both_needs_the_agent() {
     file(&mut fx, &second, "eval-beta-2").expect("the file holds the literal again");
 }
 
-/// R14.10 (K23, Q24): twenty old rules whose checks bite and whose text only
+/// Twenty old rules whose checks bite and whose text only
 /// fails to name the literal - sixteen on the A4 list with the exact revise
 /// call each, four wait for the next start, none in the batch of eight.
 #[test]
@@ -388,7 +392,7 @@ fn a_dispute_written_since_the_previous_report_is_on_the_start_note_with_its_cal
     assert!(start_note(&none).contains("c. DISPUTES TO VERIFY - no rule stored by dispute since the previous evaluation waits to be verified."));
 }
 
-/// THE SIGNALS BEFORE FILING: the start note carries THOR's health and the
+/// The start note carries THOR's health and the
 /// refusal outcomes known at the start, each with its meaning, the exact calls,
 /// when it is done and an example - so the agent can act before it files, not
 /// only read about them after.
