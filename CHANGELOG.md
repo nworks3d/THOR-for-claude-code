@@ -28,6 +28,13 @@ What changed: Searching is less cluttered, a Report that hides an owner decision
 - **The check for earlier work reads only the new part of a conversation.** It no longer reads the whole transcript again each time.
 - **The notice about notes that may be out of date is one short sentence in your language; the details go to your assistant only.**
 - **The daily check for out-of-date notes runs once a day per project, so one project no longer hides another's notice.**
+- **A memory THOR cannot read no longer blocks your work.** The assistant is warned at every step that the memory could not be read, and you are told once per conversation, instead of every action being refused.
+- **A damaged settings file keeps your switches off.** When THOR's settings file is damaged or cannot be read and still shows that you switched off recording or the weekly check, they stay off.
+- **The list of steps let through on your own words says what it could not read.** When a record or the log could not be read, the list says so and that it may be incomplete, instead of looking complete.
+- **A refusal that could not be written down says so.** The assistant is told that your words cannot let that refusal through, and what to do instead.
+- **A force push is named as a force push.** A refusal of `git push --force` calls it a force push.
+- **The installer repoints a stale THOR hook instead of adding a second one.** A program check that hangs for more than 30 seconds is reported instead of waited for forever.
+- **A serving dated in the future is no longer counted.** It cannot make a note look recently served.
 
 ## 2.6.14 (2026-11-25)
 
