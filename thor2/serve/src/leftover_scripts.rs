@@ -159,7 +159,7 @@ pub fn record_write(db: &Path, session_id: &str, agent: Option<&str>, tool_name:
 
 /// `record_write` with the git lookup passed in (`None` = unknown, which notes
 /// nothing).
-// Each argument is a different input of one operation, passed as they are by its 14 call sites; grouping them would only rename them.
+// Each argument is a different input of one operation, passed as they are at every call site; grouping them would only rename them.
 #[allow(clippy::too_many_arguments)]
 pub fn record_write_with(
     db: &Path,

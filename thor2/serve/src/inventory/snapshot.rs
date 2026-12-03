@@ -26,9 +26,7 @@ pub(crate) fn files_worth_a_snapshot(projects_dir: &Path, home: &Path) -> Vec<St
             if !f.exists {
                 continue;
             }
-            let parent = Path::new(&f.path).parent().map(Path::to_path_buf).unwrap_or_default();
-            let loose = broad_place(home, &parent).is_some_and(|w| w != "drive root");
-            if (loose || f.at_risk) && !out.contains(&f.path) {
+            if (is_loose_file(home, &f) || f.at_risk) && !out.contains(&f.path) {
                 out.push(f.path);
                 if out.len() >= SNAPSHOT_CAP {
                     return out;

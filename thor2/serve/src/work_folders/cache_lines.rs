@@ -197,6 +197,13 @@ pub(crate) fn unreadable_note(what: &str, root: &str, reason: &str) -> String {
 pub fn doctor_lines(db: &Path, now: i64, limit: Duration, readers: &Readers) -> DoctorLines {
     let settings = settings(db);
     let mut out = DoctorLines::default();
+    // A settings file nobody can read leaves both folders unset, which must not read as "not named".
+    if let Err(why) = read_object_strict(db) {
+        out.detail.push(format!("work folders: the settings file could not be read, so no folder is checked ({why})"));
+        out.notes.push(format!(
+            "the file that names your work folders could not be read ({why}). Until it is repaired or removed THOR checks neither folder."
+        ));
+    }
     let deadline = Instant::now() + limit;
     let temp = settings.temp_until_live.clone().map(|root| {
         let read = readers.temp;

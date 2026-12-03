@@ -99,10 +99,14 @@ pub fn hook_command_line(hook: &serde_json::Value) -> Option<String> {
 
 /// The THOR programs the hooks of Claude Code's settings file call, and the
 /// program of the `thor` tool server in its tool-server file. Other programs'
-/// hooks are never read as ours.
-pub fn programs_called(settings_text: Option<&str>, mcp_text: Option<&str>) -> Vec<PathBuf> {
+/// hooks are never read as ours. A file that is not JSON is an error naming it: reading it as "calls
+/// nothing" would report every program as present.
+pub fn programs_called(settings_text: Option<&str>, mcp_text: Option<&str>) -> Result<Vec<PathBuf>, String> {
     let mut out = Vec::new();
-    if let Some(root) = settings_text.and_then(|t| serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(t)).ok()) {
+    let parse = |text: &str, what: &str| {
+        serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(text)).map_err(|e| format!("{what} is not valid JSON ({e})"))
+    };
+    if let Some(root) = settings_text.map(|t| parse(t, "Claude Code's settings file")).transpose()? {
         if let Some(events) = root.get("hooks").and_then(|h| h.as_object()) {
             let commands = events
                 .values()
@@ -121,14 +125,13 @@ pub fn programs_called(settings_text: Option<&str>, mcp_text: Option<&str>) -> V
         }
     }
     if let Some(text) = mcp_text.filter(|t| t.contains("thor")) {
-        let server = serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(text))
-            .ok()
-            .and_then(|root| root.get("mcpServers")?.get("thor")?.get("command")?.as_str().map(PathBuf::from));
+        let root = parse(text, "Claude Code's tool-server file")?;
+        let server = root.get("mcpServers").and_then(|s| s.get("thor")).and_then(|t| t.get("command")).and_then(|c| c.as_str()).map(PathBuf::from);
         if let Some(program) = server.filter(|p| is_thor_program(p)) {
             out.push(program);
         }
     }
-    out
+    Ok(out)
 }
 
 /// What a script file (the body of a `.ps1`) calls: every quoted `...exe`
@@ -212,24 +215,32 @@ pub fn missing(called: Vec<PathBuf>, exists: &dyn Fn(&Path) -> bool) -> Vec<Path
 
 /// Every THOR program called by the settings file's hooks, the tool-server
 /// file, the sidecars of `db` (beside `bin_dir`) and, when given, the
-/// scheduled tasks' XML - and not on disk.
+/// scheduled tasks' XML - and not on disk. An error names the file that could not be read or is not
+/// JSON, so "could not check" never reads as "all present"; a file that is not there is no error.
 pub fn find(
     db: &Path,
     settings: Option<&Path>,
     mcp_json: Option<&Path>,
     bin_dir: Option<&Path>,
     tasks_xml: Option<&str>,
-) -> Vec<PathBuf> {
-    let read = |p: Option<&Path>| p.and_then(|p| std::fs::read_to_string(p).ok());
+) -> Result<Vec<PathBuf>, String> {
+    let read = |p: Option<&Path>| -> Result<Option<String>, String> {
+        let Some(p) = p else { return Ok(None) };
+        match std::fs::read_to_string(p) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{} cannot be read ({e})", p.display())),
+        }
+    };
     let exists = |p: &Path| p.is_file();
-    let mut called = programs_called(read(settings).as_deref(), read(mcp_json).as_deref());
+    let mut called = programs_called(read(settings)?.as_deref(), read(mcp_json)?.as_deref())?;
     if let Some(bin_dir) = bin_dir {
         called.extend(used_by_sidecars(db, bin_dir, &exists));
     }
     if let Some(xml) = tasks_xml {
         called.extend(task_programs(xml, &|p| std::fs::read_to_string(p).ok()));
     }
-    missing(called, &exists)
+    Ok(missing(called, &exists))
 }
 
 /// The session start's one line: hooks, tool server and sidecars (no
@@ -241,8 +252,10 @@ pub fn session_line(db: &Path) -> Option<String> {
     let settings = crate::claude_dirs::settings_file()?;
     let state = crate::claude_dirs::state_file()?;
     let bin_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let gone = find(db, Some(&settings), Some(&state), bin_dir.as_deref(), None);
-    words_for(&gone, &[], cfg!(windows))
+    match find(db, Some(&settings), Some(&state), bin_dir.as_deref(), None) {
+        Ok(gone) => words_for(&gone, &[], cfg!(windows)),
+        Err(why) => Some(format!("THOR could not check whether the programs Claude Code calls are there: {why}.")),
+    }
 }
 
 /// The file names Windows Defender's own detection history names, from the
@@ -370,18 +383,37 @@ mod tests {
     #[cfg(windows)]
     const MCP: &str = r#"{"mcpServers":{"thor":{"command":"C:\\Users\\a\\thor2\\mcp.exe","args":["--db","C:\\x\\thor.db"]},"other":{"command":"C:\\z\\serve.exe"}}}"#;
 
+    #[test]
+    fn a_config_file_that_is_not_json_is_an_error_not_an_empty_list() {
+        let err = programs_called(Some("{ not json"), None).unwrap_err();
+        assert!(err.contains("settings file") && err.contains("not valid JSON"), "{err}");
+        let err = programs_called(None, Some("{ thor")).unwrap_err();
+        assert!(err.contains("tool-server file"), "{err}");
+        assert_eq!(programs_called(None, Some("{}")).unwrap(), Vec::<PathBuf>::new(), "no thor in it: nothing to read");
+    }
+
+    #[test]
+    fn find_names_a_settings_file_that_is_not_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, "{ not json").unwrap();
+        let db = dir.path().join("thor.db");
+        assert!(find(&db, Some(&settings), None, None, None).is_err());
+        assert_eq!(find(&db, Some(&dir.path().join("absent.json")), None, None, None).unwrap(), Vec::<PathBuf>::new());
+    }
+
     // The fixtures use Windows paths, which only count as absolute on Windows.
     #[cfg(windows)]
     #[test]
     fn the_hook_and_tool_server_programs_are_found_and_other_hooks_are_not() {
-        let found = programs_called(Some(SETTINGS), Some(MCP));
+        let found = programs_called(Some(SETTINGS), Some(MCP)).unwrap();
         assert_eq!(found, vec![PathBuf::from("C:\\Users\\a\\thor2\\serve.exe"), PathBuf::from("C:\\Users\\a\\thor2\\mcp.exe")]);
     }
 
     #[cfg(windows)]
     #[test]
     fn a_missing_program_is_named_once_and_a_present_one_is_not() {
-        let called = programs_called(Some(SETTINGS), Some(MCP));
+        let called = programs_called(Some(SETTINGS), Some(MCP)).unwrap();
         let only_mcp = |p: &Path| p.ends_with("mcp.exe");
         let gone = missing([called.clone(), called].concat(), &only_mcp);
         assert_eq!(gone, vec![PathBuf::from("C:\\Users\\a\\thor2\\serve.exe")]);

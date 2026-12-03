@@ -1,5 +1,6 @@
 use super::*;
 
+#[derive(Clone)]
 pub struct LookupHit {
     pub id: String,
     pub item: Item,

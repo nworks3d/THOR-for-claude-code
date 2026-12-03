@@ -246,9 +246,7 @@ pub fn inventory(projects_dir: &Path, home: &Path) -> Inventory {
             has_existing.insert(norm(Path::new(&cwd)));
         }
         for f in &info.files {
-            let parent = Path::new(&f.path).parent().map(Path::to_path_buf).unwrap_or_default();
-            // A file that is gone is not loose any more (it was moved or deleted).
-            if f.exists && broad_place(home, &parent).is_some_and(|w| w != "drive root") && !loose.iter().any(|l| l.path == f.path) {
+            if is_loose_file(home, f) && !loose.iter().any(|l| l.path == f.path) {
                 loose.push(f.clone());
             }
         }

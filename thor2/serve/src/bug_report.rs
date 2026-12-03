@@ -62,19 +62,26 @@ impl Known {
     }
 }
 
-fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).expect("a fixed pattern"))
+/// One fixed pattern, compiled once. Each pattern is written in exactly one place, so `scrub` and
+/// `residue` can never disagree about what a path or an address looks like.
+macro_rules! fixed_regex {
+    ($name:ident, $pattern:expr) => {
+        fn $name() -> &'static Regex {
+            static CELL: OnceLock<Regex> = OnceLock::new();
+            CELL.get_or_init(|| Regex::new($pattern).expect("a fixed pattern"))
+        }
+    };
 }
 
-static URL: OnceLock<Regex> = OnceLock::new();
-static EMAIL: OnceLock<Regex> = OnceLock::new();
-static WIN_PATH: OnceLock<Regex> = OnceLock::new();
-static UNC_PATH: OnceLock<Regex> = OnceLock::new();
-static UNIX_PATH: OnceLock<Regex> = OnceLock::new();
-static REL_WIN_PATH: OnceLock<Regex> = OnceLock::new();
-static IPV4: OnceLock<Regex> = OnceLock::new();
-static HOST: OnceLock<Regex> = OnceLock::new();
-static SESSION: OnceLock<Regex> = OnceLock::new();
+fixed_regex!(url, r#"https?://[^\s)>"'`]+"#);
+fixed_regex!(email, r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}");
+fixed_regex!(win_path, r#"[A-Za-z]:[\\/][^\s"'<>|*?`]*"#);
+fixed_regex!(unc_path, r"\\\\[A-Za-z0-9_.\-]+(?:\\[^\s\\]+)*");
+fixed_regex!(unix_path, r#"(^|[\s"'(=`])((?:~|/[A-Za-z0-9_.\-]+)(?:/[A-Za-z0-9_.\-]+)+/?)"#);
+fixed_regex!(rel_win_path, r"[A-Za-z0-9_.\-]+(?:\\[A-Za-z0-9_.\-]+)+");
+fixed_regex!(ipv4, r"\b\d{1,3}(?:\.\d{1,3}){3}\b");
+fixed_regex!(host, r"(?i)\b[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:internal|local|lan|home|corp|localdomain|localhost|test|com|net|org|io|dev|nl|be|de|eu|app|cloud|ts\.net)\b");
+fixed_regex!(session, r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
 
 /// A path ending in one of THOR's own program names keeps that name (`missing_programs::THOR_PROGRAMS`),
 /// because "which program" is evidence and the folder it sits in is not.
@@ -124,7 +131,7 @@ pub fn scrub(text: &str, known: &Known) -> String {
     // for a marker no other pattern matches, and put back at the end.
     let public = format!("https://github.com/{UPSTREAM_REPO}");
     let mut kept: Vec<String> = Vec::new();
-    out = re(&URL, r#"https?://[^\s)>"'`]+"#)
+    out = url()
         .replace_all(&out, |caps: &regex::Captures| {
             if caps[0].starts_with(&public) {
                 kept.push(caps[0].to_string());
@@ -134,25 +141,20 @@ pub fn scrub(text: &str, known: &Known) -> String {
             }
         })
         .into_owned();
-    out = re(&EMAIL, r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").replace_all(&out, "<email>").into_owned();
-    out = re(&UNC_PATH, r"\\\\[A-Za-z0-9_.\-]+(?:\\[^\s\\]+)*").replace_all(&out, "<path>").into_owned();
-    out = re(&WIN_PATH, r#"[A-Za-z]:[\\/][^\s"'<>|*?`]*"#)
+    out = email().replace_all(&out, "<email>").into_owned();
+    out = unc_path().replace_all(&out, "<path>").into_owned();
+    out = win_path()
         .replace_all(&out, |caps: &regex::Captures| keep_program_name(&caps[0]))
         .into_owned();
-    out = re(&UNIX_PATH, r#"(^|[\s"'(=`])((?:~|/[A-Za-z0-9_.\-]+)(?:/[A-Za-z0-9_.\-]+)+/?)"#)
+    out = unix_path()
         .replace_all(&out, |caps: &regex::Captures| format!("{}{}", &caps[1], keep_program_name(&caps[2])))
         .into_owned();
-    out = re(&REL_WIN_PATH, r"[A-Za-z0-9_.\-]+(?:\\[A-Za-z0-9_.\-]+)+")
+    out = rel_win_path()
         .replace_all(&out, |caps: &regex::Captures| keep_program_name(&caps[0]))
         .into_owned();
-    out = re(&IPV4, r"\b\d{1,3}(?:\.\d{1,3}){3}\b").replace_all(&out, "<ip>").into_owned();
-    out = re(
-        &HOST,
-        r"(?i)\b[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:internal|local|lan|home|corp|localdomain|localhost|test|com|net|org|io|dev|nl|be|de|eu|app|cloud|ts\.net)\b",
-    )
-    .replace_all(&out, "<host>")
-    .into_owned();
-    out = re(&SESSION, r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
+    out = ipv4().replace_all(&out, "<ip>").into_owned();
+    out = host().replace_all(&out, "<host>").into_owned();
+    out = session()
         .replace_all(&out, "<session>")
         .into_owned();
     out = replace_names(&out, &known.projects, "<project>");
@@ -171,10 +173,10 @@ pub fn residue(text: &str, known: &Known) -> Vec<&'static str> {
     if !model::secrets::find(text).is_empty() {
         left.push("a secret");
     }
-    if re(&WIN_PATH, r#"[A-Za-z]:[\\/][^\s"'<>|*?`]*"#).is_match(text) || re(&UNC_PATH, r"\\\\[A-Za-z0-9_.\-]+(?:\\[^\s\\]+)*").is_match(text) {
+    if win_path().is_match(text) || unc_path().is_match(text) {
         left.push("a path");
     }
-    if re(&IPV4, r"\b\d{1,3}(?:\.\d{1,3}){3}\b").is_match(text) {
+    if ipv4().is_match(text) {
         left.push("an address");
     }
     let named = |names: &[String]| {

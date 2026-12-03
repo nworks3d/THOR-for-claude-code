@@ -110,7 +110,7 @@ pub fn explain_best_effort(
 ) -> ExplainAnswer {
     let leg = literal_leg(store, query);
     let mut embedder_cache = None;
-    let Some(setup) = resolve_meaning_setup(store, vectors_path, model_dir, query, leg.ranked(), &mut embedder_cache) else {
+    let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), &mut embedder_cache) else {
         let text_hits = leg.into_hits();
         let target = explain_id.map(|id| {
             if text_hits.iter().any(|h| h.id == id) { ExplainedTarget::Literal } else { ExplainedTarget::NotACandidate }

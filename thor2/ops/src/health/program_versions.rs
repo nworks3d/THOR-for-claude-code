@@ -207,7 +207,10 @@ pub fn program_lines(db: &Path, settings: Option<&Path>, mcp_json: Option<&Path>
     // the data folder), so a program in that folder is this install's too.
     let programs = bin_dir.map(|d| d.display().to_string().replace('\\', "/").to_lowercase()).unwrap_or_default();
     task_called.retain(|program| task_is_this_memorys(program, &folder, &programs));
-    let gone = serve::missing_programs::find(db, settings, mcp_json, bin_dir, Some(&xml));
+    let gone = match serve::missing_programs::find(db, settings, mcp_json, bin_dir, Some(&xml)) {
+        Ok(gone) => gone,
+        Err(why) => return vec![format!("programs: could not be checked, {why}")],
+    };
     let detected = if gone.is_empty() || !cfg!(windows) { Vec::new() } else { serve::missing_programs::defender_names() };
     serve::missing_programs::words_for(&gone, &detected, cfg!(windows))
         .into_iter()

@@ -71,8 +71,7 @@ pub(crate) fn update(db: &Path, change: impl FnOnce(&mut Map<String, Value>)) ->
     let mut object = read_object_strict(db)?;
     change(&mut object);
     let text = serde_json::to_string_pretty(&Value::Object(object)).unwrap_or_else(|_| "{}".to_string());
-    crate::store_dir::write_durable(&file, format!("{text}
-"))
+    crate::store_dir::write_durable(&file, format!("{text}\n"))
 }
 
 /// Name the temp-until-live folder, or take it away (`None`). Naming it also
