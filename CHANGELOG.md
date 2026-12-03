@@ -36,6 +36,8 @@ What changed: Searching is less cluttered, a Report that hides an owner decision
 - **The installer repoints a stale THOR hook instead of adding a second one.** A program check that hangs for more than 30 seconds is reported instead of waited for forever.
 - **A serving dated in the future is no longer counted.** It cannot make a note look recently served.
 - **The work clock in the health check says how many sessions were cut.** The line on the work clock now tells how many sessions were cut off from its count.
+- **At the end of a turn THOR reads the conversation once instead of twice.** The end-of-turn checks share one reading of it, so a long conversation is slower to finish by less.
+- **A rule THOR has to ignore is told to you as one short sentence in your language.** The details go to the assistant, so you are not shown rule jargon.
 
 ## 2.6.14 (2026-11-25)
 
