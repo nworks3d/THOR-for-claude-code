@@ -4,12 +4,11 @@ use super::*;
 
 // ------------------------------------------------------- checked evidence
 //
-// THE ESCAPE THIS CLOSES. `checked-claim-needs-evidence`
-// accepts a `path:line` citation as evidence, twice over: the `path_line`
-// pattern above, and literal `none_of` terms such as ".rs:". Both only look at
-// the SHAPE, so an answer could type any file name and any line number, never
-// having opened either, and walk through a rule whose whole job is to catch a
-// claim of checking that nobody checked.
+// WHY A CITATION IS LOOKED UP. `checked-claim-needs-evidence` accepts a `path:line`
+// citation as evidence, twice over: the `path_line` pattern, and literal `none_of`
+// terms such as ".rs:". Both only look at the SHAPE, so an answer could type any
+// file name and any line number, never having opened either, and walk through a
+// rule whose whole job is to catch a claim of checking that nobody checked.
 //
 // So when the caller can look (it knows the session's working directory and
 // hands over an `EvidenceLookup`), a citation only counts when it names a real
@@ -19,33 +18,30 @@ use super::*;
 // it (".rs:", a hex-looking file name the `commit_sha` shape would take for a
 // sha) can let the answer through.
 //
-// THE SAME DAY, THE REST OF THE ESCAPES. The rule's other evidence words were
-// still read by shape: the literals "commit ", "line " and "regel " (anywhere -
-// "pipeline " carries "line ", "vuistregel " carries "regel "), any typed
-// sha-shaped token through `commit_sha`, and a bare "name.rs:" with no line at
-// all through the ".rs:" literal. When the caller can look, each of them now
-// counts only when it is real, the way a citation does:
+// THE REST OF THE ESCAPES are looked up the same way: the literals "commit ",
+// "line " and "regel " (anywhere - "pipeline " carries "line ", "vuistregel "
+// carries "regel "), any typed sha-shaped token through `commit_sha`, and a bare
+// "name.rs:" with no line at all through the ".rs:" literal. Each counts only
+// when it is real:
 // - a sha-shaped token, and the literal "commit", count only when a token names
 //   a commit that exists in the working directory's git repository. Where no
 //   repository answers (no git, no repository there), a sha cannot be looked up
-//   and is judged by its shape, as before - the same stance as a citation with
-//   no working directory to look in;
+//   and is judged by its shape - the same stance as a citation with no working
+//   directory to look in;
 // - the literals "line"/"regel" count only for a line number that a file named
 //   on the same line of the answer really has ("line 3 of src/lib.rs", "regel 4
 //   van src/lib.rs", "src/lib.rs, line 3");
 // - an extension literal such as ".rs:" counts only inside a citation that
 //   checked out.
-// Everything else stays as it was: the honest escapes ("not checked"), and a
-// rule that names neither `path_line` nor `commit_sha` among its
-// `none_of_patterns` - it never treated a citation or a sha as evidence, so
-// there is nothing to check. Without a way to look, every escape is judged by
-// its shape exactly as before.
+// The honest escapes ("not checked") are never looked up, and neither is a rule
+// that names neither `path_line` nor `commit_sha` among its `none_of_patterns`:
+// it never treats a citation or a sha as evidence, so there is nothing to check.
+// Without a way to look, every escape is judged by its shape.
 //
-// KNOWN LIMIT, stated rather than left to be rediscovered: a commit of ANOTHER
-// repository than the working directory's does not count, the same way a file
-// outside the working directory does not. An answer about another repository
-// names a real line under the working directory, or says plainly that it was
-// not checked.
+// WHAT IT COVERS: a commit of ANOTHER repository than the working directory's
+// does not count, the same way a file outside the working directory does not.
+// An answer about another repository names a real line under the working
+// directory, or says plainly that it was not checked.
 //
 // This file does no I/O of its own: the lookups are the caller's (see
 // `serve::evidence`, `cited_line_exists` and `real_commits`: the Stop hook and the sweep use the same two).

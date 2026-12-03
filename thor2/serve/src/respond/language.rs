@@ -4,9 +4,8 @@ use super::*;
 
 // ----------------------------------------------------------- reply language
 //
-// FOUND IN A REAL EVALUATION: the closing
-// messages of a session came out in English for an owner who writes Dutch, and
-// nothing in the guard looked at the language at all.
+// The closing messages of a session can come out in English for an owner who
+// writes Dutch, so the guard looks at the language of a reply.
 //
 // A rule opts in with `expected_language: "nl"` (also "de", "fr", "es"). It
 // then fires only when ALL of this holds, and stays silent on any doubt:

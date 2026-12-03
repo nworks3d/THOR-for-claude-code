@@ -225,7 +225,7 @@ pub fn decide_capture(rulebook_text: Option<&str>, prompt: &str) -> Option<FlagD
 /// (SPEC: "the fallback becomes the fallback, and the fallback NEVER
 /// BLOCKS"). Identical matching to `decide_capture`, but the tier is always
 /// forced to `Warn` before it is returned - a false-block rate of 11.4%
-/// (measured, the frozen hold-out) is not a risk this guard may take
+/// (on the frozen hold-out) is not a risk this guard may take
 /// on the rulebook alone, no matter which tier the rulebook's own JSON
 /// assigns a rule.
 pub fn fallback_decision(rulebook_text: Option<&str>, prompt: &str) -> Option<FlagDecision> {

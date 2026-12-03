@@ -23,7 +23,7 @@ pub enum WriteTrial {
     /// item's history.
     Tried { item: Item, record: Box<TrialRecord>, outcome: Outcome, receipt: Vec<String>, because: Option<String> },
     /// Refused: nothing may be written on the item. Recorded once as a
-    /// `GateRefused` by `teeth-write` (K5).
+    /// `GateRefused` by `teeth-write`.
     Refused { code: RefuseCode, message: String, receipt: Vec<String> },
 }
 

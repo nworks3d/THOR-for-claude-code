@@ -99,8 +99,8 @@ pub(crate) fn stale_guard_stop_check(
     // been told once. This is the one place left in the binary that has
     // something to say and chooses not to say it, which is correct for a
     // maintenance nudge - one that blocked every turn would be routed around
-    // within a day - and it is the exact shape that hid a broken gate for the
-    // whole of 2.0, so it is counted. Filed under the guard's own name rather
+    // within a day - and a guard that stands aside silently can hide a broken
+    // gate, so it is counted. Filed under the guard's own name rather
     // than a rule id, because what stands aside is the guard, not one rule.
     if already_nudged {
         record_gate(db_path, session_id, actor, false, "stale-guard", "stop", None);

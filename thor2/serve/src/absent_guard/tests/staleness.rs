@@ -105,7 +105,7 @@ fn a_content_rule_that_does_not_match_the_file_is_not_recorded() {
     // check) would still be caught here.
     let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
     let mut item = item_with_check("r4", "NOTES.md", "forbidden").item;
-    // A rule's tooth is named in its own text (A4).
+    // A rule's tooth is named in its own text.
     item.text.push_str(" - never write forbidden into it");
     model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 

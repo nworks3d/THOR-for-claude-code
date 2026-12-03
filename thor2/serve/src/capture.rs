@@ -33,15 +33,14 @@
 //!   is always Allow, whatever the judge said; otherwise a `Block` verdict
 //!   blocks turn end exactly once (`block_reason`, naming the judge's own
 //!   citation), and a `Warn` verdict (or no verdict at all) never blocks.
-//!   The judge is measured at
-//!   100%/0% (catch/false-block) against the rulebook's 55%/11.4% on the
-//!   SAME frozen hold-out - so the judge decides here, not the rulebook.
+//!   On one frozen hold-out the judge catches 100% with 0% false blocks,
+//!   the rulebook 55% with 11.4% - so the judge decides here, not the rulebook.
 //! - The rulebook (`decide_capture`, `parse_rulebook`) feeds TWO places, and may BLOCK turn end in NEITHER of them: as
 //!   C1's `provisional_tier` above, and as C2's FALLBACK
 //!   (`fallback_decision`), used exclusively when the judge is unreachable
 //!   (no config, the command fails to spawn, it times out, or its answer
 //!   does not parse). Both are capped to `Tier::Warn` NO MATTER WHAT TIER THE
-//!   RULEBOOK RULE ITSELF CARRIES: the measured 11.4% false-block rate rules
+//!   RULEBOOK RULE ITSELF CARRIES: the rulebook's 11.4% false-block rate rules
 //!   out ever blocking turn end - or a tool call - on the rulebook alone.
 //!   This is the fail-open doctrine already in force for every other error
 //!   path here, made explicit for the rulebook specifically.

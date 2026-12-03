@@ -10,7 +10,7 @@
 //! the real calls in the log (`legit`).
 //!
 //! WHAT IS TRIED (`trial`, in `decide`'s order):
-//! 1. UNTRYABLE - a file check with no registered working copy (K20): refused
+//! 1. UNTRYABLE - a file check with no registered working copy: refused
 //!    when the session stands in that project (the one fix, registering it,
 //!    can run right there), else stored as a note that keeps the check
 //!    PENDING in its record, for the machine to try once the project is
@@ -18,20 +18,20 @@
 //!    malformed dispute are refused naming their fix.
 //! 2. A4 - a check whose literal the rule's own text does not name is refused
 //!    when this write attaches or changes it; a write that leaves an old
-//!    failure untouched (pin, unpin, tags) lands, undecided (K23). At a
+//!    failure untouched (pin, unpin, tags) lands, undecided. At a
 //!    retest only, OLD contains stock (`model::store::old_contains_stock`,
-//!    Q24) is tried on as if named: when it bites in the registered working
+//!    old stock) is tried on as if named: when it bites in the registered working
 //!    copy it is a rule, and its record carries the fragment it guards;
 //!    otherwise A4 answers exactly as before.
 //! 3. FALSE NOW - a file check that does not hold in the registered checkout:
 //!    a note with the check pending when it holds in the session's own
 //!    checkout (a worktree or another branch), else refused.
 //! 4. A COLLAPSED CHECK (its anchor carries its own literal) is a
-//!    whole-command ban and is tried as one (K19).
+//!    whole-command ban and is tried as one.
 //! 5. THE WRITER'S CHECK BITES - its forbidden form is refused and every
 //!    clean form THOR builds is let through - so it is a rule, unless it
 //!    would refuse more than half of at least 5 real calls it reaches
-//!    (K8(d)): then the writer narrows it, or names one listed call in
+//!   Then the writer narrows it, or names one listed call in
 //!    `accept_refusing`.
 //! 6. It does not bite (no reach, or it refuses a clean form): it is not
 //!    stored, and a tooth THOR builds from the rule's own text (`derive`)
@@ -39,13 +39,13 @@
 //! 7. No check and nothing to build one from: a note.
 //!
 //! A DERIVED TOOTH FORCES (`forces`) only when it bites, refuses no real call
-//! of another session made before the rule's first refused write (K8(c)),
+//! of another session made before the rule's first refused write,
 //! and the rule with it (and any binding it proposes) passes the gate and
-//! has room. The writer can dispute one (K22): `legitimate_calls` for a
+//! has room. The writer can dispute one: `legitimate_calls` for a
 //! command tooth, `may_change` for a derived contains - a note by dispute,
 //! listed for the owner. An earlier check on the rule's own log forces only
 //! when no revise with a because removed it and the current text still names
-//! its literal (D7).
+//! its literal.
 //!
 //! AT A RETEST (`retest`, no write) the same trial runs with no session, and
 //! a refusal becomes "needs the agent", a missing working copy "blocked"

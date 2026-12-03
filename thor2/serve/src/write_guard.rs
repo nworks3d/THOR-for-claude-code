@@ -19,7 +19,7 @@
 //! home variables are expanded, `..` is resolved, a trailing dot or `::$DATA` is dropped, and a
 //! `\\localhost\c$` share or an 8.3 short name is read as the path it stands for. Trees copied or
 //! extracted into these folders, wildcard and piped deletes and `-EncodedCommand` are read too
-//! (`docs/WHAT-THOR-DOES.md`, D7b). A shell can build a path at run time (a variable, a command
+//! (`docs/WHAT-THOR-DOES.md`). A shell can build a path at run time (a variable, a command
 //! substitution, a script file that writes it, `eval`, a link made in an earlier step): that
 //! cannot be seen here, and this guard does not claim to see it. THOR's own programs and the installer are not hooked,
 //! so they are not affected.

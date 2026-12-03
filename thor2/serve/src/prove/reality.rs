@@ -102,7 +102,7 @@ pub fn with_current_teeth_label(store: &EventStore, id: &str, item: &mut Item) {
 /// The commit where `literal` last entered or left `path` in the checkout at
 /// `root` (`git log -S<literal> --format=%h -1 -- <path>`): the literal really
 /// lived in that file, so an absent check naming it is about a real mistake.
-/// Sets the proven label only, never settlement (Q4). `None` when git finds
+/// Sets the proven label only, never settlement. `None` when git finds
 /// nothing, or cannot run.
 pub fn lived_in_history(root: &Path, path: &str, literal: &str) -> Option<String> {
     if literal.is_empty() {

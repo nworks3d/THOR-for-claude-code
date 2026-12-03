@@ -2,7 +2,7 @@
 //! picture): a cheap judge model, given the exact prompt in `JUDGE_PROMPT` below, decides whether
 //! the owner's prompt stated a durable decision. The deterministic rulebook
 //! (`capture::decide_capture`) is the fallback; this module is the primary decision-maker. The
-//! judge prompt was measured against the rulebook on a frozen blind hold-out (catch and
+//! judge prompt is scored against the rulebook on a frozen blind hold-out (catch and
 //! false-block rates in `JUDGE_PROMPT`'s doc comment).
 //!
 //! No third-party HTTP client is added (workspace constraint: no new
@@ -43,9 +43,9 @@ use std::time::{Duration, Instant};
 /// the judge A/B measurement (quoted verbatim there under "The judge prompt
 /// (verbatim, used unchanged for all 130 items and for all latency tests)").
 /// Copied byte-for-byte. Do NOT edit this string for phrasing, tone, or
-/// "improvement" - a changed prompt invalidates the measurement it carries.
-/// If this prompt is ever revised, the A/B measurement no longer describes
-/// this code and must be re-run before the new wording is trusted.
+/// "improvement" - a changed prompt invalidates the scores it carries.
+/// A revised prompt is no longer the one those scores describe: they must be
+/// re-run before the new wording is trusted.
 pub const JUDGE_PROMPT: &str = r#"You are the durable-decision judge for THOR's capture guard. THOR is a memory system for an AI coding assistant. The guard fires at the end of the assistant's turn and decides whether the owner's prompt stated a DURABLE DECISION that must be recorded before the turn ends - a standing rule, a naming or style convention, or a policy change meant to apply going forward. If such a decision is stated and never recorded, it is lost.
 
 A durable decision is a live, present-tense statement that establishes a rule for the future: "from now on...", "we always...", "new rule:...", "hard rule:...", a naming convention, a process the team should follow going forward, a reversal of a prior rule, etc. It does not need those exact words, but it must be adopting or declaring a standing rule right now, not merely discussing one.
@@ -132,8 +132,8 @@ pub enum JudgeVerdict {
 /// Build exactly what is written to the judge command's stdin: the frozen
 /// `JUDGE_PROMPT` (unchanged, see its own doc comment) followed by the ONE
 /// owner prompt to judge. This framing (the "PROMPT:" header below) is this
-/// implementation's own addition, NOT part of the measured prompt text -
-/// that measurement invoked the model through the
+/// implementation's own addition, NOT part of the scored prompt text -
+/// that scoring invoked the model through the
 /// Agent tool's separate system/user-message split, not a single concatenated
 /// stdin blob, so this exact framing was never itself run against the frozen
 /// hold-out. See `JUDGE-TRANSPORT.md` for this caveat stated plainly.

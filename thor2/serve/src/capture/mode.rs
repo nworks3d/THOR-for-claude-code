@@ -12,7 +12,7 @@ pub use crate::respond::Tier;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureMode {
     /// The external judge model decides (this file's own doc comment, and
-    /// `judge`'s) - measured 100%/0% catch/false-block on a frozen hold-out,
+    /// `judge`'s) - 100%/0% catch/false-block on a frozen hold-out,
     /// but costs several seconds and real money per call.
     Judge,
     /// No external process: the assistant already in the loop judges its own
@@ -64,8 +64,8 @@ pub fn default_mode_config_path(db: &Path) -> PathBuf {
 /// 2. Otherwise (no mode config file, or it fails to parse): `Judge` when a
 ///    real, usable judge is configured (`judge_configured` - preserves every
 ///    deployment that only ever wrote `guard-judge-config.json` and never
-///    knew mode selection existed at all), else `SelfAdjudicate` - the new
-///    default now that the judge transport's own measured cost rules it out
+///    knew mode selection existed at all), else `SelfAdjudicate` - the
+///    default, because the judge transport's cost rules it out
 ///    as an always-on choice (see this file's own doc comment).
 pub fn resolve_capture_mode(mode_config_text: Option<&str>, judge_configured: bool) -> CaptureMode {
     if let Some(mode) = mode_config_text.and_then(parse_mode_config) {

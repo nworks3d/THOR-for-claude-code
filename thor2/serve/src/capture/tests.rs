@@ -133,7 +133,7 @@ fn a_secret_in_a_prompt_is_blanked_in_the_marker() {
     assert!(read_markers(&text)["s1"].prompt.contains("always log in with"), "the rest of the prompt is kept: {text}");
 }
 
-/// Field test 15, collect 19f: `capture-owed.json` only grew (64 sessions,
+/// `capture-owed.json` only grew (64 sessions,
 /// 54 KB). A marker older than 30 days goes when the file is next written;
 /// one written before the clock existed gets its clock started then.
 #[test]
@@ -482,7 +482,7 @@ fn the_self_adjudicate_message_always_contains_the_quoted_phrase() {
 /// Why: the QUOTED-RULE pollution class
 /// (the wide-trigger pollution measurement: 28.6% on n=7, and 50% on n=2 in
 /// the self-judging measurement - the single sharpest, most consistent
-/// pollution source measured at both trigger widths) - the owner citing
+/// pollution source at both trigger widths) - the owner citing
 /// an already-existing rule mistaken for the owner stating a NEW one.
 /// The message must explicitly exclude this case.
 #[test]
@@ -535,7 +535,7 @@ fn a_marker_with_no_signal_at_all_never_touches_a_sink_write() {
 /// anything this turn, C1's own cheap rulebook match is ALREADY in the
 /// marker as `provisional_tier` - this is what lets C3 act WITHIN the
 /// same turn again, rather than only after that turn's Stop. It may
-/// only ever WARN, never block: same rulebook, same measured 11.4%
+/// only ever WARN, never block: same rulebook, same 11.4%
 /// false-block rate.
 #[test]
 fn c3_only_warns_when_the_tier_came_from_the_rulebook() {

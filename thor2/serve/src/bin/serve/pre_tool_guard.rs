@@ -2,13 +2,10 @@ use super::*;
 
 /// Write down what the gate just DID.
 ///
-/// This is the measurement that did not exist. Every other
-/// part of 2.0 was counted - items, checks, dead anchors, crowding - and the
-/// one capability the whole version was built for, refusing a wrong write,
-/// had no number at all. Nobody could say how often the gate fired, and
-/// nobody could say how often it had something to say and said nothing,
-/// which is how a once-per-session stand-down survived from the first day
-/// until four independent reviews read the code out loud.
+/// Items, checks, dead anchors and crowding are all counted, and so is the one
+/// capability the gate exists for, refusing a wrong write: how often the gate
+/// fired, and how often it had something to say and said nothing (a stand-down
+/// that nothing counts can hide a broken gate for as long as nobody reads the code).
 ///
 /// Opens its OWN handle: the guard holds a read-only store and a refusal
 /// must never wait on, or be lost to, a writable one. Fail-silent from top

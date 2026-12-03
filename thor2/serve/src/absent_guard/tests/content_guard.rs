@@ -87,8 +87,7 @@ fn a_moment_bound_rule_does_not_refuse_a_write_to_a_file_its_check_never_names()
         "the file the check actually names must still be protected"
     );
 
-    // THE MIXED-BINDING HOLE, which the first version of this test
-    // cemented as intended behaviour. An item can carry a Target binding
+    // THE MIXED-BINDING HOLE. An item can carry a Target binding
     // AND reach this pool through a Moment - because a Dir or Command
     // target, or a Path target naming a DIFFERENT file, cannot match the
     // Path target a file touch builds. Asking "does it carry a target"
@@ -150,7 +149,7 @@ fn a_forbidden_literal_written_to_a_different_file_is_not_blocked() {
     std::fs::write(dir.path().join("NOTES.md"), "# notes\n").unwrap();
     let mut db = thor_core::event_store::EventStore::in_memory().unwrap();
     let mut item = item_with_check("r1", "NOTES.md", "forbidden").item;
-    // A rule's tooth is named in its own text (A4).
+    // A rule's tooth is named in its own text.
     item.text.push_str(" - never write forbidden into it");
     model::store::declare(&mut db, "s", "l", "a", &item).unwrap();
 
@@ -166,8 +165,7 @@ fn a_forbidden_literal_written_to_a_different_file_is_not_blocked() {
 
 // ------------------------------- root- and project-scope-aware reach
 //
-// Why: measured in a real session: a
-// Rule scoped to project "The-AI-memory-bible", bound to
+// A rule scoped to project "The-AI-memory-bible", bound to
 // `Target{Path, "README.md"}` with a forbidden-literal check, refused an
 // Edit of a cloned FOREIGN repository's own README.md, sitting under a
 // scratch directory entirely outside the project. `reached_by_path`

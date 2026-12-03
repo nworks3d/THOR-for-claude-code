@@ -9,12 +9,12 @@ use super::*;
 pub(crate) enum Origin {
     /// Built from the current text (A5 (a)-(c), (e)).
     Text(String),
-    /// An earlier check on the rule's own log (D7). `may_force`: no revise
+    /// An earlier check on the rule's own log. `may_force`: no revise
     /// with a because removed it, and the current text names its literal.
     History { seq: i64, may_force: bool },
     /// Built from an earlier text of the rule (the one written at `seq`):
     /// tried and recorded, never forcing - the current text no longer
-    /// composes it (D7).
+    /// composes it.
     EarlierText { seq: i64 },
 }
 
@@ -470,7 +470,7 @@ fn derive_all(item: &Item, root: Option<&Path>) -> Vec<Derived> {
     // tooth is built on it.
     unique.retain(|d| !derived_literals(&d.check).iter().any(|l| is_placeholder_literal(l)));
     // A bare short flag ("-n", "-f") is the weakest literal there is: it is
-    // dropped when another tooth with a longer literal was built (D9).
+    // dropped when another tooth with a longer literal was built.
     let has_longer = unique.iter().any(|d| derived_literals(&d.check).iter().any(|l| !is_bare_short_flag(l)));
     if has_longer {
         unique.retain(|d| {

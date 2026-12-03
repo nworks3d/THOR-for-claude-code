@@ -61,7 +61,7 @@ fn adding_the_same_moment_twice_is_not_duplicated() {
 
 // ------------------------------------------ files and hosts in a command
 
-/// The measured defect, in one line: the same file, once as a file and
+/// In one line: the same file, once as a file and
 /// once inside a command, has to reach the same anchor.
 #[test]
 fn a_command_that_reads_a_file_names_that_file_as_a_target() {
@@ -180,10 +180,10 @@ fn a_command_naming_a_host_reaches_a_host_anchor() {
 
 // ------------------------------------------------- shell_write_targets
 //
-// THE MEASURED HOLE: `rm file`, `truncate -s 0 file`, `sed -i ... file`,
+// THE HOLE: `rm file`, `truncate -s 0 file`, `sed -i ... file`,
 // `echo x > file`, `tee file`, `mv other file` and `cp other file` from
 // Bash walk straight past a rule anchored at that exact file, because
-// only Edit/Write ever counted as a write. Each case below is the one
+// a rule that sees only Edit/Write counts only those as writes. Each case below is the one
 // real shape a Bash tool call takes for it.
 
 fn removed(path: &str) -> ShellWrite {

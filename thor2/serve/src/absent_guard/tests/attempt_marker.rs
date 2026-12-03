@@ -6,7 +6,7 @@ use super::*;
 /// entirely: every later write to it passed unexamined, including one
 /// carrying a different and genuinely forbidden change, and including
 /// under an Irreversible rule. Nothing recorded the allow, so nothing
-/// measured it either.
+/// counted it either.
 #[test]
 fn a_different_attempt_on_the_same_file_is_judged_again() {
     let first = attempt_key("src/config.rs", Some("a harmless line"));

@@ -31,7 +31,7 @@ impl Replay {
         if !examples.is_empty() {
             line.push_str(&format!(", e.g. {}", examples.join(", ")));
         }
-        // Field test 5 (D2): a call the log recorded cut was NOT tried, so a
+        // A call the log recorded cut was NOT tried, so a
         // count of zero says nothing about it and is never read as safe.
         if self.cut > 0 {
             line.push_str(&format!(
@@ -47,7 +47,7 @@ impl Replay {
         line
     }
 
-    /// K8(d): refuses more than half of at least 5 calls it can judge. A cut
+    /// Refuses more than half of at least 5 calls it can judge. A cut
     /// call counts only when the part that was kept already carries the
     /// literal (the hook would refuse it); a cut call that does not is
     /// unknown and counts neither way.

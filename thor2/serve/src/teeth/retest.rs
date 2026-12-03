@@ -36,7 +36,7 @@ pub struct Retest {
     /// The item to write and its record, for a rule or a note.
     pub write: Option<(Item, TrialRecord)>,
     /// For a rule that needs the agent: its check bites and only the A4
-    /// naming is missing (K23) - the evaluation's machine pass lists those
+    /// naming is missing - the evaluation's machine pass lists those
     /// apart from every other fix.
     pub a4_only: bool,
 }
@@ -97,7 +97,7 @@ fn recorded_disputes(store: &EventStore, id: &str, fp: &str) -> (Disputes, Optio
 }
 
 /// Whether `head` - a rule on the rule track, never a note's pending check -
-/// is old contains stock whose literal its text does not name (Q24), judged
+/// is old contains stock whose literal its text does not name, judged
 /// against the recorded A4 cutoff, or, while none is recorded, against the
 /// one `apply` would record now (`model::store::prospective_a4_cutoff`).
 fn old_stock_candidate(store: &EventStore, id: &str, head: &Item) -> Option<OldContainsStock> {
@@ -116,7 +116,7 @@ pub fn retest(store: &EventStore, db: Option<&Path>, id: &str, corpus: &Corpus) 
     let (head_item, head_rev) = head(store, id)?;
     let fingerprint = model::store::fingerprint(&head_item);
     let (disputes, pending, unexplained) = recorded_disputes(store, id, &fingerprint);
-    // A note that keeps a pending check is retried with that check (K20).
+    // A note that keeps a pending check is retried with that check.
     let mut item = head_item.clone();
     if item.check.is_none() {
         if let Some(p) = &pending {
@@ -249,7 +249,7 @@ pub fn apply(store: &mut EventStore, retest: &Retest, actor: SystemActor) -> Res
             r.problem
         )));
     }
-    // Q24: the first old-stock verdict records the A4 cutoff it was judged
+    // The first old-stock verdict records the A4 cutoff it was judged
     // by; one recorded by another run in between means the retest judged by
     // a point that no longer stands - it is tried again.
     if let Some(mark) = record.fields().a4_old_stock.as_ref() {
@@ -303,16 +303,16 @@ pub fn apply_as_retest(store: &mut EventStore, retest: &Retest) -> Result<Event,
     apply(store, retest, SystemActor::new("retest"))
 }
 
-/// Whether `retest`'s verdict rests on old contains stock (Q24): its record
+/// Whether `retest`'s verdict rests on old contains stock: its record
 /// carries THOR's old-stock mark, which only the `retest` actor may write
-/// (`model::store`'s Q24 fence) - so a caller that writes verdicts under
+/// (`model::store`'s old-stock fence) - so a caller that writes verdicts under
 /// another of THOR's names writes this one through `apply_as_retest`.
 pub fn is_old_stock_verdict(retest: &Retest) -> bool {
     retest.write.as_ref().is_some_and(|(_, record)| record.fields().a4_old_stock.is_some())
 }
 
 /// Whether a rule-track `contains` rule has to be tried again at an
-/// evaluation start (K9), and why: its record says the literal was not
+/// evaluation start, and why: its record says the literal was not
 /// committed yet (`uncommitted`), or the file changed since the trial
 /// (`file_blob` is no longer the blob `git hash-object` gives the file now,
 /// or the file is gone). `None` for every other item - nothing to try again.

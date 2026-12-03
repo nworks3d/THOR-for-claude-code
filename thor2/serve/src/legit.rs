@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(held.last_seq(), asked.last_seq());
     }
 
-    /// G7a.2: boundaries - `--force` is not a hit in `--force-with-lease`,
+    /// Boundaries - `--force` is not a hit in `--force-with-lease`,
     /// and is one in `git push --force origin main`; a compound and an
     /// ssh-wrapped call are split into their commands.
     #[test]

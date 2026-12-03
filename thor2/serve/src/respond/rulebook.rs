@@ -104,7 +104,7 @@ pub fn parse_rules_checked(text: &str) -> (Vec<Rule>, Vec<DroppedRule>) {
 /// Normalise the assistant's message into one lowercase haystack: collapse
 /// intra-line whitespace to a single space so multi-word terms ("git commit")
 /// match regardless of extra spaces, but keep newlines so a term cannot span
-/// two unrelated lines. Same shape as 1.0's `tool_input_text`.
+/// two unrelated lines.
 pub fn haystack(message: &str) -> String {
     message
         .to_lowercase()

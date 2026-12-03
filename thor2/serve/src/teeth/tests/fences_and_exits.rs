@@ -42,7 +42,7 @@ fn prove_and_teeth_never_call_a_guard_arm_directly() {
 }
 
 /// Every refusal and needs-the-agent answer of this module carries the words
-/// its row of `REFUSAL_TABLE` names (G1): each one is produced here and
+/// its row of `REFUSAL_TABLE` names: each one is produced here and
 /// checked, and a code with no row fails.
 #[test]
 fn every_refusal_and_needs_agent_text_is_in_the_refusal_table() {
@@ -250,7 +250,7 @@ fn a_tooth_stopped_by_many_real_calls_says_so_in_one_line() {
     for n in 0..5 {
         fx.served(S2, &format!("git status -sb --branch-{n}"));
     }
-    // One call without '-sb' stops the requires polarity, as in G7b.3.
+    // One call without '-sb' stops the requires polarity.
     fx.served(S2, "git status --short");
     let item = rule("st-many", "Check with `git status -sb` first.", vec![cmd("git status")], None, None);
     let t = fx.run(&item, None, &session_in("alpha", None, S1), &Disputes::default());

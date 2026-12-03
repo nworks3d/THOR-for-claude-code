@@ -9,7 +9,7 @@
 //! nothing simply selects nothing. Zero candidates in means zero items out;
 //! there is no separate "nothing resolved" branch to get wrong.
 //!
-//! FLAGGED CHOICE (not measured, unlike the write gate's corpus-backed
+//! FLAGGED CHOICE (no corpus behind it, unlike the write gate's corpus-backed
 //! rules): "the prompt names a moment" is decided by running the exact same
 //! closed detectors a real command/file path already use
 //! (`intent::from_command`, `intent::from_path`) over the prompt's raw text.
@@ -17,8 +17,8 @@
 //! own declared `Target` value, whether that value's last path segment (the
 //! part a sentence realistically names - see `normalize::last_segment`'s own
 //! doc comment) appears as a whole token in the prompt. Both are testable and
-//! tested below; neither has been measured against real prompts the way
-//! `model::gate`'s ground 7 removal was measured against 2962 real items.
+//! tested below; neither has a corpus of real prompts behind it, as
+//! `model::gate`'s ground 7 has.
 
 use crate::input::ServeInput;
 use crate::live::LiveItem;

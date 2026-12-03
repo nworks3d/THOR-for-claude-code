@@ -109,7 +109,7 @@ pub fn block_reason(marker: &Marker) -> String {
 /// the only function that renders it.
 ///
 /// Every clause is a deliberate, individually-justified choice, each one
-/// tied to a measured failure it exists to prevent (the self-judging measurement:
+/// tied to a failure it exists to prevent (the self-judging measurement:
 /// 95% correct self-judgment, 3.8% pollution on the narrow trigger;
 /// the wide-trigger pollution measurement: pollution rises to 16.1% at the wide trigger's
 /// higher fire rate, more than 4x - which is WHY this guard keeps the narrow
@@ -126,12 +126,12 @@ pub fn block_reason(marker: &Marker) -> String {
 /// 3. "That only counts if it is genuinely new - not the owner quoting,
 ///    citing, or restating a rule that already exists" - directly targets
 ///    the QUOTED-RULE failure class, the single sharpest, most consistent
-///    pollution source measured at BOTH trigger widths (50% on n=2 in
+///    pollution source at BOTH trigger widths (50% on n=2 in
 ///    the self-judging measurement's arm-4b, 28.6% on n=7 in
 ///    the wide-trigger pollution measurement): the assistant mistaking the owner citing an
 ///    EXTERNAL rule ("the style guide says...", "the linked ticket quotes the
 ///    team lead...") for the owner stating a NEW one. Without this line,
-///    both measured pollution cases from that class (`B014`, `B018`,
+///    both pollution cases from that class (`B014`, `B018`,
 ///    the wide-trigger pollution measurement) would very plausibly recur.
 /// 4. "If it is new, record it now with remember or revise before
 ///    finishing" - the one instruction this whole guard exists to produce,
@@ -153,7 +153,7 @@ pub fn block_reason(marker: &Marker) -> String {
 ///    else is in scope here.
 /// 7. Nothing here says "you forgot", "you were told and did not record", or
 ///    any other phrasing that implies a mistake already happened. The
-///    measured risk of an accusatory tone is DEFENSIVE OVER-RECORDING, which
+///    risk of an accusatory tone is DEFENSIVE OVER-RECORDING, which
 ///    pollutes the store with facts the owner never actually stated - a
 ///    message that reads as blame would be worse than one that said nothing
 ///    at all.
@@ -177,7 +177,7 @@ pub fn self_adjudicate_block_reason(quote: &str) -> String {
 /// self-adjudicate block that already fired must never fire again for the
 /// same flag. Never touches `tier`/`quote`/`rule_id` on the returned marker:
 /// those AUTHORITATIVE, judge-only fields stay exactly as they were (`None`
-/// in practice, since no judge ever runs in this mode) - `sink_verdict` (C3)
+/// in practice, since no judge ever runs in this mode) - `sink_verdict`
 /// is therefore unaffected by self mode, and continues to only ever WARN from
 /// `provisional_tier`, never block, exactly as it does today.
 pub fn decide_self_adjudicate(marker: &Marker, debt_paid: bool) -> (StopVerdict, Option<Marker>) {
@@ -263,7 +263,7 @@ pub(crate) fn provisional_sink_warning(marker: &Marker) -> String {
 /// - Otherwise, `marker.provisional_tier == Some(Tier::Block)` (C1's own
 ///   cheap, immediate rulebook match - possibly all that exists yet, if
 ///   Stop has not run this turn) -> `Warn`, never `Block`: the rulebook's
-///   measured 11.4% false-block rate (the frozen hold-out) must never
+///   11.4% false-block rate (the frozen hold-out) must never
 ///   reach a real block through this path.
 /// - Neither signal present -> `Allow`.
 pub fn sink_verdict(marker: Option<&Marker>, debt_paid: bool, file_path: Option<&str>) -> SinkVerdict {

@@ -109,7 +109,7 @@ pub(crate) fn none_of_escaped(rule: &Rule, text: &str) -> bool {
 }
 
 /// The pure matcher: every rule's reminder that fires for this haystack, in
-/// rulebook order. Identical semantics to 1.0's `guard::evaluate`.
+/// rulebook order.
 pub fn evaluate(rules: &[Rule], haystack_lower: &str) -> Vec<String> {
     rules.iter().filter(|r| rule_matches(r, haystack_lower)).map(|r| r.reminder.clone()).collect()
 }

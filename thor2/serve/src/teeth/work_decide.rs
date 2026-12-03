@@ -59,7 +59,7 @@ impl<'a> Work<'a> {
             }
         }
 
-        // (2) A4 - or, at a retest, old contains stock (Q24): its trial goes on
+        // (2) A4 - or, at a retest, old contains stock: its trial goes on
         // as if the literal were named, and only a check that bites both ways
         // in the registered working copy becomes a rule; anything else gets
         // A4's own answer (`not_old_stock`).
@@ -231,7 +231,7 @@ impl<'a> Work<'a> {
                             r.reached + r.refused_cut.len(),
                             shown_calls(&listed)
                         );
-                        // F4 (R8.4): when a tooth THOR builds from the rule's own
+                        // When a tooth THOR builds from the rule's own
                         // text bites, name it too - it is the narrower check.
                         let mut base = item.clone();
                         base.check = None;
@@ -288,7 +288,7 @@ impl<'a> Work<'a> {
                 let proven = !self.evidence.is_empty();
                 self.receipt.insert(0, self.rule_headline(check, &tried, proven, &try_root));
                 if old_stock {
-                    // Q24: a tooth, with the fragment it guards in the record
+                    // A tooth, with the fragment it guards in the record
                     // and on the receipt's second line, for a reader to judge.
                     self.old_stock_granted = true;
                     let mark = self.old_stock.as_ref().expect("old_stock is only true with a mark");
@@ -301,7 +301,7 @@ impl<'a> Work<'a> {
                         unnamed.iter().map(|l| format!("'{}'", gate::shown_literal(l))).collect::<Vec<_>>().join(", ")
                     );
                     // The verdict first: the check bites, and still no verdict
-                    // counts while its literal is unnamed (K23).
+                    // counts while its literal is unnamed.
                     self.receipt.insert(0, format!("teeth: undecided - {why}"));
                     return Decision::Undecided { why };
                 }

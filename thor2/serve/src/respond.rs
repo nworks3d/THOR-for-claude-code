@@ -7,7 +7,7 @@
 //!
 //! Without it, replies full of
 //! commit hashes and "PASS" go out with no TLDR and nothing corrects them. Its rulebook is the
-//! owner's own, shaped as 1.0's `guard::evaluate` read it.
+//! owner's own.
 //!
 //! Matching is dependency-free, case-insensitive substring logic. A rule fires
 //! when: the haystack is LONGER than `min_chars`, counted as its reader sees it

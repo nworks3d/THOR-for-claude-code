@@ -4,7 +4,7 @@ use super::*;
 
 /// Every distinct earlier check on `id`'s own log that is not `current`,
 /// with the seq it first appeared at and - when a revise that carried a
-/// because removed or replaced it - that because (D7).
+/// because removed or replaced it - that because.
 pub fn history(store: &EventStore, id: &str, current: Option<&Check>) -> Vec<TrialHistory> {
     let Ok(events) = store.get_events_by_entity(id) else { return Vec::new() };
     let mut out: Vec<TrialHistory> = Vec::new();
@@ -29,7 +29,7 @@ pub fn history(store: &EventStore, id: &str, current: Option<&Check>) -> Vec<Tri
 }
 
 /// `history`, for a write: plus the head's own check when this write
-/// changes it, with this write's because (D7) - a check removed right now
+/// changes it, with this write's because - a check removed right now
 /// with a because forces nothing, and one removed without a because is tried
 /// like any earlier check.
 pub fn history_for_write(store: &EventStore, before: Option<&Item>, updated: &Item, because: Option<&str>) -> Vec<TrialHistory> {
@@ -61,7 +61,7 @@ pub(crate) fn earlier_texts(store: &EventStore, id: &str, current: &Item) -> Vec
 
 /// The seq of `id`'s first write THOR's trial refused (`GateRefused` by
 /// actor `teeth-write`): a real call made after it never stops a derived
-/// tooth from forcing (K8(c)).
+/// tooth from forcing.
 pub(crate) fn first_refused_write(store: &EventStore, id: &str) -> Option<i64> {
     store
         .get_events_by_entity(id)
@@ -73,7 +73,7 @@ pub(crate) fn first_refused_write(store: &EventStore, id: &str) -> Option<i64> {
 
 // ----------------------------------------------------------- the outcome
 
-/// Why a write is refused, one code per kind of fix (the refusal table, G1).
+/// Why a write is refused, one code per kind of fix (the refusal table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefuseCode {
     /// A file check THOR cannot try: register the checkout, give the rule a
@@ -102,7 +102,7 @@ impl RefuseCode {
     }
 }
 
-/// THE REFUSAL TABLE of this module (G1): every code a trial or a retest can
+/// THE REFUSAL TABLE of this module: every code a trial or a retest can
 /// answer with, and the words its message always carries that name the way
 /// on - an action the agent runs itself. The table test
 /// (`mcp/tests/every_refusal_names_a_way_on.rs`) reads this list.
@@ -127,11 +127,11 @@ pub enum Outcome {
     /// On the rule track: stored with its check.
     Rule { proven: bool },
     /// On the note track: stored with no check. `pending` keeps a check THOR
-    /// could not try or hang yet (K20); `by_dispute` names a writer's dispute
-    /// that turned a forcing tooth into this note (K22).
+    /// could not try or hang yet; `by_dispute` names a writer's dispute
+    /// that turned a forcing tooth into this note.
     Note { pending: Option<PendingCheck>, by_dispute: bool },
-    /// A pre-existing A4 failure on a write that leaves the check alone
-    /// (K23): the write lands, the check stays, no verdict counts.
+    /// A pre-existing A4 failure on a write that leaves the check alone:
+    /// the write lands, the check stays, no verdict counts.
     Undecided { why: String },
     /// Refused: nothing is written on the item.
     Refuse { code: RefuseCode, message: String },
@@ -152,7 +152,7 @@ pub struct Trial {
     pub forcing: Vec<String>,
 }
 
-/// The writing session, for K20 and K8(c). Empty for a retest.
+/// The writing session. Empty for a retest.
 #[derive(Debug, Clone, Default)]
 pub struct SessionCtx {
     /// The top of the checkout the session works in.
@@ -163,7 +163,7 @@ pub struct SessionCtx {
     pub session_id: Option<String>,
 }
 
-/// The writer's disputes and accepted refusals (K22, K8(d)).
+/// The writer's disputes and accepted refusals.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Disputes {
     pub legitimate_calls: Vec<String>,
@@ -301,7 +301,7 @@ pub(crate) struct DerivedTrial {
     pub(crate) d: Derived,
     pub(crate) tried: Tried,
     /// Real calls of another session, before the first refused write, that it
-    /// refuses: each stops it from forcing (K8(c)).
+    /// refuses: each stops it from forcing.
     pub(crate) stopped: Vec<StoppedForcing>,
     /// Real calls it refuses that do not count, and why.
     pub(crate) not_counting: Vec<String>,

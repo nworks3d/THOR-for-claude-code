@@ -59,8 +59,8 @@ pub struct ServeInput {
     /// Whether `command` is a real shell command (`add_command`), not the bare
     /// name of a tool offered the same way (`add_tool_name`): only a shell call
     /// can be read-only in the sense of `read_only::is_read_only_call` (a Grep
-    /// TOOL call is a search the owner measured to fire the rules anchored at
-    /// the place it searches, and still does).
+    /// TOOL call is a search that fires the rules anchored at
+    /// the place it searches).
     pub shell_call: bool,
     /// The shell `command` is written for: PowerShell for a PowerShell tool
     /// call, sh otherwise. A backslash is an escape in sh and a path separator

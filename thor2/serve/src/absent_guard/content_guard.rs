@@ -215,8 +215,7 @@ pub(crate) fn first_violation<'a>(
         // item in.
         //
         // ROOT- AND SCOPE-AWARE, via `scoped_target_matches` - never the bare
-        // `model::normalize::target_matches` Why:
-        // CLOSES, measured in a real session: with the bare
+        // `model::normalize::target_matches`. With the bare
         // suffix comparison, a project-scoped item anchored at a
         // repo-relative "README.md" reached this file's own foreign clone
         // under a scratch directory, because that path also ends in

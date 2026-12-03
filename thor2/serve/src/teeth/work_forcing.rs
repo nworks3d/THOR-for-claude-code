@@ -5,7 +5,7 @@ use super::*;
 impl<'a> Work<'a> {
     /// Try every derived and historical tooth; the ones that force, after the
     /// writer's disputes. `command_only`: only teeth that need no working
-    /// copy (K20).
+    /// copy.
     pub(crate) fn forcing(&mut self, base: &Item, root: Option<&Path>, command_only: bool) -> Result<Vec<DerivedTrial>, Decision> {
         let text_root = if command_only { None } else { root };
         let mut teeth = derive(base, text_root);
@@ -57,7 +57,7 @@ impl<'a> Work<'a> {
             }
         }
         // The teeth of every earlier text: tried and recorded, forcing
-        // nothing (D7).
+        // nothing.
         let mut from_texts = 0;
         for (seq, earlier) in earlier_texts(self.env.store, &base.id, base) {
             for mut d in derive(&earlier, text_root) {
@@ -150,9 +150,8 @@ impl<'a> Work<'a> {
         }
         let mut not_counting_named = 0usize;
         for dt in &trials {
-            // One line per tooth, never one per call: measured on a copy of a
-            // real store, a rule about `git push` got 58 such lines, one per
-            // ordinary push in the log. The record keeps every call.
+            // One line per tooth, never one per call: a rule about `git push`
+            // would otherwise get one such line per ordinary push in the log. The record keeps every call.
             if let Some(s) = dt.stopped.first() {
                 let more = dt.stopped.len() - 1;
                 let tail = if more > 0 { format!(", and {more} more real call(s) like it") } else { String::new() };
@@ -186,7 +185,7 @@ impl<'a> Work<'a> {
         if forcing.is_empty() {
             return Ok(forcing);
         }
-        // Disputes (K22).
+        // Disputes.
         let mut failed: Vec<String> = Vec::new();
         for call in &self.disputes.legitimate_calls {
             let segments = shell::segments(call, shell::Dialect::Sh);
@@ -284,7 +283,7 @@ impl<'a> Work<'a> {
             };
             parts.push(format!("{words}. {}. {exit}.", capitalise(&hang)));
         }
-        // Both polarities of one fragment, side by side (F4).
+        // Both polarities of one fragment, side by side.
         let fragments: Vec<(&str, bool)> = forcing
             .iter()
             .filter_map(|d| tooth_literal(&d.d.check).map(|l| (l, matches!(d.d.check, Check::Requires { .. }))))

@@ -20,7 +20,11 @@
 //! (`cargo test -p serve hook`), a search word (`grep serve hook`) or another program's name
 //! (`npx serve`) is not it, and is never refused.
 //!
-//! HONESTLY NOT SEEN: a script file that does it (the command only names the script), a copy of
+//! A command is read through shells, substitutions and blocks nested up to `MAX_NESTED_READ_DEPTH`
+//! deep. A nest deeper than that is not read piece by piece: it is refused when its whole text names
+//! `serve` and `hook` with no probe flag, and passes otherwise.
+//!
+//! NOT READ HERE: a script file that does it (the command only names the script), a copy of
 //! the program under another name, a variable that holds the program, and a program that builds the
 //! words at run time. Those are
 //! covered by the rest of the wall (the memory's folder cannot be written by a call that is seen)
