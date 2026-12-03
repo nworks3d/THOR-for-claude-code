@@ -20,6 +20,14 @@ What changed: Searching is less cluttered, a Report that hides an owner decision
 - **Health check and install say what they could not check.** Doctor says so instead of printing OK, "connected" needs all four hooks, removing THOR with its memory deletes only what THOR wrote, and tidy saves its undo log after every move. A read-only copy no longer loses stranded writes, and the receiver says why a request failed.
 - **The write guard sees more.** A shell write guard now counts the sources of `mv` as removed and reads `-t DIR` and `sed -i -e/-f`. A deeper nested shell command is refused instead of let through, and a write over 2 MB is scanned whole. The owner's take-down words count only at the start of a word, and an unreadable history refuses a pinned take-down.
 - **Replies are checked more fairly.** Cited files in a reply are checked within a bound, and saying something was checked needs a check that ran in that turn. A reply rule the guard cannot use is named once instead of silently ignored.
+- **Doctor says more about what it found.** It names rules the reply rulebook ignored, reads the memory once per run, says when a part could not be read, and says when Claude Code's settings or tool-server file cannot be read.
+- **Removing THOR with its memory is more thorough.** It also removes the lock files and the delivery counter file THOR wrote.
+- **Git and program calls no longer hang.** They have a time limit, and the install proof reads the real backup outcome.
+- **The daily backup is silent at the start of a conversation when all is well.** Installing again updates an older backup hook; a failure still shows as a problem line and in doctor.
+- **An unreadable log is reported instead of counted as zero.** This holds for the judgement debt, status and doctor, and doctor shows when the delivery record could not be written.
+- **The check for earlier work reads only the new part of a conversation.** It no longer reads the whole transcript again each time.
+- **The notice about notes that may be out of date is one short sentence in your language; the details go to your assistant only.**
+- **The daily check for out-of-date notes runs once a day per project, so one project no longer hides another's notice.**
 
 ## 2.6.14 (2026-11-25)
 
