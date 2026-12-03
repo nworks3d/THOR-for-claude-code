@@ -13,25 +13,25 @@
 //!     run - "the file is not here" is a different checkout, not a defect,
 //!     and the doctrine has always said an unresolvable anchor may not block
 
+mod common;
+
+use common::item;
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use model::store;
 use thor_core::event_store::EventStore;
 
 fn anchored(id: &str, target: &str, check: Option<Check>) -> Item {
+    // Distinct text per id: the near-duplicate refusal is a different gate and must not be
+    // what these tests are accidentally measuring.
     let mut item = Item {
-        id: id.to_string(),
-        kind: Kind::Orientation,
-        // Distinct per id: the near-duplicate refusal is a different gate and
-        // must not be what these tests are accidentally measuring.
-        text: format!("something worth knowing about {id}"),
-        bindings: vec![Binding::Target { kind: TargetKind::Path, value: target.to_string() }],
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("the file stops being what this says it is".to_string()),
         check,
+        ..item(
+            id,
+            Kind::Orientation,
+            &format!("something worth knowing about {id}"),
+            vec![Binding::Target { kind: TargetKind::Path, value: target.to_string() }],
+            "the file stops being what this says it is",
+        )
     };
     // A rule's tooth is named in its own text: these tests are about the toll, not about
     // naming, so every literal the check carries is named.
@@ -228,8 +228,7 @@ fn a_write_with_no_target_binding_is_never_tolled() {
 /// hostage: its check, run against the wrong root, says nothing about the file being written.
 #[test]
 fn rot_in_another_project_never_tolls_this_one() {
-    let (_dir, root) = root_with("this file was rewritten and says nothing of the sort
-");
+    let (_dir, root) = root_with("this file was rewritten and says nothing of the sort\n");
     let mut stale = anchored(
         "stale-in-another-repo",
         "noted.md",
@@ -247,8 +246,7 @@ fn rot_in_another_project_never_tolls_this_one() {
 /// quietly disabling it.
 #[test]
 fn rot_inside_the_same_project_still_tolls() {
-    let (_dir, root) = root_with("this file was rewritten and says nothing of the sort
-");
+    let (_dir, root) = root_with("this file was rewritten and says nothing of the sort\n");
     let mut stale = anchored(
         "stale-here",
         "noted.md",

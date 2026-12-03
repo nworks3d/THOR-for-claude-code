@@ -6,6 +6,9 @@
 //! an unnormalised value would silently delete the whole global tier, which is why this is
 //! pinned at the write and not tolerated at each read.
 
+mod common;
+
+use common::item;
 use model::item::{Binding, Item, Kind};
 use model::normalize::normalize_project;
 use model::store;
@@ -13,17 +16,14 @@ use thor_core::event_store::EventStore;
 
 fn rule(id: &str, project: Option<&str>) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: "never force-push to main".to_string(),
-        bindings: vec![Binding::Moment(intent::Action::Push)],
-        severity: None,
         project: project.map(str::to_string),
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a force-push to main lands with no incident".to_string()),
-        check: None,
+        ..item(
+            id,
+            Kind::Rule,
+            "never force-push to main",
+            vec![Binding::Moment(intent::Action::Push)],
+            "a force-push to main lands with no incident",
+        )
     }
 }
 
