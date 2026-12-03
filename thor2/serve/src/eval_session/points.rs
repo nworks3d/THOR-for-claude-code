@@ -196,17 +196,18 @@ pub(crate) fn anchor_full_rules(store: &EventStore, project: &str, path: &str, r
         .collect()
 }
 
-/// The words a full-place point had when the owner
-/// "decided which fact gives way". A point still carrying them was written by
-/// an older build and is judged again under the current rule.
 /// The session id THOR's own writes at a session start carry: no session's.
 pub const MACHINE_SESSION: &str = "machine";
 
+/// The words an older full-place point carries ("the owner decides which
+/// fact gives way"). A point still carrying them is judged again under the
+/// current rule.
 pub(crate) const OLD_ANCHOR_FULL_TEXT: &str = "owner decides which fact gives way";
 
-/// THE POINTS AN OLDER BUILD LEFT. A full-place open point written
-/// before 2.5 still says the owner decides which fact gives way, and went on
-/// saying so until some evaluation started in its project. Judged again here,
+/// THE POINTS AN OLDER BUILD LEFT. A full-place open point written by an
+/// older build says the owner decides which fact gives way, and keeps saying
+/// so until some evaluation starts in its project; the reader stays so such a
+/// stored point is brought up to date. Judged again here,
 /// at the first start of a session in that project: closed when no rule is held
 /// by the place any more (a place with an honest exit is the agent's, and its
 /// rules are tried again at the next evaluation), reworded to the current text

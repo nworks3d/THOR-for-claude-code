@@ -11,7 +11,7 @@
 //! code change?
 //!
 //! WHAT COUNTS. A run is a Bash or PowerShell call whose command contains a
-//! test or build runner (`usefulness::EVAL_TEST_RUNNER_COMMANDS`), in this
+//! test or build runner (`EVAL_TEST_RUNNER_COMMANDS`), in this
 //! project. A change is an Edit, Write, MultiEdit or NotebookEdit call on a
 //! file that is not prose (`.md`, `.txt`, `.rst`), or a command that rewrites
 //! the working tree under git (`pull`, `checkout`, `merge`, `rebase`, `reset`,
@@ -28,8 +28,13 @@
 //! answer is the old one - run the tests.
 
 use crate::corpus::{self, CallRow};
-use crate::usefulness::EVAL_TEST_RUNNER_COMMANDS;
 use std::path::Path;
+
+/// The runners whose commands count as a test or build run: matched as a plain substring of a
+/// Bash/PowerShell call's own command text, so flags, a directory change and redirection around
+/// the bare runner name never need a shell parser. The list is generic, not tuned to one project.
+pub const EVAL_TEST_RUNNER_COMMANDS: &[&str] =
+    &["cargo test", "cargo build", "npm test", "npm run test", "npm run verify", "node --test", "pytest", "python -m pytest", "python -m unittest", "python3 -m unittest", "py -m unittest", "py -3 -m unittest", "-m unittest", "pio run", "pio test", "make test", "go test", "dotnet test"];
 
 /// The label `doctor --eval` prints this line under, and the evaluation routine
 /// names. THOR checks its doctor against its routine (`thor_bugs::routine_gaps`).

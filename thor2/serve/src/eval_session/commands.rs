@@ -35,9 +35,11 @@ pub fn retired_handover_path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, "evaluation-sessions.json")
 }
 
-/// Delete the retired handover sidecar when it is still there. Called at
-/// every Stop; never reads it. A failure is ignored: nothing reads the file
-/// any more, so a copy that survives changes nothing.
+/// Delete the handover sidecar an older build left beside the memory, when it
+/// is still there. It stays so that a store written by that build is cleaned
+/// up the first time it is used. Called at every Stop; never reads the file.
+/// A failure is ignored: nothing reads the file, so a copy that survives
+/// changes nothing.
 pub fn retire_handover_sidecar(db: &Path) {
     let path = retired_handover_path(db);
     if path.exists() {

@@ -286,7 +286,6 @@ fn seed_own_work(db: &Path, project: &str, session: &str, minutes: i64) {
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
             stops: 1,
-            ..Default::default()
         },
     );
     std::fs::write(serve::usefulness::eval_debt_state_path(db), serde_json::to_string(&all).unwrap()).unwrap();

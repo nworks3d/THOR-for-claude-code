@@ -54,7 +54,6 @@ fn stop_reason(db: &Path, session: &str, cwd: &Path) -> String {
             accrued_secs: 30 * 60,
             last_event_unix: Some(now),
             stops: 1,
-            ..Default::default()
         },
     );
     std::fs::write(serve::usefulness::eval_debt_state_path(db), serde_json::to_string(&all).unwrap()).unwrap();

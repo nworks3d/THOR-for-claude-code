@@ -212,10 +212,3 @@ pub fn minutes_ago(now_unix: i64, then_unix: i64) -> i64 {
 pub(crate) fn project_key(project: Option<&str>) -> &str {
     project.unwrap_or("")
 }
-
-// --------------------------------------------------- the risk counters
-//
-// `SessionWorkState::edits_since_test` and `compacted_since_anchor` live beside `accrued_secs`
-// and reset at the same moments (a newer evaluation report seen for the project,
-// `session_work_reset_needed`). No ask reads them: the Stop decides by the accrued work and the
-// weekly cadence alone (`eval_debt_owed`). `doctor` shows them as a plain line.

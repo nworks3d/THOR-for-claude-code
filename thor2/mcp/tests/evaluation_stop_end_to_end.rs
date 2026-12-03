@@ -33,7 +33,6 @@ fn worked(s: &Session, minutes: i64) {
             last_event_unix: Some(now),
             // It ended a turn here before: a first Stop is never held (Q10).
             stops: 1,
-            ..Default::default()
         },
     );
     // The project's own clock carries the same work.

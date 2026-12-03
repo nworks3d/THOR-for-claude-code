@@ -51,7 +51,7 @@ fn project_clock_counts_parallel_sessions_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     for (at, session) in [(0, S1), (MIN, S2), (2 * MIN, S1), (3 * MIN, S2), (4 * MIN, S1), (5 * MIN, S2)] {
-        record_hook_event(&db, Some("fxp"), session, false, NOW + at, HookEventKind::Other).unwrap();
+        record_hook_event(&db, Some("fxp"), session, false, NOW + at).unwrap();
     }
     let state = sidecar(&db, "fxp");
     assert_eq!(state.work.accrued_secs, 5 * MIN, "the project: five one-minute gaps, counted once");
@@ -62,10 +62,10 @@ fn project_clock_counts_parallel_sessions_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     for i in 0..=20 {
-        record_hook_event(&db, Some("fxp"), S1, false, NOW + i * 2 * MIN, HookEventKind::Other).unwrap();
+        record_hook_event(&db, Some("fxp"), S1, false, NOW + i * 2 * MIN).unwrap();
     }
     for i in 0..=12 {
-        record_hook_event(&db, Some("fxp"), S2, false, NOW + 42 * MIN + i * 2 * MIN, HookEventKind::Other).unwrap();
+        record_hook_event(&db, Some("fxp"), S2, false, NOW + 42 * MIN + i * 2 * MIN).unwrap();
     }
     let state = sidecar(&db, "fxp");
     assert_eq!(state.work.accrued_secs / MIN, 40 + 2 + 24, "{:?}", state.work);
@@ -87,7 +87,7 @@ fn project_clock_resets_only_on_a_valid_evaluation() {
     // Real time, an hour back: the valid evaluation below is filed "now".
     let t0 = crate::time::now_unix() - 3600;
     for i in 0..=10 {
-        record_hook_event(&db, Some("fxp"), S1, false, t0 + i * 2 * MIN, HookEventKind::Other).unwrap();
+        record_hook_event(&db, Some("fxp"), S1, false, t0 + i * 2 * MIN).unwrap();
     }
     record_main_stop(&db, Some("fxp"), S1, t0 + 21 * MIN).unwrap();
     assert_eq!(sidecar(&db, "fxp").work.accrued_secs, 21 * MIN, "fixture sanity");
@@ -98,7 +98,7 @@ fn project_clock_resets_only_on_a_valid_evaluation() {
     entry.last_evaluation_seen = Some(t0 + 22 * MIN);
     entry.last_evaluation_report_id = Some("eval-fxp-invented".to_string());
     std::fs::write(eval_debt_state_path(&db), serde_json::to_string(&all).unwrap()).unwrap();
-    let after = record_hook_event(&db, Some("fxp"), S1, false, t0 + 23 * MIN, HookEventKind::Other).unwrap();
+    let after = record_hook_event(&db, Some("fxp"), S1, false, t0 + 23 * MIN).unwrap();
     assert_eq!(after.accrued_secs, 23 * MIN, "a hook event never resets from the sidecar's own copy");
     assert_eq!(sidecar(&db, "fxp").work.accrued_secs, 23 * MIN);
 
@@ -137,7 +137,7 @@ fn an_old_sidecar_starts_the_project_clock_from_its_largest_session() {
         NOW - 30
     );
     std::fs::write(eval_debt_state_path(&db), text).unwrap();
-    record_hook_event(&db, Some("fxp"), S2, false, NOW, HookEventKind::Other).unwrap();
+    record_hook_event(&db, Some("fxp"), S2, false, NOW).unwrap();
     assert_eq!(sidecar(&db, "fxp").work.accrued_secs, 3000 + 60, "S1's 50 minutes, plus the gap since its last event");
 }
 

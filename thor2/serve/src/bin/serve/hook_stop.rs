@@ -312,7 +312,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // session, never a Stop that counts or can be held.
     let stop_now = time::now_unix();
     if is_subagent {
-        usefulness::record_hook_event(db_path, stop_project.as_deref(), &session_id, true, stop_now, usefulness::HookEventKind::Other);
+        usefulness::record_hook_event(db_path, stop_project.as_deref(), &session_id, true, stop_now);
     } else {
         usefulness::record_main_stop(db_path, stop_project.as_deref(), &session_id, stop_now);
     }

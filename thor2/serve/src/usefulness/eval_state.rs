@@ -11,7 +11,7 @@ pub struct ProjectEvalState {
     /// The first time a main-session Stop was ever seen in this project -
     /// `None` before that has ever happened. Set once
     /// (`update_eval_debt_state`'s `get_or_insert`) and never cleared again: it answers how
-    /// long THOR has been tracking this project. A sidecar that still carries the field under
+    /// long THOR has been tracking this project. A stored sidecar that carries the field under
     /// its older name (`over_ceiling_since`) reads it through the alias.
     #[serde(alias = "over_ceiling_since", default)]
     pub tracking_since: Option<i64>,
@@ -242,8 +242,6 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
             anchor_unix: Some(now_unix),
             accrued_secs: 0,
             last_event_unix: Some(now_unix),
-            edits_since_test: 0,
-            compacted_since_anchor: false,
             stops: old.stops,
         };
         if entry.work.anchor_unix.is_some_and(|anchor| seen > anchor) {
@@ -362,21 +360,21 @@ pub fn record_hook_event(
     session_id: &str,
     is_stop: bool,
     now_unix: i64,
-    event: HookEventKind,
 ) -> Option<SessionWorkState> {
-    record_event(db, project, session_id, is_stop, false, now_unix, event)
+    record_event(db, project, session_id, is_stop, false, now_unix)
 }
 
 /// `record_hook_event` for a MAIN session's Stop: also counts the Stop
 /// (`SessionWorkState::stops`, Q10). A subagent's Stop is recorded with
 /// `record_hook_event` and counts no Stop.
 pub fn record_main_stop(db: &Path, project: Option<&str>, session_id: &str, now_unix: i64) -> Option<SessionWorkState> {
-    record_event(db, project, session_id, true, true, now_unix, HookEventKind::Other)
+    record_event(db, project, session_id, true, true, now_unix)
 }
 
-/// The project clock of a sidecar written by an older build: its largest
-/// session accrual since the last evaluation it knows of, so the upgrade
-/// never restarts a project's clock at zero.
+/// The project clock of a stored sidecar that has per-session accruals but no
+/// project clock of its own: its largest session accrual since the last
+/// evaluation it knows of, so reading such a sidecar never restarts a
+/// project's clock at zero.
 pub(crate) fn project_clock_from_sessions(entry: &ProjectEvalState) -> SessionWorkState {
     let since = entry.last_evaluation_seen.unwrap_or(i64::MIN);
     let current = entry.sessions.values().filter(|s| s.anchor_unix.is_some_and(|a| a >= since));
@@ -393,7 +391,6 @@ pub(crate) fn record_event(
     is_stop: bool,
     main_stop: bool,
     now_unix: i64,
-    event: HookEventKind,
 ) -> Option<SessionWorkState> {
     project?;
     let (_lock, state) = lock_and_read_eval_debt_state(db);
@@ -402,7 +399,7 @@ pub(crate) fn record_event(
     let key = project_key(project).to_string();
     let mut entry = all.get(&key).cloned().unwrap_or_default();
     let before = entry.sessions.get(session_id).cloned().unwrap_or_default();
-    let mut after = accrue_session_work(&before, now_unix, None, event);
+    let mut after = accrue_session_work(&before, now_unix, None);
     if main_stop {
         after.stops = after.stops.saturating_add(1);
     }
@@ -410,22 +407,15 @@ pub(crate) fn record_event(
         Some(_) => entry.work.clone(),
         None => project_clock_from_sessions(&entry),
     };
-    let project_after = accrue_session_work(&project_before, now_unix, None, event);
+    let project_after = accrue_session_work(&project_before, now_unix, None);
     let project_gap_elapsed =
         !entry.work.last_event_unix.is_some_and(|t| now_unix - t < EVAL_WORK_WRITE_THROTTLE_SECS);
     entry.work = project_after;
 
     let reset_happened = after.anchor_unix != before.anchor_unix;
     let write_gap_elapsed = project_gap_elapsed || !before.last_event_unix.is_some_and(|t| now_unix - t < EVAL_WORK_WRITE_THROTTLE_SECS);
-    // A counter change (either risk field, not merely the gap arithmetic) is
-    // written immediately too, alongside `is_stop`/`reset_happened`/`write_gap_elapsed` above.
-    // Edits and test/build commands are far rarer than every other tool call a session makes, so
-    // this never turns every `PreToolUse` into a write the way dropping the time throttle
-    // entirely would; it only means a counter change is never left sitting unwritten until some
-    // later, unrelated event happens to cross the plain time throttle.
-    let counter_changed = after.edits_since_test != before.edits_since_test || after.compacted_since_anchor != before.compacted_since_anchor;
     let switched_here = newest_project_of_session(&all, session_id) != Some(key.as_str());
-    if !readable || (!is_stop && !reset_happened && !write_gap_elapsed && !counter_changed && !switched_here) {
+    if !readable || (!is_stop && !reset_happened && !write_gap_elapsed && !switched_here) {
         return Some(after);
     }
     entry.sessions.insert(session_id.to_string(), after.clone());

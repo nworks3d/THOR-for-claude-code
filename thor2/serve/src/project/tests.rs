@@ -480,7 +480,7 @@ fn a_session_keeps_its_project_in_a_folder_of_none_and_switches_to_another_one()
     assert_eq!(session_project(&db, "s1", None), None, "no folder and no history");
 
     let now = 1_790_000_000;
-    crate::usefulness::record_hook_event(&db, Some("alpha"), "s1", false, now, crate::usefulness::HookEventKind::Other);
+    crate::usefulness::record_hook_event(&db, Some("alpha"), "s1", false, now);
     assert_eq!(session_project(&db, "s1", Some(&alpha)).as_deref(), Some("alpha"));
     assert_eq!(session_project(&db, "s1", Some(&scratch)).as_deref(), Some("alpha"), "drifted out: keeps alpha");
     assert_eq!(session_project(&db, "s1", None).as_deref(), Some("alpha"), "no folder at all: keeps alpha");

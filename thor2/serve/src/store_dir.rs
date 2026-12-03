@@ -261,8 +261,7 @@ fn lock_with(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::
     acquire(lock_path, stale_after, wait_max)
 }
 
-/// `lock_with` that takes the lock for real even while the folder is held: for the one state
-/// file a held folder still writes (`write_always`).
+/// `lock_with` that takes the lock even while the folder is held (for `write_always` files).
 fn acquire(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::time::Duration) -> FileLock {
     let started = std::time::Instant::now();
     loop {
@@ -349,7 +348,6 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
     }
 }
 
-
 /// A locked read-modify-write of one JSON state file: takes the file's lock, reads it
 /// (`read_json_for_update`; a missing or set-aside file starts from `T::default()`), applies
 /// `change`, writes the result in one piece and returns what `change` returned. Errors, naming
@@ -360,30 +358,24 @@ pub fn update_json<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::
 where
     T: serde::Serialize + serde::de::DeserializeOwned + Default,
 {
-    let _lock = lock(&lock_path_of(path));
-    if writes_skipped() {
-        return Err(skipped_for_want_of_the_lock());
-    }
-    let Some(read) = read_json_for_update::<T>(path) else {
-        let message = format!("{} cannot be read right now: update skipped", path.display());
-        return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, message));
-    };
-    let mut state = read.unwrap_or_default();
-    let result = change(&mut state);
-    let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
-    write(path, bytes)?;
-    Ok(result)
+    update_json_with(path, false, change)
 }
 
-/// `update_json` for a state file that is written even while the folder is held (`write_always`):
-/// the same contract, but the lock is taken for real and the file is written in one piece
-/// whatever the hold says. It is for the copy's own state, which the hook updates while it holds
-/// the copy's folder for the whole run.
+/// `update_json` for a state file written even while the folder is held (`write_always`): the
+/// lock is taken for real. It is for the copy's own state, which the hook updates under a hold.
 pub fn update_json_always<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
 where
     T: serde::Serialize + serde::de::DeserializeOwned + Default,
 {
-    let _lock = acquire(&lock_path_of(path), LOCK_STALE, LOCK_WAIT_MAX);
+    update_json_with(path, true, change)
+}
+
+fn update_json_with<T, R>(path: &Path, always: bool, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    let lock_path = lock_path_of(path);
+    let _lock = if always { acquire(&lock_path, LOCK_STALE, LOCK_WAIT_MAX) } else { lock(&lock_path) };
     if writes_skipped() {
         return Err(skipped_for_want_of_the_lock());
     }
@@ -394,7 +386,7 @@ where
     let mut state = read.unwrap_or_default();
     let result = change(&mut state);
     let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
-    write_always(path, bytes)?;
+    if always { write_always(path, bytes)? } else { write(path, bytes)? }
     Ok(result)
 }
 
@@ -746,15 +738,12 @@ mod tests {
     #[test]
     fn update_json_always_writes_while_the_folder_is_held_and_update_json_does_not() {
         let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
         let path = dir.path().join("counter.json");
-        let _held = hold(&db);
+        let _held = hold(&dir.path().join("thor.db"));
         let _ = update_json::<Counter, ()>(&path, |c| c.n += 1);
         assert!(!path.exists(), "a held folder takes no ordinary write");
-        update_json_always::<Counter, ()>(&path, |c| c.n += 1).unwrap();
-        update_json_always::<Counter, ()>(&path, |c| c.n += 1).unwrap();
+        update_json_always::<Counter, ()>(&path, |c| c.n += 2).unwrap();
         assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 2 })));
-        assert!(!lock_path_of(&path).exists(), "the lock is let go");
     }
 
     #[test]

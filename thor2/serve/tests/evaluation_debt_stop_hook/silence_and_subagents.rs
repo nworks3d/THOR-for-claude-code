@@ -64,7 +64,7 @@ fn fires_with_zero_items_owed_once_worked_long_enough() {
     let project_dir = sandbox.project_dir("thor-fixture");
 
     let store = EventStore::new(&db).unwrap();
-    seed_session_work_bare(&db, Some("thor-fixture"), "s1", 90, 0, false);
+    seed_session_work_bare(&db, Some("thor-fixture"), "s1", 90);
     drop(store);
 
     // Nothing on any list: THOR settles the evaluation itself, no turn is held.

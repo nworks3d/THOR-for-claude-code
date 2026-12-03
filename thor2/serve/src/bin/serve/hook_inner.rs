@@ -156,17 +156,6 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
     // `EventStore::new` below - which is what keeps this affordable on
     // EVERY `PreToolUse` call rather than only at `Stop`.
     //
-    // THE RISK CLASSIFICATION (see `usefulness`'s "risk counters" comment) is decided here, straight off
-    // the raw payload, before the match below ever parses `tool_name`/
-    // `file_path` for its own purposes: `usefulness::classify_hook_event`
-    // needs nothing but these borrowed fields, all already sitting in
-    // `payload` regardless of which of the three event shapes this actually
-    // is - a field that means nothing for a given shape (`tool_name` on a
-    // `SessionStart`, `source` on a `PreToolUse`) simply reads back empty/
-    // `None` and classifies as `Other`, exactly as it should. `command` is
-    // read the same generic way the informational surface below already
-    // does (`absent_guard::proposed_command` - "nothing here hard-codes
-    // that name"), so a `Bash` or `PowerShell` call alike is recognised.
     // The same fallback the Stop arm uses: work done after a `cd` into a
     // folder that belongs to no project still counts toward the project this
     // session was working in. The evaluation and the hard guards below use
@@ -177,13 +166,7 @@ pub(crate) fn hook_inner(db_path: &Path, payload_text: Option<String>, actor: &s
     // a skill call opening the evaluation routine is judged by (whether the
     // evaluation is due now, `skill_call_answer`).
     let hook_work = if session_project.is_some() {
-        let hook_tool_input = payload.get("tool_input");
-        let hook_tool_name = payload.get("tool_name").and_then(|v| v.as_str()).unwrap_or("");
-        let hook_file_path = hook_tool_input.and_then(|t| t.get("file_path")).and_then(|v| v.as_str());
-        let hook_command = absent_guard::proposed_command(hook_tool_input);
-        let hook_source = payload.get("source").and_then(|v| v.as_str());
-        let event_kind = usefulness::classify_hook_event(&event_name, hook_tool_name, hook_file_path, hook_command, hook_source);
-        usefulness::record_hook_event(db_path, session_project.as_deref(), &session_id, false, time::now_unix(), event_kind)
+        usefulness::record_hook_event(db_path, session_project.as_deref(), &session_id, false, time::now_unix())
     } else {
         None
     };

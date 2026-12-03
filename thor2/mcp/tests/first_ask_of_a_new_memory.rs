@@ -26,7 +26,6 @@ fn worked(s: &Session, minutes: i64) {
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
             stops: 1,
-            ..Default::default()
         },
     );
     entry.work = serve::usefulness::SessionWorkState {

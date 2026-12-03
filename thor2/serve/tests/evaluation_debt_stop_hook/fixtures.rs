@@ -262,17 +262,7 @@ pub(crate) fn declare_owed_items(store: &mut EventStore, n: usize, project: Opti
 /// file, so another session's own accrual for the same project is never
 /// clobbered.
 pub(crate) fn seed_session_work(db: &Path, project: Option<&str>, session_id: &str, minutes: i64) {
-    seed_session_work_with_risk(db, project, session_id, minutes, 0, false);
-}
-
-/// The identical fixture as `seed_session_work` above, plus the two risk
-/// counters the sixth rewrite added to `SessionWorkState` - see
-/// `serve::usefulness`'s own "the repeat's own risk" doc comment. Needed by
-/// every test proving a REPEAT ask actually fires: accrued time alone is no
-/// longer enough, so `seed_session_work`'s own all-default risk (0, false)
-/// would silently stay silent for any of those.
-pub(crate) fn seed_session_work_with_risk(db: &Path, project: Option<&str>, session_id: &str, minutes: i64, edits_since_test: u32, compacted_since_anchor: bool) {
-    seed_session_work_bare(db, project, session_id, minutes, edits_since_test, compacted_since_anchor);
+    seed_session_work_bare(db, project, session_id, minutes);
     if let Some(project) = project {
         listed_item(db, project);
     }
@@ -289,7 +279,7 @@ pub(crate) fn listed_item(db: &Path, project: &str) {
 }
 
 /// The sidecar seeding alone, with nothing on the project's lists.
-pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_id: &str, minutes: i64, edits_since_test: u32, compacted_since_anchor: bool) {
+pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_id: &str, minutes: i64) {
     let mut all = serve::usefulness::read_eval_debt_state(db);
     let key = project.unwrap_or("").to_string();
     let mut entry = all.get(&key).cloned().unwrap_or_default();
@@ -300,8 +290,6 @@ pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_i
             anchor_unix: Some(now - minutes * 60),
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
-            edits_since_test,
-            compacted_since_anchor,
             // A session that worked here this long has ended a turn here
             // before: its first Stop in the project is never held (Q10).
             stops: 1,
@@ -314,8 +302,6 @@ pub(crate) fn seed_session_work_bare(db: &Path, project: Option<&str>, session_i
             anchor_unix: Some(now - minutes * 60),
             accrued_secs: minutes * 60,
             last_event_unix: Some(now),
-            edits_since_test,
-            compacted_since_anchor,
             stops: 0,
         };
     }
@@ -362,8 +348,8 @@ pub(crate) const EVALUATOR: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
 /// it measured against is gone).
 ///
 /// FOUR HOURS, NOT ONE - MEASURED WHY. Several tests in this file seed this
-/// alongside `seed_session_work_with_risk(..., serve::usefulness::
-/// EVAL_REPEAT_WORK_MINUTES + 1, ...)`, whose own anchor lands
+/// alongside `seed_session_work(..., serve::usefulness::
+/// EVAL_REPEAT_WORK_MINUTES + 1)`, whose own anchor lands
 /// `EVAL_REPEAT_WORK_MINUTES + 1` (181) minutes - about three hours - before
 /// "now". `session_work_reset_needed` resets the accrual the instant a
 /// report is seen AFTER that anchor (`last_evaluation_seen` strictly later
