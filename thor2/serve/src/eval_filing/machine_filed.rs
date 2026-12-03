@@ -49,6 +49,9 @@ pub(crate) fn judge_machine_filed(store: &EventStore, event: &Event, filed: &Ite
     if block != expected {
         return invalid("its machine section is not the one THOR derives from the log");
     }
+    // The log carries no time per event and THOR's own filing has no transcript call to read one
+    // from, so the time of this validation stands for the filing: the report is validated by the
+    // Stop that follows it.
     let filed_at = crate::time::iso8601_from_unix(crate::time::now_unix());
     record.filed_at = Some(filed_at.clone());
     record.verdicts = shares(&at_filing, &start, f, &project);
@@ -61,7 +64,7 @@ pub(crate) fn judge_machine_filed(store: &EventStore, event: &Event, filed: &Ite
 
 /// How the verdicts of the evaluation `start` split, on the log as it stood at
 /// F (`log`): on the list (the machine section's own count), off the list,
-/// and outside an attested THOR call (B7).
+/// and outside an attested THOR call.
 pub(crate) fn shares(log: &EventStore, start: &EvaluationStart, filed_seq: i64, project: &str) -> VerdictShares {
     let summary = model::store::machine_section_summary(log, start, filed_seq);
     let mut shares = VerdictShares {

@@ -2,6 +2,21 @@ use super::*;
 use model::item::{Binding, Item, Kind};
 use usefulness::JUDGEMENT_DEBT_AFTER;
 
+/// The evaluation ask for `work` as the project's clock, or `None` when none is due: the test
+/// door to the project half of the Stop's decision (`usefulness::project_due`).
+pub(super) fn evaluation_debt(
+    store: &EventStore,
+    db_path: &Path,
+    current_project: Option<&str>,
+    work: &usefulness::SessionWorkState,
+) -> Option<String> {
+    let project = current_project?;
+    let state = usefulness::project_eval_state(db_path, Some(project));
+    let by_floor = usefulness::project_due(store, &state, project, work, time::now_unix(), usefulness::cadence_in(db_path))?;
+    let clock = usefulness::EvalClock { work: work.clone(), own_minutes: work.accrued_secs / 60, by_floor };
+    Some(evaluation_ask(store, db_path, project, &clock, Some(project), "test-session"))
+}
+
 fn declare(store: &mut EventStore, id: &str, project: Option<&str>) {
     let item = Item {
         id: id.to_string(),
@@ -200,14 +215,6 @@ fn work_minutes(minutes: i64) -> usefulness::SessionWorkState {
         last_event_unix: Some(time::now_unix()),
         ..Default::default()
     }
-}
-
-/// The identical fixture as `work_minutes` above, plus the two risk
-/// counters the sixth rewrite added - see `usefulness`'s
-/// own "the repeat's own risk" doc comment. Needed by every "repeat
-/// fires" test below: accrued time alone is no longer enough.
-fn work_minutes_with_risk(minutes: i64, edits_since_test: u32, compacted_since_anchor: bool) -> usefulness::SessionWorkState {
-    usefulness::SessionWorkState { edits_since_test, compacted_since_anchor, ..work_minutes(minutes) }
 }
 
 // --------------------------------------------------------- evaluation_debt
@@ -479,7 +486,7 @@ fn the_message_names_the_ask_count_including_this_ask_and_when_first_asked() {
 //
 // Part G: ONE evaluation per week per project; on Max, daily
 // while rot is found. There is no repeat ask any more, whatever the work
-// or the risk after a report.
+// after a report.
 
 #[test]
 fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
@@ -492,11 +499,10 @@ fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(90)), None);
 }
 
-/// The 3-hour re-ask is gone: hours of work, untested edits and a context
-/// summary after a report, with a real backlog, still ask nothing on a
-/// small plan or on Max.
+/// The 3-hour re-ask is gone: hours of work after a report, with a real
+/// backlog, still ask nothing on a small plan or on Max.
 #[test]
-fn work_and_risk_after_a_report_never_fire_a_repeat() {
+fn work_after_a_report_never_fires_a_repeat() {
     for plan in [serve::plan::Plan::Small, serve::plan::Plan::Max] {
         let (_dir, db, mut store) = new_store();
         owe_project(&mut store, 5, Some("thor"));
@@ -506,7 +512,7 @@ fn work_and_risk_after_a_report_never_fire_a_repeat() {
             last_evaluation_report_id: Some("eval-thor-2026-09-17".to_string()),
             ..Default::default()
         });
-        let work = work_minutes_with_risk(600, usefulness::EVAL_REPEAT_MIN_UNTESTED_EDITS + 5, true);
+        let work = work_minutes(600);
         assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work), None, "{plan:?}: no repeat ask");
     }
 }

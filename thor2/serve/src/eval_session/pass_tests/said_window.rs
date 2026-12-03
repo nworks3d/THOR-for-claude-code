@@ -66,10 +66,9 @@ fn a_start_whose_reading_runs_out_of_time_writes_nothing_and_the_next_start_goes
     let said = SaidFx::new(&fx, "demo", &[("please always answer me in short sentences", 30), ("keep every commit message plain and short", 20)]);
     fx.quiet_others(S1, "demo");
     let events_before = fx.store.get_next_seq().unwrap();
-    crate::said::TIME_BOX_OVERRIDE.with(|c| c.set(Some(std::time::Duration::ZERO)));
     let mut pending = 0;
     let began = loop {
-        match try_begin_in(&fx.db, &mut fx.store, S1, "demo", "command", Some(&said.root)) {
+        match try_begin_until(&fx.db, &mut fx.store, S1, "demo", "command", Some(&said.root), Some(std::time::Instant::now())) {
             Err(StartRefused::SaidPending) => {
                 pending += 1;
                 assert_eq!(fx.store.get_next_seq().unwrap(), events_before, "a pending start writes nothing");
@@ -78,7 +77,6 @@ fn a_start_whose_reading_runs_out_of_time_writes_nothing_and_the_next_start_goes
             other => break other.unwrap(),
         }
     };
-    crate::said::TIME_BOX_OVERRIDE.with(|c| c.set(None));
     assert!(pending >= 1);
     assert!(began.fresh);
     assert_eq!(began.start.frozen.said.as_ref().unwrap().total, 2);
@@ -249,5 +247,3 @@ fn unreadable_transcripts_are_counted_in_the_machine_section() {
     let got = crate::said::collect_in(&said.root, "demo", 0, i64::MAX);
     assert_eq!((got.list.len(), got.unreadable), (1, 0));
 }
-
-// ------------------------------------------------ a firing at a tool call with no command

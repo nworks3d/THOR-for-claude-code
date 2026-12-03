@@ -190,5 +190,3 @@ fn the_owner_queue_point_text_has_no_lost_line_break() {
     assert!(point.text.contains("valid evaluation(s) were filed while this still held, and no agent can lift it."), "{}", point.text);
     assert!(!point.text.contains("  "), "{}", point.text);
 }
-
-// ------------------------------------------------------- version skew, before and after

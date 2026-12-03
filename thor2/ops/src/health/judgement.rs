@@ -287,18 +287,14 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
                     0 => "already due".to_string(),
                     remaining => format!("due after {remaining} more minute(s) of accrued work"),
                 };
-                // The untested-edit count since the last test or build run, and whether a context
-                // summary has happened since this session's last reset, are named next to the
-                // accrued minutes so a cold read shows the state the session is in.
+                // The accrued minutes are the project's weekly-check clock: the
+                // ask is due once they reach the threshold, and only after the
+                // week is up once a report covers the project.
                 let week_clause = if covered { " once the week is up" } else { "" };
-                let summary_clause =
-                    if work.compacted_since_anchor { "a context summary has happened" } else { "no context summary yet" };
                 out[0].push_str(&format!(
                     "; its most recently active session ('{session_id}') has accrued {accrued_minutes} minute(s) of work \
                      here since its last reset, the project {project_minutes} minute(s) with every session together - \
-                     {due_clause}{week_clause}, with {} untested edit(s) since the last test or build run and \
-                     {summary_clause}",
-                    work.edits_since_test
+                     {due_clause}{week_clause}"
                 ));
             }
         }

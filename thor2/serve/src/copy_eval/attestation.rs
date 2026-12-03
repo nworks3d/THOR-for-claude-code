@@ -3,9 +3,9 @@ use super::*;
 /// The tag of the queued note that carries an attestation (a Report written
 /// with `remember`, never stored as a memory item: the drain reads it).
 pub const ATTESTATION_TAG: &str = "copy-attestation";
-/// The captured call name a 2.6.2 connector gave an attestation posted to its
-/// `/copy/attest` route. Nothing writes it any more; the drain still reads one
-/// that is already queued, and the version guard still lets it through.
+/// The captured call name an older connector gave an attestation posted to its
+/// `/copy/attest` route. Nothing writes it; the drain still reads one that is
+/// already queued, and the version guard still lets it through.
 pub const LEGACY_ATTEST_TOOL: &str = "copy_attest";
 /// The format of `CopyAttestation`.
 pub const ATTESTATION_VERSION: u32 = 1;
@@ -193,5 +193,3 @@ pub fn machine_lines(att: Option<&CopyAttestation>, verdict: &Result<(), String>
     );
     out
 }
-
-// ------------------------------------------------------- is this session connected

@@ -6,19 +6,6 @@ pub fn progress_path(db: &Path, project: &str) -> PathBuf {
     thor_core::sidecar::beside(db, format!("evaluation-said-progress-{key}.json"))
 }
 
-#[cfg(test)]
-thread_local! {
-    pub static TIME_BOX_OVERRIDE: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
-}
-
-pub(crate) fn time_box() -> Duration {
-    #[cfg(test)]
-    if let Some(d) = TIME_BOX_OVERRIDE.with(|c| c.get()) {
-        return d;
-    }
-    TIME_BOX
-}
-
 // ------------------------------------------------------------ printing
 
 pub(crate) fn render_line(said: &Said) -> String {
@@ -37,7 +24,7 @@ pub fn plan(list: &[Said]) -> (usize, i64) {
         }
         shown += 1;
     }
-    (shown, list.get(shown.wrapping_sub(1)).map_or(0, |s| s.at_ms))
+    (shown, shown.checked_sub(1).and_then(|last| list.get(last)).map_or(0, |s| s.at_ms))
 }
 
 /// The text `serve said` prints for `list`: a heading, the messages shown,
@@ -72,7 +59,7 @@ pub(crate) fn cursor_key(project: &str) -> String {
     crate::project::project_match_key(project)
 }
 
-pub(crate) fn read_cursors(db: &Path) -> BTreeMap<String, i64> {
+fn read_cursors(db: &Path) -> BTreeMap<String, i64> {
     std::fs::read_to_string(cursor_path(db)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
@@ -81,25 +68,21 @@ pub fn cursor_of(db: &Path, project: &str) -> Option<i64> {
     read_cursors(db).get(&cursor_key(project)).copied()
 }
 
-/// Move the project's cursor forward to `through_ms` (never back).
-pub fn advance_cursor(db: &Path, project: &str, through_ms: i64) {
+/// Move the project's cursor forward to `through_ms` (never back), under the file's lock.
+/// Errors when the file cannot be read or written, or the lock was not taken.
+pub fn advance_cursor(db: &Path, project: &str, through_ms: i64) -> std::io::Result<()> {
     if through_ms <= 0 {
-        return;
+        return Ok(());
     }
-    let mut cursors = read_cursors(db);
-    let entry = cursors.entry(cursor_key(project)).or_insert(0);
-    if *entry >= through_ms {
-        return;
-    }
-    *entry = through_ms;
-    let path = cursor_path(db);
-    if let Ok(text) = serde_json::to_string_pretty(&cursors) {
-        let _ = crate::store_dir::write(&path, text);
-    }
+    crate::store_dir::update_json(&cursor_path(db), |cursors: &mut BTreeMap<String, i64>| {
+        let entry = cursors.entry(cursor_key(project)).or_insert(0);
+        *entry = (*entry).max(through_ms);
+    })
 }
 
 /// Move the cursor of the evaluation that `record` (a validation that counts)
 /// is about, to the last message its list printed.
+/// A cursor that cannot move is said on stderr: the next evaluation then lists the same messages again.
 pub fn advance_for_valid(store: &EventStore, record: &model::store::EvaluationValidation) {
     let (Some(project), Some(started)) = (record.project.as_deref(), record.started_seq) else { return };
     let Some(db) = store.path() else { return };
@@ -107,8 +90,9 @@ pub fn advance_for_valid(store: &EventStore, record: &model::store::EvaluationVa
         .into_iter()
         .filter(|s| s.frozen.project == project && s.frozen.started_seq == started)
         .max_by_key(|s| s.seq);
-    if let Some(said) = start.and_then(|s| s.frozen.said) {
-        advance_cursor(&db, project, said.through_ms);
+    let Some(said) = start.and_then(|s| s.frozen.said) else { return };
+    if let Err(e) = advance_cursor(&db, project, said.through_ms) {
+        eprintln!("THOR: the cursor of what the owner said in '{project}' did not move: {e}");
     }
 }
 
@@ -120,7 +104,7 @@ pub fn advance_for_valid(store: &EventStore, record: &model::store::EvaluationVa
 /// `Err(Pending)` when reading took longer than the time box: the progress is
 /// saved, nothing is frozen and the next call goes on from there.
 pub fn freeze(db: &Path, root: Option<&Path>, project: &str, now: i64) -> Result<Option<SaidFrozen>, Pending> {
-    freeze_within(db, root, project, now, time_box())
+    freeze_within(db, root, project, now, TIME_BOX)
 }
 
 /// `freeze`, reading for at most `box_` (never more than the usual time box).
@@ -128,7 +112,7 @@ pub fn freeze_within(db: &Path, root: Option<&Path>, project: &str, now: i64, bo
     let until_ms = now * 1000;
     let since_ms = cursor_of(db, project).unwrap_or(until_ms - FIRST_WINDOW_DAYS * 86_400_000);
     let collected = match root {
-        Some(root) => collect_boxed(db, root, project, since_ms, until_ms, Some(box_.min(time_box())))?,
+        Some(root) => collect_boxed(db, root, project, since_ms, until_ms, Some(box_.min(TIME_BOX)))?,
         None => Collected::default(),
     };
     if collected.list.is_empty() && collected.unreadable == 0 {
@@ -193,5 +177,3 @@ pub fn print_for(store: &EventStore, root: Option<&Path>, project: &str) -> Resu
     let collected = collect_in(root, project, said.since_ms, said.until_ms);
     Ok(render(project, &collected.list))
 }
-
-// ------------------------------------------------------------- evidence

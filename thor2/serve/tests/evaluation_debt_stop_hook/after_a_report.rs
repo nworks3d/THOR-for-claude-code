@@ -21,38 +21,10 @@ fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
     assert!(out.trim().is_empty(), "well past the first threshold but nowhere near the repeat one must stay silent: {out}");
 }
 
-/// The 3-hour re-ask is gone (part G): 181 minutes of work after a report seen
-/// today, with untested edits, still asks nothing
-/// - end to end, through the real hook binary.
+/// Three hours of accrued work after a report seen today stays silent,
+/// end to end, through the real hook binary.
 #[test]
-fn a_report_seen_today_with_three_hours_and_a_risk_no_longer_fires_a_repeat() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    let sandbox = Sandbox::new();
-    let project_dir = sandbox.project_dir("thor-fixture");
-
-    let mut store = EventStore::new(&db).unwrap();
-    declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
-    drop(store);
-    seed_valid_report(&db, "thor-fixture", recently_covered(), "eval-thor-fixture-2026-09-17");
-    seed_session_work_with_risk(
-        &db,
-        Some("thor-fixture"),
-        "s1",
-        181,
-        serve::usefulness::EVAL_REPEAT_MIN_UNTESTED_EDITS,
-        true,
-    );
-
-    let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
-    assert!(out.trim().is_empty(), "no repeat ask after a few hours, whatever the risk: {out}");
-}
-
-/// THE CENTRAL CASE THE SIXTH REWRITE EXISTS FOR (owner's decision,
-/// The identical fixture as the test just above, MINUS any
-/// risk, must now stay silent - end to end, through the real hook binary.
-#[test]
-fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
+fn three_hours_accrued_after_a_report_stays_silent_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -65,7 +37,7 @@ fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
     seed_session_work(&db, Some("thor-fixture"), "s1", 181);
 
     let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
-    assert!(out.trim().is_empty(), "three hours accrued with no code change and no summary must stay silent: {out}");
+    assert!(out.trim().is_empty(), "three hours accrued after a report must stay silent: {out}");
 }
 
 /// Case named in the build brief: subagent edits count toward the risk
@@ -76,7 +48,7 @@ fn three_hours_accrued_with_no_risk_at_all_stays_silent_end_to_end() {
 /// Task-tool subagent, the identical signal `subagent_pretooluse_payload`/
 /// `subagent_stop_payload` already use.
 #[test]
-fn subagent_untested_edits_count_toward_the_risk_counter_but_a_subagent_stop_never_blocks() {
+fn subagent_edits_never_make_a_subagent_stop_block() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -88,7 +60,7 @@ fn subagent_untested_edits_count_toward_the_risk_counter_but_a_subagent_stop_nev
     seed_valid_report(&db, "thor-fixture", recently_covered(), "eval-thor-fixture-2026-09-17");
     seed_session_work(&db, Some("thor-fixture"), "sub1", 181);
 
-    for _ in 0..serve::usefulness::EVAL_REPEAT_MIN_UNTESTED_EDITS {
+    for _ in 0..3 {
         let payload = serde_json::json!({
             "hook_event_name": "PreToolUse",
             "session_id": "sub1",
@@ -103,20 +75,10 @@ fn subagent_untested_edits_count_toward_the_risk_counter_but_a_subagent_stop_nev
         assert!(out.trim().is_empty(), "PreToolUse never blocks for this debt, subagent or not: {out}");
     }
 
-    let edits = serve::usefulness::project_eval_state(&db, Some("thor-fixture"))
-        .sessions
-        .get("sub1")
-        .expect("a subagent's own PreToolUse must still record its own session's accrual")
-        .edits_since_test;
-    assert_eq!(
-        edits, serve::usefulness::EVAL_REPEAT_MIN_UNTESTED_EDITS,
-        "a subagent's own untested edits must still count toward the risk counter"
-    );
-
     let out = run_hook(&db, &subagent_stop_payload("sub1", &project_dir), &sandbox);
     assert!(
         out.trim().is_empty(),
-        "a subagent's Stop must never be held for the evaluation debt, however large its risk counter has grown: {out}"
+        "a subagent's Stop must never be held for the evaluation debt, however much work it did: {out}"
     );
 }
 

@@ -112,5 +112,3 @@ pub fn reports_not_counted(store: &EventStore, project: &str) -> (Option<String>
         .collect();
     (valid.map(|v| v.report), dead)
 }
-
-// ------------------------------------------------------- version skew, before and after

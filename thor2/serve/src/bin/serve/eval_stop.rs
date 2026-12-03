@@ -36,7 +36,7 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
     // hold, so this Stop says so and does not hold; the next turn's first
     // Stop records a mark.
     let mark = read_turn_marks(db_path).remove(session_id);
-    let tip = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let tip = store.log_tip().ok()?;
     let progressed = mark.as_ref().is_some_and(|m| session_did_something_since(&store, session_id, m.at_seq));
     let holds = mark.as_ref().map_or(0, |m| m.holds);
     let may_hold = progressed && holds < REHOLD_MAX;
@@ -190,7 +190,7 @@ pub(crate) enum EvalStop {
     /// starts.
     Ask(String),
     /// Another session runs the evaluation: one line that rides with the
-    /// rest of this Stop, no hold (D12).
+    /// rest of this Stop, no hold.
     Elsewhere(String),
     Quiet,
 }
@@ -205,7 +205,7 @@ pub(crate) enum EvalStop {
 /// first project that says so is asked about - one ask per turn - and its
 /// evaluation starts in the log; a project whose evaluation runs in another
 /// session gives the one line instead. `may_ask` is false while the
-/// session's transcript is in a shape THOR cannot read (D14): the facts are
+/// session's transcript is in a shape THOR cannot read: the facts are
 /// still refreshed, nothing is asked.
 /// Where a Stop stands: the project it was counted in (the folder's, else
 /// the session's last - `project::session_project`) and the folder's own
@@ -295,32 +295,26 @@ pub(crate) fn eval_stop_ask(
         match usefulness::stop_decision(store, &state, &project, session_id, &usefulness::StopFacts { timeline: &timeline, stop_here, first_stop_is_free: true, now_unix: now, cadence: usefulness::cadence_in(db_path) }) {
             usefulness::StopDecision::Ask(clock) => {
                 serve::trace::point("ask: decided due");
-                // A NEW ASK WAITS WHILE THE FIRST TURN ONLY READS (report of
-                // A session that typed one prompt and has
-                // done nothing but read files is still taking in what it was
-                // handed, often a long routine. The ask comes at the next
-                // Stop. An evaluation this session already opened is never
-                // deferred.
+                // A NEW ASK WAITS WHILE THE FIRST TURN ONLY READS: a session that typed one
+                // prompt and has done nothing but read files is still taking in what it was
+                // handed, often a long routine. The ask comes at the next Stop. An evaluation
+                // this session already opened is never deferred.
                 let open = model::store::open_evaluation_start_at(store, session_id, &project, now).is_some();
                 if !open && serve::claude_dirs::projects_dir().is_some_and(|root| serve::attest::first_turn_only_read(&root, session_id)) {
                     continue;
                 }
-                // A REPORT THIS SESSION FILED WAS REFUSED AS VERSION SKEW and
-                // the session has not been restarted since
-                // D2): its tool server is still the old build, so a fresh
-                // evaluation would end in a second dead report and the hold
-                // would leave no other way out. One plain line, no hold.
-                // The same for a session that started before the installed tool
-                // server was replaced: no dead report is
-                // needed first, and no ask is made.
+                // A REPORT THIS SESSION FILED WAS REFUSED AS VERSION SKEW and the session has not
+                // been restarted since: its tool server is still the old build, so a fresh
+                // evaluation would end in a second dead report and the hold would leave no other
+                // way out. One plain line, no hold. The same for a session that started before
+                // the installed tool server was replaced: no dead report is needed first, and no
+                // ask is made.
                 // Said once per report (or install) and session, then quiet
                 // until the line changes.
                 if let Some(line) = stale_tool_server_line(session_id, db_path) {
                     elsewhere = elsewhere.or_else(|| said_once(db_path, session_id, line));
                     continue;
                 }
-                // An older BUILD whose reports still count: said once, as information, with the ask.
-                let build_info = tool_server_info_line(session_id, db_path).and_then(|line| said_once(db_path, session_id, line));
                 let root = serve::claude_dirs::projects_dir();
                 if let Some(line) = serve::eval_filing::skew_awaiting_restart(store, &project, session_id, root.as_deref()) {
                     elsewhere = elsewhere.or_else(|| said_once(db_path, session_id, line));
@@ -414,7 +408,13 @@ pub(crate) fn eval_stop_ask(
                     let since = usefulness::days_ago_words(now, state.first_asked_since_report.unwrap_or(now));
                     return EvalStop::Ask(serve::eval_session::short_ask(store, &open.start, state.asked_count + 1, &since, command));
                 }
-                let build_info = build_info.map(|line| format!("{line}\n\n")).unwrap_or_default();
+                // An older BUILD whose reports still count: said once, as information, with the ask.
+                // It is looked up only here: `said_once` records the line as said, so a Stop that
+                // returns earlier (a hold on the worker, a short ask) must not have consumed it.
+                let build_info = tool_server_info_line(session_id, db_path)
+                    .and_then(|line| said_once(db_path, session_id, line))
+                    .map(|line| format!("{line}\n\n"))
+                    .unwrap_or_default();
                 let reason = format!("{build_info}{}{reason}", routine_changed_lines(session_id));
                 return EvalStop::Ask(match started {
                     Some(started) => {

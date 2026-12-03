@@ -70,17 +70,16 @@ pub fn project_rot(store: &EventStore, project: &str) -> Option<String> {
     // THE BACKLOG OF VERDICTS IS NO ROT. An item that owes a verdict and is shown again does
     // not keep the project on the daily rhythm: an evaluation lists at most fifteen and notes
     // are shown every day, so that backlog never empties and the daily check would never go
-    // back to weekly. What the last evaluation LISTED and
-    // left without a verdict is rot above (`left_open`); the rest waits for the weekly check.
-    // THE SIGNALS THOR KEEPS BESIDE THE STORE (part G): a THOR bug candidate
-    // waiting, or a rule of this project the last false-block sweep found
-    // refusing real calls that ran fine. Both read from their sidecars, never
-    // by running anything.
+    // back to weekly. What the last evaluation LISTED and left without a verdict is rot above
+    // (`left_open`); the rest waits for the weekly check.
+    //
+    // THE SIGNALS THOR KEEPS BESIDE THE STORE: a THOR bug candidate waiting, or a rule of this
+    // project the last false-block sweep found refusing real calls that ran fine. Both read from
+    // their sidecars, never by running anything.
     let db = store.path()?;
     if let Some(line) = crate::thor_bugs::open_line(&db) {
         return Some(format!("a THOR bug candidate is open ({line})"));
     }
-    let ids = crate::usefulness::items_of_project(store, project);
     crate::sweep::flagged_rule_ids(&db, store).into_iter().find(|id| ids.contains(id)).map(|id| format!("the false-block sweep flags the rule '{id}'"))
 }
 
@@ -90,12 +89,12 @@ pub fn drift_recorded(store: &EventStore) -> bool {
     model::store::evaluation_validations(store).last().is_some_and(|(_, v)| v.drift)
 }
 
-/// The one-way flag (B7): at least this many verdicts on an evaluation's
+/// The one-way flag: at least this many verdicts on an evaluation's
 /// list, every one the same way. A whole judgement list: an
 /// evaluation lists as few as `EVALUATION_JUDGEMENT_LIST_MIN` items, so the old
 /// floor of ten could not be reached by a small list and the flag would have
 /// died silently.
-pub const ONE_WAY_AT: usize = crate::usefulness::EVALUATION_JUDGEMENT_LIST_MIN;
+pub const ONE_WAY_AT: usize = model::store::EVALUATION_JUDGEMENT_LIST_MIN;
 
 /// "eval-<id>: <u> useful, <n> noise, <s> skipped (<p>% useful)" for one
 /// valid evaluation - `p` rounded, and "no verdict" when none was given.

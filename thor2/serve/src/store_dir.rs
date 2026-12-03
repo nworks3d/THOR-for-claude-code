@@ -258,6 +258,11 @@ fn lock_with(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::
     if is_held(lock_path) {
         return FileLock::none();
     }
+    acquire(lock_path, stale_after, wait_max)
+}
+
+/// `lock_with` that takes the lock even while the folder is held (for `write_always` files).
+fn acquire(lock_path: &Path, stale_after: std::time::Duration, wait_max: std::time::Duration) -> FileLock {
     let started = std::time::Instant::now();
     loop {
         if let Some(taken) = create_lock(lock_path) {
@@ -343,7 +348,6 @@ pub fn read_json_for_update<T: serde::de::DeserializeOwned>(path: &Path) -> Opti
     }
 }
 
-
 /// A locked read-modify-write of one JSON state file: takes the file's lock, reads it
 /// (`read_json_for_update`; a missing or set-aside file starts from `T::default()`), applies
 /// `change`, writes the result in one piece and returns what `change` returned. Errors, naming
@@ -354,7 +358,24 @@ pub fn update_json<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::
 where
     T: serde::Serialize + serde::de::DeserializeOwned + Default,
 {
-    let _lock = lock(&lock_path_of(path));
+    update_json_with(path, false, change)
+}
+
+/// `update_json` for a state file written even while the folder is held (`write_always`): the
+/// lock is taken for real. It is for the copy's own state, which the hook updates under a hold.
+pub fn update_json_always<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    update_json_with(path, true, change)
+}
+
+fn update_json_with<T, R>(path: &Path, always: bool, change: impl FnOnce(&mut T) -> R) -> std::io::Result<R>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + Default,
+{
+    let lock_path = lock_path_of(path);
+    let _lock = if always { acquire(&lock_path, LOCK_STALE, LOCK_WAIT_MAX) } else { lock(&lock_path) };
     if writes_skipped() {
         return Err(skipped_for_want_of_the_lock());
     }
@@ -365,9 +386,10 @@ where
     let mut state = read.unwrap_or_default();
     let result = change(&mut state);
     let bytes = serde_json::to_vec_pretty(&state).map_err(std::io::Error::other)?;
-    write(path, bytes)?;
+    if always { write_always(path, bytes)? } else { write(path, bytes)? }
     Ok(result)
 }
+
 /// Move a state file that cannot be parsed out of the way, as `<name>.corrupt`. Nothing is
 /// touched while the directory is held (a measurement run changes nothing beside the store).
 fn set_aside(path: &Path) {
@@ -711,6 +733,17 @@ mod tests {
     #[derive(Default, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
     struct Counter {
         n: u32,
+    }
+
+    #[test]
+    fn update_json_always_writes_while_the_folder_is_held_and_update_json_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.json");
+        let _held = hold(&dir.path().join("thor.db"));
+        let _ = update_json::<Counter, ()>(&path, |c| c.n += 1);
+        assert!(!path.exists(), "a held folder takes no ordinary write");
+        update_json_always::<Counter, ()>(&path, |c| c.n += 2).unwrap();
+        assert_eq!(read_json_for_update::<Counter>(&path), Some(Some(Counter { n: 2 })));
     }
 
     #[test]

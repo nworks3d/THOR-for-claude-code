@@ -89,6 +89,18 @@ thread_local! {
     pub(crate) static GIVEN_UP: std::cell::RefCell<Option<std::sync::Arc<std::sync::Mutex<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// A test's hold on the pass thread of `decide_by`: the thread waits for the first channel before
+/// it starts, and sends on the second when it has finished, so a test settles what the thread did
+/// without sleeping and without racing it.
+#[cfg(test)]
+pub(crate) type PassGate = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>);
+
+#[cfg(test)]
+thread_local! {
+    /// The gate the next `decide_by` of this thread hands to its pass thread (it takes it).
+    pub(crate) static PASS_GATE: std::cell::RefCell<Option<PassGate>> = const { std::cell::RefCell::new(None) };
+}
+
 /// The most the time box can be set to: one third of the measured hook
 /// timeout (600 s).
 pub const MACHINE_PASS_BOX_MAX_SECS: u64 = 200;
@@ -255,7 +267,7 @@ pub fn try_begin_until(
             now,
             model::store::EVALUATION_OPEN_HOURS * 60,
         );
-        let at_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+        let at_seq = store.log_tip().map_err(|_| StartRefused::Store)?;
         let superseded = model::store::FrozenSuperseded { by_session: session_id.to_string(), at_seq, idle_minutes };
         // A record that cannot be written leaves the other one open: no fresh
         // start beside it.
@@ -310,16 +322,8 @@ pub fn decide(store: &mut EventStore, start: EvaluationStart, time_box: Duration
 /// process, and the next Stop or call goes on from the saved verdicts (`resume`). Every verdict is
 /// one write, so nothing is half done.
 pub fn decide_by(store: &mut EventStore, start: EvaluationStart, end: Instant) -> EvaluationStart {
-    decide_by_gated(store, start, end, None)
-}
-
-/// A test's hold on the pass thread of `decide_by_gated`: the thread waits for the first channel
-/// before it starts, and sends on the second when it has finished, so a test settles what the
-/// thread did without sleeping and without racing it.
-pub(crate) type PassGate = (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>);
-
-/// `decide_by`, with the pass thread held by `pass_gate` (tests only; `None` runs it freely).
-pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, end: Instant, pass_gate: Option<PassGate>) -> EvaluationStart {
+    #[cfg(test)]
+    let pass_gate = PASS_GATE.with(|g| g.borrow_mut().take());
     let Some(db) = store.path().filter(|_| !start.frozen.decided()) else { return start };
     let (session, project) = (start.frozen.session.clone(), start.frozen.project.clone());
     // A worker is already deciding this evaluation: repeating the pass here would only cost the
@@ -331,11 +335,13 @@ pub(crate) fn decide_by_gated(store: &mut EventStore, start: EvaluationStart, en
     let given_up = std::sync::Arc::new(std::sync::Mutex::new(false));
     let gate = given_up.clone();
     let work = move |own: &mut EventStore, start: EvaluationStart| {
+        #[cfg(test)]
         if let Some((release, _)) = &pass_gate {
             let _ = release.recv();
         }
         GIVEN_UP.with(|g| *g.borrow_mut() = Some(gate));
         let decided = decide_until_end(own, start, end);
+        #[cfg(test)]
         if let Some((_, finished)) = &pass_gate {
             let _ = finished.send(());
         }
@@ -484,5 +490,3 @@ pub fn resumed_note(start: &EvaluationStart) -> String {
     };
     format!("{line}{}", start_note_after(start, line.len()))
 }
-
-// ----------------------------------------------------------- the machine pass

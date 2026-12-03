@@ -120,12 +120,7 @@ pub fn files_of(root: &Path, project: &str, since_ms: i64) -> (Vec<PathBuf>, usi
     let mut unreadable = 0;
     let mut resolved: HashMap<String, bool> = HashMap::new();
     for file in main_transcripts(root) {
-        let modified = std::fs::metadata(&file)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as i64);
-        if modified.is_some_and(|m| m < since_ms) {
+        if crate::attest::modified_unix_ms(&file).is_some_and(|m| m < since_ms) {
             continue;
         }
         match session_of(&file, project, &mut resolved) {

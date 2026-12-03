@@ -1,4 +1,5 @@
 use super::*;
+use serve::eval_session::{ASK_BEFORE_FINISH, ASK_TURN_CANNOT_END};
 
 /// What a `Skill` (or `SlashCommand`) call opening the evaluation routine
 /// is told, and whether it starts an evaluation. In order:
@@ -77,87 +78,6 @@ pub(crate) fn skill_call_answer(
     }
 }
 
-/// Ask for the WHOLE end-of-session evaluation, or nothing - BLOCKS THE
-/// FIRST STOP OF EVERY TURN while the obligation holds (fourth
-/// rewrite: the owner does not want to ever have to run an evaluation
-/// himself), not merely once per session. The subagent exclusion lives at
-/// this function's own call site (above, in `hook_once`'s `Stop` arm); the
-/// "once per TURN, not once per session" loop safety this now needs comes
-/// from that same `Stop` arm's own `stop_hook_active` handling at its very
-/// top, shared with every other debt in this function, never a second copy
-/// of it here. This decides only WHETHER the obligation holds right now and
-/// what to say, reading the sidecar `update_eval_debt_state` already
-/// refreshed moments earlier at that same call site.
-///
-/// SCOPED TO THIS CHECKOUT AND THIS SESSION, every part of the condition -
-/// but, since the fifth rewrite (`usefulness`'s own "evaluation
-/// debt" section), through `work: &usefulness::SessionWorkState` handed in
-/// by the call site rather than measured here: `usefulness::record_hook_
-/// event` already folded this very Stop's own event into it moments
-/// earlier, so this function stays a pure translation of "accrued seconds"
-/// into "does the debt hold, and what does it say" - no session id, no
-/// store read for "how long has this session worked here" (the retired
-/// `session_first_served_in_project` is retired; that
-/// question no longer has an answer this function computes at all).
-/// `usefulness::project_eval_state` reads this exact project's own sidecar
-/// facts, and `usefulness::eval_debt_owed` is the one shared predicate
-/// `doctor` (`ops::health::judgement_debt_line`, via its time-only half
-/// `eval_report_covers`) evaluates against the identical sidecar field, so
-/// the two can never disagree about whether the last evaluation still
-/// covers this project. `usefulness::judgement_debt_counts`'s own second
-/// number is read too, but only for the message's own context - it is no
-/// longer part of the condition.
-///
-/// TWO DIFFERENT MESSAGES, depending on `usefulness::eval_report_covers`: no
-/// evaluation covering this project yet names how many times it has been
-/// asked and since when, exactly as before the fifth rewrite (
-/// renamed this branch's own trigger from "today" to "the last
-/// `usefulness::EVAL_REPORT_COVERS_HOURS` hours" - seventh rewrite,
-/// `usefulness`'s own "evaluation debt" section); one that still covers (so
-/// this is necessarily a REPEAT ask - `eval_debt_owed` itself would have
-/// stayed silent otherwise) instead names the hours accrued since that
-/// report and the report's own id, and says the evaluation covers only what
-/// happened since it plus the state of the work (`eval-command.example.md`'s
-/// own new SCOPE clause). Either way
-/// `usefulness::record_eval_debt_asked` still runs at the call site, so the
-/// ask count `doctor` reports stays accurate even for a repeat ask whose
-/// own message does not quote it.
-///
-/// READ-ONLY: this never writes the sidecar - see `usefulness::
-/// update_eval_debt_state`'s own doc comment for why that write happens
-/// once, unconditionally, at the call site, before the gate that decides
-/// whether this function is even reached. The other half,
-/// `usefulness::record_eval_debt_asked`, is likewise only ever called from
-/// the call site, and only once this function has already returned `Some`.
-///
-/// NEVER SPEAKS FOR `current_project: None`, EVEN THOUGH THE CALL SITE
-/// ALREADY GUARDS THIS TOO (`hook_once`'s `Stop` arm, `stop_project.is_
-/// some`) - a second, independent guard on purpose, not a redundant one:
-/// a checkout with no project can never file the Report that would silence
-/// this (`model::gate`'s ground 21, `NO_SCOPE_PROBLEM`), so asking would
-/// have no honest way out regardless of which caller reaches this function.
-/// Repeating the check here means that stays true even if some future
-/// caller forgets, or bypasses, the call site's own gate.
-///
-/// The Stop no longer calls this. It decides WHO is asked about
-/// WHICH project in `eval_stop_ask` (`usefulness::stop_decision`) and words
-/// the ask with `evaluation_ask`. This stays as the unit tests' door to the
-/// project half: `work` is the PROJECT's clock, and this session's own
-/// minutes are taken to be the same.
-#[cfg(test)]
-pub(crate) fn evaluation_debt(
-    store: &EventStore,
-    db_path: &Path,
-    current_project: Option<&str>,
-    work: &usefulness::SessionWorkState,
-) -> Option<String> {
-    let project = current_project?;
-    let state = usefulness::project_eval_state(db_path, Some(project));
-    let by_floor = usefulness::project_due(store, &state, project, work, time::now_unix(), usefulness::cadence_in(db_path))?;
-    let clock = usefulness::EvalClock { work: work.clone(), own_minutes: work.accrued_secs / 60, by_floor };
-    Some(evaluation_ask(store, db_path, project, &clock, Some(project), "test-session"))
-}
-
 /// The text of a main session's Stop held by `reason`, with the evaluation
 /// ask riding along (steps 20 and 21): the drift line and the "running
 /// elsewhere" line first, then `reason`, then the ask with the start note of
@@ -230,7 +150,7 @@ pub(crate) fn evaluation_ask(
     let accrued_minutes = work.accrued_secs / 60;
     let own_minutes = clock.own_minutes;
     let state = usefulness::project_eval_state(db_path, current_project);
-    // THE RHYTHM (part G): one evaluation per week per project, daily on Max
+    // THE RHYTHM: one evaluation per week per project, daily on Max
     // while rot is found. The ask says which applies, in one plain line.
     let cadence = usefulness::cadence_in(db_path);
     // The two slow readings (what the verdict list will hold, and why the rhythm is daily) are
@@ -249,7 +169,7 @@ pub(crate) fn evaluation_ask(
         || serve::eval_filing::project_rot(store, project),
     );
     serve::trace::point("ask: readings done");
-    // THE ASK FOLLOWS THE WORK (D11): named when the folder is elsewhere.
+    // THE ASK FOLLOWS THE WORK: named when the folder is elsewhere.
     let elsewhere = match folder_project {
         Some(folder) if folder == project => String::new(),
         Some(folder) => format!(
@@ -283,13 +203,13 @@ pub(crate) fn evaluation_ask(
             model::store::install_command_for(Some(db_path))
         ),
     };
-    // The project's own clock, when it says more than this session's (B8):
+    // The project's own clock, when it says more than this session's:
     // every session of the project together, parallel minutes counted once.
     let together = match accrued_minutes > own_minutes {
         true => format!(" (the project, every session together: {accrued_minutes} minute(s) since its last evaluation)"),
         false => String::new(),
     };
-    // THE WEEKLY FLOOR (D13): said plainly when it alone made this due.
+    // THE WEEKLY FLOOR: said plainly when it alone made this due.
     let floor = match clock.by_floor {
         true => format!(
             " It was active in the last {days} days and has had no valid evaluation in {days} days, so it is due whatever the \
@@ -321,8 +241,8 @@ pub(crate) fn evaluation_ask(
          This session has worked here for {own_minutes} minute(s){together}; \
          {owed_words} It has been asked {asked_count} time(s) - the first \
          {} - with no report filed yet. \
-         Run the THOR evaluation before you finish: {ask} \
-         A turn cannot end until the evaluation report for this project is filed. After that it is quiet for {quiet_days} day(s).",
+         Run the THOR evaluation {ASK_BEFORE_FINISH}{ask} \
+         {ASK_TURN_CANNOT_END} until the evaluation report for this project is filed. After that it is quiet for {quiet_days} day(s).",
         usefulness::days_ago_words(now, first_asked)
     )
 }

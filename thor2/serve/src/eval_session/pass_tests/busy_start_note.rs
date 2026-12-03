@@ -444,5 +444,3 @@ fn the_sweeps_findings_are_part_of_the_frozen_signals_and_an_older_record_reads_
     let older: Frozen = serde_json::from_value(value).unwrap();
     assert!(older.machine.unwrap().signals.unwrap().sweep.is_empty());
 }
-
-// ------------------------------------------------------------ what the owner said

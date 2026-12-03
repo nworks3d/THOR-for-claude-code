@@ -74,7 +74,8 @@ pub fn runs_said_in(command: &str, project: &str, powershell: bool) -> bool {
 /// runs the print command for `project`. Lines of helpers never count.
 pub fn printed_in_transcript(transcript: &Path, started_unix: i64, project: &str) -> bool {
     let Ok(bytes) = std::fs::read(transcript) else { return false };
-    String::from_utf8_lossy(&bytes).lines().any(|raw| {
+    // Only a line that holds a tool call and the word of the command is parsed.
+    String::from_utf8_lossy(&bytes).lines().filter(|raw| raw.contains("\"tool_use\"") && raw.contains("said")).any(|raw| {
         let Ok(line) = serde_json::from_str::<serde_json::Value>(raw) else { return false };
         if line.get("type").and_then(|t| t.as_str()) != Some("assistant") || line.get("isSidechain").and_then(|b| b.as_bool()) == Some(true) {
             return false;

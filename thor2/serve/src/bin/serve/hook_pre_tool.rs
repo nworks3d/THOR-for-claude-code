@@ -47,10 +47,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         capture_sink_check(&store, db_path, &session_id, file_path)
     };
     if let capture::SinkVerdict::Block(reason) = sink_verdict {
-        return Some(HookOutput::Decision(serde_json::json!({
-            "decision": "block",
-            "reason": reason,
-        })));
+        return Some(HookOutput::block(reason));
     }
     let sink_warning = match sink_verdict {
         capture::SinkVerdict::Warn(reason) => Some(reason),
@@ -64,7 +61,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
     // transcript here, because only the hook can see it; the tool server accepts such a
     // quote only when this left its record. The hook never blocks a take-down itself.
     if let Some(reason) = serve::unpin_gate::protected_file_refusal(tool_name, tool_input, Some(db_path), payload.get("cwd").and_then(|c| c.as_str())) {
-        return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+        return Some(HookOutput::block(reason));
     }
     // No shell command runs THOR's own hook by hand: that would write a line into the record
     // of what the owner typed that he never typed (`serve::hook_forge`).
@@ -75,12 +72,12 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         .and_name_lock_in_store(&[serve::unpin_gate::PROTECTED_FILE, serve::prompt_record::FILE]);
     for input in std::iter::once(tool_input).chain(uncut_pieces.iter().map(Some)) {
         if let Some(reason) = serve::hook_forge::refusal(tool_name, input) {
-            return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+            return Some(HookOutput::block(reason));
         }
         // The files only Claude Code and THOR write (saved conversations, the memory's folder,
         // THOR's programs): no call may write to them (`serve::write_guard`).
         if let Some(reason) = serve::write_guard::refusal(&protected, tool_name, input, payload.get("cwd").and_then(|c| c.as_str())) {
-            return Some(HookOutput::Decision(serde_json::json!({ "decision": "block", "reason": reason })));
+            return Some(HookOutput::block(reason));
         }
     }
     // A probe (`--no-record`) writes nothing, the record of the owner's go included: a
@@ -150,10 +147,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
             Some(&owner_words),
             tool_input,
         ) {
-            return Some(HookOutput::Decision(serde_json::json!({
-                "decision": "block",
-                "reason": reason,
-            })));
+            return Some(HookOutput::block(reason));
         }
     }
 

@@ -134,8 +134,6 @@ fn make_the_evaluation_due(db: &Path, project: &str, session: &str) {
             anchor_unix: Some(now - 90 * 60),
             accrued_secs: 90 * 60,
             last_event_unix: Some(now),
-            edits_since_test: 0,
-            compacted_since_anchor: false,
             // It ended a turn here before: a first Stop is never held (Q10).
             stops: 1,
         },

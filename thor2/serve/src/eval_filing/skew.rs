@@ -110,7 +110,12 @@ pub fn skew_awaiting_restart(store: &EventStore, project: &str, session: &str, r
 /// affected) from one whose reports would not count.
 pub(crate) const BUILDS_FILE: &str = "tool-server-builds.json";
 
+/// How many sessions' builds are kept: the newest ones, far more than run at once.
 pub(crate) const BUILDS_KEPT: usize = 40;
+
+fn builds_path(db: &Path) -> PathBuf {
+    thor_core::sidecar::beside(db, BUILDS_FILE)
+}
 
 /// Remember, beside the memory, which renderer and filing format the tool server of
 /// `session` runs. Best effort: a failure only means the Stop stays strict.
@@ -118,16 +123,14 @@ pub fn note_tool_server_build(db: &Path, session: &str, started: i64, renderer: 
     if session.trim().is_empty() {
         return;
     }
-    let path = db.with_file_name(BUILDS_FILE);
-    // Read and rewritten under the file's lock: two sessions doing this at
-    // the same moment each wrote the file from its own reading, and one entry was lost.
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&path));
-    let mut all: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    all.retain(|e| e.get("session").and_then(Value::as_str) != Some(session));
-    all.push(serde_json::json!({ "session": session, "started": started, "renderer": renderer, "filing": filing }));
-    let skip = all.len().saturating_sub(BUILDS_KEPT);
-    let all: Vec<Value> = all.into_iter().skip(skip).collect();
-    let _ = crate::store_dir::write(&path, serde_json::to_string(&all).unwrap_or_default());
+    // Read and rewritten under the file's lock: two sessions doing this at the same moment would
+    // each write the file from its own reading, and one entry would be lost.
+    let _ = crate::store_dir::update_json(&builds_path(db), |all: &mut Vec<Value>| {
+        all.retain(|e| e.get("session").and_then(Value::as_str) != Some(session));
+        all.push(serde_json::json!({ "session": session, "started": started, "renderer": renderer, "filing": filing }));
+        let skip = all.len().saturating_sub(BUILDS_KEPT);
+        all.drain(..skip);
+    });
 }
 
 /// The (renderer, filing format) the tool server of `session` recorded, if it did.
@@ -144,7 +147,7 @@ pub fn tool_server_started(db: &Path, session: &str) -> Option<i64> {
 }
 
 pub(crate) fn tool_server_entry(db: &Path, session: &str) -> Option<Value> {
-    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(db.with_file_name(BUILDS_FILE)).ok()?).ok()?;
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(builds_path(db)).ok()?).ok()?;
     all.into_iter().rev().find(|e| e.get("session").and_then(Value::as_str) == Some(session))
 }
 
@@ -170,7 +173,7 @@ pub struct ServerGap {
 /// never lost) when the installed program or its time cannot be read, when the
 /// transcript is missing or records no start, or when the session started after the install.
 pub fn tool_server_stale(session: &str, root: Option<&Path>, mcp_exe: Option<&Path>, db: Option<&Path>) -> Option<ServerGap> {
-    let installed = installed_unix_of(mcp_exe?)?;
+    let installed = crate::attest::modified_unix(mcp_exe?)?;
     // The running tool server's own start (it records itself at every start or resume) counts
     // as well as the transcript's last start record: a resumed session whose transcript has no
     // resume record is judged by the build it actually runs.
@@ -210,48 +213,30 @@ pub fn tool_server_stale(session: &str, root: Option<&Path>, mcp_exe: Option<&Pa
     })
 }
 
-/// When the file at `path` was last written, in unix seconds; `None` when it
-/// cannot be read.
-pub(crate) fn installed_unix_of(path: &Path) -> Option<i64> {
-    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
-}
-
-/// The newest `SessionStart:startup` or `SessionStart:resume` time (unix
-/// seconds) recorded in `files`; a compaction restarts no tool server.
-pub(crate) fn last_session_start(files: &[PathBuf]) -> Option<i64> {
-    files
-        .iter()
-        .filter_map(|file| std::fs::File::open(file).ok())
-        .flat_map(|handle| {
-            crate::attest::text_lines(BufReader::new(handle)).filter_map(|line| {
-                if !line.contains("\"hookName\":\"SessionStart:") {
-                    return None;
-                }
-                let record = serde_json::from_str::<Value>(&line).ok()?;
-                let name = record.pointer("/attachment/hookName").and_then(Value::as_str)?;
-                if !matches!(name, "SessionStart:startup" | "SessionStart:resume") {
-                    return None;
-                }
-                record.get("timestamp").and_then(Value::as_str).and_then(unix_of_timestamp)
-            })
-        })
-        .max()
-}
-
-/// Whether any of `files` records the session starting (or resuming) after
-/// `after_unix`. A compaction restarts no tool server and does not count.
-pub(crate) fn restarted_after(files: &[PathBuf], after_unix: i64) -> bool {
-    files.iter().any(|file| {
-        let Ok(handle) = std::fs::File::open(file) else { return false };
-        crate::attest::text_lines(BufReader::new(handle)).any(|line| {
+/// The times (unix seconds) of the `SessionStart:startup` and `SessionStart:resume` lines in
+/// `files`; a compaction restarts no tool server and is not one.
+fn session_starts(files: &[PathBuf]) -> impl Iterator<Item = i64> + '_ {
+    files.iter().filter_map(|file| std::fs::File::open(file).ok()).flat_map(|handle| {
+        crate::attest::text_lines(BufReader::new(handle)).filter_map(|line| {
             if !line.contains("\"hookName\":\"SessionStart:") {
-                return false;
+                return None;
             }
-            let Ok(record) = serde_json::from_str::<Value>(&line) else { return false };
-            let name = record.pointer("/attachment/hookName").and_then(Value::as_str).unwrap_or_default();
-            let at = record.get("timestamp").and_then(Value::as_str).and_then(unix_of_timestamp);
-            matches!(name, "SessionStart:startup" | "SessionStart:resume") && at.is_some_and(|at| at > after_unix)
+            let record = serde_json::from_str::<Value>(&line).ok()?;
+            let name = record.pointer("/attachment/hookName").and_then(Value::as_str)?;
+            if !matches!(name, "SessionStart:startup" | "SessionStart:resume") {
+                return None;
+            }
+            record.get("timestamp").and_then(Value::as_str).and_then(unix_of_timestamp)
         })
     })
+}
+
+/// The newest session start (or resume) recorded in `files`.
+pub(crate) fn last_session_start(files: &[PathBuf]) -> Option<i64> {
+    session_starts(files).max()
+}
+
+/// Whether any of `files` records the session starting (or resuming) after `after_unix`.
+pub(crate) fn restarted_after(files: &[PathBuf], after_unix: i64) -> bool {
+    session_starts(files).any(|at| at > after_unix)
 }

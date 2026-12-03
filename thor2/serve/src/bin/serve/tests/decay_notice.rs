@@ -11,6 +11,12 @@ fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, root)
 }
 
+/// The next `decay_notice` scans again: the scan runs once a day, so a test that looks twice in
+/// one day forgets the first look's stamp.
+fn forget_the_day(db: &Path) {
+    let _ = std::fs::remove_file(thor_core::sidecar::beside(db, "decay-notice.stamp"));
+}
+
 fn rule_with_check(store: &mut EventStore, id: &str, project: &str, literal: &str) {
     let item = Item {
         id: id.to_string(),
@@ -152,12 +158,15 @@ fn a_dead_directory_anchor_counts_like_a_dead_file() {
     };
     model::store::declare(&mut store, "t", "t", "t", &dir_rule("kept-dir", "fleet/kept", vec![])).unwrap();
     assert!(decay_notice(&store, &db, Some(&root)).is_none(), "a directory that exists is not decay");
+    forget_the_day(&db);
 
     let tagged = vec![model::store::DELIBERATE_ANCHOR_TAG.to_string()];
     model::store::declare(&mut store, "t", "t", "t", &dir_rule("ignored-dir", "fleet/ignored", tagged)).unwrap();
+    forget_the_day(&db);
     assert!(decay_notice(&store, &db, Some(&root)).is_none(), "a deliberate Dir anchor is skipped like a Path one");
 
     model::store::declare(&mut store, "t", "t", "t", &dir_rule("gone-dir", "fleet/gone", vec![])).unwrap();
+    forget_the_day(&db);
     let notice = decay_notice(&store, &db, Some(&root)).expect("a dead Dir anchor is decay");
     assert!(notice.contains("Some-Project: 1 note(s)"), "{notice}");
 }
@@ -172,6 +181,7 @@ fn another_projects_dead_anchor_is_not_counted() {
     let mut store = EventStore::new(&db).unwrap();
     anchored_rule(&mut store, "b-gone", "Project-B", "fleet/web/app.js", vec![]);
     assert!(decay_notice(&store, &db, Some(&root)).is_none(), "project B's rot is not project A's");
+    forget_the_day(&db);
 
     anchored_rule(&mut store, "a-gone", "Project-A", "fleet/web/app.js", vec![]);
     let notice = decay_notice(&store, &db, Some(&root)).expect("A's own dead anchor must count");

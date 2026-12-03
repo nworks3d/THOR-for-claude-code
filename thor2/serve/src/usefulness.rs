@@ -41,9 +41,6 @@ mod judgement_debt_counting_tests;
 mod days_ago_words_tests;
 
 #[cfg(test)]
-mod classify_hook_event_tests;
-
-#[cfg(test)]
 mod eval_debt_predicate_tests;
 
 /// `accrue_session_work`/`session_work_reset_needed` (the pure gap/pause/

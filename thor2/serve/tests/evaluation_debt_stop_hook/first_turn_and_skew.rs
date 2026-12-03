@@ -137,7 +137,7 @@ fn an_empty_evaluation_is_settled_by_thor_without_a_hold() {
     let fxp = sandbox.project_dir("fxp");
     let s = uuid(41);
     drop(EventStore::new(&db).unwrap());
-    seed_session_work_bare(&db, Some("fxp"), &s, 90, 0, false);
+    seed_session_work_bare(&db, Some("fxp"), &s, 90);
     let out = run_hook(&db, &stop_payload(&s, &fxp), &sandbox);
     assert!(!is_block(&out), "nothing was on any list, so no turn is held: {out}");
     assert!(out.contains("THOR filed its report itself"), "{out}");

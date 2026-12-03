@@ -426,5 +426,3 @@ fn a_side_door_write_to_a_frozen_item_makes_the_report_invalid() {
         "{why}"
     );
 }
-
-// ------------------------------------------------------------- carry (B5)

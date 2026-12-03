@@ -1,15 +1,13 @@
 //! The two slow readings behind the weekly-check ask, kept while nothing they read has changed.
 //!
 //! The ask says how many notes will be on the verdict list and, on a daily rhythm, why
-//! (`eval_filing::project_rot`). Each reading walks the whole log: about 2 seconds each on a log
-//! of 340,000 events. A held turn asks again at every Stop, and between two Stops of the same
-//! conversation nothing they read has usually changed, so the same 4 to 5 seconds were spent
-//! again at every Stop.
+//! (`eval_filing::project_rot`). Each reading walks the whole log. A held turn asks again at
+//! every Stop, and between two Stops of the same conversation nothing they read has usually
+//! changed, so a kept answer saves reading the log again at every Stop.
 //!
 //! The answer is kept in one small file beside the store, per project and session (the newest
 //! eight, so two held conversations that end their turns in turn do not throw each other's
-//! answer away and read the log again at every Stop), for
-//! one hour at the most, and for one of two things:
+//! answer away), for one hour at the most, and for one of two things:
 //! - the log position, together with the two small files the readings also read (the bug
 //!   candidates and the sweep): anything else that is written changes it, and the readings are
 //!   made again;
@@ -20,6 +18,7 @@
 //! A file that cannot be read or written only means they are made again.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
 
@@ -92,8 +91,8 @@ fn hour_of(scope: &str) -> i64 {
     scope.rsplit_once('|').and_then(|(_, hour)| hour.parse().ok()).unwrap_or(0)
 }
 
-/// Every kept answer. A file in the old one-answer shape does not parse and reads as none.
-fn read_all(db: &Path) -> std::collections::BTreeMap<String, Kept> {
+/// Every kept answer. A file that does not parse reads as none.
+fn read_all(db: &Path) -> BTreeMap<String, Kept> {
     std::fs::read_to_string(path(db)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
@@ -102,18 +101,16 @@ fn read_kept(db: &Path, scope: &str) -> Option<Kept> {
     read_all(db).remove(slot_of(scope))
 }
 
+/// Keeps `kept` beside the other answers. A cache that cannot be written only costs the next
+/// Stop its readings again, so a failure is not passed on.
 fn write_kept(db: &Path, kept: &Kept) {
-    let file = path(db);
-    let _lock = crate::store_dir::lock(&crate::store_dir::lock_path_of(&file));
-    let mut all = read_all(db);
-    all.insert(slot_of(&kept.scope).to_string(), kept.clone());
-    while all.len() > SLOTS_KEPT {
-        let Some(oldest) = all.iter().min_by_key(|(_, k)| hour_of(&k.scope)).map(|(slot, _)| slot.clone()) else { break };
-        all.remove(&oldest);
-    }
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(&file, text);
-    }
+    let _ = crate::store_dir::update_json(&path(db), |all: &mut BTreeMap<String, Kept>| {
+        all.insert(slot_of(&kept.scope).to_string(), kept.clone());
+        while all.len() > SLOTS_KEPT {
+            let Some(oldest) = all.iter().min_by_key(|(_, k)| hour_of(&k.scope)).map(|(slot, _)| slot.clone()) else { break };
+            all.remove(&oldest);
+        }
+    });
 }
 
 /// The ask that made the readings goes on to start the evaluation it asks for. The readings
@@ -131,15 +128,17 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
 }
 
 /// How many verdicts the evaluation about to start will hold the report to, and
-/// how many items are owed one that it will NOT list
-/// 19b: the ask always said "1 item owed a verdict", which no evaluation lists).
+/// how many items are owed one that it will NOT list.
 /// The evaluation lists what fired in the asked session or in another session
 /// of the project (at most the cap). An item owed a verdict that fired in no
 /// session of the project, or that did not fit under the cap, is counted
 /// store-wide, asked of no report and needs nothing now. The list is computed as the start computes it.
 pub fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
     let (_, owed_in_project) = crate::usefulness::judgement_debt_counts(store, Some(project));
-    let started_seq = store.get_next_seq().map(|n| n - 1).unwrap_or(0);
+    let started_seq = match store.log_tip() {
+        Ok(tip) => tip,
+        Err(e) => return format!("The verdict list could not be counted: the log could not be read ({e})."),
+    };
     let reachable = match model::store::evaluation_judgement_candidates(store, Some(project), session_id, started_seq) {
         Ok(candidates) => candidates.ids.len(),
         Err(error) => return format!("The verdict list could not be checked: the log cannot be read ({error})."),
@@ -227,17 +226,17 @@ pub fn rot_kept(store: &EventStore, project: &str, now: i64, rot: impl FnOnce() 
     let Some(db) = store.path() else { return rot() };
     let file = thor_core::sidecar::beside(&db, ROT_FILE);
     let fresh = |kept: &RotKept| (0..ROT_KEPT_SECS).contains(&(now - kept.at));
-    let mut all: std::collections::BTreeMap<String, RotKept> =
+    let all: BTreeMap<String, RotKept> =
         std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     if let Some(kept) = all.get(project).filter(|kept| fresh(kept)) {
         return kept.rot;
     }
     let answer = rot();
-    all.retain(|_, kept| fresh(kept));
-    all.insert(project.to_string(), RotKept { at: now, rot: answer });
-    if let Ok(text) = serde_json::to_string(&all) {
-        let _ = crate::store_dir::write(&file, text);
-    }
+    // The answer is worked out outside the lock (it reads the whole log); only the insert is locked.
+    let _ = crate::store_dir::update_json(&file, |all: &mut BTreeMap<String, RotKept>| {
+        all.retain(|_, kept| fresh(kept));
+        all.insert(project.to_string(), RotKept { at: now, rot: answer });
+    });
     answer
 }
 

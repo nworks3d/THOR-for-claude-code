@@ -4,17 +4,8 @@ use super::*;
 /// session_work` below - gap-filtered hook events of this session, so an
 /// idle pause contributes nothing) this project must see, since the last
 /// reset, before the evaluation debt is willing to speak AT ALL FOR THE
-/// FIRST TIME TODAY. An hour, not the half hour first tried: the owner
-/// rejected half an hour as too little, because it hijacked
-/// the very first question of a session before there was anything to
-/// evaluate yet.
-///
-/// RENAMED FROM `EVAL_MIN_SESSION_MINUTES` (the fifth rewrite -
-/// see this section's own doc comment): the value is unchanged, only the
-/// name and what it is measured against - a single wall-clock minutes-since
-/// measurement gave way to gap-filtered accrued work - so the name now says
-/// which of the two thresholds below this one is (the FIRST ask of the day;
-/// `EVAL_REPEAT_WORK_MINUTES` is the other).
+/// FIRST TIME. An hour, not half an hour: half an hour hijacked the very first
+/// question of a session before there was anything to evaluate yet.
 pub const EVAL_FIRST_WORK_MINUTES: i64 = 60;
 
 /// A gap this long or longer between two consecutive hook events of the same
@@ -61,8 +52,7 @@ pub fn eval_report_covers(last_evaluation_seen: Option<i64>, now_unix: i64, hour
     (0..hours * 3600).contains(&(now_unix - seen))
 }
 
-/// THE WHOLE PURE PREDICATE (part G). The 16-hour rolling window
-/// and the 3-hour repeat are gone: the rhythm is ONE evaluation per week per
+/// THE WHOLE PURE PREDICATE: the rhythm is ONE evaluation per week per
 /// project, tied to the plan (`cadence_for`).
 ///
 /// Holds when the project accrued at least `EVAL_FIRST_WORK_MINUTES` of work
@@ -81,32 +71,25 @@ pub fn eval_debt_owed(cadence: EvalCadence, accrued_minutes: i64, last_evaluatio
 
 // Cadence and clock
 //
-// THE PER-PROJECT WORK CLOCK (B8). the evaluation was asked of
-// ONE session once IT had worked an hour in the project, so two sessions of
-// forty and twenty-five minutes, one after the other or side by side, left a
-// project with more than an hour of work and no ask at all. The clock is now
-// the PROJECT's (`ProjectEvalState::work`): every hook event of every session
-// adds the gap since the project's own previous event, when that gap is a
-// working one, so parallel sessions never count twice. The ask still lands on
-// one session: a main session with at least `EVAL_OWN_WORK_MINUTES` of its own
-// work in the project since its newest valid evaluation (F14: a short
-// `claude -p` run or a scheduled task with nothing of its own is never held),
-// never at its first Stop in the project (Q10), and never while another
-// session runs the evaluation (D12, `evaluation_running_elsewhere`), for at
-// most an hour per start.
+// THE PER-PROJECT WORK CLOCK. The clock is the PROJECT's (`ProjectEvalState::work`): every hook
+// event of every session adds the gap since the project's own previous event, when that gap is
+// a working one, so parallel sessions never count twice, and two sessions of forty and
+// twenty-five minutes together make more than an hour. The ask lands on one session: a main
+// session with at least `EVAL_OWN_WORK_MINUTES` of its own work in the project since its newest
+// valid evaluation (a short `claude -p` run or a scheduled task with nothing of its own is never
+// held), never at its first Stop in the project, and never while another session runs the
+// evaluation (`evaluation_running_elsewhere`), for at most an hour per start.
 //
 // WHAT RESETS IT. Only a new VALID evaluation, read from the log at a Stop
 // (`update_eval_debt_state`), resets the project clock and every session's
 // own accrual in the project. No hook event resets anything from the
-// sidecar's own `last_evaluation_seen` any more: that field is a copy any
-// local process can write (N3), and a hand-set value must not reset a
-// session's accrual on its next tool call .
+// sidecar's own `last_evaluation_seen`: that field is a copy any local process can write, and a
+// hand-set value must not reset a session's accrual on its next tool call.
 //
-// WHAT A SIDECAR EDIT CAN STILL DO, AND WHAT BOUNDS IT (N3). Zeroing the
-// minutes delays the ask; it never settles anything. Two readers bound it:
-// the Stop takes this session's own minutes from its transcript tail when
-// they are larger (`attest::session_minutes_from_transcript`), and the weekly
-// floor (`weekly_floor_due`) reads the log only.
+// WHAT A SIDECAR EDIT CAN STILL DO, AND WHAT BOUNDS IT. Zeroing the minutes delays the ask; it
+// never settles anything. Two readers bound it: the Stop takes this session's own minutes from
+// its transcript tail when they are larger (`attest::minutes_in`), and the weekly floor
+// (`weekly_floor_due`) reads the log only.
 
 /// Which rule decides when a project owes its evaluation - see
 /// `eval_debt_owed`. Resolved from the plan (`cadence_for`), never a JSON
@@ -197,7 +180,7 @@ pub const EVAL_WEEKLY_DAYS: i64 = 7;
 /// project's evaluation (F14, Q27).
 pub const EVAL_OWN_WORK_MINUTES: i64 = 10;
 
-/// THE WEEKLY FLOOR (D13): a project with activity in the log in the last
+/// THE WEEKLY FLOOR: a project with activity in the log in the last
 /// this-many days and no valid evaluation in as many days is due, whatever
 /// the sidecar says.
 pub const EVAL_FLOOR_DAYS: i64 = 7;

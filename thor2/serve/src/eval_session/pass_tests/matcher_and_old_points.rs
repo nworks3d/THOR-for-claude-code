@@ -434,5 +434,3 @@ fn a_verdict_with_no_matcher_recorded_is_older_than_any() {
     let next = fx.start(S2, "beta");
     assert!(next.frozen.machine.as_ref().unwrap().items.is_empty(), "{:?}", next.frozen.machine);
 }
-
-// ---------------------------------------------------------------- the size of the start note

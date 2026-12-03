@@ -26,7 +26,8 @@ use std::time::{Duration, Instant};
 const ATTEST_UNIT: &[&str] = &["refusal verifications", "write verifications", "foreign write verifications", "report validation"];
 const ATTEST_KEY: &str = "attest unit";
 
-/// How many sessions' owed steps the record keeps.
+/// How many sessions' owed steps the record keeps: the newest ones, far more than run at once,
+/// so a session that never comes back does not grow the file.
 const KEEP_SESSIONS: usize = 40;
 
 fn unit_of(step: &str) -> String {
@@ -81,6 +82,7 @@ pub struct StopBudget {
     limit: Option<Duration>,
     skipped: std::cell::Cell<bool>,
     /// A test's allowance: this many steps per Stop instead of a time.
+    #[cfg(test)]
     max_steps: Option<usize>,
     /// The session whose owed steps are kept, with the db they are kept beside.
     keep: Option<(PathBuf, String)>,
@@ -103,6 +105,7 @@ impl StopBudget {
             started: Instant::now(),
             limit: Some(limit),
             skipped: std::cell::Cell::new(false),
+            #[cfg(test)]
             max_steps: None,
             keep: None,
             owed: Vec::new(),
@@ -137,9 +140,20 @@ impl StopBudget {
         budget
     }
 
+    /// The step allowance a test set instead of a time; never set in a real run.
+    #[cfg(test)]
+    fn step_allowance(&self) -> Option<usize> {
+        self.max_steps
+    }
+
+    #[cfg(not(test))]
+    fn step_allowance(&self) -> Option<usize> {
+        None
+    }
+
     /// Whether the allowance is used up.
     pub fn spent(&self) -> bool {
-        match self.max_steps {
+        match self.step_allowance() {
             Some(max) => self.ran.borrow().len() >= max,
             None => self.limit.is_some_and(|limit| self.started.elapsed() >= limit),
         }
@@ -148,7 +162,7 @@ impl StopBudget {
     /// Whether half the allowance is used up: from here on only a step the last
     /// Stop skipped may start while one of those is still waiting.
     fn half_spent(&self) -> bool {
-        match self.max_steps {
+        match self.step_allowance() {
             Some(max) => self.ran.borrow().len() >= max / 2,
             None => self.limit.is_some_and(|limit| self.started.elapsed() >= limit / 2),
         }
@@ -177,7 +191,7 @@ impl StopBudget {
         let yields = self.half_spent() && self.oldest_owed().is_some_and(|first| first != unit);
         // The report validation never runs at a Stop that skipped a record it reads.
         let lacks_input = step == "report validation" && self.skipped_steps.borrow().iter().any(|s| s != step && ATTEST_UNIT.contains(&s.as_str()));
-        let in_started_unit = self.max_steps.is_some() && unit != step && self.ran.borrow().contains(&unit);
+        let in_started_unit = self.step_allowance().is_some() && unit != step && self.ran.borrow().contains(&unit);
         if (!self.spent() || in_started_unit) && !yields && !lacks_input {
             if first_ask {
                 self.ran.borrow_mut().insert(unit);

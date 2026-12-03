@@ -27,6 +27,9 @@ pub struct Ask {
     pub gave_up: bool,
 }
 
+/// How long an ask made by another session of the project keeps this session from asking too.
+const OTHER_SESSION_ASK_SECS: i64 = 1800;
+
 pub fn state_path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, "copy-eval.json")
 }
@@ -35,10 +38,17 @@ pub fn read_state(db: &Path) -> CopyEvalState {
     std::fs::read_to_string(state_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-pub(crate) fn write_state(db: &Path, state: &CopyEvalState) {
-    if let Ok(text) = serde_json::to_string(state) {
-        let _ = crate::store_dir::write_always(&state_path(db), text);
-    }
+/// Changes the state under the file's lock, so two Stops of different sessions never overwrite
+/// each other's ask. The file is written while the copy's folder is held (the hook holds it for
+/// the whole run). Errors when the file cannot be read or written, or the lock was not taken.
+pub(crate) fn update_state<R>(db: &Path, change: impl FnOnce(&mut CopyEvalState) -> R) -> std::io::Result<R> {
+    crate::store_dir::update_json_always(&state_path(db), change)
+}
+
+/// What the Stop says when the ask it would hold on could not be recorded: holding on it would
+/// repeat at every Stop, so nothing is held.
+fn unrecorded(project: &str, why: &std::io::Error) -> CopyStop {
+    CopyStop::Say(format!("[THOR] The weekly check of '{project}' could not be recorded on this machine ({why}), so nothing is held for it."))
 }
 
 // ------------------------------------------------------------- the copy's Stop
@@ -127,7 +137,7 @@ pub(crate) fn proof_text(att: &CopyAttestation) -> String {
 pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcripts: Option<&Path>, now: i64, may_ask: bool) -> CopyStop {
     let Some(root) = transcripts else { return CopyStop::Quiet };
     let _hold = crate::store_dir::hold_copy(db);
-    let mut state = read_state(db);
+    let state = read_state(db);
     // The ask this session already holds: hand it the call that sends the
     // proof when its report is filed, hold again while it is not (a bounded
     // number of times).
@@ -136,28 +146,38 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
         let files = attest::session_transcripts(root, session);
         match find_filing(&files, session, Some(&project)) {
             Filing::Found(att) => {
-                if let Some(ask) = state.asks.get_mut(&project) {
-                    ask.sent_unix = Some(now);
-                    ask.report = Some(att.report.clone());
-                }
-                write_state(db, &state);
-                return CopyStop::Ask(proof_text(&att));
+                let sent = update_state(db, |state| {
+                    if let Some(ask) = state.asks.get_mut(&project) {
+                        ask.sent_unix = Some(now);
+                        ask.report = Some(att.report.clone());
+                    }
+                });
+                return match sent {
+                    Ok(()) => CopyStop::Ask(proof_text(&att)),
+                    Err(e) => unrecorded(&project, &e),
+                };
             }
             Filing::Pending => return CopyStop::Quiet,
             Filing::None => {
-                let Some(ask) = state.asks.get_mut(&project) else { return CopyStop::Quiet };
-                if ask.holds < MAX_REHOLDS {
-                    ask.holds += 1;
-                    let left = MAX_REHOLDS - ask.holds;
-                    write_state(db, &state);
-                    return CopyStop::Ask(rehold_text(&project, &report_id_now(db, &project, now), left));
-                }
-                ask.gave_up = true;
-                write_state(db, &state);
-                return CopyStop::Say(format!(
-                    "[THOR] The weekly-check report of '{project}' was not filed in this session, so nothing is held for it any \
-                     more here. It is asked again in a later session."
-                ));
+                // `Some(Some(holds left))` while it may still hold, `Some(None)` once it gives up.
+                let step = update_state(db, |state| {
+                    let ask = state.asks.get_mut(&project)?;
+                    if ask.holds < MAX_REHOLDS {
+                        ask.holds += 1;
+                        return Some(Some(MAX_REHOLDS - ask.holds));
+                    }
+                    ask.gave_up = true;
+                    Some(None)
+                });
+                return match step {
+                    Ok(None) => CopyStop::Quiet,
+                    Ok(Some(Some(left))) => CopyStop::Ask(rehold_text(&project, &report_id_now(db, &project, now), left)),
+                    Ok(Some(None)) => CopyStop::Say(format!(
+                        "[THOR] The weekly-check report of '{project}' was not filed in this session, so nothing is held for it any \
+                         more here. It is asked again in a later session."
+                    )),
+                    Err(e) => unrecorded(&project, &e),
+                };
             }
         }
     }
@@ -174,7 +194,10 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
     );
     let suppress_secs = suppress_after_send_secs(crate::usefulness::cadence_in(db));
     for project in candidates {
-        let recently = |a: &Ask| a.sent_unix.is_some_and(|t| now - t < suppress_secs) || (a.sent_unix.is_none() && a.session != session && now - a.asked_unix < 1800);
+        let recently = |a: &Ask| {
+            a.sent_unix.is_some_and(|t| now - t < suppress_secs)
+                || (a.sent_unix.is_none() && a.session != session && now - a.asked_unix < OTHER_SESSION_ASK_SECS)
+        };
         if state.asks.get(&project).is_some_and(recently) {
             continue;
         }
@@ -189,14 +212,11 @@ pub fn copy_stop(db: &Path, session: &str, folder_project: Option<&str>, transcr
         if !connector_configured(db) && !session_has_connector(&attest::session_transcripts(root, session)) {
             return CopyStop::Quiet;
         }
-        state.asks.insert(
-            project.clone(),
-            Ask { session: session.to_string(), asked_unix: now, holds: 0, sent_unix: None, report: None, gave_up: false },
-        );
-        write_state(db, &state);
-        return CopyStop::Ask(ask_text(&project, &report_id_now(db, &project, now)));
+        let ask = Ask { session: session.to_string(), asked_unix: now, holds: 0, sent_unix: None, report: None, gave_up: false };
+        return match update_state(db, |state| state.asks.insert(project.clone(), ask)) {
+            Ok(_) => CopyStop::Ask(ask_text(&project, &report_id_now(db, &project, now))),
+            Err(e) => unrecorded(&project, &e),
+        };
     }
     CopyStop::Quiet
 }
-
-// ------------------------------------------------- the main machine's half (drain)

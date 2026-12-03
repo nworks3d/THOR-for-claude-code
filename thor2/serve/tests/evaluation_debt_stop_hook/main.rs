@@ -64,7 +64,7 @@
 //! saying "today's evaluation is not done" 39 minutes later, at 00:09 UTC,
 //! naming that very report as the newest thing in the store. `recently_
 //! covered`/`no_longer_covered` replace the retired `start_of_today_utc`;
-//! `seed_session_work_with_risk`'s own doc comment covers the accrual-side
+//! `seed_session_work`'s own doc comment covers the accrual-side
 //! half of this same rewrite.
 //!
 //! EVERY PAYLOAD BELOW NAMES AN EXPLICIT `cwd`, unlike this file's own

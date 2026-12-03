@@ -27,10 +27,16 @@ pub fn owner_messages(transcript: &Path, last: usize) -> Result<Vec<String>, Str
     Ok(out.split_off(skip))
 }
 
-/// The most of a transcript read backwards to find the owner's last messages.
+/// The most of a transcript read backwards to find the owner's last messages: one GiB, far past
+/// the longest real session, so the read ends by `OWNER_READ_BUDGET` rather than by size, and
+/// only a runaway file is cut off.
 pub const OWNER_READ_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 /// The longest the backwards read may take.
 const OWNER_READ_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+/// The biggest block the backwards read takes at once: the block doubles from a small start
+/// until it reaches this, so a message near the end costs a small read and a long hunt stays
+/// within a few blocks.
+const OWNER_READ_MAX_STEP: u64 = 64 * 1024 * 1024;
 
 /// Whole lines from the END of `file`, read backwards in growing steps until they hold at least
 /// `owners` messages the owner typed, the file starts, `OWNER_READ_MAX_BYTES` is read or the time
@@ -82,7 +88,7 @@ pub fn lines_with_owner_messages(file: &Path, owners: usize) -> Vec<String> {
         if found >= owners || len - end >= OWNER_READ_MAX_BYTES || began.elapsed() > OWNER_READ_BUDGET {
             break;
         }
-        step = (step * 2).min(64 * 1024 * 1024);
+        step = (step * 2).min(OWNER_READ_MAX_STEP);
     }
     blocks.into_iter().rev().flatten().collect()
 }
@@ -106,29 +112,42 @@ pub fn owner_text(line: &str) -> Option<String> {
             return None;
         }
     }
-    let text = match v.get("message").and_then(|m| m.get("content")) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(blocks)) => {
-            if blocks.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")) {
-                return None;
-            }
+    let content = v.get("message").and_then(|m| m.get("content"));
+    if has_tool_result(content) {
+        return None;
+    }
+    owner_own_text(&content_text(content)?)
+}
+
+/// The text of a message's `content`: the string itself, or the text blocks of an array joined
+/// by newlines. `None` for any other shape.
+pub(crate) fn content_text(content: Option<&Value>) -> Option<String> {
+    match content? {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(blocks) => Some(
             blocks
                 .iter()
                 .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
                 .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
                 .collect::<Vec<_>>()
-                .join("\n")
-        }
-        _ => return None,
-    };
-    owner_own_text(&text)
+                .join("\n"),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether a message's `content` holds a tool result (the line is a call's answer, not typing).
+pub(crate) fn has_tool_result(content: Option<&Value>) -> bool {
+    content
+        .and_then(|c| c.as_array())
+        .is_some_and(|blocks| blocks.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")))
 }
 
 /// A message the owner typed while a turn was running: Claude Code saves it as an `attachment`
 /// line of type `queued_command` (mode `prompt`), not as a `user` line, and THOR's prompt record
-/// holds it all the same. Without it the saved conversation and the record fell one place out of
-/// step and no message counted, so a go typed mid-turn and the go after it were both refused
-/// A queued prompt that starts a turn of its own is saved as a `user` line only.
+/// holds it all the same. Without it the saved conversation and the record would fall one place
+/// out of step and no message would count, so a go typed mid-turn and the go after it would both
+/// be refused. A queued prompt that starts a turn of its own is saved as a `user` line only.
 fn queued_owner_text(v: &Value) -> Option<String> {
     if v.get("isSidechain").and_then(|f| f.as_bool()).unwrap_or(false) {
         return None;
@@ -143,17 +162,7 @@ fn queued_owner_text(v: &Value) -> Option<String> {
     if a.get("origin").and_then(|o| o.get("kind")).and_then(|k| k.as_str()) != Some("human") {
         return None;
     }
-    let text = match a.get("prompt") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(blocks)) => blocks
-            .iter()
-            .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
-            .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => return None,
-    };
-    owner_own_text(&text)
+    owner_own_text(&content_text(a.get("prompt"))?)
 }
 
 /// The owner's own lines of a message text, or `None` when the text is a harness injection (a Stop

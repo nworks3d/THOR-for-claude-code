@@ -6,6 +6,11 @@ use serde_json::json;
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
 
+/// The lines of `file` that hold `needle`.
+fn lines_containing(file: &Path, needle: &[u8]) -> Option<Vec<String>> {
+    lines_containing_from(file, needle, 0).map(|(found, _)| found.into_iter().map(|(_, line)| line).collect())
+}
+
 #[test]
 fn lines_containing_finds_the_lines_read_to_string_and_lines_would() {
     let dir = tempfile::tempdir().unwrap();
@@ -20,14 +25,14 @@ fn lines_containing_finds_the_lines_read_to_string_and_lines_would() {
 }
 
 #[test]
-fn lines_containing_skips_a_file_that_is_missing_or_not_text() {
+fn lines_containing_skips_a_missing_file_and_reads_past_a_bad_line() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(lines_containing(&dir.path().join("missing.jsonl"), b"__get"), None);
-    // One bad byte anywhere, even on a line without the needle, makes the
-    // whole file unreadable as text, as `read_to_string` did.
+    // A line with bad bytes never ends the read: the lines behind it are found,
+    // and a bad line that holds the needle is read with its bad bytes replaced.
     let file = dir.path().join("bad.jsonl");
-    std::fs::write(&file, b"x __get\n\xff\xfe broken\n").unwrap();
-    assert_eq!(lines_containing(&file, b"__get"), None);
+    std::fs::write(&file, b"x __get\n\xff\xfe broken\ny __get\n\xff __get\n").unwrap();
+    assert_eq!(lines_containing(&file, b"__get").unwrap(), vec!["x __get", "y __get", "\u{fffd} __get"]);
 }
 
 #[test]
@@ -251,7 +256,7 @@ fn a_real_tool_use_id_without_the_error_result_is_not_field_evidence() {
 /// G7a.1: the real block shape - tool_use T, then an error result for T
 /// naming the rule - with a UUID session and ordinary served events is
 /// field evidence, recorded once; and the recorded verdict outlives the
-/// transcript (N8).
+/// transcript.
 #[test]
 fn verification_is_recorded_once_and_outlives_the_transcript() {
     let root = tempfile::tempdir().unwrap();

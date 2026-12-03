@@ -17,9 +17,9 @@ pub struct Passed {
 /// One old rule the pass will try.
 pub(crate) struct Candidate {
     pub(crate) id: String,
-    /// A note that keeps a pending check (K20).
+    /// A note that keeps a pending check.
     pub(crate) pending: bool,
-    /// A rule-track contains check tried again (K9): its verdict stands
+    /// A rule-track contains check tried again: its verdict stands
     /// unless this pass finds otherwise.
     pub(crate) retry: bool,
     /// The rule's verdict was decided by an older matcher revision (or one
@@ -294,7 +294,7 @@ pub(crate) fn try_one(store: &mut EventStore, db: Option<&Path>, candidate: &Can
             }
             // Every verdict is written as `teeth-eval`, but one: an old
             // contains check counted as a tooth although its text does not
-            // name it (Q24). The owner's decision lets only THOR's retest
+            // name it. The owner's decision lets only THOR's retest
             // write that mark, and the store refuses it from every other
             // name - the pass runs that very retest, so it writes that one
             // verdict as `retest`.

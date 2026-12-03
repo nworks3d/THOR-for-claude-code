@@ -3,12 +3,10 @@
 //!
 //! Why: a Stop holds the reply for as long as it works. Once the weekly check is due, the work
 //! behind the ask - the readings the ask words (each walks the whole log), the start record with
-//! its frozen lists and the owner's messages, then the machine pass over every old rule - ran
-//! inside that Stop. The ask alone took 5.7 seconds on a warm log of 400 MB and 36 on a cold one
-//! (`THOR_HOOK_TRACE`, a probe that started nothing). The pass was already moved here once (see
-//! below); the rest of the start was not.
+//! its frozen lists and the owner's messages, then the machine pass over every old rule - would
+//! run inside that Stop, on a big log for many seconds (`THOR_HOOK_TRACE` measures it).
 //!
-//! WHAT IT DOES NOW. When a Stop finds the evaluation due and none open for this session, it does
+//! WHAT IT DOES. When a Stop finds the evaluation due and none open for this session, it does
 //! not start it: it hands the whole start to `serve decide-evaluation`, a detached program with no
 //! window (`prepare_for_ask`), and holds the turn with one plain line. The program takes the ask's
 //! readings (kept for the Stop that shows the note, `ask_cache`), writes the start record, and
@@ -24,7 +22,7 @@
 //! A marker beside the store says a program is running, so the Stops meanwhile say THOR is
 //! still preparing and do not repeat the work. A marker older than `MARKER_STALE_SECS` was left by
 //! a program that died; a program that ended without an evaluation leaves its marker marked
-//! `failed`, and the Stops then do the work themselves, as before this program existed.
+//! `failed`, and the Stops then do the work themselves.
 //!
 //! Nothing is waived by time: a rule the program does not reach in `WORKER_LOOP_SECS` waits for
 //! the next start, exactly as when a Stop runs out of its box.
@@ -42,10 +40,10 @@ pub const WORKER_END_SECS: u64 = 240;
 /// What the rule loop of a worker may keep of that limit, in seconds.
 pub const WORKER_LOOP_SECS: u64 = 150;
 /// A marker this old belongs to a worker that is gone (the pass after the rule loop has no limit of
-/// its own, so this is well past the longest one measured).
+/// its own, so this is well past the longest one).
 pub const MARKER_STALE_SECS: i64 = 900;
-/// The environment variable that makes a Stop start the evaluation itself, as it did before the
-/// worker took it over: set it to `inline`. For a machine that cannot start the program, and for a
+/// The environment variable that makes a Stop start the evaluation itself instead of handing it
+/// to a worker: set it to `inline`. For a machine that cannot start the program, and for a
 /// test that wants the start inside the Stop it runs.
 pub const PREPARE_ENV: &str = "THOR_EVAL_PREPARE";
 
@@ -76,6 +74,12 @@ fn read_marker(db: &Path) -> Option<Marker> {
 
 fn write_marker(db: &Path, marker: &Marker) -> bool {
     serde_json::to_string(marker).is_ok_and(|text| crate::store_dir::write_always(&marker_path(db), text).is_ok())
+}
+
+/// The lock a read of the marker and the write that follows it hold together, so two Stops never
+/// both find no worker and both start one.
+fn lock_marker(db: &Path) -> crate::store_dir::FileLock {
+    crate::store_dir::lock(&crate::store_dir::lock_path_of(&marker_path(db)))
 }
 
 fn live(marker: &Marker, now: i64) -> bool {
@@ -164,12 +168,13 @@ thread_local! {
 
 /// Hand the work on `session`'s evaluation of `project` to a worker. `false` when none could be
 /// started (a held or copied store, another evaluation's worker running, a worker that already
-/// failed on this one, no `serve` program): the Stop then does the work itself, as before.
+/// failed on this one, no `serve` program): the Stop then does the work itself.
 pub fn hand_over(db: &Path, session: &str, project: &str) -> bool {
     if crate::store_dir::is_held(db) || crate::store_dir::is_copy(db) {
         return false;
     }
     let now = crate::time::now_unix();
+    let _lock = lock_marker(db);
     if let Some(other) = read_marker(db).filter(|m| live(m, now)) {
         match (other.failed, other.is_for(session, project)) {
             // A worker is on it, or another one is busy: the Stop does not start a second.
@@ -200,6 +205,7 @@ pub fn run(db: &Path, session: &str, project: &str) -> bool {
         Ok(mut store) => prepare_and_decide(&mut store, db, session, project),
         Err(_) => false,
     };
+    let _lock = lock_marker(db);
     if let Some(ours) = read_marker(db).filter(|m| m.is_for(session, project)) {
         match decided {
             true => {

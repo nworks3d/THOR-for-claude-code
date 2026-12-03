@@ -21,7 +21,7 @@
 //! 4. the machine block is byte for byte the one THOR derives from that log;
 //! 5. the filing call's result carries a transcript timestamp (`filed_at`);
 //! 6. no item on the evaluation's frozen lists was written in its window
-//!    from outside an attested call of S (D10), judged by every verification
+//!    from outside an attested call of S, judged by every verification
 //!    recorded since - this same Stop records them first.
 //!
 //! THE ANSWER IS RECORDED ONCE: one `gate_stood_aside` by `eval-validator`
@@ -33,10 +33,10 @@
 //! waive anything. A transcript that exists, is larger than 64 KB and holds
 //! not one tool call THOR can parse, although a filing call must be in it, or
 //! tool calls it fails to read (a `tool_use` structure no known line matches),
-//! is FORMAT DRIFT (D14): a Claude Code update changed its shape. A large
+//! is FORMAT DRIFT: a Claude Code update changed its shape. A large
 //! transcript with no tool call at all is just a chat-only turn. Then no report counts, nothing is asked that
 //! cannot be filed, and every turn says so (`DRIFT_LINE`). Rewriting a
-//! transcript to look drifted is a forged artifact (N9).
+//! transcript to look drifted is a forged artifact.
 
 use crate::attest::{self, Found, WriteAttestation};
 use model::item::Item;

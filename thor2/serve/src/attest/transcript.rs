@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// When `path` was last written, in unix milliseconds; `None` when that cannot be read.
+pub fn modified_unix_ms(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    Some(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+}
+
+/// `modified_unix_ms` in unix seconds.
+pub fn modified_unix(path: &Path) -> Option<i64> {
+    modified_unix_ms(path).map(|ms| ms / 1000)
+}
+
 /// Whether `s` has the shape of a Claude Code session id: 8-4-4-4-12
 /// hexadecimal digits. Only such a session can have a transcript, and only
 /// such an id is ever built into a path.
@@ -35,9 +46,13 @@ pub fn session_transcripts(root: &Path, session: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Every `.jsonl` file under `dir`, sorted, at most 16 folders deep.
+/// How many folders deep a session's own folder is searched for helpers' transcripts: far deeper
+/// than helpers nest, so it only stops a folder loop (a link back to a parent).
+const WALK_MAX_DEPTH: usize = 16;
+
+/// Every `.jsonl` file under `dir`, sorted, at most `WALK_MAX_DEPTH` folders deep.
 pub(crate) fn walk_jsonl(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 16 {
+    if depth > WALK_MAX_DEPTH {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else { return };

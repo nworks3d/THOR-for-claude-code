@@ -10,14 +10,9 @@ use super::*;
 pub struct ProjectEvalState {
     /// The first time a main-session Stop was ever seen in this project -
     /// `None` before that has ever happened. Set once
-    /// (`update_eval_debt_state`'s `get_or_insert`) and never cleared again:
-    /// unlike the ceiling-crossing clock this replaced (`over_ceiling_since`,
-    /// still the name a sidecar written carries - see the
-    /// `serde(alias)` below for why that value carries over unchanged), a
-    /// quiet day, or the judgement debt dropping to zero, no longer resets
-    /// anything: the question this field answers is no longer "how long has
-    /// a backlog sat over some line" but simply "how long has THOR been
-    /// tracking this project at all".
+    /// (`update_eval_debt_state`'s `get_or_insert`) and never cleared again: it answers how
+    /// long THOR has been tracking this project. A stored sidecar that carries the field under
+    /// its older name (`over_ceiling_since`) reads it through the alias.
     #[serde(alias = "over_ceiling_since", default)]
     pub tracking_since: Option<i64>,
     /// Every id of a live Report of this project carrying the `evaluation-report`
@@ -30,7 +25,7 @@ pub struct ProjectEvalState {
     /// When this project's evaluation was filed: the transcript timestamp of
     /// the filing call's result of the newest VALID evaluation report of the
     /// project (`eval_filing::newest_valid_evaluation`) - `None` when it has
-    /// none. it comes from the log only and is overwritten from
+    /// none. It comes from the log only and is overwritten from
     /// it at every main-session Stop (`update_eval_debt_state`): a value
     /// written here by hand is gone before anything reads it.
     #[serde(default)]
@@ -41,13 +36,9 @@ pub struct ProjectEvalState {
     #[serde(default)]
     pub last_evaluation_report_id: Option<String>,
     /// How many times the Stop hook has blocked a turn for this project's
-    /// evaluation debt since the last report was seen -
-    /// to replace the old
-    /// once-per-SESSION sidecar (`bin/serve.rs`'s retired `eval-debt-
-    /// asked.json`) now that the debt blocks every turn instead of at most
-    /// one per session, so a reader needs to know how many times THIS
-    /// PROJECT has been asked, not merely whether one particular session
-    /// already heard it once. Reset to 0 the moment a new report is seen
+    /// evaluation debt since the last report was seen: the debt blocks every turn, so a reader
+    /// needs to know how many times THIS PROJECT has been asked, not whether one session already
+    /// heard it. Reset to 0 the moment a new report is seen
     /// (`update_eval_debt_state` below, the same branch that stamps `last_
     /// evaluation_seen`) - counts asks SINCE THE LAST REPORT, never a
     /// lifetime total.
@@ -61,8 +52,7 @@ pub struct ProjectEvalState {
     #[serde(default)]
     pub first_asked_since_report: Option<i64>,
     /// Every session's own accrued-work account inside this project, keyed
-    /// by session id - (fifth rewrite, this section's own
-    /// doc comment) alongside `accrue_session_work`/`record_hook_event`.
+    /// by session id, kept by `accrue_session_work` and `record_hook_event`.
     /// `#[serde(default)]` so a sidecar written before this field existed
     /// parses with an empty map, exactly the "no work accrued yet" state a
     /// session this old sidecar never heard of would read as anyway.
@@ -190,10 +180,8 @@ pub(crate) fn evaluation_report_ids(store: &EventStore, project: Option<&str>) -
 /// is about whether the RECORD stays true, and a session that is never
 /// asked must still leave the tracking clock and the report sighting
 /// exactly as accurate as one that was. NEVER called at all for a checkout
-/// with no project (`stop_project.is_some()`) - see this
-/// file's own "evaluation debt" section doc comment, third rewrite, for
-/// why: no project means no Report can ever be filed to silence this, so
-/// there is nothing honest for a `""`-keyed entry to track.
+/// with no project (`stop_project.is_some()`): no project means no Report can ever be filed to
+/// silence this, so there is nothing honest for a `""`-keyed entry to track.
 ///
 /// NEVER CALLED BY `doctor` (`ops::health::judgement_debt_line`), which
 /// reads this same state through [`project_eval_state`] but must stay
@@ -213,10 +201,9 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
 
     // `tracking_since`: set on the FIRST main-session Stop this project was
     // ever seen at (`get_or_insert` never overwrites a `Some`), and left
-    // untouched on every Stop after that, forever. No longer read by
-    // anything that decides whether the debt fires (`eval_debt_owed`, since
-    // 's fourth rewrite - see this section's own doc comment) but
-    // still written, unchanged: a project's own "how long has THOR known
+    // untouched on every Stop after that, forever. Not read by
+    // anything that decides whether the debt fires (`eval_debt_owed`), but
+    // still written: a project's own "how long has THOR known
     // about it" is still honest, still cheap to keep true, and an old
     // sidecar already carries it under either name (see the `serde(alias)`
     // above).
@@ -255,8 +242,6 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
             anchor_unix: Some(now_unix),
             accrued_secs: 0,
             last_event_unix: Some(now_unix),
-            edits_since_test: 0,
-            compacted_since_anchor: false,
             stops: old.stops,
         };
         if entry.work.anchor_unix.is_some_and(|anchor| seen > anchor) {
@@ -281,10 +266,7 @@ pub fn update_eval_debt_state(store: &EventStore, db: &Path, project: Option<&st
 
 /// Record one more Stop-hook ask for this project's evaluation debt -
 /// called only when the debt actually fires and the turn is about to be
-/// blocked for it (`bin/serve/hook_entry.rs`'s `hook_once`, right where the old
-/// session-keyed `record_eval_debt_asked` writes `eval-debt-
-/// asked.json`, alongside the once-per-session gate - see
-/// this section's own doc comment, fourth rewrite). Increments this
+/// blocked for it (`bin/serve/hook_stop.rs`). Increments this
 /// project's own `asked_count` and, if nothing is currently unanswered,
 /// stamps `first_asked_since_report` with `now_unix` - `get_or_insert`,
 /// exactly like `tracking_since` above, so a repeat ask never moves the
@@ -378,21 +360,21 @@ pub fn record_hook_event(
     session_id: &str,
     is_stop: bool,
     now_unix: i64,
-    event: HookEventKind,
 ) -> Option<SessionWorkState> {
-    record_event(db, project, session_id, is_stop, false, now_unix, event)
+    record_event(db, project, session_id, is_stop, false, now_unix)
 }
 
 /// `record_hook_event` for a MAIN session's Stop: also counts the Stop
 /// (`SessionWorkState::stops`, Q10). A subagent's Stop is recorded with
 /// `record_hook_event` and counts no Stop.
 pub fn record_main_stop(db: &Path, project: Option<&str>, session_id: &str, now_unix: i64) -> Option<SessionWorkState> {
-    record_event(db, project, session_id, true, true, now_unix, HookEventKind::Other)
+    record_event(db, project, session_id, true, true, now_unix)
 }
 
-/// The project clock of a sidecar written by an older build: its largest
-/// session accrual since the last evaluation it knows of, so the upgrade
-/// never restarts a project's clock at zero.
+/// The project clock of a stored sidecar that has per-session accruals but no
+/// project clock of its own: its largest session accrual since the last
+/// evaluation it knows of, so reading such a sidecar never restarts a
+/// project's clock at zero.
 pub(crate) fn project_clock_from_sessions(entry: &ProjectEvalState) -> SessionWorkState {
     let since = entry.last_evaluation_seen.unwrap_or(i64::MIN);
     let current = entry.sessions.values().filter(|s| s.anchor_unix.is_some_and(|a| a >= since));
@@ -409,7 +391,6 @@ pub(crate) fn record_event(
     is_stop: bool,
     main_stop: bool,
     now_unix: i64,
-    event: HookEventKind,
 ) -> Option<SessionWorkState> {
     project?;
     let (_lock, state) = lock_and_read_eval_debt_state(db);
@@ -418,7 +399,7 @@ pub(crate) fn record_event(
     let key = project_key(project).to_string();
     let mut entry = all.get(&key).cloned().unwrap_or_default();
     let before = entry.sessions.get(session_id).cloned().unwrap_or_default();
-    let mut after = accrue_session_work(&before, now_unix, None, event);
+    let mut after = accrue_session_work(&before, now_unix, None);
     if main_stop {
         after.stops = after.stops.saturating_add(1);
     }
@@ -426,26 +407,15 @@ pub(crate) fn record_event(
         Some(_) => entry.work.clone(),
         None => project_clock_from_sessions(&entry),
     };
-    let project_after = accrue_session_work(&project_before, now_unix, None, event);
+    let project_after = accrue_session_work(&project_before, now_unix, None);
     let project_gap_elapsed =
         !entry.work.last_event_unix.is_some_and(|t| now_unix - t < EVAL_WORK_WRITE_THROTTLE_SECS);
     entry.work = project_after;
 
     let reset_happened = after.anchor_unix != before.anchor_unix;
     let write_gap_elapsed = project_gap_elapsed || !before.last_event_unix.is_some_and(|t| now_unix - t < EVAL_WORK_WRITE_THROTTLE_SECS);
-    // A counter change (either risk field, not merely the gap arithmetic) is
-    // written immediately too, alongside `is_stop`/`reset_happened`/`write_
-    // gap_elapsed` above - see this section's own "the repeat's own risk"
-    // doc comment. Edits and test/build commands are far rarer than every
-    // other tool call a session makes, so this never turns every `PreToolUse`
-    // into a write the way dropping the time throttle entirely would; it
-    // only means the ONE class of event this whole rewrite is about is never
-    // the one left sitting unwritten until some later, unrelated event
-    // happens to cross the plain time throttle. Losing an increment here
-    // would silently understate the very risk the repeat is gated on.
-    let counter_changed = after.edits_since_test != before.edits_since_test || after.compacted_since_anchor != before.compacted_since_anchor;
     let switched_here = newest_project_of_session(&all, session_id) != Some(key.as_str());
-    if !readable || (!is_stop && !reset_happened && !write_gap_elapsed && !counter_changed && !switched_here) {
+    if !readable || (!is_stop && !reset_happened && !write_gap_elapsed && !switched_here) {
         return Some(after);
     }
     entry.sessions.insert(session_id.to_string(), after.clone());

@@ -4,12 +4,12 @@ use super::*;
 /// not count.
 pub const NOT_ATTESTED: &str = "not filed through an attested THOR tool call";
 
-/// Why a report filed before THOR checked filings does not count,
-/// in the words a reader needs: the rule stands, such a report never counts,
-/// but it was not written by another program. A report filed through the THOR
-/// tool itself before the checking build was installed must not be described
-/// as "written by another program (the command line, a repair tool or an older
-/// build)".
+/// Why a report filed before THOR checked filings does not count, in the words
+/// a reader needs: such a report never counts, but it was not written by
+/// another program. A stored report that carries no stamp and predates the
+/// first checked filing is still described with these words, so it is not
+/// called "written by another program (the command line, a repair tool or an
+/// older build)".
 pub const FILED_BEFORE_CHECKS: &str = "filed before THOR 2.5 checked filings; does not count after the upgrade";
 
 /// The log seq of the first write THOR's attester ever verified as an
@@ -26,8 +26,8 @@ pub(crate) fn filed_before_checks(store: &EventStore, event: &Event) -> bool {
     model::store::att_of(&event.body).is_none() && first_checked_write_seq(store).is_none_or(|first| event.seq < first)
 }
 
-/// The reason a validator record gives, in today's words: a record written
-/// For a report filed before checked filings began says
+/// The reason a validator record gives, in today's words: for a report filed before checked
+/// filings began it says
 /// `FILED_BEFORE_CHECKS` instead of "written by another program".
 pub fn why_in_words(store: &EventStore, v: &EvaluationValidation) -> String {
     let unstamped = v.why.starts_with(NOT_ATTESTED) && v.why.contains("carries no stamp of THOR's tool server");
@@ -58,7 +58,7 @@ pub struct Valid {
 pub enum Validation {
     Valid(Valid),
     Invalid(String),
-    /// The session's transcript is in a shape THOR cannot read (D14).
+    /// The session's transcript is in a shape THOR cannot read.
     Drift(String),
     /// Not decidable yet - the filing call has no result on disk, or a write
     /// of its window is not verified yet. Nothing is recorded; a later Stop

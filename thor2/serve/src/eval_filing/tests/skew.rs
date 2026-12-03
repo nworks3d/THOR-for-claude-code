@@ -30,7 +30,7 @@ pub(crate) fn serve_version(revision: u32) -> String {
 
 /// A session whose filing was refused as version skew is told, in one line and
 /// without a hold, to restart; once its transcript shows it started again it is
-/// asked normally (D2).
+/// asked normally.
 #[test]
 fn after_a_skew_the_session_is_told_to_restart_until_it_has_started_again() {
     let mut fx = Fx::new();
@@ -223,5 +223,3 @@ fn a_filing_is_refused_only_for_another_renderer_or_filing_format() {
     assert_eq!(checker_skew_refusal(r, f, Some(&format!("serve 2.5.0 (build abcdefabcdef, renderer {r})\n"))), None, "an older checker names no filing format");
     assert_eq!(checker_skew_refusal(r, f, None), None, "no checker to ask");
 }
-
-// ------------------------------------------- the verdict list does not starve

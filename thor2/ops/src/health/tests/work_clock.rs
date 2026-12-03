@@ -173,12 +173,10 @@ fn judgement_debt_line_names_the_most_recently_active_sessions_accrued_work() {
     assert!(line.contains("due after 20 more minute(s) of accrued work"), "{line}");
 }
 
-/// Case named in the build brief (doctor tail): the untested-edit count
-/// and whether a summary happened are named for the most recently active
-/// session, and the line says plainly that a repeat only fires with a
-/// risk.
+/// The doctor line names the accrued minutes only: no untested-edit or
+/// context-summary clause is written any more.
 #[test]
-fn judgement_debt_line_names_the_untested_edit_count_and_whether_a_summary_happened() {
+fn judgement_debt_line_names_no_untested_edit_or_summary_clause() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     {
@@ -196,8 +194,6 @@ fn judgement_debt_line_names_the_untested_edit_count_and_whether_a_summary_happe
                     anchor_unix: Some(now - 40 * 60),
                     accrued_secs: 40 * 60,
                     last_event_unix: Some(now),
-                    edits_since_test: 2,
-                    compacted_since_anchor: true,
                     stops: 0,
                 },
             )]),
@@ -205,36 +201,9 @@ fn judgement_debt_line_names_the_untested_edit_count_and_whether_a_summary_happe
         },
     );
     let line = judgement_debt_line(&db, Some("thor"), false).expect("a real backlog, the line must speak");
-    assert!(line.contains("2 untested edit(s) since the last test or build run"), "{line}");
-    assert!(line.contains("a context summary has happened"), "{line}");
+    assert!(!line.contains("untested edit"), "{line}");
+    assert!(!line.contains("context summary"), "{line}");
     assert!(!line.contains("repeat"), "there is no repeat any more: {line}");
-}
-
-/// The contrast: zero edits and no summary reads as "no context summary
-/// yet" rather than silently omitting the clause.
-#[test]
-fn judgement_debt_line_says_no_context_summary_yet_when_none_has_happened() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("t.db");
-    {
-        let mut store = EventStore::new(&db).unwrap();
-        declare_owed_for_eval_debt(&mut store, 12, "thor");
-    }
-    let now = serve::time::now_unix();
-    seed_eval_debt_state(
-        &db,
-        "thor",
-        serve::usefulness::ProjectEvalState {
-            sessions: std::collections::BTreeMap::from([(
-                "s1".to_string(),
-                serve::usefulness::SessionWorkState { anchor_unix: Some(now - 40 * 60), accrued_secs: 40 * 60, last_event_unix: Some(now), ..Default::default() },
-            )]),
-            ..Default::default()
-        },
-    );
-    let line = judgement_debt_line(&db, Some("thor"), false).expect("a real backlog, the line must speak");
-    assert!(line.contains("0 untested edit(s) since the last test or build run"), "{line}");
-    assert!(line.contains("no context summary yet"), "{line}");
 }
 
 #[test]
