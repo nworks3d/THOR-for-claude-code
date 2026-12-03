@@ -1,6 +1,6 @@
 /// The workflow starter pack: the coding-workflow habits that, in a store
 /// built up over months of real use, were marked useful again and again (or
-/// served thousands of times) and that hold for ANY developer on ANY project.
+/// served often) and that hold for ANY developer on ANY project.
 /// It exists so that someone who installs THOR with one sentence to their
 /// agent starts with the working experience of the person who built it,
 /// without having to learn it the same hard way.
