@@ -263,7 +263,7 @@ async fn clear_expires_together_with_a_real_expires_is_refused_naming_the_confli
 
     let get_reply = srv.get(Parameters(GetArgs { id: "clear-expires-conflict-1".to_string(), fired: None })).await;
     let item: Item = serde_json::from_str(&get_reply).unwrap();
-    assert_eq!(item.expires, Some("2027-01-01".to_string()), "a refused revise must change nothing");
+    assert_eq!(item.expires, Some(FAR_FUTURE_EXPIRY.to_string()), "a refused revise must change nothing");
 }
 
 #[tokio::test]

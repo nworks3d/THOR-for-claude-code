@@ -72,19 +72,15 @@ pub(super) fn bound(kind: Kind) -> Item {
 
 // -------------------------------------------------------- ground 19
 //
-// Why: measured on the owner's store. A
-// fact carrying no project is served in every project, and 421 of them
-// were. Among those: "In THOR 1.0 emit lib.rs enkel additionalContext",
-// "ensure_working_contract (thor/src/cli.rs) zaait...", "main.rs
-// herschrijft verbatim-UNC-paden", "serve/src/lookup.rs MIN_SIMILARITY is
-// 0.50". Each was written inside THOR's own checkout and then handed to
-// sessions in unrelated projects as general truth. A project filter can
-// never scope out a global item, which is exactly why nothing warned.
+// A fact carrying no project is served in every project, so a fact written
+// inside one checkout (a note about that checkout's own files and
+// functions) would be handed to sessions in unrelated projects as general
+// truth. A project filter can never scope out a global item, which is why
+// nothing else warns.
 //
-// The acceptance tests below matter as much as the refusals: the same
-// measurement found 46 global items naming settings.json, CLAUDE.md,
-// check-private-data.sh, docker-compose.yml or Chart.js, and every one of
-// those was correctly global.
+// The acceptance tests below matter as much as the refusals: global items
+// naming settings.json, CLAUDE.md, check-private-data.sh, docker-compose.yml
+// or Chart.js are correctly global and must pass.
 
 pub(super) fn global(kind: Kind, text: &str) -> Item {
     let mut item = base(kind);

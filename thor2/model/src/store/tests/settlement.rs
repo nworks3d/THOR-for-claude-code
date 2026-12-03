@@ -234,12 +234,10 @@ fn a_retracted_or_archived_rule_and_every_note_shape_are_settled() {
     );
 }
 
-/// UPDATED FOR CHANGE 3, REVERSED ON PURPOSE - see
-/// `teeth_batch_since`'s own doc comment, "THE BATCH MUST ALSO REACH A
-/// RULE THAT NEVER FIRES". An unfired heavy rule must hold up filing like a
-/// rule that fired and is owed - it fills a place from the second pool -
-/// or about half of all heavy rules would stay permanently unreachable by
-/// any evaluation.
+/// An unfired heavy rule holds up filing like a rule that fired and is
+/// owed (see `teeth_batch_since`'s own doc comment): it fills a place from
+/// the second pool, or about half of all heavy rules would stay
+/// permanently unreachable by any evaluation.
 #[test]
 fn a_heavy_rule_that_never_fired_since_the_previous_report_now_fills_a_place() {
     let mut store = EventStore::in_memory().unwrap();
@@ -469,8 +467,8 @@ fn filing_is_refused_while_the_start_record_holds_no_batch() {
     );
 }
 
-/// G: an open point is closed by a retraction with a reason,
-/// never by revising its tag away or its carry count down.
+/// An open point is closed by a retraction with a reason, never by
+/// revising its tag away or its carry count down.
 #[test]
 fn an_open_point_cannot_lose_its_tag_or_its_carry_by_revise() {
     let mut store = EventStore::in_memory().unwrap();

@@ -9,35 +9,9 @@ async fn revise_that_omits_all_three_check_fields_keeps_an_existing_check() {
 
     let revise_args = ReviseArgs {
         because: Some("lowering severity to prove an unrelated field change still lands".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-keep-1".to_string(),
-        text: None,
         severity: Some("costly".to_string()), // change an unrelated field
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -60,36 +34,9 @@ async fn revise_changing_only_text_does_not_lose_an_existing_check() {
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(args)).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-keep-2".to_string(),
         text: Some("the roadmap lives in ROADMAP.md, updated every quarter; never write zz-roadmap-marker".to_string()),
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -119,36 +66,9 @@ async fn revise_with_an_empty_check_kind_on_an_item_with_no_check_stays_cleared(
     assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(base_remember("check-clear-noop-1"))).await.starts_with("stored"));
 
     let revise_args = ReviseArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-clear-noop-1".to_string(),
-        text: None,
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("".to_string()),
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -235,35 +155,9 @@ async fn revise_that_omits_all_four_check_fields_keeps_an_existing_absent_all_se
 
     let revise_args = ReviseArgs {
         because: Some("lowering severity to prove an unrelated field change still lands".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-keep-absent-all-1".to_string(),
-        text: None,
         severity: Some("costly".to_string()), // change an unrelated field
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -306,35 +200,12 @@ async fn revise_replaces_a_single_literal_check_with_an_absent_all_set() {
 
     let revise_args = ReviseArgs {
         because: Some("widening the typography check from one dash to the whole forbidden set".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-upgrade-to-set-1".to_string(),
         text: Some("docs/STYLE.md never carries an em dash (U+2014), en dash (U+2013) or ellipsis (U+2026)".to_string()),
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("absent_all".to_string()),
         check_path: Some("docs/STYLE.md".to_string()),
-        check_literal: None,
         check_literals: vec!["\u{2014}".to_string(), "\u{2013}".to_string(), "\u{2026}".to_string()],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -380,35 +251,9 @@ async fn revise_that_omits_all_four_check_fields_keeps_an_existing_forbidden_set
 
     let revise_args = ReviseArgs {
         because: Some("lowering severity to prove an unrelated field change still lands".to_string()),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-keep-forbidden-1".to_string(),
-        text: None,
         severity: Some("costly".to_string()), // change an unrelated field
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
-        check_kind: None,
-        check_path: None,
-        check_literal: None,
-        check_literals: vec![],
-        check_exempt: vec![],
-        moments: None,
-        targets: None,
-        always: None,
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");
@@ -453,35 +298,13 @@ async fn revise_replaces_an_absent_all_check_with_a_forbidden_one() {
 
     let revise_args = ReviseArgs {
         because: Some(owner_go("check-downgrade-to-forbidden-1")),
-        new_collection_named_by_owner: None,
-        append: None,
-        replace_from: None,
-        replace_to: None,
         id: "check-downgrade-to-forbidden-1".to_string(),
         text: Some("never write an em dash (U+2014), anywhere".to_string()),
-        severity: None,
-        project: None,
-        tags: None,
-        expires: None,
-        key: None,
-        falsifier: None,
         check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
         check_literals: vec!["\u{2014}".to_string()],
-        check_exempt: vec![],
-        moments: None,
         targets: Some(vec![]),
         always: Some(true),
-        clear_severity: false,
-        clear_project: false,
-        clear_expires: false,
-        clear_key: false,
-        clear_falsifier: false,
-        clear_check: false,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
+        ..Default::default()
     };
     let reply = srv.revise(Meta::new(), RawArgs::default(), Parameters(revise_args)).await;
     assert!(reply.starts_with("revised"), "{reply}");

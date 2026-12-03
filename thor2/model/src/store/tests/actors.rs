@@ -211,7 +211,11 @@ fn system_actor_offenders(root: &Path) -> Vec<String> {
 #[test]
 fn system_actor_is_built_only_in_the_named_modules() {
     let root = workspace_root();
-    assert!(member_files(&root).len() > 50, "the workspace sources must be found under {}", root.display());
+    let files = member_files(&root);
+    for member in WORKSPACE_MEMBERS {
+        let prefix = format!("{member}/");
+        assert!(files.iter().any(|(rel, _)| rel.starts_with(&prefix)), "no sources of {member} found under {}", root.display());
+    }
     assert_eq!(system_actor_offenders(&root), Vec::<String>::new());
 
     // Red: the same scan over a fixture tree that builds one where it may not.

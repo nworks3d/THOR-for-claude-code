@@ -78,11 +78,11 @@ fn a_copys_attestation_note_is_queued_and_a_changed_one_is_refused() {
     assert_eq!(queued(&inbox).len(), 1, "nothing else was queued");
 }
 
-/// R8.24: a rule whose check names a literal its text never names is
-/// refused on the spot (A4), not queued to be refused unseen at the drain; a
+/// A rule whose check names a literal its text never names is
+/// refused on the spot, not queued to be refused unseen at the drain; a
 /// `teeth:` label and a reserved id likewise.
 #[test]
-fn r8_24_a_rule_write_the_replica_can_judge_is_refused_on_the_spot() {
+fn a_rule_write_the_replica_can_judge_is_refused_on_the_spot() {
     let (_tmp, db, inbox) = replica();
     let mut r = Replica::start(&db, &inbox);
     let mut args = rule("diskpart", "Never repartition the data disk.", Some("demo"));
@@ -105,10 +105,10 @@ fn r8_24_a_rule_write_the_replica_can_judge_is_refused_on_the_spot() {
     assert!(queued(&inbox).is_empty(), "nothing queued: {:?}", queued(&inbox));
 }
 
-/// G8.13: a rule write that passes every ground the replica can judge
+/// A rule write that passes every ground the replica can judge
 /// queues exactly as before.
 #[test]
-fn g8_13_a_write_that_passes_every_ground_queues_as_before() {
+fn a_write_that_passes_every_ground_queues_as_before() {
     let (_tmp, db, inbox) = replica();
     let mut r = Replica::start(&db, &inbox);
     let mut args = rule("no-force", "Never run `git push --force` on main.", Some("demo"));

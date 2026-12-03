@@ -7,11 +7,10 @@ fn bound_to(id: &str, nth: usize, moment: intent::Action, severity: Option<Sever
     item
 }
 
-/// Why: an item every one of whose bindings is already full of heavier
-/// rivals would be stored, fire nowhere, and nothing would say so (CONTRACT
-/// R1 names this case). Severity
-/// is compared before closeness, so no future moment can lift it in - it
-/// is not unlucky, it is unreachable.
+/// An item every one of whose bindings is already full of heavier rivals
+/// would be stored, fire nowhere, and nothing would say so. Severity is
+/// compared before closeness, so no future moment can lift it in - it is
+/// not unlucky, it is unreachable.
 #[test]
 fn an_item_that_can_never_reach_a_block_is_refused() {
     let mut store = EventStore::in_memory().unwrap();
@@ -74,27 +73,14 @@ fn one_free_binding_is_enough_to_be_storable() {
     declare(&mut store, "s", "l", "t", &light).expect("the free target binding must save it");
 }
 
-/// Why: a Dir-bound rival must not compete with a Path-bound item. The
-/// opposite belief rests on a file touch offering the parent directory as a
-/// second target, and it does not: `ServeInput::add_file` adds
-/// one target, a Path, and `normalize::target_matches` refuses a kind
-/// mismatch, so that pool is never assembled anywhere. (The false sentence
-/// itself is not repeated here; `serve/tests/
-/// no_comment_says_a_file_touch_adds_a_directory_target.rs` fails if it comes
-/// back, because copying it from one file to another is how it spread.)
+/// A Dir-bound rival shares the pool of a Path-bound item inside that
+/// directory: a directory anchor reaches every file inside it, so those
+/// rules are real rivals there and the count says so. The count decides a
+/// REFUSAL, so it has to match what a file touch really meets.
 ///
-/// This count decides a REFUSAL, so an over-count is not an error in the
-/// safe direction: it refuses an honest write for rivals it will never
-/// meet. Two independent reviews found it the same evening, both by
-/// reading `input.rs` rather than the comment that claimed otherwise.
-///
-/// FOUR RIVALS, NOT SIX. This fixture over-provisions the Dir
-/// anchor on purpose, to prove a refusal survives more rivals than the cap
-/// needs. Since `full_reliable_anchor` now refuses a FIFTH Dir-bound
-/// arrival at the very same anchor too - the same "no crowding" rule this
-/// test is not about - the fixture can no longer be built past the cap
-/// through the front door, so it stops at exactly `MAX_ITEMS`, which is
-/// still every bit as full.
+/// The fixture holds exactly `MAX_ITEMS` rivals, which is as full as the
+/// anchor can be built through the front door: a fifth Dir-bound arrival
+/// at the same anchor is refused by the same "no crowding" rule.
 #[test]
 fn a_directory_bound_rival_now_shares_the_pool_of_a_file_inside_it() {
     let mut store = EventStore::in_memory().unwrap();
@@ -108,11 +94,7 @@ fn a_directory_bound_rival_now_shares_the_pool_of_a_file_inside_it() {
     light.bindings = vec![Binding::Target { kind: TargetKind::Path, value: "src/deep/mod.rs".to_string() }];
     light.severity = Some(Severity::HouseStyle);
 
-    // BEFORE this write went through, because a directory
-    // anchor could not reach a file inside it at all - which also meant
-    // those four rules were silent at every file they were written for.
-    // Now they do reach it, so they are real rivals and the count says
-    // so. The refusal names them, and a heavier or more precise binding
+    // The refusal names the rivals, and a heavier or more precise binding
     // is the way past it.
     let refused = declare(&mut store, "s", "l", "t", &light)
         .expect_err("four heavier rivals at a place with four seats is exactly what crowding means");
@@ -126,12 +108,11 @@ fn a_directory_bound_rival_now_shares_the_pool_of_a_file_inside_it() {
 /// tree reads like a rule about the file you are touching, and is served
 /// after one.
 ///
-/// `Capacity::Broad`, not `Capacity::Crowded`, - see
-/// `Capacity::Broad`'s own doc comment for the measured case a shared
-/// shape with `Crowded` caused: `crowding_debt` (`bin/serve/crowding.rs`) read
-/// this exact note as a rival pool being full and nagged the writer to
-/// fold, re-anchor, or tag the item crowded-on-purpose, for a place that
-/// was never actually full.
+/// It is `Capacity::Broad`, not `Capacity::Crowded` (see `Capacity::Broad`'s
+/// own doc comment): `crowding_debt` (`bin/serve/crowding.rs`) must not read
+/// this note as a rival pool being full and nag the writer to fold,
+/// re-anchor, or tag the item crowded-on-purpose, for a place that is not
+/// actually full.
 #[test]
 fn a_directory_only_item_is_told_how_broadly_it_reaches() {
     let mut store = EventStore::in_memory().unwrap();
@@ -200,11 +181,10 @@ fn a_fifth_equal_weight_fact_on_a_full_path_anchor_is_refused() {
     assert!(msg.contains("sit-0"), "names a sitting fact so the agent can choose: {msg}");
     assert!(msg.contains("fold"), "says how to make room: {msg}");
     assert!(msg.contains("no crowding, no loose ends"), "names the rule by its own words: {msg}");
-    // An agent stored the refused fact as an
-    // unbound Report instead. A Report never fires, so the refusal says so.
+    // A Report is no way out of a refusal: it never fires, so the refusal says so.
     assert!(msg.contains("A Report never fires"), "warns that a Report is no way out: {msg}");
-    // Each occupant's severity AND whether it
-    // carries a check, so the writer can tell a description from a guard.
+    // Each occupant's severity AND whether it carries a check, so the
+    // writer can tell a description from a guard.
     assert!(msg.contains("'sit-0' (costly, no check)"), "severity and check status per occupant: {msg}");
 }
 
@@ -265,7 +245,11 @@ fn a_command_anchor_at_capacity_is_also_refused() {
         "{}this fixture fills an anchor where 'the same text' is also legitimate",
         crate::store::NO_CATCH_ON_COMMAND_REASON_PREFIX
     ));
-    declare(&mut store, "s", "l", "t", &newcomer).expect_err("a full Command anchor refuses too");
+    let err = declare(&mut store, "s", "l", "t", &newcomer).expect_err("a full Command anchor refuses too");
+    let msg = format!("{err}");
+    assert!(msg.contains("terraform apply"), "names the place: {msg}");
+    assert!(msg.contains("cmd-0"), "names a sitting fact: {msg}");
+    assert!(msg.contains("fold"), "says how to make room: {msg}");
 }
 
 /// Clearing room first, then writing, is exactly the order the refusal's
@@ -322,8 +306,11 @@ fn revise_adding_a_new_binding_onto_a_full_anchor_is_refused() {
     let existing = show(&store, "elsewhere").unwrap();
     let mut widened = existing.clone();
     widened.bindings.push(Binding::Target { kind: TargetKind::Path, value: "src/shared/gateway.rs".to_string() });
-    revise(&mut store, "s", "l", "t", &existing, &widened)
+    let err = revise(&mut store, "s", "l", "t", &existing, &widened)
         .expect_err("adding a binding to a full anchor is a new arrival there, judged as one");
+    let msg = format!("{err}");
+    assert!(msg.contains("src/shared/gateway.rs"), "names the place: {msg}");
+    assert!(msg.contains("fold"), "says how to make room: {msg}");
 }
 
 fn command_bound(id: &str, nth: usize, command: &str) -> Item {
@@ -362,7 +349,11 @@ fn a_broader_command_anchor_over_four_narrower_ones_is_refused() {
         declare(&mut store, "s", "l", "t", &sitting).expect("fixture must store");
     }
     let broad = command_bound("broad", 8, "node tools/push.mjs");
-    declare(&mut store, "s", "l", "t", &broad).expect_err("the narrow anchors fire on calls the broad one fires on");
+    let err = declare(&mut store, "s", "l", "t", &broad).expect_err("the narrow anchors fire on calls the broad one fires on");
+    let msg = format!("{err}");
+    assert!(msg.contains("node tools/push.mjs"), "names the place: {msg}");
+    assert!(msg.contains("sit-0"), "names a sitting fact: {msg}");
+    assert!(msg.contains("fold"), "says how to make room: {msg}");
 }
 
 /// Narrower anchors only crowd a broad one when a single call reaches them

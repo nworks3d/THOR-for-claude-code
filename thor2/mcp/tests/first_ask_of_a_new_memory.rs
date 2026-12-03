@@ -9,7 +9,7 @@
 mod common;
 
 use common::*;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use model::item::{Binding, Item, Kind};
 use thor_core::event_store::EventStore;
@@ -142,5 +142,4 @@ fn a_turn_held_again_for_the_same_open_evaluation_gets_the_short_ask() {
     worked(&s, 100);
     let third = s.stop();
     assert!(third.contains("asked 3 time(s)") && third.len() < 1700, "{third}");
-    let _ = json!(null);
 }

@@ -36,9 +36,9 @@ fn a_second_evaluation_on_the_same_day_is_told_the_next_free_id_and_closes_under
     );
 }
 
-/// `eval-Trade bot-2026-11-18` had two heads, `show`
-/// fails on it, and the id was not counted taken, so another evaluation
-/// could be filed under it. A diverged id is taken, with the usual refusal.
+/// A report id with two heads fails `show`, and it must still count as
+/// taken: otherwise another evaluation could be filed under it. A diverged
+/// id is taken, with the usual refusal.
 #[test]
 fn a_diverged_report_id_counts_as_taken_and_names_the_next_free_id() {
     let mut store = EventStore::in_memory().unwrap();
@@ -115,8 +115,11 @@ fn a_point_in_the_owner_queue_does_not_hold_the_filing() {
     assert_eq!(owner_queue_banner("q", queue.len()), None, "within the budget: no banner");
     assert_eq!(owner_queue_banner("q", OPEN_POINTS_OWNER_BUDGET), None);
     assert_eq!(
-        owner_queue_banner("q", OPEN_POINTS_OWNER_BUDGET + 1).as_deref(),
-        Some("[THOR] 9 open points wait on YOU in q (budget 8) - each one says what to do, step by step")
+        owner_queue_banner("q", OPEN_POINTS_OWNER_BUDGET + 1),
+        Some(format!(
+            "[THOR] {} open points wait on YOU in q (budget {OPEN_POINTS_OWNER_BUDGET}) - each one says what to do, step by step",
+            OPEN_POINTS_OWNER_BUDGET + 1
+        ))
     );
 
     // The next evaluation, the point in the owner queue: the report files.

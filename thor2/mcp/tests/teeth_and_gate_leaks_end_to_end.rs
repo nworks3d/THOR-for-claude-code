@@ -3,16 +3,9 @@
 //! compiled `mcp` binary over its own stdio protocol - the same door an
 //! assistant uses.
 //!
-//! MEASURED (on a copy of a real store): each call below went
-//! straight through. A literal no command will ever carry was stored as a
-//! proven guard; a reason that fits any rule answered the teeth question of
-//! a heavy one; a bulk "informing" label lifted the report gate; an old report
-//! of another project, moved here, counted as this project's evaluation; a
-//! heavy rule lost its severity, or was retracted, on no reason about itself;
-//! a verdict was recorded on an item that never fired; and an open point
-//! vanished by revising its tag away. The rule these tests hold every one of
-//! those to: more real teeth, or a clear proof a rule cannot have one - never
-//! a label that only satisfies a count or a gate.
+//! The rule these tests hold every call to: more real teeth, or a clear
+//! proof a rule cannot have one - never a label that only satisfies a count
+//! or a gate.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

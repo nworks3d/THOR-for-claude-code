@@ -2,7 +2,8 @@ use super::*;
 use crate::event_store::open::{WAL_CHECKPOINT_BYTES, wal_is_large};
 
 /// Damage one index block the way a bad disk would: flip a byte inside
-/// event_fts_data. Returns false when the table has no block to damage.
+/// event_fts_data. Returns false when the table has no block to damage; the
+/// tests that need the damage assert it, so a build that cannot be damaged fails loudly.
 ///
 /// It damages the LAST block on purpose. A contentless FTS5 index of a few
 /// dozen rows is a single segment, so damaging it takes the whole index down
@@ -69,9 +70,7 @@ fn healthy_store_passes_both_fts_checks() {
 #[test]
 fn a_damaged_index_block_passes_the_row_set_check_and_fails_the_integrity_check() {
     let store = seeded(500);
-    if !damage_one_index_block(&store.conn) {
-        return; // no block to damage on this SQLite build; nothing to assert
-    }
+    assert!(damage_one_index_block(&store.conn), "the fixture must find an index block to damage");
     assert!(
         verify_fts_projection(&store.conn).is_ok(),
         "the row-set check cannot see block damage - that is the whole point"
@@ -85,9 +84,7 @@ fn a_damaged_index_block_passes_the_row_set_check_and_fails_the_integrity_check(
 #[test]
 fn rebuild_repairs_a_damaged_index() {
     let store = seeded(500);
-    if !damage_one_index_block(&store.conn) {
-        return;
-    }
+    assert!(damage_one_index_block(&store.conn), "the fixture must find an index block to damage");
     assert!(verify_fts_integrity(&store.conn).is_err(), "damaged first");
     let rows = rebuild_fts(&store.conn).expect("rebuild runs");
     assert_eq!(rows, 500, "every event is re-indexed");
