@@ -264,7 +264,7 @@ fn the_stop_hold_is_not_made_when_the_conversation_was_already_moved_or_prepared
 #[test]
 fn the_off_switch_silences_the_prompt_line_and_the_hold_but_not_the_start_line() {
     let f = fixture();
-    std::fs::write(f.db.with_file_name("no-project-ask-mode.json"), "{\"mode\": \"off\"}").unwrap();
+    std::fs::write(f.db.with_file_name(serve::other_project::ASK_MODE_FILE), "{\"mode\": \"off\"}").unwrap();
     let log = transcript(&f, "worked", &["Bash"]);
     assert!(!held(&stop(&f, &f.nowhere, "off-1", &log, serde_json::json!({}))));
     let prompt = hook(&f, &f.nowhere, with_session("off-2", serde_json::json!({ "hook_event_name": "UserPromptSubmit", "prompt": "please water the tomatoes" })));

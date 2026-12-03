@@ -317,6 +317,21 @@ mod tests {
         assert!(grant(&db, "s1", "the owner's words", 1_001), "writable again: kept");
     }
 
+    /// A log that cannot be read is never an empty list: with the event table dropped, so every read
+    /// fails while the store itself is still open, `try_passes` says so and `passes` returns the one
+    /// unreadable-log entry.
+    #[test]
+    fn a_log_that_cannot_be_read_is_listed_as_the_unreadable_entry() {
+        let mut store = EventStore::in_memory().unwrap();
+        record(&mut store, "s1", "some-rule", "deploy it", "the owner's words", Some("toolu-1"));
+        assert_eq!(passes(&store, 0, i64::MAX).len(), 1, "control: a readable log lists its pass");
+
+        store.conn_mut().execute_batch("DROP TABLE event").unwrap();
+        assert!(try_passes(&store, 0, i64::MAX).is_err(), "the read really fails");
+        assert_eq!(passes(&store, 0, i64::MAX), vec![unreadable_log()]);
+        assert_eq!(line(&unreadable_log()), UNREADABLE_LOG);
+    }
+
     fn rule_item(id: &str, owner_approval: bool) -> model::item::Item {
         use model::item::{Binding, Check, Item, Kind};
         Item {

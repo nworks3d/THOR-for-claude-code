@@ -1,16 +1,6 @@
 use super::*;
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 
-/// A checkout the way `project::resolve_project` recognises one, holding
-/// one file, plus a store on disk beside it.
-fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join(name);
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    std::fs::write(root.join("guarded.rs"), "fn kept() {}\n").unwrap();
-    (dir, root)
-}
-
 /// The next `decay_notice` scans again: the scan runs once a day, so a test that looks twice in
 /// one day forgets the first look's stamp.
 fn forget_the_day(db: &Path) {

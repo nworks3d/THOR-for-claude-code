@@ -43,7 +43,7 @@ fn configure_fake_judge_block(dir: &Path) {
 }
 
 fn marker_path(dir: &Path) -> PathBuf {
-    dir.join("capture-owed.json")
+    dir.join(serve::capture::MARKER_FILE_NAME)
 }
 
 fn subagent_prompt_payload(session_id: &str, cwd: &Path, text: &str) -> String {

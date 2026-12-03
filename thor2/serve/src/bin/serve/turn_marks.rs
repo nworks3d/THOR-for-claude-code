@@ -83,13 +83,12 @@ pub(crate) fn no_project_prompt_line(
 /// `Some(reason)` at most once per session, at its first turn end whatever the
 /// turn did, and only when the transcript shows no move or prepared conversation yet. The
 /// transcript is read only after the folder is known to belong to no project.
-pub(crate) fn no_project_stop_hold(db_path: &Path, payload: &Value, session_id: &str, stop_root: Option<&Path>, stop_project: Option<&str>) -> Option<String> {
+pub(crate) fn no_project_stop_hold(db_path: &Path, payload: &Value, transcript: &StopTranscript, session_id: &str, stop_root: Option<&Path>, stop_project: Option<&str>) -> Option<String> {
     // The session's own project (kept after a `cd`) and the folder's both count.
     if stop_project.is_some() || project::resolve_project(stop_root?).is_some() || session_kind(payload).headless || serve::other_project::ask_is_off(db_path) {
         return None;
     }
-    let text = std::fs::read_to_string(payload.get("transcript_path")?.as_str()?).ok()?;
-    let facts = serve::other_project::transcript_facts(&text);
+    let facts = serve::other_project::transcript_facts(transcript.text()?);
     if facts.moved_or_prepared || facts.retracted_setup_note {
         return None;
     }

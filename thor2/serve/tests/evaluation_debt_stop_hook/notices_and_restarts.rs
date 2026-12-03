@@ -204,8 +204,8 @@ fn after_a_skew_refusal_the_stop_says_restart_and_does_not_hold_until_the_sessio
 /// A session whose last start is older than the installed tool server (`mcp`
 /// beside the checker) is told to restart, in one line, before any dead report
 /// exists - and is not asked nor held. A session that started after the
-/// install is asked as usual. The checker is a link to the real binary in a
-/// folder of its own, beside a fake `mcp` of a chosen age.
+/// install is asked as usual. The installed tool server is a fake `mcp` of a
+/// chosen age, named to the checker through its test-only seam.
 #[test]
 fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh_one_is_held() {
     let dir = tempfile::tempdir().unwrap();
@@ -214,10 +214,6 @@ fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh
     let project_dir = sandbox.project_dir("thor-fixture");
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let serve_copy = bin.join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-    if std::fs::hard_link(isolated_serve(), &serve_copy).is_err() {
-        std::fs::copy(isolated_serve(), &serve_copy).unwrap();
-    }
     let mcp = bin.join(format!("mcp{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&mcp, b"fake tool server").unwrap();
     let now = serve::time::now_unix();
@@ -228,7 +224,15 @@ fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(installed as u64))
         .unwrap();
-    let run = |payload: &str| hook::hook_program(&serve_copy, &db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout;
+    let run = |payload: &str| {
+        hook::hook_program(isolated_serve(), &db)
+            .configure(|cmd| {
+                sandbox.apply(cmd);
+                cmd.env(serve::eval_filing::TEST_TOOL_SERVER_ENV, &mcp);
+            })
+            .run(payload)
+            .stdout
+    };
     drop(EventStore::new(&db).unwrap());
     let start_line = |session: &str, at: i64| {
         serde_json::json!({

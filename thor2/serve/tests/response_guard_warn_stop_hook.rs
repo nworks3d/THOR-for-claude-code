@@ -186,7 +186,7 @@ fn a_block_still_returns_immediately_and_nothing_after_it_runs() {
     std::fs::write(dir.path().join("guard-response-rulebook.json"), BLOCK_TIER_RULEBOOK).unwrap();
 
     flag_a_real_capture_debt(&db, "s1", dir.path());
-    let marker_path = dir.path().join("capture-owed.json");
+    let marker_path = dir.path().join(serve::capture::MARKER_FILE_NAME);
     let marker_before = std::fs::read_to_string(&marker_path).expect("the capture debt must have written a marker");
     write_stale_sidecar(dir.path(), "r1");
 

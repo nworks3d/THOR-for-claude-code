@@ -83,7 +83,7 @@ fn a_folder_is_served_the_notes_of_the_existing_spelling_of_its_project() {
 fn the_kept_project_names_follow_the_memory() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("store.db");
-    let kept = dir.path().join("store.db.scope-names.json");
+    let kept = dir.path().join(format!("store.db{}", serve::project::SCOPE_NAMES_SUFFIX));
     {
         let mut s = EventStore::new(&db).unwrap();
         store::declare(&mut s, "s", "l", "a", &note("acme-note", "ACMETEXT labels print per tool.", "Acme-tool-tracking")).unwrap();
@@ -118,5 +118,5 @@ fn the_kept_project_names_follow_the_memory() {
     let payload = serde_json::json!({ "session_id": "5e1f0c3a-0000-4000-8000-0000000000aa", "hook_event_name": "SessionStart", "source": "startup", "cwd": folder.to_string_lossy() });
     let out = hook::hook(&fresh_db).arg("--no-record").current_dir(&folder).run(payload);
     assert!(out.stdout.contains("ACMETEXT"), "the probe still resolves the folder");
-    assert!(!fresh.path().join("store.db.scope-names.json").exists(), "a run that records nothing keeps nothing");
+    assert!(!fresh.path().join(format!("store.db{}", serve::project::SCOPE_NAMES_SUFFIX)).exists(), "a run that records nothing keeps nothing");
 }

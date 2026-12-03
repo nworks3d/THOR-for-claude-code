@@ -492,12 +492,15 @@ pub struct KnownFolder {
     pub folder: PathBuf,
 }
 
+/// The file beside the store that holds the off switch of the two asks (`ask_is_off`).
+pub const ASK_MODE_FILE: &str = "no-project-ask-mode.json";
+
 /// THE OFF SWITCH of the two asks (the line at the first prompt and the hold at
 /// Stop): `{"mode": "off"}` in `no-project-ask-mode.json` beside the store, in
 /// the style of `stale-guard-mode.json`. Absent, unreadable or anything else
 /// means on. The session start line is never switched off by it.
 pub fn ask_is_off(db: &std::path::Path) -> bool {
-    let file = thor_core::sidecar::beside(db, "no-project-ask-mode.json");
+    let file = thor_core::sidecar::beside(db, ASK_MODE_FILE);
     let Ok(text) = std::fs::read_to_string(file) else { return false };
     serde_json::from_str::<serde_json::Value>(&text)
         .ok()

@@ -110,7 +110,7 @@ const QUIET_SECONDS: i64 = (model::store::EVALUATION_IDLE_MINUTES + 1) * 60;
 
 /// Sidecar files beside the store that the take-over reads (their names are private to `serve`).
 const WAITING_FILE: &str = "order-waiting.json";
-const NO_PROJECT_ASK_MODE_FILE: &str = "no-project-ask-mode.json";
+const NO_PROJECT_ASK_MODE_FILE: &str = serve::other_project::ASK_MODE_FILE;
 
 fn blocked(v: &serde_json::Value) -> bool {
     v["decision"] == "block"

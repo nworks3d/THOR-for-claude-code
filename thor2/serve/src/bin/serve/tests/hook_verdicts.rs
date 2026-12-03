@@ -57,13 +57,6 @@ fn hook_verdicts_never_change_additional_context_on_context_with_notice_either()
     assert_eq!(json["verdicts"][0]["verdict"], "prohibition");
 }
 
-fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join(name);
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    (dir, root)
-}
-
 /// A `Check::Forbidden` item bound to a `Path` target is not enforced by any
 /// hard guard - the content guard's own `absent_literals` names only
 /// `Absent`/`AbsentAll` (see that function's doc comment in

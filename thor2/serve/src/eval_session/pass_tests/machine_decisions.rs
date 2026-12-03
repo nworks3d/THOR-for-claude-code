@@ -1,6 +1,33 @@
 #![cfg(test)]
 
 use super::*;
+use std::sync::OnceLock;
+
+/// One committed checkout per module for the tests that only READ it (the trials never write a
+/// working copy): built once, beside the test program so a clean build removes it. A test that
+/// changes its checkout builds its own with `Fx::checkout`.
+fn shared_checkout(slot: &'static OnceLock<PathBuf>, key: &str, files: &[(&str, &str)]) -> PathBuf {
+    slot.get_or_init(|| {
+        let program = std::env::current_exe().expect("the path of the test program");
+        let stem = program.file_stem().expect("a test program has a name").to_string_lossy().into_owned();
+        let folder = program.parent().expect("a test program has a folder").join(format!("shared-checkouts-{stem}-{key}"));
+        let _ = fs::remove_dir_all(&folder);
+        crate::test_fixtures::committed_checkout(&folder.join(key), key, files, true)
+    })
+    .clone()
+}
+
+/// Project `beta`: a notes file with a line the rules look for.
+fn shared_beta() -> PathBuf {
+    static BETA: OnceLock<PathBuf> = OnceLock::new();
+    shared_checkout(&BETA, "beta", &[("NOTES.md", "keep me\nplain line\n")])
+}
+
+/// Project `alpha`: a plan file.
+fn shared_alpha() -> PathBuf {
+    static ALPHA: OnceLock<PathBuf> = OnceLock::new();
+    shared_checkout(&ALPHA, "alpha", &[("files/PLAN.md", "the plan\n")])
+}
 
 /// Every old rule the machine can decide gets exactly ONE write - a `fact_revised`
 /// by `teeth-eval` carrying its trial record - and a rule it cannot decide
@@ -8,7 +35,7 @@ use super::*;
 #[test]
 fn machine_pass_applies_one_write_per_decided_rule() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("NOTES.md", "keep me\nplain line\n")], true);
+    let beta = shared_beta();
     fx.register("beta", &beta);
     fx.legacy(&rule("co", "NOTES.md keeps `keep me`.", vec![path("NOTES.md")], contains("NOTES.md", "keep me"), Some("beta")));
     fx.legacy(&rule("fp", "Never run `git push --force` on main.", vec![cmd("git push")], forbidden(&["--force"]), Some("beta")));
@@ -75,7 +102,7 @@ fn real_call_corpus_names_git_tag_l() {
 #[test]
 fn contains_is_proven_without_touching_the_file() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("NOTES.md", "keep me\nplain line\n")], true);
+    let beta = shared_beta();
     fx.register("beta", &beta);
     fx.legacy(&rule("co", "NOTES.md keeps `keep me`.", vec![path("NOTES.md")], contains("NOTES.md", "keep me"), Some("beta")));
     let file = beta.join("NOTES.md");
@@ -171,7 +198,7 @@ fn one_point_per_project_wide_blocker() {
 #[test]
 fn a_global_file_check_is_a_machine_blocker_never_the_agents_batch() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("NOTES.md", "keep me\n")], true);
+    let beta = shared_beta();
     fx.register("beta", &beta);
     let abs_dir = tempfile::tempdir().unwrap();
     std::fs::write(abs_dir.path().join("settings.txt"), "a readable text file\n").unwrap();
@@ -285,7 +312,7 @@ fn a_start_is_filed_under_the_spelling_the_memory_already_has() {
 #[test]
 fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
     let mut fx = Fx::new();
-    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan\n")], true);
+    let alpha = shared_alpha();
     fx.register("alpha", &alpha);
     let occupants = ["plan-guard-a", "plan-guard-b", "plan-guard-c", "plan-guard-d"];
     for id in occupants {
@@ -338,7 +365,7 @@ fn a_path_check_on_a_full_place_of_heavier_guards_stays_thors_point() {
 #[test]
 fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_exits() {
     let mut fx = Fx::new();
-    let alpha = fx.checkout("alpha", &[("files/PLAN.md", "the plan\n")], true);
+    let alpha = shared_alpha();
     fx.register("alpha", &alpha);
     let occupants = ["plan-note-a", "plan-note-b", "plan-note-c", "plan-note-d"];
     for id in occupants {
@@ -374,7 +401,7 @@ fn a_full_place_with_a_light_occupant_is_the_agents_batch_naming_occupants_and_e
 #[test]
 fn a_per_project_point_for_global_rules_is_replaced_by_the_store_wide_one() {
     let mut fx = Fx::new();
-    let beta = fx.checkout("beta", &[("NOTES.md", "keep me\n")], true);
+    let beta = shared_beta();
     fx.register("beta", &beta);
     fx.legacy(&rule("glob-rel", "Every repo keeps `eol=lf` in .gitattributes.", vec![cmd("git add")], contains(".gitattributes", "eol=lf"), None));
     let old_id = "open-no-working-copy-global-rules-in-beta";

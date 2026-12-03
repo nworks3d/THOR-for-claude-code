@@ -178,13 +178,21 @@ pub(crate) fn turn_violation_stop_check(
     found
 }
 
-/// The Stop's one plain line about rules of the reply and capture rulebooks that are ignored (an
+/// What the Stop says about ignored rules: one short sentence for the person, in the recorded
+/// language, and the detail (rule id, file, reason) for the assistant only.
+pub(crate) struct IgnoredNotice {
+    pub(crate) for_the_person: String,
+    pub(crate) for_the_assistant: String,
+}
+
+/// The Stop's notice about rules of the reply and capture rulebooks that are ignored (an
 /// entry with no reminder, a capture entry with no valid tier): the guard drops such an entry and
 /// carries on, so without this line nobody would learn that the rule does nothing. Told once per
 /// session; `None` when every rule loads, when this session was told already, or when nothing can
-/// be recorded (`no_record`). It never holds the turn: the caller shows it beside any other
-/// warning. The list itself is `capture::ignored_rules`.
-pub(crate) fn ignored_rules_notice(db_path: &Path, session_id: &str, no_record: bool) -> Option<String> {
+/// be recorded (`no_record`). It never holds the turn: the caller shows the person's sentence
+/// beside any other warning and queues the detail for the assistant's next turn
+/// (`serve::next_turn`). The list itself is `capture::ignored_rules`.
+pub(crate) fn ignored_rules_notice(db_path: &Path, session_id: &str, no_record: bool) -> Option<IgnoredNotice> {
     if no_record {
         return None;
     }
@@ -195,7 +203,10 @@ pub(crate) fn ignored_rules_notice(db_path: &Path, session_id: &str, no_record: 
     let marker = thor_core::sidecar::beside(db_path, "ignored-rules-told.json");
     let first_time = serve::store_dir::update_json(&marker, |told: &mut HashSet<String>| told.insert(session_id.to_string()));
     match first_time {
-        Ok(true) => Some(ignored.iter().map(capture::IgnoredRule::line).collect::<Vec<_>>().join("\n")),
+        Ok(true) => Some(IgnoredNotice {
+            for_the_person: serve::person_line::line(serve::person_line::Hold::RulesIgnored, serve::plan::reply_language(db_path).as_deref()).to_string(),
+            for_the_assistant: ignored.iter().map(capture::IgnoredRule::line).collect::<Vec<_>>().join(" "),
+        }),
         Ok(false) => None,
         Err(e) => {
             serve::trace::point(&format!("ignored rules: the once-per-session marker was not written: {e}"));

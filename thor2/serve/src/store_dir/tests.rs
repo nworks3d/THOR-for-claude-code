@@ -2,41 +2,59 @@
 
 use super::*;
 
-/// A lock that keeps changing hands is busy, not stuck: four hooks that each hold it for 300 ms
-/// (1.2 s in all) all take it for real. A waiter that gave up after a second would write beside
-/// the others and lose their updates.
+/// A lock that keeps changing hands is busy, not stuck: four holders take it one after the other,
+/// each keeping it until the test hands it on, and every waiter takes it for real. A waiter that
+/// gave up before the lock came free would write beside the others and lose their updates. No
+/// clock is involved: a holder lets go only when the test says so.
 #[test]
 fn a_waiter_outlasts_a_lock_that_keeps_changing_hands() {
     let dir = tempfile::tempdir().unwrap();
     let lock_file = dir.path().join("state.json.lock");
+    let (taken_tx, taken_rx) = std::sync::mpsc::channel::<(usize, bool)>();
+    let mut release = Vec::new();
     let handles: Vec<_> = (0..4)
-        .map(|_| {
-            let lock_file = lock_file.clone();
+        .map(|n| {
+            let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+            release.push(release_tx);
+            let (lock_file, taken_tx) = (lock_file.clone(), taken_tx.clone());
             std::thread::spawn(move || {
                 let held = lock(&lock_file);
-                let taken = held.is_taken();
-                std::thread::sleep(std::time::Duration::from_millis(300));
-                taken
+                taken_tx.send((n, held.is_taken())).unwrap();
+                release_rx.recv().unwrap();
+                drop(held);
             })
         })
         .collect();
-    let taken: Vec<bool> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    let mut taken = Vec::new();
+    for _ in 0..4 {
+        let (n, is_taken) = taken_rx.recv().unwrap();
+        taken.push(is_taken);
+        release[n].send(()).unwrap();
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
     assert_eq!(taken, vec![true; 4], "every waiter got the lock for real");
 }
 
-/// A holder of the same process that is slow (here 1.2 s, far below `LOCK_WAIT_MAX`) is not
-/// stuck: the waiter still gets the lock for real.
+/// A holder of the same process that is slow is not stuck: the waiter does not finish while the
+/// holder has the lock, and takes it for real once the holder lets go.
 #[test]
 fn a_waiter_outlasts_a_slow_holder_of_its_own_process() {
     let dir = tempfile::tempdir().unwrap();
     let lock_file = dir.path().join("state.json.lock");
     let held = lock(&lock_file);
     assert!(held.is_taken());
+    let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
     let waiter = {
         let lock_file = lock_file.clone();
-        std::thread::spawn(move || lock(&lock_file).is_taken())
+        std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            lock(&lock_file).is_taken()
+        })
     };
-    std::thread::sleep(std::time::Duration::from_millis(1200));
+    started_rx.recv().unwrap();
+    assert!(!waiter.is_finished(), "the waiter must not get past a lock that is held");
     drop(held);
     assert!(waiter.join().unwrap(), "the waiter waited for the slow holder instead of writing beside it");
 }

@@ -95,21 +95,50 @@ pub(crate) fn record_reply_in_corpus(
     serve::corpus::record_reply(db_path, &row);
 }
 
-/// The owner's own last typed prompt (`respond::last_user_prompt`, for the
-/// guard's `list_request_any_of` exemption) and the shell commands the assistant
-/// ran in this turn (`respond::turn_commands`), both read out of the transcript
-/// the payload names, from ONE read of it: a long session's file is large, and
-/// reading it twice per Stop cost seconds. Both are empty on anything
-/// unreadable (no `transcript_path`, the file is gone), fail-open: the
-/// exemption then does not apply and no evidence is claimed.
-pub(crate) fn turn_view_from_payload(payload: &Value) -> (String, Vec<String>) {
-    let Some(path) = payload.get("transcript_path").and_then(|v| v.as_str()) else {
-        return (String::new(), Vec::new());
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return (String::new(), Vec::new());
-    };
-    (respond::last_user_prompt(&text).unwrap_or_default(), respond::turn_commands(&text))
+/// The transcript the payload names, read at most ONCE per Stop however many
+/// of the Stop's steps look at it: a long session's file is large, and reading
+/// and parsing it once per step cost seconds. `None` text on anything
+/// unreadable (no `transcript_path`, the file is gone), fail-open.
+pub(crate) struct StopTranscript {
+    path: Option<std::path::PathBuf>,
+    text: std::cell::OnceCell<Option<String>>,
+    reads: std::cell::Cell<u32>,
+}
+
+impl StopTranscript {
+    pub(crate) fn of(payload: &Value) -> Self {
+        let path = payload.get("transcript_path").and_then(|v| v.as_str()).map(std::path::PathBuf::from);
+        Self { path, text: std::cell::OnceCell::new(), reads: std::cell::Cell::new(0) }
+    }
+
+    /// The file's text: read the first time, kept for every later call.
+    pub(crate) fn text(&self) -> Option<&str> {
+        self.text
+            .get_or_init(|| {
+                let path = self.path.as_ref()?;
+                self.reads.set(self.reads.get() + 1);
+                std::fs::read_to_string(path).ok()
+            })
+            .as_deref()
+    }
+
+    /// How many times the file was actually read from disk.
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> u32 {
+        self.reads.get()
+    }
+
+    /// The owner's own last typed prompt (`respond::last_user_prompt`, for the
+    /// guard's `list_request_any_of` exemption) and the shell commands the
+    /// assistant ran in this turn (`respond::turn_commands`). Both are empty on
+    /// an unreadable transcript: the exemption then does not apply and no
+    /// evidence is claimed.
+    pub(crate) fn turn_view(&self) -> (String, Vec<String>) {
+        match self.text() {
+            Some(text) => (respond::last_user_prompt(text).unwrap_or_default(), respond::turn_commands(text)),
+            None => (String::new(), Vec::new()),
+        }
+    }
 }
 
 /// This invocation's own session identity: the payload's own `session_id`

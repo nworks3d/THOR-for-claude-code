@@ -57,6 +57,12 @@ const OTHER: &str = "5e1f0c3a-0000-4000-8000-00000000f00d";
 
 /// Run one hook call of `event` for `session` through the real binary.
 fn run_event(db: &std::path::Path, home: &std::path::Path, event: &str, session: &str) {
+    run_event_at(db, home, event, session, 0);
+}
+
+/// `run_event` with the clock a failure is judged settled by moved forward `advance_secs` seconds
+/// (`serve::attest::TEST_SETTLE_ADVANCE_ENV`): no test waits for the real settle time.
+fn run_event_at(db: &std::path::Path, home: &std::path::Path, event: &str, session: &str, advance_secs: i64) {
     let payload = serde_json::json!({
         "hook_event_name": event,
         "session_id": session,
@@ -64,7 +70,9 @@ fn run_event(db: &std::path::Path, home: &std::path::Path, event: &str, session:
         "last_assistant_message": "",
         "source": "startup",
     });
-    let ran = hook::hook(db).home(home).run(payload);
+    let ran = hook::hook(db).home(home).configure(|cmd| {
+        cmd.env(serve::attest::TEST_SETTLE_ADVANCE_ENV, advance_secs.to_string());
+    }).run(payload);
     assert!(ran.status.success(), "the hook must always exit 0");
 }
 
@@ -77,12 +85,13 @@ const ATTEMPTS: usize = 5;
 
 /// A session whose transcript ends on a failure of THOR's own hook that is a second old: the Stop of
 /// that session holds it back (too young to settle). `while_young` runs right after, and what it
-/// returns is handed back with the home folder, the store and the moment (unix seconds) from which a
-/// later hook call finds the failure settled. The scenario counts only when the clock was still
-/// before that moment after `while_young`, so a busy machine builds it again instead of failing.
+/// returns is handed back with the home folder and the store; a later hook call run with
+/// `SETTLES_AFTER_SECS` of advance (`run_event_at`) finds the failure settled. The scenario counts
+/// only when the real clock was still before that moment after `while_young`, so a busy machine
+/// builds it again instead of failing.
 fn a_session_ending_on_a_young_failure<T>(
     while_young: impl Fn(&std::path::Path, &std::path::Path) -> T,
-) -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf, i64, T) {
+) -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf, T) {
     for _ in 0..ATTEMPTS {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join(".claude").join("projects").join("C--Users-someone-dev-demo");
@@ -115,16 +124,10 @@ fn a_session_ending_on_a_young_failure<T>(
         let settled_at = at + SETTLES_AFTER_SECS;
         if serve::time::now_unix() < settled_at {
             assert_eq!(held_back, 0, "held back, not recorded yet");
-            return (home, dir, db, settled_at, seen);
+            return (home, dir, db, seen);
         }
     }
     panic!("the machine was too busy to run two hook calls within {SETTLES_AFTER_SECS} seconds, {ATTEMPTS} times in a row");
-}
-
-fn wait_until(unix: i64) {
-    while serve::time::now_unix() < unix {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
 }
 
 fn faults_of_session(db: &std::path::Path) -> usize {
@@ -136,13 +139,12 @@ fn faults_of_session(db: &std::path::Path) -> usize {
 /// ANOTHER session, through the real hook binary.
 #[test]
 fn a_held_back_failure_is_recorded_when_another_session_starts() {
-    let (home, _dir, db, settled_at, found_while_young) = a_session_ending_on_a_young_failure(|home, db| {
+    let (home, _dir, db, found_while_young) = a_session_ending_on_a_young_failure(|home, db| {
         run_event(db, home, "SessionStart", OTHER);
         faults_of_session(db)
     });
     assert_eq!(found_while_young, 0, "a start while it is still too young finds nothing");
-    wait_until(settled_at);
-    run_event(&db, home.path(), "SessionStart", OTHER);
+    run_event_at(&db, home.path(), "SessionStart", OTHER, SETTLES_AFTER_SECS);
     assert_eq!(faults_of_session(&db), 1, "the start of another session recorded it for the session that never stopped again");
     run_event(&db, home.path(), "SessionStart", OTHER);
     assert_eq!(faults_of_session(&db), 1, "once only");
@@ -151,8 +153,7 @@ fn a_held_back_failure_is_recorded_when_another_session_starts() {
 /// The same, found by the Stop of another session.
 #[test]
 fn a_held_back_failure_is_recorded_at_the_stop_of_another_session() {
-    let (home, _dir, db, settled_at, ()) = a_session_ending_on_a_young_failure(|_, _| ());
-    wait_until(settled_at);
-    run_event(&db, home.path(), "Stop", OTHER);
+    let (home, _dir, db, ()) = a_session_ending_on_a_young_failure(|_, _| ());
+    run_event_at(&db, home.path(), "Stop", OTHER, SETTLES_AFTER_SECS);
     assert_eq!(faults_of_session(&db), 1, "the Stop of another session recorded it");
 }

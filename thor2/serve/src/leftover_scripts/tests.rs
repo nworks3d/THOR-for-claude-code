@@ -148,7 +148,7 @@ fn a_script_in_thors_own_store_folder_is_not_noted_or_held() {
     let mut book = Book::new();
     book.insert("s2".into(), SessionRecord { at: NOW, files: vec![own.display().to_string()], ..Default::default() });
     std::fs::write(book_path(&fx.db), serde_json::to_string(&book).unwrap()).unwrap();
-    assert_eq!(hold_reason(&fx.db, "s2", mtime(&own) + 3_600), None);
+    assert_eq!(hold_reason(&fx.db, "s2", mtime(&own) + 2 * MIN_AGE_SECS), None);
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn a_file_left_over_for_half_an_hour_is_asked_about_once() {
     assert!(reason.contains("stays where it is"), "{reason}");
     assert!(reason.contains("will not ask again"), "{reason}");
 
-    assert_eq!(hold_reason(&fx.db, "s1", changed + 3_600), None, "never twice for the same file in one session");
+    assert_eq!(hold_reason(&fx.db, "s1", changed + 2 * MIN_AGE_SECS), None, "never twice for the same file in one session");
     assert_eq!(hold_reason(&fx.db, "s1", changed + 86_400), None);
 }
 
@@ -306,7 +306,7 @@ fn a_new_file_is_asked_about_but_the_old_one_is_not_asked_again() {
 
     let second = make_script(&fx.scratch, "second.sh");
     write(&fx, "s1", "Write", &second);
-    let reason = hold_reason(&fx.db, "s1", later + 3_600).expect("a file not asked about yet");
+    let reason = hold_reason(&fx.db, "s1", later + 2 * MIN_AGE_SECS).expect("a file not asked about yet");
     assert!(reason.contains("second.sh") && !reason.contains("first.py"), "{reason}");
 }
 
@@ -334,7 +334,7 @@ fn one_session_is_never_asked_about_another_sessions_files() {
     let fx = fixture();
     let file = make_script(&fx.scratch, "mine.py");
     write(&fx, "s1", "Write", &file);
-    let later = mtime(&file) + 3_600;
+    let later = mtime(&file) + 2 * MIN_AGE_SECS;
     assert_eq!(hold_reason(&fx.db, "s2", later), None);
     assert_eq!(hold_reason(&fx.db, "unknown", later), None);
     assert!(hold_reason(&fx.db, "s1", later).is_some());
@@ -346,9 +346,9 @@ fn the_hold_needs_a_tools_folder() {
     let file = make_script(&fx.scratch, "fix.py");
     write(&fx, "s1", "Write", &file);
     work_folders::set_tools_folder(&fx.db, None).unwrap();
-    assert_eq!(hold_reason(&fx.db, "s1", mtime(&file) + 3_600), None);
+    assert_eq!(hold_reason(&fx.db, "s1", mtime(&file) + 2 * MIN_AGE_SECS), None);
     work_folders::set_tools_folder(&fx.db, Some(&fx.tools.display().to_string())).unwrap();
-    assert!(hold_reason(&fx.db, "s1", mtime(&file) + 3_600).is_some(), "nothing was lost while it was off");
+    assert!(hold_reason(&fx.db, "s1", mtime(&file) + 2 * MIN_AGE_SECS).is_some(), "nothing was lost while it was off");
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn a_long_list_is_cut_and_says_how_many_more() {
         write(&fx, "s1", "Write", &file);
         files.push(file);
     }
-    let reason = hold_reason(&fx.db, "s1", mtime(&files[0]) + 3_600).unwrap();
+    let reason = hold_reason(&fx.db, "s1", mtime(&files[0]) + 2 * MIN_AGE_SECS).unwrap();
     assert_eq!(reason.matches("\n- ").count(), MAX_LISTED, "{reason}");
     assert!(reason.contains(&format!("...and {} more.", 13 - MAX_LISTED)), "{reason}");
 }
@@ -425,7 +425,7 @@ fn only_the_files_of_the_running_agent_wait() {
     let changed = mtime(&theirs).max(mtime(&mine));
     write_by(&fx, "s1", "busy", &theirs, changed);
     write(&fx, "s1", "Write", &mine);
-    let late = changed + 3_600;
+    let late = changed + 2 * MIN_AGE_SECS;
     let activity = |agent: &str| (agent == "busy").then_some(late - 60);
     let reason = hold_reason_with(&fx.db, "s1", late, &activity).expect("the main session's own file");
     assert!(reason.contains("mine.py") && !reason.contains("theirs.py"), "{reason}");
@@ -480,7 +480,7 @@ fn writes_by_an_agent_and_the_turn_end_never_lose_each_others_changes() {
     let fx = fixture();
     let first = make_script(&fx.scratch, "first.py");
     write(&fx, "s1", "Write", &first);
-    let late = mtime(&first) + 3_600;
+    let late = mtime(&first) + 2 * MIN_AGE_SECS;
     let db = fx.db.clone();
     let scratch = fx.scratch.clone();
     let writer = std::thread::spawn(move || {

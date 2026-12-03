@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use thor_core::event_store::{EventKind, EventStore};
 use thor_core::test_support::git;
 
+pub(crate) use crate::FAR_FUTURE_EXPIRY;
+
 /// A registration written the way the installer writes one, straight into the
 /// log: THOR's own token is not for tests (see `model::store`'s
 /// `system_actor_is_built_only_in_the_named_modules`). A second call for the
