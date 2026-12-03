@@ -72,15 +72,11 @@ use thor_core::event_store::{EventKind, EventStore};
 
 // ------------------------------------------------------------- against reality
 //
-// Everything below this section proves
-// REACH: an attempt is built out of the rule's own anchor and its own
-// literal, and handed to the guard. That can never tell a real tooth from an
-// invented one. Measured on a copy of a real store: a rule about
-// repartitioning a disk was given the forbidden literal "zqxj-never-typed"
-// - a string no command will ever carry - and came back a proven guard,
-// because the attempt built from that literal carried it by construction.
-// The doctor's count of proven guards rose by four that way without a single
-// real tooth being added.
+// An attempt that proves REACH is built out of the
+// rule's own anchor and its own literal, and handed to the guard. That can
+// never tell a real tooth from an invented one: a rule given a forbidden
+// literal no command will ever carry still comes back reaching, because the
+// attempt built from that literal carries it by construction.
 //
 // So a guard is PROVEN only against something the rule's author did not
 // write for the purpose: a REAL REFUSAL - the real hook refused a real call

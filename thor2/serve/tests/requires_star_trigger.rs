@@ -2,21 +2,18 @@
 //! through the real write gate, enforced by the real compiled `serve hook`,
 //! and tried at write time with an attempt the live guard really refuses.
 //!
-//! THE MISS THIS CLOSES (Z6, measured): a rule meant to catch a folder made
-//! outside the scratch area, trigger "/thor", refused `mkdir /thor` and let
-//! `mkdir /thor-probe-eval` through. The diagnosis was wrong for a while: the
-//! trigger IS found inside an argument at a path separator; it is the
-//! character AFTER it that hides it, a deliberate token boundary. The star is
-//! the one way to ask for a name that continues: "/thor*".
+//! A rule meant to catch a folder made outside the scratch area, trigger
+//! "/thor", refuses `mkdir /thor` but not `mkdir /thor-probe-eval`: the trigger
+//! is found inside an argument at a path separator, and the character after it
+//! is a deliberate token boundary. The star is the one way to ask for a name
+//! that continues: "/thor*".
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn star_rule(when: &str) -> Item {
     Item {
@@ -46,7 +43,7 @@ fn store(dir: &Path, item: &Item) -> PathBuf {
     db
 }
 
-fn hook(db: &Path, cwd: &Path, command: &str) -> String {
+fn run_hook(db: &Path, cwd: &Path, command: &str) -> String {
     let payload = serde_json::json!({
         "hook_event_name": "PreToolUse",
         "session_id": "star-session",
@@ -54,20 +51,7 @@ fn hook(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": {"command": command},
     });
-    let file = db.with_file_name("payload.json");
-    std::fs::write(&file, payload.to_string()).unwrap();
-    let out = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .arg("--no-record")
-        .stdin(Stdio::from(std::fs::File::open(&file).unwrap()))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .expect("spawn serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).arg("--no-record").run(payload).stdout_ok()
 }
 
 fn blocked(out: &str) -> bool {
@@ -85,7 +69,7 @@ fn a_star_trigger_refuses_every_name_that_continues_after_the_stem() {
         "cd /tmp && mkdir -p /thor3",
         "ssh nas 'mkdir /thor-copy'",
     ] {
-        let out = hook(&db, tmp.path(), command);
+        let out = run_hook(&db, tmp.path(), command);
         assert!(blocked(&out), "must be refused: {command}\n{out}");
         assert!(out.contains("no-thor-folder-outside-scratch"), "{out}");
         assert!(out.contains("carrying \\\"/thor*\\\""), "the refusal names the trigger that tripped: {out}");
@@ -107,7 +91,7 @@ fn a_star_trigger_lets_the_answer_and_every_other_name_through() {
         "ssh nas 'mkdir /srv/thor-copy'",
         "echo mkdir /thor-x",
     ] {
-        let out = hook(&db, tmp.path(), command);
+        let out = run_hook(&db, tmp.path(), command);
         assert!(!blocked(&out), "must pass: {command}\n{out}");
     }
 }
@@ -117,7 +101,7 @@ fn a_star_trigger_lets_the_answer_and_every_other_name_through() {
 fn a_path_part_on_the_same_stem_is_not_a_command() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &star_rule("/thor*"));
-    assert!(!blocked(&hook(&db, tmp.path(), "mkdir build/thorough")));
+    assert!(!blocked(&run_hook(&db, tmp.path(), "mkdir build/thorough")));
 }
 
 /// Without the star nothing changes: the token boundary keeps a name that
@@ -126,8 +110,8 @@ fn a_path_part_on_the_same_stem_is_not_a_command() {
 fn without_the_star_the_boundary_keeps_the_miss() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &star_rule("/thor"));
-    assert!(blocked(&hook(&db, tmp.path(), "mkdir /thor")));
-    assert!(!blocked(&hook(&db, tmp.path(), "mkdir /thor-probe-eval")));
+    assert!(blocked(&run_hook(&db, tmp.path(), "mkdir /thor")));
+    assert!(!blocked(&run_hook(&db, tmp.path(), "mkdir /thor-probe-eval")));
 }
 
 /// The write-time trial tries the shape the star exists to catch, and the

@@ -7,9 +7,8 @@
 //! shape on stdout - ties those pure functions together correctly across C1
 //! (UserPromptSubmit), C2 (Stop) and C3 (PreToolUse).
 //!
-//! Redesigned (`JUDGE-TRANSPORT.md`): classification now happens
-//! at Stop via `serve::judge`, not at UserPromptSubmit via the rulebook. The
-//! `fake_judge` binary (test fixture only, `serve/src/bin/fake_judge.rs`) is
+//! Classification happens at Stop via `serve::judge`, not at UserPromptSubmit
+//! via the rulebook. The `fake_judge` binary (test fixture only, `serve/src/bin/fake_judge.rs`) is
 //! used here as the configured judge command so these tests exercise a REAL
 //! external process, not a stub - `serve/tests/judge_transport.rs` covers the
 //! transport-specific defects (timeout, unparseable answer, never invoked at
@@ -148,21 +147,26 @@ fn with_no_judge_configured_the_fallback_rulebook_never_blocks() {
 /// "never" or "altijd" is no decision, so Stop holds nothing; a real standing instruction still is.
 #[test]
 fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_standing_instruction() {
-    for text in [
+    // One store; each text is its own session, so one text's marker never reaches another's Stop.
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    thor_core::event_store::EventStore::new(&db).unwrap();
+    for (i, text) in [
         "it always works on my machine",
         "I never saw that error before",
         "ik heb altijd gedacht dat het werkte",
         "the build never passes after lunch",
         "dat gaat altijd mis",
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        thor_core::event_store::EventStore::new(&db).unwrap();
-        run_hook(&db, &prompt_payload("s1", dir.path(), text));
-        let stop_out = run_hook(&db, &stop_payload("s1"));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let session = format!("plain-{i}");
+        run_hook(&db, &prompt_payload(&session, dir.path(), text));
+        let stop_out = run_hook(&db, &stop_payload(&session));
         assert!(stop_out.trim().is_empty(), "a plain sentence is no decision: {text:?} -> {stop_out}");
     }
-    for text in [
+    for (i, text) in [
         "from now on always run the tests first",
         "voortaan altijd eerst de tests draaien",
         "never again push without a build",
@@ -171,12 +175,13 @@ fn the_default_rulebook_ignores_a_plain_always_or_never_and_still_catches_a_stan
         "ok. never push on a Friday",
         "- Altijd eerst de tests draaien",
         "Prima, dat is duidelijk.\n1. Nooit zonder build pushen",
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        thor_core::event_store::EventStore::new(&db).unwrap();
-        run_hook(&db, &prompt_payload("s1", dir.path(), text));
-        let stop_out = run_hook(&db, &stop_payload("s1"));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let session = format!("standing-{i}");
+        run_hook(&db, &prompt_payload(&session, dir.path(), text));
+        let stop_out = run_hook(&db, &stop_payload(&session));
         assert!(stop_out.contains("\"decision\":\"block\""), "a standing instruction is a decision: {text:?} -> {stop_out}");
     }
 }
@@ -221,8 +226,7 @@ fn recording_the_decision_before_stop_pays_the_debt_even_with_a_judge_configured
     assert!(stop_out.trim().is_empty(), "a paid debt must not block turn end, even if the judge would say BLOCK: {stop_out}");
 }
 
-/// C3, (see `capture::sink_verdict`'s own doc comment
-/// and `JUDGE-TRANSPORT.md`'s "C3 restored" section): a mirror-sink write
+/// C3 (see `capture::sink_verdict`'s own doc comment): a mirror-sink write
 /// gets a WARN the instant C1's own cheap rulebook match is recorded
 /// (`provisional_tier`), well before this turn's Stop has judged anything -
 /// but that warn never blocks the tool call. Only once Stop has run AND the
@@ -266,7 +270,7 @@ fn c3_warns_provisionally_then_blocks_once_stop_confirms_it() {
     assert!(out.trim().is_empty(), "an unrelated file must never be caught by C3: {out}");
 }
 
-/// Safety-model test 9, in wiring form: the marker says a capture is owed,
+/// The marker says a capture is owed,
 /// but the store it must be checked against cannot be read (corrupt file) -
 /// so whether the debt was paid can never be proven, and the invariant
 /// (SPEC-ENFORCEMENT.md 1.1/1.2) says that must be ALLOW, never BLOCK. The

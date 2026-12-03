@@ -210,6 +210,17 @@ mod tests {
         }
     }
 
+    /// A log in which `id` has two heads, each with a valid body: a create, and a
+    /// revise whose parent is not the create.
+    fn add_diverged_item(db: &mut EventStore, id: &str) {
+        let first = store::canonical_body(&item(id, Kind::Rule)).unwrap();
+        let mut second = item(id, Kind::Rule);
+        second.text = "do the other thing".to_string();
+        let second = store::canonical_body(&second).unwrap();
+        db.append_event("s", "l", "a", EventKind::FactCreated, id, None, &first).unwrap();
+        db.append_event("s", "l", "a", EventKind::FactRevised, id, Some("stale"), &second).unwrap();
+    }
+
     #[test]
     fn the_target_kind_wire_names_are_the_serde_names_model_writes() {
         use TargetKind::*;
@@ -240,12 +251,10 @@ mod tests {
     #[test]
     fn a_diverged_item_is_skipped_not_guessed() {
         let mut db = EventStore::in_memory().unwrap();
-        // Two independent creates under the same id never happens through the
-        // gate, but the fold must still not crash or pick a side for a
-        // hand-crafted diverged log (defense in depth over the raw log).
-        db.append_event("s", "l", "a", EventKind::FactCreated, "x3", None, "not json").unwrap();
-        db.append_event("s", "l", "a", EventKind::FactRevised, "x3", Some("stale"), "also not json")
-            .unwrap();
+        // Two heads under one id never happen through the gate, but the fold must
+        // not pick a side for a hand-crafted diverged log. Both bodies parse, so
+        // only the divergence can keep the entity out of the answer.
+        add_diverged_item(&mut db, "x3");
         assert!(live_items(&db).unwrap().is_empty(), "a diverged entity must be skipped, never guessed at");
     }
 
@@ -314,10 +323,81 @@ mod tests {
         assert_eq!(live[0].item.bindings, it.bindings);
     }
 
+    fn input_with(moments: &[intent::Action], targets: &[(TargetKind, &str)]) -> ServeInput {
+        let mut input = ServeInput::default();
+        for action in moments {
+            input.add_moment(*action);
+        }
+        for (kind, value) in targets {
+            input.add_target(*kind, value);
+        }
+        input
+    }
+
+    #[test]
+    fn a_file_touch_also_asks_for_the_directory_rules_above_it() {
+        let input = input_with(&[], &[(TargetKind::Path, "a/b.rs"), (TargetKind::Command, "ls"), (TargetKind::Path, "c.rs")]);
+        let (moments, kinds) = candidate_pool_key(&input);
+        assert!(moments.is_empty());
+        assert_eq!(kinds, vec!["command", "dir", "path"], "sorted, each kind once, Dir added for a Path");
+    }
+
+    #[test]
+    fn a_script_that_names_a_host_asks_for_the_host_rules() {
+        let mut input = input_with(&[intent::Action::Deploy], &[(TargetKind::Command, "sh run.sh")]);
+        input.routes = vec![crate::script_routes::RouteTargets {
+            script: "run.sh".to_string(),
+            hosts: vec!["staging.example.test".to_string()],
+            words: Vec::new(),
+        }];
+        let (moments, kinds) = candidate_pool_key(&input);
+        assert_eq!(moments, vec!["deploy"]);
+        assert_eq!(kinds, vec!["command", "host"]);
+
+        input.routes[0].hosts.clear();
+        assert_eq!(candidate_pool_key(&input).1, vec!["command"], "a script with no host adds no Host kind");
+    }
+
+    #[test]
+    fn candidates_are_the_items_a_moment_or_a_target_kind_could_match() {
+        let mut db = EventStore::in_memory().unwrap();
+        let bound = |id: &str, text: &str, binding: Binding| {
+            let mut it = item(id, Kind::Rule);
+            it.text = text.to_string();
+            it.bindings = vec![binding];
+            it
+        };
+        store::declare(&mut db, "s", "l", "a", &bound("on-deploy", "check the deploy target first", Binding::Moment(intent::Action::Deploy))).unwrap();
+        store::declare(&mut db, "s", "l", "a", &bound("on-file", "keep the readme short", Binding::Target { kind: TargetKind::Path, value: "README.md".to_string() })).unwrap();
+        store::declare(&mut db, "s", "l", "a", &bound("on-host", "the staging box is slow", Binding::Target { kind: TargetKind::Host, value: "staging.example.test".to_string() })).unwrap();
+
+        let ids = |input: &ServeInput| {
+            let mut ids: Vec<String> = candidates_for(&db, input).into_iter().map(|c| c.id).collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids(&input_with(&[intent::Action::Deploy], &[])), vec!["on-deploy"]);
+        assert_eq!(ids(&input_with(&[], &[(TargetKind::Path, "docs/other.md")])), vec!["on-file"], "a target narrows by kind, never by value");
+        assert!(ids(&input_with(&[intent::Action::Commit], &[])).is_empty(), "a moment nothing is bound to finds nothing");
+    }
+
+    #[test]
+    fn the_always_pool_holds_only_the_items_bound_always() {
+        let mut db = EventStore::in_memory().unwrap();
+        store::declare(&mut db, "s", "l", "a", &item("pinned", Kind::Rule)).unwrap();
+        let mut moment_only = item("moment-only", Kind::Rule);
+        moment_only.text = "check the deploy target first".to_string();
+        moment_only.bindings = vec![Binding::Moment(intent::Action::Deploy)];
+        store::declare(&mut db, "s", "l", "a", &moment_only).unwrap();
+
+        let ids: Vec<String> = always_candidates(&db).into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec!["pinned"]);
+    }
+
     #[test]
     fn projection_read_matches_fold_over_plain_revised_retracted_and_diverged() {
         // Why: live_items now reads the
-        // head_state projection (live_items_from_projection) instead of
+        // head_state projection (rows_to_live_items) instead of
         // folding the whole log (live_items_from_fold) on every call. This
         // pins that the fast path returns EXACTLY what the fold would, across
         // the cases that decide liveness: a plain live item, one whose head
@@ -350,11 +430,9 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &p3).unwrap();
         db.append_mutate_checked("s", "l", "a", EventKind::FactRetracted, "p3", None, "tombstone")
             .unwrap();
-        // p4: diverged - two independent heads (hand-crafted, as in
+        // p4: diverged - two independent heads with valid bodies (as in
         // a_diverged_item_is_skipped_not_guessed above), must be absent too.
-        db.append_event("s", "l", "a", EventKind::FactCreated, "p4", None, "not json").unwrap();
-        db.append_event("s", "l", "a", EventKind::FactRevised, "p4", Some("stale"), "also not json")
-            .unwrap();
+        add_diverged_item(&mut db, "p4");
 
         assert!(db.heads_projection_current(), "no bypass writes here: projection must be current");
         let fast = live_items(&db).unwrap();

@@ -103,12 +103,14 @@ fn run_args(args: &[String], payload: serde_json::Value) {
 /// (`--diagnose`: no owner record, no evaluation start, the setting-file record where it was).
 #[test]
 fn each_probe_flag_ends_the_run_before_any_evidence_is_written() {
+    let (dir, db, work) = fixture();
+    let store = dir.path().join("store");
+    run_hook(&db, &[], start(&work));
+    std::fs::write(store.join("stale-guard-mode.json"), r#"{"mode": "off"}"#).unwrap();
     for flag in ["--no-record", "--diagnose", "--help", "-h", "--version", "-V"] {
         for before in [false, true] {
-            let (dir, db, work) = fixture();
-            let store = dir.path().join("store");
-            run_hook(&db, &[], start(&work));
-            std::fs::write(store.join("stale-guard-mode.json"), r#"{"mode": "off"}"#).unwrap();
+            // Each run starts from what the previous probe left, so one probe
+            // that wrote anything would also show in the next one's snapshot.
             let all_before = files(&store);
             let (db_s, flag_s) = (db.to_string_lossy().to_string(), flag.to_string());
             let args: Vec<String> = if before {

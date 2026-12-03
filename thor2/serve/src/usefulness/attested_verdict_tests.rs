@@ -30,7 +30,7 @@ fn fired(store: &mut EventStore, id: &str, times: usize) {
     }
 }
 
-/// R12.5: a verdict from the command line (no stamp) and one from a
+/// A verdict from the command line (no stamp) and one from a
 /// second client (stamped, but with no tool call id) are written, verified
 /// at the Stop as unattested, and clear nothing.
 #[test]
@@ -50,7 +50,7 @@ fn an_unattested_verdict_clears_no_debt() {
     assert_eq!(model::store::judgement_debt_in_project(&store, None).unwrap(), vec!["fx-rule".to_string()], "the model mirror agrees");
 }
 
-/// G12.4: an attested verdict clears the debt - from the Stop that
+/// An attested verdict clears the debt - from the Stop that
 /// verifies it, not before - and firings after it count again.
 #[test]
 fn an_attested_verdict_clears_it_from_the_verifying_stop() {

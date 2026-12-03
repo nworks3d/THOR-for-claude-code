@@ -57,6 +57,8 @@ fn a_host_binding_is_reached_by_a_route_host_and_by_host_and_port_exactly() {
 
 #[test]
 fn a_tool_binding_is_reached_by_the_tool_suffix_and_by_no_shorter_one() {
+    // `short` ends in `execute`, a word with no underscore: a tool name has no suffix to be
+    // reached by unless it holds one, so the script's plain word `execute` does not reach it.
     let candidates = vec![
         fact("fusion", command("mcp__Autodesk_Fusion__fusion_mcp_execute")),
         fact("short", command("mcp__Autodesk_Fusion__execute")),
@@ -113,9 +115,8 @@ fn a_long_command_never_cuts_the_route_off_a_recorded_trigger() {
     assert!(trigger.ends_with("(via x.sh, names 10.0.0.1:80)"));
 }
 
-/// THE SILENT FAILURE: a call that names no host never makes the host rules
-/// candidates, unless the pool asks for the Host kind because a script
-/// holds one.
+/// A call that names no host never makes the host rules candidates, unless the
+/// pool asks for the Host kind because a script holds one.
 #[test]
 fn the_candidate_pool_asks_for_hosts_when_only_a_script_holds_one() {
     let mut input = ServeInput::default();

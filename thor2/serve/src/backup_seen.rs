@@ -74,8 +74,10 @@ mod tests {
         assert_eq!(session_line(&no_file, now), None, "no copy was ever set up");
         let (_ok, works) = store(Some(serde_json::json!({ "failing_since_unix": 0, "last_ok_unix": now - 3600 })));
         assert_eq!(session_line(&works, now), None, "the last attempt worked");
+        let last_attempt = now - 20 * 86_400;
+        assert!(!crate::failing_run::still_tried(last_attempt, now), "a try three weeks ago is no longer being retried");
         let (_off, switched_off) = store(Some(serde_json::json!({
-            "failing_since_unix": now - 30 * 86_400, "last_attempt_unix": now - 20 * 86_400, "last_error": "x"
+            "failing_since_unix": now - 30 * 86_400, "last_attempt_unix": last_attempt, "last_error": "x"
         })));
         assert_eq!(session_line(&switched_off, now), None, "nothing has tried for weeks: the copy was switched off");
         let (_bad, broken) = store(None);

@@ -21,9 +21,8 @@ fn ranked(id: &str, check: Option<Check>, severity: Option<Severity>) -> RankedI
     }
 }
 
-/// Why: a program reading `--json` is the "door" the
-/// task's own instructions name - its shape has to be boring and stable.
-/// Proves the exact key SET the task documents, both ways: a prohibition
+/// A program reading `--json` needs a boring, stable shape. Proves the exact
+/// key set, both ways: a prohibition
 /// row carries `matched_literal`, an advice row does not carry the key AT
 /// ALL (not `null` - an absent key), `severity` is always present, `null`
 /// only when the item carries none, and `shown` is always present - a

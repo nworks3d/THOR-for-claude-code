@@ -4,10 +4,7 @@ use super::*;
 use std::fs;
 use thor_core::test_support::git;
 
-/// A throwaway git repository under a tempdir - the same minimal fixture
-/// shape `codeindex`'s own tests use, rebuilt here rather than shared
-/// across a test-only dependency edge, since this is the only place in
-/// `serve` that ever needs one.
+/// A throwaway git repository under a tempdir, made in the git test sandbox.
 struct TestRepo {
     dir: tempfile::TempDir,
 }
@@ -89,4 +86,23 @@ fn code_index_status_reports_drift_after_a_new_commit() {
     assert_eq!(status.indexed_commit, first);
     assert_eq!(status.current_commit, Ok(second));
     assert_eq!(status.files_differ, Some(1));
+}
+
+#[test]
+fn an_uncommitted_change_is_counted_in_the_answers_provenance() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "version one");
+    repo.commit("v1");
+    let index_dir = tempfile::tempdir().unwrap();
+    let index_db = index_dir.path().join("index.db");
+    {
+        let mut store = codeindex::Store::open(&index_db).unwrap();
+        codeindex::build_full(&mut store, repo.path()).unwrap();
+    }
+    let clean = search_code(&index_db, repo.path(), "version", 10).unwrap();
+    assert_eq!(clean.provenance.uncommitted_changed, Some(0));
+
+    repo.write("a.txt", "version two, not committed");
+    let dirty = search_code(&index_db, repo.path(), "version", 10).unwrap();
+    assert_eq!(dirty.provenance.uncommitted_changed, Some(1), "the edit is in the working copy only");
 }

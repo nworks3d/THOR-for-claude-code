@@ -100,20 +100,22 @@ mod tests {
     }
 
     #[test]
-    fn truncate_is_char_safe() {
-        // Named after the defect it prevents: truncating by byte count can
-        // split a multi-byte codepoint in half, producing invalid UTF-8.
+    fn truncation_never_splits_a_multibyte_character() {
+        // The cut falls inside a run of two-byte characters: a cut by byte count would split one.
         let s = "eeeeé".repeat(500);
+        assert!(s.len() > MAX_EMBED_CHARS && s.chars().count() > MAX_EMBED_CHARS);
         let t = truncate_chars(&s, MAX_EMBED_CHARS);
-        assert!(t.chars().count() <= MAX_EMBED_CHARS);
-        assert!(t.is_char_boundary(t.len()));
+        assert_eq!(t, s.chars().take(MAX_EMBED_CHARS).collect::<String>());
+        assert_eq!(t.chars().count(), MAX_EMBED_CHARS);
+        assert!(s.starts_with(&t), "the truncated text is a prefix of the original");
+        assert_eq!(truncate_chars("short é", MAX_EMBED_CHARS), "short é", "a short text stays unchanged");
     }
 
     #[test]
     fn load_over_a_directory_missing_every_file_is_a_named_error_not_a_panic() {
         let dir = tempfile::tempdir().unwrap();
         match Embedder::load(dir.path()) {
-            Err(e) => assert!(!e.to_string().is_empty(), "a missing model file must be a named error, never a panic"),
+            Err(e) => assert!(e.to_string().contains(MODEL_FILES[1]), "the error names the first missing model file: {e}"),
             Ok(_) => panic!("loading from an empty directory must fail"),
         }
     }

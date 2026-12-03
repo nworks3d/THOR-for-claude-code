@@ -297,9 +297,9 @@ mod tests {
     use model::store;
 
     #[test]
-    fn why_can_always_make_good_on_what_the_block_promised() {
-        // "2 more apply here" must be provable: why's list, minus what was
-        // shown, must be exactly `withheld` in count and never fewer.
+    fn what_a_block_withholds_is_exactly_what_it_did_not_show() {
+        // "2 more apply here" must be provable: the full list, minus what was
+        // shown, is exactly `withheld` in count and never fewer.
         //
         // Bound to a real Moment, not Always: `rank::select` (which `serve`
         // calls) never matches an `Always` binding any more - that binding is
@@ -315,8 +315,8 @@ mod tests {
                 bindings: vec![Binding::Moment(Action::Configure)],
                 severity: Some(Severity::Irreversible),
                 project: None,
-                // Gate ground 11: filler rules for a crowding test have nothing
-                // literal to catch, and saying so is what lets them in.
+                // Filler rules for a crowding test have nothing literal to catch,
+                // and saying so is what lets them in.
                 tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", store::NO_LITERAL_REASON_PREFIX)],
                 expires: None,
                 key: None,
@@ -329,15 +329,13 @@ mod tests {
         input.add_moment(Action::Configure);
         let served = serve(&db, &input).unwrap();
         assert_eq!(served.all.len(), 6);
-        assert_eq!(served.selection.shown.len(), 4);
-        assert_eq!(served.selection.withheld, 2);
+        assert_eq!(served.selection.shown.len(), render::MAX_ITEMS);
         assert_eq!(served.all.len() - served.selection.shown.len(), served.selection.withheld);
     }
 
-    /// THE SHORTCUT MUST NOT DRIFT. `serve_with_decay` exists so a probe
-    /// loop can load the decay context once instead of once per input (see
-    /// its own doc comment for the measured runtime that bought it); if it
-    /// ever answered differently from `serve`, `ops::health::crowding_line`
+    /// The shortcut must not drift. `serve_with_decay` exists so a probe loop
+    /// can load the decay context once instead of once per input; if it ever
+    /// answered differently from `serve`, `ops::health::crowding_line`
     /// would quietly report a crowd nobody actually has. Proven against a
     /// store where decay REALLY bites - one item carries two noise marks and
     /// no mark of usefulness, so it is retired from this surface - because

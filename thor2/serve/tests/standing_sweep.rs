@@ -337,13 +337,21 @@ fn the_replay_decides_exactly_as_the_hook_does_for_the_same_store() {
         ("Agent", json!({"prompt": "run acme-deploy"})),
     ];
     let live = serve::guard_verdict::Live::for_replay(&store);
+    let (mut refused, mut allowed) = (0, 0);
     for (tool, input) in calls {
         let hook = serve::guard_verdict::pre_tool(&store, tool, Some(&input), None, Some(&cwd), Some(&cwd), None).verdict.map(|v| v.reason);
         for _ in 0..2 {
             let replay = serve::guard_verdict::pre_tool_in(&live, tool, Some(&input), None, Some(&cwd), Some(&cwd), None).verdict.map(|v| v.reason);
             assert_eq!(hook, replay, "{tool} {input}");
         }
+        if hook.is_some() {
+            refused += 1;
+        } else {
+            allowed += 1;
+        }
     }
+    assert!(refused >= 1, "the ban on --wipe must refuse at least one of the calls, or the comparison proves nothing");
+    assert!(allowed >= 1, "a plain call must be let through, or the comparison proves nothing");
 }
 
 #[test]
@@ -501,7 +509,7 @@ fn a_cut_away_corpus_does_not_strand_the_sweep_at_a_row_that_is_no_longer_there(
     fx.write_calls(&[fx.bash("toolu_9", "acme-tool --wipe z", LATER + 100)]);
     let after = fx.sweep();
     assert_eq!(after.covered.calls_replayed, 1, "every row that is left is new to it");
-    assert!(line(&after, "acme-wipe-ban").refuses >= 1);
+    assert_eq!(line(&after, "acme-wipe-ban").refuses, 2, "the refusal counted before the cut stays, and the one new row adds one");
 }
 
 #[test]
@@ -545,8 +553,7 @@ fn a_note_that_ran_out_of_time_says_it_tried_only_the_newest_and_that_there_may_
     assert!(!whole.contains("may be more"), "{whole}");
 }
 
-/// A rule a session changed after the sweep is not flagged on the hits from before the change
-/// (it stayed flagged, and kept its project on the daily check, until a later sweep got to it):
+/// A rule a session changed after the sweep is not flagged on the hits from before the change:
 /// the next sweep tries it again and says what it refuses now.
 #[test]
 fn a_rule_changed_since_the_sweep_is_not_flagged_on_what_it_refused_before() {

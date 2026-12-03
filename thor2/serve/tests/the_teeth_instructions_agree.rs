@@ -267,13 +267,13 @@ fn agents_md_gives_the_numbers_the_evaluation_really_uses() {
         assert!(page.contains(&phrase), "AGENTS.md must say '{phrase}'");
     }
     assert!(
-        model::store::EVALUATION_IDLE_MINUTES == 30 && page.contains("was active in the last 30 minutes"),
+        page.contains(&format!("was active in the last {} minutes", model::store::EVALUATION_IDLE_MINUTES)),
         "AGENTS.md must give how long a running evaluation elsewhere holds a second one off"
     );
 }
 
 #[test]
-fn neither_sends_an_agent_to_a_bulk_relabel() {
+fn no_refusal_sends_a_writer_to_a_bulk_relabel() {
     let store = thor2().join("model/src/store");
     let sources: Vec<PathBuf> = rs_files(&store).into_iter().filter(|p| !p.starts_with(store.join("tests"))).collect();
     assert!(sources.iter().any(|p| p.ends_with("filing_report.rs")), "the filing refusal's file is among the store sources");
@@ -290,10 +290,14 @@ fn the_three_arguments_need_a_because_in_every_text_an_agent_reads() {
     for args in ["RememberArgs", "ReviseArgs"] {
         assert!(struct_body(&mcp, args).contains("pub because: Option<String>"), "{args} must take because");
     }
-    assert_eq!(model::store::DISPUTE_REASON_MIN_CHARS, 20, "the texts below say twenty");
+    // The routine spells the length out as a word, so the number is pinned once for it.
+    assert_eq!(model::store::DISPUTE_REASON_MIN_CHARS, 20, "the routine says twenty");
     let section = agents_teeth_section();
     assert!(section.contains("Every one of the three also needs `because`"), "AGENTS.md must say so");
-    assert!(section.contains("at least 20 characters"), "AGENTS.md must name the length the door enforces");
+    assert!(
+        section.contains(&format!("at least {} characters", model::store::DISPUTE_REASON_MIN_CHARS)),
+        "AGENTS.md must name the length the door enforces"
+    );
     assert!(section.contains("Try the better path first"), "AGENTS.md must offer the better path first");
     let routine = routine();
     assert!(routine.contains("each one needs `because`") && routine.contains("at least twenty characters"), "the routine must say so");
@@ -366,13 +370,19 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
             .expect("docs/WHAT-THOR-DOES.md"),
     );
     let routine = routine();
-    assert_eq!((model::store::EVALUATION_REREAD_LIST, model::store::REREAD_MIN_DAYS), (3, 30), "the texts below say 3 and 30");
+    let (list, days) = (model::store::EVALUATION_REREAD_LIST, model::store::REREAD_MIN_DAYS);
     assert!(
-        agents.contains("lists at most 3 pinned notes") && agents.contains("none listed or confirmed in the last 30 days"),
+        agents.contains(&format!("lists at most {list} pinned notes"))
+            && agents.contains(&format!("none listed or confirmed in the last {days} days")),
         "AGENTS.md must give the re-read numbers"
     );
-    assert!(routine.contains("it lists at most three pinned notes") && routine.contains("in the last 30 days"), "the routine must give them too");
-    assert!(docs.contains("at most 3 pinned notes to re-read") && docs.contains("last 30 days"), "docs/WHAT-THOR-DOES.md must too");
+    // The routine spells the list size out as a word.
+    assert_eq!(list, 3, "the routine says three");
+    assert!(routine.contains("it lists at most three pinned notes") && routine.contains(&format!("in the last {days} days")), "the routine must give them too");
+    assert!(
+        docs.contains(&format!("at most {list} pinned notes to re-read")) && docs.contains(&format!("last {days} days")),
+        "docs/WHAT-THOR-DOES.md must too"
+    );
     for (name, text, phrase) in [
         ("AGENTS.md", &agents, "an unpin is never asked for or counted"),
         ("the routine", &routine, "do NOT unpin it"),
@@ -393,9 +403,13 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
         "the filing refusal must say it"
     );
     // The cap.
-    assert_eq!((model::store::EVALUATION_JUDGEMENT_LIST_MIN, model::store::EVALUATION_JUDGEMENT_LIST_MAX), (5, 15));
-    assert!(routine.contains("at least 5 and at most 15"), "the routine must give the bounds of the list");
-    assert!(docs.contains("at least 5 and at most 15"), "the docs must give the bounds of the list");
+    let bounds = format!(
+        "at least {} and at most {}",
+        model::store::EVALUATION_JUDGEMENT_LIST_MIN,
+        model::store::EVALUATION_JUDGEMENT_LIST_MAX
+    );
+    assert!(routine.contains(&bounds), "the routine must give the bounds of the list");
+    assert!(docs.contains(&bounds), "the docs must give the bounds of the list");
     // `mark`'s own description names the place and the pinned refusal.
     let mcp = read("mcp/src/tools_mark.rs");
     assert!(
@@ -409,7 +423,6 @@ fn the_texts_describe_the_pinned_reread_and_the_dynamic_cap_with_the_codes_numbe
 #[test]
 fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
     use serve::unpin_gate::{BECAUSE_MIN_CHARS, REVISED_DAYS, USEFUL_DAYS};
-    assert_eq!((BECAUSE_MIN_CHARS, USEFUL_DAYS, REVISED_DAYS), (20, 90, 30), "the texts below say 20, 90 and 30");
     let squash = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let repo = thor2().parent().expect("thor2/ sits in the repository").to_path_buf();
     let agents = squash(std::fs::read_to_string(repo.join("AGENTS.md")).expect("AGENTS.md"));
@@ -417,8 +430,11 @@ fn the_texts_describe_the_unpin_rule_with_the_gates_numbers() {
     let routine = routine();
     let mcp = squash(read("mcp/src/tools_standing.rs"));
     for (name, text) in [("AGENTS.md", &agents), ("docs/WHAT-THOR-DOES.md", &docs), ("the routine", &routine), ("the unpin tool's description", &mcp)] {
-        assert!(text.contains("last 90 days") && text.contains("last 30 days"), "{name} must give the 90 and 30 days");
-        assert!(text.contains("at least 20 characters"), "{name} must give the length of the reason");
+        assert!(
+            text.contains(&format!("last {USEFUL_DAYS} days")) && text.contains(&format!("last {REVISED_DAYS} days")),
+            "{name} must give the {USEFUL_DAYS} and {REVISED_DAYS} days"
+        );
+        assert!(text.contains(&format!("at least {BECAUSE_MIN_CHARS} characters")), "{name} must give the length of the reason");
         assert!(text.contains("whole message"), "{name} must name the owner's own words");
     }
 }

@@ -221,9 +221,8 @@ fn old_sessions_are_forgotten() {
     assert!(book.contains_key("new") && !book.contains_key("old"), "{:?}", book.keys().collect::<Vec<_>>());
 }
 
-/// The note file's writers and agents were never cut (the real file was 430 KB): a session
-/// that wrote many files by subagents kept every one, and a subagent never heard of again
-/// stayed for ever.
+/// The note file's writers and agents are cut: a session that writes many files by
+/// subagents keeps a bounded number of them, and a subagent never heard of again is forgotten.
 #[test]
 fn writers_are_capped_and_old_agents_are_forgotten() {
     let fx = fixture();
@@ -265,8 +264,8 @@ fn a_file_left_over_for_half_an_hour_is_asked_about_once() {
     let changed = mtime(&file);
 
     assert_eq!(hold_reason(&fx.db, "s1", changed + 10 * 60), None, "ten minutes is too soon");
-    assert_eq!(hold_reason(&fx.db, "s1", changed + 30 * 60), None, "exactly half an hour is not more");
-    let reason = hold_reason(&fx.db, "s1", changed + 31 * 60).expect("half an hour and a minute");
+    assert_eq!(hold_reason(&fx.db, "s1", changed + MIN_AGE_SECS), None, "exactly the minimum age is not more");
+    let reason = hold_reason(&fx.db, "s1", changed + MIN_AGE_SECS + 60).expect("the minimum age and a minute");
     assert!(reason.starts_with(&format!("[THOR] {HOLD_MARKER}")), "{reason}");
     assert!(reason.contains(&file.display().to_string()), "{reason}");
     assert!(reason.contains(&fx.tools.display().to_string()), "{reason}");
@@ -278,15 +277,15 @@ fn a_file_left_over_for_half_an_hour_is_asked_about_once() {
     assert_eq!(hold_reason(&fx.db, "s1", changed + 86_400), None);
 }
 
-/// Owner (corrected): junk goes, a new tool replaces the
-/// old one, and anything usable or in doubt is deleted only after the
-/// owner's own yes. The hold still has its one way out (end the turn).
+/// Junk goes, a new tool replaces the old one, and anything usable or in doubt is
+/// deleted only after the owner's own yes. The hold still has its one way out
+/// (end the turn).
 #[test]
 fn the_hold_lets_throwaway_scripts_go_and_keeps_usable_or_doubtful_ones_behind_the_owners_yes() {
     let fx = fixture();
     let file = make_script(&fx.scratch, "fix.py");
     write(&fx, "s1", "Write", &file);
-    let reason = hold_reason(&fx.db, "s1", mtime(&file) + 31 * 60).expect("a file left over");
+    let reason = hold_reason(&fx.db, "s1", mtime(&file) + MIN_AGE_SECS + 60).expect("a file left over");
     let lower = reason.to_lowercase();
     assert!(lower.contains("throwaway script") && lower.contains("may be deleted"), "{reason}");
     assert!(lower.contains("replaces the old one"), "{reason}");
@@ -362,8 +361,8 @@ fn a_long_list_is_cut_and_says_how_many_more() {
         files.push(file);
     }
     let reason = hold_reason(&fx.db, "s1", mtime(&files[0]) + 3_600).unwrap();
-    assert_eq!(reason.matches("\n- ").count(), 10, "{reason}");
-    assert!(reason.contains("...and 3 more."), "{reason}");
+    assert_eq!(reason.matches("\n- ").count(), MAX_LISTED, "{reason}");
+    assert!(reason.contains(&format!("...and {} more.", 13 - MAX_LISTED)), "{reason}");
 }
 
 #[test]
@@ -394,12 +393,12 @@ fn a_file_a_running_subagent_wrote_is_not_asked_about_until_it_has_been_quiet() 
     write_by(&fx, "s1", "agent1", &file, changed);
     // The file itself is old enough, but the agent wrote it 31 minutes ago
     // and its transcript was touched 5 minutes ago: it is still running.
-    let late = changed + 31 * 60;
+    let late = changed + MIN_AGE_SECS + 60;
     let busy = |_: &str| Some(late - 5 * 60);
     assert_eq!(hold_reason_with(&fx.db, "s1", late, &busy), None, "running agent: not asked");
     assert_eq!(hold_reason_with(&fx.db, "s1", late + 10 * 60, &busy), None, "still not asked, and not marked either");
     // Once the agent has been quiet for more than half an hour it is asked, once.
-    let quiet = |_: &str| Some(late - 40 * 60);
+    let quiet = |_: &str| Some(late - MIN_AGE_SECS - 600);
     let reason = hold_reason_with(&fx.db, "s1", late, &quiet).expect("agent finished");
     assert!(reason.contains("helper.py"), "{reason}");
     assert_eq!(hold_reason_with(&fx.db, "s1", late + 60, &quiet), None, "once only");
@@ -411,10 +410,11 @@ fn a_subagent_without_a_transcript_counts_as_running_by_its_last_noted_write() {
     let file = make_script(&fx.scratch, "helper.py");
     let changed = mtime(&file);
     write_by(&fx, "s1", "agent1", &file, changed + 20 * 60);
-    // The agent wrote at +20 min: at +31 min it is 11 minutes quiet.
-    assert_eq!(hold_reason_with(&fx.db, "s1", changed + 31 * 60, &never_seen), None);
-    // At +51 min it has been quiet more than 30 minutes.
-    assert!(hold_reason_with(&fx.db, "s1", changed + 51 * 60, &never_seen).is_some());
+    // The agent wrote at +20 min: shortly after the file's own minimum age it is still quiet only briefly.
+    let wrote_at = 20 * 60;
+    assert_eq!(hold_reason_with(&fx.db, "s1", changed + MIN_AGE_SECS + 60, &never_seen), None);
+    // Quiet for more than the minimum age after its last write, it is asked.
+    assert!(hold_reason_with(&fx.db, "s1", changed + wrote_at + MIN_AGE_SECS + 60, &never_seen).is_some());
 }
 
 #[test]
@@ -472,10 +472,9 @@ fn many_subagents_cost_one_listing_of_the_transcripts() {
     assert_eq!(listings.get(), 1, "five subagents, one listing");
 }
 
-/// The field case: a running agent writes scratch scripts all the time
-/// while the turn end marks files as asked about. The note file is changed
-/// under a lock, so neither change overwrites the other and no file is
-/// asked about twice.
+/// A running agent writes scratch scripts all the time while the turn end marks
+/// files as asked about. The note file is changed under a lock, so neither change
+/// overwrites the other and no file is asked about twice.
 #[test]
 fn writes_by_an_agent_and_the_turn_end_never_lose_each_others_changes() {
     let fx = fixture();
@@ -497,9 +496,10 @@ fn writes_by_an_agent_and_the_turn_end_never_lose_each_others_changes() {
         }
     }
     writer.join().unwrap();
+    const { assert!(MAX_FILES_PER_SESSION > 41, "the fixture stays under the cap") };
     assert_eq!(asked, 1, "first.py is asked about exactly once");
     let record = read_book(&fx.db).remove("s1").unwrap();
-    assert_eq!(record.files.len(), 41, "no noted file is lost");
+    assert_eq!(record.files.len(), 1 + 40, "no noted file is lost (the cap is not reached)");
     assert!(!store_dir::lock_path_of(&book_path(&fx.db)).exists(), "the lock is released");
 }
 

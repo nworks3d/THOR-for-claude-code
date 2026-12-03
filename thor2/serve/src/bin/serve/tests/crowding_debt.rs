@@ -1,9 +1,8 @@
 use super::*;
 use model::item::{Binding, Item, Kind};
+#[path = "../../../../tests/common/crowd.rs"]
+mod crowd;
 
-/// A crowded pool to write into: MAX_ITEMS items of equal weight already
-/// claiming one moment, so the next arrival gets the note rather than a
-/// refusal (a refusal needs HEAVIER rivals - see `model::store::capacity`).
 /// `crowding_debt_within` with no time limit.
 pub(super) fn crowding_debt(
     store: &EventStore,
@@ -12,48 +11,6 @@ pub(super) fn crowding_debt(
     current_project: Option<&str>,
 ) -> Option<String> {
     crowding_debt_within(store, db_path, session_id, current_project, &serve::stop_budget::StopBudget::unlimited())
-}
-
-fn crowd_a_moment(store: &mut EventStore, project: &str) {
-    const DISTINCT: [&str; 5] = [
-        "a webhook retry backs off before it gives up entirely",
-        "the estimator rounds a quote up to whole cents",
-        "a spool label carries the batch it came from",
-        "the scheduler skips a printer that is on hold",
-        "an invoice number never restarts inside a year",
-    ];
-    for i in 0..model::item::MAX_ITEMS {
-        let item = Item {
-            id: format!("holder-{i}"),
-            kind: Kind::Rule,
-            text: DISTINCT[i % DISTINCT.len()].to_string(),
-            bindings: vec![Binding::Moment(intent::Action::Deploy)],
-            severity: None,
-            project: Some(project.to_string()),
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some(format!("holder {i} turns out not to matter")),
-            check: None,
-        };
-        model::store::declare(store, "earlier", "earlier", "t", &item).expect("fixture must store");
-    }
-}
-
-fn crowded_newcomer(id: &str, project: &str) -> Item {
-    Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: "a shipment label is printed once and never reprinted silently".to_string(),
-        bindings: vec![Binding::Moment(intent::Action::Deploy)],
-        severity: None,
-        project: Some(project.to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("a label is reprinted without anyone noticing".to_string()),
-        check: None,
-    }
 }
 
 /// A crowded PATH pool: `MAX_ITEMS` items of equal weight claiming one
@@ -222,10 +179,10 @@ fn a_fact_written_onto_a_full_place_holds_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     // What SessionStart does: mark where the log stood when we began.
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
 
     let asked = crowding_debt(&store, &db, "now", None).expect("a crowded write must hold the turn");
     assert!(asked.contains("mine"), "{asked}");
@@ -244,11 +201,11 @@ fn a_retest_write_onto_a_full_place_is_never_this_sessions_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
     for actor in model::store::RESERVED_ACTORS {
         let id = format!("retested-by-{actor}");
-        let body = serde_json::to_string(&crowded_newcomer(&id, "p")).unwrap();
+        let body = serde_json::to_string(&crowd::crowded_newcomer(&id, Some("p"))).unwrap();
         store
             .append_event(
                 "retest",
@@ -266,7 +223,7 @@ fn a_retest_write_onto_a_full_place_is_never_this_sessions_debt() {
         "a write by one of THOR's own actors is not this session's"
     );
     // Fixture sanity: the same item written by the session itself holds.
-    let mut mine = crowded_newcomer("mine", "p");
+    let mut mine = crowd::crowded_newcomer("mine", Some("p"));
     mine.text = "a quote never ships before the spool is counted twice".to_string();
     model::store::declare(&mut store, "now", "now", "t", &mine).unwrap();
     let asked = crowding_debt(&store, &db, "now", None).expect("a real session write must still hold");
@@ -281,9 +238,9 @@ fn another_sessions_stamped_write_is_not_this_sessions_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "other-session", "other-session", "mcp", &crowded_newcomer("theirs", "p")).unwrap();
+    model::store::declare(&mut store, "other-session", "other-session", "mcp", &crowd::crowded_newcomer("theirs", Some("p"))).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_none(), "another session's write is not ours");
 }
 
@@ -293,9 +250,9 @@ fn a_write_stamped_with_this_sessions_own_id_holds_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "now", "now", "mcp", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "now", "now", "mcp", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_some());
 }
 
@@ -306,9 +263,9 @@ fn an_earlier_sessions_crowded_fact_is_never_this_sessions_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     // Written BEFORE this session began - the watermark is taken after it.
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("theirs", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("theirs", Some("p"))).unwrap();
     record_session_watermark(&db, "today");
 
     assert!(crowding_debt(&store, &db, "today", None).is_none(), "a fresh session inherits no older mess");
@@ -325,9 +282,9 @@ fn retracting_the_crowded_fact_clears_the_debt_with_nothing_to_update() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_some(), "fixture sanity");
 
     model::store::retract(&mut store, "mcp", "mcp", "t", "mine", "folded into the item that already said it", None)
@@ -342,9 +299,9 @@ fn re_anchoring_it_somewhere_with_room_clears_the_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_some(), "fixture sanity");
 
@@ -368,9 +325,9 @@ fn a_crowded_fact_in_another_project_does_not_nag_this_session() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("theirs", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("theirs", Some("p"))).unwrap();
 
     // A session working in a DIFFERENT project hears nothing about it.
     assert!(
@@ -416,9 +373,9 @@ fn judging_the_crowd_deserved_settles_the_debt_without_moving_anything() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_some(), "fixture sanity");
 
@@ -442,9 +399,9 @@ fn a_reason_appended_to_the_tag_does_not_settle_the_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
 
     let mut judged = mine.clone();
@@ -476,9 +433,9 @@ fn leaving_it_is_offered_only_for_seats_held_by_rules_that_can_refuse() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
 
     let message = crowding_debt(&store, &db, "now", None).expect("fixture sanity");
@@ -500,9 +457,9 @@ fn the_message_says_the_tag_counts_only_bare() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
 
     let message = crowding_debt(&store, &db, "now", None).expect("fixture sanity");
@@ -521,8 +478,8 @@ fn taking_the_third_exit_does_not_pretend_the_place_has_room() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
-    let mut mine = crowded_newcomer("mine", "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
+    let mut mine = crowd::crowded_newcomer("mine", Some("p"));
     mine.tags.push(model::store::CROWDED_ON_PURPOSE_TAG.to_string());
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
     assert!(
@@ -547,7 +504,7 @@ fn a_directory_only_item_written_this_session_produces_no_crowding_debt() {
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
     record_session_watermark(&db, "now");
-    let mut mine = crowded_newcomer("dir-only-mine", "p");
+    let mut mine = crowd::crowded_newcomer("dir-only-mine", Some("p"));
     mine.bindings = vec![Binding::Target { kind: TargetKind::Dir, value: "src/deep".to_string() }];
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
 
@@ -575,7 +532,7 @@ fn a_second_stop_with_nothing_new_examines_zero_notes() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
     model::store::declare(&mut store, "mcp", "mcp", "t", &roomy("fine")).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_none());
@@ -595,9 +552,9 @@ fn a_note_found_fine_is_not_examined_again() {
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_none(), "an empty pool has room");
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     assert!(crowding_debt(&store, &db, "now", None).is_none(), "already found fine, so not asked about again");
 }
 
@@ -607,11 +564,11 @@ fn a_note_written_after_the_stored_position_is_examined() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
     model::store::declare(&mut store, "mcp", "mcp", "t", &roomy("fine")).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_none());
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     let asked = crowding_debt(&store, &db, "now", None).expect("the new crowded note holds the turn");
     assert!(asked.contains("mine") && asked.contains("(2) fold it"), "{asked}");
 }
@@ -623,9 +580,9 @@ fn a_pending_debt_keeps_holding_until_it_is_settled() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     let first = crowding_debt(&store, &db, "now", None).expect("fixture sanity");
     assert_eq!(serve::crowding_seen::load(&db, "now").unwrap().pending, vec!["mine".to_string()]);
     assert_eq!(crowding_debt(&store, &db, "now", None).as_deref(), Some(first.as_str()), "the same words at the next Stop");
@@ -641,9 +598,9 @@ fn a_pending_debt_ends_when_the_note_is_tagged_crowded_on_purpose() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    let mine = crowded_newcomer("mine", "p");
+    let mine = crowd::crowded_newcomer("mine", Some("p"));
     model::store::declare(&mut store, "mcp", "mcp", "t", &mine).unwrap();
     assert!(crowding_debt(&store, &db, "now", None).is_some());
     let mut tagged = mine.clone();
@@ -659,9 +616,9 @@ fn a_session_with_no_state_starts_from_its_watermark() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
     assert!(serve::crowding_seen::load(&db, "now").is_none());
     assert!(crowding_debt(&store, &db, "now", None).is_some());
     std::fs::remove_file(serve::crowding_seen::path(&db)).unwrap();
@@ -675,9 +632,9 @@ fn a_spent_budget_leaves_the_notes_for_the_next_stop() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
     let mut store = EventStore::new(&db).unwrap();
-    crowd_a_moment(&mut store, "p");
+    crowd::crowd_a_moment(&mut store, Some("p"));
     record_session_watermark(&db, "now");
-    model::store::declare(&mut store, "mcp", "mcp", "t", &crowded_newcomer("mine", "p")).unwrap();
+    model::store::declare(&mut store, "mcp", "mcp", "t", &crowd::crowded_newcomer("mine", Some("p"))).unwrap();
 
     let budget = spent();
     assert!(crowding_debt_within(&store, &db, "now", None, &budget).is_none(), "no time: nothing is said");

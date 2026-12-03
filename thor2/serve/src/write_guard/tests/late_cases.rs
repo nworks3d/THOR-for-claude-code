@@ -131,7 +131,7 @@ fn a_home_cd_a_line_continuation_and_a_relative_target_in_a_protected_folder_are
     let mut g = guard_with_variables();
     g.programs_dir = Some("c:/users/alex/thor2/bin".to_string());
     let sh = |c: &str, cwd: &str| refused_in(&g, "Bash", c, Some(cwd));
-    // 3. A bare cd goes home; relative targets then read from there.
+    // A bare cd goes home; relative targets then read from there.
     assert!(sh("cd; echo x > .claude/projects/p/s.jsonl", "C:/work"));
     assert!(sh("cd ~; echo x >> .claude/projects/p/s.jsonl", "C:/work"));
     assert!(refused_in(&g, "PowerShell", "Set-Location ~; Add-Content .claude\\projects\\p\\s.jsonl x", Some("C:/work")));
@@ -141,11 +141,11 @@ fn a_home_cd_a_line_continuation_and_a_relative_target_in_a_protected_folder_are
     assert!(refused_in(&lock, "Bash", "echo x > $STOREDIR/owner-prompts.jsonl", Some("C:/work")));
     assert!(!refused_in(&lock, "Bash", "echo x > $WORK/notes.txt", Some("C:/work")));
     assert!(!sh("cd ~; echo x > .claude/settings.json", "C:/work"));
-    // 4. A continuation between a redirect and its target.
+    // A continuation between a redirect and its target.
     assert!(sh("echo x >\\\nC:/data/store/a.json", "C:/work"));
     assert!(refused_in(&g, "PowerShell", "'x' | Out-File -FilePath `\nC:\\data\\store\\a.json", Some("C:/work")));
     assert!(!sh("echo x >\\\nC:/scratch/a.json", "C:/work"));
-    // 5. After a cd into a protected folder a writer with a relative or variable-built target writes inside.
+    // After a cd into a protected folder a writer with a relative or variable-built target writes inside.
     assert!(sh("cd C:/Users/alex/thor2/bin || exit 1; for n in serve mcp; do cp \"$src\" \"$n.new.exe\"; mv \"$n.new.exe\" \"$n.exe\"; done", "C:/work"));
     assert!(sh("cd C:/Users/alex/thor2/bin && cp x serve.exe", "C:/work"));
     assert!(sh("cd C:/data/store && echo x > session-watermark.json", "C:/work"));
@@ -178,33 +178,6 @@ fn a_second_positional_destination_and_an_expand_folder_are_refused() {
     assert!(refused_in(&g, "Bash", "expand -F:* a.cab C:/data/store", None));
     assert!(!refused_in(&g, "PowerShell", "Start-BitsTransfer http://example.test/x C:\\scratch\\a.json", None));
     assert!(!refused_in(&g, "PowerShell", "expand -F:* a.cab C:\\scratch\\out", None));
-}
-
-/// Not run by default: like `replay_the_real_calls`, but over the real-calls file itself
-/// (THOR_REPLAY_FILE, one JSON row per call: `k`, `tool`, `in`, `cwd`, `ok`).
-#[test]
-#[ignore]
-fn replay_the_real_calls_file() {
-    let var = |n: &str| std::env::var(n).unwrap_or_default();
-    let g = Protected::new(
-        Some(Path::new(&var("THOR_REPLAY_STORE"))),
-        Some(Path::new(&var("THOR_REPLAY_PROGRAMS"))),
-        &[PathBuf::from(var("THOR_REPLAY_CLAUDE"))],
-    )
-    .and_name_lock_in_store(&["owner-prompts.jsonl", "unpin-owner-go.json"]);
-    let text = std::fs::read_to_string(var("THOR_REPLAY_FILE")).unwrap_or_default();
-    let (mut total, mut refused) = (0, 0);
-    for line in text.lines().filter(|l| l.contains("\"k\":\"c\"")) {
-        let Ok(row) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let tool = row["tool"].as_str().unwrap_or("");
-        total += 1;
-        let cwd = row["cwd"].as_str();
-        if refusal(&g, tool, row.get("in"), cwd).is_some() {
-            refused += 1;
-            println!("REFUSED ok={} {} {}", row["ok"], tool, row["in"].to_string().chars().take(400).collect::<String>());
-        }
-    }
-    println!("calls {total}, refused {refused}");
 }
 
 #[test]

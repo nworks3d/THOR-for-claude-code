@@ -50,7 +50,7 @@ fn one_firing_rule_keeps_its_full_reminder() {
     assert!(!reason.contains("refused an edit"), "{reason}");
 }
 
-// --------------------------------------------------- FALSE BLOCK A: lists
+// --------------------------------------------------- a list the owner asked for
 const LIST_RULEBOOK: &str = r#"[
       {"id":"answer-is-too-long","tier":"block",
        "any_of":[],
@@ -110,9 +110,8 @@ fn a_glossary_entry_and_a_colon_numbered_marker_are_list_lines() {
     }
 }
 
-/// Why: (FALSE BLOCK A): a list the owner explicitly
-/// asked for was blocked purely for its length. Prompt asks for one
-/// ("lijst", "alle"), reply genuinely is one - must pass.
+/// A list the owner explicitly asked for is not blocked for its length: the
+/// prompt asks for one ("lijst", "alle") and the reply genuinely is one.
 #[test]
 fn a_long_list_reply_after_a_prompt_that_asked_for_one_is_not_blocked() {
     let v = guard_verdict(Some(LIST_RULEBOOK), &long_list_reply(), "Kun je een lijst geven van alle stappen?", false, None);
@@ -157,8 +156,8 @@ fn prose_of(chars: usize) -> String {
     s.chars().take(chars).collect()
 }
 
-/// THE CASE "Kan je eens samenvatten..." answered with a
-/// ~1,100 character overview in prose. It was held; it must pass.
+/// A prompt like "Kan je eens samenvatten..." answered with a roughly
+/// 1,100-character overview in prose passes.
 #[test]
 fn an_overview_the_owner_asked_to_have_summarised_may_run_longer() {
     let prompt = "Kan je eens samenvatten wat de nieuwe gebruiker te zien krijgt?";

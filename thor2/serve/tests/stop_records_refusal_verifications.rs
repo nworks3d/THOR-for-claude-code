@@ -54,6 +54,25 @@ fn refuse(db: &Path, session: &str, target: &str, tool_use_id: &str) -> i64 {
     store.get_events_by_entity("no-force").unwrap().last().unwrap().seq
 }
 
+/// A store holding the rule that forbids `--force` on a `git push`.
+fn declare_no_force(db: &Path) {
+    let mut store = EventStore::new(db).unwrap();
+    let item = model::item::Item {
+        id: "no-force".to_string(),
+        kind: model::item::Kind::Rule,
+        text: "Never run `git push --force` on main.".to_string(),
+        bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Command, value: "git push".to_string() }],
+        severity: None,
+        project: None,
+        tags: vec![],
+        expires: None,
+        key: None,
+        falsifier: Some("A force push to main turns out harmless.".to_string()),
+        check: Some(model::item::Check::Forbidden { literals: vec!["--force".to_string()] }),
+    };
+    model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
+}
+
 /// The hook files the payload's own tool call id with every refusal it
 /// records, so the call can be found in the session's transcript later.
 #[test]
@@ -61,23 +80,7 @@ fn a_hook_refusal_carries_the_payloads_tool_use_id() {
     let home = tempfile::tempdir().unwrap();
     let db_dir = tempfile::tempdir().unwrap();
     let db = db_dir.path().join("thor.db");
-    {
-        let mut store = EventStore::new(&db).unwrap();
-        let item = model::item::Item {
-            id: "no-force".to_string(),
-            kind: model::item::Kind::Rule,
-            text: "Never run `git push --force` on main.".to_string(),
-            bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Command, value: "git push".to_string() }],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some("A force push to main turns out harmless.".to_string()),
-            check: Some(model::item::Check::Forbidden { literals: vec!["--force".to_string()] }),
-        };
-        model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
-    }
+    declare_no_force(&db);
     let payload = json!({
         "hook_event_name": "PreToolUse",
         "session_id": S1,
@@ -103,23 +106,7 @@ fn a_stop_records_one_verdict_per_new_refusal_of_its_session_and_none_on_the_nex
     let db_dir = tempfile::tempdir().unwrap();
     let db = db_dir.path().join("thor.db");
     let projects = home.path().join(".claude").join("projects");
-    {
-        let mut store = EventStore::new(&db).unwrap();
-        let item = model::item::Item {
-            id: "no-force".to_string(),
-            kind: model::item::Kind::Rule,
-            text: "Never run `git push --force` on main.".to_string(),
-            bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Command, value: "git push".to_string() }],
-            severity: None,
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
-            falsifier: Some("A force push to main turns out harmless.".to_string()),
-            check: Some(model::item::Check::Forbidden { literals: vec!["--force".to_string()] }),
-        };
-        model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
-    }
+    declare_no_force(&db);
     let reason = serve::attest::fixture::block_reason("no-force", "git push --force origin main");
     let input = json!({"command": "git push --force origin main"});
     serve::attest::fixture::main_transcript(&projects, S1).block("toolu_ONE", "Bash", &input, &reason).write();

@@ -51,11 +51,10 @@ pub struct Started {
     pub fresh: bool,
 }
 
-/// How long THOR's machine pass may run inside one hook call, in seconds
-/// (Q32). Claude Code kills a command hook at its timeout - measured in step
-/// 1 of the build at 600 s, with nothing the hook would have said arriving -
-/// so the pass stops itself well before that and leaves what it did not
-/// reach for the next start.
+/// How long THOR's machine pass may run inside one hook call, in seconds.
+/// Claude Code kills a command hook at its timeout (600 s), with nothing the
+/// hook would have said arriving, so the pass stops itself well before that and
+/// leaves what it did not reach for the next start.
 pub const MACHINE_PASS_BOX_SECS: u64 = 20;
 
 /// THE HARD LIMIT of one evaluation start, in seconds: from the call to its answer, the said window,
@@ -65,8 +64,12 @@ pub const MACHINE_PASS_BOX_SECS: u64 = 20;
 /// note says THOR is still deciding.
 pub const START_BOX_SECS: u64 = 15;
 
-/// The environment variable that sets `START_BOX_SECS`, in whole seconds between 1 and 100.
+/// The environment variable that sets `START_BOX_SECS`, in whole seconds between 1 and
+/// `START_BOX_MAX_SECS`.
 pub const START_BOX_ENV: &str = "THOR_START_BOX_SECS";
+
+/// The most `START_BOX_ENV` can set the hard limit of one start to.
+pub const START_BOX_MAX_SECS: u64 = 100;
 
 /// What the sweep may keep of the start box: the rule pass stops this many seconds before the
 /// hard limit, so the sweep has a share (it only ever continues where an earlier one stopped).
@@ -77,7 +80,7 @@ pub fn start_box() -> Duration {
     let secs = std::env::var(START_BOX_ENV)
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(START_BOX_SECS, |s| s.clamp(1, 100));
+        .map_or(START_BOX_SECS, |s| s.clamp(1, START_BOX_MAX_SECS));
     Duration::from_secs(secs)
 }
 
@@ -193,8 +196,7 @@ pub fn running_elsewhere_note(start: &EvaluationStart, idle_minutes: i64) -> Str
     )
 }
 
-/// `begin`, saying why it started nothing. ONE EVALUATION PER PROJECT (step
-/// 24): another session's open evaluation of `project` refuses the start
+/// `begin`, saying why it started nothing. ONE EVALUATION PER PROJECT: another session's open evaluation of `project` refuses the start
 /// while that session showed activity within
 /// `model::store::EVALUATION_IDLE_MINUTES`, and is closed as SUPERSEDED once
 /// it has been quiet longer - never voided: its verdicts and edits stay.

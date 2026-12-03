@@ -12,12 +12,12 @@ pub use model::normalize::{hosts_in_command, paths_in_command};
 
 // ------------------------------------------------------------- extreme input
 //
-// A hook runs on every tool call and every prompt. A working folder of 32,000 characters makes
-// the walk up its parents cost 26 to 47 seconds, and a prompt of 5 to 20 MB costs 10 to 60
-// seconds and up to 2.5 GB. Real input is far below these limits, so the hook cuts a working
-// folder and a prompt that are beyond them before anything reads it, and carries on: it never
-// fails or refuses because of the size alone. The text of a tool call is the exception: it is
-// never cut, because a write that stands anywhere in it must still be seen.
+// A hook runs on every tool call and every prompt. A very long working folder makes the walk up
+// its parents slow, and a very long prompt costs seconds and gigabytes. Real input is far below
+// these limits, so the hook cuts a working folder and a prompt that are beyond them before
+// anything reads it, and carries on: it never fails or refuses because of the size alone. The
+// text of a tool call is the exception: it is never cut, because a write that stands anywhere in
+// it must still be seen.
 
 mod clamp;
 mod shell_writes;

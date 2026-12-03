@@ -21,24 +21,14 @@ use hook::run_hook;
 #[path = "common/write_payload.rs"]
 mod write_payload;
 use write_payload::write_payload;
+#[path = "common/bash_payload.rs"]
+mod bash_payload;
+use bash_payload::bash_payload;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::assert_not_blocked;
 
 use std::path::Path;
-
-/// `out` must not be a block decision. NOT the same as "must be empty": the
-/// touched file may still carry the SAME item as an ordinary `Target::Path`
-/// binding, which the pre-existing informational surface (surface 2) renders
-/// as context on every touch regardless of this guard - that is the exact
-/// "whisper" this guard exists ALONGSIDE, not something it silences. Only a
-/// real `{"decision":"block", ...}` counts as this guard (or anything else)
-/// actually blocking the call.
-fn assert_not_blocked(out: &str) {
-    if out.trim().is_empty() {
-        return;
-    }
-    let v: serde_json::Value =
-        serde_json::from_str(out).unwrap_or_else(|e| panic!("expected valid JSON or empty output, got a parse error {e}: {out}"));
-    assert_ne!(v.get("decision"), Some(&serde_json::Value::String("block".to_string())), "must not be a block decision: {out}");
-}
 
 fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str, new_string: &str) -> String {
     serde_json::json!({
@@ -55,22 +45,14 @@ fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str
     .to_string()
 }
 
-/// A real store with one live Rule anchored to `NOTES.md` (relative to
-/// `dir`), carrying a still-current `Check::Absent` forbidding the em dash
-/// character. `NOTES.md` is created on disk right here so the anchor's
-/// currency actually holds.
-fn fixture_with_em_dash_rule(dir: &Path) -> std::path::PathBuf {
-    let db = dir.join("thor.db");
-    let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-    std::fs::write(dir.join("NOTES.md"), "# notes\n").unwrap();
-    let item = model::item::Item {
+/// The rule both fixtures hold: anchored to `NOTES.md`, forbidding the em
+/// dash character.
+fn em_dash_rule() -> model::item::Item {
+    model::item::Item {
         id: "no-em-dash-in-notes".to_string(),
         kind: model::item::Kind::Rule,
         text: "NOTES.md never carries an em dash character".to_string(),
-        bindings: vec![model::item::Binding::Target {
-            kind: model::item::TargetKind::Path,
-            value: "NOTES.md".to_string(),
-        }],
+        bindings: vec![model::item::Binding::Target { kind: model::item::TargetKind::Path, value: "NOTES.md".to_string() }],
         severity: Some(model::item::Severity::HouseStyle),
         project: None,
         tags: vec![],
@@ -78,8 +60,16 @@ fn fixture_with_em_dash_rule(dir: &Path) -> std::path::PathBuf {
         key: None,
         falsifier: Some("an em dash lands in NOTES.md and nobody notices".to_string()),
         check: Some(model::item::Check::Absent { path: "NOTES.md".to_string(), literal: "\u{2014}".to_string() }),
-    };
-    model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
+    }
+}
+
+/// A real store with the em dash rule live. `NOTES.md` is created on disk
+/// under `dir`, so the rule's anchor is current.
+fn fixture_with_em_dash_rule(dir: &Path) -> std::path::PathBuf {
+    let db = dir.join("thor.db");
+    let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
+    std::fs::write(dir.join("NOTES.md"), "# notes\n").unwrap();
+    model::store::declare(&mut store, "s", "l", "a", &named(&em_dash_rule())).unwrap();
     db
 }
 
@@ -131,16 +121,11 @@ fn a_forbidden_literal_in_the_middle_of_a_three_megabyte_write_is_found() {
     assert_not_blocked(&run_hook(&db, &write_payload("s-big", dir.path(), &notes, &clean)));
 }
 
-/// Why: this test asserts that an
-/// identical resend was let through, on the reasoning that a gate saying no
-/// forever invites a retry loop. That reasoning traded away the one moment a
-/// gate exists for - the moment somebody insists - and it bought loop safety
-/// with the forbidden write actually landing.
-///
-/// A repeat is refused again. The loop answer is now the WORDING: the second
-/// refusal differs from the first and says stop resending, so a caller that
-/// reads its input at all has something new to act on, and a caller that
-/// does not was never going to be saved by being allowed through.
+/// An identical resend is refused again, with the original reason kept and a
+/// line saying it is a repeat. A gate that let a resend through would give
+/// up the one moment it exists for, the moment somebody insists. The loop
+/// answer is the wording: the second refusal differs from the first and says
+/// to stop resending.
 #[test]
 fn the_same_write_sent_again_in_the_same_session_is_refused_again_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,19 +147,9 @@ fn the_same_write_sent_again_in_the_same_session_is_refused_again_and_says_so() 
     assert!(second_reason.contains("ALREADY been refused"), "a repeat must say it is one: {second_reason}");
 }
 
-/// Why: and this test exists because the one above used
-/// to assert it by accident. Its own doc comment says "the SAME write, sent
-/// again", but its body sent a DIFFERENT one carrying a fresh violation of
-/// the same rule, and asserted that it passed. The marker was keyed on the
-/// file alone, so it did: one block disarmed this guard for that file for the
-/// rest of the session, under any rule, including an Irreversible one, and
-/// the allow path records nothing so nothing measured it.
-///
-/// A refusal that nothing records is a refusal nobody can count, and for the
-/// whole of 2.0 up that was every refusal there had ever been:
-/// the gate was the reason this version exists and the one capability with no
-/// measurement at all. So the event is part of the behaviour, not a nicety,
-/// and it gets a test like any other behaviour here.
+/// A refusal is written into the log naming the rule that refused. A refusal
+/// nothing records is one nobody can count, and the allow path records
+/// nothing, so the event is part of the behaviour and is tested like it.
 #[test]
 fn a_refusal_is_written_into_the_log_naming_the_rule_that_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -284,10 +259,10 @@ fn a_write_with_no_forbidden_character_is_never_blocked() {
 //
 // Check paths resolve against the top of the checkout the session works in
 // (`project::checkout_top`), never against the folder it happens to stand in.
-// MEASURED before the change (PR, re-run by FE as H10): a rule requiring a line
-// to stay in the checkout's NOTES.md let an Edit remove it when the payload's
-// cwd was a subfolder - the check path resolved to `<checkout>/sub/NOTES.md`,
-// which does not exist.
+// A rule requiring a line to stay in the checkout's NOTES.md must refuse an
+// Edit that removes it when the payload's cwd is a subfolder: resolved against
+// the folder, the check path would be `<checkout>/sub/NOTES.md`, which does
+// not exist.
 
 /// A checkout at `dir/real` (a `.git` folder and a marker naming `demo`), an
 /// empty subfolder `sub`, and a store beside it holding one `demo` rule that
@@ -361,16 +336,15 @@ fn a_relative_write_from_a_subfolder_is_judged_against_the_file_it_really_names(
     assert_not_blocked(&run_hook(&db, &write_payload("s1", &sub, Path::new("NOTES.md"), "hello world\n")));
 }
 
-// ------------------------------------------- a session that drifts (D4)
+// ------------------------------------------------- a session that drifts
 //
 // A session that worked in a checkout and then stands in a folder of no
 // project keeps that project (`project::session_project`), and its PATH
 // guards resolve against the project's registered checkout
-// (`project::guard_root`), not against the folder. MEASURED before (the
-// Verifier's probe X1): from a scratch folder, an Edit of
-// `<checkout>/NOTES.md` by its absolute path removing the required line went
-// through, and so did `rm` of that file - while a scratch COPY of NOTES.md
-// was refused as if it were the project's own file.
+// (`project::guard_root`), not against the folder. From a scratch folder, an
+// Edit of `<checkout>/NOTES.md` by its absolute path that removes the required
+// line, and an `rm` of that file, are refused, while a scratch COPY of
+// NOTES.md is not judged as the project's own file.
 
 const DRIFTING_SESSION: &str = "9a3d5e70-1111-4222-8333-444455556661";
 
@@ -414,17 +388,6 @@ fn registered_checkout_with_file_rules(dir: &Path) -> (std::path::PathBuf, std::
     let root = real.to_string_lossy().replace('\\', "/");
     register::register_project_at(&mut store, "demo", &root, "2026-09-28T10:00:00Z");
     (db, real)
-}
-
-fn bash_payload(session_id: &str, cwd: &Path, command: &str) -> String {
-    serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "session_id": session_id,
-        "cwd": cwd.to_string_lossy(),
-        "tool_name": "Bash",
-        "tool_input": { "command": command },
-    })
-    .to_string()
 }
 
 fn refused_by(out: &str, rule_id: &str) -> bool {
@@ -485,29 +448,12 @@ fn a_session_that_drifted_out_of_its_project_keeps_its_file_guards() {
 // these prove the WIRING - the real store, the real sidecar file on disk,
 // and a real Write PreToolUse payload, through the real compiled binary.
 
-/// The SAME fixture as `fixture_with_em_dash_rule` above, except `NOTES.md`
-/// is deliberately never created - so the rule's own currency can never be
-/// proven.
+/// The same store as `fixture_with_em_dash_rule`, except `NOTES.md` is never
+/// created, so the rule's currency can never be proven.
 fn fixture_with_em_dash_rule_but_no_anchored_file(dir: &Path) -> std::path::PathBuf {
     let db = dir.join("thor.db");
     let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
-    let item = model::item::Item {
-        id: "no-em-dash-in-notes".to_string(),
-        kind: model::item::Kind::Rule,
-        text: "NOTES.md never carries an em dash character".to_string(),
-        bindings: vec![model::item::Binding::Target {
-            kind: model::item::TargetKind::Path,
-            value: "NOTES.md".to_string(),
-        }],
-        severity: Some(model::item::Severity::HouseStyle),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some("an em dash lands in NOTES.md and nobody notices".to_string()),
-        check: Some(model::item::Check::Absent { path: "NOTES.md".to_string(), literal: "\u{2014}".to_string() }),
-    };
-    model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
+    model::store::declare(&mut store, "s", "l", "a", &named(&em_dash_rule())).unwrap();
     db
 }
 

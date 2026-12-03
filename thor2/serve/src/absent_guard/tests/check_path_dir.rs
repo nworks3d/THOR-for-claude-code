@@ -2,18 +2,16 @@ use super::*;
 
 // ------------------------- block, check_path ITSELF a directory (non-recursive)
 //
-// A THIRD, distinct anchor shape from `dir_item_with_check` just above:
-// there, the DIRECTORY comes from the item's own `Dir` Target binding,
-// and containment is deliberately RECURSIVE (see that fixture's own
-// tests, "several levels deep"). Here, the check's OWN check_path is the
-// directory (see `model::item::Check::Absent`'s own doc comment on the
-// two shapes), and containment is deliberately NON-recursive - see
-// `file_is_direct_child_of`'s own doc comment for why. THE GAP THIS
-// CLOSES: a Klipper fan-speed regression duplicated across
-// `calibrate.cfg` and `macros.cfg` in the same directory, which a
-// single-file `Absent` could only ever anchor one of and a path-less
-// `Forbidden` would have over-refused into unrelated `reference/` and
-// `machines/51` mirrors elsewhere in the checkout.
+// A third anchor shape, distinct from the `dir_item_with_check` fixture of the
+// sibling test files: there, the directory comes from the item's own `Dir`
+// Target binding and containment is recursive ("several levels deep"). Here,
+// the check's own check_path is the directory (see
+// `model::item::Check::Absent`'s doc comment on the two shapes), and
+// containment is non-recursive - see `file_is_direct_child_of`'s doc comment
+// for why. It covers a regression repeated across several files of one
+// directory, which a single-file `Absent` could only anchor one of and a
+// path-less `Forbidden` would over-refuse into unrelated mirrors elsewhere in
+// the checkout.
 
 /// A live Rule whose check_path IS itself a directory, bound via a
 /// `Path` Target to an UNRELATED placeholder value rather than a `Dir`
@@ -74,13 +72,11 @@ fn a_write_to_a_file_outside_the_check_path_directory_is_not_blocked() {
 
 #[test]
 fn a_write_to_a_file_in_a_subdirectory_of_the_check_path_directory_is_not_blocked() {
-    // Why: a recursive reading would reach into a
-    // vendored dependency, a build output, or an archived backup nested
-    // underneath the named directory - see `file_is_direct_child_of`'s
-    // own doc comment. Deliberately the OPPOSITE assertion from
-    // `a_dir_anchored_content_rule_blocks_a_file_several_levels_deep`
-    // above, because this is a different anchor shape with a
-    // deliberately different (non-recursive) reach.
+    // A recursive reading would reach into a vendored dependency, a build
+    // output, or an archived backup nested underneath the named directory - see
+    // `file_is_direct_child_of`'s doc comment. This is the opposite of
+    // `a_dir_anchored_content_rule_blocks_a_file_several_levels_deep` (the `Dir`
+    // anchor shape), because this anchor shape reaches non-recursively.
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("config")).unwrap();
     std::fs::create_dir(dir.path().join("config").join("archive")).unwrap();
@@ -96,11 +92,9 @@ fn a_write_to_a_file_in_a_subdirectory_of_the_check_path_directory_is_not_blocke
 
 #[test]
 fn a_check_path_naming_an_ordinary_file_is_untouched_by_the_new_directory_arm() {
-    // Regression: the classic single-file shape must keep working
-    // exactly as it always did once `find_dir_content_violation` also
-    // consults `first_check_path_dir_violation` - mirrors `a_path_
-    // anchored_item_is_invisible_to_the_dir_anchored_function` above,
-    // proven again here against the NEW arm specifically.
+    // The single-file shape keeps working when `find_dir_content_violation` also
+    // consults `first_check_path_dir_violation`: a check_path naming a file is
+    // invisible to the directory arm.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("NOTES.md"), "# notes\n").unwrap();
     let items = vec![check_path_dir_item("r1", "NOTES.md", "forbidden")];
@@ -110,10 +104,8 @@ fn a_check_path_naming_an_ordinary_file_is_untouched_by_the_new_directory_arm() 
 
 #[test]
 fn a_check_path_directory_that_does_not_exist_never_blocks() {
-    // Currency first, same as every other arm: an anchor that cannot
-    // resolve proves nothing, so it must never block - mirrors
-    // `a_dir_anchored_rule_whose_directory_no_longer_exists_never_blocks_
-    // and_is_recorded_as_stale` above for this arm's own anchor shape.
+    // Currency first, as in every other arm: an anchor that cannot resolve
+    // proves nothing, so it never blocks.
     let dir = tempfile::tempdir().unwrap();
     // "config" is deliberately never created.
     let items = vec![check_path_dir_item("fan-speed", "config", "fan_speed: 255")];
@@ -153,16 +145,16 @@ fn an_absent_all_check_path_directory_blocks_a_direct_file_carrying_any_literal(
 
 // ------------------- text that must remain, check_path ITSELF a directory
 //
-// `find_missing_required`'s own mirror of the section just above, for
-// `Check::Contains`. THE SUBTLETY THIS GETS RIGHT: the directory's
+// `find_missing_required`'s mirror of the section above, for
+// `Check::Contains`. The subtlety: the directory's
 // aggregate answer ("does ANY direct file hold the literal") is the
 // wrong question for a SINGLE write - see `find_missing_required`'s own
 // doc comment. A sibling file that never carried the literal must never
 // be blamed for a DIFFERENT file's text disappearing.
 
 /// A live Rule whose `Check::Contains` check_path IS itself a directory,
-/// bound the same deliberately-unrelated way `check_path_dir_item` above
-/// is, for the identical reason.
+/// bound the same deliberately-unrelated way `check_path_dir_item` is, for the
+/// identical reason.
 fn check_path_dir_item_requiring(id: &str, check_path_dir: &str, literal: &str) -> LiveItem {
     LiveItem {
         id: id.to_string(),
@@ -232,8 +224,7 @@ fn a_write_that_keeps_the_required_literal_in_a_directory_scoped_file_passes() {
 
 #[test]
 fn a_file_in_a_subdirectory_is_not_consulted_for_the_required_literal_either() {
-    // Non-recursive, mirroring `a_write_to_a_file_in_a_subdirectory_of_
-    // the_check_path_directory_is_not_blocked` above for this arm.
+    // Non-recursive, like `a_write_to_a_file_in_a_subdirectory_of_the_check_path_directory_is_not_blocked`.
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("docs")).unwrap();
     std::fs::create_dir(dir.path().join("docs").join("archive")).unwrap();
@@ -250,22 +241,20 @@ fn a_file_in_a_subdirectory_is_not_consulted_for_the_required_literal_either() {
 
 // ------------------------------------------- block, AbsentAll (set form), dir-anchored
 //
-// The `Dir`-anchored mirror of the "block, AbsentAll (set form)" section
-// above, over `dir_item_with_absent_all_check` - same three positions
-// (first/middle/last) plus the all-absent negative, proven again here
-// for `find_dir_content_violation` since it never shares an
-// implementation with `find_violation` beyond the common
-// `absent_literals`/`first_present_literal` helpers.
+// The `Dir`-anchored mirror of the "block, AbsentAll (set form)" tests of the
+// sibling files, over `dir_item_with_absent_all_check` - the same three
+// positions (first/middle/last) plus the all-absent negative, for
+// `find_dir_content_violation`, which shares only the `absent_literals` and
+// `first_present_literal` helpers with `find_violation`.
 
-/// Why: a `Dir`-anchored set-carrying rule never
-/// blocks at all, or blocks but reports the wrong literal when the FIRST
-/// one in the list is the one actually present.
+/// A `Dir`-anchored set-carrying rule blocks, and names the right literal when
+/// the first one in the list is the one present.
 #[test]
 fn a_dir_anchored_set_carrying_rule_blocks_on_the_first_literal_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("thor2")).unwrap();
     let items =
-        vec![dir_item_with_absent_all_check("d10", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
+        vec![dir_item_with_absent_all_check("set-first", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
     let content = "this text carries forbidden-one right here";
 
     let reason = find_dir_content_violation(&items, "thor2/probe-scratch.md", content, Some(dir.path()))
@@ -282,7 +271,7 @@ fn a_dir_anchored_set_carrying_rule_blocks_on_a_middle_literal_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("thor2")).unwrap();
     let items =
-        vec![dir_item_with_absent_all_check("d11", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
+        vec![dir_item_with_absent_all_check("set-middle", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
     let content = "this text carries forbidden-two right here";
 
     let reason = find_dir_content_violation(&items, "thor2/probe-scratch.md", content, Some(dir.path()))
@@ -300,7 +289,7 @@ fn a_dir_anchored_set_carrying_rule_blocks_on_the_last_literal_and_quotes_it() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("thor2")).unwrap();
     let items =
-        vec![dir_item_with_absent_all_check("d12", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
+        vec![dir_item_with_absent_all_check("set-last", "thor2", &["forbidden-one", "forbidden-two", "forbidden-three"])];
     let content = "this text carries forbidden-three right here";
 
     let reason = find_dir_content_violation(&items, "thor2/probe-scratch.md", content, Some(dir.path()))
@@ -316,7 +305,7 @@ fn a_dir_anchored_set_carrying_rule_blocks_on_the_last_literal_and_quotes_it() {
 fn a_dir_anchored_set_carrying_rule_whose_literals_are_all_absent_does_not_block() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("thor2")).unwrap();
-    let items = vec![dir_item_with_absent_all_check("d13", "thor2", &["forbidden-one", "forbidden-two"])];
+    let items = vec![dir_item_with_absent_all_check("set-none-present", "thor2", &["forbidden-one", "forbidden-two"])];
     let content = "this text carries none of the forbidden words";
 
     assert_eq!(find_dir_content_violation(&items, "thor2/probe-scratch.md", content, Some(dir.path())), None);
@@ -331,7 +320,7 @@ fn a_dir_anchored_set_carrying_rule_whose_literals_are_all_absent_does_not_block
 fn a_dir_anchored_set_carrying_rule_whose_check_cannot_run_does_not_block_and_is_recorded_as_stale() {
     let dir = tempfile::tempdir().unwrap();
     // "thor2" is deliberately never created.
-    let items = vec![dir_item_with_absent_all_check("d14", "thor2", &["forbidden-one", "forbidden-two"])];
+    let items = vec![dir_item_with_absent_all_check("set-stale", "thor2", &["forbidden-one", "forbidden-two"])];
     let content = "this text carries forbidden-one";
 
     assert_eq!(
@@ -342,7 +331,7 @@ fn a_dir_anchored_set_carrying_rule_whose_check_cannot_run_does_not_block_and_is
 
     let findings = stale_in_dir_content(&items, "thor2/probe-scratch.md", Some(dir.path()));
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].id, "d14");
+    assert_eq!(findings[0].id, "set-stale");
     assert_eq!(findings[0].outcome, StaleOutcome::Failed);
     assert!(findings[0].check.contains("must contain none of"), "{}", findings[0].check);
 }
