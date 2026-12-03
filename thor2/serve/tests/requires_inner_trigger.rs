@@ -14,6 +14,9 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 
 use std::path::{Path, PathBuf};
 
@@ -50,11 +53,6 @@ fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_input": {"command": command},
     });
     hook::hook(db).run(payload).stdout_ok()
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 #[test]

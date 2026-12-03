@@ -81,5 +81,6 @@ test = true
 
 [dev-dependencies]
 serve = { path = ".", features = ["test-support"] }
+model = { path = "../model", features = ["test-support"] }
 thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

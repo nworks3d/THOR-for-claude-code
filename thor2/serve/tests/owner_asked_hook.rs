@@ -16,6 +16,9 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 
 use std::path::PathBuf;
 
@@ -104,10 +107,6 @@ impl Fx {
         let store = EventStore::open_existing(&self.db()).unwrap();
         serve::owner_asked::passes(&store, 0, i64::MAX)
     }
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned()) == Some(serde_json::json!("block"))
 }
 
 fn quoting(command: &str, words: &str) -> String {

@@ -11,6 +11,9 @@ mod common;
 mod bash_payload;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 #[path = "common/rules.rs"]
 mod rules;
 
@@ -32,11 +35,6 @@ fn fixture(dir: &Path) -> PathBuf {
 
 fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
     hook::hook(db).run(bash_payload("s1", cwd, command)).stdout_ok()
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 #[test]

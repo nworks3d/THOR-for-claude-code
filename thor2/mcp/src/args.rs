@@ -11,7 +11,7 @@ use super::*;
 // literals themselves (which are often punctuation, such as an em dash or an ellipsis). See
 // `gate::build_check` for the CLI side, a repeatable `--check-literals` flag.
 
-#[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RememberArgs {
     /// Caller-chosen id, kept forever. Pick something short, stable and

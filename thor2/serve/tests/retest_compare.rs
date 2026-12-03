@@ -16,6 +16,9 @@ use register::register_project as register;
 mod serve_bin;
 #[path = "common/git.rs"]
 mod git;
+#[path = "common/legacy.rs"]
+mod legacy_item;
+use legacy_item::legacy;
 
 use serve_bin::serve_command;
 
@@ -23,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use model::item::{Binding, Check, Item, Severity, TargetKind};
-use model::store::{CurrentVerdict, RecordedVerdict, TrialCorpus, TrialDisputes, TrialFields};
+use model::store::{CurrentVerdict, RecordedVerdict, TrialFields};
 use thor_core::event_store::{EventKind, EventStore};
 
 /// A real checkout named `name` under `root`, with `README.md` committed. Git
@@ -47,40 +50,10 @@ fn command(value: &str) -> Binding {
     Binding::Target { kind: TargetKind::Command, value: value.to_string() }
 }
 
-/// A rule written straight into the log, the way an older store holds it: no
-/// trial record, so no verdict yet.
-fn legacy(store: &mut EventStore, item: &Item) {
-    let body = serde_json::to_string(item).unwrap();
-    store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
-}
-
 /// A rule written into the log with a verdict an older build decided: its
 /// trial record claims `verdict` and names `matcher_rev`.
 fn decided_long_ago(store: &mut EventStore, item: &Item, verdict: RecordedVerdict, matcher_rev: &str) {
-    let fields = TrialFields {
-        v: model::store::TRIAL_RECORD_VERSION,
-        fingerprint: model::store::fingerprint(item),
-        root: None,
-        project: model::normalize::normalize_project(item.project.as_deref()),
-        head_commit: None,
-        candidates: Vec::new(),
-        attempts: Vec::new(),
-        corpus: TrialCorpus { reached: 0, whole_hits: 0, cut: 0, stopped_forcing: Vec::new() },
-        clean_failed: Vec::new(),
-        disputes: TrialDisputes { legitimate_calls: Vec::new(), may_change: Vec::new() },
-        accept_refusing: Vec::new(),
-        history: Vec::new(),
-        pending: None,
-        a4: Vec::new(),
-        verdict,
-        evidence: Vec::new(),
-        uncommitted: false,
-        parent_rev: None,
-        file_blob: None,
-        a4_old_stock: None,
-        unreached: None,
-        matcher_rev: Some(matcher_rev.to_string()),
-    };
+    let fields = TrialFields { matcher_rev: Some(matcher_rev.to_string()), ..TrialFields::fixture(item, verdict) };
     let body = model::store::canonical_body(item).unwrap();
     let body = format!("{},\"teeth_trial\":{}}}", &body[..body.len() - 1], serde_json::to_string(&fields).unwrap());
     store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();

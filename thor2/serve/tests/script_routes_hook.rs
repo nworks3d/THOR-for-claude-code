@@ -11,6 +11,9 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 #[path = "common/rules.rs"]
 mod rules;
 
@@ -102,10 +105,6 @@ fn json(out: &str) -> serde_json::Value {
 
 fn context(out: &str) -> String {
     json(out)["hookSpecificOutput"]["additionalContext"].as_str().map(str::to_string).unwrap_or_default()
-}
-
-fn blocked(out: &str) -> bool {
-    json(out).get("decision") == Some(&serde_json::json!("block"))
 }
 
 fn flat(path: &Path) -> String {

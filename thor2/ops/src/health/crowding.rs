@@ -40,10 +40,10 @@ pub(crate) struct Probe {
 /// Probes anchors the way the runtime would serve them (`serve_with_decay`),
 /// for the crowding report.
 ///
-/// A store with hundreds of anchors needs thousands of probes, and almost none of
-/// that cost is ranking: a probe reads and parses its candidate pool and builds its
-/// input by parsing the command or path, and neither depends on the project being
-/// probed. The pool depends only on the input's moments and
+/// Every anchor of the store is probed, so the cost of one probe is paid once per
+/// anchor, and almost none of that cost is ranking: a probe reads and parses its
+/// candidate pool and builds its input by parsing the command or path, and neither
+/// depends on the project being probed. The pool depends only on the input's moments and
 /// target kinds (`live::candidate_pool_key`) and the input only on the anchor,
 /// so each is built once and reused. The ranking is `serve_from_candidates`,
 /// the same code `serve_with_decay` runs.

@@ -14,6 +14,11 @@ anyhow = "1.0"
 thiserror = "1.0"
 clap = { version = "4", features = ["derive"] }
 
+[features]
+# Fixture constructors that only the tests of other crates use. Those crates
+# switch it on in their dev-dependencies, so none of it is in a normal build.
+test-support = []
+
 [dev-dependencies]
 thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

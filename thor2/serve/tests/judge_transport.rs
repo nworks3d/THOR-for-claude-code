@@ -3,7 +3,8 @@
 //! fixture only, `serve/src/bin/fake_judge.rs` - never a real judge). Pure
 //! parsing/config logic already has its own unit tests in
 //! `serve/src/judge.rs`; this file proves the things only a real external
-//! process can prove: a genuine timeout, a genuine unparseable answer, and -
+//! process can prove: a genuine timeout, a genuine unparseable answer, an
+//! answer that is not UTF-8, a command that exits before it reads its prompt, and -
 //! critically - that the judge is never even started at UserPromptSubmit.
 //!
 //! `serve/tests/capture_guard_hook.rs` covers the end-to-end wiring (including a judge BLOCK verdict actually blocking, and a paid debt
@@ -182,4 +183,69 @@ fn a_paid_debt_skips_the_judge_call_entirely() {
     let stop_out = run_hook(&db, &stop_payload("s1"));
     assert!(stop_out.trim().is_empty(), "a paid debt must not block: {stop_out}");
     assert!(!sentinel.exists(), "a paid debt must skip the judge call entirely, saving the round trip");
+}
+
+/// Points the judge at a command that prints the file `answer` byte for byte: `cat` on a Unix
+/// system, `type` of `cmd` on Windows. `fake_judge` only prints text, so a raw byte answer needs
+/// another command; both read nothing from stdin and are not killed by the timeout.
+fn file_judge_config(dir: &Path, answer: &Path) {
+    let (command, args): (&str, Vec<&str>) =
+        if cfg!(windows) { ("cmd", vec!["/c", "type", answer.to_str().unwrap()]) } else { ("cat", vec![answer.to_str().unwrap()]) };
+    let config = serde_json::json!({ "command": command, "args": args, "timeout_ms": 5000 });
+    std::fs::write(dir.join("guard-judge-config.json"), config.to_string()).unwrap();
+}
+
+/// A judge whose answer is a perfectly readable BLOCK verdict but carries one byte that is not
+/// UTF-8 is "no verdict": the transport never guesses at the rest, so the turn is not held. The
+/// same answer without that byte holds the stop, so the empty output below is the byte's doing
+/// and not a judge that was never reached.
+#[test]
+fn a_judge_answer_that_is_not_utf8_never_blocks() {
+    let verdict = b"VERDICT: BLOCK
+JUSTIFICATION: from now on always run the linter first
+";
+
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    let answer = dir.path().join("answer.bin");
+    std::fs::write(&answer, verdict).unwrap();
+    file_judge_config(dir.path(), &answer);
+    run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
+    let control = run_hook(&db, &stop_payload("s1"));
+    assert!(control.contains(r#""decision":"block""#), "control: the same answer in plain UTF-8 must hold the stop: {control}");
+
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    let answer = dir.path().join("answer.bin");
+    let mut bytes = verdict.to_vec();
+    bytes.push(0xFF);
+    std::fs::write(&answer, bytes).unwrap();
+    file_judge_config(dir.path(), &answer);
+    run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
+    let stop_out = run_hook(&db, &stop_payload("s1"));
+    assert!(stop_out.trim().is_empty(), "an answer that is not UTF-8 must never block turn end: {stop_out}");
+}
+
+/// A judge that exits before it reads its prompt cannot take it: the write into its closed stdin
+/// fails (the prompt is far larger than a pipe holds, so the failure does not depend on timing),
+/// the transport kills what is left and reports no verdict, and the turn is not held. The judge
+/// here would answer BLOCK if it ever got as far as reading: `--version` makes `fake_judge`
+/// print its version and return first.
+#[test]
+fn a_judge_that_exits_before_reading_its_prompt_never_blocks() {
+    let prompt = format!("from now on always run the linter first {}", "x".repeat(2_000_000));
+
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    judge_config(dir.path(), &["block", "from now on always run the linter first"], 5000);
+    run_hook(&db, &prompt_payload("s1", dir.path(), &prompt));
+    let control = run_hook(&db, &stop_payload("s1"));
+    assert!(control.contains(r#""decision":"block""#), "control: a judge that reads the long prompt and says BLOCK must hold the stop: {control}");
+
+    let dir = fixture();
+    let db = dir.path().join("thor.db");
+    judge_config(dir.path(), &["--version", "block", "from now on always run the linter first"], 5000);
+    run_hook(&db, &prompt_payload("s1", dir.path(), &prompt));
+    let stop_out = run_hook(&db, &stop_payload("s1"));
+    assert!(stop_out.trim().is_empty(), "a judge that never read its prompt must never block turn end: {stop_out}");
 }

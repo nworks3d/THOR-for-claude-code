@@ -199,6 +199,38 @@ pub struct TrialFields {
     pub matcher_rev: Option<String>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
+impl TrialFields {
+    /// A trial record body for `item` with `verdict` and nothing else recorded: no checkout,
+    /// no attempts, no evidence, no corpus. A test sets the one field it is about.
+    pub fn fixture(item: &Item, verdict: RecordedVerdict) -> Self {
+        Self {
+            v: TRIAL_RECORD_VERSION,
+            fingerprint: fingerprint(item),
+            root: None,
+            project: crate::normalize::normalize_project(item.project.as_deref()),
+            head_commit: None,
+            candidates: Vec::new(),
+            attempts: Vec::new(),
+            corpus: TrialCorpus { reached: 0, whole_hits: 0, cut: 0, stopped_forcing: Vec::new() },
+            clean_failed: Vec::new(),
+            disputes: TrialDisputes { legitimate_calls: Vec::new(), may_change: Vec::new() },
+            accept_refusing: Vec::new(),
+            history: Vec::new(),
+            pending: None,
+            a4: Vec::new(),
+            verdict,
+            evidence: Vec::new(),
+            uncommitted: false,
+            parent_rev: None,
+            file_blob: None,
+            a4_old_stock: None,
+            unreached: None,
+            matcher_rev: None,
+        }
+    }
+}
+
 /// THE OLD-STOCK EXEMPTION, in one value: an OLD contains check - one that stood on
 /// the rule, with its text and anchors, at the A4 cutoff (`a4_cutoff`) and
 /// that nothing changed since - whose text does not name its literal. THOR's

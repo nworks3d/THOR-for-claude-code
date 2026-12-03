@@ -466,27 +466,14 @@ async fn remember_of_a_rule_gets_no_proposal() {
 /// `anchor` and carrying no reason tag.
 fn force_push_rule(id: &str, anchor: &str) -> RememberArgs {
     RememberArgs {
-        because: None,
-        new_collection_named_by_owner: None,
-        legitimate_calls: vec![],
-        may_change: vec![],
-        accept_refusing: vec![],
         id: id.to_string(),
         kind: "rule".to_string(),
         text: "never force-push with --force".to_string(),
         severity: Some("irreversible".to_string()),
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("a force-push lands with no incident".to_string()),
         check_kind: Some("forbidden".to_string()),
-        check_path: None,
-        check_literal: None,
         check_literals: vec!["--force".to_string()],
-        check_exempt: vec![],
-        moments: vec![],
         targets: vec![TargetArg { kind: "command".to_string(), value: anchor.to_string() }],
-        always: false,
+        ..Default::default()
     }
 }

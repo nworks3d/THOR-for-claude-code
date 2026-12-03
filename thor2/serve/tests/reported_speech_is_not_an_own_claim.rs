@@ -10,6 +10,9 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 
 use std::path::Path;
 
@@ -39,11 +42,6 @@ fn fixture(dir: &Path) -> std::path::PathBuf {
     thor_core::event_store::EventStore::new(&db).unwrap();
     std::fs::write(dir.join("guard-response-rulebook.json"), RULEBOOK).unwrap();
     db
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 /// THE EXACT ANSWER that was held, and its English twin: another party's
