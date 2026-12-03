@@ -20,7 +20,7 @@ pub fn recent_in_project(db: &std::path::Path, project: Option<&str>, now_unix: 
 /// so the other lines of a start never change which rules are shown. `None`
 /// when no standing rule applies.
 pub fn render_for_project(ctx: &DoctorStart, db: &std::path::Path, project: Option<&str>, now_unix: i64) -> Option<Rendered> {
-    let (items, _) = split_for_session_start(crate::decay::retain_live(select(&ctx.candidates, project), &ctx.decay), false);
+    let (items, _) = split_for_session_start(select(&ctx.candidates, project), false);
     let recent = recent_in_project(db, project, now_unix);
     render_within_ranked(&items, model::item::standing_limit_for(project), &recent)
 }
@@ -83,15 +83,14 @@ pub fn fit_extras(rules_len: usize, extras: Vec<String>) -> Vec<String> {
 }
 
 /// What doctor reads ONCE per run for every project it measures: the standing
-/// rules' candidates and the decay state. Nothing is recorded or started.
+/// rules' candidates. Nothing is recorded or started.
 pub struct DoctorStart {
     candidates: Vec<LiveItem>,
-    decay: crate::decay::DecayContext,
 }
 
 impl DoctorStart {
     pub fn load(store: &thor_core::event_store::EventStore, _db: &std::path::Path) -> Self {
-        DoctorStart { candidates: crate::live::always_candidates(store), decay: crate::decay::DecayContext::load(store) }
+        DoctorStart { candidates: crate::live::always_candidates(store) }
     }
 }
 

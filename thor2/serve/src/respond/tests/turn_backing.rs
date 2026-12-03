@@ -19,8 +19,7 @@ fn transcript_with_commands(commands: &[&str]) -> String {
             r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","name":"Bash","input":{{"command":"{c}"}}}}]}}}}"#
         ));
     }
-    lines.join("
-")
+    lines.join("\n")
 }
 
 /// THE DEFECT: "Gecontroleerd: de syntaxcontrole is geslaagd" after a
@@ -81,8 +80,7 @@ fn only_the_current_turns_commands_are_read() {
         r#"{"type":"user","message":{"role":"user","content":"tweede vraag"}}"#,
         r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"a"}},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#,
     ]
-    .join("
-");
+    .join("\n");
     // The earlier turn's `cargo test` is not read; this turn's Read shows as a marker.
     assert_eq!(turn_commands(&transcript), vec!["[tool] Read a".to_string(), "ls".to_string()]);
 }

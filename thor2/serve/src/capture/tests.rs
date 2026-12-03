@@ -704,3 +704,15 @@ fn ignored_rules_reads_both_rulebooks_beside_the_store() {
         "[THOR] Rule c1 in guard-capture-rulebook.json is ignored, because its tier is missing or is neither block nor warn."
     );
 }
+
+/// The wide trigger set an owner can copy over `guard-capture-rulebook.json` is a real, loadable
+/// rulebook: every entry is kept and it triggers on more phrases than the compiled-in narrow one.
+#[test]
+fn the_wide_trigger_example_is_a_loadable_rulebook_wider_than_the_default() {
+    let wide = include_str!("../../../guard-capture-trigger-wide.example.json");
+    let (rules, dropped) = parse_rulebook_checked(wide);
+    assert!(dropped.is_empty(), "{dropped:?}");
+    let phrases = |rules: &[CaptureRule]| rules.iter().map(|r| r.any_of.len()).sum::<usize>();
+    let narrow = parse_rulebook(NARROW_TRIGGER_DEFAULT);
+    assert!(!rules.is_empty() && phrases(&rules) > phrases(&narrow), "{} vs {}", phrases(&rules), phrases(&narrow));
+}

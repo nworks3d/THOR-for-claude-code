@@ -78,8 +78,7 @@ pub fn owner_prompt_of(entry: &Value) -> Option<String> {
         // is not the owner typing, even beside a block he did type.
         .filter(|t| crate::prompt::is_owners_own_text(t))
         .collect::<Vec<_>>()
-        .join("
-");
+        .join("\n");
     // A content array with no plain text block at all (a pure tool_result
     // turn) is not something the owner typed.
     (!text.trim().is_empty()).then_some(text)

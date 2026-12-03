@@ -57,6 +57,14 @@ pub fn broad_place(home: &Path, dir: &Path) -> Option<String> {
     broad_place_with(home, dir, cfg!(windows))
 }
 
+/// Whether `file` is a loose file: one that still exists and sits straight in a broad folder (the
+/// home folder, Desktop, Documents, Downloads). A file that is gone is not loose any more: it was
+/// moved or deleted. A drive root is never a place for the person's files, so it does not count.
+pub(crate) fn is_loose_file(home: &Path, file: &WrittenFile) -> bool {
+    let parent = Path::new(&file.path).parent().map(Path::to_path_buf).unwrap_or_default();
+    file.exists && broad_place(home, &parent).is_some_and(|place| place != "drive root")
+}
+
 /// `broad_place` with the system's case answer given (see `norm_with`). The
 /// home folder is an identity question; the folder names are recognised in any case.
 pub fn broad_place_with(home: &Path, dir: &Path, system_folds_case: bool) -> Option<String> {

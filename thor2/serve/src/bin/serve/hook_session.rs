@@ -49,12 +49,11 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     }
 
     let candidates = serve::live::always_candidates(&store);
-    let decay = DecayContext::load(&store);
     // A headless session (`claude -p`) is not served what is written for
     // the owner's interactive chat (`session_start::INTERACTIVE_ONLY_TAG`).
     let kind = session_kind(&payload);
     let (items, left_out) = session_start::split_for_session_start(
-        serve::decay::retain_live(session_start::select(&candidates, folder_project.as_deref()), &decay),
+        session_start::select(&candidates, folder_project.as_deref()),
         kind.headless,
     );
     if !no_record {
@@ -171,10 +170,8 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     // all (it is the pinned `Always` block, not a reaction to a real
     // command or write) - empty is the honest answer, never a guess
     // dressed up as advice for every item shown.
-    match decay_notice(&store, db_path, session_cwd.as_deref()) {
-        Some(notice) => Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts: Vec::new() }),
-        None => Some(HookOutput::Context { event_name, block, verdicts: Vec::new() }),
-    }
+    let for_assistant = decay_notice(&store, db_path, session_cwd.as_deref());
+    Some(decay_output(event_name, block, for_assistant, serve::plan::reply_language(db_path).as_deref()))
 }
 
 /// The UserPromptSubmit event: what the memory has for the owner's typed prompt.
@@ -307,9 +304,8 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
     let eval_note = {
         serve::trace::point("prompt: before the overflow pins");
         let overflow = serve::live::always_candidates(&store);
-        let decay = DecayContext::load(&store);
         let (items, _) = session_start::split_for_session_start(
-            serve::decay::retain_live(session_start::select_overflow(&overflow, folder_project.as_deref()), &decay),
+            session_start::select_overflow(&overflow, folder_project.as_deref()),
             session_kind(&payload).headless,
         );
         let fresh = serve::repeat::unseen(db_path, &reader, &items);

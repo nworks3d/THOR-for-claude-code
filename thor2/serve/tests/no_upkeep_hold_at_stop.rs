@@ -209,7 +209,7 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
             &["trigger-00".to_string()],
         );
     }
-    let counts = serve::usefulness::served_since_last_verdict(&store);
+    let counts = serve::usefulness::served_since_last_verdict(&store).unwrap();
     assert_eq!(counts.get("trigger-00"), Some(&(AFTER + 1)), "AFTER sessions plus s2, however often each one was shown it");
     drop(store);
     assert_eq!(judgement_list(&db, "s2"), vec!["trigger-00".to_string()]);
@@ -244,7 +244,7 @@ fn a_fact_counts_once_per_session_toward_the_verdict_it_owes() {
             std::slice::from_ref(&id),
         );
     }
-    assert_eq!(serve::usefulness::served_since_last_verdict(&store).get(&id), Some(&1));
+    assert_eq!(serve::usefulness::served_since_last_verdict(&store).unwrap().get(&id), Some(&1));
     drop(store);
     assert!(judgement_list(&db3, "only").is_empty(), "sixty showings in one session are one session");
 }

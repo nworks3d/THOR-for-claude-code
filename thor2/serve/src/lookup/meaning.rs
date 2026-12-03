@@ -61,7 +61,7 @@ pub(crate) struct MeaningSetup {
 /// assembly rather than re-deriving it.
 #[cfg(feature = "semantic")]
 pub(crate) fn resolve_meaning_setup(
-    store: &EventStore,
+    candidates: &[LookupHit],
     vectors_path: &Path,
     model_dir: Option<&Path>,
     query: &str,
@@ -90,10 +90,10 @@ pub(crate) fn resolve_meaning_setup(
     // text search correctly held back could walk straight back in through the
     // meaning door - a filter with a second entrance is not a filter.
     let today = today();
-    let sem_candidates: Vec<_> = live_items(store)
-        .into_iter()
-        .filter(|li| li.item.kind != Kind::Lookup && !already.contains(li.id.as_str()))
-        .filter(|li| !is_expired(&li.item, &today))
+    let sem_candidates: Vec<&LookupHit> = candidates
+        .iter()
+        .filter(|c| !already.contains(c.id.as_str()))
+        .filter(|c| !is_expired(&c.item, &today))
         .collect();
 
     // One vector fetch covering BOTH the literal hits (to reorder them by
@@ -116,8 +116,8 @@ pub(crate) fn resolve_meaning_setup(
     for h in text_hits {
         by_id.insert(h.id.clone(), LookupHit { id: h.id.clone(), item: h.item.clone() });
     }
-    for li in sem_candidates {
-        by_id.insert(li.id.clone(), LookupHit { id: li.id, item: li.item });
+    for c in sem_candidates {
+        by_id.insert(c.id.clone(), c.clone());
     }
 
     // Text for the BM25 leg of the literal-hit reorder: item TEXT ONLY, not tags (joining tags in
@@ -166,7 +166,7 @@ pub fn search_best_effort_cached(
     embedder_cache: &mut Option<crate::embed::Embedder>,
 ) -> Vec<LookupHit> {
     let leg = literal_leg(store, query);
-    let Some(setup) = resolve_meaning_setup(store, vectors_path, model_dir, query, leg.ranked(), embedder_cache) else {
+    let Some(setup) = resolve_meaning_setup(&leg.candidates, vectors_path, model_dir, query, leg.ranked(), embedder_cache) else {
         return leg.into_hits();
     };
 

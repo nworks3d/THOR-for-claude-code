@@ -55,8 +55,12 @@ pub(crate) fn not_started_in_a_stale_session(stale_line: &str) -> String {
 /// come out FALSE. Both accumulate while nobody is writing, which is
 /// exactly when no gate is watching.
 ///
-/// The scan runs once a day, however it ends: a stamp file beside the store is written after
-/// it, so a healthy project is not scanned at every session start either.
+/// The scan runs once a day PER PROJECT, however it ends: `DECAY_NOTICE_FILE` beside the store
+/// holds the day of each project's last scan, written after it, so a healthy project is not
+/// scanned at every session start either and another project's scan never silences this one.
+///
+/// What comes back is the text for the ASSISTANT (the counts and the repair steps with the doctor
+/// command): the person's own line is `decay_output`'s.
 ///
 /// Silent on every failure: no checkout, no git root, an unreadable stamp, a check that cannot
 /// run - all of it means no notice, never a guess and never an error on this channel.
@@ -65,9 +69,10 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     let root = project::git_root(cwd).or_else(|| project::plain_root(cwd))?;
     let project = project::resolve_project(&root)?;
 
-    let stamp = thor_core::sidecar::beside(db, "decay-notice.stamp");
+    let stamp = thor_core::sidecar::beside(db, DECAY_NOTICE_FILE);
     let today = time::now_iso8601().get(..10)?.to_string();
-    if std::fs::read_to_string(&stamp).ok().map(|s| s.trim().to_string()) == Some(today.clone()) {
+    let scanned_today = |days: &mut std::collections::BTreeMap<String, String>| days.get(&project) == Some(&today);
+    if serve::store_dir::update_json(&stamp, scanned_today).unwrap_or(false) {
         return None;
     }
 
@@ -128,7 +133,9 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     // Clear first, and BEFORE the early return below: a scan that finds
     // everything healthy is exactly the scan that has something to retract.
     pre_tool_guard::fold_into_stale_sidecar(store, db, &found, &scanned_ids);
-    let stamped = serve::store_dir::write(&stamp, &today);
+    let stamped = serve::store_dir::update_json(&stamp, |days: &mut std::collections::BTreeMap<String, String>| {
+        days.insert(project.clone(), today.clone());
+    });
     if dead == 0 && failing == 0 {
         return None;
     }
@@ -137,7 +144,26 @@ pub(crate) fn decay_notice(store: &EventStore, db: &Path, cwd: Option<&Path>) ->
     let doctor = sibling("doctor").unwrap_or_else(|| PathBuf::from("doctor"));
     let checkouts = root.parent().unwrap_or(&root);
     Some(format!(
-        "[THOR] Some of what THOR remembers may be out of date. {project}: {dead} note(s) point at a file that has moved or gone, and {failing} no longer match the files. Nothing is broken; just ask your assistant to tidy the memory. (For your assistant: run `\"{}\" --db \"{}\" --checkouts \"{}\"` to see each one on the decay line, then repair per id with revise when the file moved or retract when the fact went with it. That report counts EVERY project under the checkouts directory, so its numbers are larger than this line's, which counts only {project}.)",
+        "[THOR] Some of what THOR remembers may be out of date. {project}: {dead} note(s) point at a file that has moved or gone, and {failing} no longer match the files. Nothing is broken. The person was told in one plain sentence to ask you to tidy the memory; do it when they ask. Run `\"{}\" --db \"{}\" --checkouts \"{}\"` to see each one on the decay line, then repair per id with revise when the file moved or retract when the fact went with it. That report counts EVERY project under the checkouts directory, so its numbers are larger than this line's, which counts only {project}.",
         doctor.display(), db.display(), checkouts.display()
     ))
+}
+
+/// The state file of the once-a-day scan: the day of each project's last scan.
+pub(crate) const DECAY_NOTICE_FILE: &str = "decay-notice.json";
+
+/// The SessionStart output of `decay_notice`: the person gets ONE short sentence in the
+/// recorded language, with no command and no path; the assistant gets the whole text.
+pub(crate) fn decay_output(event_name: String, block: String, for_assistant: Option<String>, language: Option<&str>) -> HookOutput {
+    match for_assistant {
+        Some(text) => HookOutput::ContextWithNotice {
+            event_name,
+            block: format!("{block}
+
+{text}"),
+            notice: serve::person_line::line(serve::person_line::Hold::NotesDecayed, language).to_string(),
+            verdicts: Vec::new(),
+        },
+        None => HookOutput::Context { event_name, block, verdicts: Vec::new() },
+    }
 }

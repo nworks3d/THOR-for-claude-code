@@ -96,6 +96,16 @@ pub struct StoreStatus {
     pub semantic_search: String,
 }
 
+impl StoreStatus {
+    /// The never-fired count as a reader sees it: the number, or why it could not be counted.
+    pub fn never_fired_text(&self) -> String {
+        match &self.delivery_log_error {
+            Some(why) => format!("could not be checked, the delivery log could not be read ({why})"),
+            None => self.declared_never_fired.to_string(),
+        }
+    }
+}
+
 /// Fold `live_items` into per-kind counts, plus the audit crate's own
 /// never-fired count, the decay count, and how many fireable items still
 /// have no falsifier. Fails open like every other reader on this boundary: a broken log yields
@@ -203,6 +213,17 @@ mod tests {
         assert!(status.counts.iter().all(|row| row.count == 0));
         assert_eq!(status.fireable_total, 0);
         assert_eq!(status.declared_never_fired, 0);
+    }
+
+    #[test]
+    fn an_unreadable_delivery_log_is_named_instead_of_counted_as_zero() {
+        let mut db = EventStore::in_memory().unwrap();
+        db.conn_mut().execute_batch("DROP TABLE event").unwrap();
+        let status = store_status(&db);
+        assert!(status.delivery_log_error.is_some());
+        assert!(status.never_fired_text().contains("could not be checked"), "{}", status.never_fired_text());
+        let readable = store_status(&EventStore::in_memory().unwrap());
+        assert_eq!(readable.never_fired_text(), "0");
     }
 
     #[test]

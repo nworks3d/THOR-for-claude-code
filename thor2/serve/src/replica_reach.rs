@@ -1,10 +1,8 @@
 //! Does THOR's copy on the other machine answer at all?
 //!
-//! Why: On the machine that holds a user's
-//! read-only copy rebooted after an automatic update and its encrypted data
-//! folder stayed locked, so the copy's containers could not start. The phone
-//! and laptop connection was dead for eleven hours and nothing said so in
-//! plain words: the ship line only blamed the scheduled task.
+//! The machine that holds a read-only copy can stop answering, for example after a restart that
+//! leaves its encrypted data folder locked, so the copy's containers cannot start. Nothing else
+//! says so in plain words: the ship line only blames the scheduled task. This names the dead copy.
 //!
 //! `sync ship` records the receiver URL it was given in a tiny sidecar beside
 //! the store (`sync-ship-target.json`, same shape as the other sidecars: one

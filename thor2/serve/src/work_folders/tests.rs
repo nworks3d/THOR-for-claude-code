@@ -615,6 +615,19 @@ fn doctor_says_nothing_without_settings() {
 }
 
 #[test]
+fn doctor_says_when_the_settings_file_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    for bad in ["not json", "[]", ""] {
+        write_settings(&db, bad);
+        let lines = doctor_lines(&db, NOW, DOCTOR_READ_LIMIT, &READERS);
+        assert_eq!(lines.notes.len(), 1, "{bad}: {lines:?}");
+        assert!(lines.notes[0].contains("could not be read"), "{bad}: {lines:?}");
+        assert!(lines.detail[0].contains("settings file could not be read"), "{bad}: {lines:?}");
+    }
+}
+
+#[test]
 fn doctor_has_a_note_for_what_needs_a_look_and_a_detail_line_for_each_folder() {
     let dir = tempfile::tempdir().unwrap();
     let (db, temp, tools) = configured(dir.path());

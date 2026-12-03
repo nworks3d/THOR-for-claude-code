@@ -458,8 +458,7 @@ fn a_recommending_word_opening_the_clause_covers_its_first_span() {
 fn d9_a_fragment_of_the_anchor_path_derives_no_contains_tooth() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("README.md", "README
-the password is in Keyvault
-")], true);
+the password is in Keyvault\n")], true);
     fx.register("beta", &beta);
     let item = rule(
         "pw",

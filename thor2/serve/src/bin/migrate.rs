@@ -17,7 +17,7 @@ use thor_core::event_store::EventStore;
 struct Cli {
     /// Path to the target event-log database. Created if it does not exist;
     /// a rerun against an existing one is safe - an item already present is
-    /// skipped, never re-declared (see serve::migrate::already_migrated).
+    /// skipped, never re-declared.
     #[arg(long)]
     db: PathBuf,
     /// Path to the JSONL export (one item per line).

@@ -134,7 +134,10 @@ pub fn carry_over(db: &Path, project: &str, session: &str, now: i64, tip_before:
 /// session of the project, or that did not fit under the cap, is counted
 /// store-wide, asked of no report and needs nothing now. The list is computed as the start computes it.
 pub fn verdict_list_words(store: &EventStore, project: &str, session_id: &str) -> String {
-    let (_, owed_in_project) = crate::usefulness::judgement_debt_counts(store, Some(project));
+    let owed_in_project = match crate::usefulness::judgement_debt_counts(store, Some(project)) {
+        Ok((_, in_project)) => in_project,
+        Err(error) => return format!("The verdict list could not be counted: the log could not be read ({error})."),
+    };
     let started_seq = match store.log_tip() {
         Ok(tip) => tip,
         Err(e) => return format!("The verdict list could not be counted: the log could not be read ({e})."),

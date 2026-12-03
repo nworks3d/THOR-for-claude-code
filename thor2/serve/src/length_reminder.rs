@@ -1,7 +1,6 @@
 //! THE LENGTH REMINDER ON EVERY PROMPT THE OWNER TYPES.
 //!
-//! The
-//! reply guard's length rule holds a reply over the limit, and the assistant
+//! The reply guard's length rule holds a reply over the limit, and the assistant
 //! then writes the whole answer a second time, so the owner reads it twice. A
 //! Stop runs after the reply, so the guard cannot warn first. What can be done
 //! is to say the limit to the assistant BEFORE it writes: one short line in the

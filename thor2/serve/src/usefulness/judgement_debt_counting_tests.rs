@@ -41,8 +41,8 @@ fn the_judgement_numbers_are_the_owners() {
 #[test]
 fn an_empty_store_owes_nothing_anywhere() {
     let store = EventStore::in_memory().unwrap();
-    assert_eq!(judgement_debt_counts(&store, None), (0, 0));
-    assert_eq!(judgement_debt_counts(&store, Some("thor")), (0, 0));
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (0, 0));
+    assert_eq!(judgement_debt_counts(&store, Some("thor")).unwrap(), (0, 0));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn firing_under_the_threshold_owes_nothing() {
     let mut store = EventStore::in_memory().unwrap();
     declare(&mut store, "rarely", None);
     serve_n(&mut store, "rarely", JUDGEMENT_DEBT_AFTER - 1);
-    assert_eq!(judgement_debt_counts(&store, None), (0, 0));
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (0, 0));
 }
 
 #[test]
@@ -58,9 +58,9 @@ fn a_global_item_counts_toward_every_project() {
     let mut store = EventStore::in_memory().unwrap();
     declare(&mut store, "global-owed", None);
     serve_n(&mut store, "global-owed", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(judgement_debt_counts(&store, Some("thor")), (1, 1));
-    assert_eq!(judgement_debt_counts(&store, Some("acme")), (1, 1));
-    assert_eq!(judgement_debt_counts(&store, None), (1, 1));
+    assert_eq!(judgement_debt_counts(&store, Some("thor")).unwrap(), (1, 1));
+    assert_eq!(judgement_debt_counts(&store, Some("acme")).unwrap(), (1, 1));
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (1, 1));
 }
 
 #[test]
@@ -69,11 +69,11 @@ fn a_project_scoped_item_counts_only_for_its_own_checkout() {
     declare(&mut store, "acme-owed", Some("acme"));
     serve_n(&mut store, "acme-owed", JUDGEMENT_DEBT_AFTER);
     assert_eq!(
-        judgement_debt_counts(&store, Some("thor")),
+        judgement_debt_counts(&store, Some("thor")).unwrap(),
         (1, 0),
         "store-wide sees it, a different checkout's project does not"
     );
-    assert_eq!(judgement_debt_counts(&store, Some("acme")), (1, 1));
+    assert_eq!(judgement_debt_counts(&store, Some("acme")).unwrap(), (1, 1));
 }
 
 #[test]
@@ -81,9 +81,9 @@ fn a_retracted_item_never_inflates_either_count() {
     let mut store = EventStore::in_memory().unwrap();
     declare(&mut store, "gone", None);
     serve_n(&mut store, "gone", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(judgement_debt_counts(&store, None), (1, 1), "fixture sanity: owed while live");
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (1, 1), "fixture sanity: owed while live");
     model::store::retract(&mut store, "t", "t", "t", "gone", "no longer needed", None).unwrap();
-    assert_eq!(judgement_debt_counts(&store, None), (0, 0), "a dead item is not a debt");
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (0, 0), "a dead item is not a debt");
 }
 
 #[test]
@@ -91,14 +91,14 @@ fn a_verdict_pays_down_the_store_wide_count() {
     let mut store = EventStore::in_memory().unwrap();
     declare(&mut store, "settled", None);
     serve_n(&mut store, "settled", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(judgement_debt_counts(&store, None).0, 1);
+    assert_eq!(judgement_debt_counts(&store, None).unwrap().0, 1);
     // A verdict from the command line pays nothing...
     crate::mark::record_useful(&mut store, "s", "s", "t", "2026-09-08T00:00:00Z", "settled", None).unwrap();
-    assert_eq!(judgement_debt_counts(&store, None).0, 1);
+    assert_eq!(judgement_debt_counts(&store, None).unwrap().0, 1);
     // ... one made through an attested THOR call does.
     let root = tempfile::tempdir().unwrap();
     crate::attest::fixture::attested_mark(&mut store, root.path(), crate::attest::fixture::SESSION, "settled", false, "toolu_S");
-    assert_eq!(judgement_debt_counts(&store, None).0, 0);
+    assert_eq!(judgement_debt_counts(&store, None).unwrap().0, 0);
 }
 
 // ------------------------------------------------- judgement_debt_named
@@ -116,7 +116,7 @@ fn named_list_contains_exactly_the_items_over_threshold_for_this_checkout_sorted
     declare(&mut store, "loud-debt", Some("thor"));
     serve_n(&mut store, "loud-debt", JUDGEMENT_DEBT_AFTER + 5);
 
-    let named = judgement_debt_named(&store, Some("thor"));
+    let named = judgement_debt_named(&store, Some("thor")).unwrap();
     let ids: Vec<&str> = named.iter().map(|i| i.id.as_str()).collect();
     assert_eq!(ids, vec!["loud-debt", "quiet-debt"], "under-threshold item must be absent: {ids:?}");
     assert_eq!(named[0].count, JUDGEMENT_DEBT_AFTER + 5);
@@ -133,10 +133,10 @@ fn named_list_excludes_an_item_owed_only_to_another_project() {
     declare(&mut store, "acme-owed", Some("acme"));
     serve_n(&mut store, "acme-owed", JUDGEMENT_DEBT_AFTER);
 
-    let for_thor = judgement_debt_named(&store, Some("thor"));
+    let for_thor = judgement_debt_named(&store, Some("thor")).unwrap();
     assert!(for_thor.is_empty(), "a different checkout's project must not see it named: {for_thor:?}");
 
-    let for_acme = judgement_debt_named(&store, Some("acme"));
+    let for_acme = judgement_debt_named(&store, Some("acme")).unwrap();
     assert_eq!(for_acme.len(), 1);
     assert_eq!(for_acme[0].id, "acme-owed");
 }
@@ -172,7 +172,7 @@ fn an_always_bound_item_served_past_the_threshold_is_never_owed() {
     let mut store = EventStore::in_memory().unwrap();
     declare_pinned(&mut store, "pinned-owed", None);
     serve_n(&mut store, "pinned-owed", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(judgement_debt_counts(&store, None), (0, 0));
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (0, 0));
 }
 
 /// The control: change only the binding, keep everything else about the
@@ -184,7 +184,7 @@ fn the_identical_item_without_always_is_owed() {
     let mut store = EventStore::in_memory().unwrap();
     declare(&mut store, "not-pinned-owed", None);
     serve_n(&mut store, "not-pinned-owed", JUDGEMENT_DEBT_AFTER);
-    assert_eq!(judgement_debt_counts(&store, None), (1, 1));
+    assert_eq!(judgement_debt_counts(&store, None).unwrap(), (1, 1));
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn the_named_list_never_contains_an_always_bound_item() {
     declare(&mut store, "trigger-named", None);
     serve_n(&mut store, "trigger-named", JUDGEMENT_DEBT_AFTER);
 
-    let named = judgement_debt_named(&store, None);
+    let named = judgement_debt_named(&store, None).unwrap();
     let ids: Vec<&str> = named.iter().map(|i| i.id.as_str()).collect();
     assert_eq!(ids, vec!["trigger-named"], "an Always-bound item must never be named: {ids:?}");
 }
@@ -214,6 +214,25 @@ fn a_large_all_pinned_backlog_still_reads_as_zero_owed() {
         declare_pinned(&mut store, &id, None);
         serve_n(&mut store, &id, JUDGEMENT_DEBT_AFTER);
     }
-    let owed_in_project = judgement_debt_counts(&store, None).1;
+    let owed_in_project = judgement_debt_counts(&store, None).unwrap().1;
     assert_eq!(owed_in_project, 0, "an all-pinned backlog must never feed the evaluation debt's own context count");
+}
+
+// ------------------------------------------------- an unreadable log
+
+/// A store whose event table is gone: every read of the log fails.
+fn unreadable() -> EventStore {
+    let mut store = EventStore::in_memory().unwrap();
+    store.conn_mut().execute_batch("DROP TABLE event").expect("the fixture breaks the log");
+    store
+}
+
+#[test]
+fn every_judgement_debt_read_reports_an_unreadable_log_instead_of_an_empty_answer() {
+    let store = unreadable();
+    assert!(served_since_last_verdict(&store).is_err());
+    assert!(unattested_verdicts(&store).is_err());
+    assert!(served_to_other_actors(&store).is_err());
+    assert!(judgement_debt_counts(&store, None).is_err());
+    assert!(judgement_debt_named(&store, Some("thor")).is_err());
 }

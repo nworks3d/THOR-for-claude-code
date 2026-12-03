@@ -73,14 +73,12 @@ fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, Path
     std::fs::create_dir_all(&scratch).unwrap();
     let other = projects.join("scratch").join("99999999-0000-0000-0000-000000000009.jsonl");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
-    let mut body = person("2026-02-01T09:00:00Z", "what is a good cv layout", &scratch.display().to_string()) + "
-";
+    let mut body = person("2026-02-01T09:00:00Z", "what is a good cv layout", &scratch.display().to_string()) + "\n";
     if scratch_keeps_a_file {
         let kept = scratch.join("cv.md");
         std::fs::write(&kept, "cv").unwrap();
         let w = serde_json::json!({"type":"assistant","timestamp":"2026-02-01T09:01:00Z","cwd":scratch.display().to_string(),"message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":kept.display().to_string(),"content":"x"}}]}});
-        body.push_str(&(w.to_string() + "
-"));
+        body.push_str(&(w.to_string() + "\n"));
     }
     std::fs::write(&other, body).unwrap();
     (root, db, held, cwd)

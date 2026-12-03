@@ -158,14 +158,19 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         Ok(store) => store,
         Err(why) => return Some(not_checked("unjudged debt", &why)),
     };
-    let (total, in_project) = serve::usefulness::judgement_debt_counts(&store, checkout_project);
-    let other_actors = serve::usefulness::served_to_other_actors(&store);
+    let Ok((total, in_project)) = serve::usefulness::judgement_debt_counts(&store, checkout_project) else {
+        return Some(not_checked("unjudged debt", "the log cannot be read"));
+    };
+    let Ok(other_actors) = serve::usefulness::served_to_other_actors(&store) else {
+        return Some(not_checked("unjudged debt", "the log cannot be read"));
+    };
     // A verdict counts toward the debt only once a Stop has verified it was made through an
     // attested THOR call. The rest are kept and named here, so a verdict that cleared nothing
     // is never silent.
     let outside = match serve::usefulness::unattested_verdicts(&store) {
-        0 => None,
-        n => Some(format!(
+        Err(_) => Some("judgement debt: the verdicts outside an attested THOR call could not be counted: the log cannot be read".to_string()),
+        Ok(0) => None,
+        Ok(n) => Some(format!(
             "judgement debt: {n} verdicts outside an attested THOR call - they clear no debt (a verdict clears it only \
              when it is made with THOR's mark tool inside the Claude Code session the item fired in)"
         )),
@@ -307,7 +312,10 @@ pub fn judgement_debt_line(db: &Path, checkout_project: Option<&str>, full: bool
         }
     }
     out.extend(problem_lines);
-    let named = serve::usefulness::judgement_debt_named(&store, checkout_project);
+    let Ok(named) = serve::usefulness::judgement_debt_named(&store, checkout_project) else {
+        out.push("judgement debt: the owed items could not be named: the log cannot be read".to_string());
+        return Some(out.join("\n"));
+    };
     let cap = name_cap(full);
     for item in named.iter().take(cap) {
         // ", last fired at '<trigger>'" only when the newest serving carried one (see

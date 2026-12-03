@@ -21,6 +21,10 @@ pub struct LiteralLeg {
     pub first_id: Option<String>,
     /// Matches held back because their own expiry date has passed.
     pub withheld: usize,
+    /// Every live item the leg looked through (all but the lookup kind), in store order: the meaning
+    /// leg takes its extra candidates from here instead of folding the store a second time.
+    #[cfg(feature = "semantic")]
+    pub(crate) candidates: Vec<LookupHit>,
 }
 
 /// Move the element with this id to the front, keeping the others in order.
@@ -227,7 +231,7 @@ pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
     let mut stem_hits = Vec::new();
     let mut withheld = 0;
     let mut stem_expired = 0;
-    for (i, hit) in candidates.into_iter().enumerate() {
+    for (i, hit) in candidates.iter().enumerate() {
         let (group, expired_count) = if in_text[i] {
             (&mut text_hits, &mut withheld)
         } else if in_id[i] {
@@ -240,7 +244,7 @@ pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
         if is_expired(&hit.item, &today) {
             *expired_count += 1;
         } else {
-            group.push(hit);
+            group.push(hit.clone());
         }
     }
     // A stem step that came back wide is dropped whole, as if it had not run:
@@ -261,5 +265,13 @@ pub fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
         .map(|h| h.id.as_str())
         .find(|id| id.to_lowercase() == whole)
         .map(str::to_string);
-    LiteralLeg { text_hits, id_hits, stem_hits, first_id, withheld }
+    LiteralLeg {
+        text_hits,
+        id_hits,
+        stem_hits,
+        first_id,
+        withheld,
+        #[cfg(feature = "semantic")]
+        candidates,
+    }
 }

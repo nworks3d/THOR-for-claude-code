@@ -18,6 +18,25 @@ pub(crate) const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_AC
 /// this session. That is the useful frame: "this memory has refused 40
 /// writes" is the sentence that says whether 2.0 works.
 pub fn gate_line(db: &Path) -> String {
+    let mut text = gate_counts(db);
+    text.push_str(&delivery_write_failures_line(db));
+    text
+}
+
+/// What is missing from the log because a delivery record could not be written: a newline and a line
+/// when any failed (or the counter cannot be read), nothing otherwise.
+fn delivery_write_failures_line(db: &Path) -> String {
+    match serve::deliver::write_failures(db) {
+        Ok(failures) if failures.count == 0 => String::new(),
+        Ok(failures) => format!(
+            "\ndelivery records: {} could not be written to the log (the last at unix time {}) - the counts above miss them",
+            failures.count, failures.last_unix
+        ),
+        Err(why) => format!("\ndelivery records: could not be checked, the failure counter could not be read ({why})"),
+    }
+}
+
+fn gate_counts(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "gate: store unreadable, not checked".to_string();
     };

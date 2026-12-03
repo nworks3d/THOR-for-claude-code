@@ -19,26 +19,7 @@ use super::*;
 /// revisiting. Ten more sessions is a long way to earn a second question.
 pub const JUDGEMENT_DEBT_AFTER: usize = model::store::JUDGEMENT_DEBT_AFTER;
 
-/// The actor the hook stamps on every delivery (`ItemServed`) it records for
-/// a real assistant session - and the ONLY actor whose firings ever become
-/// judgement debt (`served_since_last_verdict` below).
-///
-/// WHY THIS IS THE RULE, NOT A PREFERENCE. A program that is
-/// not an assistant can now drive this memory's own moment boundary too - it
-/// asks `hook` what applies before a LOCAL model acts - and its firings are
-/// recorded exactly like an assistant's: same event kind, same log. Every
-/// recorded firing feeds the judgement debt, the standing question "did this
-/// item belong where it fired", and the only one who can ever answer that is
-/// an assistant session that was actually there to see it fire. A verdict
-/// guessed from a list, without having been there, is precisely the guessed
-/// verdict this project's own evaluation routine forbids. So a firing counts
-/// toward the debt only when it was served to someone who could ever be
-/// asked to judge it - identified here by actor, since that is the one
-/// column every delivery already carries and the hook already stamps
-/// consistently. Every other actor's own firings stay VISIBLE
-/// (`served_to_other_actors` below) but can never become somebody else's
-/// debt.
-pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
+pub use model::store::ASSISTANT_DELIVERY_ACTOR;
 
 /// How many times each item has fired since its own last verdict - a mark of
 /// usefulness OR noise resets its running count back to zero, same as a
@@ -71,9 +52,11 @@ pub const ASSISTANT_DELIVERY_ACTOR: &str = "hook";
 /// written, and still counts for decay, but clears no debt (`unattested_
 /// verdicts` below, which doctor names); one made this turn counts from the
 /// Stop that verifies it.
-pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
-    let Ok(events) = store.firings_and_verdicts() else { return HashMap::new() };
-    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
+///
+/// A log that cannot be read is an error, never an empty map: an empty map reads as "nothing is owed".
+pub fn served_since_last_verdict(store: &EventStore) -> anyhow::Result<HashMap<String, usize>> {
+    let events = store.firings_and_verdicts()?;
+    let attested = model::store::attested_write_seqs(store)?;
     // Counted once per session: the sessions served since the last
     // verdict, and only the firings that still count (`counted_sessions`).
     let mut servings: HashMap<String, Vec<(i64, String)>> = HashMap::new();
@@ -91,10 +74,8 @@ pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
     servings
         .into_iter()
         .map(|(id, list)| {
-            // A log that cannot be read counts every session, as before the bindings were checked.
-            let n = model::store::counted_sessions(store, &id, &list)
-                .map_or_else(|_| list.iter().map(|(_, s)| s).collect::<std::collections::HashSet<_>>().len(), |sessions| sessions.len());
-            (id, n)
+            let n = model::store::counted_sessions(store, &id, &list)?.len();
+            Ok((id, n))
         })
         .collect()
 }
@@ -103,15 +84,15 @@ pub fn served_since_last_verdict(store: &EventStore) -> HashMap<String, usize> {
 /// no recorded verification saying they were made through an attested THOR
 /// call - the ones `served_since_last_verdict` above never resets on. Doctor
 /// names this count, so a verdict that cleared nothing is never silent.
-pub fn unattested_verdicts(store: &EventStore) -> usize {
-    let Ok(events) = store.firings_and_verdicts() else { return 0 };
-    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
-    events
+pub fn unattested_verdicts(store: &EventStore) -> anyhow::Result<usize> {
+    let events = store.firings_and_verdicts()?;
+    let attested = model::store::attested_write_seqs(store)?;
+    Ok(events
         .iter()
         .filter(|(seq, kind, ..)| {
             matches!(kind, EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise) && !attested.contains(seq)
         })
-        .count()
+        .count())
 }
 
 /// How many firings each NON-assistant actor has ever received, across
@@ -124,15 +105,15 @@ pub fn unattested_verdicts(store: &EventStore) -> usize {
 /// `ASSISTANT_DELIVERY_ACTOR` itself: that traffic is exactly what `served_
 /// since_last_verdict` above already counts, and counting it twice, in two
 /// different shapes, would only invite the two to drift apart.
-pub fn served_to_other_actors(store: &EventStore) -> HashMap<String, usize> {
-    let Ok(events) = store.event_kinds_with_actor() else { return HashMap::new() };
+pub fn served_to_other_actors(store: &EventStore) -> anyhow::Result<HashMap<String, usize>> {
+    let events = store.event_kinds_with_actor()?;
     let mut counts: HashMap<String, usize> = HashMap::new();
     for (kind, _id, actor) in events {
         if kind == EventKind::ItemServed && actor != ASSISTANT_DELIVERY_ACTOR {
             *counts.entry(actor).or_default() += 1;
         }
     }
-    counts
+    Ok(counts)
 }
 
 /// Whether `bindings` carries the `Always` binding - THE one definition of
@@ -187,8 +168,8 @@ pub(crate) struct Owed {
 /// this reversed: the named list carried more than thirty Always-bound
 /// items, two of them pinned by the owner on purpose, and an evaluation was
 /// spent judging every one of them for nothing.
-pub(crate) fn owed_items(store: &EventStore) -> Vec<Owed> {
-    let served = served_since_last_verdict(store);
+pub(crate) fn owed_items(store: &EventStore) -> anyhow::Result<Vec<Owed>> {
+    let served = served_since_last_verdict(store)?;
     let live = crate::live::live_items(store);
     let live_by_id: HashMap<&str, &crate::live::LiveItem> = live.iter().map(|li| (li.id.as_str(), li)).collect();
     let candidates: Vec<Owed> = served
@@ -201,27 +182,34 @@ pub(crate) fn owed_items(store: &EventStore) -> Vec<Owed> {
         .filter(|o| !is_pinned(&o.bindings))
         .collect();
     if candidates.is_empty() {
-        return candidates;
+        return Ok(candidates);
     }
     // An item silenced at every place it fired since its last verdict can never
     // fire again there, so no evaluation can list it: it owes nothing.
     let decay = crate::decay::DecayContext::load(store);
-    let attested = model::store::attested_write_seqs(store).unwrap_or_default();
-    candidates
-        .into_iter()
-        .filter(|o| !live_by_id.get(o.id.as_str()).is_some_and(|li| silenced_wherever_it_fired(store, &decay, &attested, &li.item)))
-        .collect()
+    let attested = model::store::attested_write_seqs(store)?;
+    let mut owed = Vec::new();
+    for o in candidates {
+        let silenced = match live_by_id.get(o.id.as_str()) {
+            Some(li) => silenced_wherever_it_fired(store, &decay, &attested, &li.item)?,
+            None => false,
+        };
+        if !silenced {
+            owed.push(o);
+        }
+    }
+    Ok(owed)
 }
 
 /// Whether `item` is silenced (`DecayContext::is_stale_at_place`) at every place
 /// it has fired since its last attested verdict. A serving that recorded no
 /// place, or one this item has no place for, is not silenced: it can fire there
 /// again, and then it is owed as usual.
-pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::decay::DecayContext, attested: &HashSet<i64>, item: &model::item::Item) -> bool {
+pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::decay::DecayContext, attested: &HashSet<i64>, item: &model::item::Item) -> anyhow::Result<bool> {
     if decay.is_stale(item) {
-        return true;
+        return Ok(true);
     }
-    let events = store.get_events_by_entity(&item.id).unwrap_or_default();
+    let events = store.get_events_by_entity(&item.id)?;
     let last_verdict = events
         .iter()
         .filter(|e| matches!(e.kind, EventKind::ItemMarkedUseful | EventKind::ItemMarkedNoise) && attested.contains(&e.seq))
@@ -234,10 +222,10 @@ pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::deca
         let trigger = serde_json::from_str::<model::served::ItemServed>(&event.body).ok().and_then(|b| b.trigger).unwrap_or_default();
         let places = crate::rank::places_of_trigger(item, &trigger);
         if places.is_empty() || !places.iter().all(|place| decay.is_stale_at_place(item, place)) {
-            return false;
+            return Ok(false);
         }
     }
-    fired
+    Ok(fired)
 }
 
 /// (store-wide count of items in judgement debt, how many of those this
@@ -262,12 +250,12 @@ pub(crate) fn silenced_wherever_it_fired(store: &EventStore, decay: &crate::deca
 /// `owed_items` now exists to close: this count and `judgement_debt_named`
 /// below both read the exclusion from that one shared fold, so a doctor line
 /// can never again silently disagree with the mechanism it reports on.
-pub fn judgement_debt_counts(store: &EventStore, checkout_project: Option<&str>) -> (usize, usize) {
-    let owed = owed_items(store);
+pub fn judgement_debt_counts(store: &EventStore, checkout_project: Option<&str>) -> anyhow::Result<(usize, usize)> {
+    let owed = owed_items(store)?;
     let total = owed.len();
     let in_project =
         owed.iter().filter(|o| crate::project::applies_to(o.project.as_deref(), checkout_project)).count();
-    (total, in_project)
+    Ok((total, in_project))
 }
 
 /// One item over the judgement-debt threshold, NAMED rather than merely
@@ -310,8 +298,8 @@ pub struct JudgementDebtItem {
 /// SORTED BY COUNT DESCENDING, ties broken by id for a deterministic order
 /// across runs, so the busiest item - the one a single verdict pays down the
 /// most - is always named first.
-pub fn judgement_debt_named(store: &EventStore, checkout_project: Option<&str>) -> Vec<JudgementDebtItem> {
-    let mut named: Vec<JudgementDebtItem> = owed_items(store)
+pub fn judgement_debt_named(store: &EventStore, checkout_project: Option<&str>) -> anyhow::Result<Vec<JudgementDebtItem>> {
+    let mut named: Vec<JudgementDebtItem> = owed_items(store)?
         .into_iter()
         .filter(|o| crate::project::applies_to(o.project.as_deref(), checkout_project))
         .map(|o| {
@@ -320,5 +308,5 @@ pub fn judgement_debt_named(store: &EventStore, checkout_project: Option<&str>) 
         })
         .collect();
     named.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.id.cmp(&b.id)));
-    named
+    Ok(named)
 }

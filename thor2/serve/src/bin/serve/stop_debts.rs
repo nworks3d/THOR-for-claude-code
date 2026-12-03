@@ -136,7 +136,11 @@ pub(crate) fn order_debt(db_path: &Path, payload: &Value, session_id: &str, no_r
     let named = payload.get("transcript_path").and_then(|v| v.as_str()).map(PathBuf::from);
     let root = serve::claude_dirs::projects_dir();
     let transcript = serve::attest::main_transcript_of(named.as_deref(), root.as_deref(), session_id)?;
-    let timeline = serve::order_earlier::timeline(&transcript)?;
+    let mut cursors = serve::transcript_cursor::Cursors::load(&store);
+    let timeline = serve::order_earlier::timeline(&mut cursors, &transcript)?;
+    if !no_record {
+        cursors.save();
+    }
     // Only what THOR's own record of the owner's prompts confirms is his word (`serve::prompt_record`).
     let own_session = payload.get("session_id").and_then(|v| v.as_str()).unwrap_or_default();
     let timeline = serve::order_earlier::confirm_with_record(db_path, own_session, timeline);

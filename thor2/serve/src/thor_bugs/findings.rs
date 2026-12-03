@@ -137,7 +137,7 @@ pub fn filing_finding(why: &str) -> Option<Finding> {
             evidence: vec!["the validator's record says the re-run of the filing gate refused the report".to_string()],
             expected: "The write-time gate and the Stop-time re-run agree.".to_string(),
             actual: "The write was accepted and then judged not to count.".to_string(),
-            fix_area: "model::store::evaluation_filing_refusal and its two callers (mcp write, serve::eval_filing)".to_string(),
+            fix_area: "model::store::check_evaluation_report_filing (the write gate) and model::store::evaluation_filing_refusal (the same check, re-run by serve::eval_filing)".to_string(),
         });
     }
     if why.contains("holds two different tool calls under") {

@@ -195,10 +195,11 @@ fn ranked_surfaces_stop_serving_a_note_called_noise_twice_and_pinned_notes_stay(
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Every call that selects notes for a surface hands the selection to `decay::retain_live` or
-/// `retain_live_at` in the same statement. The session start and the overflow pins select pinned
-/// notes only, which decay never retires, so a missing call there changes nothing a test could see:
-/// this is what keeps the next surface that selects notes from skipping decay.
+/// Every call that ranks notes for a surface hands the selection to `decay::retain_live_at` in the
+/// same statement. The session start, the overflow pins and the doctor's standing block select
+/// pinned notes only (`session_start::select`, `select_overflow`), which decay never retires, so
+/// they apply no decay at all: `what_the_session_start_selects_is_never_retired_by_decay` in
+/// `decay/tests.rs` proves that. This keeps the next surface that ranks notes from skipping decay.
 #[test]
 fn every_selection_of_notes_for_a_surface_goes_through_decay() {
     let serve_src = workspace_root().join("serve/src");
@@ -217,12 +218,11 @@ fn every_selection_of_notes_for_a_surface_goes_through_decay() {
             continue;
         }
         let code = without_comments(&std::fs::read_to_string(file).unwrap());
-        for call in ["select(", "select_overflow("] {
+        for call in ["rank::select("] {
             for (at, _) in code.match_indices(call) {
                 let before = &code[..at];
                 let named_by_a_longer_word = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-                let is_a_definition = before.trim_end().ends_with("fn");
-                if named_by_a_longer_word || is_a_definition {
+                if named_by_a_longer_word {
                     continue;
                 }
                 selections += 1;
@@ -234,7 +234,7 @@ fn every_selection_of_notes_for_a_surface_goes_through_decay() {
             }
         }
     }
-    assert!(selections >= 5, "expected to find the surfaces' selections, found {selections}");
+    assert!(selections >= 3, "expected to find the surfaces' selections, found {selections}");
     assert!(bare.is_empty(), "a selection of notes for a surface skips decay::retain_live: {bare:?}");
 }
 

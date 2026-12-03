@@ -14,7 +14,10 @@ pub(crate) fn cmd_status(db_path: &Path, index_db: Option<&Path>, repo: Option<&
     for row in &s.counts {
         println!("{:<12} {:>6}", format!("{:?}", row.kind), row.count);
     }
-    println!("\ndeclared, never fired: {} of {} fireable item(s)", s.declared_never_fired, s.fireable_total);
+    match s.delivery_log_error {
+        Some(_) => println!("\ndeclared, never fired: {}", s.never_fired_text()),
+        None => println!("\ndeclared, never fired: {} of {} fireable item(s)", s.declared_never_fired, s.fireable_total),
+    }
     println!(
         "served repeatedly, never marked useful: {} of {} fireable item(s) - a count to look at, not a filter",
         s.served_never_marked, s.fireable_total

@@ -82,6 +82,7 @@ mod work_steps;
 mod matcher;
 mod retest;
 mod at_write;
+#[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 
 pub use pipeline::*;

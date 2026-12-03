@@ -226,7 +226,7 @@ impl ThorMcpServer {
                  retired as noise (called noise {}+ times, never marked useful): {}\n\
                  missing falsifier: {}\n",
                 st.fireable_total,
-                st.declared_never_fired,
+                st.never_fired_text(),
                 st.served_never_marked,
                 serve::decay::NOISE_MARKS_BEFORE_STALE,
                 st.decayed,

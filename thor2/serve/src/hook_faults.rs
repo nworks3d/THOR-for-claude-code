@@ -481,9 +481,7 @@ mod tests {
         change_in_place(&file, "toolu-1", "toolu-5");
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "a second Stop reads no old bytes");
 
-        let more = [failure_line(OURS, 126, "", "toolu-3")].join("
-") + "
-";
+        let more = [failure_line(OURS, 126, "", "toolu-3")].join("\n") + "\n";
         {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
@@ -493,8 +491,7 @@ mod tests {
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new bytes are read");
 
         // The file is replaced by a shorter one: read from byte 0 again.
-        let shorter = failure_line(OURS, 126, "", "toolu-9") + "
-";
+        let shorter = failure_line(OURS, 126, "", "toolu-9") + "\n";
         assert!(shorter.len() < first.len() + more.len());
         std::fs::write(&file, &shorter).unwrap();
         assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "a shrunk file is read from the start");

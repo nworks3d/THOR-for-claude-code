@@ -33,17 +33,7 @@ pub fn render_text(inv: &Inventory) -> String {
                 if f.nothing_to_move {
                     out.push_str("    NOTHING TO MOVE: this conversation left no file behind that still exists, so it does not stand in the way; you can still store what it taught\n");
                 }
-                out.push_str(&format!("    first prompt: {}\n", s.first_prompt));
-                out.push_str(&format!("    transcript: {}\n", s.file));
-                if !s.files.is_empty() {
-                    out.push_str("    wrote:\n");
-                    for w in &s.files {
-                        out.push_str(&format!("      {}\n", file_line(w)));
-                    }
-                    if s.files_left_out > 0 {
-                        out.push_str(&format!("      ... and {} more file(s) left out\n", s.files_left_out));
-                    }
-                }
+                push_prompt_and_files(&mut out, s, &file_line);
             }
         }
     }
@@ -57,23 +47,11 @@ pub fn render_text(inv: &Inventory) -> String {
         out.push_str(&format!("\nFOLDER {}  [{}]\n", f.folder, state));
         for s in &f.sessions {
             out.push_str(&format!("  session {}  {} .. {}  {} prompt(s)\n", s.session_id, s.first, s.last, s.prompts));
-            out.push_str(&format!("    first prompt: {}\n", s.first_prompt));
-            out.push_str(&format!("    transcript: {}\n", s.file));
-            if !s.files.is_empty() {
-                out.push_str("    wrote:\n");
-                for w in &s.files {
-                    out.push_str(&format!("      {}\n", file_line(w)));
-                }
-                if s.files_left_out > 0 {
-                    out.push_str(&format!("      ... and {} more file(s) left out\n", s.files_left_out));
-                }
-            }
+            push_prompt_and_files(&mut out, s, &file_line);
         }
     }
     if inv.snapshot_unreadable {
-        out.push_str("
-THE LIST OF FILES THAT WERE LOOSE AT THE INSTALL CANNOT BE READ (loose-snapshot.json), so it is not known whether any of them is gone; the proposal and the person's answer are the way to settle the step
-");
+        out.push_str("\nTHE LIST OF FILES THAT WERE LOOSE AT THE INSTALL CANNOT BE READ (loose-snapshot.json), so it is not known whether any of them is gone; the proposal and the person's answer are the way to settle the step\n");
     }
     if !inv.vanished.is_empty() {
         out.push_str("\nNO LONGER THERE (these files were loose when THOR was installed, are gone now, and no tidy-up moved them; the proposal and the person's answer are still the way to settle the step)\n");
@@ -91,6 +69,21 @@ THE LIST OF FILES THAT WERE LOOSE AT THE INSTALL CANNOT BE READ (loose-snapshot.
         }
     }
     out
+}
+
+/// What one session lists under its heading line: the first prompt, the transcript and the files it wrote.
+fn push_prompt_and_files(out: &mut String, s: &SessionInfo, file_line: &dyn Fn(&WrittenFile) -> String) {
+    out.push_str(&format!("    first prompt: {}\n", s.first_prompt));
+    out.push_str(&format!("    transcript: {}\n", s.file));
+    if !s.files.is_empty() {
+        out.push_str("    wrote:\n");
+        for w in &s.files {
+            out.push_str(&format!("      {}\n", file_line(w)));
+        }
+        if s.files_left_out > 0 {
+            out.push_str(&format!("      ... and {} more file(s) left out\n", s.files_left_out));
+        }
+    }
 }
 
 // ------------------------------------------------------------------ digest

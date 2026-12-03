@@ -39,12 +39,10 @@ pub(crate) fn render_search_reply(
         // kinds there were (see `other_kind_hint`'s own doc comment: a bare
         // "no matches" there would be a lie by omission).
         if kinds.is_empty() {
-            out.push_str(&format!("no matches for '{query}'
-"));
+            out.push_str(&format!("no matches for '{query}'\n"));
         } else {
             out.push_str(&format!(
-                "no matches for '{query}' of kind {}{}
-",
+                "no matches for '{query}' of kind {}{}\n",
                 lookup::kind_names(kinds),
                 lookup::other_kind_hint(unfiltered_count)
             ));

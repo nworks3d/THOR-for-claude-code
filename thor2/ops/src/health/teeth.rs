@@ -35,7 +35,9 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let live = live_items_of(&store, db);
     // How often each item has fired since its own last verdict - the fold
     // `judgement_debt_line` reads too, so "fires often" means one thing.
-    let fired = serve::usefulness::served_since_last_verdict(&store);
+    let Ok(fired) = serve::usefulness::served_since_last_verdict(&store) else {
+        return "teeth: log unreadable, not checked".to_string();
+    };
     let project_of = |item: &model::item::Item| item.project.clone().unwrap_or_else(|| "global".to_string());
 
     // THE SHAPE CLAIM (kept): which heavy rules carry a check shaped to
