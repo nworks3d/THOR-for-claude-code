@@ -47,12 +47,14 @@ impl Sizes {
 mod export;
 mod git;
 mod lock;
+mod outcome;
 mod restore;
 mod run;
 mod target;
 
 pub use export::*;
 pub use git::*;
+pub use outcome::*;
 pub use restore::*;
 pub use run::*;
 pub use target::*;

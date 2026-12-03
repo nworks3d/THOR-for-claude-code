@@ -249,8 +249,8 @@ pub(crate) fn set_backup_only(db: Option<PathBuf>, settings: Option<PathBuf>, wo
         }
     }
     match prove(&backup_exe, &db, &repo) {
-        Ok(line) => {
-            println!("+ first copy made now, to prove it works: {}", ops::backup_setup::plain_proof(&line, &repo));
+        Ok(proof) => {
+            println!("+ first copy made now, to prove it works: {}", ops::backup_setup::plain_proof(proof.result, &repo));
             ExitCode::SUCCESS
         }
         Err(reason) => {

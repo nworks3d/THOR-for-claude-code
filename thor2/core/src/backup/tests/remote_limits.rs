@@ -30,7 +30,7 @@ fn a_log_bigger_than_the_remote_allows_still_backs_up_in_segments() {
     refuse_big_objects(&fx.remote, 150_000);
     let store = big_store(300);
     let sizes = Sizes { segment_bytes: 100_000, push_limit_bytes: 150_000 };
-    let out = backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap();
+    let out = backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap().to_string();
     assert!(out.starts_with("pushed thor2 backup ("), "{out}");
     assert_eq!(commits_ahead_of_upstream(&fx.work), Some(0));
     assert!(!fx.work.join("thor2").join("events.jsonl").exists());
@@ -90,7 +90,7 @@ fn a_local_commit_the_remote_refuses_is_replaced_not_pushed_forever() {
     assert_eq!(commits_ahead_of_upstream(&fx.work), Some(1));
 
     let sizes = Sizes { segment_bytes: 100_000, push_limit_bytes: 150_000 };
-    let out = backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap();
+    let out = backup_to_repo_sized(&store, &fx.work, "thor2", true, sizes).unwrap().to_string();
     assert!(out.contains("dropped 1 local backup commit"), "must say what it did: {out}");
     assert_eq!(commits_ahead_of_upstream(&fx.work), Some(0));
     let log = Command::new("git")

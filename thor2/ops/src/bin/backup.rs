@@ -54,6 +54,10 @@ struct Cli {
     /// behaving, not a failure.
     #[arg(long)]
     force: bool,
+    /// After the usual line, print one more line, `outcome: <word>`, that a program starting this
+    /// one can read (`thor_core::backup::BackupResult::from_word`).
+    #[arg(long)]
+    outcome: bool,
 }
 
 /// Bring the personal library back from `folder/library.jsonl`, when the backup holds one and
@@ -193,16 +197,18 @@ fn main() -> ExitCode {
     };
     let requested = (!local_only).then_some(remote_name.as_str());
     match backup::backup_to_remote(&store, &repo, &cli.subdir, cli.force, requested) {
-        Ok(line) => {
-            // "backup is Nh old... skipping" sent nothing: the time of the last copy stays.
-            let pushed = !line.starts_with("backup is ");
-            if let Err(e) = ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), pushed) {
+        Ok(done) => {
+            // A run that was skipped sent nothing: the time of the last copy stays.
+            if let Err(e) = ops::backup_state::record_success_for(&cli.db, &repo, &remote_name, &address, ops::backup_state::now_unix(), done.result.ran()) {
                 eprintln!("WARNING: the backup went well, but its state could not be saved ({e}); doctor may name the copy as old");
             }
             if local_only {
-                println!("{line}");
+                println!("{done}");
             } else {
-                println!("{line} (to {remote_name})");
+                println!("{done} (to {remote_name})");
+            }
+            if cli.outcome {
+                println!("outcome: {}", done.result.word());
             }
             // The person who only ever reads this one line (this binary runs
             // far more often than `doctor` does) still learns the copy on

@@ -155,7 +155,7 @@ fn a_backup_segment_above_the_gate_limit_is_committed_and_pushed() {
     git_ok(&fx.work, &["reset", "--quiet"]);
 
     // The backup itself gets through.
-    let line = backup::backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+    let line = backup::backup_to_repo(&store, &fx.work, "thor2", true).unwrap().to_string();
     assert!(line.starts_with("pushed thor2 backup ("), "{line}");
     assert_eq!(local_gate_switch(&fx.work).as_deref(), Some("false"), "the backup exempts its own repository");
     assert!(marker.exists(), "the repository's own pre-commit hook must still run");
@@ -175,7 +175,7 @@ fn a_backup_folder_made_by_setup_is_exempt_and_other_repositories_are_not() {
     assert_eq!(local_gate_switch(&repo).as_deref(), Some("false"));
 
     let store = store_with_a_segment_above_the_gate_limit();
-    let line = backup::backup_to_repo(&store, &repo, "thor2", true).unwrap();
+    let line = backup::backup_to_repo(&store, &repo, "thor2", true).unwrap().to_string();
     assert!(line.contains("local backup"), "{line}");
     let size = git_ok(&repo, &["cat-file", "-s", "HEAD:thor2/events-0001.jsonl"]);
     assert!(size.parse::<u64>().unwrap() > GATE_LIMIT_BYTES, "{size}");

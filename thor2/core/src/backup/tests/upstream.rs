@@ -30,7 +30,7 @@ fn a_commit_that_never_reached_origin_is_pushed_on_the_next_run_and_reported() {
     // Restore connectivity, then run again well inside the debounce
     // window (force = false): the catch-up push must still happen.
     git_ok(&fx.work, &["remote", "set-url", "--push", "origin", fx.remote.to_str().unwrap()]);
-    let second = backup_to_repo(&store, &fx.work, "thor2", false).unwrap();
+    let second = backup_to_repo(&store, &fx.work, "thor2", false).unwrap().to_string();
     assert!(
         second.contains("pushed 1 backup commit(s) that had not reached the remote"),
         "must say what it caught up: {second}"
@@ -49,7 +49,9 @@ fn local_equal_to_upstream_is_unchanged_and_a_forced_no_op_run_still_succeeds() 
     let mut store = EventStore::in_memory().unwrap();
     seed(&mut store);
 
-    let out = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+    let first = backup_to_repo(&store, &fx.work, "thor2", true).unwrap();
+    assert_eq!(first.result, BackupResult::Pushed);
+    let out = first.to_string();
     assert!(
         out.starts_with("pushed thor2 backup ("),
         "a first real backup with nothing ahead of origin must read exactly as before: {out}"
@@ -61,7 +63,9 @@ fn local_equal_to_upstream_is_unchanged_and_a_forced_no_op_run_still_succeeds() 
     // exactly as the existing "nothing to commit" line always has.
     let out2 = backup_to_repo(&store, &fx.work, "thor2", true);
     assert!(out2.is_ok(), "a forced run with nothing new to commit must not fail: {out2:?}");
-    assert_eq!(out2.unwrap(), "no change since last backup (3 events) - nothing to commit");
+    let out2 = out2.unwrap();
+    assert_eq!(out2.result, BackupResult::Unchanged);
+    assert_eq!(out2.to_string(), "no change since last backup (3 events) - nothing to commit");
 }
 
 /// A repo with no `origin` remote at all (or one whose `main` was never
@@ -83,7 +87,9 @@ fn no_upstream_configured_keeps_todays_local_only_debounce() {
     git_ok(&work, &["commit", "-m", "prior local backup, no remote configured yet"]);
 
     let store = EventStore::in_memory().unwrap();
-    let out = backup_to_repo(&store, &work, "thor2", false).unwrap();
+    let skipped = backup_to_repo(&store, &work, "thor2", false).unwrap();
+    assert_eq!(skipped.result, BackupResult::Fresh);
+    let out = skipped.to_string();
     assert!(
         out.contains("h old (< 20h) - skipping"),
         "with no origin at all, the debounce must still work from local history alone: {out}"
@@ -106,12 +112,14 @@ fn a_repository_with_no_remote_is_a_local_copy_that_commits_and_never_pushes() {
 
     let mut store = EventStore::in_memory().unwrap();
     seed(&mut store);
-    let out = backup_to_repo(&store, &work, "thor2", true).unwrap();
+    let made = backup_to_repo(&store, &work, "thor2", true).unwrap();
+    assert_eq!(made.result, BackupResult::Local);
+    let out = made.to_string();
     assert!(out.contains("local backup") && out.contains("no remote"), "{out}");
     let log = git_text(&work, &["log", "--oneline"]).unwrap();
     assert_eq!(log.lines().count(), 1, "one commit holds the export: {log}");
 
-    let again = backup_to_repo(&store, &work, "thor2", true).unwrap();
+    let again = backup_to_repo(&store, &work, "thor2", true).unwrap().to_string();
     assert!(again.contains("nothing to commit"), "{again}");
 }
 
@@ -160,7 +168,7 @@ fn catch_up_and_backup_work_against_an_upstream_that_is_not_origin_main() {
     // window (force = false): the catch-up push must still happen,
     // against the real upstream/release, not origin/main.
     git_ok(&work, &["remote", "set-url", "--push", "upstream", remote.to_str().unwrap()]);
-    let second = backup_to_repo(&store, &work, "thor2", false).unwrap();
+    let second = backup_to_repo(&store, &work, "thor2", false).unwrap().to_string();
     assert!(
         second.contains("pushed 1 backup commit(s) that had not reached the remote"),
         "must catch up against the real upstream (upstream/release): {second}"

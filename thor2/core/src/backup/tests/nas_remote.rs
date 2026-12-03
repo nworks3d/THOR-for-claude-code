@@ -23,7 +23,7 @@ fn a_remote_named_nas_gets_the_backup_by_itself_and_origin_is_left_alone() {
     let (fx, nas) = fixture_with_nas();
     let mut store = EventStore::in_memory().unwrap();
     seed(&mut store);
-    let out = backup_to_remote(&store, &fx.work, "thor2", true, None).unwrap();
+    let out = backup_to_remote(&store, &fx.work, "thor2", true, None).unwrap().to_string();
     assert!(out.contains("pushed thor2 backup"), "{out}");
     assert_eq!(count_commits(&nas, "main"), 2, "the NAS has the initial commit and the backup");
     assert_eq!(count_commits(&fx.remote, "main"), 1, "origin must not receive the backup");
@@ -69,7 +69,7 @@ fn a_commit_that_never_reached_the_nas_is_pushed_on_the_next_run() {
     assert!(backup_to_remote(&store, &fx.work, "thor2", true, None).is_err());
     assert_eq!(count_commits(&nas, "main"), 1);
     git_ok(&fx.work, &["remote", "set-url", "--push", "nas", nas.to_str().unwrap()]);
-    let second = backup_to_remote(&store, &fx.work, "thor2", false, None).unwrap();
+    let second = backup_to_remote(&store, &fx.work, "thor2", false, None).unwrap().to_string();
     assert!(second.contains("pushed 1 backup commit(s) that had not reached the remote"), "{second}");
     assert_eq!(count_commits(&nas, "main"), 2);
 }
