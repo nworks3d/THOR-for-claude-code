@@ -442,7 +442,7 @@ mod tests {
                 severity: None,
                 project: Some("test-project".to_string()),
                 tags: vec![],
-                expires: Some("2027-01-01".to_string()),
+                expires: Some(serve::FAR_FUTURE_EXPIRY.to_string()),
                 key: None,
                 falsifier: None,
                 check: None,
