@@ -155,12 +155,9 @@ fn a_mark_of_usefulness_clears_the_noise_recorded_before_it() {
     assert!(!judged("i1", &verdicts).is_stale(&bound("i1")), "a later verdict settles it");
 }
 
-/// Why: found independently by two reviews on
-/// "Ever marked useful" made one verdict permanent, and the
-/// judgement debt asks first about the items served most often - the ones
-/// already winning every place. So the only maintenance loop in the
-/// system quietly made the dominant items immortal, and the cheapest
-/// answer was the one that did it. The latest verdict counts now.
+/// The latest verdict counts: "ever marked useful" must not make one verdict
+/// permanent, since the judgement debt asks first about the items served most
+/// often, and those would become immortal.
 #[test]
 fn noise_after_a_mark_of_usefulness_still_retires_it() {
     let mut verdicts = vec![true];

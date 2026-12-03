@@ -474,8 +474,7 @@ mod tests {
         assert!(is_owners_own_text("/thor-eval"));
     }
 
-    /// Why: facts anchored at
-    /// `/site/dev/` were drawn by the owner's prompt word "dev".
+    /// Facts anchored at `/site/dev/` are not drawn by the owner's prompt word "dev".
     #[test]
     fn a_bare_generic_word_never_names_a_path_or_route_anchor() {
         let items = vec![

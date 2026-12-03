@@ -60,12 +60,10 @@ fn the_debt_appears_while_the_note_is_live() {
     assert!(reason.to_lowercase().contains("does not want"), "{reason}");
 }
 
-/// Why: (zero-touch install): the session
-/// that holds this debt is the first one AFTER the restart, and it is
-/// usually a fresh agent that never read AGENTS.md. A message that only
-/// points at a page it cannot open leaves that agent asking the person
-/// questions they never signed up for, or stuck. The reminder itself must
-/// carry the defaults and say they apply without waiting.
+/// The session that holds this debt is the first one AFTER the restart, and it is
+/// usually a fresh agent that never read AGENTS.md. The reminder itself carries the
+/// defaults and says they apply without waiting, so that agent does not ask the
+/// person questions or get stuck on a page it cannot open.
 #[test]
 fn the_debt_carries_the_defaults_so_a_session_without_the_page_can_finish() {
     let dir = tempfile::tempdir().unwrap();

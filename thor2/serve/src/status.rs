@@ -296,13 +296,9 @@ mod tests {
     // case (marking genuinely discriminates, and these items just were not
     // marked) - see `ServedNeverMarked`'s own doc comment.
 
-    /// Why: a store with heavy real serving traffic and
-    /// not one mark of usefulness anywhere must not print a bare "0" (or
-    /// whatever `count` happened to be) that reads identically to "nothing
-    /// to see here" - indistinguishable from a store where marking actually
-    /// works and simply had nothing to flag. Real use is documented
-    /// elsewhere in this workspace to look exactly like this fixture: zero
-    /// marks in a full day of real work (`crate::decay`'s own doc comment).
+    /// A store with heavy serving traffic and not one mark of usefulness anywhere does not
+    /// print a bare "0" that reads like "nothing to see here": it names the dead marking
+    /// signal, which looks exactly like this fixture in real use (`crate::decay`).
     #[test]
     fn served_never_marked_names_the_dead_marking_signal_instead_of_reading_as_all_clear() {
         let mut db = EventStore::in_memory().unwrap();

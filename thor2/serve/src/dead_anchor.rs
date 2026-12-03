@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_on_the_path_is_reachable_and_a_missing_one_is_not() {
+    fn a_program_in_the_searched_folders_is_reachable_and_a_missing_one_is_not() {
         assert_eq!(verdict(&[], "realtool"), None);
         assert_eq!(verdict(&[], "realtool run --fast"), None);
         let found = verdict(&[], "geankerd feit").expect("not a program");

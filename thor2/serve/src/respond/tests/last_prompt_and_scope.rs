@@ -84,9 +84,8 @@ const READER_SCOPE_RULEBOOK: &str = r#"[
        "reminder":"this rule carries no owner_reading_only key at all"}
     ]"#;
 
-/// Why: a rule the owner has explicitly marked as
-/// being about his own reading of a reply must not catch a subagent -
-/// the field genuinely doing what it says, not merely existing.
+/// A rule the owner has explicitly marked as being about his own reading of a reply
+/// does not catch a subagent: the field does what it says, not merely exists.
 #[test]
 fn a_rule_marked_owner_reading_only_is_skipped_for_a_subagent() {
     let v = guard_verdict(Some(READER_SCOPE_RULEBOOK), "dit was te formeel geschreven voor mijn smaak", "", true, None);
