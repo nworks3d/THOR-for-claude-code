@@ -288,8 +288,8 @@ mod tests {
             model::store::declare(&mut main, "s", "s", "s", &item).unwrap();
         }
         let backup = dir.path().join("backup");
-        std::fs::create_dir_all(backup.join("thor2")).unwrap();
-        export_segments(&main, &backup.join("thor2"), 2_000).unwrap();
+        std::fs::create_dir_all(backup.join(crate::backup_state::BACKUP_SUBDIR)).unwrap();
+        export_segments(&main, &backup.join(crate::backup_state::BACKUP_SUBDIR), 2_000).unwrap();
         let serve_exe = dir.path().join("bin").join("serve.exe");
         std::fs::create_dir_all(serve_exe.parent().unwrap()).unwrap();
         std::fs::write(&serve_exe, b"not a real program").unwrap();
@@ -443,7 +443,7 @@ mod tests {
         s.req.scopes.clear();
         s.req.include_global = false;
         s.req.whole = true;
-        std::fs::write(s.dir.path().join("backup").join("thor2").join(crate::pull::RULEBOOK_FILE), "[\"owner\"]").unwrap();
+        std::fs::write(s.dir.path().join("backup").join(crate::backup_state::BACKUP_SUBDIR).join(crate::pull::RULEBOOK_FILE), "[\"owner\"]").unwrap();
         let said = run(&s.req).unwrap().join("\n");
         let beside = serve::respond::default_rulebook_path(&s.req.db);
         assert_eq!(std::fs::read_to_string(beside).unwrap(), "[\"owner\"]");
@@ -457,7 +457,7 @@ mod tests {
     #[test]
     fn a_selective_setup_leaves_the_owners_reply_rulebook_out_and_says_why() {
         let s = setup();
-        std::fs::write(s.dir.path().join("backup").join("thor2").join(crate::pull::RULEBOOK_FILE), "[\"names the owner\"]").unwrap();
+        std::fs::write(s.dir.path().join("backup").join(crate::backup_state::BACKUP_SUBDIR).join(crate::pull::RULEBOOK_FILE), "[\"names the owner\"]").unwrap();
         let said = run(&s.req).unwrap().join("\n");
         let beside = serve::respond::default_rulebook_path(&s.req.db);
         let have = std::fs::read_to_string(beside).unwrap();

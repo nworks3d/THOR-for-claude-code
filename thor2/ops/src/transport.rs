@@ -310,13 +310,10 @@ pub fn run_receiver(db: &Path, bind: &str, token: String, inbox: Option<PathBuf>
 /// to `DEFAULT_BATCH` events, which legitimately takes longer than a
 /// handshake.
 ///
-/// Why: On the receiver on the owner's NAS
-/// began refusing the hourly `sync ship`, and the scheduled task sat in a
-/// ghost "Running" state for four weeks: the run never returned, so it never
-/// reached the error handling `sync.rs`'s `main` already has (print one line
-/// to stderr, exit non-zero - see this crate's own tests for proof that path
-/// works once it is reached). A bound that is never set cannot fire, no
-/// matter how correct the code past it is.
+/// A bound that is never set cannot fire: a receiver that refuses the hourly `sync ship`
+/// must make the run return an error, so it reaches the error handling `sync.rs`'s `main`
+/// already has (print one line to stderr, exit non-zero) instead of hanging in a "Running"
+/// state with nothing saying so.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

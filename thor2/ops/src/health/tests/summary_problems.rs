@@ -101,26 +101,26 @@ fn a_hook_that_could_not_start_is_a_problem_in_the_short_summary_with_one_next_s
 
     assert!(problems(&with(HookFailures::default())).iter().all(|l| !l.contains("could not start")));
 
-    let failed = HookFailures { faults: vec![fault("2026-10-05T08:00:00.000Z", false), fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+    let failed = HookFailures { faults: vec![fault("2026-10-05T08:00:00.000Z", false), fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![], ..Default::default() };
     let lines = with(failed);
     let line = lines.iter().find(|l| l.contains("could not start")).unwrap_or_else(|| panic!("{lines:?}"));
     assert!(line.starts_with("  PROBLEM: Claude Code could not start the part of THOR that speaks up by itself 2 time(s)"), "{line}");
     assert!(line.contains("2026-10-06T22:29:00.231Z") && line.contains("Next step:") && line.contains("the memory stayed silent"), "{line}");
 
     // A program Windows blocked is a problem too; a failure the machine caused is not.
-    let blocked = HookFailures { faults: vec![], blocks: vec![1_791_000_000, 1_791_100_000] };
+    let blocked = HookFailures { faults: vec![], blocks: vec![1_791_000_000, 1_791_100_000], ..Default::default() };
     assert!(with(blocked).iter().any(|l| l.starts_with("  PROBLEM: Windows blocked a THOR program 2 time(s)") && l.contains("Next step:")));
-    let asleep = HookFailures { faults: vec![fault("2026-10-06T04:18:12.100Z", true)], blocks: vec![] };
+    let asleep = HookFailures { faults: vec![fault("2026-10-06T04:18:12.100Z", true)], blocks: vec![], ..Default::default() };
     assert!(problems(&with(asleep)).iter().all(|l| !l.contains("could not start")), "the machine was going to sleep: nothing to do");
 }
 
 #[test]
 fn the_long_line_about_hooks_names_the_failure_and_the_next_step() {
-    let failed = HookFailures { faults: vec![fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![] };
+    let failed = HookFailures { faults: vec![fault("2026-10-06T22:29:00.231Z", false)], blocks: vec![], ..Default::default() };
     assert_eq!(
         failed.line().as_deref(),
         Some(
-            "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that the person has to restart Claude Code once."
+            "hook launch failures: 1 in the last 7 days, the last at 2026-10-06T22:29:00.231Z (SessionStart, exit 126: the program was blocked) - the output of that hook never reached the session, so THOR was silent for it. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that you restart Claude Code once."
         )
     );
     assert_eq!(HookFailures::default().line(), None);

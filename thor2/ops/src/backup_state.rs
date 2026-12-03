@@ -1,17 +1,14 @@
 //! What the off-site backup remembers about its own failures: a small sidecar
 //! beside the store (`backup-state.json`), the same shape as `ship_state`.
 //!
-//! WHY IT EXISTS. On the single exported log passed GitHub's file
-//! size limit and every backup since then failed at the push. The backup runs
-//! as a SessionStart hook, and a failing hook fails open: nothing said a word,
-//! and every session start paid several seconds retrying a push that could not
-//! work. This file lets the backup back off for an hour after a failed attempt
-//! instead of retrying at every start, and lets the health check say plainly
-//! that the off-site copy is stale and since when.
+//! The backup runs as a SessionStart hook, and a failing hook fails open: without this file a
+//! backup that cannot push (a remote that refuses the export, a network place that is off)
+//! says nothing and every session start pays several seconds retrying. This file lets the
+//! backup back off for an hour after a failed attempt instead of retrying at every start, and
+//! lets the health check say plainly that the off-site copy is stale and since when.
 //!
-//! Since the backup moved to the NAS it also remembers where the last
-//! successful copy went (the remote's name and address) and when, so the
-//! health check can name the target while all is well, not only when it fails.
+//! It also remembers where the last successful copy went (the remote's name and address) and
+//! when, so the health check can name the target while all is well, not only when it fails.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

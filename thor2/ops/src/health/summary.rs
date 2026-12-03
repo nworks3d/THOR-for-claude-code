@@ -1,27 +1,19 @@
 use super::*;
 
 /// The first line of every report `doctor` prints - which build produced it.
-/// Why: by grepping every binary in the
-/// workspace for `CARGO_PKG_VERSION` and finding it nowhere - a pasted report
-/// carried no build number at all, so a new user's bug report could not say
-/// which THOR was running, and the only way to check was a build log or git
-/// tag. Called directly from `main`, the same way `checkouts_root_line`
-/// already is, rather than folded into `report`'s own Vec below - both are
-/// "said once, before the per-component lines", not a component of the
-/// health check itself.
+/// Called directly from `main`, like `checkouts_root_line`: it is said once, before the
+/// per-component lines, and is not a component of the health check itself.
 pub fn version_line() -> String {
     format!("doctor {}", env!("CARGO_PKG_VERSION"))
 }
 
 // ------------------------------------------------------ the short version
 //
-// Why: The report below is written for the people who
-// build THOR and for the assistant that reads it to them: forty lines of
-// "teeth", "falsifier" and "crowding". Someone who set THOR up for a topic
-// folder and typed "is it working?" got that wall and could not tell a
-// healthy memory from a broken one. These few lines come first, say in
-// ordinary words whether the three things that matter are in place, and each
-// problem names the one next step.
+// The report below is written for the people who build THOR and for the assistant that
+// reads it to them: dozens of lines of "teeth", "falsifier" and "crowding". Someone who set
+// THOR up for a topic folder and asks "is it working?" needs to tell a healthy memory from a
+// broken one. These few lines come first, say in ordinary words whether the three things
+// that matter are in place, and each problem names the one next step.
 
 /// What a hook command or a tool-server entry has to contain to count as ours:
 /// the memory file's own path, compared the way the installer compares paths
@@ -46,10 +38,15 @@ pub(crate) fn events_without_a_hook_in(settings: &Path, db: &Path, app_data: &Pa
     events_without_a_hook_spelled(settings, &thor_core::app_data::spellings_in(db, app_data))
 }
 
+/// A JSON file read and parsed, with a leading byte-order mark ignored; `None` when it is
+/// missing or is not JSON.
+fn read_json_file(path: &Path) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(thor_core::json_config::strip_bom(&text)).ok()
+}
+
 pub(crate) fn events_without_a_hook_spelled(settings: &Path, spellings: &[std::path::PathBuf]) -> Vec<&'static str> {
-    let root = std::fs::read_to_string(settings)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(&text)).ok());
+    let root = read_json_file(settings);
     let wanted: Vec<String> = spellings.iter().map(|s| folded(&s.display().to_string())).collect();
     let names_this_memory = |hook: &serde_json::Value| {
         let Some(command) = serve::missing_programs::hook_command_line(hook) else { return false };
@@ -70,8 +67,7 @@ pub(crate) fn events_without_a_hook_spelled(settings: &Path, spellings: &[std::p
 /// Whether Claude Code's tool-server file registers THOR's note-saving
 /// program for this memory.
 pub(crate) fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(mcp_json) else { return false };
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(&text)) else { return false };
+    let Some(root) = read_json_file(mcp_json) else { return false };
     let wanted: Vec<String> = thor_core::app_data::spellings(db).iter().map(|s| folded(&s.display().to_string())).collect();
     root.get("mcpServers")
         .and_then(|servers| servers.get("thor"))
@@ -142,16 +138,16 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
         let now = serve::time::now_unix();
         let recent: Vec<_> = model::store::tool_unpins(&store, 0, i64::MAX)
             .into_iter()
-            .filter(|u| model::store::time_near_seq(&store, u.seq).is_some_and(|at| now - at < 30 * 86_400))
+            .filter(|u| model::store::time_near_seq(&store, u.seq).is_some_and(|at| now - at < RECENT_DAYS * 86_400))
             // THOR's own setup notes are taken down by the very steps the first-session text asks for,
             // so listing them would only show a person a warning about doing what they were told.
             .filter(|u| u.id != model::store::SETUP_NOTE_ID && u.id != model::store::ORDER_NOTE_ID)
             .collect();
-        for u in recent.iter().take(5) {
+        for u in recent.iter().take(LISTED_AT_MOST) {
             lines.push(format!("  NOTE: {}", model::store::unpin_line(u)));
         }
-        if recent.len() > 5 {
-            lines.push(format!("  NOTE: {} more pinned note(s) were taken down in the last 30 days", recent.len() - 5));
+        if recent.len() > LISTED_AT_MOST {
+            lines.push(format!("  NOTE: {} more pinned note(s) were taken down in the last 30 days", recent.len() - LISTED_AT_MOST));
         }
     }
 

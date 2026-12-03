@@ -33,7 +33,7 @@ pub(crate) fn report_problem_lines(store: &EventStore, project: &str) -> Vec<Str
 /// and a flag on one whose five or more verdicts all went one way (a blind
 /// pass looks exactly like that). Every report on file that does not count
 /// is named with its reason, and the format-drift line when the newest
-/// check found the transcript unreadable (D14). Silent outside a project and
+/// check found the transcript unreadable. Silent outside a project and
 /// for a project with no report and no record at all.
 pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
     let project = project?;
@@ -63,7 +63,7 @@ pub fn evaluations_line(db: &Path, project: Option<&str>) -> Option<String> {
              call against the session's transcript and the log"
         ),
     }];
-    for v in valid.iter().take(5) {
+    for v in valid.iter().take(REPORTS_LISTED) {
         let flag = if serve::eval_filing::went_one_way(v) {
             " - every verdict went one way - a blind pass looks exactly like this; nothing here can tell whether the items \
              were read"
@@ -119,7 +119,14 @@ pub fn cadence_line_for(db: &Path, project: Option<&str>) -> String {
 /// before doctor names it.
 pub const WORK_CLOCK_TOLERANCE_MINUTES: i64 = 15;
 
-/// At most this many sessions' transcripts are read for the cross-check.
+/// How many evaluation reports the evaluations line lists, newest first.
+const REPORTS_LISTED: usize = 5;
+
+/// How many characters of a note's text an open-point line shows.
+const TEXT_EXCERPT_CHARS: usize = 100;
+
+/// At most this many sessions' transcripts are read for the cross-check. The sessions are taken in the order the sidecar and the
+/// log name them, so a project with more sessions than this is cross-checked on only the first ones.
 pub(crate) const WORK_CLOCK_SESSIONS_READ: usize = 40;
 
 /// THE WORK CLOCK CROSS-CHECK: the project's clock in the
@@ -301,8 +308,8 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
                 tagged(model::store::OPEN_POINT_ABOUT_PREFIX)
             ));
         } else {
-            let text: String = li.item.text.chars().take(100).collect();
-            let more = if li.item.text.chars().count() > 100 { "..." } else { "" };
+            let text: String = li.item.text.chars().take(TEXT_EXCERPT_CHARS).collect();
+            let more = if li.item.text.chars().count() > TEXT_EXCERPT_CHARS { "..." } else { "" };
             legacy.push(format!("{} [{project}] {text}{more}", li.id));
         }
     }
@@ -330,8 +337,7 @@ pub fn open_points_line(db: &Path, full: bool) -> Option<String> {
 }
 
 /// Every live rule carrying an `answer-guard:<entry>` tag whose entry is not
-/// in the response rulebook beside the store (`guard-response-rulebook.json`,
-/// K14, Z8). The tag says "what this rule is about is enforced by that
+/// in the response rulebook beside the store (`guard-response-rulebook.json`). The tag says "what this rule is about is enforced by that
 /// rulebook entry"; when the entry does not exist, nothing enforces it
 /// anywhere - and the tag settles nothing either way. Silent when every
 /// named entry exists (or no rule carries the tag).

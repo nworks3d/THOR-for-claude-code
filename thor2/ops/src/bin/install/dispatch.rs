@@ -123,7 +123,7 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
             }
         }
     };
-    // A SECOND COPY NEVER TAKES OVER A REGISTRATION (Z3, D3), and the check
+    // A SECOND COPY NEVER TAKES OVER A REGISTRATION, and the check
     // runs here, before this run writes anything at all - settings, hooks,
     // the marker, the code index or the store - so "Nothing was changed" in
     // the refusal is literally true. A project already registered at another
@@ -543,20 +543,13 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
     // because the owner pointed at another repository that had one. Three
     // steps nobody can discover is a step that gets skipped.
     //
-    // Why: in a sandboxed first run
-    // that followed the setup page literally. Both the marker write and the
-    // code index must not live only behind `if let Some(key) = &cli.project`, but
-    // the setup page tells a newcomer to leave that flag off most of the
-    // time now, because a folder is already named after its own project (see
-    // `serve::project::resolve_project`). Leaving it off therefore wrote no
-    // marker AND built no index, with nothing printed either way: a stranger
-    // followed the page, restarted their agent, and searching the code
-    // answered nothing - the exact silent-failure shape this project refuses
-    // everywhere else. Fixed by resolving the name through the same function
-    // every other surface uses whenever `--project` is absent, and indexing
-    // under it regardless. The flag keeps its two jobs and gains no third:
-    // it writes the marker that overrides the folder-derived name, and it
-    // still refuses to change a name that is already there.
+    // The marker write and the code index must not live only behind
+    // `if let Some(key) = &cli.project`: the setup page tells a newcomer to leave that flag
+    // off, because a folder is already named after its own project (see
+    // `serve::project::resolve_project`). The name is resolved the same way every other
+    // surface does when `--project` is absent, and the code is indexed under it either way.
+    // The flag has two jobs: it writes the marker that overrides the folder-derived name,
+    // and it refuses to change a name that is already there.
     if let Some(key) = &project {
         match write_project_marker(&here, key) {
             Ok(MarkerOutcome::Written) => println!("+ this folder now has its own memory, under {key:?}"),

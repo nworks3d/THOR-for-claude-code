@@ -4,13 +4,9 @@ use super::*;
 /// prose - the number that decides how much of this memory can ever stop a
 /// wrong write.
 ///
-/// WHY THIS LINE EXISTS. The doctrine is that only a rule whose check runs
-/// and holds may block, and that prose can inform but never forbid. That
-/// was built, tested, and proven blind. What nobody could see was how much
-/// of the store it actually applied to, because nothing counted it: this
-/// health check reported falsifier coverage at 100% and read as healthy
-/// while proof coverage sat at 2 items out of 2999.
-/// A capability nothing is wired into looks exactly like one that works.
+/// Only a rule whose check runs and holds may block; prose can inform but never forbid. This
+/// line counts how much of the store that actually applies to, because falsifier coverage
+/// alone reads as healthy even when almost no item carries a check that can block.
 pub fn proof_line(db: &Path, full: bool) -> String {
     let store = match open_store(db) {
         Ok(s) => s,
@@ -26,11 +22,8 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     }
     let with_check = fireable.iter().filter(|i| i.item.check.is_some()).count();
 
-    // WHY THIS LINE BREAKS THE NUMBER DOWN,. "Carries a
-    // check" was reported as if it meant "can block", and two independent
-    // reviews caught that it does not. What a check can actually do depends
-    // entirely on its FORM, and the forms differ more than the single
-    // percentage suggested:
+    // The number is broken down because "carries a check" does not mean "can block". What a
+    // check can do depends entirely on its FORM:
     //   Absent / AbsentAll - refuse a write that INTRODUCES the literal into
     //     the file the check names. The strongest form.
     //   Forbidden - the same, with no file at all - but ONLY on an item bound
@@ -178,4 +171,46 @@ pub fn proof_line(db: &Path, full: bool) -> String {
     )];
     out.extend(name_rot("bare no-catch", &bare, full));
     out.join("\n")
+}
+
+/// The `seq` of the earliest event on record for `id` - the closest thing to
+/// an age this store can answer, since no event carries a wall-clock
+/// timestamp of its own (`thor_core::event_store::Event`'s own fields).
+/// `get_events_by_entity` orders its rows `ORDER BY seq`, oldest first (the
+/// same fact `model::served::last_trigger`'s own doc comment already relies
+/// on), so the first row back is the item's own declaration - the point this
+/// function exists to find, without adding a timestamp column nothing else
+/// in this store has ever needed.
+///
+/// Fails open to `i64::MAX` on anything that goes wrong (a broken log, an id
+/// with no events on record) - the same fail-open reasoning `model::served::
+/// served_count` already gives for the identical query: the only thing this
+/// number ever feeds is the ORDER of an advisory list, never a refusal, and
+/// sorting a lookup failure to the very end is safer than guessing it is the
+/// oldest thing in the store.
+pub(crate) fn first_seq(store: &EventStore, id: &str) -> i64 {
+    store.get_events_by_entity(id).ok().and_then(|events| events.first().map(|e| e.seq)).unwrap_or(i64::MAX)
+}
+
+/// The one definition of "this check can refuse something", shared by
+/// `proof_line` and `teeth_line` so the two can never disagree about it.
+pub(crate) fn can_refuse(item: &model::item::Item) -> bool {
+    let always = item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always));
+    let command = item
+        .bindings
+        .iter()
+        .any(|b| matches!(b, model::item::Binding::Target { kind: model::item::TargetKind::Command, .. }));
+    match &item.check {
+        Some(model::item::Check::Absent { .. }) | Some(model::item::Check::AbsentAll { .. }) => true,
+        Some(model::item::Check::Forbidden { .. }) => always || command,
+        // A `requires` check reaches wherever its Command target says (see
+        // `absent_guard::find_requires_violation`) - never through Always,
+        // which the gate refuses outright for this check kind (ground 23):
+        // there is no content match left to narrow it with, so an
+        // Always-bound one would either never fire or fire on everything,
+        // and neither is a shape the store can hold any more. `command`
+        // alone decides it here.
+        Some(model::item::Check::Requires { .. }) => command,
+        _ => false,
+    }
 }

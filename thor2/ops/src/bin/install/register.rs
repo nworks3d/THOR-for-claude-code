@@ -92,7 +92,7 @@ pub(crate) fn existing_index_file_count(index_root: &Path, key: &str) -> anyhow:
 }
 
 /// `install --register-root`: register the checkout this is run from, and
-/// nothing else. Refuses without `--db` before anything is touched (F7): a
+/// nothing else. Refuses without `--db` before anything is touched: a
 /// registration in the default memory, when the assistant uses another one,
 /// would be a registration nobody ever reads.
 pub(crate) fn register_only(db: Option<PathBuf>, per_machine: bool, ask_main: bool) -> ExitCode {

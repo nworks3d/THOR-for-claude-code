@@ -3,12 +3,10 @@
 //! having to remember to run anything.
 //!
 //! Why machine-wide and not one hook per repository. `codeindex::store::refresh`
-//! is cheap, commit-diff driven, and a no-op the moment HEAD has not moved - but
-//! nothing ever called it, so an index was only fresh if a person remembered.
-//! That is CONTRACT R7 word for word ("If the design needs someone to remember
-//! something, that is a design defect"), and it cost a
-//! lot: with an index three days behind, 83% of `where_used` sites named a line
-//! that no longer held the symbol, against 0% from a fresh one.
+//! is cheap, commit-diff driven, and a no-op the moment HEAD has not moved. A refresh that
+//! depends on someone remembering to run it is a design defect, and a stale index is costly:
+//! an index three days behind makes most `where_used` sites name a line that no longer holds
+//! the symbol, where a fresh index makes none.
 //!
 //! What this module must not cause: setting `core.hooksPath` makes git
 //! ignore every repository's own `.git/hooks` directory outright. This project's

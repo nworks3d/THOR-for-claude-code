@@ -6,15 +6,11 @@ use super::*;
 /// write gate protects only NEW writes, and says nothing about what is
 /// already on disk.
 ///
-/// WHY THIS LINE EXISTS. Ground 25 stops the bleeding going forward, but by
-/// itself it is invisible to anyone who does not already know to look for
-/// the shape it refuses - and an item bound only to `Answer`/`ClaimDone`
-/// (`intent::from_draft`'s own two products, with no caller anywhere in
-/// `serve` outside its own tests) fires exactly as silently as it did
-/// before the ground shipped. This turns that silence into a worklist: the
-/// owner still has to decide what each one should re-bind to (that needs
-/// judgement this report cannot supply), but he can no longer be unaware
-/// that they exist.
+/// Why this line exists: ground 25 refuses a new item bound only to `Answer`/`ClaimDone`
+/// (`intent::from_draft`'s two products, which nothing in `serve` outside its tests fires), but
+/// an item that already is bound that way fires exactly as silently. This line turns that
+/// silence into a worklist: the owner decides what each one should re-bind to (a judgement
+/// this report cannot supply), and cannot be unaware that they exist.
 pub fn dead_moment_bindings_line(db: &Path) -> String {
     const NAMED_AT_MOST: usize = 10;
     let Ok(store) = open_store(db) else {

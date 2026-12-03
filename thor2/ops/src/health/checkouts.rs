@@ -2,15 +2,10 @@ use super::*;
 
 // ------------------------------------------------------ the checkouts root
 //
-// Why: reported at the end of two separate sessions:
-// "decay and crowding not measured (requires --checkouts)". `decay_line` and
-// `crowding_line` below already say so when `checkouts` is `None` - but that
-// left a new reader to somehow already know the flag exists, and what a
-// working value even looks like, with nothing here to suggest one. Doctor
-// now tries the same thing a person would: the directory holding the repo
-// you are standing in is usually a directory of sibling checkouts, which is
-// exactly what `--checkouts` has always wanted (see `Cli::checkouts`'s own
-// doc comment in `bin/doctor.rs`).
+// Without `--checkouts`, `decay_line` and `crowding_line` can only say that they were not
+// measured. Doctor therefore tries what a person would: the directory holding the repo you
+// are standing in is usually a directory of sibling checkouts, which is what `--checkouts`
+// wants (see `Cli::checkouts` in `bin/doctor.rs`).
 
 /// The nearest ancestor of `start_dir` (inclusive) that is itself a repo: it
 /// carries a THOR project marker (`serve::project::MARKER_FILE_NAMES`,
@@ -20,11 +15,9 @@ use super::*;
 /// the filesystem root.
 ///
 /// A LINKED WORKTREE counts as its MAIN checkout (`serve::project::
-/// checkout_for`). a session standing in a detached
-/// worktree kept in a scratch folder got that scratch folder as its inferred
-/// checkouts root, so doctor judged every check against a worktree six
-/// commits behind main, called a true fact false, and the session revised
-/// the fact backwards. What doctor measures is the main checkout, the same
+/// checkout_for`): a session standing in a detached worktree kept in a scratch folder would
+/// otherwise get that folder as its inferred checkouts root, and every check would be judged
+/// against a worktree that lags main. What doctor measures is the main checkout, the same
 /// one the commit gates read.
 pub(crate) fn nearest_repo_root(start_dir: &Path) -> Option<std::path::PathBuf> {
     let mut dir: Option<&Path> = Some(start_dir);
@@ -51,11 +44,10 @@ pub(crate) fn nearest_repo_root(start_dir: &Path) -> Option<std::path::PathBuf> 
 ///
 /// THE REGISTERED WORKING COPY WINS when it lies under `root` at any depth
 /// and is still valid (`serve::project::registered_checkout`: the runtime's own
-/// reading). Found by the scan above it, a repository nested one level deeper
-/// (`<root>/<group>/<repo>`) was never seen, so every anchor of its project
-/// read as dead while `serve why` resolved the same file correctly
-/// Field test 12). A registered folder outside `root` is left to
-/// the scan: `--checkouts` still bounds what doctor measures.
+/// reading). The scan alone does not see a repository nested one level deeper
+/// (`<root>/<group>/<repo>`), whose anchors would read as dead while `serve why` resolves them.
+/// A registered folder outside `root` is left to the scan: `--checkouts` still bounds what
+/// doctor measures.
 pub(crate) fn checkout_roots(store: &EventStore, root: &Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
     let mut roots = scanned_roots(root);
     let projects: std::collections::BTreeSet<String> =

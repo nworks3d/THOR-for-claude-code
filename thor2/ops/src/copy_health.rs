@@ -134,8 +134,8 @@ mod tests {
             model::store::declare(&mut main, "s", "s", "s", &item).unwrap();
         }
         let repo = dir.path().join("backup");
-        std::fs::create_dir_all(repo.join("thor2")).unwrap();
-        export_segments(&main, &repo.join("thor2"), 2_000).unwrap();
+        std::fs::create_dir_all(repo.join(crate::backup_state::BACKUP_SUBDIR)).unwrap();
+        export_segments(&main, &repo.join(crate::backup_state::BACKUP_SUBDIR), 2_000).unwrap();
         std::fs::create_dir_all(dir.path().join("laptop")).unwrap();
         let db = dir.path().join("laptop").join("thor.db");
         let options = PullOptions { repo: Some(repo), no_fetch: true, scopes: vec!["alpha".into()], include_global: true, ..Default::default() };

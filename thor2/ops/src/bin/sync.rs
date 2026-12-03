@@ -125,14 +125,12 @@ fn short(h: &str) -> &str {
 /// runs instead of making one hourly run run long. See `serve::vectors::
 /// refresh`'s own doc comment for what "an item" means here (never a part).
 ///
-/// MEASURED, NOT ESTIMATED (the owner's real store): repairing a
-/// backlog of 705 items took 2m58s, so about 0.25s per ITEM - roughly sixty
-/// times a bare per-text embedding, because a real item is split into parts
-/// and every part is embedded. So this budget is about 75s of work when a
-/// backlog exists, and a second or two in the steady state of a few new or
-/// changed items per hour. Nothing waits on it (it runs after the ship work
-/// and cannot change its outcome), and a bigger budget is what drains a
-/// backlog on a machine that is often switched off.
+/// An item costs about a quarter of a second to embed, roughly sixty times a bare per-text
+/// embedding, because a real item is split into parts and every part is embedded. So this
+/// budget is about 75 seconds of work when a backlog exists, and a second or two in the steady
+/// state of a few new or changed items per hour. Nothing waits on it (it runs after the ship
+/// work and cannot change its outcome), and a bigger budget is what drains a backlog on a
+/// machine that is often switched off.
 #[cfg(feature = "semantic")]
 const HOURLY_VECTORS_BUDGET: usize = 300;
 
@@ -373,10 +371,9 @@ mod tests {
 
     // ---------------------------------------------------------- fail_open
 
-    /// Why: a plain `Result`-based fail-open (map the
-    /// error and move on) says nothing about a PANIC - a bug anywhere in the
-    /// embedder would still take the whole `sync ship` process down with it,
-    /// changing its exit code. This forces an actual panic (not merely a
+    /// A plain `Result`-based fail-open (map the error and move on) says nothing about a
+    /// PANIC: a bug anywhere in the embedder would still take the whole `sync ship` process
+    /// down with it, changing its exit code. This forces an actual panic (not merely a
     /// returned `Err`) through `fail_open` to prove `catch_unwind` is doing
     /// real work here, not just `anyhow`'s own `?`.
     #[test]
@@ -399,7 +396,7 @@ mod tests {
 
     // ---------------------------------------------------- maybe_refresh_vectors
 
-    /// Why: a machine with no semantic model installed
+    /// A machine with no semantic model installed
     /// is a normal, supported setup (see `serve::semantic_paths::SearchMode::
     /// ModelMissing`) - the hourly ship must stay completely silent about it,
     /// never print a line that could be mistaken for a problem.

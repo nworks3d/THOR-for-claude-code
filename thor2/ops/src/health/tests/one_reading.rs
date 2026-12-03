@@ -119,3 +119,20 @@ fn a_report_opens_the_memory_once_and_folds_the_live_items_once() {
     writer.append_event("s", "l", "hook", EventKind::ItemServed, "another-note", None, "{}").unwrap();
     assert!(!Rc::ptr_eq(&items, &live_items_of(&first, &db)), "an appended log is folded again");
 }
+
+#[test]
+fn the_report_and_the_gate_share_one_decay_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = a_memory_with_history(dir.path());
+    let scans = || super::store_read::DECAY_SCANS.with(|n| n.get());
+    let started = scans();
+    {
+        let _one_reading = share_one_reading_of_the_log();
+        let _ = the_report(&db, dir.path());
+        let _ = gate_verdict(&db, Some(dir.path()), None);
+    }
+    assert_eq!(scans() - started, 1, "the report and --gate read the decay of the checkouts once");
+    let started = scans();
+    let _ = gate_verdict(&db, Some(dir.path()), None);
+    assert_eq!(scans() - started, 1, "outside a shared reading a gate scans for itself");
+}

@@ -148,7 +148,7 @@ fn teeth_line_counts_probe_and_hand_fed_refusals_apart() {
 }
 
 /// The ROT line - every live rule and orientation without a
-/// current verdict, whatever its weight (D8), its heavy subset beside the
+/// current verdict, whatever its weight, its heavy subset beside the
 /// plan's starting line, and the A4-only share with its drain estimate -
 /// and the verdict line, read through `model::store::settlement`. A
 /// rewrite by a bin leaves the rule undecided, with the reason named.
@@ -293,7 +293,7 @@ fn teeth_line_lists_blocked_rules_per_project_and_blocker() {
     assert!(line.contains("teeth rot: 0 live rule(s)"), "{line}");
 }
 
-/// Q24: an old contains check THOR's retest counted as a tooth although
+/// An old contains check THOR's retest counted as a tooth although
 /// its text does not name the literal is named on its own line, with the
 /// fragment it guards and the recorded cutoff - for the owner to judge.
 #[test]
@@ -330,7 +330,7 @@ fn teeth_line_names_old_contains_checks_with_the_fragment_they_guard() {
     let cutoff = model::store::a4_cutoff(&EventStore::open_existing(&db).unwrap()).expect("the retest recorded the cutoff");
     let line = teeth_line(&db, true);
     assert!(line.contains("teeth rot: 0 live rule(s)"), "{line}");
-    assert!(line.contains("teeth old contains (Q24): 1 rule(s) on the rule track"), "{line}");
+    assert!(line.contains("teeth old contains: 1 rule(s) on the rule track"), "{line}");
     assert!(line.contains(&format!("the A4 cutoff is log seq {cutoff}, recorded once and never moved")), "{line}");
     assert!(
         line.contains("  old contains, text does not name it: old-keeps [beta] it guards 'keep me' in NOTES.md (its check was set at log seq"),

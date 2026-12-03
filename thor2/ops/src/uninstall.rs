@@ -20,7 +20,7 @@
 //! folder while it runs, so it ends by naming that folder for the assistant.
 
 use crate::githooks::{decide_hooks_path, HooksPathOutcome};
-use crate::install::{backup_once, command_words, flatten_word};
+use crate::install::{command_words, edit_config_file, flatten_word, Edit};
 use serde_json::Value;
 use serve::missing_programs::hook_command_line;
 use std::path::{Path, PathBuf};
@@ -157,10 +157,16 @@ fn read_json_object(path: &Path) -> anyhow::Result<Option<(String, Value)>> {
         return Ok(None);
     }
     let raw = std::fs::read_to_string(path)?;
-    let root: Value = serde_json::from_str(thor_core::json_config::strip_bom(&raw))
+    let root = parse_object(path, &raw)?;
+    Ok(Some((raw, root)))
+}
+
+/// `raw` (the text of `path`) as a JSON object, or the plain reason it is not one.
+fn parse_object(path: &Path, raw: &str) -> anyhow::Result<Value> {
+    let root: Value = serde_json::from_str(thor_core::json_config::strip_bom(raw))
         .map_err(|e| anyhow::anyhow!("{} is not valid JSON ({e}) - refusing to touch it", path.display()))?;
     anyhow::ensure!(root.is_object(), "{} does not hold a JSON object at the top level - refusing to touch it", path.display());
-    Ok(Some((raw, root)))
+    Ok(root)
 }
 
 /// Whether one hook entry is THOR's own: the program is `serve` (its last
@@ -245,7 +251,16 @@ fn is_connection_entry(hook: &Value) -> bool {
 }
 
 fn remove_hooks(settings: &Path, connections_only: bool) -> anyhow::Result<usize> {
-    let Some((raw, mut root)) = read_json_object(settings)? else { return Ok(0) };
+    let (removed, _) = edit_config_file(settings, |raw| {
+        let Some(raw) = raw else { return Ok(Edit::Keep(0)) };
+        let root = parse_object(settings, raw)?;
+        remove_hooks_from(raw, root, connections_only)
+    })?;
+    Ok(removed)
+}
+
+/// The settings text `remove_hooks` writes: `root` (parsed from `raw`) without THOR's entries.
+fn remove_hooks_from(raw: &str, mut root: Value, connections_only: bool) -> anyhow::Result<Edit<usize>> {
     let mut removed = 0;
     if let Some(events) = root.get_mut("hooks").and_then(Value::as_object_mut) {
         let mut emptied_events: Vec<String> = Vec::new();
@@ -280,50 +295,47 @@ fn remove_hooks(settings: &Path, connections_only: bool) -> anyhow::Result<usize
         }
     }
     if removed == 0 {
-        return Ok(0);
+        return Ok(Edit::Keep(0));
     }
     let text = thor_core::json_config::with_bom(
-        serde_json::to_string_pretty(&root)? + "\n",
+        serde_json::to_string_pretty(&root)? + "
+",
         raw.starts_with(thor_core::json_config::BOM),
     );
     // The result must parse again before it replaces anything.
     serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))
         .map_err(|e| anyhow::anyhow!("the rewritten settings would not parse ({e}); nothing was changed"))?;
-    backup_once(settings, &raw)?;
-    crate::install::write_in_one_piece(settings, text)?;
-    let after = std::fs::read_to_string(settings)?;
-    if serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&after)).is_err() {
-        crate::install::write_in_one_piece(settings, raw)?;
-        anyhow::bail!("the settings file did not parse after the change; the original was put back");
-    }
-    Ok(removed)
+    Ok(Edit::Write { text, value: removed })
 }
 
 /// Remove the `thor` entry of `mcpServers` when it is THOR's own program
 /// (`mcp`). Another server, or a `thor` entry that runs something else, stays.
 pub fn remove_thor_tool_server(claude_json: &Path) -> anyhow::Result<bool> {
-    let Some((raw, mut root)) = read_json_object(claude_json)? else { return Ok(false) };
-    let is_ours = root
-        .get("mcpServers")
-        .and_then(|s| s.get("thor"))
-        .and_then(|e| e.get("command"))
-        .and_then(Value::as_str)
-        .is_some_and(|c| {
-            let stem = Path::new(&c.replace('\\', "/")).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_lowercase();
-            stem == "mcp"
-        });
-    if !is_ours {
-        return Ok(false);
-    }
-    root["mcpServers"].as_object_mut().expect("checked above").remove("thor");
-    let text = thor_core::json_config::with_bom(
-        serde_json::to_string_pretty(&root)? + "\n",
-        raw.starts_with(thor_core::json_config::BOM),
-    );
-    serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))?;
-    backup_once(claude_json, &raw)?;
-    crate::install::write_in_one_piece(claude_json, text)?;
-    Ok(true)
+    let (removed, _) = edit_config_file(claude_json, |raw| {
+        let Some(raw) = raw else { return Ok(Edit::Keep(false)) };
+        let mut root = parse_object(claude_json, raw)?;
+        let is_ours = root
+            .get("mcpServers")
+            .and_then(|s| s.get("thor"))
+            .and_then(|e| e.get("command"))
+            .and_then(Value::as_str)
+            .is_some_and(|c| {
+                let stem = Path::new(&c.replace('\\', "/")).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_lowercase();
+                stem == "mcp"
+            });
+        if !is_ours {
+            return Ok(Edit::Keep(false));
+        }
+        root["mcpServers"].as_object_mut().expect("checked above").remove("thor");
+        let text = thor_core::json_config::with_bom(
+            serde_json::to_string_pretty(&root)? + "
+",
+            raw.starts_with(thor_core::json_config::BOM),
+        );
+        serde_json::from_str::<Value>(thor_core::json_config::strip_bom(&text))?;
+        Ok(Edit::Write { text, value: true })
+    })?;
+    Ok(removed)
 }
 
 /// Whether git's global hooks folder is THOR's own githooks folder.

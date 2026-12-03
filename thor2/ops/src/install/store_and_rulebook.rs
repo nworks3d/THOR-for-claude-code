@@ -69,23 +69,16 @@ pub fn response_rulebook_rule_count() -> usize {
 /// Give a store a working Response Guard from its first session, without
 /// ever touching a rulebook that is already there.
 ///
-/// Why: `respond::default_rulebook_path` always resolves to
-/// one fixed place beside the store, and `install` is the one place that
-/// already knows `db` before anything else runs - so where to put this is
-/// never in question here. Without this function, the `Stop` hook
-/// `standard_hooks` wires in is live from the very first run, but reads a
-/// file that is not there: `respond::block_reason` and `respond::guard_verdict`
-/// both fail open on a missing rulebook BY DESIGN (a guard that watches
-/// replies must never itself become the reason a reply cannot be given - see
-/// respond.rs's own doc comment), so it runs on every reply and blocks
-/// nothing, silently, until someone finds the example file in the
-/// repository and copies it over by hand. Measured gap: that is exactly what
-/// a new install did, with nothing anywhere saying so.
+/// `respond::default_rulebook_path` always resolves to one fixed place beside the store, and
+/// `install` already knows `db` before anything else runs, so where to put this is never in
+/// question. Without this function the `Stop` hook `standard_hooks` wires in reads a file that
+/// is not there: `respond::block_reason` and `respond::guard_verdict` both fail open on a
+/// missing rulebook BY DESIGN (a guard that watches replies must never itself become the
+/// reason a reply cannot be given - see respond.rs's own doc comment), so it would run on every
+/// reply and block nothing, silently.
 ///
-/// Checked on EVERY run, the same as `ensure_store` - never only on a store
-/// this run just created. A store from before this function existed has
-/// exactly the same missing file and deserves the same fix the next time
-/// `install` runs against it, not only on a brand new one.
+/// Checked on EVERY run, the same as `ensure_store`, not only on a store this run just
+/// created: an existing store with the file missing gets it the next time `install` runs.
 ///
 /// An existing file - the owner's own tuned rulebook, or one an earlier
 /// install already seeded - is never opened, merged or backed up: there is

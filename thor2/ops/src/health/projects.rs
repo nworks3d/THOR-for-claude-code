@@ -1,7 +1,10 @@
 use super::*;
 
-pub(crate) fn short(hash: &str) -> &str {
-    &hash[..hash.len().min(8)]
+/// The project key a working-copy record id names (`project-<key>-opened-by-install`, or
+/// `-root-by-install`: the shapes `model::store::project_opened_id` and `project_root_id` write).
+pub(crate) fn project_key_of_record(id: &str) -> Option<&str> {
+    id.strip_prefix("project-")
+        .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")))
 }
 
 /// Component 6: which mode surface 4's meaning search (feature `semantic`)
@@ -59,13 +62,10 @@ pub(crate) fn split_scope_words(scopes: &[(String, i64)]) -> Vec<String> {
 /// `checkouts` resolves to - items that can never reach a pushed surface
 /// because nothing answers to their name.
 ///
-/// WHY THIS LINE EXISTS. Three separate defects had exactly
-/// one shape: an item named a project that resolution could not produce.
-/// The global tier stored as a project called "global"; 1.0's marker file
-/// name that 2.0 never read; a linked worktree resolving to its own slug.
-/// All three were invisible from every surface - a rule scoped out looks
-/// exactly like a rule that never matched. This turns that class from
-/// silent into a line anyone can read.
+/// Why this line exists: an item that names a project resolution cannot produce (the global
+/// tier stored as a project called "global", a marker file name nothing reads, a linked
+/// worktree resolving to its own slug) is invisible from every other surface - a rule scoped
+/// out looks exactly like a rule that never matched. This line makes that class readable.
 pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
     let Ok(store) = open_store(db) else {
         return "project keys: store unreadable, not checked".to_string();
@@ -88,17 +88,7 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
         );
     };
 
-    let mut resolvable: std::collections::BTreeSet<String> = Default::default();
-    if let Ok(entries) = std::fs::read_dir(root) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    resolvable.insert(key);
-                }
-            }
-        }
-    }
+    let resolvable: std::collections::BTreeSet<String> = scanned_roots(root).into_keys().collect();
     let orphans = serve::project::orphaned_project_keys(held.iter().map(String::as_str), &resolvable);
     if orphans.is_empty() {
         return format!(
@@ -120,10 +110,10 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
 /// its folder, since when, where it was before a move, and what is wrong with
 /// it when the registration can no longer be used - then one line naming the
 /// projects that own rules but have no registered working copy yet, with the
-/// command that registers one (always with `--db`, F7).
+/// command that registers one (always with `--db`).
 ///
-/// WHY DOCTOR SHOWS THIS. The first registration of a project is first-come
-/// (N11): whoever runs the command first fixes the path. A registration that
+/// Why doctor shows this: the first registration of a project is first-come, whoever runs the
+/// command first fixes the path. A registration that
 /// nobody ever sees is one nobody can correct, so every registration is
 /// listed here, and at the session start for seven days after it is made.
 pub fn working_copy_lines(db: &Path) -> Vec<String> {
@@ -134,10 +124,7 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
     let mut registered: std::collections::BTreeSet<String> = Default::default();
     let mut owners: std::collections::BTreeMap<String, usize> = Default::default();
     for li in items.iter() {
-        let key = li
-            .id
-            .strip_prefix("project-")
-            .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")));
+        let key = project_key_of_record(&li.id);
         if let Some(key) = key {
             registered.insert(key.to_string());
         }
@@ -147,8 +134,8 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
             }
         }
     }
-    // A record retracted before this build is not live, but its fallback
-    // record is - and a project that owns rules is asked about either way.
+    // A retracted record is not live, but its fallback record is - and a project that owns
+    // rules is asked about either way.
     registered.extend(owners.keys().cloned());
 
     let mut lines = Vec::new();
@@ -209,10 +196,7 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
     let machine = model::machine::current_machine_id();
     let mut projects: std::collections::BTreeSet<String> = Default::default();
     for li in live_items_of(&store, db).iter() {
-        let key = li
-            .id
-            .strip_prefix("project-")
-            .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")));
+        let key = project_key_of_record(&li.id);
         if let Some(key) = key {
             projects.insert(key.to_string());
         }
@@ -265,9 +249,9 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 ///   29's own job (`model::gate::opposing_literals`), refused at write time;
 ///   this line answers a narrower, purely empirical one about right now, and
 ///   on purpose does NOT feed the write gate either way: a false alarm here is
-///   exactly as expensive as one at write time, and this signal is measured
-///   against the file as it happens to stand today, never proven the way
-///   GROUND 29's structural test is.
+///   exactly as expensive as one at write time, and this signal is read
+///   from the file as it stands today, never proven the way GROUND 29's
+///   structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -329,7 +313,7 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     }
     Some(format!(
         "contradictions: {disagreeing} same-file pair(s) of live notes have proofs that cannot both be \
-         true right now - see serve/examples/check_contradictions.rs for the full list; a measured \
+         true right now - see serve/examples/check_contradictions.rs for the full list; a \
          disagreement on the file as it stands today, not a proof the two could never coexist"
     ))
 }

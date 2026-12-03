@@ -132,7 +132,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    // A backup is a write and a declaration, so it fails loudly (CONTRACT R5).
+    // A backup is a write and a declaration, so it fails loudly.
     // The personal library (recipes, books, a training log) travels with the event log: it is
     // written before the export below, so both land in the same commit, and a debounced run that
     // commits nothing leaves a fresh file for the next one.

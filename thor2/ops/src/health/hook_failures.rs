@@ -8,13 +8,18 @@ use super::*;
 pub struct HookFailures {
     pub(crate) faults: Vec<serve::hook_faults::Scanned>,
     pub(crate) blocks: Vec<i64>,
+    /// Why the Windows event log could not be read, when it could not.
+    pub(crate) blocks_unchecked: Option<String>,
 }
 
 impl HookFailures {
     /// Read the transcripts under `serve::claude_dirs::projects_dir()` and the Code Integrity log.
     pub fn scan(now_unix: i64) -> HookFailures {
-        let blocks = code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400);
-        HookFailures::scan_in(serve::claude_dirs::projects_dir().as_deref(), blocks, now_unix)
+        let (blocks, blocks_unchecked) = match code_integrity_blocks(now_unix - HOOK_FAILURE_DAYS * 86_400) {
+            Ok(blocks) => (blocks, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        HookFailures { blocks_unchecked, ..HookFailures::scan_in(serve::claude_dirs::projects_dir().as_deref(), blocks, now_unix) }
     }
 
     /// `scan` for transcripts under `root` and the block times already read.
@@ -26,12 +31,18 @@ impl HookFailures {
             .into_iter()
             .filter(|f| serve::eval_filing::unix_of_timestamp(&f.fault.at).is_some_and(|at| at >= since))
             .collect();
-        HookFailures { faults, blocks }
+        HookFailures { faults, blocks, blocks_unchecked: None }
     }
 
     /// The detailed line of the long report; `None` when there is nothing to say.
     pub fn line(&self) -> Option<String> {
-        hook_failures_words(&self.faults, &self.blocks)
+        let words = hook_failures_words(&self.faults, &self.blocks);
+        let Some(why) = &self.blocks_unchecked else { return words };
+        let unchecked = could_not_check("windows code integrity log", why);
+        Some(match words {
+            Some(words) => format!("{words} {unchecked}"),
+            None => unchecked,
+        })
     }
 
     /// The sentence of the short summary: a hook that could not start, or a THOR program that
@@ -90,25 +101,27 @@ pub(crate) fn parse_code_integrity_events(text: &str, since_unix: i64) -> Vec<i6
 
 /// How long doctor waits for the Windows event log before it reports nothing.
 #[cfg(windows)]
+/// How many of the newest code-integrity events one reading asks Windows for.
+const EVENT_LOG_MAX_EVENTS: u32 = 500;
+
 const EVENT_LOG_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The times of Windows Code Integrity block events (event 3077) naming a
 /// THOR program since `since_unix`. The log is readable without admin rights;
-/// when it is not, or on any other system, nothing is reported.
+/// a log that cannot be read is an `Err`, and a log with no such event is an empty list. On
+/// other systems there is no such log, so the list is empty.
 #[cfg(windows)]
-pub(crate) fn code_integrity_blocks(since_unix: i64) -> Vec<i64> {
-    let script = "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} -MaxEvents 500 -ErrorAction Stop | ForEach-Object { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds().ToString() + '|' + ($_.Message -replace '\\s+', ' ') } } catch {}";
-    let mut command = std::process::Command::new("powershell");
-    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
-    let Ok(out) = crate::limited::output_within(&mut command, Some(EVENT_LOG_LIMIT)) else {
-        return Vec::new();
-    };
-    parse_code_integrity_events(&String::from_utf8_lossy(&out.stdout), since_unix)
+pub(crate) fn code_integrity_blocks(since_unix: i64) -> Result<Vec<i64>, String> {
+    // "No events match" is the normal empty answer; every other failure ends the script with an error.
+    let script = "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} -MaxEvents MAX_EVENTS -ErrorAction Stop | ForEach-Object { ([DateTimeOffset]$_.TimeCreated).ToUnixTimeSeconds().ToString() + '|' + ($_.Message -replace '\\s+', ' ') } } catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { exit 0 }; [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+    let script = script.replace("MAX_EVENTS", &EVENT_LOG_MAX_EVENTS.to_string());
+    let text = super::program_versions::powershell_text(&script, EVENT_LOG_LIMIT)?;
+    Ok(parse_code_integrity_events(&text, since_unix))
 }
 
 #[cfg(not(windows))]
-pub(crate) fn code_integrity_blocks(_since_unix: i64) -> Vec<i64> {
-    Vec::new()
+pub(crate) fn code_integrity_blocks(_since_unix: i64) -> Result<Vec<i64>, String> {
+    Ok(Vec::new())
 }
 
 /// How often a Stop ran out of its time for upkeep (`serve::stop_budget`). The
@@ -157,7 +170,7 @@ pub fn hook_failures_words(faults: &[serve::hook_faults::Scanned], blocks: &[i64
     let mut out = String::new();
     if !parts.is_empty() {
         out = format!(
-            "{}. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that the person has to restart Claude Code once.",
+            "{}. THOR cannot change Windows security settings itself. Your assistant can take you through the few clicks in Windows Security (or your antivirus) that allow the program; after that you restart Claude Code once.",
             parts.join("; ")
         );
     }

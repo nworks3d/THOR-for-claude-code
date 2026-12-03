@@ -90,6 +90,9 @@ thread_local! {
     /// How often this thread really read the whole log: what the tests count.
     #[cfg(test)]
     pub(crate) static WHOLE_LOG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often this thread really scanned the checkouts for decay: what the tests count.
+    #[cfg(test)]
+    pub(crate) static DECAY_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[derive(Default)]
@@ -104,6 +107,8 @@ pub(crate) struct LogReading {
     /// The live items folded from the log: the memory file, the log's newest sequence number
     /// when they were folded, and the items.
     pub(crate) items: Option<(PathBuf, i64, Rc<Vec<serve::live::LiveItem>>)>,
+    /// The decay of every project under one `--checkouts` folder (`decay_check`).
+    pub(crate) decay: Option<(PathBuf, Option<PathBuf>, Rc<DecayCheck>)>,
 }
 
 /// Held while one report, or one whole doctor run, is put together: every line that needs the
@@ -135,6 +140,7 @@ impl Drop for OneReadingOfTheLog {
                 r.latest = None;
                 r.store = None;
                 r.items = None;
+                r.decay = None;
             }
         });
     }
@@ -158,6 +164,26 @@ pub(crate) fn open_store(db: &Path) -> Result<Rc<EventStore>, String> {
         }
     });
     Ok(store)
+}
+
+/// The decay of every project under `checkouts` (`decay_check`): inside a report the first ask
+/// computes it with `compute` and the later ones get that answer.
+pub(crate) fn shared_decay(db: &Path, checkouts: Option<&Path>, compute: impl FnOnce() -> DecayCheck) -> Rc<DecayCheck> {
+    let shared = LOG_READING.with(|r| match &r.borrow().decay {
+        Some((path, root, found)) if path == db && root.as_deref() == checkouts => Some(found.clone()),
+        _ => None,
+    });
+    if let Some(found) = shared {
+        return found;
+    }
+    let found = Rc::new(compute());
+    LOG_READING.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.open > 0 {
+            r.decay = Some((db.to_path_buf(), checkouts.map(Path::to_path_buf), found.clone()));
+        }
+    });
+    found
 }
 
 /// The live items of `store`, which is the memory at `db`: inside a report the first ask folds
@@ -185,6 +211,12 @@ pub(crate) fn live_items_of(store: &EventStore, db: &Path) -> Rc<Vec<serve::live
 /// result, which would read as "nothing found".
 pub(crate) fn not_checked(label: &str, why: &str) -> String {
     format!("{label}: could not be checked, the memory could not be read ({why})")
+}
+
+/// The line for a check that could not run for a reason of the machine (a program that failed
+/// or took too long), never an empty result.
+pub(crate) fn could_not_check(label: &str, why: &str) -> String {
+    format!("{label}: could not be checked ({why})")
 }
 
 /// Every event of the log of `store`, which is the memory at `db`.
@@ -324,7 +356,7 @@ pub fn code_index_line(index_db: Option<&Path>, repo: Option<&Path>) -> String {
 }
 
 /// What the code index's status says, in one line. The same COMMIT is not the same FILES, so
-/// uncommitted changes are named, and a number that could not be measured is said so, never
+/// uncommitted changes are named, and a number that could not be read is said so, never
 /// read as "no drift".
 pub(crate) fn code_index_words(p: &serve::lookup::CodeProvenance) -> String {
     let indexed = short(&p.indexed_commit);
@@ -398,24 +430,13 @@ pub(crate) fn wal_raw_size(db: &Path) -> Option<u64> {
 /// this stays silent for the ordinary case of a WAL that grows and shrinks
 /// all the time by design.
 ///
-/// WHY THIS TAKES `wal_size` AS A PARAMETER INSTEAD OF READING THE FILE
-/// ITSELF. Why: measured directly by a black-box
-/// verification: a 500 MB `-wal` beside a copy of the store produced no wal
-/// line at all, and the file was gone afterwards. The cause was ordering -
-/// `report` must call this function BEFORE `store_line` opens
-/// and closes the report's own connection to `db`: when that connection
-/// is the only one on the store (exactly the single-session case a new user
-/// is in, on their very first `doctor` run), SQLite is free to checkpoint
-/// and shrink the WAL back down to the `journal_size_limit` cap the moment
-/// the connection closes (see `EventStore::new`/`open_existing`) - and it
-/// discards a `-wal` file with an invalid header the moment a connection
-/// opens at all, which is what a hand-built fixture (or any WAL left by a
-/// different process) looks like to it. Either way, by the time the old code
-/// read `std::fs::metadata` for itself, the evidence it meant to report on
-/// was already gone. `report` now takes this measurement as the very first
-/// thing it does, before `store_line` or anything else touches `db`, and
-/// hands the result in here - the emitted line still lands in the same
-/// position in the report as before, only the MEASUREMENT moved earlier.
+/// It takes `wal_size` as a parameter instead of reading the file itself because the size must
+/// be read BEFORE `report` calls `store_line`: that opens and closes the report's own
+/// connection to `db`, and when it is the only connection on the store (a new user's first
+/// `doctor` run) SQLite may checkpoint and shrink the WAL the moment it closes, and discards a
+/// `-wal` file with an invalid header the moment any connection opens (which is what a
+/// hand-built fixture looks like). A size read later would find the evidence gone. `report`
+/// therefore measures first and hands the result in here.
 ///
 /// BOTH CONDITIONS below, on purpose - bigger than the store AND at least 64
 /// MB. The size comparison alone would flag a brand new, still-tiny store
@@ -450,4 +471,9 @@ pub(crate) fn wal_line_from_size(wal_size: Option<u64>, db: &Path) -> Option<Str
 /// this function has no way to guarantee on a caller's behalf.
 pub fn wal_line(db: &Path) -> Option<String> {
     wal_line_from_size(wal_raw_size(db), db)
+}
+
+/// The first eight characters of a commit hash, for a line a person reads.
+pub(crate) fn short(hash: &str) -> &str {
+    &hash[..hash.len().min(8)]
 }

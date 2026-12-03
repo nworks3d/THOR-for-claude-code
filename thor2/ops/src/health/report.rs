@@ -12,12 +12,10 @@ pub fn report(
     full: bool,
     checkout_project: Option<&str>,
 ) -> Vec<String> {
-    // Measured before ANYTHING else in this function, including `store_line`
-    // right below - see `wal_line_from_size`'s doc comment for why that
-    // ordering is load-bearing rather than stylistic: `store_line` opens and
-    // closes this report's own connection to `db`, and that is enough for
-    // SQLite to have reclaimed or discarded the `-wal` file by the time a
-    // measurement taken any later would read it.
+    // The `-wal` size is read before ANYTHING else in this function, including `store_line`
+    // right below (see `wal_line_from_size`): `store_line` opens and closes this report's own
+    // connection to `db`, and that is enough for SQLite to have reclaimed or discarded the
+    // `-wal` file by the time a later read would look at it.
     let wal_size = wal_raw_size(db);
 
     // One reading of the event log for every line below that needs all of it.
@@ -123,20 +121,22 @@ pub fn test_signal_line(db: &Path, checkout_project: Option<&str>) -> Option<Str
 
 /// The last line of `doctor --eval`: what it printed and what it left out, so a
 /// reader who needs another line knows it is one command away and not missing.
-pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (the store and chain line, as in the full report; tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting; THOR changes open, in the project that maintains THOR), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
+pub const EVAL_FOOTER: &str = "doctor --eval: only the lines the evaluation routine asks for (the store and chain line, as in the full report; tool server and installed programs, when one is wrong; ship, provable rules, gate, teeth, pinned, decay, crowding, false-block sweep, judgement debt, test signal, contradictions; THOR bug candidates, while one is waiting; THOR changes open, in the project that maintains THOR; rules left alone after a stale hold, while there are any), with the named items a few per kind - add --full to list every one; a line the store has nothing to say about is silent, as in the full report. For anything else - command anchors, hook launch failures, refusal outcomes, open points, the evaluation clock - run doctor without --eval; that takes longer, so wait for it to end and do not quote it before it has finished";
 
 /// The lines of `report` that the evaluation routine (`eval-command.example.md`)
 /// asks a reader to quote - `provable rules`, `gate`, `teeth`, `pinned`, `decay`,
-/// `crowding`, `ship`, `judgement debt` and `contradictions` - and nothing else,
-/// for `doctor --eval`.
+/// `crowding`, `ship`, `judgement debt`, `contradictions`, the open THOR bug
+/// candidates and changes, and the rules left alone after a stale hold - and nothing
+/// else, for `doctor --eval`.
 ///
-/// THE SAME FUNCTIONS, NEVER A SECOND COMPUTATION. Each line below is the call
-/// `report` makes, with the same arguments, in the same order, so a line here
-/// cannot say something its twin in the full report does not (a test holds
-/// them equal on one store). What is left out is what the routine never reads:
-/// the store/chain line, the command anchors, the code index and replica, the
-/// backup, the falsifier count, the refusal outcomes, the working copies, the
-/// evaluation clock and the open points. The full report still has them.
+/// The lines come from the same functions the full report calls, with the same
+/// arguments, so a line here cannot say something its twin in the full report does
+/// not. Two lines differ on purpose: the bug candidates use the open-candidates form
+/// (`serve::thor_bugs::open_line`, the full report prints `doctor_line`), and the
+/// store/chain line is printed by `doctor` itself before these. What is left out is what
+/// the routine never reads: the command anchors, the code index and replica, the backup,
+/// the falsifier count, the refusal outcomes, the working copies, the evaluation clock and
+/// the open points. The full report still has them.
 pub fn eval_report(
     db: &Path,
     checkouts: Option<&Path>,
@@ -174,8 +174,7 @@ pub const EVAL_SHORT_PER_KIND: usize = 3;
 /// evaluation quotes is there; under a headline, the indented lines that name single items
 /// are kept `per_kind` at a time per kind (the text before the first colon or quote) and the
 /// rest is replaced by one line that says how many were left out and how to get them.
-/// A measured store printed about 32 KB of such lines, which sessions then redirected to a
-/// file and searched; with `--full` nothing is left out.
+/// A large store prints tens of KB of such lines; with `--full` nothing is left out.
 pub fn compact_eval_lines(lines: &[String], per_kind: usize) -> Vec<String> {
     // The kind of a named line: its words up to the first colon or quote, without a leading count.
     fn kind_of(line: &str) -> String {
@@ -248,9 +247,9 @@ pub enum GateVerdict {
 }
 
 /// Decide `--gate`'s verdict with the same functions (`decay_check`, `chain_intact`) the
-/// plain-language lines above use, so the verdict and the printed lines cannot disagree.
-/// It runs them once more after the report (the decay scan is read twice with `--gate`).
-/// This function is the one place that decides which finding is gate-worthy; `doctor` only
+/// plain-language lines above use, so the verdict and the printed lines cannot disagree. While
+/// a reading is shared (doctor holds one around the report and the gate) the decay scan is
+/// computed once. This function is the one place that decides which finding is gate-worthy; `doctor` only
 /// turns its answer into an exit code.
 ///
 /// FAILS the gate (`Failing`):
@@ -300,8 +299,7 @@ pub enum GateVerdict {
 /// A cloud session has no thor.db at all, and must never be blocked by its
 /// absence - nor may a store that is present but corrupt/mid-sync turn into
 /// a build failure, since neither case says anything about whether THIS
-/// change is wrong. A gate that cries wolf gets bypassed, and this codebase
-/// has a measured instance of exactly that, which is the reason every
+/// change is wrong. A gate that cries wolf gets bypassed, which is the reason every
 /// "does not fail" case above errs toward `Clean` as well.
 pub fn gate_verdict(db: &Path, checkouts: Option<&Path>, project: Option<&str>) -> GateVerdict {
     let events = match open_and_read(db) {
@@ -309,10 +307,10 @@ pub fn gate_verdict(db: &Path, checkouts: Option<&Path>, project: Option<&str>) 
         Err(_) => return GateVerdict::NotAvailable,
     };
     let chain_broken = !chain_intact(&events);
-    let decay_finding = matches!(
-        decay_check(db, checkouts, project),
-        DecayCheck::Counted { dead, failing, .. } if !dead.is_empty() || !failing.is_empty()
-    );
+    let decay_finding = match &*decay_check(db, checkouts) {
+        DecayCheck::Counted { dead, failing, .. } => dead.iter().chain(failing).any(|rot| project.is_none_or(|only| only == rot.project)),
+        _ => false,
+    };
     if chain_broken || decay_finding {
         GateVerdict::Failing
     } else {

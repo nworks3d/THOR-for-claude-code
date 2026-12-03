@@ -9,13 +9,10 @@ pub(crate) const RECORDS_NOT_STAND_ASIDES: &[&str] = &[model::store::ATTESTER_AC
 
 /// How often the gate actually did its job, read straight out of the log.
 ///
-/// THE POINT OF THIS LINE. Everything else in this report counts what the
-/// store CONTAINS. This is the only line that counts what it DID. Until
-/// No such number existed anywhere, which is how a gate that
-/// stood down after one refusal per file per session survived unnoticed from
-/// the first day of 2.0: an allow left no trace, so the failure mode was
-/// literally unobservable. Two counts, deliberately side by side - a refusal
-/// is visible to whoever it refused, a stand-aside is visible to nobody.
+/// Everything else in this report counts what the store CONTAINS; this is the only line that
+/// counts what the gate DID. Two counts sit side by side on purpose: a refusal is visible to
+/// whoever it refused, a stand-aside is visible to nobody, so a gate that stood down too
+/// easily would otherwise go unnoticed.
 ///
 /// Reads history, so the numbers are lifetime totals for this store, not for
 /// this session. That is the useful frame: "this memory has refused 40
@@ -55,13 +52,10 @@ pub fn gate_line(db: &Path) -> String {
     if refused == 0 && stood_aside == 0 {
         return "gate: has never refused a write, and has never stood aside from one".to_string();
     }
-    // WHICH rules, not just how many,. This is the one line
-    // that claims 2.0 works, and it was unreadable in the exact case that
-    // matters: a probe fired against the real store writes a refusal that
-    // counts the same as a real one (13 of the first 13 were probes, recorded
-    // A total cannot be un-mixed afterwards. The ids can - a
-    // throwaway probe id is obvious on sight, and a rule that has really
-    // stopped something deserves to be named anyway.
+    // WHICH rules, not just how many: a probe fired against the real store writes a refusal
+    // that counts the same as a real one, and a total cannot be un-mixed afterwards. The ids
+    // can - a throwaway probe id is obvious on sight, and a rule that has really stopped
+    // something deserves to be named anyway.
     let mut named: Vec<(String, usize)> = rules.into_iter().collect();
     named.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     // And HOW CONCENTRATED, because that is the shape a probe run has: a
@@ -71,18 +65,15 @@ pub fn gate_line(db: &Path) -> String {
     // one thing that tells the two apart.
     let busiest = sessions.values().copied().max().unwrap_or(0);
     let mut out = vec![format!(
-        "gate: {refused} refusals by {} distinct rules across {} session(s), the busiest of them accounting for {busiest} - a burst inside one session is what a probe run looks like, not what protection looks like. {stood_aside} stand-asides, lifetime (a stand-aside is the stale-rule nudge holding off for the rest of a session; no prohibition stands aside SINCE 2026-08-08, so older ones in this total are real prohibitions that did)",
+        "gate: {refused} refusals by {} distinct rules across {} session(s), the busiest of them accounting for {busiest} - a burst inside one session is what a probe run looks like, not what protection looks like. {stood_aside} stand-asides, lifetime (a stand-aside is the stale-rule nudge holding off for the rest of a session; no prohibition stands aside, so stand-asides in this total are only these nudges)",
         named.len(),
         sessions.len()
     )];
     // WHO tried the write, and shown only when that is more than one answer.
-    // A refusal written by "hook" is a tool call the guard actually stopped;
-    // one written by a CLI is somebody testing the gate against the real
-    // store, which is the thing that quietly inflates this whole line (see
-    // the store's own note on probing against a throwaway instead). Measured
-    // All of them were "hook", so a per-actor list would have been
-    // one line saying nothing - it earns its place the moment a second actor
-    // appears, and not before.
+    // A refusal written by "hook" is a tool call the guard actually stopped; one written by a
+    // CLI is somebody testing the gate against the real store, which inflates this line (probe
+    // against a throwaway store instead). With one actor the list would say nothing, so it
+    // appears with the second.
     if actors.len() > 1 {
         for (actor, count) in &actors {
             out.push(format!("  written by: {actor} ({count}x)"));
@@ -220,11 +211,12 @@ pub(crate) fn refusal_outcomes_at(db: &Path, full: bool, now: i64) -> Vec<String
             _ => "retracted".to_string(),
         };
         let call = call.as_ref().map_or("a call whose text the log did not keep".to_string(), |c| format!("'{c}'"));
+        // A probable false block always has a recorded fate (weakened or retracted), so a
+        // missing sequence number is only possible for a damaged record: say so, not "seq 0".
+        let fate_at = f.fate_seq.map_or("an unrecorded log position".to_string(), |seq| format!("log seq {seq}"));
         out.push(format!(
-            "  probable false block: '{}' refused {call} at log seq {}, then {how} at log seq {}",
-            f.rule,
-            f.refusal_seq,
-            f.fate_seq.unwrap_or_default()
+            "  probable false block: '{}' refused {call} at log seq {}, then {how} at {fate_at}",
+            f.rule, f.refusal_seq
         ));
     }
     if probable.len() > shown {

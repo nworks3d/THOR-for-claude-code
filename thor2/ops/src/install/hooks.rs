@@ -88,13 +88,10 @@ pub(crate) fn exe_in_command(command: &str) -> Option<&str> {
 /// True iff `group` holds a command that calls a binary with the same FILE
 /// NAME as `exe`, at a path that no longer exists.
 ///
-/// Why: Move the binaries and run this again, and the old
-/// hooks stayed: the skip check compares the whole command line, so a
-/// different path read as a different hook and the installer simply appended
-/// a second one. The stale entry then calls a binary that is not there, and a
-/// hook that cannot run FAILS OPEN - the agent carries on and the memory
-/// never speaks again, with nothing reporting it. There is no uninstall
-/// either, so nothing else would ever have taken it out.
+/// When the binaries move and the installer runs again, the skip check compares the whole
+/// command line, so a different path would read as a different hook and a second one would be
+/// appended. The stale entry calls a binary that is not there, and a hook that cannot run
+/// fails open: the memory never speaks again and nothing reports it.
 ///
 /// Deliberately narrow on two counts. Only a binary with the SAME file name
 /// is considered, so nobody else's hook is ever touched. And only one that is
@@ -419,10 +416,18 @@ pub fn install_hooks(path: &Path, specs: &[HookSpec]) -> anyhow::Result<InstallR
 /// already there in shell form is rewritten in place to exec form when `exec`
 /// is true (outcome `Upgraded`); a hook that is not ours is never touched.
 pub fn install_hooks_as(path: &Path, specs: &[HookSpec], exec: bool) -> anyhow::Result<InstallReport> {
-    let existed = path.exists();
-    let original = if existed { fs::read_to_string(path)? } else { "{}".to_string() };
+    let ((results, replaced), backup_path) = edit_config_file(path, |original| plan_hooks(path, original, specs, exec))?;
+    Ok(InstallReport { results, backup_path, replaced })
+}
+
+/// What a hook install learned: the outcome per hook, and the stale commands it replaced.
+type HookPlan = (Vec<(String, HookOutcome)>, Vec<String>);
+
+/// What `install_hooks_as` writes into the settings text it was given (`None`: no file yet).
+fn plan_hooks(path: &Path, original: Option<&str>, specs: &[HookSpec], exec: bool) -> anyhow::Result<Edit<HookPlan>> {
+    let original = original.unwrap_or("{}");
     let had_bom = original.starts_with(thor_core::json_config::BOM);
-    let raw = thor_core::json_config::strip_bom(&original).to_string();
+    let raw = thor_core::json_config::strip_bom(original).to_string();
 
     let mut root: Value = serde_json::from_str(&raw).map_err(|e| {
         anyhow::anyhow!(
@@ -456,12 +461,6 @@ pub fn install_hooks_as(path: &Path, specs: &[HookSpec], exec: bool) -> anyhow::
             );
         }
     }
-
-    let backup_path = if existed {
-        Some(backup_once(path, &original)?)
-    } else {
-        None
-    };
 
     let mut results = Vec::new();
     let mut replaced = Vec::new();
@@ -547,7 +546,5 @@ pub fn install_hooks_as(path: &Path, specs: &[HookSpec], exec: bool) -> anyhow::
     }
 
     let pretty = serde_json::to_string_pretty(&root)?;
-    write_in_one_piece(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
-
-    Ok(InstallReport { results, backup_path, replaced })
+    Ok(Edit::Write { text: thor_core::json_config::with_bom(pretty + "\n", had_bom), value: (results, replaced) })
 }

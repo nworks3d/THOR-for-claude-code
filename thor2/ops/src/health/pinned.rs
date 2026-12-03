@@ -2,28 +2,15 @@ use super::*;
 
 /// What the only maintenance loop in this system almost never looks at.
 ///
-/// WHY THIS LINE EXISTS. A pinned item is excluded from decay (pinning is a
-/// PLACEMENT decision - "this fires at every session start" - and decay
-/// checks anchors/proofs, which most pins never carry at all). Until
-/// It was ALSO excluded from the judgement debt outright, on the
-/// reasoning that pinning is itself a verdict, so "did it belong where it
-/// fired" has no honest answer - measured never to let go again: 44 of 48
-/// pinned items had never been examined by anything, a permanent blind spot,
-/// not a temporary one. `judgement_debt` (`bin/serve/hook_stop.rs`) now gives each
-/// never-judged pin exactly ONE verdict - the same `mark` call any other
-/// item gets - after which it is treated identically to everything else
-/// (asked again only if it fires `JUDGEMENT_DEBT_AFTER` more times since
-/// that verdict). This line's own count still MEASURES the same blind spot
-/// (a pin is also served IN FULL at every session start, uncapped, so it is
-/// never crowded out of a share of servings), because a pin's first verdict
-/// takes as many sessions to arrive as any other item's does - the exclusion
-/// this line was built to expose is narrower now, not gone: measured
-/// 31 pinned items were 48.9% of every serving this store had
-/// ever made, and 23 of them had never been examined by anything.
-///
-/// No mechanism beyond that one verdict is proposed here. The number is
-/// still the point: a large share of what this memory says comes from the
-/// part of it nothing routinely re-reads.
+/// Why this line exists: a pinned item is excluded from decay (pinning is a PLACEMENT decision,
+/// "this fires at every session start", and decay checks anchors and proofs, which most pins
+/// never carry). `judgement_debt` (`bin/serve/hook_stop.rs`) gives each never-judged pin exactly
+/// ONE verdict, the same `mark` call any other item gets, after which it is treated like
+/// everything else (asked again only after `JUDGEMENT_DEBT_AFTER` more firings since that
+/// verdict). A pin is served in full at every session start, so it takes a large share of all
+/// servings, and its first verdict takes as many sessions to arrive as any other item's does.
+/// This line counts that share and how many pins nothing has ever examined, so the part of the
+/// memory that nothing routinely re-reads stays visible.
 pub fn pinned_line(db: &Path) -> String {
     let Ok(store) = open_store(db) else {
         return "pinned: store unreadable, not checked".to_string();
@@ -130,25 +117,3 @@ pub fn pin_exception_lines(db: &Path) -> Vec<String> {
     lines
 }
 
-/// The one definition of "this check can refuse something", shared by
-/// `proof_line` and `teeth_line` so the two can never disagree about it.
-pub(crate) fn can_refuse(item: &model::item::Item) -> bool {
-    let always = item.bindings.iter().any(|b| matches!(b, model::item::Binding::Always));
-    let command = item
-        .bindings
-        .iter()
-        .any(|b| matches!(b, model::item::Binding::Target { kind: model::item::TargetKind::Command, .. }));
-    match &item.check {
-        Some(model::item::Check::Absent { .. }) | Some(model::item::Check::AbsentAll { .. }) => true,
-        Some(model::item::Check::Forbidden { .. }) => always || command,
-        // A `requires` check reaches wherever its Command target says (see
-        // `absent_guard::find_requires_violation`) - never through Always,
-        // which the gate refuses outright for this check kind (ground 23):
-        // there is no content match left to narrow it with, so an
-        // Always-bound one would either never fire or fire on everything,
-        // and neither is a shape the store can hold any more. `command`
-        // alone decides it here.
-        Some(model::item::Check::Requires { .. }) => command,
-        _ => false,
-    }
-}

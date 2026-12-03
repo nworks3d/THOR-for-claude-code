@@ -5,16 +5,12 @@
 //! fixed file name in the store's own directory, never derived from the
 //! store's own file name, never inside a project.
 //!
-//! Why: Before it, nothing on disk said
-//! when a ship had last actually succeeded. On the receiver on
-//! the owner's NAS began refusing the hourly ship, the client hung instead
-//! of failing (see `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), and the
-//! scheduled task sat in a ghost "Running" state for four weeks with
-//! nothing anywhere - not the task, not a log, not a health check - saying
-//! the copy on the NAS had gone stale. Only a person noticing the date by
-//! hand found it. `ops::health::ship_line` and the `backup` binary's own
-//! one-line summary both read this file so staleness is something a report
-//! says out loud instead of something only a calendar catches.
+//! Without it nothing on disk says when a ship last actually succeeded, and a receiver that
+//! refuses the hourly ship makes the client hang instead of failing (see
+//! `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), so a copy can go stale unnoticed.
+//! `ops::health::ship_line` and the `backup` binary's own one-line summary both read this
+//! file, so staleness is something a report says out loud instead of something only a
+//! calendar catches.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

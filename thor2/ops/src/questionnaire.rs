@@ -5,14 +5,13 @@
 //! assistant at, and into the "First session with a new owner" section of
 //! `AGENTS.md` (a test holds the page equal to the render).
 //!
-//! WHY A CATALOGUE AND NOT PROSE IN TWO PLACES. The assistant must be able to
-//! push back on a bad answer ("no, switch it all off") by stating, once, the
-//! real reason the thing exists, then respect the choice. That reason has to be
-//! somewhere the assistant can read at the moment it is needed, and it must not
-//! drift from the page a person reads. So every item carries its `why` here,
-//! in one place, and both surfaces are rendered from it. The starter work rules
-//! are listed from `install::workflow_starter_pack()` itself, so a note added
-//! to the pack appears in the list without anyone remembering to add it.
+//! Why a catalogue and not prose in two places: the assistant must be able to push back on a
+//! bad answer ("no, switch it all off") by stating, once, the real reason the thing exists,
+//! then respect the choice. That reason has to be somewhere the assistant can read at the
+//! moment it is needed, and it must not drift from the page a person reads. So every item
+//! carries its `why` here, in one place, and both surfaces are rendered from it. The starter
+//! work rules are listed from `install::workflow_starter_pack()` itself, so a note added to
+//! the pack appears in the list without anyone remembering to add it.
 //!
 //! LAYERED, BECAUSE FOUR PARTS PER ITEM OVERWHELMED. The owner found a ten-item
 //! list with what, why, default and how-to-say-no under every item too much to

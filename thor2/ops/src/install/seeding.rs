@@ -50,8 +50,8 @@ pub(crate) fn starting_notes(claude_json: Option<&Path>, paths: &crate::question
         .collect()
 }
 
-/// The file beside the store that lists the starting notes that did not get in
-/// It exists only while some are owed. It is named after the memory file
+/// The file beside the store that lists the starting notes that did not get in. It exists
+/// only while some are owed. It is named after the memory file
 /// (`<memory file>.seed-pending.json`), like the other files that belong to one
 /// memory, so that the uninstall removes it together with the memory and needs no
 /// list of its own (`ops/tests/uninstall_removes_the_seeding_list.rs`).
@@ -165,12 +165,11 @@ pub struct BootstrapReport {
 /// on every call regardless) - collapsed into one call for a caller with no
 /// settings.json to write into and no business going near one.
 ///
-/// WHY THIS IS SEPARATE FROM `install`. `install`'s CLI always resolves a
-/// settings.json (defaulting under HOME/USERPROFILE when none is named) and
-/// refuses outright when the `serve` binary it would wire hooks to is not
-/// there - both wrong for a container entry point, which ships neither
-/// `serve` nor an agent's configuration to touch. This function is the store
-/// half alone: no hooks, no tool-server registration, no project marker.
+/// This is separate from `install` because `install`'s CLI always resolves a settings.json
+/// (defaulting under HOME/USERPROFILE when none is named) and refuses outright when the
+/// `serve` binary it would wire hooks to is not there - both wrong for a container entry
+/// point, which ships neither `serve` nor an agent's configuration to touch. This function is
+/// the store half alone: no hooks, no tool-server registration, no project marker.
 /// See `ops/src/bin/initstore.rs`, the binary built on exactly this.
 pub fn ensure_and_seed_store(db: &Path) -> anyhow::Result<BootstrapReport> {
     let store = ensure_store(db)?;

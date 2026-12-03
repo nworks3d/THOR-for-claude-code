@@ -12,11 +12,12 @@
 /// NOT here, and neither is a habit THOR already ships by another route (the
 /// post-compaction reminder, the honesty notes in `working_contract`).
 ///
-/// BINDINGS. None of these is pinned: a pinned note is read at every session
-/// start, and the session-start block is where THOR's token cost lives. Each
-/// is bound to the moment or the command it is about instead (commit, push,
-/// publish, delete, deploy, install), so it arrives right before the step it
-/// is about, once per context.
+/// BINDINGS. Only two notes are pinned (`off-topic-work-gets-its-own-session` and
+/// `files-go-in-the-folder-of-their-subject`, which have no tool or file to bind to): a pinned
+/// note is read at every session start, and the session-start block is where THOR's token cost
+/// lives. Every other note is bound to the moment or the command it is about (commit, push,
+/// publish, delete, deploy, install), so it arrives right before the step it is about, once
+/// per context.
 ///
 /// HELPER-AGENT MODE IS NOT IN THE PACK. Its two notes (`helper_mode_notes`)
 /// are seeded into a new memory beside the pack (it is ON
@@ -37,25 +38,15 @@
 /// `-WindowStyle`, `-NoNewWindow`, `ms-settings:`, `windowsdefender:`,
 /// `control.exe`, `.cpl`, `http://`, `https://` or `file:///`) and
 /// `scheduled-task-not-interactive` (`forbidden` `/it` on `schtasks /create`).
-/// Replayed through the real guard over the same 145,976 recorded calls
-/// The first refused 4 calls once `file:///` was an answer - three
-/// were probes of the rule itself (two with a program that does not exist, one
-/// with a stand-in function), none a browser or control panel the user wanted -
-/// and the second refused none. The match is on words, so `/it` also refuses a
-/// forward-slash path segment `/it/`, and a `$p = Start-Process ...` assignment
-/// is not seen by the guard at all (a miss, never a false block). Every other
-/// note carries no check, on evidence. Seven candidate checks were
-/// replayed through the real guard over 145,976 recorded tool calls
-/// A ban on --no-verify refused 11 legitimate commits in
-/// scratch trees; "names a model" refused 9 agent calls, "says subagent"
-/// refused 1,052 and "names a working folder or says read-only" refused 982
-/// (a brief can be sound in its own words); "start a process hidden" refused
-/// 9 (opening a browser, a control panel); a ban on staging.env refused 3
-/// exclusion pathspecs and
-/// is a deliberate practice in some private repositories; a force-push ban
-/// refused nothing, but it would also refuse the one legitimate history
-/// rewrite a solo project makes. A new user must never get a false block
-/// from a note they did not write, so every one of these stays a note.
+/// Both checks were tried through the real guard over a large record of real tool calls. The
+/// first refused only calls that were probes of the rule itself (once `file:///` was an
+/// answer), and the second refused none. The match is on words, so `/it` also refuses a
+/// forward-slash path segment `/it/`, and a `$p = Start-Process ...` assignment is not seen by
+/// the guard at all (a miss, never a false block). Every other note carries no check, because
+/// the candidate checks tried for them (a ban on --no-verify, "names a model", "says
+/// subagent", "names a working folder or says read-only", "start a process hidden", a ban on
+/// staging .env files, a force-push ban) each refused legitimate calls. A new user must never
+/// get a false block from a note they did not write, so every one of these stays a note.
 ///
 /// They are ordinary notes. Retract one, or rewrite it, and nothing else
 /// notices.

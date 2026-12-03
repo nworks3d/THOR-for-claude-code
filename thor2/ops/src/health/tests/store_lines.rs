@@ -162,3 +162,11 @@ fn checks_on_a_memory_that_cannot_be_read_say_so_instead_of_staying_silent() {
         assert!(line.contains("could not be checked"), "{line}");
     }
 }
+
+#[test]
+fn a_working_copy_record_id_gives_back_its_project_key() {
+    for id in [model::store::project_opened_id("acme-shop"), model::store::project_root_id("acme-shop")] {
+        assert_eq!(project_key_of_record(&id), Some("acme-shop"), "{id}");
+    }
+    assert_eq!(project_key_of_record("project-notes"), None);
+}
