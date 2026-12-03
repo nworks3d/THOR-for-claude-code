@@ -196,7 +196,7 @@ pub(crate) fn refuse_a_resolve_that_loosens(
         // rule is unknown, so discarding it is refused rather than waved through.
         let old = model::store::parse_body(&event.body).map_err(|e| {
             format!(
-                "REFUSED: the head {rev} cannot be read as a note ({e}), so whether discarding it loosens a pinned or                  owner-approval rule could not be checked. Nothing was changed."
+                "REFUSED: the head {rev} cannot be read as a note ({e}), so whether discarding it loosens a pinned or owner-approval rule could not be checked. Nothing was changed."
             )
         })?;
         let pinned = serve::unpin_gate::is_pinned(&old.bindings);

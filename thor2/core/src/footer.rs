@@ -3,15 +3,17 @@
 //!
 //! The event store needs the format in one place: `append_mutate_checked`
 //! calls `carry_over` so that a content-only revise does not drop the
-//! previous head's footer (type, tags, fires-when, anchors), and the readers
-//! below (`strip`, `extract`, `anchors`, `fact_type`) parse it. Nothing here
+//! previous head's footer (type, tags, fires-when, anchors). `strip`,
+//! `anchors` and `fact_type` are readers that only tests use. Nothing here
 //! writes a footer; items keep their metadata in typed fields.
 
+#[cfg(test)]
 use crate::repo::FactType;
 
 /// Leading first-line markers that convention already uses in hand-written
 /// bodies. Case-sensitive uppercase on purpose: prose ("the decision was...")
 /// must not classify, a deliberate "DECISION:..." must. EN + NL.
+#[cfg(test)]
 const TYPE_MARKERS: &[(&str, FactType)] = &[
     ("GOTCHA", FactType::Gotcha),
     ("DECISION", FactType::Decision),
@@ -29,6 +31,7 @@ const TYPE_MARKERS: &[(&str, FactType)] = &[
 /// Classify a fact body: the `[memory/<type> ...]` footer wins, else a leading
 /// uppercase marker on the first non-empty line. None for chunks, notes, and
 /// everything untyped.
+#[cfg(test)]
 pub fn fact_type(body: &str) -> Option<FactType> {
     // Footer: the LAST line that starts with '[' and carries "memory/<type>".
     for line in body.lines().rev() {
@@ -55,6 +58,7 @@ pub fn fact_type(body: &str) -> Option<FactType> {
 }
 
 /// Strip a trailing single-line `[...]` metadata footer (separated by a blank line, one bracketed line, nothing after).
+#[cfg(test)]
 pub fn strip(body: &str) -> &str {
     let trimmed = body.trim_end();
     if !trimmed.ends_with(']') {
@@ -112,6 +116,7 @@ pub fn carry_over(new_body: &str, prev_body: &str) -> Option<String> {
 
 /// Parse the footer's `| anchors: <a1, a2> |` field: the exact file paths /
 /// command strings the guard matches verbatim. Empty when absent.
+#[cfg(test)]
 pub fn anchors(body: &str) -> Vec<String> {
     let Some(idx) = body.find("| anchors: ") else { return Vec::new() };
     let rest = &body[idx + "| anchors: ".len()..];

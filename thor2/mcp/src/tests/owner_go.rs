@@ -177,3 +177,18 @@ async fn a_retract_of_a_rule_that_needs_the_owners_go_takes_his_quoted_message_t
     assert!(reply.starts_with("retracted"), "{reply}");
     assert!(is_retracted(&srv, MAIL_RULE));
 }
+
+/// A resolve that discards a head which cannot be read as a note cannot be judged, so it is
+/// refused: it must not be waved through as if it were an ordinary head.
+#[test]
+fn a_resolve_that_discards_an_unreadable_head_is_refused() {
+    let (_dir, _db, srv) = unpin_fixture();
+    let mut store = srv.store.lock().unwrap();
+    let broken = store
+        .append_event("s", "l", "t", thor_core::event_store::EventKind::FactCreated, "broken-head", None, "this is not a note")
+        .unwrap();
+    let args = ResolveArgs { id: "broken-head".to_string(), keep: "other-rev".to_string(), discard: vec![broken.this_hash.clone()], because: None };
+    let refused = refuse_a_resolve_that_loosens(&store, &args, None, None).expect_err("an unreadable head must be refused");
+    assert!(refused.starts_with("REFUSED") && refused.contains(&broken.this_hash) && refused.contains("cannot be read as a note"), "{refused}");
+    assert!(!refused.contains("  "), "the message must not carry a run of spaces: {refused}");
+}
