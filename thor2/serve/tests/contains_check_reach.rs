@@ -83,8 +83,6 @@ fn a_rule_bound_to_a_command_is_never_looked_at_for_a_write() {
         vec![Binding::Target { kind: TargetKind::Command, value: "make".to_string() }],
     );
     let watch = real.join("files").join("watch.sh");
-    let out = run_hook(&db, &write_payload("s1", &real, &watch, "#!/bin/sh
-echo no line here
-"));
+    let out = run_hook(&db, &write_payload("s1", &real, &watch, "#!/bin/sh\necho no line here\n"));
     assert!(!is_block(&out), "a rule with no file or folder anchor reaches no write: {out}");
 }
