@@ -29,8 +29,7 @@ mod tests;
 #[cfg(test)]
 mod assistant_delivery_actor_tests;
 
-/// D9: only a verdict whose call a Stop verified as an attested
-/// THOR call clears judgement debt.
+/// Only a verdict whose call a Stop verified as an attested THOR call clears judgement debt.
 #[cfg(test)]
 mod attested_verdict_tests;
 
@@ -45,8 +44,7 @@ mod eval_debt_predicate_tests;
 
 /// `accrue_session_work`/`session_work_reset_needed` (the pure gap/pause/
 /// reset rule) and `record_hook_event`/`most_recently_active_session` (its
-/// I/O wrapper and doctor's own cold read) - see `usefulness`'s own
-/// "evaluation debt" section, fifth rewrite, for the whole story.
+/// I/O wrapper and doctor's own cold read).
 #[cfg(test)]
 mod session_work_tests;
 

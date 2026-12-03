@@ -22,8 +22,8 @@ fn transcript_with_commands(commands: &[&str]) -> String {
     lines.join("\n")
 }
 
-/// THE DEFECT: "Gecontroleerd: de syntaxcontrole is geslaagd" after a
-/// real `sh -n` in the same turn was held for "no evidence".
+/// A claim like "Gecontroleerd: de syntaxcontrole is geslaagd" is backed by a
+/// real `sh -n` run in the same turn, so it passes.
 #[test]
 fn a_claim_backed_by_a_check_run_in_the_same_turn_passes() {
     let claim = "Gecontroleerd: de syntaxcontrole is geslaagd.";
@@ -87,11 +87,10 @@ fn only_the_current_turns_commands_are_read() {
 
 // The turn's own tool calls back a claim, for a rule that opts in
 //
-// THE FALSE BLOCK (owner): "Zelf nagekeken... ik heb de scripts van de
-// admin-pagina zelf gecontroleerd: alle drie in orde. Ingelogd heb ik het niet gezien"
-// was held for "no evidence" although the turn had run curl, git and a node check. The
-// reminder asked for a path:line, which the owner's short-answer rule forbids. A rule
-// with `backed_by_turn_tools` stands aside when the turn looked at something itself.
+// A claim such as "Zelf nagekeken... ik heb de scripts van de admin-pagina zelf
+// gecontroleerd: alle drie in orde. Ingelogd heb ik het niet gezien" is not held for
+// "no evidence" when the turn ran curl, git and a node check. A rule with
+// `backed_by_turn_tools` stands aside when the turn looked at something itself.
 
 const BACKED_RULEBOOK: &str = r#"[
       {"id":"checked","tier":"block","backed_by_turn_tools":true,
@@ -198,7 +197,7 @@ fn the_trigger_words_and_the_folders_of_a_path_tie_nothing() {
     assert!(v.block_reason.is_some(), "a folder called dev is not the dev environment");
 }
 
-// ------------------------------------------- collect 17c: a quoted mention is no use
+// A quoted mention of a phrase is no use
 
 const QUOTES_RULEBOOK: &str = r#"[
       {"id":"no-still-to-check","tier":"warn","own_claims_only":true,"quotes_exempt":true,
