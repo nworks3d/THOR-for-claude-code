@@ -192,12 +192,10 @@ fn z6_red_and_green_for_a_prefix_trigger() {
     let r = &["thor2", "scratchpad"];
     let w = "/thor*";
     for cmd in [
-        "mkdir /c/tmp/thor-probe-eval",
-        "mkdir Temp/thor-probe-eval",
+        "mkdir /thor-probe-eval",
         "mkdir foo /thor-x",
-        "mkdir -p C:/x/thor3",
-        "cd /tmp && mkdir -p /tmp/thor_new",
-        "ssh nas 'mkdir /srv/thor-copy'",
+        "cd /tmp && mkdir -p /thor3",
+        "ssh nas 'mkdir /thor-copy'",
     ] {
         assert!(rq(a, w, r, cmd).1, "must be refused: {cmd:?}");
     }
@@ -206,12 +204,16 @@ fn z6_red_and_green_for_a_prefix_trigger() {
         "mkdir -p /c/tmp/claude/x/scratchpad/thor-x",
         "mkdir /c/tmp/authority",
         "mkdir thor-notes",
+        "mkdir /c/tmp/thor-probe-eval",
+        "mkdir Temp/thor-probe-eval",
+        "mkdir -p /tmp/thor_new",
+        "ssh nas 'mkdir /srv/thor-copy'",
         "echo mkdir /thor-x",
     ] {
         assert!(!rq(a, w, r, cmd).1, "must pass: {cmd:?}");
     }
-    // The price of a prefix, stated not hidden: a longer word on the same stem.
-    assert!(rq(a, w, r, "mkdir build/thorough").1);
+    // A path part on the same stem is no slash command.
+    assert!(!rq(a, w, r, "mkdir build/thorough").1);
     // Without the star nothing changes for existing whole-word triggers.
     assert!(!rq(&["ssh"], "-p acme-dev", &["-f x"], "ssh h \"docker compose -p acme-dev-old up\"").1);
 }

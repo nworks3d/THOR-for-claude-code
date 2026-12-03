@@ -25,8 +25,19 @@ fn boundaries_still_hold_in_any_case() {
     assert!(!literal_at_boundary("git push --Force-With-Lease", "--force"), "a longer word is no match");
     assert!(!literal_at_boundary("SSHKEY.mjs", "ssh"));
     assert!(trigger_in("Run /THOR-probe now", "/thor*"));
-    // The stated price of a prefix trigger that starts with a slash: a path part counts as a name.
-    assert!(trigger_in("build/THOROUGH", "/thor*"));
+    // A slash-command family matches only where its `/` starts a word.
+    assert!(!trigger_in("build/THOROUGH", "/thor*"), "a path part is no command");
+    assert!(!trigger_in("cd /srv/thor-x", "/thor*"), "the slash after a word character is a path part");
+}
+
+#[test]
+fn a_slash_command_family_matches_where_the_slash_starts_a_word() {
+    for text in ["/thor-eval", "run /thor2", "echo '/thor-probe'", "x;/thor2", "a&&/thor2", "a|/thor2", "(/thor2)", "A=/thor2", "\"/thor2\""] {
+        assert!(trigger_in(text, "/thor*"), "{text}");
+    }
+    assert!(!trigger_in("ls /var/thor2", "/thor*"));
+    // Without the star the plain boundary rule still applies, as before.
+    assert!(trigger_in("build/thor x", "/thor"));
 }
 
 #[test]

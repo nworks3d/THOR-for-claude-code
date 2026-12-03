@@ -1437,8 +1437,9 @@ more calls than the ones meant.
 
 Whole words cut both ways: the trigger `/thor` never sees `/thor-probe` or
 `/thor2`, because a name that goes on after it is a longer word. For a family
-of names, end the trigger with one `*` - `/thor*` catches `/thor-probe`,
-`/thor2` and `/tmp/thor_new`, and, the price of a prefix, `build/thorough`. The
+of names, end the trigger with one `*` - `/thor*` catches `/thor-probe` and
+`/thor2`; a `/` that follows a word character (`build/thorough`, `/tmp/thor_new`)
+is a path part and does not count, so `/thor*` is a family of slash commands. The
 `*` is allowed only as the last character of a trigger inside the command, and
 the part before it must be specific on its own. A call whose only words after
 the command are `--help`, `-h`, `-?`, `/?`, `help`, `--version` or `-V` asks the
