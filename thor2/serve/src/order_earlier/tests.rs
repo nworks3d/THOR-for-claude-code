@@ -280,3 +280,44 @@ fn timeline_reads_only_real_prompts() {
     assert!(matches!(t[0], Entry::Proposal { items: 2, .. }));
     assert!(matches!(&t[1], Entry::Person { text, .. } if text == "yes please"));
 }
+
+fn user_line(at: &str, text: &str) -> String {
+    format!(r#"{{"type":"user","timestamp":"{at}","message":{{"role":"user","content":"{text}"}}}}"#)
+}
+
+#[test]
+fn a_second_stop_reads_only_what_the_transcript_gained() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let file = dir.path().join("session.jsonl");
+    let first = [tool("serve --db x inventory"), said("2026-03-02T10:01:00Z", "Proposal\n1. CV\n2. Trip")].join("\n") + "\n";
+    std::fs::write(&file, &first).unwrap();
+
+    let mut cursors = crate::transcript_cursor::Cursors::load_beside(Some(&db));
+    let t = timeline(&mut cursors, &file).unwrap();
+    assert!(matches!(t[..], [Entry::Proposal { items: 2, .. }]), "{t:?}");
+    cursors.save();
+
+    // The part already read is blanked out, same length: only a read from byte 0 would notice.
+    let blanked = " ".repeat(first.len() - 1) + "\n";
+    std::fs::write(&file, blanked + &user_line("2026-03-02T10:02:00Z", "yes please") + "\n").unwrap();
+    let mut cursors = crate::transcript_cursor::Cursors::load_beside(Some(&db));
+    let t = timeline(&mut cursors, &file).unwrap();
+    assert!(matches!(&t[..], [Entry::Proposal { items: 2, .. }, Entry::Person { text, .. }] if text == "yes please"), "{t:?}");
+}
+
+#[test]
+fn a_line_still_being_written_is_read_once_it_is_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("thor.db");
+    let file = dir.path().join("session.jsonl");
+    let line = user_line("2026-03-02T10:02:00Z", "yes please");
+    std::fs::write(&file, format!("{}\n{}", user_line("2026-03-02T10:00:00Z", "hello there"), &line[..30])).unwrap();
+    let mut cursors = crate::transcript_cursor::Cursors::load_beside(Some(&db));
+    assert_eq!(timeline(&mut cursors, &file).unwrap().len(), 1);
+    cursors.save();
+
+    std::fs::write(&file, format!("{}\n{line}\n", user_line("2026-03-02T10:00:00Z", "hello there"))).unwrap();
+    let mut cursors = crate::transcript_cursor::Cursors::load_beside(Some(&db));
+    assert_eq!(timeline(&mut cursors, &file).unwrap().len(), 2);
+}

@@ -171,7 +171,7 @@ pub fn rank_of(timeline: &[Entry]) -> u8 {
 }
 
 /// One thing in the transcript that matters here, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Entry {
     /// The proposal (see the module doc);
     /// `items` is how many numbered items it holds.
@@ -244,15 +244,46 @@ pub fn runs_inventory(command: &str) -> bool {
     tokens.iter().position(|t| is_serve(t)).is_some_and(|at| tokens[at + 1..].iter().any(|t| t == "inventory"))
 }
 
+/// What the timeline fold has seen so far in the part of a transcript already read, so the next
+/// Stop reads only the lines that came after.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TimelineCarry {
+    inventory_seen: bool,
+    proposed: bool,
+    setup_seen: bool,
+    entries: Vec<Entry>,
+}
+
+/// The person's messages kept in a carry: the answer to a proposal is always among the newest, and
+/// `confirm_with_record` only looks at the last few.
+const CARRY_PERSONS: usize = 50;
+
+impl TimelineCarry {
+    fn trim(&mut self) {
+        let persons = self.entries.iter().filter(|e| matches!(e, Entry::Person { .. })).count();
+        let mut drop = persons.saturating_sub(CARRY_PERSONS);
+        self.entries.retain(|e| {
+            let old_person = drop > 0 && matches!(e, Entry::Person { .. });
+            if old_person {
+                drop -= 1;
+            }
+            !old_person
+        });
+    }
+}
+
 /// The proposal and the person's real messages of one transcript, in order.
 /// The proposal is the first assistant message with visible text after an
 /// inventory call (`runs_inventory`) that holds a numbered list; text in the
 /// same message as an inventory call counts only when it comes after it.
 pub fn timeline_of(text: &str) -> Vec<Entry> {
-    let mut out = Vec::new();
-    let mut inventory_seen = false;
-    let mut proposed = false;
-    let mut setup_seen = false;
+    let mut carry = TimelineCarry::default();
+    fold_lines(&mut carry, text);
+    carry.entries
+}
+
+/// Fold the lines of `text` into `carry`.
+fn fold_lines(carry: &mut TimelineCarry, text: &str) {
     for raw in text.lines() {
         let Ok(line) = serde_json::from_str::<serde_json::Value>(raw) else { continue };
         let at = line.get("timestamp").and_then(|t| t.as_str()).and_then(crate::eval_filing::unix_of_timestamp).unwrap_or(0);
@@ -266,37 +297,58 @@ pub fn timeline_of(text: &str) -> Vec<Entry> {
                         let shell = matches!(item.get("name").and_then(|n| n.as_str()), Some("Bash") | Some("PowerShell"));
                         let command = item.get("input").and_then(|i| i.get("command")).and_then(|c| c.as_str()).unwrap_or("");
                         if shell && runs_inventory(command) {
-                            inventory_seen = true;
+                            carry.inventory_seen = true;
                         }
-                        if !setup_seen {
+                        if !carry.setup_seen {
                             let input = item.get("input").map(|i| i.to_string()).unwrap_or_default();
                             if input.contains(model::store::OWNER_SETUP_ANSWERS_ID) || input.contains(model::store::SETUP_NOTE_ID) {
-                                setup_seen = true;
-                                out.push(Entry::Setup);
+                                carry.setup_seen = true;
+                                carry.entries.push(Entry::Setup);
                             }
                         }
                     }
-                    Some("text") if inventory_seen && !proposed => {
+                    Some("text") if carry.inventory_seen && !carry.proposed => {
                         let said = item.get("text").and_then(|t| t.as_str()).unwrap_or("");
                         let n = numbered_items(said);
                         if n >= 1 {
-                            proposed = true;
-                            out.push(Entry::Proposal { at, items: n });
+                            carry.proposed = true;
+                            carry.entries.push(Entry::Proposal { at, items: n });
                         }
                     }
                     _ => {}
                 }
             }
         } else if let Some(person) = crate::attest::owner_text(raw) {
-            out.push(Entry::Person { at, text: person });
+            carry.entries.push(Entry::Person { at, text: person });
         }
     }
-    out
 }
 
-/// The timeline of a transcript file, `None` when it cannot be read.
-pub fn timeline(transcript: &Path) -> Option<Vec<Entry>> {
-    std::fs::read_to_string(transcript).ok().map(|t| timeline_of(&t))
+/// The scan kind the timeline's place in a transcript is kept under (`transcript_cursor`).
+const CURSOR_KIND: &str = "order_timeline";
+
+/// The timeline of a transcript file, `None` when it cannot be read. Only the lines written since
+/// the last scan are read and parsed: what came before is carried in the cursor.
+pub fn timeline(cursors: &mut crate::transcript_cursor::Cursors, transcript: &Path) -> Option<Vec<Entry>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let seen = crate::transcript_cursor::stamp(transcript)?;
+    let start = cursors.start(CURSOR_KIND, transcript);
+    let mut carry = cursors.order_carry(CURSOR_KIND, transcript, start);
+    let mut file = std::fs::File::open(transcript).ok()?;
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    // Whole lines only: a line still being written is read when it is complete.
+    let mut end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
+    if serde_json::from_slice::<serde_json::Value>(&bytes[end..]).is_ok() {
+        end = bytes.len();
+    }
+    fold_lines(&mut carry, &String::from_utf8_lossy(&bytes[..end]));
+    carry.trim();
+    let entries = carry.entries.clone();
+    cursors.set(CURSOR_KIND, transcript, seen, start + end as u64);
+    cursors.set_order_carry(CURSOR_KIND, transcript, carry);
+    Some(entries)
 }
 
 /// How many of the person's last messages are checked against THOR's own record.
