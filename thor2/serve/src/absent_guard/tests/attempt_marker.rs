@@ -1,17 +1,18 @@
 use super::*;
 
-/// Why: and it went to the heart of what this system
-/// claims to be. The block marker must not be keyed on the file alone, or
-/// the first refusal in a session disarmed this guard for that file
-/// entirely: every later write to it passed unexamined, including one
-/// carrying a different and genuinely forbidden change, and including
-/// under an Irreversible rule. Nothing recorded the allow, so nothing
-/// counted it either.
+/// The block marker is not keyed on the file alone: if it were, the first
+/// refusal in a session would disarm this guard for that file, and every later
+/// write to it, including one carrying a different and forbidden change, would
+/// pass unexamined. A different write to the same file is judged again.
 #[test]
 fn a_different_attempt_on_the_same_file_is_judged_again() {
     let first = attempt_key("src/config.rs", Some("a harmless line"));
     let second = attempt_key("src/config.rs", Some("a line carrying the forbidden literal"));
     assert_ne!(first, second, "a different write to the same file must get its own verdict");
+    let marked = mark_blocked_text(None, "s1", &first).unwrap();
+    let markers = read_blocked(&marked);
+    assert!(already_blocked(&markers, "s1", &first));
+    assert!(!already_blocked(&markers, "s1", &second), "the different write has not been blocked yet");
 }
 
 /// The other half, and the reason the marker exists at all: an agent that
@@ -22,6 +23,9 @@ fn the_same_attempt_twice_still_passes_the_second_time() {
     let once = attempt_key("src/config.rs", Some("exactly the same text"));
     let twice = attempt_key("src/config.rs", Some("exactly the same text"));
     assert_eq!(once, twice, "an unchanged retry must keep its loop protection");
+    // The first refusal is recorded under the key; the identical retry finds it there and is let through.
+    let markers = read_blocked(&mark_blocked_text(None, "s1", &once).unwrap());
+    assert!(already_blocked(&markers, "s1", &twice), "the identical retry is recognised as already blocked once");
 }
 
 /// An unknown tool shape carries no readable text. Inventing a key from
@@ -34,16 +38,10 @@ fn an_unreadable_payload_falls_back_to_the_bare_target() {
 
 // ------------------------------------------------------------- marker
 
-/// Why: a second write to the same file in the same
-/// session blocks again, turning one violation into a repeated nag - and
-/// the converse defect, a marker so coarse it suppresses an unrelated
-/// file or an unrelated session too.
+/// The fingerprint is not taken over `new_string` alone: replacing "alpha" with "x"
+/// and replacing "beta" with "x" are two different attempts, not a repeat.
 #[test]
 fn two_edits_with_the_same_replacement_but_different_targets_are_two_attempts() {
-    // Why: The fingerprint must not be taken over
-    // `new_string` alone, so replacing "alpha" with "x" and replacing
-    // "beta" with "x" hashed identically and the second one was called a
-    // repeat of the first. Different edits, one key.
     let one = serde_json::json!({"old_string": "alpha", "new_string": "x"});
     let two = serde_json::json!({"old_string": "beta", "new_string": "x"});
     let key_one = attempt_key("f.rs", attempt_text("Edit", Some(&one)).as_deref());
