@@ -10,6 +10,9 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 
 use std::path::PathBuf;
 
@@ -123,11 +126,6 @@ fn owner(text: &str) -> serde_json::Value {
         "message": {"role": "user", "content": text},
         "timestamp": "2026-10-01T12:00:00.000Z",
     })
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 fn approval() -> Vec<String> {

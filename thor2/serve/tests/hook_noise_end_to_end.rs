@@ -17,6 +17,9 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 
 use std::path::PathBuf;
 
@@ -72,11 +75,6 @@ fn context(out: &str) -> String {
     }
     let v: serde_json::Value = serde_json::from_str(out).unwrap_or_else(|e| panic!("hook JSON ({e}): {out}"));
     v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 fn rule(id: &str, text: &str, bindings: Vec<Binding>, check: Option<Check>) -> Item {

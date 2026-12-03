@@ -28,15 +28,13 @@ mod named;
 use named::named;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 use hook::run_hook;
 
 use model::item::{Binding, Check, Item, Severity, TargetKind};
 use std::path::{Path, PathBuf};
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
-}
 
 fn bash(session: &str, cwd: &Path, command: &str) -> String {
     serde_json::json!({

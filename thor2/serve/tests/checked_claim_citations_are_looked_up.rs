@@ -10,6 +10,9 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::blocked;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
@@ -49,11 +52,6 @@ fn stop(cwd: Option<&Path>, message: &str) -> serde_json::Value {
         p["cwd"] = serde_json::json!(cwd.to_string_lossy());
     }
     p
-}
-
-fn blocked(out: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
-        == Some(serde_json::json!("block"))
 }
 
 #[test]

@@ -16,6 +16,9 @@ use register::register_project as register;
 mod serve_bin;
 #[path = "common/git.rs"]
 mod git;
+#[path = "common/legacy.rs"]
+mod legacy_item;
+use legacy_item::legacy;
 
 use serve_bin::serve_command;
 
@@ -29,13 +32,6 @@ use thor_core::event_store::{EventKind, EventStore};
 /// `main`. Git runs in the test sandbox, so no shared hook acts on it.
 fn checkout(root: &Path, name: &str) -> PathBuf {
     git::committed_checkout(root, name, "NOTES.md", "keep me\nsecond line keep me\nplain line\n", "notes")
-}
-
-/// A rule written straight into the log, the way an older store holds it:
-/// no trial record, so no verdict yet.
-fn legacy(store: &mut EventStore, item: &Item) {
-    let body = serde_json::to_string(item).unwrap();
-    store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
 }
 
 fn rule(id: &str, project: &str, text: &str, bindings: Vec<Binding>, check: Check) -> Item {
