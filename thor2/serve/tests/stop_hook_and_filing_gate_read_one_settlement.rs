@@ -7,8 +7,8 @@
 //! registered working copy, and a contains literal an uncommitted edit took
 //! out of the registered working tree while the default branch still has it.
 //!
-//! (The spec names this file `stop_hook_teeth_debt_reads_the_same_settlement_
-//! as_the_filing_gate.rs`; that name makes the test binary's path pass the
+//! (The spec names this test
+//! `stop_hook_teeth_debt_reads_the_same_settlement_as_the_filing_gate`; that name makes the test binary's path pass the
 //! 260-character limit of the Windows linker in a deeply nested build folder,
 //! so it carries this shorter one.)
 //!

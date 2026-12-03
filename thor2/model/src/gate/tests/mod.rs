@@ -73,8 +73,8 @@ pub(super) fn bound(kind: Kind) -> Item {
 //
 // Why: measured on the owner's store. A
 // fact carrying no project is served in every project, and 421 of them
-// were. Among those: "In THOR 1.0 emit guard.rs enkel additionalContext",
-// "ensure_working_contract (thor/src/cli.rs) zaait...", "scope.rs
+// were. Among those: "In THOR 1.0 emit lib.rs enkel additionalContext",
+// "ensure_working_contract (thor/src/cli.rs) zaait...", "main.rs
 // herschrijft verbatim-UNC-paden", "serve/src/lookup.rs MIN_SIMILARITY is
 // 0.50". Each was written inside THOR's own checkout and then handed to
 // sessions in unrelated projects as general truth. A project filter can

@@ -388,11 +388,11 @@ mod tests {
 
     #[test]
     fn a_prompt_that_only_partially_contains_a_targets_name_does_not_match() {
-        // "personas.rs" must never be treated as naming a target whose last
+        // "lib.rs" must never be treated as naming a target whose last
         // segment is "rs" alone - this proves the match is whole-token, not
         // substring.
         let candidates = vec![target_item("t2", TargetKind::Symbol, "rs")];
-        let input = resolve("let's talk about user personas.rs handling", &candidates);
+        let input = resolve("let's talk about user lib.rs handling", &candidates);
         assert!(input.targets.is_empty(), "a partial word match must never resolve a target: {:?}", input.targets);
     }
 

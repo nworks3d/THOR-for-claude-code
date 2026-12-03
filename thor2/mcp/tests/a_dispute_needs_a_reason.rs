@@ -275,8 +275,8 @@ fn history_shows_the_call_a_refusal_refused_and_the_rule_as_it_stood() {
 /// A text change that gives a reason of its own, and names no dispute, is the
 /// agent confirming the dispute the rule stands on while it rewords: the trial
 /// runs again with the dispute, so the rule stays a note by dispute and the
-/// new reason is the one doctor shows. Before, the retry dropped the dispute
-/// and the reason with it.
+/// new reason is the one doctor shows. The retry must not drop the dispute
+/// or the reason.
 #[test]
 fn a_reworded_rule_with_a_reason_keeps_its_confirmed_dispute_and_the_reason() {
     let tmp = tempfile::tempdir().unwrap();

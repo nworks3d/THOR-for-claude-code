@@ -429,7 +429,7 @@ async fn a_word_salad_is_no_fold_and_an_honest_restatement_is() {
     assert!(is_retracted(&srv, "fold-a"));
 }
 
-/// REWRITE, REVERT, RETRACT passes nothing: the survivor's CURRENT text is what is judged.
+/// A rewrite, then a revert, then a retract passes nothing: the survivor's CURRENT text is what is judged.
 #[tokio::test]
 async fn a_rewrite_that_was_reverted_is_no_fold() {
     let (_dir, _db, srv) = unpin_fixture();

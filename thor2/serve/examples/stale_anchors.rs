@@ -119,8 +119,8 @@
 //! anchor_shape.rs`) - `classify`/`is_not_a_path` below call that one shared
 //! function for those three decisions now, rather than keeping a second copy
 //! of the same lexical rule (this workspace has a test that fails when a
-//! decision is defined in two places - `model/tests/single_can_fire_
-//! definition.rs`/`model/tests/single_normalization.rs` enforce it for
+//! decision is defined in two places - `model/tests/single_can_fire_definition.rs`
+//! and `model/tests/single_normalization.rs` enforce it for
 //! `Kind::can_fire`/`normalize_target`, and `anchor_shape`'s own doc comment
 //! names this exact file as the intended second caller). Classes 1-3
 //! (`unc`/`posix-absolute`/`windows-absolute`), the ticker-list half of

@@ -78,7 +78,7 @@
 //!
 //! Read-only throughout. CHECK_CONTRADICTIONS_DB must point at a COPY of a
 //! store, never the live one: opened through `EventStore::open_existing`,
-//! the same constructor `check_census.rs`/`check_lint.rs`/`dead_anchors.rs`
+//! the same constructor `check_census.rs`/`check_lint`/`dead_anchors.rs`
 //! and the inspection commands (doctor, fsck, status) all use, because it
 //! does no schema work and no FTS heal on open (see that constructor's own
 //! doc comment in `core/src/event_store/open.rs`). Every store read after that
@@ -92,7 +92,7 @@
 //!
 //! SCOPE - only a live item whose kind can fire (`Kind::can_fire`: Rule or
 //! Orientation) is ever counted, the same restriction `check_census.rs`/
-//! `check_lint.rs`/`stale_anchors.rs` all place on which items matter here: a
+//! `check_lint`/`stale_anchors.rs` all place on which items matter here: a
 //! Report/Lookup/Chunk may never carry a check at all (`gate::declare`,
 //! ground 12).
 //!

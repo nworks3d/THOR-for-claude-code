@@ -142,7 +142,7 @@ fn work_clock_line_does_not_warn_when_the_transcript_is_longer_than_the_tail() {
     assert_eq!(work_clock_line_in(&db, Some("thor"), Some(&root)), None, "190 min against 191: silent");
 }
 
-/// Case named in the build brief (doctor tail): the most recently active
+/// Case (doctor tail): the most recently active
 /// session's own accrued work is named, and how much more is needed
 /// before the FIRST threshold (no report yet today).
 #[test]

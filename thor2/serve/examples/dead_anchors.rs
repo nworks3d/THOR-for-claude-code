@@ -112,8 +112,8 @@ fn main() -> anyhow::Result<()> {
             }
 
             // Dead by doctor's measure. Is the file nevertheless in the tree,
-            // under a longer path? Tail match on whole components, so
-            // "gate.rs" never matches "delegate.rs".
+            // under a longer path? Tail match on whole components, so a
+            // file named `gate` never matches one named `delegate`.
             let needle = normalised.to_lowercase();
             let empty = Vec::new();
             let candidates: Vec<&String> = listings

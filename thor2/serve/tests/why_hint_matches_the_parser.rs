@@ -65,7 +65,7 @@ fn declare_path_rule(store: &mut EventStore, id: &str, text: &str, path: &str) {
 }
 
 /// A globally-scoped Rule bound to `action`, never to a Path/Dir/Command
-/// target - since 2.2.1 the write gate refuses a Path/Dir/
+/// target - the write gate refuses a Path/Dir/
 /// Command anchor that already holds `model::item::MAX_ITEMS` live rivals at
 /// ANY weight (`model::store::capacity`'s `Full` case), so five items all
 /// anchored to the same file could never be declared at all. A Moment

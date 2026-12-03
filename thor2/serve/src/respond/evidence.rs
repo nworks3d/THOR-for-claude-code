@@ -21,7 +21,7 @@ use super::*;
 // THE REST OF THE ESCAPES are looked up the same way: the literals "commit ",
 // "line " and "regel " (anywhere - "pipeline " carries "line ", "vuistregel "
 // carries "regel "), any typed sha-shaped token through `commit_sha`, and a bare
-// "name.rs:" with no line at all through the ".rs:" literal. Each counts only
+// file name such as "lib.rs:" with no line at all through the ".rs:" literal. Each counts only
 // when it is real:
 // - a sha-shaped token, and the literal "commit", count only when a token names
 //   a commit that exists in the working directory's git repository. Where no

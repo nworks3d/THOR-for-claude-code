@@ -284,7 +284,7 @@ fn a_global_rule_naming_a_header_by_wildcard_is_accepted() {
 
 #[test]
 fn a_version_number_is_never_read_as_a_file_name() {
-    // "2.0" and "1.7.0" tokenise exactly like "guard.rs" does. A refusal
+    // "2.0" and "1.7.0" tokenise exactly like "lib.rs" does. A refusal
     // here would make most of the store's own history unwritable.
     let item = global(Kind::Rule, "Werk aan 2.0 eerst lokaal, met rmcp 1.7.0, en push pas wanneer het klaar is.");
     assert!(declare(&item).is_ok());

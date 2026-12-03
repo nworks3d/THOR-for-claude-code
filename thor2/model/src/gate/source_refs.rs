@@ -37,7 +37,7 @@ use super::*;
 const LINE_NUMBER_WORDS: &[&str] = &["line", "regel"];
 
 /// A conservative set of source/text file extensions that recognise a
-/// "file.ext:93" line-number suffix (e.g. "guard.rs:610"). Deliberately
+/// "file.ext:93" line-number suffix (e.g. "lib.rs:610"). Deliberately
 /// narrow and letters-only: a wider match would also catch a host:port like
 /// "quote.example.com:8080" or an IP:port like "127.0.0.1:8080" - a missed
 /// case is acceptable here, a false refusal is not.
@@ -48,7 +48,7 @@ pub const FILE_EXTENSIONS: &[&str] = &[
 ];
 
 /// A whitespace-delimited token stripped of the punctuation that commonly
-/// wraps or follows one - "(L93)", "line 93,", "guard.rs:610." - while
+/// wraps or follows one - "(L93)", "line 93,", "lib.rs:610." - while
 /// leaving internal characters (the ':' and '.' the checks below key on)
 /// untouched.
 fn strip_edge_punctuation(token: &str) -> &str {
@@ -66,7 +66,7 @@ fn is_capital_l_line_token(token: &str) -> bool {
 }
 
 /// Whether `token` ends in ":<digits>" directly attached to a filename-
-/// looking stem (a '.' followed by a known extension): "guard.rs:610"
+/// looking stem (a '.' followed by a known extension): "lib.rs:610"
 /// matches, "127.0.0.1:8080" does not (the "extension" "1" is not a
 /// letter), and "quote.example.com:8080" does not ("com" is not a known
 /// source/text extension).
@@ -171,7 +171,7 @@ pub(crate) fn source_file_in_token(token: &str) -> Option<&str> {
 /// The first source file `text` names, if any, returned as the exact token
 /// matched so a refusal can quote it. Tokenised exactly like
 /// [`find_line_number_reference`], so "(serve/src/capture.rs)" and
-/// "guard.rs," both reduce to the bare name.
+/// "lib.rs," both reduce to the bare name.
 pub(crate) fn find_source_file_reference(text: &str) -> Option<String> {
     text.split_whitespace()
         .map(strip_edge_punctuation)

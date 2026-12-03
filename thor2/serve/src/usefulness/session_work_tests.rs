@@ -10,7 +10,7 @@ const MIN: i64 = 60;
 
 // --------------------------------------------- accrue_session_work: gaps
 
-/// Case named in the build brief: gaps under 30 minutes accrue.
+/// Case: gaps under 30 minutes accrue.
 #[test]
 fn a_gap_under_the_pause_threshold_accrues_in_full() {
     let session = SessionWorkState { anchor_unix: Some(NOW - 10 * MIN), accrued_secs: 5 * MIN, last_event_unix: Some(NOW - 10 * MIN), ..Default::default() };
@@ -20,7 +20,7 @@ fn a_gap_under_the_pause_threshold_accrues_in_full() {
     assert_eq!(after.last_event_unix, Some(NOW));
 }
 
-/// Case named in the build brief: a 30-minute gap adds nothing.
+/// Case: a 30-minute gap adds nothing.
 #[test]
 fn a_gap_at_the_pause_threshold_adds_nothing() {
     let session = SessionWorkState {
@@ -88,7 +88,7 @@ fn an_ordinary_short_gap_never_resets_the_accrual() {
     assert_eq!(after.anchor_unix, session.anchor_unix, "a short gap with no newer report must never reset on its own");
 }
 
-/// Case named in the build brief: a new report resets the anchor and the
+/// Case: a new report resets the anchor and the
 /// work.
 #[test]
 fn a_report_seen_after_the_anchor_resets_the_anchor_and_the_work() {
@@ -141,7 +141,7 @@ fn the_very_first_event_is_always_written_even_though_it_adds_no_accrued_time() 
     assert_eq!(read_sidecar_session(&db, Some("thor"), "s1"), result, "must be durable on disk immediately");
 }
 
-/// Case named in the build brief: the write throttle holds (no write on
+/// Case: the write throttle holds (no write on
 /// a PreToolUse that adds under 60 seconds).
 #[test]
 fn a_small_gap_on_a_non_stop_event_is_computed_but_not_written() {
@@ -237,7 +237,7 @@ fn two_sessions_in_the_same_project_accrue_independently() {
     );
 }
 
-/// Case named in the build brief: old sidecars parse.
+/// Case: old sidecars parse.
 #[test]
 fn a_sidecar_written_before_sessions_existed_still_parses_and_is_still_usable() {
     let dir = tempfile::tempdir().unwrap();

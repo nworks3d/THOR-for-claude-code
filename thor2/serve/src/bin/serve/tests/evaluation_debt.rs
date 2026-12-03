@@ -304,7 +304,7 @@ fn the_ask_carries_no_live_batch_and_the_start_note_says_what_the_machine_decide
     assert!(note.contains("a. THE BATCH - no rule needs a fix from you"), "{note}");
 }
 
-/// Case named in the build brief: zero items owed must still fire once
+/// Case: zero items owed must still fire once
 /// enough time has been worked - the item count is context in the
 /// message now, never a condition. Deliberately no `owe_project` call
 /// at all.
@@ -356,7 +356,7 @@ fn the_identical_case_with_a_project_still_fires() {
     );
 }
 
-/// Case named in the build brief: less than an hour accrued -> silent,
+/// Case: less than an hour accrued -> silent,
 /// however long this project has gone without a report.
 #[test]
 fn silent_when_the_session_has_worked_here_less_than_an_hour() {
@@ -369,7 +369,7 @@ fn silent_when_the_session_has_worked_here_less_than_an_hour() {
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(30)), None);
 }
 
-/// Case named in the build brief: a report that still covers silences the
+/// Case: a report that still covers silences the
 /// FIRST obligation, however long the session has worked - as long as
 /// accrued work has not yet also crossed the REPEAT threshold (see the
 /// repeat-ask tests further below for that boundary).
@@ -383,7 +383,7 @@ fn a_recently_seen_report_silences_it() {
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work_minutes(90)), None);
 }
 
-/// Case named in the build brief: a report seen more than
+/// Case: a report seen more than
 /// `usefulness::EVAL_REPORT_COVERS_HOURS` ago no longer covers, and does
 /// not silence the obligation.
 #[test]
@@ -418,7 +418,7 @@ fn fires_with_no_sidecar_at_all_once_enough_time_is_worked() {
     );
 }
 
-/// Case named in the build brief: a session that has accrued no work at
+/// Case: a session that has accrued no work at
 /// all yet is silent - `eval_debt_owed` reads zero minutes the same as
 /// "not yet an hour", never as a crash or a guess. Mirrors what a
 /// session's very first hook event in a project would actually hand
@@ -465,7 +465,7 @@ fn a_different_projects_report_history_never_counts_toward_this_one() {
     );
 }
 
-/// Case named in the build brief: "the ask counter increments per
+/// Case: "the ask counter increments per
 /// blocked turn... and doctor shows it" - the message-building half:
 /// with two asks already on record, the THIRD ask (this one) must name
 /// itself as the third, not repeat "1".

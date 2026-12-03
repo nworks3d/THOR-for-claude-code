@@ -128,7 +128,7 @@ fn without_a_working_directory_a_citation_counts_by_its_shape() {
 // THE ESCAPES THIS CLOSES: after citations were looked up, the rule still let an
 // unchecked claim through on the literal words "commit ", "line " and "regel "
 // (anywhere: "pipeline " carries "line "), on any typed sha-shaped token, and on a
-// bare "name.rs:" with no line at all.
+// bare file name such as "lib.rs:" with no line at all.
 
 /// The fixture's working directory made a git repository with one commit.
 fn fixture_in_git(tmp: &Path) -> (PathBuf, PathBuf, String) {

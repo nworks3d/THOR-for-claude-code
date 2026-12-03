@@ -791,8 +791,8 @@ mod tests {
 
     // The judge's OWN hard refusal when the reentrancy mark is already
     // present (belt-and-braces, independent of `cmd_hook`'s guard in
-    // `serve/src/bin/serve/hook_entry.rs`) is proven in `serve/tests/
-    // judge_refuses_when_marked.rs`, not here: `CARGO_BIN_EXE_*` (needed to
+    // `serve/src/bin/serve/hook_entry.rs`) is proven in
+    // `serve/tests/judge_reentrancy.rs`, not here: `CARGO_BIN_EXE_*` (needed to
     // locate the real `fake_judge` fixture binary) is only defined for
     // integration test binaries, not for this crate's own `--lib` unit
     // tests - see that file's own doc comment for the full reasoning,

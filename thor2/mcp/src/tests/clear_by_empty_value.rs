@@ -254,9 +254,9 @@ async fn revise_clearing_a_populated_project_succeeds() {
     let mut args = base_remember("clear-project-1");
     // A REAL project name on purpose, never "global"/"null"/"-" - those
     // spellings already normalise to None on both sides of the
-    // comparison before ground 9 ever runs (see `model/tests/the_
-    // global_tier_is_never_a_project.rs`'s `repairing_an_already_
-    // stored_global_is_not_a_dropped_field`), which would prove that
+    // comparison before ground 9 ever runs (see the test
+    // `repairing_an_already_stored_global_is_not_a_dropped_field` in
+    // `model/tests/the_global_tier_is_never_a_project.rs`), which would prove that
     // pre-existing repair path, not the ClearedFields one this test
     // means to prove.
     args.project = Some("thor2".to_string());

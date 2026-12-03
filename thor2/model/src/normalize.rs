@@ -134,7 +134,7 @@ pub fn paths_in_command(command: &str) -> Vec<String> {
 /// A filename is the hard case, because `gate.rs` has exactly the shape of a
 /// hostname. A bare token is therefore only read as a host when its last
 /// label is NOT a known source extension (`crate::gate::FILE_EXTENSIONS`, the
-/// same list the write gate uses to tell `guard.rs:610` from `host:8080`).
+/// same list the write gate uses to tell `lib.rs:610` from `host:8080`).
 /// That trades a miss for a false fire on purpose: a real TLD that is also a
 /// source extension (`.md`, `.cc`) is skipped, which costs a hint, while the
 /// opposite error would put a fact about a server in front of somebody

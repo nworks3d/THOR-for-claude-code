@@ -111,11 +111,11 @@ fn an_ordinary_call_is_never_read_flat() {
     }
 }
 
-/// Reading costs time linear in the call's length. Before, twenty thousand
-/// `$(:)` in a row took 15 seconds in the hook (each `$(` copied the whole
-/// call), a line of unclosed `if`s searched the rest of the line once per
-/// `if`, a long pipeline copied its whole text into every one of its
-/// segments, and a chain of `cd a` built ever longer folder names - and a
+/// Reading costs time linear in the call's length. Twenty thousand
+/// `$(:)` in a row must not take 15 seconds in the hook (each `$(` copying the whole
+/// call), a line of unclosed `if`s must not search the rest of the line once per
+/// `if`, a long pipeline must not copy its whole text into every one of its
+/// segments, and a chain of `cd a` must not build ever longer folder names - and a
 /// call that runs the hook past its timeout goes through as surely as a
 /// crash. Each shape here is about 160 KB; the bound is far above what a
 /// linear reading takes, even in a debug build.

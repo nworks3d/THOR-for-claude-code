@@ -197,7 +197,7 @@ fn tracking_since_is_set_on_the_first_stop_and_never_moves_after() {
     assert_eq!(second.tracking_since, Some(1_000), "the clock must not restart on a later Stop in the same project");
 }
 
-/// Case named in the build brief: a low debt never clears the clock -
+/// Case: a low debt never clears the clock -
 /// the defect the old ceiling-gated version had by design (falling back
 /// under the ceiling cleared `over_ceiling_since` outright). `owe` below
 /// crosses the old ceiling, and a verdict then drops the
@@ -217,7 +217,7 @@ fn a_low_or_falling_debt_never_clears_tracking_since() {
     assert_eq!(dropped.tracking_since, Some(1_000), "a verdict that drops the backlog back down must not clear the clock");
 }
 
-/// Case named in the build brief: an old sidecar carries over as the
+/// Case: an old sidecar carries over as the
 /// clock. A sidecar written carrying the field under
 /// its old name, must still supply the same instant as `tracking_since`
 /// - the whole point of the `serde(alias)` on that field: the clock the
@@ -375,7 +375,7 @@ fn a_report_filed_for_a_different_project_never_silences_this_one() {
 // fires, never on every Stop the way `update_eval_debt_state` above is)
 // and its own reset, (fourth rewrite, this file's own
 // "evaluation debt" section) to replace the retired once-per-session
-// sidecar. Case named in the build brief: "the ask counter increments
+// sidecar. Case: "the ask counter increments
 // per blocked turn and resets when a report is seen".
 
 #[test]

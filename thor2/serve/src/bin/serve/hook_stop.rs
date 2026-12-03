@@ -526,10 +526,9 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
         turn_covered = found.covered;
     }
 
-    // THE EVALUATION DEBT (moved ahead of the judgement debt
-    // below; its own trigger rewritten SEVEN TIMES, three of them on
-    // Three - see `usefulness`'s own
-    // "evaluation debt" section for the full story). Everything below
+    // THE EVALUATION DEBT (asked ahead of the judgement debt
+    // below; see `usefulness`'s own
+    // "evaluation debt" section for how it is decided). Everything below
     // this asks about ONE item at a time - the busiest owed one,
     // batched, still one item's own verdict per `mark` call. This asks a
     // different question: does NO evaluation report for this project

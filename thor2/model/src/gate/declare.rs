@@ -192,7 +192,7 @@ pub(crate) fn declare_inner(
     // GROUND 19: a fact with no project is served in EVERY project, so it may
     // not name a file that exists in only one. Measured, and the reason this
     // ground exists: the owner's store held 421 global rules and orientations,
-    // among them ones naming `guard.rs`, `thor/src/cli.rs`, `scope.rs` and
+    // among them ones naming `lib.rs`, `thor/src/cli.rs`, `main.rs` and
     // `serve/src/lookup.rs`. Every one was written while working inside THOR's
     // own checkout, and every one was then handed to a session in an unrelated
     // project as general truth. Nothing warned, because a global item is

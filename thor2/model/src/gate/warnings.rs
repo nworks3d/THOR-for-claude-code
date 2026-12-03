@@ -205,7 +205,7 @@ fn filename_stem_shapes(path: &str) -> (String, Vec<String>) {
 ///
 /// Never a refusal: plenty of real symbols and constants legitimately share
 /// a word with the file that defines them (a check for "Config" inside
-/// config.rs is not automatically weak) - the shape proves a smell, not a
+/// warnings.rs is not automatically weak) - the shape proves a smell, not a
 /// defect, exactly `Warning`'s own line between the two kinds of signal.
 fn filename_overlap_warning(path: &str, literal: &str) -> Option<Warning> {
     let literal_norm = alnum_lowercase(literal);

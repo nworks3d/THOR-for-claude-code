@@ -80,7 +80,7 @@ fn loopback_binds_are_recognised_and_anything_else_is_remote() {
 /// particular to treat a read-only tool more lightly, so this reads
 /// through `ToolRouter::list_all` - the exact call `#[tool_handler]`'s
 /// generated `list_tools` makes (`tools: #router.list_all()`, see
-/// rmcp-macros' `tool_handler.rs`) - never a text scrape of this file, so
+/// rmcp-macros' `tool_handler` macro) - never a text scrape of this file, so
 /// a tool whose `#[tool(...)]` attribute forgets `annotations(...)` fails
 /// HERE, on the same path a real `tools/list` answers from.
 ///
