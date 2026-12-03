@@ -5,15 +5,15 @@
 //! session's own project or for a prompt that names none.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/register.rs"]
+mod register;
+use register::register_project as register;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Item, Kind, Severity};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use thor_core::event_store::{EventKind, EventStore};
+use thor_core::event_store::EventStore;
 
 fn rule_for(project: &str) -> Item {
     Item {
@@ -29,30 +29,6 @@ fn rule_for(project: &str) -> Item {
         falsifier: Some(format!("the standing rule for {project} turns out to be wrong")),
         check: None,
     }
-}
-
-/// The installer's registration of `root` for `key`, as a raw event.
-fn register(store: &mut EventStore, key: &str, root: &Path) {
-    let record = Item {
-        id: model::store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root.to_str().unwrap()).unwrap()
-    );
-    store.append_event("install", "install", model::store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body).unwrap();
 }
 
 struct Fixture {
@@ -91,20 +67,7 @@ fn hook_raw(f: &Fixture, cwd: &Path, payload: serde_json::Value, entrypoint: &st
     if payload.get("session_id").is_none() {
         payload["session_id"] = serde_json::json!("other-project-test");
     }
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(&f.db)
-        .arg("hook")
-        .env("CLAUDE_CODE_ENTRYPOINT", entrypoint)
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    String::from_utf8_lossy(&out.stdout).to_string()
+    hook::hook(&f.db).env("CLAUDE_CODE_ENTRYPOINT", entrypoint).current_dir(cwd).run(payload).stdout
 }
 
 fn hook(f: &Fixture, cwd: &Path, payload: serde_json::Value) -> String {

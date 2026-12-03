@@ -186,7 +186,7 @@ fn a_pull_fetches_the_clone_with_git_first() {
     }
     assert!(run_git(&w.repo, &["add", "-A"]) && run_git(&w.repo, &["commit", "-q", "-m", "backup one"]));
     let clone = w._dir.path().join("laptop-clone");
-    let status = Command::new("git").arg("clone").arg("-q").arg(&w.repo).arg(&clone).status().unwrap();
+    let status = git::command().arg("clone").arg("-q").arg(&w.repo).arg(&clone).status().unwrap();
     assert!(status.success());
     let options = PullOptions { repo: Some(clone.clone()), ..Default::default() };
     pull(&w.copy, &options).unwrap();

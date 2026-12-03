@@ -10,15 +10,14 @@
 //! sessions were shown lately first.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Item, Kind, Severity, TargetKind};
 use model::store;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn always(id: &str, text: &str, severity: Option<Severity>, tags: &[&str]) -> Item {
@@ -40,22 +39,11 @@ fn always(id: &str, text: &str, severity: Option<Severity>, tags: &[&str]) -> It
 }
 
 fn hook(db: &Path, cwd: &Path, entrypoint: Option<&str>, payload: serde_json::Value) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env_remove("CLAUDE_CODE_ENTRYPOINT");
+    let mut call = hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(entrypoint) = entrypoint {
-        cmd.env("CLAUDE_CODE_ENTRYPOINT", entrypoint);
+        call = call.env("CLAUDE_CODE_ENTRYPOINT", entrypoint);
     }
-    let mut child = cmd.spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return String::new();
-    }
-    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON ({e}): {stdout}"));
-    v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+    call.run(payload).context_ok()
 }
 
 fn start(db: &Path, cwd: &Path, entrypoint: Option<&str>, session: &str, transcript: Option<&Path>) -> String {
@@ -277,31 +265,6 @@ fn a_headless_start_drops_reply_only_facts_and_the_volume_record_names_what_it_l
     }
 }
 
-fn register_raw(store: &mut EventStore, key: &str, root: &str) {
-    let item = Item {
-        id: store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record of a registered working copy."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = store::canonical_body(&item).unwrap();
-    let at = serve::time::iso8601_from_unix(serve::time::now_unix() - 2 * 86_400);
-    let body = format!(
-        "{},\"root\":{},\"root_at\":{}}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root).unwrap(),
-        serde_json::to_string(&at).unwrap()
-    );
-    store.append_event("install", "install", "installer", thor_core::event_store::EventKind::FactCreated, &item.id, None, &body).unwrap();
-}
-
 /// The registration line is for the owner. A headless run gets none, and it
 /// does not use up the day's showing for the owner's own next session.
 #[test]
@@ -313,7 +276,8 @@ fn a_headless_start_carries_no_registration_line_and_leaves_it_for_the_owner() {
     {
         let mut s = EventStore::new(&db).unwrap();
         store::declare(&mut s, "s", "l", "a", &always("plain-rule", "PLAINTEXT keep going.", Some(Severity::Costly), &[])).unwrap();
-        register_raw(&mut s, "sample-info-repo", &repo.display().to_string().replace('\\', "/"));
+        let at = serve::time::iso8601_from_unix(serve::time::now_unix() - 2 * 86_400);
+        register::register_project_at(&mut s, "sample-info-repo", &repo.display().to_string().replace('\\', "/"), &at);
     }
     let headless = start(&db, &repo, Some("sdk-cli"), "s-h", None);
     assert!(headless.contains("PLAINTEXT") && !headless.contains("the working copy of"), "{headless}");

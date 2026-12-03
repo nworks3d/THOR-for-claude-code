@@ -9,15 +9,17 @@
 //! of his, a rule that needs his go-word and the wall around THOR's own files do not yield.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "0b0b0b0b-1111-4222-8333-555555555555";
@@ -29,26 +31,14 @@ struct Fx {
 }
 
 fn rule(id: &str, anchor: &str, check: Check, tags: &[&str]) -> Item {
-    let item = Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("probe rule {id}: the {anchor} call has its own condition, nothing else will do"),
+    named(&Item {
         bindings: vec![Binding::Target { kind: TargetKind::Command, value: anchor.to_string() }],
         severity: Some(Severity::Costly),
-        project: None,
         tags: tags.iter().map(|t| t.to_string()).collect(),
-        expires: None,
-        key: None,
         falsifier: Some("the guard turns out to refuse nothing of this kind".to_string()),
         check: Some(check),
-    };
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
+        ..rules::rule_item(id, &format!("probe rule {id}: the {anchor} call has its own condition, nothing else will do"))
+    })
 }
 
 impl Fx {
@@ -105,14 +95,7 @@ impl Fx {
             "tool_use_id": "toolu_asked_1",
             "tool_input": input,
         });
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path()).env_remove("CLAUDE_CONFIG_DIR");
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        String::from_utf8(out.stdout).unwrap()
+        hook::hook(&self.db()).home(self.home.path()).env_remove("CLAUDE_CONFIG_DIR").run(payload).stdout_ok()
     }
     fn bash(&self, command: &str) -> String {
         self.hook("Bash", serde_json::json!({ "command": command }))

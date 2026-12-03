@@ -13,6 +13,8 @@ pub mod file_write;
 pub mod process;
 pub mod sidecar;
 pub mod time;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 /// True when `arg` is either spelling of the version flag, so a build can say
 /// which version it is.

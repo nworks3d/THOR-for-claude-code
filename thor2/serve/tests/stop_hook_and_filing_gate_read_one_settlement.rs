@@ -17,37 +17,24 @@
 //! so the two could disagree about the same rule in the same turn.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
 
-use serve_bin::serve_command;
-
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
 
 fn run_hook(db: &Path, payload: &str) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .env(serve::eval_worker::PREPARE_ENV, "inline")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_ok()
 }
 
 /// The Stop of `session` in project `p`, once it has thirty minutes of its
@@ -84,17 +71,11 @@ fn legacy(store: &mut EventStore, item: &Item) {
 
 fn rule(id: &str, text: &str) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: text.to_string(),
         bindings: vec![Binding::Moment(intent::Action::Deploy)],
         severity: Some(Severity::Irreversible),
         project: Some("p".to_string()),
-        tags: vec![],
-        expires: None,
-        key: None,
         falsifier: Some("the mistake turns out to cost nothing".to_string()),
-        check: None,
+        ..rules::rule_item(id, text)
     }
 }
 
@@ -193,28 +174,7 @@ fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
     git(&checkout, &["commit", "-q", "-m", "fixture"]);
     std::fs::write(checkout.join("OTHER.md"), "mid-edit\nplain line\n").unwrap();
     let mut store = EventStore::open_existing(&db).unwrap();
-    let record = Item {
-        id: model::store::project_opened_id("p"),
-        kind: Kind::Report,
-        text: "Project p: a fixture record.".to_string(),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some("p".to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(checkout.to_str().unwrap()).unwrap()
-    );
-    store
-        .append_event("install", "install", model::store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body)
-        .unwrap();
+    register::register_project(&mut store, "p", &checkout);
     // ONE HOLDER PER PROJECT: session-one, still active, holds p's
     // debt through its open evaluation and its lease. Its round is over here:
     // the evaluation is closed as superseded and the lease released, so

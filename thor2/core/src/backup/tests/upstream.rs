@@ -79,8 +79,7 @@ fn no_upstream_configured_keeps_todays_local_only_debounce() {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
     git_ok(dir.path(), &["init", "-b", "main", work.to_str().unwrap()]);
-    git_ok(&work, &["config", "user.email", "test@example.invalid"]);
-    git_ok(&work, &["config", "user.name", "Test"]);
+    sandbox::isolate(&work);
     std::fs::create_dir_all(work.join("thor2")).unwrap();
     std::fs::write(work.join("thor2").join("events.jsonl"), "{}\n").unwrap();
     git_ok(&work, &["add", "thor2/"]);
@@ -107,8 +106,7 @@ fn a_repository_with_no_remote_is_a_local_copy_that_commits_and_never_pushes() {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
     git_ok(dir.path(), &["init", "-b", "main", work.to_str().unwrap()]);
-    git_ok(&work, &["config", "user.email", "test@example.invalid"]);
-    git_ok(&work, &["config", "user.name", "Test"]);
+    sandbox::isolate(&work);
 
     let mut store = EventStore::in_memory().unwrap();
     seed(&mut store);
@@ -135,14 +133,10 @@ fn catch_up_and_backup_work_against_an_upstream_that_is_not_origin_main() {
     let remote = dir.path().join("remote.git");
     let work = dir.path().join("work");
     git_ok(dir.path(), &["init", "--bare", remote.to_str().unwrap()]);
-    let out = Command::new("git")
-        .args(["clone", remote.to_str().unwrap(), work.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clone failed: {}", String::from_utf8_lossy(&out.stderr));
+    sandbox::isolate(&remote);
+    clone_isolated(&remote, &work);
     git_ok(&work, &["checkout", "-b", "release"]);
-    git_ok(&work, &["config", "user.email", "test@example.invalid"]);
-    git_ok(&work, &["config", "user.name", "Test"]);
+    sandbox::isolate(&work);
     git_ok(&work, &["remote", "rename", "origin", "upstream"]);
     git_ok(&work, &["commit", "--allow-empty", "-m", "initial"]);
     git_ok(&work, &["push", "-u", "upstream", "release"]);

@@ -5,30 +5,15 @@
 //! the test-environment wording appears only in test mode.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::store::{HookFault, ATTESTER_ACTOR};
 use serve::bug_report::Mode;
-use std::io::Write;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn run_hook(db_path: &std::path::Path, payload: serde_json::Value) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db_path)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to start the serve binary");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("failed to wait on the serve binary");
-    assert_eq!(out.status.code(), Some(0));
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db_path).run(payload).stdout_ok()
 }
 
 fn prompt(session: &str, text: &str) -> serde_json::Value {

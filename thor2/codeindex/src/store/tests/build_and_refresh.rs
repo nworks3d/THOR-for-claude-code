@@ -181,13 +181,7 @@ fn refresh_follows_a_renamed_file_to_its_new_path() {
     build_full(&mut store, repo.path()).unwrap();
     assert_eq!(store.file_count().unwrap(), 1);
 
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo.path())
-        .args(["mv", "old_name.txt", "new_name.txt"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git mv failed: {}", String::from_utf8_lossy(&out.stderr));
+    git::run(repo.path(), &["mv", "old_name.txt", "new_name.txt"]);
     repo.commit("rename old_name.txt to new_name.txt");
 
     let stats = refresh(&mut store, repo.path()).unwrap();
@@ -211,13 +205,7 @@ fn refresh_updates_the_indexed_commit_even_when_nothing_changed_files_wise() {
     let mut store = Store::in_memory().unwrap();
     build_full(&mut store, repo.path()).unwrap();
 
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo.path())
-        .args(["commit", "--quiet", "--allow-empty", "-m", "empty"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+    git::run(repo.path(), &["commit", "--quiet", "--allow-empty", "-m", "empty"]);
     let second = gitutil::head_commit(repo.path()).unwrap();
     assert_ne!(first, second);
 

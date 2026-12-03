@@ -1,4 +1,5 @@
 use super::*;
+use thor_core::test_support::git;
 
 #[test]
 fn the_marker_writes_the_key_and_a_rerun_is_a_no_op() {
@@ -36,23 +37,14 @@ fn the_marker_refuses_a_blank_key() {
 }
 
 /// A real checkout at `dir` with one commit, named `key` by its own
-/// marker. Its hooks point at an empty folder right after `git init`, so
-/// the machine's shared git hooks never act on a throwaway repository.
+/// marker, in the git sandbox so the machine's shared git hooks never act on it.
 fn checkout(dir: &Path, key: &str) {
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().expect("git on PATH");
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    let hooks = dir.parent().unwrap().join("no-hooks");
     fs::create_dir_all(dir).unwrap();
-    fs::create_dir_all(&hooks).unwrap();
-    git(&["init", "--quiet"]);
-    git(&["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(&["config", "user.email", "fixture@example.invalid"]);
-    git(&["config", "user.name", "fixture"]);
+    git::init(dir);
+    git::isolate(dir);
     fs::write(dir.join(serve::project::MARKER_FILE_NAME), format!("{key}\n")).unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "--quiet", "-m", "initial"]);
+    git::run(dir, &["add", "-A"]);
+    git::run(dir, &["commit", "--quiet", "-m", "initial"]);
 }
 
 /// THE DEFECT `record_project_opened` CLOSES: a successful code read

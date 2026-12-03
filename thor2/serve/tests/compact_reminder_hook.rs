@@ -10,14 +10,11 @@
 //! depth rather than a live gate.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
-use std::io::Write;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn always_rule(id: &str) -> Item {
@@ -39,18 +36,8 @@ fn always_rule(id: &str) -> Item {
 }
 
 fn run_hook(db_path: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db_path)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to start the serve binary");
-    let _ = child.stdin.take().unwrap().write_all(stdin_payload.as_bytes());
-    let out = child.wait_with_output().expect("failed to wait on the serve binary");
-    (out.status, out.stdout, out.stderr)
+    let ran = hook::hook(db_path).run(stdin_payload);
+    (ran.status, ran.stdout.into_bytes(), ran.stderr.into_bytes())
 }
 
 fn session_start_payload(fields: serde_json::Value) -> String {
@@ -263,18 +250,7 @@ fn a_failed_ship_is_said_at_the_session_start() {
 }
 
 fn run_hook_as(db_path: &std::path::Path, entrypoint: &str, stdin_payload: &str) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db_path)
-        .arg("hook")
-        .env("CLAUDE_CODE_ENTRYPOINT", entrypoint)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to start the serve binary");
-    let _ = child.stdin.take().unwrap().write_all(stdin_payload.as_bytes());
-    String::from_utf8(child.wait_with_output().expect("failed to wait on the serve binary").stdout).unwrap()
+    hook::hook(db_path).env("CLAUDE_CODE_ENTRYPOINT", entrypoint).run(stdin_payload).stdout
 }
 
 /// AFTER A COMPACTION THE OWNER'S OWN LAST MESSAGES COME BACK, with the first

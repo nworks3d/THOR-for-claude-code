@@ -157,17 +157,13 @@ pub(super) fn roadmap_rule(id: &str) -> RememberArgs {
 
 /// A git checkout of project `key` holding `files`, registered as that
 /// project's working copy the way the installer writes it (raw: a test
-/// holds no `SystemActor`). Its own empty hooks path (builder rule 11).
+/// holds no `SystemActor`), in the git sandbox.
 pub(super) fn registered_checkout(srv: &ThorMcpServer, key: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join(key);
     std::fs::create_dir_all(&root).unwrap();
-    let hooks = dir.path().join("no-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    for args in [vec!["init", "-q"], vec!["config", "core.hooksPath", hooks.to_str().unwrap()]] {
-        let out = std::process::Command::new("git").arg("-C").arg(&root).args(&args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    }
+    thor_core::test_support::git::init(&root);
+    thor_core::test_support::git::isolate(&root);
     std::fs::write(root.join(".thor-project"), format!("{key}\n")).unwrap();
     for (rel, content) in files {
         let path = root.join(rel);

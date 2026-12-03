@@ -3,13 +3,10 @@
 //! through the real compiled `serve hook` binary, which starts the real `serve decide-evaluation`.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
@@ -32,15 +29,7 @@ impl Sandbox {
 }
 
 fn run_hook(db: &Path, args: &[&str], payload: serde_json::Value, sandbox: &Sandbox) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env("HOME", sandbox.home.path()).env("USERPROFILE", sandbox.home.path());
-    cmd.env_remove(serve::eval_worker::PREPARE_ENV);
-    let mut child = cmd.spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).args(args).home(sandbox.home.path()).env_remove(serve::eval_worker::PREPARE_ENV).run(payload).stdout_ok()
 }
 
 fn stop(session: &str, cwd: &Path) -> serde_json::Value {

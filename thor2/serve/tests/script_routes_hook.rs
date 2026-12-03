@@ -6,9 +6,11 @@
 //! script that names something.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 #[path = "common/source_walk.rs"]
@@ -18,9 +20,7 @@ use source_walk::rs_files;
 mod uncommented;
 use uncommented::without_comments;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 const HOST: &str = "127.0.0.1:27182";
 const TOOL: &str = "mcp__Autodesk_Fusion__fusion_mcp_execute";
@@ -47,16 +47,6 @@ fn host(value: &str) -> Binding {
 
 fn command(value: &str) -> Binding {
     Binding::Target { kind: TargetKind::Command, value: value.to_string() }
-}
-
-fn named(it: &Item) -> Item {
-    let mut out = it.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 /// A store with a note on the host, a note on the tool, a RULE on the host
@@ -107,19 +97,7 @@ fn run_hook(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": { "command": command, "description": "run a script" },
     });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn json(out: &str) -> serde_json::Value {

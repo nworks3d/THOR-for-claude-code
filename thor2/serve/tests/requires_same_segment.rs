@@ -8,13 +8,10 @@
 //! is not an answer.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn fixture(dir: &Path) -> PathBuf {
     let db = dir.join("thor.db");
@@ -48,19 +45,7 @@ fn run_bash(db: &Path, cwd: &Path, command: &str) -> String {
         "tool_name": "Bash",
         "tool_input": {"command": command},
     });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn blocked(out: &str) -> bool {

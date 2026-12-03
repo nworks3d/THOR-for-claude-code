@@ -11,27 +11,22 @@
 //! maintenance reads.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn run_hook(db: &Path, payload: &serde_json::Value, no_record: bool) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook");
+    let mut call = hook::hook(db);
     if no_record {
-        cmd.arg("--no-record");
+        call = call.arg("--no-record");
     }
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    call.run(payload).stdout_ok()
 }
 
 /// Every file under `dir`, recursively, by relative path, with its full bytes.
@@ -174,18 +169,4 @@ fn each_no_record_call_answers_exactly_like_a_recorded_one() {
         let unrecorded = normalize(run_hook(&db_b, &payloads(&work_b)[i], true), b.path());
         assert_eq!(recorded, unrecorded, "event {i}");
     }
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }

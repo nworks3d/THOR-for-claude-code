@@ -8,13 +8,10 @@
 //! the refusal and the transcript check could never verify it.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 fn declare_rule(store: &mut thor_core::event_store::EventStore, id: &str, required: &str) {
     let item = model::item::Item {
@@ -50,19 +47,7 @@ fn run_agent(db: &Path, cwd: &Path, prompt: &str) -> String {
         "tool_use_id": "toolu_demo_1",
         "tool_input": {"description": "demo", "prompt": prompt},
     });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn refused_rules(db: &Path) -> Vec<(String, String)> {

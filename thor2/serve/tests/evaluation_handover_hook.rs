@@ -17,13 +17,10 @@
 //! process could edit. it is fixed in the log itself.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use model::item::{Binding, Item, Kind, TargetKind};
 use model::store::EvaluationStart;
@@ -57,18 +54,8 @@ impl Sandbox {
 }
 
 fn run_hook(db: &Path, payload: serde_json::Value, sandbox: &Sandbox) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env("HOME", sandbox.home.path());
-    cmd.env("USERPROFILE", sandbox.home.path());
     // The Stop starts the evaluation itself: these tests read what that Stop says.
-    cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
-    let mut child = cmd.spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).home(sandbox.home.path()).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_clean()
 }
 
 fn pretooluse(session: &str, cwd: &Path, tool_name: &str, tool_input: serde_json::Value) -> serde_json::Value {

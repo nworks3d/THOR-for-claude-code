@@ -7,14 +7,11 @@
 //! Isolated: HOME and USERPROFILE point at a throwaway folder.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const A: &str = "aaaaaaaa-2222-3333-4444-555555555555";
@@ -69,22 +66,11 @@ impl Fx {
         }
     }
     fn stop(&self, session: &str) -> serde_json::Value {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.root.path()).env("USERPROFILE", self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT");
-        let mut child = cmd.spawn().unwrap();
         let payload = serde_json::json!({
             "hook_event_name": "Stop", "session_id": session, "stop_hook_active": false, "last_assistant_message": "",
             "transcript_path": self.transcript(session).display().to_string(), "cwd": self.root.path().display().to_string(),
         });
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success());
-        let text = String::from_utf8(out.stdout).unwrap();
-        if text.trim().is_empty() {
-            return serde_json::Value::Null;
-        }
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON: {e}: {text}"))
+        hook::hook(&self.db()).home(self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).json_ok()
     }
     fn live(&self) -> bool {
         let store = EventStore::open_existing(&self.db()).unwrap();
@@ -274,17 +260,11 @@ fn an_owner_time_in_the_future_does_not_delay_the_take_over() {
 }
 
 fn stop_retry(f: &Fx, session: &str) -> serde_json::Value {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(f.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env("HOME", f.root.path()).env("USERPROFILE", f.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT");
-    let mut child = cmd.spawn().unwrap();
     let payload = serde_json::json!({
         "hook_event_name": "Stop", "session_id": session, "stop_hook_active": true, "last_assistant_message": "",
         "transcript_path": f.transcript(session).display().to_string(), "cwd": f.root.path().display().to_string(),
     });
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
+    let text = hook::hook(&f.db()).home(f.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).stdout;
     if text.trim().is_empty() { serde_json::Value::Null } else { serde_json::from_str(&text).unwrap() }
 }
 

@@ -21,6 +21,9 @@
 //! gone dead again.
 
 mod common;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
@@ -93,18 +96,4 @@ fn a_write_several_levels_under_a_protected_directory_is_blocked_end_to_end() {
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("expected a decision JSON: {e}: {out}"));
     assert_eq!(v["decision"], "block", "{out}");
     assert!(v["reason"].as_str().unwrap().contains("no-em-dash-under-thor2"), "{out}");
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }

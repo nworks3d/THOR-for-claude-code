@@ -153,29 +153,7 @@ fn damaged_done_book_is_read_as_empty() {
     assert_eq!(load_done(&fx.db).len(), 1, "the damaged file was set aside and the book started again");
 }
 
-/// A registration written the way the installer writes one, straight into the
-/// log (THOR's own token is not for tests).
+/// A registration written the way the installer writes one, with the root spelled with forward slashes.
 fn register_raw(store: &mut EventStore, key: &str, root: &str) {
-    let item = Item {
-        id: model::store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&item).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-11-01T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(&root.replace('\\', "/")).unwrap()
-    );
-    let actor = model::store::INSTALLER_ACTOR;
-    let kind = thor_core::event_store::EventKind::FactCreated;
-    store.append_event(actor, actor, actor, kind, &item.id, None, &body).unwrap();
+    crate::test_fixtures::register_raw(store, key, model::store::INSTALLER_ACTOR, &root.replace('\\', "/"), "2026-11-01T00:00:00Z");
 }

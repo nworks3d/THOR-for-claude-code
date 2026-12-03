@@ -4,6 +4,8 @@
 //! so both must count it (field 2026-10: the start note listed 5 facts at a
 //! place, `serve why` 6).
 
+#[path = "common/register.rs"]
+mod register;
 use model::item::{Binding, Item, Kind, TargetKind};
 use serve::input::ServeInput;
 use thor_core::event_store::EventStore;
@@ -59,26 +61,7 @@ fn a_readme_in_two_folders_is_two_places_in_the_count_as_in_serve_why() {
     std::fs::create_dir_all(root.join("docs")).unwrap();
     let mut store = EventStore::in_memory().unwrap();
     // The installer's registration of the working copy of project "p".
-    let record = Item {
-        id: model::store::project_opened_id("p"),
-        kind: Kind::Report,
-        text: "Project p: a fixture record.".to_string(),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some("p".to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root.to_str().unwrap()).unwrap()
-    );
-    store.append_event("install", "install", model::store::INSTALLER_ACTOR, thor_core::event_store::EventKind::FactCreated, &record.id, None, &body).unwrap();
+    register::register_project(&mut store, "p", &root);
     // Seven live facts the gate would have refused one by one are written straight to the log:
     // five on the README at the root, two on the README in docs.
     let words = ["ribbon cable seating", "bed leveling probe", "firmware flash order", "thermistor wiring colours", "stepper driver current", "enclosure fan curve", "hotend fan duct"];

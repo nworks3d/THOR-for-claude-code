@@ -11,13 +11,13 @@
 //! A transcript THOR cannot read refuses (fail closed).
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
@@ -74,14 +74,7 @@ impl Fx {
         std::fs::write(self.transcript(), text).unwrap();
     }
     fn hook(&self, payload: serde_json::Value) -> String {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        String::from_utf8(out.stdout).unwrap()
+        hook::hook(&self.db()).home(self.home.path()).run(payload).stdout_ok()
     }
     fn bash(&self, command: &str) -> String {
         self.hook(serde_json::json!({
@@ -121,16 +114,6 @@ fn hand_back(text: &str) -> serde_json::Value {
 fn blocked(out: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(out.trim()).ok().and_then(|v| v.get("decision").cloned())
         == Some(serde_json::json!("block"))
-}
-
-fn named(item: &Item) -> Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 fn approval() -> Vec<String> {

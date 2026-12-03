@@ -8,13 +8,10 @@
 //! real "I cannot", in either language, still has to be held.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 
 /// The owner's own `claim-no-access-without-checking` shape, with the new
 /// field set.
@@ -34,19 +31,7 @@ fn run_hook(db: &Path, message: &str) -> String {
         "stop_hook_active": false,
         "last_assistant_message": message,
     });
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 fn fixture(dir: &Path) -> std::path::PathBuf {

@@ -3,54 +3,21 @@
 //! folder and a folder that is no repository say nothing of the kind.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/hook.rs"]
+mod hook;
 
-use model::item::{Item, Kind};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use thor_core::event_store::{EventKind, EventStore};
+use thor_core::event_store::EventStore;
 
 fn start(db: &Path, cwd: &Path, session: &str) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn serve");
     let payload = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": session, "cwd": cwd.to_string_lossy() });
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return String::new();
-    }
-    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON ({e}): {stdout}"));
-    v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+    hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).context_ok()
 }
 
 fn register(db: &Path, key: &str, root: &Path) {
-    let mut store = EventStore::new(db).unwrap();
-    let record = Item {
-        id: model::store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-29T00:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root.to_str().unwrap()).unwrap()
-    );
-    store.append_event("install", "install", model::store::INSTALLER_ACTOR, EventKind::FactCreated, &record.id, None, &body).unwrap();
+    register::register_project(&mut EventStore::new(db).unwrap(), key, root);
 }
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {

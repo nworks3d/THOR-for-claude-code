@@ -12,13 +12,10 @@
 //! debt, and needs a way to say "the owner reads this one".
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 const RULEBOOK: &str = r#"[
   {"id":"owner-style","tier":"block","owner_reading_only":true,
@@ -29,19 +26,7 @@ const RULEBOOK: &str = r#"[
 const BREACH: &str = "Here is an owner style breach in the answer.";
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).run(payload).stdout_ok()
 }
 
 /// An empty store with the rulebook beside it, and a working directory that

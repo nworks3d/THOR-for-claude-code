@@ -10,6 +10,7 @@ thor-core = { path = "../core" }
 rusqlite = { version = "0.31", features = ["bundled"] }
 
 [dev-dependencies]
+thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"
 
 [[bin]]

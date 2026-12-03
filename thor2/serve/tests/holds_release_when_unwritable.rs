@@ -3,33 +3,16 @@
 //! says why; the hold comes back when the file can be written again.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/stop_payload.rs"]
 mod stop_payload;
 use stop_payload::stop_payload;
 
-use std::io::Write as _;
 use std::path::Path;
-use std::process::Stdio;
 
 fn run_hook(db: &Path, payload: &str, home: &Path) -> String {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .env("USERPROFILE", home)
-        .env("HOME", home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).home(home).run(payload).stdout_ok()
 }
 
 fn declare_setup_note(store: &mut thor_core::event_store::EventStore) {

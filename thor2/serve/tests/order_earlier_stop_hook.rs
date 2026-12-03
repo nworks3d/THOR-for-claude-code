@@ -8,14 +8,15 @@
 //! USERPROFILE pointed at a throwaway folder.
 
 mod common;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/serve_bin.rs"]
 mod serve_bin;
 use serve_bin::serve_command;
 
 use model::store::{ORDER_ANSWER_ID, ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -82,18 +83,7 @@ impl Fixture {
     }
 
     fn hook(&self, payload: &serde_json::Value) -> serde_json::Value {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        self.env(&mut cmd);
-        let mut child = cmd.spawn().unwrap();
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success());
-        let text = String::from_utf8(out.stdout).unwrap();
-        if text.trim().is_empty() {
-            return serde_json::Value::Null;
-        }
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON: {e}: {text}"))
+        hook::hook(&self.db()).configure(|command| self.env(command)).run(payload).json_ok()
     }
 
     fn stop(&self) -> serde_json::Value {

@@ -7,14 +7,11 @@
 //! folder.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use model::store::{ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -85,12 +82,13 @@ fn stuck_memory(scratch_keeps_a_file: bool) -> (tempfile::TempDir, PathBuf, Path
 }
 
 fn run(root: &std::path::Path, db: &std::path::Path, args: &[&str], stdin: Option<String>) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).args(args).env("HOME", root).env("USERPROFILE", root).env_remove("CLAUDE_CODE_ENTRYPOINT");
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.unwrap_or_default().as_bytes());
-    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    let db_arg = std::ffi::OsStr::new("--db");
+    hook::serve([db_arg, db.as_os_str()])
+        .args(args)
+        .home(root)
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .run(stdin.unwrap_or_default())
+        .stdout
 }
 
 fn stop(root: &std::path::Path, db: &std::path::Path, held: &std::path::Path, cwd: &str) -> String {

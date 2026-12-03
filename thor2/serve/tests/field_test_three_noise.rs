@@ -10,13 +10,15 @@
 //! Fixtures are public-bound: neutral names only.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/rules.rs"]
+mod rules;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
@@ -39,14 +41,7 @@ impl Fx {
         self.dir.path().join("thor.db")
     }
     fn hook(&self, payload: serde_json::Value) -> String {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        String::from_utf8(out.stdout).unwrap()
+        hook::hook(&self.db()).home(self.home.path()).run(payload).stdout_ok()
     }
     fn bash(&self, session: &str, agent: Option<&str>, command: &str) -> String {
         let mut payload = serde_json::json!({
@@ -85,19 +80,7 @@ fn blocked(out: &str) -> bool {
 }
 
 fn rule(id: &str, text: &str, bindings: Vec<Binding>, check: Option<Check>) -> Item {
-    Item {
-        id: id.to_string(),
-        kind: Kind::Orientation,
-        text: text.to_string(),
-        bindings,
-        severity: None,
-        project: None,
-        tags: vec![],
-        expires: None,
-        key: None,
-        falsifier: Some(format!("{id} turns out to be wrong")),
-        check,
-    }
+    Item { kind: Kind::Orientation, bindings, check, ..rules::rule_item(id, text) }
 }
 
 fn command_binding(value: &str) -> Binding {
@@ -106,13 +89,7 @@ fn command_binding(value: &str) -> Binding {
 
 fn declare(fx: &Fx, item: &Item) {
     let mut store = EventStore::new(&fx.db()).unwrap();
-    let mut item = item.clone();
-    let unnamed = model::gate::unnamed_literals(&item);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        item.text = format!("{} (names {})", item.text, shown.join(" "));
-    }
-    model::store::declare(&mut store, "s", "l", "a", &item).unwrap();
+    model::store::declare(&mut store, "s", "l", "a", &named(item)).unwrap();
 }
 
 const CD_TEXT: &str = "Never trust the working directory after a cd in a shell call: use absolute paths in every call.";

@@ -12,6 +12,9 @@
 //! a write.
 
 mod common;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
@@ -367,20 +370,6 @@ rm CLAUDE.md",
     assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "cd -P free; rm CLAUDE.md")));
     assert_not_blocked(&run_hook(&db, &bash_payload("s1", dir.path(), "(( y = 1 << 2 ))
 ls")));
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 // ------------------------------------------------- a command too large to read in a hurry

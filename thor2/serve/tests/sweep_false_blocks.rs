@@ -5,7 +5,15 @@
 //! made by the call itself, and an exported sandbox variable. Each case has
 //! its harmful twin that must still be refused.
 
-use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
+#[path = "common/named.rs"]
+mod named;
+#[path = "common/rules.rs"]
+mod rules;
+use rules::{forbidden, requires};
+#[path = "common/checkout.rs"]
+mod checkout;
+use named::named;
+use model::item::{Binding, Check, Item, Severity, TargetKind};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use thor_core::event_store::EventStore;
@@ -16,37 +24,14 @@ fn command(value: &str) -> Binding {
 
 fn rule(id: &str, project: Option<&str>, anchors: &[&str], check: Check, tags: &[&str]) -> Item {
     Item {
-        id: id.to_string(),
-        kind: Kind::Rule,
-        text: format!("probe rule {id}: the {} call needs its own answer, nothing else will do", anchors.join(" and ")),
         bindings: anchors.iter().map(|a| command(a)).collect(),
         severity: Some(Severity::Costly),
         project: project.map(str::to_string),
         tags: tags.iter().map(|t| t.to_string()).collect(),
-        expires: None,
-        key: None,
         falsifier: Some("the guard turns out to refuse nothing of this kind".to_string()),
         check: Some(check),
+        ..rules::rule_item(id, &format!("probe rule {id}: the {} call needs its own answer, nothing else will do", anchors.join(" and ")))
     }
-}
-
-fn requires(when: &str, required: &[&str]) -> Check {
-    Check::Requires { when: when.to_string(), required: required.iter().map(|r| r.to_string()).collect(), exempt: Vec::new() }
-}
-
-fn forbidden(literals: &[&str]) -> Check {
-    Check::Forbidden { literals: literals.iter().map(|l| l.to_string()).collect() }
-}
-
-/// `item` with every check literal its text does not name appended to the text.
-fn named(item: &Item) -> Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 struct Fx {
@@ -68,10 +53,7 @@ impl Fx {
 
     /// A folder that resolves to `project` through its own marker file.
     fn checkout(&self, project: &str) -> PathBuf {
-        let dir = self.root.join(project);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-        dir
+        checkout::marker_checkout(&self.root, project)
     }
 
     /// Whether the guard refuses `tool` with `input`, as a session of `project` standing in `cwd`.

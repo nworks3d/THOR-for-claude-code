@@ -7,14 +7,17 @@
 //! read on that boundary (R5).
 
 mod common;
+#[path = "common/register.rs"]
+mod register;
+use register::register_project_at as register_raw;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/serve_bin.rs"]
 mod serve_bin;
 use serve_bin::serve_command;
 
 use model::item::{Binding, Item, Kind, Severity};
 use model::store;
-use std::io::Write;
-use std::process::Stdio;
 use thor_core::event_store::EventStore;
 
 fn rule_always_for_project(id: &str, project: &str) -> Item {
@@ -71,19 +74,8 @@ fn session_start_cli_resolves_the_project_from_the_process_working_directory() {
 }
 
 fn run_hook(db_path: &std::path::Path, cwd: &std::path::Path, stdin_payload: &str) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db_path)
-        .arg("hook")
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to start the serve binary");
-    let _ = child.stdin.take().unwrap().write_all(stdin_payload.as_bytes());
-    let out = child.wait_with_output().expect("failed to wait on the serve binary");
-    (out.status, out.stdout, out.stderr)
+    let ran = hook::hook(db_path).current_dir(cwd).run(stdin_payload);
+    (ran.status, ran.stdout.into_bytes(), ran.stderr.into_bytes())
 }
 
 #[test]
@@ -161,39 +153,6 @@ fn the_sessionstart_hook_still_fails_open_on_a_corrupt_store_after_resolving_a_r
     assert_eq!(status.code(), Some(0), "hook must exit 0 even against a corrupt store");
     assert!(stdout.is_empty(), "hook must print zero bytes on failure, got: {:?}", stdout);
     assert!(stderr.is_empty());
-}
-
-/// A registration of `key`'s working copy the way the installer writes one,
-/// straight into the log (THOR's own token is not for tests): one event by
-/// actor `installer` on the project's record, with `root` and `root_at`.
-fn register_raw(store: &mut EventStore, key: &str, root: &str, at: &str) {
-    let item = Item {
-        id: store::project_opened_id(key),
-        kind: Kind::Report,
-        text: format!("Project {key}: a fixture record of a registered working copy."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = store::canonical_body(&item).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":{}}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root).unwrap(),
-        serde_json::to_string(at).unwrap()
-    );
-    let kind = thor_core::event_store::EventKind::FactCreated;
-    if store.get_events_by_entity(&item.id).unwrap().is_empty() {
-        store.append_event("install", "install", "installer", kind, &item.id, None, &body).unwrap();
-    } else {
-        let kind = thor_core::event_store::EventKind::FactRevised;
-        store.append_mutate_checked("install", "install", "installer", kind, &item.id, None, &body).unwrap();
-    }
 }
 
 fn days_ago(days: i64) -> String {

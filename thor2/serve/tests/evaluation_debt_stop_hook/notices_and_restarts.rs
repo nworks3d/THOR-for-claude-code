@@ -226,15 +226,7 @@ fn a_session_older_than_the_installed_tool_server_is_told_to_restart_and_a_fresh
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(installed as u64))
         .unwrap();
-    let run = |payload: &str| {
-        let mut cmd = Command::new(&serve_copy);
-        cmd.arg("--db").arg(&db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        sandbox.apply(&mut cmd);
-        let mut child = cmd.spawn().expect("spawn the serve copy");
-        let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let run = |payload: &str| hook::hook_program(&serve_copy, &db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout;
     drop(EventStore::new(&db).unwrap());
     let start_line = |session: &str, at: i64| {
         serde_json::json!({

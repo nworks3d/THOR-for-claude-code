@@ -8,13 +8,14 @@ fn fixture_with_nas() -> (GitFixture, std::path::PathBuf) {
     let fx = make_git_fixture();
     let nas = fx._dir.path().join("nas.git");
     git_ok(fx._dir.path(), &["init", "--bare", nas.to_str().unwrap()]);
+    sandbox::isolate(&nas);
     git_ok(&fx.work, &["remote", "add", "nas", nas.to_str().unwrap()]);
     git_ok(&fx.work, &["push", "nas", "main"]);
     (fx, nas)
 }
 
 fn count_commits(git_dir: &Path, rev: &str) -> usize {
-    let out = Command::new("git").arg("-C").arg(git_dir).args(["rev-list", "--count", rev]).output().unwrap();
+    let out = git_output(git_dir, &["rev-list", "--count", rev]);
     String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
 }
 

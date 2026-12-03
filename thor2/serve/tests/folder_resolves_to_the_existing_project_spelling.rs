@@ -7,6 +7,8 @@
 //! Runs the real `serve` hook.
 
 mod common;
+#[path = "common/hook.rs"]
+mod hook;
 #[path = "common/serve_bin.rs"]
 mod serve_bin;
 use serve_bin::serve_command;
@@ -41,19 +43,7 @@ fn session_start(db: &Path, cwd: &Path) -> String {
         "source": "startup",
         "cwd": cwd.to_string_lossy(),
     });
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env_remove("CLAUDE_CODE_ENTRYPOINT");
-    let mut child = cmd.spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-    let out = child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    if stdout.trim().is_empty() {
-        return String::new();
-    }
-    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("hook JSON ({e}): {stdout}"));
-    v["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+    hook::hook(db).current_dir(cwd).env_remove("CLAUDE_CODE_ENTRYPOINT").run(payload).context_ok()
 }
 
 #[test]

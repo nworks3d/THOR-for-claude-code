@@ -4,40 +4,15 @@
 //! it and writes it to the log, once, through the real compiled `serve hook`.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
-use std::process::Stdio;
 
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "3f2ac470-767e-4df0-9ef3-2b89ed671524";
 
-fn run_stop(db: &std::path::Path, home: &std::path::Path) {
-    let payload = serde_json::json!({
-        "hook_event_name": "Stop",
-        "session_id": SESSION,
-        "stop_hook_active": false,
-        "last_assistant_message": "",
-    })
-    .to_string();
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .env("USERPROFILE", home)
-        .env("HOME", home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-}
+
 
 #[test]
 fn the_stop_hook_writes_a_launch_failure_of_its_session_to_the_log_once() {
@@ -66,8 +41,8 @@ fn the_stop_hook_writes_a_launch_failure_of_its_session_to_the_log_once() {
     let db = dir.path().join("thor.db");
     drop(EventStore::new(&db).unwrap());
 
-    run_stop(&db, home.path());
-    run_stop(&db, home.path());
+    run_event(&db, home.path(), "Stop", SESSION);
+    run_event(&db, home.path(), "Stop", SESSION);
 
     let store = EventStore::open_existing(&db).unwrap();
     let events = store.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap();
@@ -91,22 +66,9 @@ fn run_event(db: &std::path::Path, home: &std::path::Path, event: &str, session:
         "stop_hook_active": false,
         "last_assistant_message": "",
         "source": "startup",
-    })
-    .to_string();
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .env("USERPROFILE", home)
-        .env("HOME", home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
+    });
+    let ran = hook::hook(db).home(home).run(payload);
+    assert!(ran.status.success(), "the hook must always exit 0");
 }
 
 /// A session whose transcript ends on a failure of THOR's own hook that is a few seconds old: the

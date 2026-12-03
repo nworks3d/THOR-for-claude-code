@@ -8,13 +8,10 @@
 //! hook leaves the record that lets the tool server accept his quoted message.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use model::item::{Binding, Check, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
@@ -79,18 +76,14 @@ impl Fx {
     /// The hook run with Claude Code's own environment markers (`CLAUDE_CODE_ENTRYPOINT`,
     /// `CLAUDE_CODE_SESSION_ATTENDED`); with none given, neither is set.
     fn hook_in(&self, payload: serde_json::Value, env: &[(&str, &str)]) -> String {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
-        cmd.env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("CLAUDE_CODE_SESSION_ATTENDED");
+        let mut call = hook::hook(&self.db())
+            .home(self.home.path())
+            .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .env_remove("CLAUDE_CODE_SESSION_ATTENDED");
         for (k, v) in env {
-            cmd.env(k, v);
+            call = call.env(k, v);
         }
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.to_string().as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        String::from_utf8(out.stdout).unwrap()
+        call.run(payload).stdout_ok()
     }
     fn call(&self, tool: &str, input: serde_json::Value) -> String {
         self.hook(serde_json::json!({

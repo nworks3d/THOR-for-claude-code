@@ -1,6 +1,6 @@
 use super::*;
 use std::fs;
-use std::process::Command;
+use thor_core::test_support::git;
 
 mod build_and_refresh;
 mod git_verdict;
@@ -17,18 +17,8 @@ struct TestRepo {
 impl TestRepo {
     fn init() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let run = |args: &[&str]| {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(dir.path())
-                .args(args)
-                .output()
-                .expect("git must be on PATH for these tests");
-            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-        };
-        run(&["init", "--quiet"]);
-        run(&["config", "user.email", "test@example.invalid"]);
-        run(&["config", "user.name", "codeindex tests"]);
+        git::init(dir.path());
+        git::isolate(dir.path());
         TestRepo { dir }
     }
 
@@ -53,24 +43,9 @@ impl TestRepo {
     }
 
     fn commit(&self, message: &str) -> String {
-        let run = |args: &[&str]| {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(self.dir.path())
-                .args(args)
-                .output()
-                .expect("git must be on PATH for these tests");
-            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-        };
-        run(&["add", "-A"]);
-        run(&["commit", "--quiet", "-m", message]);
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(self.dir.path())
-            .args(["rev-parse", "HEAD"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
+        git::run(self.dir.path(), &["add", "-A"]);
+        git::run(self.dir.path(), &["commit", "--quiet", "-m", message]);
+        git::run(self.dir.path(), &["rev-parse", "HEAD"])
     }
 
     fn path(&self) -> &Path {

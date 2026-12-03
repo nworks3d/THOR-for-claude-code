@@ -2,6 +2,8 @@
 
 use super::*;
 use std::fs;
+use crate::test_fixtures::{committed_checkout, register_raw};
+use thor_core::test_support::git::run as git;
 
 fn tempdir() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -256,59 +258,12 @@ fn an_unrecognised_git_file_falls_back_to_the_directory_itself() {
 
 // ---------------------------------------- the registered working copy
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().expect("git must be on PATH");
-    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+
+/// A real checkout at `dir` with one commit and a marker naming `key`, in the git sandbox.
+fn real_checkout(dir: &Path, key: &str) {
+    committed_checkout(dir, key, &[("NOTES.md", "intro only\n")], true);
 }
 
-/// A real checkout at `dir` with one commit and a marker naming `key`.
-/// Its hooks point at an empty folder right after `git init`, so the
-/// machine's own shared git hooks never act on a throwaway repository.
-fn real_checkout(dir: &Path, key: &str, hooks: &Path) {
-    fs::create_dir_all(dir).unwrap();
-    fs::create_dir_all(hooks).unwrap();
-    git(dir, &["init", "--quiet"]);
-    git(dir, &["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(dir, &["config", "user.email", "fixture@example.invalid"]);
-    git(dir, &["config", "user.name", "fixture"]);
-    fs::write(dir.join(MARKER_FILE_NAME), format!("{key}\n")).unwrap();
-    fs::write(dir.join("NOTES.md"), "intro only\n").unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "--quiet", "-m", "initial"]);
-}
-
-/// A registration written the way the installer writes one, straight into
-/// the log: THOR's own token is not for tests (see `model::store`'s
-/// `system_actor_is_built_only_in_the_named_modules`).
-fn register_raw(store: &mut thor_core::event_store::EventStore, key: &str, actor: &str, root: &str, at: &str) {
-    let item = model::item::Item {
-        id: model::store::project_opened_id(key),
-        kind: model::item::Kind::Report,
-        text: format!("Project {key}: a fixture record."),
-        bindings: Vec::new(),
-        severity: None,
-        project: Some(key.to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&item).unwrap();
-    let body = format!(
-        "{},\"root\":{},\"root_at\":{}}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(root).unwrap(),
-        serde_json::to_string(at).unwrap()
-    );
-    if store.get_events_by_entity(&item.id).unwrap().is_empty() {
-        let kind = thor_core::event_store::EventKind::FactCreated;
-        store.append_event(actor, actor, actor, kind, &item.id, None, &body).unwrap();
-    } else {
-        let kind = thor_core::event_store::EventKind::FactRevised;
-        store.append_mutate_checked(actor, actor, actor, kind, &item.id, None, &body).unwrap();
-    }
-}
 
 fn slashes(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
@@ -317,15 +272,14 @@ fn slashes(p: &Path) -> String {
 #[test]
 fn a_registered_checkout_that_is_a_real_top_resolving_to_its_project_is_ok() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     assert_eq!(validate_checkout(&beta, "beta"), Ok(beta.clone()));
 
     // A folder with a space in its name, spelled with forward slashes the
     // way a registration stores it.
     let spaced = dir.path().join("acme shop");
-    real_checkout(&spaced, "acme-shop", &hooks);
+    real_checkout(&spaced, "acme-shop");
     let stored = std::path::PathBuf::from(slashes(&spaced));
     assert_eq!(validate_checkout(&stored, "acme-shop"), Ok(stored.clone()));
 }
@@ -340,9 +294,8 @@ fn a_registered_folder_that_is_gone_is_named_gone() {
 #[test]
 fn a_registered_folder_that_is_not_the_top_of_a_checkout_is_refused() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     let sub = beta.join("sub");
     fs::create_dir_all(&sub).unwrap();
     fs::write(sub.join(MARKER_FILE_NAME), "beta\n").unwrap();
@@ -373,9 +326,8 @@ fn a_marked_topic_folder_is_a_usable_working_copy_and_its_subfolder_is_not() {
 #[test]
 fn a_registered_linked_worktree_is_refused() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     let wt = dir.path().join("beta-wt");
     git(&beta, &["worktree", "add", "--quiet", &wt.display().to_string(), "-b", "side"]);
     assert_eq!(validate_checkout(&wt, "beta"), Err(RootProblem::Worktree(wt.clone())));
@@ -392,9 +344,8 @@ fn a_registered_linked_worktree_is_refused() {
 #[test]
 fn a_registered_folder_whose_marker_now_names_another_project_is_refused() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     fs::write(beta.join(MARKER_FILE_NAME), "other\n").unwrap();
     assert_eq!(
         validate_checkout(&beta, "beta"),
@@ -405,11 +356,10 @@ fn a_registered_folder_whose_marker_now_names_another_project_is_refused() {
 #[test]
 fn registered_checkout_reads_the_installers_registration_only() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     let copy = dir.path().join("beta-copy");
-    real_checkout(&copy, "beta", &hooks);
+    real_checkout(&copy, "beta");
     let mut store = thor_core::event_store::EventStore::in_memory().unwrap();
 
     assert_eq!(registered_checkout(&store, None), Err(RootProblem::GlobalRule));
@@ -487,13 +437,12 @@ fn a_session_keeps_its_project_in_a_folder_of_none_and_switches_to_another_one()
 #[test]
 fn the_guard_root_after_a_drift_is_the_registered_checkout_and_the_folders_own_top_otherwise() {
     let dir = tempdir();
-    let hooks = dir.path().join("no-hooks");
     let beta = dir.path().join("beta");
-    real_checkout(&beta, "beta", &hooks);
+    real_checkout(&beta, "beta");
     let sub = beta.join("sub");
     fs::create_dir_all(&sub).unwrap();
     let gamma = dir.path().join("gamma");
-    real_checkout(&gamma, "gamma", &hooks);
+    real_checkout(&gamma, "gamma");
     let scratch = dir.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
     let mut store = thor_core::event_store::EventStore::in_memory().unwrap();

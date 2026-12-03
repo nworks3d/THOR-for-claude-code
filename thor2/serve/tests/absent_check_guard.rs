@@ -10,6 +10,11 @@
 //! character in this source file, per this workspace's own typography rule.
 
 mod common;
+#[path = "common/register.rs"]
+mod register;
+#[path = "common/named.rs"]
+mod named;
+use named::named;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
@@ -406,29 +411,8 @@ fn registered_checkout_with_file_rules(dir: &Path) -> (std::path::PathBuf, std::
         model::store::declare(&mut store, "s", "l", "a", &named(&item)).unwrap();
     }
 
-    let record = model::item::Item {
-        id: model::store::project_opened_id("demo"),
-        kind: model::item::Kind::Report,
-        text: "Project demo: a fixture record.".to_string(),
-        bindings: vec![],
-        severity: None,
-        project: Some("demo".to_string()),
-        tags: vec!["project-record".to_string()],
-        expires: None,
-        key: None,
-        falsifier: None,
-        check: None,
-    };
-    let body = model::store::canonical_body(&record).unwrap();
     let root = real.to_string_lossy().replace('\\', "/");
-    let body = format!(
-        "{},\"root\":{},\"root_at\":\"2026-09-28T10:00:00Z\"}}",
-        &body[..body.len() - 1],
-        serde_json::to_string(&root).unwrap()
-    );
-    let installer = model::store::INSTALLER_ACTOR;
-    let kind = thor_core::event_store::EventKind::FactCreated;
-    store.append_event(installer, installer, installer, kind, &record.id, None, &body).unwrap();
+    register::register_project_at(&mut store, "demo", &root, "2026-09-28T10:00:00Z");
     (db, real)
 }
 
@@ -596,20 +580,6 @@ fn a_second_write_in_the_same_session_increments_the_stale_count() {
     let stale_text = std::fs::read_to_string(&stale_path).unwrap();
     let stale: serde_json::Value = serde_json::from_str(&stale_text).unwrap();
     assert_eq!(stale["no-em-dash-in-notes"]["count"].as_u64(), Some(2), "{stale_text}");
-}
-
-/// `item` with every check literal its text does not name appended to the
-/// text (in `U+XXXX` form for a glyph): the
-/// write gate refuses a check whose literal the rule's own words never name
-/// (A4), and these fixtures are about the hook, not about naming.
-fn named(item: &model::item::Item) -> model::item::Item {
-    let mut out = item.clone();
-    let unnamed = model::gate::unnamed_literals(&out);
-    if !unnamed.is_empty() {
-        let shown: Vec<String> = unnamed.iter().map(|l| format!("'{}'", model::gate::shown_literal(l))).collect();
-        out.text = format!("{} (names {})", out.text, shown.join(" "));
-    }
-    out
 }
 
 #[test]

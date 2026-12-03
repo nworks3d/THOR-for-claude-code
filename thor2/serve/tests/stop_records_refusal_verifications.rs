@@ -6,14 +6,11 @@
 //! hook runs with (`USERPROFILE`, else `HOME`), by the session id alone.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
 use serde_json::json;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 use thor_core::event_store::{EventKind, EventStore};
 
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
@@ -26,23 +23,9 @@ fn run_stop(db: &Path, home: &Path, session: &str, active: bool) {
         "stop_hook_active": active,
         "last_assistant_message": "",
         "cwd": home.to_string_lossy(),
-    })
-    .to_string();
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(db)
-        .arg("hook")
-        .env("USERPROFILE", home)
-        .env("HOME", home)
-        .current_dir(home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the serve binary must start");
-    child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "the Stop hook never fails: {}", String::from_utf8_lossy(&out.stderr));
+    });
+    let ran = hook::hook(db).home(home).current_dir(home).run(payload);
+    assert_eq!(ran.status.code(), Some(0), "the Stop hook never fails: {}", ran.stderr);
 }
 
 fn verdicts(db: &Path, rule: &str) -> Vec<(i64, bool)> {
@@ -104,21 +87,8 @@ fn a_hook_refusal_carries_the_payloads_tool_use_id() {
         "cwd": home.path().to_string_lossy(),
     })
     .to_string();
-    let mut child = serve_command()
-        .arg("--db")
-        .arg(&db)
-        .arg("hook")
-        .env("USERPROFILE", home.path())
-        .env("HOME", home.path())
-        .current_dir(home.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("\"block\""), "fixture sanity: the hook refuses");
+    let out = hook::hook(&db).home(home.path()).current_dir(home.path()).run(&payload);
+    assert!(out.stdout.contains("\"block\""), "fixture sanity: the hook refuses");
     let store = EventStore::open_read_only(&db).unwrap();
     let refused = store.events_of_kinds(&[EventKind::GateRefused], 0).unwrap();
     assert_eq!(refused.len(), 1);

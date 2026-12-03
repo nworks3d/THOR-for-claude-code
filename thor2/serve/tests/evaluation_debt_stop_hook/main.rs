@@ -53,12 +53,14 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/hook.rs"]
+mod hook;
 mod fixtures;
 mod holds;
 mod silence_and_subagents;

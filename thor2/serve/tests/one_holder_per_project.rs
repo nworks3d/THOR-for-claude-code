@@ -13,13 +13,10 @@
 //! is the only thing that takes the lease.
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use thor_core::event_store::EventStore;
 
@@ -45,15 +42,7 @@ impl Fx {
         self.dir.path().join("alpha")
     }
     fn hook(&self, payload: &str) -> String {
-        let mut cmd = serve_command();
-        cmd.arg("--db").arg(self.db()).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        cmd.env("HOME", self.home.path()).env("USERPROFILE", self.home.path());
-        cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
-        let mut child = cmd.spawn().expect("spawn serve");
-        let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-        let out = child.wait_with_output().expect("wait serve");
-        assert!(out.status.success(), "the hook must always exit 0");
-        String::from_utf8(out.stdout).unwrap()
+        hook::hook(&self.db()).home(self.home.path()).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_ok()
     }
     fn stop(&self, session: &str) -> serde_json::Value {
         let payload = serde_json::json!({

@@ -16,13 +16,13 @@
 //! no-project `cwd` (the evaluation ask is never made outside a project).
 
 mod common;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
+#[path = "common/checkout.rs"]
+mod checkout;
+use checkout::marker_checkout as checkout;
+#[path = "common/hook.rs"]
+mod hook;
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use model::item::{Binding, Item, Kind, TargetKind};
 use thor_core::event_store::EventStore;
@@ -48,16 +48,7 @@ impl Sandbox {
 }
 
 fn run_hook(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(db).arg("hook").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env("HOME", sandbox.home.path()).env("USERPROFILE", sandbox.home.path());
-    cmd.env(serve::eval_worker::PREPARE_ENV, "inline");
-    let mut child = cmd.spawn().expect("spawn serve");
-    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
-    let out = child.wait_with_output().expect("wait serve");
-    assert!(out.status.success(), "the hook must always exit 0");
-    assert!(out.stderr.is_empty(), "the hook must never write to stderr: {:?}", out.stderr);
-    String::from_utf8(out.stdout).unwrap()
+    hook::hook(db).home(sandbox.home.path()).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_clean()
 }
 
 fn stop_payload(session_id: &str, cwd: &Path) -> String {
@@ -269,13 +260,6 @@ fn legacy_unanswered(store: &mut EventStore, id: &str, project: &str) {
     };
     let body = serde_json::to_string(&item).unwrap();
     store.append_event("legacy", id, "migration", thor_core::event_store::EventKind::FactCreated, id, None, &body).unwrap();
-}
-
-fn checkout(root: &Path, project: &str) -> PathBuf {
-    let dir = root.join(project);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(".thor-project"), format!("{project}\n")).unwrap();
-    dir
 }
 
 /// `session` has worked `minutes` of its own in `project` and ended a turn

@@ -1,5 +1,5 @@
 use super::*;
-use std::process::Command;
+use thor_core::test_support::git;
 use model::item::{Binding, Item, Kind};
 use thor_core::backup::export_segments;
 use thor_core::event_store::EventKind;
@@ -56,14 +56,7 @@ fn tip_of(db: &Path) -> (i64, String) {
 }
 
 fn run_git(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    git::output(dir, args).status.success()
 }
 
 // ---------------------------------------------------------------- selective copy
