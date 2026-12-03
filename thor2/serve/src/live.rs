@@ -372,7 +372,7 @@ mod tests {
         store::declare(&mut db, "s", "l", "a", &bound("on-host", "the staging box is slow", Binding::Target { kind: TargetKind::Host, value: "staging.example.test".to_string() })).unwrap();
 
         let ids = |input: &ServeInput| {
-            let mut ids: Vec<String> = candidates_for(&db, input).into_iter().map(|c| c.id).collect();
+            let mut ids: Vec<String> = candidates_for(&db, input).unwrap().into_iter().map(|c| c.id).collect();
             ids.sort();
             ids
         };
@@ -390,7 +390,7 @@ mod tests {
         moment_only.bindings = vec![Binding::Moment(intent::Action::Deploy)];
         store::declare(&mut db, "s", "l", "a", &moment_only).unwrap();
 
-        let ids: Vec<String> = always_candidates(&db).into_iter().map(|c| c.id).collect();
+        let ids: Vec<String> = always_candidates(&db).unwrap().into_iter().map(|c| c.id).collect();
         assert_eq!(ids, vec!["pinned"]);
     }
 

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 /// A lock that keeps changing hands is busy, not stuck: four hooks that each hold it for 300 ms

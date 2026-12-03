@@ -421,7 +421,7 @@ mod project_notice_tests {
         fx.code_project("Tuinhuis", "the shed key hangs behind the door");
         fx.note("Zolder", "the attic ladder sticks in winter");
         fx.note("Zolder", "the attic window leaks when it rains from the east");
-        let folderless = folderless_projects(&fx.store);
+        let folderless = folderless_projects(&fx.store).unwrap();
         assert_eq!(folderless, vec![Folderless { project: "Zolder".to_string(), notes: 2 }], "the registered project is not folderless");
         let named = folderless_named_in_prompt(&fx.store, "wat weten we over de zolder?", None).expect("named by a plain word");
         assert_eq!(named.project, "Zolder");
@@ -735,7 +735,7 @@ mod store_tests {
         put(&mut store, &note("reis-0", "Reizen", "travel fact", vec![project_binding("Reizen")]));
         put(&mut store, &note("code-0", "codeproj", "code fact", vec![project_binding("codeproj")]));
 
-        let listed = folderless_projects(&store);
+        let listed = folderless_projects(&store).unwrap();
         assert_eq!(
             listed,
             vec![Folderless { project: "Tuinhuis".to_string(), notes: 2 }, Folderless { project: "Reizen".to_string(), notes: 1 }],
