@@ -533,6 +533,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "copy-telemetry.jsonl",
     "crowding-debt-state.json",
     "debt-holders.json",
+    "decay-notice.json",
     "decay-notice.stamp",
     "delivery-write-failures.json",
     "eval-ask-cache.json",

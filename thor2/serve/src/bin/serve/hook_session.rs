@@ -170,10 +170,8 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     // all (it is the pinned `Always` block, not a reaction to a real
     // command or write) - empty is the honest answer, never a guess
     // dressed up as advice for every item shown.
-    match decay_notice(&store, db_path, session_cwd.as_deref()) {
-        Some(notice) => Some(HookOutput::ContextWithNotice { event_name, block, notice, verdicts: Vec::new() }),
-        None => Some(HookOutput::Context { event_name, block, verdicts: Vec::new() }),
-    }
+    let for_assistant = decay_notice(&store, db_path, session_cwd.as_deref());
+    Some(decay_output(event_name, block, for_assistant, serve::plan::reply_language(db_path).as_deref()))
 }
 
 /// The UserPromptSubmit event: what the memory has for the owner's typed prompt.

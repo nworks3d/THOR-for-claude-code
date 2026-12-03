@@ -14,7 +14,7 @@ fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 /// The next `decay_notice` scans again: the scan runs once a day, so a test that looks twice in
 /// one day forgets the first look's stamp.
 fn forget_the_day(db: &Path) {
-    let _ = std::fs::remove_file(thor_core::sidecar::beside(db, "decay-notice.stamp"));
+    let _ = std::fs::remove_file(thor_core::sidecar::beside(db, DECAY_NOTICE_FILE));
 }
 
 fn rule_with_check(store: &mut EventStore, id: &str, project: &str, literal: &str) {
@@ -186,4 +186,54 @@ fn another_projects_dead_anchor_is_not_counted() {
     anchored_rule(&mut store, "a-gone", "Project-A", "fleet/web/app.js", vec![]);
     let notice = decay_notice(&store, &db, Some(&root)).expect("A's own dead anchor must count");
     assert!(notice.contains("Project-A: 1 note(s)"), "{notice}");
+}
+
+/// The once-a-day stamp is per project: a scan of A today leaves B's scan to run, and A is not
+/// scanned a second time.
+#[test]
+fn one_projects_scan_does_not_silence_another_projects_scan_the_same_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mk = |name: &str| {
+        let root = dir.path().join(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        root
+    };
+    let (a, b) = (mk("Project-A"), mk("Project-B"));
+    let db = dir.path().join("thor.db");
+    let mut store = EventStore::new(&db).unwrap();
+    anchored_rule(&mut store, "a-gone", "Project-A", "fleet/web/app.js", vec![]);
+    anchored_rule(&mut store, "b-gone", "Project-B", "fleet/web/app.js", vec![]);
+
+    let first = decay_notice(&store, &db, Some(&a)).expect("A is scanned");
+    assert!(first.contains("Project-A: 1 note(s)"), "{first}");
+    assert!(decay_notice(&store, &db, Some(&a)).is_none(), "A is not scanned twice in one day");
+    let second = decay_notice(&store, &db, Some(&b)).expect("B is scanned although A was today");
+    assert!(second.contains("Project-B: 1 note(s)"), "{second}");
+    assert!(decay_notice(&store, &db, Some(&b)).is_none(), "B is not scanned twice either");
+}
+
+/// What the person's screen gets at a session start is one short sentence in their language: no
+/// path, no command, no number. The command and the repair steps stay in the assistant's context.
+#[test]
+fn the_person_gets_one_short_sentence_and_the_assistant_gets_the_command() {
+    let (dir, root) = checkout("Some-Project");
+    let db = dir.path().join("thor.db");
+    let mut store = EventStore::new(&db).unwrap();
+    anchored_rule(&mut store, "moved-file", "Some-Project", "firmware/src/secrets.h", vec![]);
+    let for_assistant = decay_notice(&store, &db, Some(&root));
+    for language in [None, Some("nl"), Some("de"), Some("fr"), Some("es")] {
+        let json = hook_output_json(decay_output("SessionStart".to_string(), "rules".to_string(), for_assistant.clone(), language));
+        let person = json["systemMessage"].as_str().expect("the person is told");
+        assert!(person.len() < 160, "{person}");
+        assert!(person.matches(". ").count() <= 1, "at most two short sentences: {person}");
+        for forbidden in ["\\", "/", "`", "--db", "doctor", "Some-Project", "note(s)"] {
+            assert!(!person.contains(forbidden), "{forbidden:?} in {person}");
+        }
+        let context = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        assert!(context.starts_with("rules") && context.contains("--checkouts") && context.contains("Some-Project: 1 note(s)"), "{context}");
+    }
+    let dutch = hook_output_json(decay_output("SessionStart".to_string(), String::new(), for_assistant, Some("nl")));
+    assert!(dutch["systemMessage"].as_str().unwrap().contains("verouderd"));
+    let quiet = hook_output_json(decay_output("SessionStart".to_string(), "rules".to_string(), None, None));
+    assert!(quiet.get("systemMessage").is_none());
 }

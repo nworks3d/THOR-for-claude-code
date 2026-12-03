@@ -26,6 +26,7 @@ pub enum Hold {
     TidyUp,
     Decision,
     NotesOutOfDate,
+    NotesDecayed,
     Crowded,
     TurnViolation,
     ReplyLanguage,
@@ -36,7 +37,7 @@ pub enum Hold {
 }
 
 /// Every kind, for the test that walks them.
-pub const ALL: [Hold; 15] = [
+pub const ALL: [Hold; 16] = [
     Hold::Setup,
     Hold::Order,
     Hold::Scripts,
@@ -45,6 +46,7 @@ pub const ALL: [Hold; 15] = [
     Hold::TidyUp,
     Hold::Decision,
     Hold::NotesOutOfDate,
+    Hold::NotesDecayed,
     Hold::Crowded,
     Hold::TurnViolation,
     Hold::ReplyLanguage,
@@ -178,6 +180,13 @@ pub fn line(hold: Hold, language: Option<&str>) -> &'static str {
             "THOR a remarqué que certaines notes enregistrées sont peut-être périmées et demande à votre assistant de les vérifier avant de terminer sa réponse. Vous n'avez rien à faire.",
             "THOR notó que algunas notas guardadas pueden estar desactualizadas y pide a tu asistente que las revise antes de terminar su respuesta. No necesitas hacer nada.",
         ],
+        Hold::NotesDecayed => [
+            "Some of the notes THOR keeps may be out of date. Just ask your assistant to tidy them.",
+            "Een deel van wat THOR onthoudt is mogelijk verouderd. Vraag je assistent gewoon het op te ruimen.",
+            "Einiges, was THOR sich merkt, ist möglicherweise veraltet. Bitten Sie Ihren Assistenten einfach, es aufzuräumen.",
+            "Certaines notes de THOR sont peut-être périmées. Demandez simplement à votre assistant de les ranger.",
+            "Algunas notas de THOR pueden estar desactualizadas. Pídele a tu asistente que las ordene.",
+        ],
         Hold::Crowded => [
             "Your assistant just saved a note in a place where it would probably never be shown. THOR asks it to put the note somewhere better. You do not need to do anything.",
             "Je assistent heeft net een notitie bewaard op een plek waar die waarschijnlijk nooit getoond wordt. THOR vraagt het de notitie ergens beter neer te zetten. Je hoeft niets te doen.",
@@ -271,7 +280,7 @@ mod tests {
         for hold in ALL {
             let text = line(hold, None);
             assert!(
-                text.contains("You do not need to do anything") || text.contains("is needed from you") || text.contains("otherwise nothing"),
+                text.contains("You do not need to do anything") || text.contains("is needed from you") || text.contains("otherwise nothing") || text.contains("Just ask your assistant"),
                 "{hold:?}: {text}"
             );
             assert!(text.is_ascii(), "{hold:?}: {text}");
