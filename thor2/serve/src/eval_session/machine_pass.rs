@@ -140,6 +140,7 @@ pub(crate) fn machine_pass_until(
         start.frozen.prev_report_seq,
         start.frozen.started_seq,
         crate::claude_dirs::projects_dir().as_deref(),
+        &crate::hook_faults::machine_was_stopping_near,
     );
     crate::trace::point("pass: transcript faults read");
     machine.signals = Some(model::store::signals_so_far_of(

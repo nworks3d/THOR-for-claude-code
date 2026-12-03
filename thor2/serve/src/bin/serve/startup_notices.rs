@@ -35,8 +35,18 @@ pub(crate) fn tool_server_info_line(session_id: &str, db_path: &Path) -> Option<
     tool_server_gap(session_id, db_path).filter(|gap| gap.counts).map(|gap| gap.line)
 }
 
+/// The installed tool server whose build date the session's own tool server is compared with: the
+/// `mcp` program beside this checker.
+fn installed_tool_server() -> Option<PathBuf> {
+    #[cfg(feature = "test-support")]
+    if let Some(stand_in) = std::env::var_os(serve::eval_filing::TEST_TOOL_SERVER_ENV) {
+        return Some(PathBuf::from(stand_in));
+    }
+    sibling("mcp")
+}
+
 pub(crate) fn tool_server_gap(session_id: &str, db_path: &Path) -> Option<serve::eval_filing::ServerGap> {
-    let mcp = sibling("mcp");
+    let mcp = installed_tool_server();
     serve::eval_filing::tool_server_stale(session_id, serve::claude_dirs::projects_dir().as_deref(), mcp.as_deref(), Some(db_path))
 }
 

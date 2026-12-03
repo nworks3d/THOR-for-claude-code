@@ -103,9 +103,7 @@ const POWER_LOG_LIMIT: std::time::Duration = std::time::Duration::from_millis(25
 /// be read in time, it answers false: today's behaviour. (Linux is skipped on
 /// purpose: `last -x` output has no format worth trusting for a few seconds.)
 pub fn machine_was_stopping_near(unix: i64) -> bool {
-    // The unit tests never read the event log of the machine they run on; the
-    // decision itself is tested through `faults_in_file_with`.
-    if cfg!(test) || !cfg!(windows) {
+    if !cfg!(windows) {
         return false;
     }
     let from = crate::time::iso8601_from_unix(unix - POWER_EVENT_WINDOW_SECS);
@@ -333,6 +331,19 @@ pub fn faults_since(root: &Path, since_unix: i64) -> Vec<Scanned> {
 mod tests {
     use super::*;
 
+    /// The machine's own log, as the tests see it: it never logged a shutdown, restart or sleep.
+    fn never_stopping(_unix: i64) -> bool {
+        false
+    }
+
+    /// The ONE test that asks the real machine log (on Windows it runs `wevtutil` once): a moment
+    /// long before any machine logged anything is not a shutdown, and the question is answered
+    /// within its time limit rather than failing or hanging.
+    #[test]
+    fn the_real_machine_log_names_no_shutdown_at_the_start_of_the_epoch() {
+        assert!(!machine_was_stopping_near(0));
+    }
+
     const SESSION: &str = "3f2ac470-767e-4df0-9ef3-2b89ed671524";
 
     /// The shape Claude Code wrote when a security product
@@ -417,13 +428,13 @@ mod tests {
             failure_line(OURS, 66, "", "toolu-3"),
         ];
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
-        let found = faults_in_file(&file);
+        let found = faults_in_file_with(&file, &never_stopping);
         let ids: Vec<&str> = found.iter().map(|s| s.fault.tool_use_id.as_str()).collect();
         assert_eq!(ids, ["toolu-1", "toolu-3"]);
         assert_eq!((found[0].fault.hook_event.as_str(), found[0].fault.exit_code), ("SessionStart", 126));
         assert_eq!(found[0].session, SESSION);
         assert!(found[0].cause.contains("blocked"));
-        assert!(faults_in_file(&dir.path().join("missing.jsonl")).is_empty());
+        assert!(faults_in_file_with(&dir.path().join("missing.jsonl"), &never_stopping).is_empty());
     }
 
     #[test]
@@ -434,12 +445,12 @@ mod tests {
         let lines = [failure_line(OURS, 126, "", "toolu-1"), failure_line(OURS, 126, "", "toolu-2")];
         std::fs::write(project.join(format!("{SESSION}.jsonl")), lines.join("\n") + "\n").unwrap();
         let mut store = thor_core::event_store::EventStore::in_memory().unwrap();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2);
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "a second Stop adds nothing");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 2);
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 0, "a second Stop adds nothing");
         let events = store.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap();
         assert_eq!(model::store::hook_faults_in(&events).len(), 2);
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, None), 0, "no transcripts folder: nothing");
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, "not-a-session", Some(dir.path())), 0);
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, None, &never_stopping), 0, "no transcripts folder: nothing");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, "not-a-session", Some(dir.path()), &never_stopping), 0);
     }
 
     #[test]
@@ -450,8 +461,8 @@ mod tests {
         let lines = [failure_line(OURS, 126, "", "toolu-1")];
         std::fs::write(project.join(format!("{SESSION}.jsonl")), lines.join("\n") + "\n").unwrap();
         let mut store = thor_core::event_store::EventStore::in_memory().unwrap();
-        assert_eq!(crate::attest::record_hook_faults_until(&mut store, SESSION, Some(dir.path()), &|| false), 0);
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "the next Stop records it");
+        assert_eq!(crate::attest::record_hook_faults_until(&mut store, SESSION, Some(dir.path()), &|| false, &never_stopping), 0);
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 1, "the next Stop records it");
     }
 
     /// Rewrite `from` as `to` in the transcript, in place: the file keeps its length, so a scan
@@ -476,12 +487,12 @@ mod tests {
         let first = [failure_line(OURS, 126, "", "toolu-1"), failure_line(OURS, 126, "", "toolu-2")].join("\n") + "\n";
         std::fs::write(&file, &first).unwrap();
         let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 2, "the first Stop reads the whole file");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 2, "the first Stop reads the whole file");
         assert!(dir.path().join(crate::transcript_cursor::FILE_NAME).exists(), "the cursor is kept beside the store");
 
         // A line changed behind the cursor is never looked at: a Stop that read the old bytes again would find a new failure.
         change_in_place(&file, "toolu-1", "toolu-5");
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "a second Stop reads no old bytes");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 0, "a second Stop reads no old bytes");
 
         let more = [failure_line(OURS, 126, "", "toolu-3")].join("\n") + "\n";
         {
@@ -490,13 +501,13 @@ mod tests {
             f.write_all(more.as_bytes()).unwrap();
         }
         change_in_place(&file, "toolu-2", "toolu-6");
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "only the new bytes are read");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 1, "only the new bytes are read");
 
         // The file is replaced by a shorter one: read from byte 0 again.
         let shorter = failure_line(OURS, 126, "", "toolu-9") + "\n";
         assert!(shorter.len() < first.len() + more.len());
         std::fs::write(&file, &shorter).unwrap();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1, "a shrunk file is read from the start");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 1, "a shrunk file is read from the start");
     }
 
     /// THE HOST-WIDE DECISION DOES NOT DEPEND ON WHERE A SCAN STARTS. A failure of another
@@ -558,17 +569,17 @@ mod tests {
         let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
 
         // The session's last Stop: the failure is too young to settle and is held back.
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0);
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 0);
         let reader = thor_core::event_store::EventStore::new(&db).unwrap();
         let events = || model::store::hook_faults_in(&reader.get_events_by_entity(&model::store::hook_fault_entity(SESSION)).unwrap()).len();
         assert_eq!(events(), 0);
         // The session never stops again. A call of another session a moment later finds it still young...
-        assert_eq!(crate::attest::record_held_hook_faults_with(&mut store, now * 1000 + 2_000), 0);
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut store, now * 1000 + 2_000, &never_stopping), 0);
         // ... and one after it has settled records it, from a store the session itself never opened.
         let mut other = thor_core::event_store::EventStore::new(&db).unwrap();
-        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 60_000), 1);
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 60_000, &never_stopping), 1);
         assert_eq!(events(), 1, "recorded for the session that never stopped again");
-        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 120_000), 0, "once only");
+        assert_eq!(crate::attest::record_held_hook_faults_with(&mut other, now * 1000 + 120_000, &never_stopping), 0, "once only");
     }
 
     /// A line that was only half written at the last Stop is read whole at the next one.
@@ -582,9 +593,9 @@ mod tests {
         let (front, back) = whole.split_at(whole.len() / 2);
         std::fs::write(&file, front).unwrap();
         let mut store = thor_core::event_store::EventStore::new(&dir.path().join("thor.db")).unwrap();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 0, "half a line is no record");
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 0, "half a line is no record");
         std::fs::write(&file, format!("{front}{back}\n")).unwrap();
-        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path())), 1);
+        assert_eq!(crate::attest::record_hook_faults_in(&mut store, SESSION, Some(dir.path()), &never_stopping), 1);
     }
 
     #[test]
@@ -623,12 +634,12 @@ mod tests {
             store.append_event(SESSION, SESSION, model::store::ATTESTER_ACTOR, kind, &entity, None, &body.to_string()).unwrap();
         }
         let until = store.get_next_seq().unwrap() - 1;
-        let found = crate::attest::host_wide_recorded_faults(&store, 0, until, Some(dir.path()));
+        let found = crate::attest::host_wide_recorded_faults(&store, 0, until, Some(dir.path()), &never_stopping);
         assert_eq!(found.into_iter().collect::<Vec<_>>(), ["toolu-sleep".to_string()], "the lone failure stays THOR's");
-        assert!(crate::attest::host_wide_recorded_faults(&store, 0, until, None).is_empty(), "no transcripts folder: as recorded");
-        assert!(crate::attest::host_wide_recorded_faults(&store, until, until, Some(dir.path())).is_empty(), "outside the window");
+        assert!(crate::attest::host_wide_recorded_faults(&store, 0, until, None, &never_stopping).is_empty(), "no transcripts folder: as recorded");
+        assert!(crate::attest::host_wide_recorded_faults(&store, until, until, Some(dir.path()), &never_stopping).is_empty(), "outside the window");
         let gone = tempfile::tempdir().unwrap();
-        assert!(crate::attest::host_wide_recorded_faults(&store, 0, until, Some(gone.path())).is_empty(), "transcript gone: as recorded");
+        assert!(crate::attest::host_wide_recorded_faults(&store, 0, until, Some(gone.path()), &never_stopping).is_empty(), "transcript gone: as recorded");
     }
 
     fn host_wide_of(lines: &[String]) -> Vec<(String, bool)> {

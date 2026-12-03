@@ -161,6 +161,12 @@ pub struct ServerGap {
     pub counts: bool,
 }
 
+/// The environment variable a test sets to point the installed tool server at a stand-in program
+/// in another folder (`serve`'s own `installed_tool_server`). Read only by a build with the
+/// `test-support` feature, so a release build has no such seam.
+#[cfg(feature = "test-support")]
+pub const TEST_TOOL_SERVER_ENV: &str = "THOR_TEST_TOOL_SERVER";
+
 /// THIS SESSION'S TOOL SERVER IS AN OLDER BUILD THAN THE INSTALLED ONE
 /// H1): the session's last `SessionStart:startup` or `SessionStart:resume` in
 /// its transcript is older than the modification time of the installed tool

@@ -2,24 +2,48 @@
 
 use super::*;
 
+/// The environment variable a test sets to move the clock a failure is judged settled by forward
+/// by that many seconds, so a test need not wait for the real settle time. Read only by a build
+/// with the `test-support` feature, so a release build has no such seam.
+#[cfg(feature = "test-support")]
+pub const TEST_SETTLE_ADVANCE_ENV: &str = "THOR_TEST_SETTLE_ADVANCE_SECS";
+
+/// Now in milliseconds, the moment a failure is judged settled against (`hook_faults::faults_in_file_from`).
+fn settle_now_ms() -> i64 {
+    let now_ms = crate::time::now_unix().saturating_mul(1000);
+    #[cfg(feature = "test-support")]
+    if let Some(advance) = std::env::var(TEST_SETTLE_ADVANCE_ENV).ok().and_then(|v| v.parse::<i64>().ok()) {
+        return now_ms.saturating_add(advance.saturating_mul(1000));
+    }
+    now_ms
+}
+
 /// Every THOR hook of `session` that Claude Code could not start, as its
 /// transcripts under `crate::claude_dirs::projects_dir()` record it (`hook_faults`), written to
 /// the log once each. Runs at the main session's Stop and never holds a turn:
 /// it is how a failure THOR itself could not report reaches the log, and so the
 /// evaluation's machine section. Returns how many it recorded.
 pub fn record_hook_faults(store: &mut EventStore, session: &str) -> usize {
-    record_hook_faults_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true)
+    record_hook_faults_until(store, session, crate::claude_dirs::projects_dir().as_deref(), &|| true, &crate::hook_faults::machine_was_stopping_near)
 }
 
-/// `record_hook_faults` against the transcripts under `root`.
-pub fn record_hook_faults_in(store: &mut EventStore, session: &str, root: Option<&Path>) -> usize {
-    record_hook_faults_until(store, session, root, &|| true)
+/// `record_hook_faults` against the transcripts under `root`, with the machine's own log passed in
+/// (`machine_stopping_near`: `true` = the machine logged a shutdown, restart or sleep near that unix
+/// second, `hook_faults::machine_was_stopping_near` in production).
+pub fn record_hook_faults_in(store: &mut EventStore, session: &str, root: Option<&Path>, machine_stopping_near: &dyn Fn(i64) -> bool) -> usize {
+    record_hook_faults_until(store, session, root, &|| true, machine_stopping_near)
 }
 
 /// `record_hook_faults_in` that asks `more` before each transcript file and stops
 /// at the first `false`: a file left unread is read at the next Stop, because
 /// each failure is recorded once whenever it is found.
-pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Option<&Path>, more: &dyn Fn() -> bool) -> usize {
+pub fn record_hook_faults_until(
+    store: &mut EventStore,
+    session: &str,
+    root: Option<&Path>,
+    more: &dyn Fn() -> bool,
+    machine_stopping_near: &dyn Fn(i64) -> bool,
+) -> usize {
     let Some(root) = root else { return 0 };
     let mut recorded = 0;
     // Each file is read from where the last Stop stopped (`transcript_cursor`).
@@ -28,7 +52,7 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
         if !more() {
             break;
         }
-        recorded += scan_hook_faults_file(store, session, &file, &mut cursors, crate::time::now_unix().saturating_mul(1000));
+        recorded += scan_hook_faults_file(store, session, &file, &mut cursors, settle_now_ms(), machine_stopping_near);
     }
     cursors.save();
     recorded
@@ -36,12 +60,18 @@ pub fn record_hook_faults_until(store: &mut EventStore, session: &str, root: Opt
 
 /// One transcript file of `session`, read from its cursor: the failures found are written to the
 /// log, the cursor (and what the next scan must know) is moved on.
-fn scan_hook_faults_file(store: &mut EventStore, session: &str, file: &Path, cursors: &mut crate::transcript_cursor::Cursors, now_ms: i64) -> usize {
+fn scan_hook_faults_file(
+    store: &mut EventStore,
+    session: &str,
+    file: &Path,
+    cursors: &mut crate::transcript_cursor::Cursors,
+    now_ms: i64,
+    machine_stopping_near: &dyn Fn(i64) -> bool,
+) -> usize {
     let Some(seen) = crate::transcript_cursor::stamp(file) else { return 0 };
     let start = cursors.start("hook_faults", file);
     let mut carry = cursors.carry("hook_faults", file, start);
-    let (faults, end) =
-        crate::hook_faults::faults_in_file_from(file, start, &mut carry, now_ms, &crate::hook_faults::machine_was_stopping_near);
+    let (faults, end) = crate::hook_faults::faults_in_file_from(file, start, &mut carry, now_ms, machine_stopping_near);
     let mut recorded = 0;
     for found in faults {
         let written = model::store::record_hook_fault(store, session, SystemActor::new(ATTESTER_ACTOR), &found.fault);
@@ -61,16 +91,16 @@ fn scan_hook_faults_file(store: &mut EventStore, session: &str, file: &Path, cur
 /// of another session, a Stop or a session start, not only by its own session's next Stop. Cheap
 /// when nothing is held: the small cursor file is read and nothing else. Returns how many it recorded.
 pub fn record_held_hook_faults(store: &mut EventStore) -> usize {
-    record_held_hook_faults_with(store, crate::time::now_unix().saturating_mul(1000))
+    record_held_hook_faults_with(store, settle_now_ms(), &crate::hook_faults::machine_was_stopping_near)
 }
 
-/// `record_held_hook_faults` at the time `now_ms` (milliseconds).
-pub fn record_held_hook_faults_with(store: &mut EventStore, now_ms: i64) -> usize {
+/// `record_held_hook_faults` at the time `now_ms` (milliseconds), with the machine's own log passed in.
+pub fn record_held_hook_faults_with(store: &mut EventStore, now_ms: i64, machine_stopping_near: &dyn Fn(i64) -> bool) -> usize {
     let mut cursors = crate::transcript_cursor::Cursors::load(store);
     let held = cursors.settled_holds("hook_faults", now_ms);
     let mut recorded = 0;
     for (file, session) in held {
-        recorded += scan_hook_faults_file(store, &session, &file, &mut cursors, now_ms);
+        recorded += scan_hook_faults_file(store, &session, &file, &mut cursors, now_ms, machine_stopping_near);
     }
     cursors.save();
     recorded
@@ -80,7 +110,7 @@ pub fn record_held_hook_faults_with(store: &mut EventStore, now_ms: i64) -> usiz
 /// failure has settled.
 pub fn record_held_hook_faults_at(db: &Path) -> usize {
     let cursors = crate::transcript_cursor::Cursors::load_beside(Some(db));
-    if cursors.settled_holds("hook_faults", crate::time::now_unix().saturating_mul(1000)).is_empty() {
+    if cursors.settled_holds("hook_faults", settle_now_ms()).is_empty() {
         return 0;
     }
     match crate::store_dir::open_existing(db) {
@@ -263,7 +293,13 @@ fn is_thor_note(text: &str, id: &str) -> bool {
 /// A failure recorded before THOR classified them carries no such mark, so a
 /// reader that names failures asks here instead of listing it as THOR's. A
 /// transcript that is gone says nothing: the failure stays as recorded.
-pub fn host_wide_recorded_faults(store: &EventStore, since_seq: i64, until_seq: i64, root: Option<&Path>) -> HashSet<String> {
+pub fn host_wide_recorded_faults(
+    store: &EventStore,
+    since_seq: i64,
+    until_seq: i64,
+    root: Option<&Path>,
+    machine_stopping_near: &dyn Fn(i64) -> bool,
+) -> HashSet<String> {
     let Some(root) = root else { return HashSet::new() };
     let mut unclassified: HashMap<String, HashSet<String>> = HashMap::new();
     let recorded = store.events_of_kinds(&[EventKind::GateStoodAside], since_seq).unwrap_or_default();
@@ -275,7 +311,7 @@ pub fn host_wide_recorded_faults(store: &EventStore, since_seq: i64, until_seq: 
     let mut host_wide = HashSet::new();
     for (session, ids) in &unclassified {
         for file in session_transcripts(root, session) {
-            for found in crate::hook_faults::faults_in_file(&file) {
+            for found in crate::hook_faults::faults_in_file_with(&file, machine_stopping_near) {
                 if found.fault.host_wide && ids.contains(&found.fault.tool_use_id) {
                     host_wide.insert(found.fault.tool_use_id);
                 }

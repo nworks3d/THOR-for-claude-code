@@ -74,11 +74,6 @@ fn an_older_build_with_the_same_report_formats_is_asked_normally_with_one_line_o
     let project_dir = sandbox.project_dir("thor-fixture");
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let serve_copy = bin.join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-    // A hard link: the copy only has to sit beside the fake tool server, not be another 20 MB file.
-    if std::fs::hard_link(env!("CARGO_BIN_EXE_serve"), &serve_copy).is_err() {
-        std::fs::copy(env!("CARGO_BIN_EXE_serve"), &serve_copy).unwrap();
-    }
     let mcp = bin.join(format!("mcp{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&mcp, b"fake tool server").unwrap();
     let now = serve::time::now_unix();
@@ -88,7 +83,17 @@ fn an_older_build_with_the_same_report_formats_is_asked_normally_with_one_line_o
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs((now - 3600) as u64))
         .unwrap();
-    let run = |payload: &str| hook::hook_program(&serve_copy, &db).configure(|cmd| sandbox.apply(cmd)).run(payload).stdout;
+    // The installed tool server is the stand-in file above, named through the test-only seam: no
+    // copy of the 20 MB checker has to sit beside it.
+    let run = |payload: &str| {
+        hook::hook(&db)
+            .configure(|cmd| {
+                sandbox.apply(cmd);
+                cmd.env(serve::eval_filing::TEST_TOOL_SERVER_ENV, &mcp);
+            })
+            .run(payload)
+            .stdout
+    };
     drop(EventStore::new(&db).unwrap());
     let write_transcript = |session: &str| {
         let path = transcripts(&sandbox).join("C--fixture").join(format!("{session}.jsonl"));
