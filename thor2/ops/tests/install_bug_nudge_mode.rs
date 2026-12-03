@@ -36,9 +36,7 @@ fn set_mode(args: &[&str]) -> Output {
     let home = tempfile::tempdir().unwrap();
     Command::new(env!("CARGO_BIN_EXE_install"))
         .args(args)
-        .env("HOME", home.path())
         .in_home(home.path())
-        .env("LOCALAPPDATA", home.path().join("localappdata"))
         .output()
         .unwrap()
 }
@@ -91,11 +89,7 @@ fn a_full_install_from_a_build_in_a_checkout_writes_release_mode() {
     let out = Command::new(env!("CARGO_BIN_EXE_install"))
         .current_dir(repo.path())
         .arg("--no-mcp")
-        .env("HOME", home.path())
         .in_home(home.path())
-        .env("LOCALAPPDATA", home.path().join("localappdata"))
-        .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

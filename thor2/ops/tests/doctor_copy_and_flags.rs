@@ -3,7 +3,11 @@
 //! at Claude Code's files when they are not in the standard place.
 
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
 use common::InHome;
+use sandbox::Sandbox;
 
 use std::path::Path;
 use std::process::Command;
@@ -45,7 +49,7 @@ fn fixture(dir: &Path) -> std::path::PathBuf {
 
 fn doctor(db: &Path, home: &Path, extra: &[&Path]) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_doctor"));
-    cmd.arg("--db").arg(db).arg("--full").in_home(home).env("HOME", home).env("THOR_SCHTASKS_XML", home.join("tasks.xml"));
+    cmd.arg("--db").arg(db).arg("--full").in_home(home);
     for pair in extra.chunks(2) {
         cmd.arg(pair[0]).arg(pair[1]);
     }
@@ -81,8 +85,6 @@ fn doctor_status(db: &Path, home: &Path) -> (Option<i32>, String) {
         .arg("--db")
         .arg(db)
         .in_home(home)
-        .env("HOME", home)
-        .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))
         .output()
         .unwrap();
     (out.status.code(), String::from_utf8_lossy(&out.stdout).to_string())
@@ -126,8 +128,6 @@ fn doctor_exits_zero_when_whoever_reads_its_output_goes_away() {
         .arg("--db")
         .arg(&db)
         .in_home(dir.path())
-        .env("HOME", dir.path())
-        .env("THOR_SCHTASKS_XML", dir.path().join("tasks.xml"))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -167,7 +167,7 @@ fn settings_and_mcp_json_flags_point_doctor_at_files_in_other_places() {
 
 #[test]
 fn sync_pull_help_says_a_copy_needs_no_arguments_but_the_copy() {
-    let out = Command::new(env!("CARGO_BIN_EXE_sync")).args(["pull", "--help"]).output().unwrap();
+    let out = Sandbox::new().command(env!("CARGO_BIN_EXE_sync")).args(["pull", "--help"]).output().unwrap();
     let help = String::from_utf8(out.stdout).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(help.contains("with nothing else: the copy remembers"), "{help}");
     assert!(help.contains("its backup and its selection"), "{help}");

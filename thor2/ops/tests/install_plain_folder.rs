@@ -9,62 +9,39 @@
 //! tool they had never heard of. The folder is now the project, and a small
 //! `.thor-project` file in it is the proof that somebody asked for that.
 //!
-//! Every spawned program runs with HOME, USERPROFILE and LOCALAPPDATA pointed
-//! at a throwaway sandbox (see `install_records_project_opened.rs`), and every
+//! Every spawned program runs in the shared sandbox (`common/sandbox.rs`), and every
 //! install passes `--no-mcp` plus an explicit `--settings`, so no real file of
 //! the machine is ever opened.
 
 mod common;
-use common::InHome;
+#[path = "common/layout.rs"]
+mod layout;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use thor_core::event_store::EventStore;
 
-struct Sandbox {
-    home: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
-    }
-
-    fn db(&self) -> PathBuf {
-        self.home.path().join("localappdata").join("thor2").join("thor.db")
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.home.path());
-        cmd.in_home(self.home.path());
-        cmd.env("LOCALAPPDATA", self.home.path().join("localappdata"));
-        cmd.env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"));
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    }
-
-    /// A topic folder with a couple of ordinary files in it, and no git.
-    fn topic(&self, name: &str) -> PathBuf {
-        let dir = self.home.path().join("Documents").join(name);
-        std::fs::create_dir_all(dir.join("PDFs")).unwrap();
-        std::fs::write(dir.join("notes.txt"), "Quote from the builder: 8400. Tiles ordered at Tilehouse.\n").unwrap();
-        std::fs::write(dir.join("PDFs").join("quote.pdf"), "%PDF-1.4 fixture\n").unwrap();
-        dir
-    }
+/// A topic folder with a couple of ordinary files in it, and no git.
+fn topic(sandbox: &Sandbox, name: &str) -> PathBuf {
+    let dir = sandbox.home().join("Documents").join(name);
+    std::fs::create_dir_all(dir.join("PDFs")).unwrap();
+    std::fs::write(dir.join("notes.txt"), "Quote from the builder: 8400. Tiles ordered at Tilehouse.
+").unwrap();
+    std::fs::write(dir.join("PDFs").join("quote.pdf"), "%PDF-1.4 fixture
+").unwrap();
+    dir
 }
 
 fn install(dir: &Path, sandbox: &Sandbox, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    let settings = sandbox.home.path().join(".claude").join("settings.json");
-    cmd.current_dir(dir).arg("--no-mcp").arg("--settings").arg(settings).args(args);
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    let settings = sandbox.home().join(".claude").join("settings.json");
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(dir).arg("--no-mcp").arg("--settings").arg(settings).args(args).output().unwrap()
 }
 
 fn register(dir: &Path, sandbox: &Sandbox) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
-    cmd.current_dir(dir).arg("--register-root").arg("--db").arg(sandbox.db());
-    sandbox.apply(&mut cmd);
-    cmd.output().unwrap()
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(dir).arg("--register-root").arg("--db").arg(sandbox.db()).output().unwrap()
 }
 
 fn text(out: &Output) -> String {
@@ -86,7 +63,7 @@ fn event_count(db: &Path) -> usize {
 #[test]
 fn install_topic_in_a_plain_folder_registers_it_without_git() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
 
     let out = install(&topic, &sandbox, &["--topic"]);
     assert!(out.status.success(), "{}", text(&out));
@@ -116,7 +93,7 @@ fn install_topic_in_a_plain_folder_registers_it_without_git() {
 #[test]
 fn a_second_topic_install_changes_nothing() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
     let events = event_count(&sandbox.db());
 
@@ -131,7 +108,7 @@ fn a_second_topic_install_changes_nothing() {
 #[test]
 fn a_topic_install_from_a_subfolder_registers_the_topic_itself() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
 
     let again = install(&topic.join("PDFs"), &sandbox, &["--topic"]);
@@ -144,7 +121,7 @@ fn a_topic_install_from_a_subfolder_registers_the_topic_itself() {
 #[test]
 fn register_root_in_a_plain_folder_marks_and_registers_it() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     // A memory must exist first, as for any registration.
     ops::install::ensure_store(&sandbox.db()).unwrap();
 
@@ -168,15 +145,15 @@ fn the_home_folder_is_refused_as_a_topic() {
     ops::install::ensure_store(&sandbox.db()).unwrap();
     let events = event_count(&sandbox.db());
 
-    let out = register(sandbox.home.path(), &sandbox);
+    let out = register(sandbox.home(), &sandbox);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("too broad to be one topic"), "{}", text(&out));
-    assert!(!sandbox.home.path().join(".thor-project").exists());
+    assert!(!sandbox.home().join(".thor-project").exists());
 
-    let topic_flag = install(sandbox.home.path(), &sandbox, &["--topic"]);
+    let topic_flag = install(sandbox.home(), &sandbox, &["--topic"]);
     assert_eq!(topic_flag.status.code(), Some(1), "{}", text(&topic_flag));
     assert!(text(&topic_flag).contains("too broad to be one topic"), "{}", text(&topic_flag));
-    assert!(!sandbox.home.path().join(".thor-project").exists());
+    assert!(!sandbox.home().join(".thor-project").exists());
     assert_eq!(event_count(&sandbox.db()), events);
 }
 
@@ -188,7 +165,7 @@ fn documents_desktop_and_downloads_are_refused_as_a_topic() {
     ops::install::ensure_store(&sandbox.db()).unwrap();
     let events = event_count(&sandbox.db());
     for (folder, word) in [("Documents", "Documents folder"), ("Desktop", "Desktop folder"), ("Downloads", "Downloads folder")] {
-        let dir = sandbox.home.path().join(folder);
+        let dir = sandbox.home().join(folder);
         std::fs::create_dir_all(&dir).unwrap();
         let via_flag = install(&dir, &sandbox, &["--topic"]);
         assert_eq!(via_flag.status.code(), Some(1), "{folder}: {}", text(&via_flag));
@@ -206,7 +183,7 @@ fn documents_desktop_and_downloads_are_refused_as_a_topic() {
 fn a_broad_memory_from_an_earlier_install_is_reported_and_its_subfolders_get_their_own() {
     let sandbox = Sandbox::new();
     ops::install::ensure_store(&sandbox.db()).unwrap();
-    let documents = sandbox.home.path().join("Documents");
+    let documents = sandbox.home().join("Documents");
     std::fs::create_dir_all(&documents).unwrap();
     std::fs::write(documents.join(".thor-project"), "Documents\n").unwrap();
 
@@ -216,16 +193,13 @@ fn a_broad_memory_from_an_earlier_install_is_reported_and_its_subfolders_get_the
     assert!(text(&out).contains("It was not taken over"), "{}", text(&out));
 
     // Doctor, run in that folder, says the same plainly and never points at --topic.
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_doctor"));
-    cmd.current_dir(&documents).arg("--db").arg(sandbox.db());
-    sandbox.apply(&mut cmd);
-    let doctor = text(&cmd.output().unwrap());
+    let doctor = text(&sandbox.command(env!("CARGO_BIN_EXE_doctor")).current_dir(&documents).arg("--db").arg(sandbox.db()).output().unwrap());
     assert!(doctor.contains("this folder is too broad to be one subject"), "{doctor}");
     assert!(doctor.contains("an older setup left a hidden file named .thor-project"), "{doctor}");
     assert!(!doctor.contains("OK: this folder has its own memory, under the name 'Documents'"), "{doctor}");
     assert!(!doctor.contains("is not set up yet. Next step"), "{doctor}");
 
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     let out = install(&topic, &sandbox, &["--topic"]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(std::fs::read_to_string(topic.join(".thor-project")).unwrap().trim(), "Kitchen renovation");
@@ -243,7 +217,7 @@ fn a_broad_memory_from_an_earlier_install_is_reported_and_its_subfolders_get_the
 #[tokio::test]
 async fn a_file_check_in_a_plain_topic_folder_is_tried() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
 
     let store = EventStore::open_existing(&sandbox.db()).unwrap();
@@ -299,7 +273,7 @@ async fn a_file_check_in_a_plain_topic_folder_is_tried() {
 #[tokio::test]
 async fn the_topic_proof_note_from_agents_md_is_accepted() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
 
     let server = mcp::ThorMcpServer::new(EventStore::open_existing(&sandbox.db()).unwrap()).with_root(topic.clone());
@@ -332,7 +306,7 @@ async fn the_topic_proof_note_from_agents_md_is_accepted() {
 #[tokio::test]
 async fn the_other_example_calls_in_agents_md_are_accepted() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
     let server = mcp::ThorMcpServer::new(EventStore::open_existing(&sandbox.db()).unwrap()).with_root(topic.clone());
 
@@ -373,13 +347,10 @@ async fn the_other_example_calls_in_agents_md_are_accepted() {
 #[test]
 fn doctor_calls_a_topic_folders_working_copy_usable() {
     let sandbox = Sandbox::new();
-    let topic = sandbox.topic("Kitchen renovation");
+    let topic = topic(&sandbox, "Kitchen renovation");
     assert!(install(&topic, &sandbox, &["--topic"]).status.success());
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_doctor"));
-    cmd.current_dir(&topic).arg("--db").arg(sandbox.db());
-    sandbox.apply(&mut cmd);
-    let out = cmd.output().unwrap();
+    let out = sandbox.command(env!("CARGO_BIN_EXE_doctor")).current_dir(&topic).arg("--db").arg(sandbox.db()).output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
     let said = text(&out);
     assert!(

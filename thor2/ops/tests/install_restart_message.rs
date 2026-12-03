@@ -17,11 +17,7 @@ fn said(sandbox: &tempfile::TempDir, folder: &Path) -> String {
     let settings = sandbox.path().join(".claude").join("settings.json");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_install"));
     cmd.current_dir(folder).arg("--no-mcp").arg("--settings").arg(settings);
-    cmd.env("HOME", sandbox.path());
     cmd.in_home(sandbox.path());
-    cmd.env("LOCALAPPDATA", sandbox.path().join("localappdata"));
-    cmd.env("GIT_CONFIG_GLOBAL", sandbox.path().join(".gitconfig"));
-    cmd.env("GIT_CONFIG_NOSYSTEM", "1");
     let out = cmd.output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).to_string()

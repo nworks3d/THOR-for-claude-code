@@ -156,10 +156,13 @@ fn the_install_scripts_can_be_pointed_at_another_release_folder() {
 
 #[test]
 fn the_windows_script_checks_the_c_runtime_before_it_runs_anything() {
+    // Only code lines count: a comment or a message that names a file proves nothing about
+    // the order the script does things in.
     let text = read("install.ps1");
-    let check = text.to_lowercase().find("vcruntime140").expect("install.ps1 never looks for the C runtime");
-    let run = text.find("install.exe").expect("install.ps1 never runs install.exe");
-    assert!(check < run, "the runtime check comes after the first run of install.exe");
+    let code: Vec<String> = text.lines().filter(|l| !l.trim_start().starts_with('#')).map(str::to_lowercase).collect();
+    let check = code.iter().position(|l| l.contains("vcruntime140")).expect("install.ps1 never looks for the C runtime");
+    let run = code.iter().position(|l| l.trim_start().starts_with('&') && l.contains("install.exe")).expect("install.ps1 never runs install.exe");
+    assert!(check < run, "the runtime check (code line {}) comes after the run of install.exe (code line {})", check + 1, run + 1);
     assert!(text.contains("winget"), "install.ps1 does not print the command that installs the runtime");
 }
 
@@ -189,8 +192,8 @@ fn the_pages_name_functions_and_never_line_numbers_in_a_source_file() {
     assert!(read("thor2/ops/src/install/contract_notes.rs").contains("pub fn working_contract()"), "the function the page names is gone");
 }
 
-/// 4.6 (the owner's ruling): an update over a running install is done by renaming the
-/// running program aside, by the assistant, with the same command. The person is never
+/// An update over a running install is done by renaming the running program aside, by
+/// the assistant, with the same command. The person is never
 /// told to close Claude Code and paste a line in PowerShell, not by a page and not by
 /// the script's own messages.
 #[test]

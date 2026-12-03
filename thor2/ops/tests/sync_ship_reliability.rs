@@ -11,62 +11,21 @@
 //! `ops::ship_state::record_success` - that seam is only real once both
 //! binaries are built and run, which is what this file does.
 
+mod common;
+#[path = "common/receiver.rs"]
+mod receiver;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use receiver::{Receiver, TOKEN};
+use sandbox::Sandbox;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 use thor_core::event_store::{EventKind, EventStore};
 
-const TOKEN: &str = "test-shared-secret";
-
-/// A `sync recv` child process, killed on drop so a failing assertion never
-/// leaves a listener running past this test.
-struct Receiver(std::process::Child);
-
-impl Drop for Receiver {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// Receivers start in a line. A port picked by binding port 0 and dropping the
-/// listener is free again at once, so two tests picking at the same moment were
-/// handed the same port: the second receiver failed to bind and exited, and its
-/// test talked to the first test's receiver. Holding this lock from the pick
-/// until the receiver listens keeps the port taken before the next pick.
-static RECEIVER_START: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Start a real `sync recv` fixture receiver on a free port, backed by a fresh
-/// store at `db`, and block until it actually accepts connections - spawning
-/// a process is not instantaneous, and shipping against a receiver that has
-/// not bound yet would fail for a reason this file is not testing. `sync recv
-/// --bind` cannot report back which port it bound (it prints the literal
-/// `--bind` string, see `transport::run_receiver`), so the port is picked here
-/// and returned.
-fn start_receiver(db: &Path) -> (Receiver, u16) {
-    let _one_at_a_time = RECEIVER_START.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sync"))
-        .args(["recv", "--db"])
-        .arg(db)
-        .args(["--bind", &format!("127.0.0.1:{port}")])
-        .env("THOR_SYNC_TOKEN", TOKEN)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to start the fixture `sync recv` process");
-
-    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "the fixture receiver never started listening on {addr}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(child.try_wait().unwrap().is_none(), "the receiver exited at once: port {port} was not its own");
-    (Receiver(child), port)
+/// The clock in the unit the ship record keeps.
+fn now() -> u64 {
+    u64::try_from(thor_core::time::now_unix()).expect("the clock is after 1970")
 }
 
 /// A local store with a couple of events in it - something for `sync ship`
@@ -77,8 +36,9 @@ fn seed_shipper(db: &Path) {
     store.append_event("s", "l", "act", EventKind::FactRevised, "e1", Some(&e1.this_hash), "second").unwrap();
 }
 
-fn run_ship(db: &Path, to: &str, token: &str) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_sync"))
+fn run_ship(sandbox: &Sandbox, db: &Path, to: &str, token: &str) -> std::process::Output {
+    sandbox
+        .command(env!("CARGO_BIN_EXE_sync"))
         .args(["ship", "--db"])
         .arg(db)
         .args(["--to", to])
@@ -98,16 +58,16 @@ fn run_ship(db: &Path, to: &str, token: &str) -> std::process::Output {
 /// afterwards - never silence, and never mistaken for a success.
 #[test]
 fn a_refused_ship_exits_non_zero_with_one_clear_message_and_records_the_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let receiver_db = dir.path().join("receiver.db");
-    let shipper_db = dir.path().join("shipper.db");
+    let sandbox = Sandbox::new();
+    let receiver_db = sandbox.home().join("receiver.db");
+    let shipper_db = sandbox.home().join("shipper.db");
     seed_shipper(&shipper_db);
-    let (_receiver, port) = start_receiver(&receiver_db);
+    let (_receiver, port) = Receiver::start(&sandbox, &receiver_db, &[]);
     let to = format!("http://127.0.0.1:{port}");
 
-    let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let out = run_ship(&shipper_db, &to, "the-WRONG-token");
-    let after = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let before = now();
+    let out = run_ship(&sandbox, &shipper_db, &to, "the-WRONG-token");
+    let after = now();
 
     assert!(!out.status.success(), "a refused ship must exit non-zero, got {:?}", out.status);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -139,16 +99,16 @@ fn a_refused_ship_exits_non_zero_with_one_clear_message_and_records_the_failure(
 /// ship_line`/`doctor` have something real to read afterwards.
 #[test]
 fn a_successful_ship_records_the_last_success() {
-    let dir = tempfile::tempdir().unwrap();
-    let receiver_db = dir.path().join("receiver.db");
-    let shipper_db = dir.path().join("shipper.db");
+    let sandbox = Sandbox::new();
+    let receiver_db = sandbox.home().join("receiver.db");
+    let shipper_db = sandbox.home().join("shipper.db");
     seed_shipper(&shipper_db);
-    let (_receiver, port) = start_receiver(&receiver_db);
+    let (_receiver, port) = Receiver::start(&sandbox, &receiver_db, &[]);
     let to = format!("http://127.0.0.1:{port}");
 
-    let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let out = run_ship(&shipper_db, &to, TOKEN);
-    let after = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let before = now();
+    let out = run_ship(&sandbox, &shipper_db, &to, TOKEN);
+    let after = now();
 
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -168,22 +128,26 @@ fn a_successful_ship_records_the_last_success() {
 /// success - never confused with a refusal.
 #[test]
 fn shipping_nothing_new_is_still_a_success_and_still_updates_the_timestamp() {
-    let dir = tempfile::tempdir().unwrap();
-    let receiver_db = dir.path().join("receiver.db");
-    let shipper_db = dir.path().join("shipper.db");
+    let sandbox = Sandbox::new();
+    let receiver_db = sandbox.home().join("receiver.db");
+    let shipper_db = sandbox.home().join("shipper.db");
     seed_shipper(&shipper_db);
-    let (_receiver, port) = start_receiver(&receiver_db);
+    let (_receiver, port) = Receiver::start(&sandbox, &receiver_db, &[]);
     let to = format!("http://127.0.0.1:{port}");
 
-    let first = run_ship(&shipper_db, &to, TOKEN);
+    let first = run_ship(&sandbox, &shipper_db, &to, TOKEN);
     assert!(first.status.success(), "stderr: {}", String::from_utf8_lossy(&first.stderr));
     let first_state = ops::ship_state::read(&shipper_db).unwrap();
 
-    // A tiny sleep so a second recording (if it happens) is provably later,
-    // not just coincidentally equal.
-    std::thread::sleep(Duration::from_millis(1100));
+    // The timestamp has a resolution of one second: wait until the clock has moved on, so a
+    // second recording (if it happens) is provably later, not just coincidentally equal.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while now() <= first_state.completed_unix {
+        assert!(std::time::Instant::now() < deadline, "the clock never moved past {}", first_state.completed_unix);
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
-    let second = run_ship(&shipper_db, &to, TOKEN);
+    let second = run_ship(&sandbox, &shipper_db, &to, TOKEN);
     assert!(second.status.success(), "nothing-to-ship must still exit 0: stderr {}", String::from_utf8_lossy(&second.stderr));
     let stdout = String::from_utf8_lossy(&second.stdout);
     assert!(stdout.contains("0 applied"), "the second ship has nothing new to send: {stdout}");
@@ -191,7 +155,7 @@ fn shipping_nothing_new_is_still_a_success_and_still_updates_the_timestamp() {
     let second_state = ops::ship_state::read(&shipper_db).unwrap();
     assert!(
         second_state.completed_unix > first_state.completed_unix,
-        "a successful no-op ship must still refresh the timestamp: first {}, second {} (slept 1.1s in between)",
+        "a successful no-op ship must still refresh the timestamp: first {}, second {}",
         first_state.completed_unix,
         second_state.completed_unix
     );

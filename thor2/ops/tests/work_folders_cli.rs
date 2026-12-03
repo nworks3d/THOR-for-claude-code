@@ -5,7 +5,11 @@
 //! throwaway home folder.
 
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
 use common::InHome;
+use sandbox::Sandbox;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,11 +19,7 @@ fn install(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_install"))
         .current_dir(repo.path())
         .args(args)
-        .env("HOME", home)
         .in_home(home)
-        .env("LOCALAPPDATA", home.join("localappdata"))
-        .env("GIT_CONFIG_GLOBAL", home.join(".gitconfig"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap()
 }
@@ -153,7 +153,7 @@ fn the_flags_do_not_mix_with_another_set_option_and_the_help_names_them() {
     let mixed = install(home.path(), &["--set-tools-folder", &tools.display().to_string(), "--set-plan", "max", "--db", &db]);
     assert_eq!(mixed.status.code(), Some(2), "{}", text(&mixed.stderr));
     assert!(!settings_file(home.path()).exists());
-    let help = Command::new(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
+    let help = Sandbox::new().command(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
     let help = text(&help.stdout);
     assert!(help.contains("--set-temp-folder") && help.contains("--set-tools-folder"), "{help}");
 }
@@ -167,9 +167,6 @@ fn doctor(home: &Path) -> String {
         .arg("--db")
         .arg(db_of(home))
         .in_home(home)
-        .env("HOME", home)
-        .env("LOCALAPPDATA", home.join("localappdata"))
-        .env("THOR_SCHTASKS_XML", home.join("tasks.xml"))
         .output()
         .unwrap();
     text(&out.stdout)

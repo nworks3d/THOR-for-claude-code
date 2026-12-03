@@ -6,66 +6,47 @@
 //! "off" the notes are not selected in that project.
 
 mod common;
-use common::InHome;
+#[path = "common/git.rs"]
+mod git;
+#[path = "common/layout.rs"]
+mod layout;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use thor_core::event_store::EventStore;
 
 const OLD_TEXT: &str = "If the project keeps a CHANGELOG, add a line for every user-visible change in the same commit, and bump the version when releases are versioned. Create a changelog only if the owner said yes to first-session item 12; else keep what exists. Re-read the README for claims made untrue.";
 const QUESTION_START: &str = "Shall I keep a changelog and version numbers for this project?";
 
-struct Sandbox {
-    home: tempfile::TempDir,
+fn run(sandbox: &Sandbox, cwd: &Path, args: &[&str]) -> Output {
+    sandbox.command(env!("CARGO_BIN_EXE_install")).current_dir(cwd).args(args).output().unwrap()
 }
 
-impl Sandbox {
-    fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
-    }
-    fn db(&self) -> PathBuf {
-        self.home.path().join("localappdata").join("thor2").join("thor.db")
-    }
-    fn run(&self, cwd: &Path, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_install"))
-            .current_dir(cwd)
-            .args(args)
-            .env("HOME", self.home.path())
-            .in_home(self.home.path())
-            .env("LOCALAPPDATA", self.home.path().join("localappdata"))
-            .env("GIT_CONFIG_GLOBAL", self.home.path().join(".gitconfig"))
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap()
-    }
-    fn db_args<'a>(&self, db: &'a str, rest: &[&'a str]) -> Vec<&'a str> {
-        let mut v = rest.to_vec();
-        v.extend(["--db", db]);
-        v
-    }
+fn db_args<'a>(db: &'a str, rest: &[&'a str]) -> Vec<&'a str> {
+    let mut v = rest.to_vec();
+    v.extend(["--db", db]);
+    v
 }
 
 fn said(out: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
-fn git(repo: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(repo).args(args).output().expect("git must be on PATH");
-    assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
-}
-
-fn git_repo(parent: &Path, name: &str) -> PathBuf {
+fn git_repo(sandbox: &Sandbox, parent: &Path, name: &str) -> PathBuf {
     let dir = parent.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    git(&dir, &["init", "--quiet"]);
+    sandbox.git_ok(&dir, &["init", "--quiet"]);
     let hooks = parent.join("no-hooks");
     std::fs::create_dir_all(&hooks).unwrap();
-    git(&dir, &["config", "core.hooksPath", &hooks.display().to_string()]);
-    git(&dir, &["config", "user.email", "test@example.invalid"]);
-    git(&dir, &["config", "user.name", "install cli tests"]);
+    sandbox.git_ok(&dir, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    sandbox.git_ok(&dir, &["config", "user.email", "test@example.invalid"]);
+    sandbox.git_ok(&dir, &["config", "user.name", "install cli tests"]);
     std::fs::write(dir.join("main.rs"), "fn main() {}\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "--quiet", "-m", "initial"]);
+    sandbox.git_ok(&dir, &["add", "-A"]);
+    sandbox.git_ok(&dir, &["commit", "--quiet", "-m", "initial"]);
     dir
 }
 
@@ -76,9 +57,9 @@ fn git_repo(parent: &Path, name: &str) -> PathBuf {
 fn during_the_first_install_the_welcome_carries_the_question_and_the_installer_asks_nothing() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let repo = git_repo(base.path(), "demo-shop");
+    let repo = git_repo(&sandbox, base.path(), "demo-shop");
 
-    let first = sandbox.run(&repo, &["--no-mcp"]);
+    let first = run(&sandbox, &repo, &["--no-mcp"]);
     assert!(first.status.success(), "{}", said(&first));
     let text = said(&first);
     assert!(!text.contains("ONE QUESTION FOR THE PERSON") && !text.contains(QUESTION_START), "{text}");
@@ -90,12 +71,12 @@ fn during_the_first_install_the_welcome_carries_the_question_and_the_installer_a
 fn the_first_registration_of_a_later_git_project_asks_and_a_second_run_does_not() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let repo = git_repo(base.path(), "demo-shop");
+    let repo = git_repo(&sandbox, base.path(), "demo-shop");
     // A memory whose first session is long over: no setup note waits in it.
     std::fs::create_dir_all(sandbox.db().parent().unwrap()).unwrap();
     ops::install::ensure_store(&sandbox.db()).unwrap();
 
-    let first = sandbox.run(&repo, &["--no-mcp"]);
+    let first = run(&sandbox, &repo, &["--no-mcp"]);
     assert!(first.status.success(), "{}", said(&first));
     let text = said(&first);
     assert!(text.contains("ONE QUESTION FOR THE PERSON about 'demo-shop'"), "{text}");
@@ -103,7 +84,7 @@ fn the_first_registration_of_a_later_git_project_asks_and_a_second_run_does_not(
     assert!(text.contains("a fault is found much faster") && text.contains("saves effort and cost"), "both reasons come with the question: {text}");
     assert!(text.contains("--set-changelog-flow on") && text.contains("--set-changelog-flow off"), "{text}");
 
-    let second = sandbox.run(&repo, &["--no-mcp"]);
+    let second = run(&sandbox, &repo, &["--no-mcp"]);
     assert!(second.status.success(), "{}", said(&second));
     assert!(!said(&second).contains(QUESTION_START), "a second run must not ask again: {}", said(&second));
 }
@@ -112,13 +93,13 @@ fn the_first_registration_of_a_later_git_project_asks_and_a_second_run_does_not(
 fn an_answer_on_record_means_the_question_is_not_printed() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let shop = git_repo(base.path(), "demo-shop");
-    let blog = git_repo(base.path(), "demo-blog");
+    let shop = git_repo(&sandbox, base.path(), "demo-shop");
+    let blog = git_repo(&sandbox, base.path(), "demo-blog");
     // The memory exists once the first run made it; the blog is answered before it is registered.
-    let first = sandbox.run(&shop, &["--no-mcp"]);
+    let first = run(&sandbox, &shop, &["--no-mcp"]);
     assert!(first.status.success(), "{}", said(&first));
     serve::changelog_flow::set(&sandbox.db(), "demo-blog", false).unwrap();
-    let after = sandbox.run(&blog, &["--no-mcp"]);
+    let after = run(&sandbox, &blog, &["--no-mcp"]);
     assert!(after.status.success(), "{}", said(&after));
     assert!(said(&after).contains("recorded this project, 'demo-blog'"), "it was a first registration: {}", said(&after));
     assert!(!said(&after).contains(QUESTION_START), "{}", said(&after));
@@ -130,7 +111,7 @@ fn a_topic_folder_is_never_asked() {
     let base = tempfile::tempdir().unwrap();
     let plain = base.path().join("kitchen-renovation");
     std::fs::create_dir_all(&plain).unwrap();
-    let out = sandbox.run(&plain, &["--no-mcp", "--topic"]);
+    let out = run(&sandbox, &plain, &["--no-mcp", "--topic"]);
     assert!(out.status.success(), "{}", said(&out));
     assert!(!said(&out).contains(QUESTION_START), "{}", said(&out));
     assert!(!said(&out).contains("changelog"), "{}", said(&out));
@@ -140,22 +121,22 @@ fn a_topic_folder_is_never_asked() {
 fn the_answer_is_recorded_per_project_read_back_and_a_repeat_changes_nothing() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let shop = git_repo(base.path(), "demo-shop");
-    let blog = git_repo(base.path(), "demo-blog");
-    let first = sandbox.run(&shop, &["--no-mcp"]);
+    let shop = git_repo(&sandbox, base.path(), "demo-shop");
+    let blog = git_repo(&sandbox, base.path(), "demo-blog");
+    let first = run(&sandbox, &shop, &["--no-mcp"]);
     assert!(first.status.success(), "{}", said(&first));
     let db = sandbox.db();
     let db_s = db.display().to_string();
 
-    let off = sandbox.run(&shop, &sandbox.db_args(&db_s, &["--set-changelog-flow", "off"]));
+    let off = run(&sandbox, &shop, &db_args(&db_s, &["--set-changelog-flow", "off"]));
     assert!(off.status.success(), "{}", said(&off));
     assert!(said(&off).contains("OFF for 'demo-shop'"), "{}", said(&off));
     assert_eq!(serve::changelog_flow::answer(&db, "demo-shop"), Some(false));
     assert_eq!(serve::changelog_flow::answer(&db, "demo-blog"), None, "another project is not touched");
 
-    let again = sandbox.run(&shop, &sandbox.db_args(&db_s, &["--set-changelog-flow", "off"]));
+    let again = run(&sandbox, &shop, &db_args(&db_s, &["--set-changelog-flow", "off"]));
     assert!(said(&again).contains("already the answer"), "{}", said(&again));
-    let on_blog = sandbox.run(&blog, &sandbox.db_args(&db_s, &["--set-changelog-flow", "on"]));
+    let on_blog = run(&sandbox, &blog, &db_args(&db_s, &["--set-changelog-flow", "on"]));
     assert!(on_blog.status.success(), "{}", said(&on_blog));
     assert!(said(&on_blog).contains("ON for 'demo-blog'") && said(&on_blog).contains("0.1.0"), "{}", said(&on_blog));
     assert_eq!(serve::changelog_flow::answer(&db, "demo-blog"), Some(true));
@@ -164,9 +145,9 @@ fn the_answer_is_recorded_per_project_read_back_and_a_repeat_changes_nothing() {
     // Not a code project, and not a word it knows: refused, nothing written.
     let plain = base.path().join("notes");
     std::fs::create_dir_all(&plain).unwrap();
-    let refused = sandbox.run(&plain, &sandbox.db_args(&db_s, &["--set-changelog-flow", "on"]));
+    let refused = run(&sandbox, &plain, &db_args(&db_s, &["--set-changelog-flow", "on"]));
     assert!(!refused.status.success() && said(&refused).contains("REFUSED"), "{}", said(&refused));
-    let bad = sandbox.run(&shop, &sandbox.db_args(&db_s, &["--set-changelog-flow", "maybe"]));
+    let bad = run(&sandbox, &shop, &db_args(&db_s, &["--set-changelog-flow", "maybe"]));
     assert!(!bad.status.success(), "{}", said(&bad));
 }
 
@@ -234,7 +215,7 @@ fn the_release_notes_arrive_at_a_tag_and_a_release_and_no_place_holds_more_than_
 fn an_older_memory_gets_the_flow_notes_when_the_answer_is_yes() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let repo = git_repo(base.path(), "demo-shop");
+    let repo = git_repo(&sandbox, base.path(), "demo-shop");
     let db = sandbox.db();
     std::fs::create_dir_all(db.parent().unwrap()).unwrap();
     ops::install::ensure_store(&db).unwrap();
@@ -247,7 +228,7 @@ fn an_older_memory_gets_the_flow_notes_when_the_answer_is_yes() {
         model::store::declare(&mut store, "s", "l", "a", &old).unwrap();
     }
     let db_s = db.display().to_string();
-    let on = sandbox.run(&repo, &sandbox.db_args(&db_s, &["--set-changelog-flow", "on"]));
+    let on = run(&sandbox, &repo, &db_args(&db_s, &["--set-changelog-flow", "on"]));
     assert!(on.status.success(), "{}", said(&on));
     let text = said(&on);
     assert!(text.contains("rewrote the note 'changelog-with-every-user-visible-change'"), "{text}");
@@ -264,7 +245,7 @@ fn an_older_memory_gets_the_flow_notes_when_the_answer_is_yes() {
     let events_before = store.get_all_events().unwrap().len();
     drop(store);
 
-    let again = sandbox.run(&repo, &sandbox.db_args(&db_s, &["--set-changelog-flow", "on"]));
+    let again = run(&sandbox, &repo, &db_args(&db_s, &["--set-changelog-flow", "on"]));
     assert!(again.status.success(), "{}", said(&again));
     assert!(said(&again).contains("already the answer"), "{}", said(&again));
     assert_eq!(EventStore::open_read_only(&db).unwrap().get_all_events().unwrap().len(), events_before, "a second run writes nothing");
@@ -274,7 +255,7 @@ fn an_older_memory_gets_the_flow_notes_when_the_answer_is_yes() {
 fn a_commit_note_the_owner_changed_by_hand_is_left_alone() {
     let sandbox = Sandbox::new();
     let base = tempfile::tempdir().unwrap();
-    let repo = git_repo(base.path(), "demo-shop");
+    let repo = git_repo(&sandbox, base.path(), "demo-shop");
     let db = sandbox.db();
     std::fs::create_dir_all(db.parent().unwrap()).unwrap();
     ops::install::ensure_store(&db).unwrap();
@@ -285,7 +266,7 @@ fn a_commit_note_the_owner_changed_by_hand_is_left_alone() {
         model::store::declare(&mut store, "s", "l", "a", &mine).unwrap();
     }
     let db_s = db.display().to_string();
-    let on = sandbox.run(&repo, &sandbox.db_args(&db_s, &["--set-changelog-flow", "on"]));
+    let on = run(&sandbox, &repo, &db_args(&db_s, &["--set-changelog-flow", "on"]));
     assert!(on.status.success(), "{}", said(&on));
     assert!(said(&on).contains("left the note 'changelog-with-every-user-visible-change' as it is"), "{}", said(&on));
     let store = EventStore::open_read_only(&db).unwrap();

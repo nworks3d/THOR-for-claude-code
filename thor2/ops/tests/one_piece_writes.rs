@@ -13,12 +13,12 @@
 //! WHAT IS PROVED HERE. (1) a reader never sees half a file while it is replaced;
 //! (2) the settings and the state file come out byte for byte as the recipe gives, byte-order
 //! mark and trailing newline included (the exact text is written out below, so a
-//! change of the recipe shows); (3) the functions that hold these writes name no bare
-//! `fs::write`, which is how a later edit would put the window back.
+//! change of the recipe shows); (3) no production code of `ops` or `core` holds a bare
+//! `fs::write` or `fs::copy`, which is how a later edit would put the window back.
 
 use ops::install::{install_hooks_as, install_tool_server, write_in_one_piece, HookSpec};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -194,40 +194,78 @@ fn switching_the_backup_off_rewrites_the_settings_with_the_bom_and_line_endings_
     }
 }
 
-fn source(relative: &str) -> String {
-    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+/// Every Rust file under `dir`, with the text it holds as production code: what comes before its
+/// `#[cfg(test)]` module, without the comment lines.
+/// A file that only holds tests: a `tests` folder, `tests.rs` or a name ending in `_tests.rs`.
+fn is_test_source(path: &Path) -> bool {
+    let slashed = path.to_string_lossy().replace('\\', "/");
+    let name = slashed.rsplit('/').next().unwrap_or_default();
+    slashed.contains("/tests/") || name == "tests.rs" || name.ends_with("_tests.rs")
 }
 
-/// The text of the top-level function `name`: from `fn name(` to the first line that is just `}`.
-fn function(source: &str, name: &str) -> String {
-    let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no function {name}"));
-    let rest = &source[start..];
-    let end = rest.find("\n}\n").unwrap_or_else(|| panic!("{name} never ends"));
-    rest[..end].to_string()
+/// True when the item after a `#[cfg(test)]` is an inline block (`mod tests {`), as against a
+/// declaration of a file (`mod tests;`) with production code below it.
+fn opens_a_block(after: &[&str]) -> bool {
+    after.iter().find(|line| !line.trim_start().starts_with("#[")).is_some_and(|line| line.trim_end().ends_with('{'))
 }
+
+fn production_code(dir: &Path, out: &mut Vec<(String, Vec<(usize, String)>)>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            production_code(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") && !is_test_source(&path) {
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            let lines: Vec<&str> = text.lines().collect();
+            let end = lines.iter().enumerate().position(|(at, line)| line.trim() == "#[cfg(test)]" && opens_a_block(&lines[at + 1..])).unwrap_or(lines.len());
+            let code: Vec<(usize, String)> = lines[..end]
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| !line.trim_start().starts_with("//"))
+                .map(|(at, line)| (at + 1, line.to_string()))
+                .collect();
+            out.push((path.to_string_lossy().replace('\\', "/"), code));
+        }
+    }
+}
+
+/// The bare writes and copies production code may hold, each as (file, the text of the line,
+/// why it is no replacement of a file that is in use). None of them writes over a file somebody
+/// reads: the first is the temporary file that `write_in_one_piece` renames into place, the second
+/// is the staging copy a pull swaps in afterwards, the third copies a file to a place where nothing
+/// is yet, after a rename failed.
+const NOT_A_REPLACEMENT: [(&str, &str, &str); 3] = [
+    ("core/src/file_write.rs", "std::fs::write(&temp, contents)?;", "the temporary file that is renamed over the target"),
+    ("ops/src/pull.rs", "std::fs::copy(db, staged)", "the staging copy that a pull swaps in when it is done"),
+    ("ops/src/tidy.rs", "std::fs::copy(from, to)?;", "a move across drives into a place where nothing is, checked and undone when it does not match"),
+];
 
 #[test]
-fn the_functions_that_replace_a_whole_file_hold_no_bare_write_any_more() {
-    let guarded: [(&str, &[&str]); 11] = [
-        ("src/githooks.rs", &["install_git_hooks"]),
-        ("src/install/store_and_rulebook.rs", &["seed_response_rulebook"]),
-        ("src/install/eval_command.rs", &["seed_eval_command", "write_eval_routine_record"]),
-        ("src/install/hooks.rs", &["backup_once", "install_hooks_as"]),
-        ("src/install/tool_server.rs", &["install_tool_server"]),
-        ("src/install/project_marker.rs", &["write_project_marker"]),
-        ("src/uninstall.rs", &["remove_hooks", "remove_thor_tool_server"]),
-        ("src/backup_setup.rs", &["remove_backup_hook"]),
-        ("src/pull.rs", &["carry_rulebook", "restore_rulebook", "install_rulebook"]),
-        ("src/tidy.rs", &["save_log"]),
-        ("../core/src/backup/export.rs", &["export_segments"]),
-    ];
-    for (file, names) in guarded {
-        let text = source(file);
-        for name in names {
-            let body = function(&text, name);
-            assert!(!body.contains("fs::write("), "{file}: {name} replaces a file with a bare fs::write again");
-            assert!(!body.contains("fs::copy("), "{file}: {name} replaces a file with a bare fs::copy again");
+fn no_production_code_of_ops_or_core_replaces_a_file_with_a_bare_write_or_copy() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    production_code(&manifest.join("src"), &mut files);
+    production_code(&manifest.join("..").join("core").join("src"), &mut files);
+    assert!(files.iter().any(|(path, _)| path.ends_with("ops/src/install/hooks.rs")), "the scan found no source of ops");
+    assert!(files.iter().any(|(path, _)| path.ends_with("core/src/backup/export.rs")), "the scan found no source of core");
+
+    let mut found = Vec::new();
+    let mut used = [false; NOT_A_REPLACEMENT.len()];
+    for (path, code) in &files {
+        for (line, text) in code {
+            if !(text.contains("fs::write(") || text.contains("fs::copy(")) {
+                continue;
+            }
+            let allowed = NOT_A_REPLACEMENT.iter().position(|(file, fragment, _)| path.ends_with(file) && text.contains(fragment));
+            match allowed {
+                Some(at) => used[at] = true,
+                None => found.push(format!("{path}:{line}: {}", text.trim())),
+            }
         }
+    }
+    assert!(found.is_empty(), "these lines replace a file in more than one step; use write_in_one_piece:\n{}", found.join("\n"));
+    for (at, (file, fragment, why)) in NOT_A_REPLACEMENT.iter().enumerate() {
+        assert!(used[at], "{file} no longer holds `{fragment}` ({why}): remove it from NOT_A_REPLACEMENT");
+        assert!(why.split_whitespace().count() >= 5, "the reason for {file} must be a real sentence");
     }
 }

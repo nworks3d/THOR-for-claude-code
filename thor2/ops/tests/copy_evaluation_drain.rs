@@ -12,76 +12,38 @@
 //! report says why; a report whose attestation has not come yet is held, not
 //! lost, and not counted.
 
+mod common;
+#[path = "common/receiver.rs"]
+mod receiver;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use receiver::{Receiver, TOKEN};
+use sandbox::Sandbox;
 use serde_json::json;
 use serve::copy_eval::{self, CopyAttestation};
-use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 use thor_core::inbox::{self, InboxOp};
 
-const TOKEN: &str = "test-shared-secret";
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
 const TEXT: &str = "Judged the three notes I used; one was stale and is retracted.";
 
-struct Receiver(std::process::Child);
-
-impl Drop for Receiver {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// Fixtures start in a line: a port picked by binding port 0 and dropping the
-/// listener is free again at once, so two tests picking at the same moment were
-/// handed the SAME port. The second receiver then failed to bind and exited
-/// while its test's readiness probe connected to the first test's receiver, and
-/// the drain read another fixture's inbox (seen as `cap-a` in a test that never
-/// queued it). Holding this lock from the pick until the receiver listens keeps
-/// the port taken before the next test may pick.
-static RECEIVER_START: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Start a real `sync recv` on a free port and return it with that port, once
-/// it actually listens.
-fn start_receiver(db: &Path, inbox: &Path) -> (Receiver, u16) {
-    let _one_at_a_time = RECEIVER_START.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sync"))
-        .args(["recv", "--db"])
-        .arg(db)
-        .args(["--bind", &format!("127.0.0.1:{port}"), "--inbox"])
-        .arg(inbox)
-        .env("THOR_SYNC_TOKEN", TOKEN)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("start the fixture receiver");
-    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err() {
-        assert!(std::time::Instant::now() < deadline, "the receiver never listened");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(child.try_wait().unwrap().is_none(), "the receiver exited at once: port {port} was not its own");
-    (Receiver(child), port)
-}
-
 struct Fixture {
-    _dir: tempfile::TempDir,
-    main: std::path::PathBuf,
-    inbox: std::path::PathBuf,
+    sandbox: Sandbox,
+    main: PathBuf,
+    inbox: PathBuf,
     _receiver: Receiver,
     base: String,
 }
 
 fn fixture() -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let main = dir.path().join("main.db");
+    let sandbox = Sandbox::new();
+    let main = sandbox.home().join("main.db");
     drop(EventStore::new(&main).unwrap());
-    let inbox = dir.path().join("inbox.jsonl");
-    let (receiver, port) = start_receiver(&dir.path().join("replica.db"), &inbox);
-    Fixture { _dir: dir, main, inbox, _receiver: receiver, base: format!("http://127.0.0.1:{port}") }
+    let inbox = sandbox.home().join("inbox.jsonl");
+    let (receiver, port) = Receiver::start(&sandbox, &sandbox.home().join("replica.db"), &["--inbox".as_ref(), inbox.as_os_str()]);
+    Fixture { sandbox, main, inbox, _receiver: receiver, base: format!("http://127.0.0.1:{port}") }
 }
 
 fn report_op(capture: &str, text: &str) -> InboxOp {
@@ -122,7 +84,9 @@ fn attestation(capture: &str, text: &str) -> CopyAttestation {
 }
 
 fn drain(f: &Fixture) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_sync"))
+    let out = f
+        .sandbox
+        .command(env!("CARGO_BIN_EXE_sync"))
         .args(["drain", "--db"])
         .arg(&f.main)
         .args(["--from", &f.base])

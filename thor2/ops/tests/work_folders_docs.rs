@@ -4,8 +4,12 @@
 //! the keys the pages name are the ones the code reads, and the part of the
 //! README a first-timer follows holds the whole way through.
 
+mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::Sandbox;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -37,7 +41,7 @@ fn every_page_names_both_options() {
 
 #[test]
 fn the_options_the_pages_name_exist_in_the_installers_help() {
-    let help = Command::new(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
+    let help = Sandbox::new().command(env!("CARGO_BIN_EXE_install")).arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout).to_string();
     for flag in ["--set-temp-folder", "--set-tools-folder"] {
         assert!(help.contains(flag), "install --help has no {flag}");
