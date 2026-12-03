@@ -224,6 +224,23 @@ mod tests {
         assert_eq!(readable.never_fired_text(), "0");
     }
 
+    /// The notes read fine and only the delivery log does not: the never-fired count is then
+    /// named as unknown, never 0.
+    #[test]
+    fn an_unreadable_delivery_log_is_named_instead_of_counted_as_zero() {
+        let mut db = EventStore::in_memory().unwrap();
+        store::declare(&mut db, "s", "l", "a", &item("r1", Kind::Rule)).unwrap();
+        db.append_event("s", "l", "hook", thor_core::event_store::EventKind::ItemServed, "r1", None, "{}").unwrap();
+        // The newest event no longer reads as an event kind: the projection of the notes is still
+        // current, but the whole-log read of the deliveries fails.
+        db.conn_mut().execute_batch("UPDATE event SET kind = 'not-a-kind' WHERE seq = (SELECT MAX(seq) FROM event)").unwrap();
+        let status = store_status(&db).unwrap();
+        assert!(status.delivery_log_error.is_some());
+        assert!(status.never_fired_text().contains("could not be checked"), "{}", status.never_fired_text());
+        let readable = store_status(&EventStore::in_memory().unwrap()).unwrap();
+        assert_eq!(readable.never_fired_text(), "0");
+    }
+
     #[test]
     fn each_declared_item_is_counted_under_its_own_kind_only() {
         let mut db = EventStore::in_memory().unwrap();

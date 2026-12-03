@@ -43,14 +43,29 @@ fn text_of(out: &Option<HookOutput>) -> String {
 // dropped event table empty, which is a different failure than a log that cannot be read.
 
 #[test]
-fn a_pre_tool_use_call_is_refused_while_the_memory_cannot_be_read() {
+fn a_pre_tool_use_call_goes_through_with_a_loud_warning_while_the_memory_cannot_be_read() {
     let dir = tempfile::tempdir().unwrap();
     let db = broken_memory(dir.path());
     let call = serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": "echo hello" } });
     let out = hook_once(&db, Some(payload("PreToolUse", "s-pre", dir.path(), call)), "probe", true);
-    let text = text_of(&out);
-    assert!(text.contains("could not read its memory"), "the call must be refused with the reason, got {text}");
-    assert!(text.contains("\"block\""), "a refusal, not a note: {text}");
+    let Some(HookOutput::ContextWithNotice { block, notice, .. }) = out else { panic!("expected a warning, got {out:?}") };
+    assert!(block.contains("no rule was checked for this call"), "{block}");
+    assert!(block.contains("doctor"), "the assistant is told what to do: {block}");
+    assert!(notice.contains("cannot read its memory"), "the person gets one plain sentence: {notice}");
+    assert!(!notice.contains("doctor") && !notice.contains(".db"), "no command and no path for the person: {notice}");
+}
+
+#[test]
+fn the_person_hears_it_once_per_session_and_the_assistant_at_every_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("t.db");
+    EventStore::new(&db).unwrap();
+    let said = |session: &str| hook_pre_tool::warn_memory_unreadable(None, "no such table: event", &db, session, "PreToolUse", false);
+    assert!(matches!(said("s-1"), Some(HookOutput::ContextWithNotice { .. })), "the first call tells the person");
+    let second = said("s-1");
+    let Some(HookOutput::Context { block, .. }) = second else { panic!("expected context only, got {second:?}") };
+    assert!(block.contains("no rule was checked for this call"), "the assistant hears it at every call: {block}");
+    assert!(matches!(said("s-2"), Some(HookOutput::ContextWithNotice { .. })), "a new session tells the person again");
 }
 
 #[test]

@@ -46,20 +46,6 @@ pub fn pre_tool_in(
     judged
 }
 
-/// What a call is refused with while the memory cannot be read: the guard has no rules to judge
-/// by, and a call let through "because no rule objects" would be the rules silently gone. It
-/// names no rule, so the owner's own words cannot yield it (`owner_asked::can_yield`).
-fn unreadable_memory_verdict(failure: &str, tool_name: &str) -> Verdict {
-    Verdict {
-        rule_id: None,
-        target: tool_name.to_string(),
-        repeat: None,
-        reason: format!(
-            "THOR could not read its memory ({failure}), so it cannot check this call against the rules and refuses it. Nothing was done. Nothing is needed from the person to retry: the call goes through again as soon as the memory can be read."
-        ),
-    }
-}
-
 pub(crate) fn judged_in(
     live: &Live,
     tool_name: &str,
@@ -70,9 +56,9 @@ pub(crate) fn judged_in(
     owner: Option<absent_guard::OwnerWords>,
 ) -> Judgement {
     let mut judged = judged_by_rules(live, tool_name, tool_input, project, root, cwd, owner);
-    if let Some(failure) = live.read_failure() {
-        judged.verdict = Some(unreadable_memory_verdict(&failure, tool_name));
-    }
+    // No rule could be read, so none was checked: the call is not refused (only a rule whose
+    // check ran may refuse), and the caller says so (`Judgement::unreadable`).
+    judged.unreadable = live.read_failure();
     judged
 }
 
@@ -223,7 +209,7 @@ pub(crate) fn file_write_in(
         },
         false => Pools::default(),
     };
-    Judgement { verdict, pools }
+    Judgement { verdict, pools, unreadable: None }
 }
 
 /// The command guard (see `absent_guard`'s module doc comment, "THE COMMAND
@@ -303,7 +289,7 @@ pub(crate) fn tool_in(live: &Live, tool: &str, project: Option<&str>, tool_input
         repeat: Some(RepeatKey::Command(absent_guard::attempt_key(&anchor, Some(tool)))),
         reason,
     });
-    Judgement { verdict, pools: Pools::default() }
+    Judgement { verdict, pools: Pools::default(), unreadable: None }
 }
 
 pub(crate) fn command_in(
@@ -357,6 +343,7 @@ pub(crate) fn command_in(
                 repeat: None,
             }),
             pools: Pools::default(),
+            unreadable: None,
         };
     }
 
@@ -379,10 +366,10 @@ pub(crate) fn command_in(
         },
     );
     if !live.keeps_pools() {
-        return Judgement { verdict, pools: Pools::default() };
+        return Judgement { verdict, pools: Pools::default(), unreadable: None };
     }
     let pool = CommandPool { command: command.to_string(), items: owned(items), segments: call.segments.clone() };
-    Judgement { verdict, pools: Pools { file: None, command: Some(pool) } }
+    Judgement { verdict, pools: Pools { file: None, command: Some(pool) }, unreadable: None }
 }
 
 /// The conditional guard, and the only arm that catches an OMISSION: a live

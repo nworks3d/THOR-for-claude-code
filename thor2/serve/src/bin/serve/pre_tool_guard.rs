@@ -89,8 +89,10 @@ pub(crate) fn pre_tool_guard_block(
     tool_use_id: Option<&str>,
     owner: Option<serve::absent_guard::OwnerWords>,
     quoted_in: Option<&Value>,
+    unreadable: &mut Option<String>,
 ) -> Option<String> {
     let judgement = guard_verdict::pre_tool(store, tool_name, tool_input, project, root, cwd, owner);
+    *unreadable = judgement.unreadable.clone();
     if let Some(file) = &judgement.pools.file {
         record_absent_guard_staleness(store, db_path, &file.location, &file.ranked, &file.file_path, root);
     }
