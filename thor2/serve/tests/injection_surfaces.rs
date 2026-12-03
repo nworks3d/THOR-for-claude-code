@@ -1,7 +1,7 @@
-//! The three promises to the owner (CONTRACT.md / the workspace design
-//! note), each proven against the real library, combining all three
-//! injection surfaces in one place so no single surface's own unit tests can
-//! hide an overlap between them:
+//! The promises to the owner about what reaches an injection surface (CONTRACT.md
+//! and the workspace design note), each proven against the real library,
+//! combining all three injection surfaces in one place so no single surface's own
+//! unit tests can hide an overlap between them:
 //!
 //! - `a_report_never_appears_on_any_injection_surface` - a Report is archive;
 //!   it must never reach session start, the moment surface, or the prompt
@@ -23,6 +23,9 @@ use model::store;
 use serve::input::ServeInput;
 use serve::{live, prompt, rank, render, session_start};
 use thor_core::event_store::EventStore;
+
+/// A date no test run reaches, so a Report with it is live for as long as the test can run.
+const FAR_FUTURE: &str = "2099-01-01";
 
 fn rule_always(id: &str) -> Item {
     Item {
@@ -70,7 +73,7 @@ fn tempting_report(id: &str) -> Item {
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec!["push".to_string(), "always".to_string()],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE.to_string()),
         key: None,
         falsifier: None,
         check: None,
@@ -163,7 +166,7 @@ fn adding_five_hundred_archive_items_changes_no_injection_block_at_all() {
             severity: None,
             project: Some("test-project".to_string()),
             tags: vec!["push".to_string(), "always".to_string(), format!("tag-{i}")],
-            expires: if i % 2 == 0 { Some("2027-01-01".to_string()) } else { None },
+            expires: if i % 2 == 0 { Some(FAR_FUTURE.to_string()) } else { None },
             key: None,
             falsifier: None,
             check: None,

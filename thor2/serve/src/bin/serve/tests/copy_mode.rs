@@ -65,7 +65,19 @@ fn fixture(copy: bool) -> Fixture {
     if copy {
         thor_core::copy_mode::write_marker(&db, &Default::default()).unwrap();
     }
+    point_the_home_at(dir.path());
     Fixture { _dir: dir, db, root }
+}
+
+/// The hooks run in this process, so what they read of the machine (the home folder, the
+/// Claude Code settings, the scheduled tasks) is read from `home`, an empty folder, and
+/// never from the real profile. A folder that is gone reads as empty too.
+fn point_the_home_at(home: &Path) {
+    for name in ["USERPROFILE", "HOME"] {
+        std::env::set_var(name, home);
+    }
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::set_var("THOR_SCHTASKS_XML", home.join("no-scheduled-tasks.xml"));
 }
 
 /// (event count, chain tip, the store file's bytes)
@@ -113,8 +125,8 @@ fn run_session(f: &Fixture) -> (String, bool) {
     (block, refused)
 }
 
-/// Why: a laptop's hooks appended to its copy of the
-/// log and forked the chain from the main machine's.
+/// A laptop's hooks must not append to its copy of the
+/// log, which would fork the chain from the main machine's.
 #[test]
 fn a_full_session_on_a_copy_leaves_the_store_byte_for_byte_and_keeps_its_telemetry_beside_it() {
     let f = fixture(true);

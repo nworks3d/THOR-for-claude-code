@@ -13,6 +13,9 @@ use named::named;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/not_blocked.rs"]
+mod not_blocked;
+use not_blocked::assert_not_blocked;
 #[path = "common/write_payload.rs"]
 mod write_payload;
 use write_payload::write_payload;
@@ -32,21 +35,6 @@ fn edit_payload(session_id: &str, cwd: &Path, file_path: &Path, old_string: &str
         },
     })
     .to_string()
-}
-
-/// `out` must not be a block decision. NOT the same as "must be empty" - see
-/// `absent_check_guard.rs`'s own twin of this helper for why: the touched
-/// file may still carry the same item as an ordinary `Target` binding, which
-/// the pre-existing informational surface (surface 2) renders as context
-/// regardless of this guard. Only a real `{"decision":"block", ...}` counts
-/// as this guard (or anything else) actually blocking the call.
-fn assert_not_blocked(out: &str) {
-    if out.trim().is_empty() {
-        return;
-    }
-    let v: serde_json::Value =
-        serde_json::from_str(out).unwrap_or_else(|e| panic!("expected valid JSON or empty output, got a parse error {e}: {out}"));
-    assert_ne!(v.get("decision"), Some(&serde_json::Value::String("block".to_string())), "must not be a block decision: {out}");
 }
 
 /// A real store with one live Rule anchored to the DIRECTORY `frozen`
@@ -77,10 +65,9 @@ fn fixture_with_frozen_directory_rule(dir: &Path) -> std::path::PathBuf {
     db
 }
 
-/// THE REALISTIC CASE, END TO END: a rule anchored to a protected directory,
-/// and a real `Write` tool call whose target file lives inside it, is
-/// blocked - through the real compiled binary, not a unit-level call into
-/// the guard's own pure functions.
+/// A rule anchored to a protected directory, and a real `Write` tool call whose
+/// target file lives inside it, is blocked - through the real compiled binary,
+/// not a unit-level call into the guard's own pure functions.
 #[test]
 fn a_write_inside_a_protected_directory_is_blocked_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
@@ -128,17 +115,12 @@ fn a_write_outside_the_protected_directory_is_never_blocked() {
     assert_not_blocked(&out);
 }
 
-/// Why: and it was a documented one: this test does not
-/// assert that an identical repeat into a frozen directory went THROUGH,
-/// because the content arm's marker returned before the location check ever
-/// ran. A location prohibition does not care what a write carries - the way
-/// out of it is to write elsewhere, not to change the bytes - so a marker
-/// about bytes had no business silencing it.
-///
-/// The marker now sits at the END of the guard, after a verdict exists,
-/// where the only thing it can change is the wording of a refusal. So both
-/// halves hold at once: a repeat is still refused, and it says it is a
-/// repeat.
+/// A location prohibition does not care what a write carries - the way out of it
+/// is to write elsewhere, not to change the bytes - so the marker of an earlier
+/// refusal (about bytes) must not silence it. The marker sits at the end of the
+/// guard, after a verdict exists, where the only thing it can change is the
+/// wording of a refusal. So both halves hold at once: a repeat is still refused,
+/// and it says it is a repeat.
 #[test]
 fn an_identical_repeat_write_into_a_frozen_directory_is_still_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -157,12 +139,9 @@ fn an_identical_repeat_write_into_a_frozen_directory_is_still_refused() {
     assert!(v["reason"].as_str().unwrap().contains("ALREADY been refused"), "{second}");
 }
 
-/// Why: and it was pinned by the test above asserting
-/// something wider than its own doc comment claimed. A location rule says the
-/// directory is frozen. Under a marker keyed on the file alone, one block
-/// disarmed the rule for that file for the rest of the session, so a second
-/// and entirely different write into the frozen directory went through - and
-/// the allow path records nothing, so nothing measured it.
+/// A location rule says the directory is frozen. One block must not disarm the
+/// rule for that file for the rest of the session: a second and entirely
+/// different write into the frozen directory is judged afresh and refused too.
 #[test]
 fn a_different_write_into_the_frozen_directory_is_blocked_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -179,8 +158,8 @@ fn a_different_write_into_the_frozen_directory_is_blocked_again() {
     assert_eq!(v["decision"], "block", "a second, different write must not ride in free: {second}");
 }
 
-/// THE ORDERING THIS PINS (requirement 5): when a location rule and a
-/// content rule would BOTH fire for the same write, exactly one block
+/// When a location rule and a content rule would BOTH fire for the same
+/// write, exactly one block
 /// happens, and it is the LOCATION one - the broader refusal. A reason
 /// carrying the content rule's id instead (or alongside) would mean the
 /// wrong one won, or both fired.

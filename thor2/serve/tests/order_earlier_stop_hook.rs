@@ -1,4 +1,4 @@
-//! THE LAST SETUP STEP (`serve::order_earlier`, `order_debt` in `serve/stop_debts.rs`),
+//! The last setup step (`serve::order_earlier`, `order_debt` in `serve/stop_debts.rs`),
 //! end to end through the real `serve hook` and `serve inventory` programs.
 //!
 //! After the first-session welcome is answered, THOR holds the end of every
@@ -10,13 +10,10 @@
 mod common;
 #[path = "common/hook.rs"]
 mod hook;
-#[path = "common/serve_bin.rs"]
-mod serve_bin;
-use serve_bin::serve_command;
 
 use model::store::{ORDER_ANSWER_ID, ORDER_NOTE_ID, OWNER_SETUP_ANSWERS_ID, SETUP_NOTE_ID};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::ffi::OsStr;
+use std::path::PathBuf;
 use thor_core::event_store::EventStore;
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -42,8 +39,17 @@ impl Fixture {
     fn transcript(&self) -> PathBuf {
         self.projects().join("enc").join(format!("{SESSION}.jsonl"))
     }
-    fn env(&self, cmd: &mut Command) {
-        cmd.env("HOME", self.root.path()).env("USERPROFILE", self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT");
+    /// `serve --db <db> hook` with the fixture folder as the home folder.
+    fn hook_run(&self) -> hook::Serve {
+        hook::hook(&self.db()).home(self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT")
+    }
+
+    /// `serve --db <db> inventory <extra>` with the fixture folder as the home folder.
+    fn inventory(&self, extra: &[&OsStr]) -> hook::Ran {
+        let db = self.db();
+        let mut args = vec![OsStr::new("--db"), db.as_os_str(), OsStr::new("inventory")];
+        args.extend_from_slice(extra);
+        hook::serve(args).home(self.root.path()).env_remove("CLAUDE_CODE_ENTRYPOINT").run("")
     }
 
     /// A store with the setup note (live or retracted) and the tidy note.
@@ -83,7 +89,7 @@ impl Fixture {
     }
 
     fn hook(&self, payload: &serde_json::Value) -> serde_json::Value {
-        hook::hook(&self.db()).configure(|command| self.env(command)).run(payload).json_ok()
+        self.hook_run().run(payload).json_ok()
     }
 
     fn stop(&self) -> serde_json::Value {
@@ -255,12 +261,9 @@ fn nothing_to_order_found_by_serve_inventory_settles_it() {
     // is moved out of the way first, it is the session being held.)
     let kept = std::fs::read(f.transcript()).unwrap();
     std::fs::remove_file(f.transcript()).unwrap();
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(f.db()).arg("inventory");
-    f.env(&mut cmd);
-    let out = cmd.output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Nothing to order"));
+    let out = f.inventory(&[]);
+    assert!(out.status.success(), "{}", out.stderr);
+    assert!(out.stdout.contains("Nothing to order"), "{}", out.stdout);
     std::fs::write(f.transcript(), kept).unwrap();
 
     let v = f.stop();
@@ -272,10 +275,7 @@ fn nothing_to_order_found_by_serve_inventory_settles_it() {
     g.write_transcript(&welcome_answered());
     let empty = g.root.path().join("empty-projects");
     std::fs::create_dir_all(&empty).unwrap();
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(g.db()).arg("inventory").arg("--projects-dir").arg(&empty);
-    g.env(&mut cmd);
-    assert!(cmd.output().unwrap().status.success());
+    assert!(g.inventory(&[OsStr::new("--projects-dir"), empty.as_os_str()]).status.success());
     assert_eq!(g.stop()["decision"], "block");
     assert!(g.live(ORDER_NOTE_ID));
 }
@@ -294,11 +294,8 @@ fn something_to_order_does_not_settle_it() {
         *l = v.to_string();
     }
     f.write_transcript(&lines);
-    let mut cmd = serve_command();
-    cmd.arg("--db").arg(f.db()).arg("inventory");
-    f.env(&mut cmd);
-    let out = cmd.output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("NOT in order: Desktop"), "{}", String::from_utf8_lossy(&out.stdout));
+    let out = f.inventory(&[]);
+    assert!(out.stdout.contains("NOT in order: Desktop"), "{}", out.stdout);
     assert_eq!(f.stop()["decision"], "block");
     assert!(f.live(ORDER_NOTE_ID));
 }
@@ -429,9 +426,6 @@ fn a_partial_refusal_needs_the_tidy_run_as_well() {
     assert!(f.stop().is_null());
     assert!(!f.live(ORDER_NOTE_ID));
 }
-
-#[allow(dead_code)]
-fn unused(_: &Path) {}
 
 /// A piece of a message is not the message: quoting "Wait" from "Wait, I first want
 /// to think about it" settles nothing; the whole message does.

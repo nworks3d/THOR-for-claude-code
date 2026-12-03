@@ -3,14 +3,17 @@
 //! only for rules that apply to the session's own project, end to end
 //! through the real compiled `serve hook` binary.
 //!
-//! MEASURED (on a copy of a real store): a rule written for one
-//! repository ("a pip install of the fork must carry --no-deps", scoped to
-//! that repository) refused a plain `pip install` in a completely different
-//! repository. Nothing in a command's text says which checkout it belongs
-//! to, and the guard read every live item in the store. A false block is the
-//! most expensive outcome this system has, so these tests pin both halves:
-//! another project's rule stays silent, and the rule still refuses inside
+//! A rule written for one repository ("a pip install of the fork must carry
+//! --no-deps", scoped to that repository) must not refuse a plain `pip install`
+//! in a different repository. Nothing in a command's text says which checkout it
+//! belongs to, so the guards judge a call under the project it runs in. A false
+//! block is the most expensive outcome this system has, so these tests pin both
+//! halves: another project's rule stays silent, and the rule still refuses inside
 //! its own project - and a global rule refuses everywhere.
+//!
+//! Each test sends at least one call through the compiled `serve hook`. Where a
+//! test only varies the spelling of a command, the other spellings are judged by
+//! `serve::guard_verdict::pre_tool` on the same store, which is what the hook calls.
 
 mod common;
 #[path = "common/rules.rs"]
@@ -170,10 +173,10 @@ fn a_global_forbidden_command_rule_still_refuses_in_every_project() {
 
 // ------------------------------------------------ a session that drifts
 //
-// D4: the guards use the session's project (`project::session_project`) -
-// the folder's own, else the project the session last worked in. One `cd`
-// into a folder of no project therefore never switches off a guard of the
-// project the session was working in.
+// The guards use the session's project (`project::session_project`) - the
+// folder's own, else the project the session last worked in. One `cd` into a
+// folder of no project therefore never switches off a guard of the project the
+// session was working in.
 // These tests cover the guards that read only the text of a call; the
 // path-anchored half (the root after a drift is the project's registered
 // checkout, `project::guard_root`) is
@@ -182,12 +185,30 @@ fn a_global_forbidden_command_rule_still_refuses_in_every_project() {
 const SESSION: &str = "5f0c3a2e-8d41-4b7a-9e0f-2c6d8b1a7e53";
 
 /// The work clock stamps whole seconds, so two projects touched in the same
-/// second tie; a switch waits for the next one.
-fn next_second() {
-    let from = serve::time::now_unix();
-    while serve::time::now_unix() == from {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+/// second tie. Moves every stamp already on disk ten seconds back, so the next
+/// project the session touches is the newest one without waiting for the clock.
+fn age_the_work_clock(db: &Path) {
+    let mut state = serve::usefulness::read_eval_debt_state(db);
+    for project in state.values_mut() {
+        for session in project.sessions.values_mut() {
+            session.last_event_unix = session.last_event_unix.map(|at| at - 10);
+        }
     }
+    std::fs::write(serve::usefulness::eval_debt_state_path(db), serde_json::to_string(&state).unwrap()).unwrap();
+}
+
+/// What `serve::guard_verdict::pre_tool` says about a Bash `command` run from `cwd` in
+/// `session`: the refusal's reason, or `None` when it lets the call through. It resolves
+/// the project and the root the way the hook does, and records nothing.
+fn judged(db: &Path, session: &str, cwd: &Path, command: &str) -> Option<String> {
+    let store = thor_core::event_store::EventStore::open_read_only(db).unwrap();
+    let folder = serve::project::resolve_project(cwd);
+    let project = serve::project::session_project(db, session, Some(cwd));
+    let root = serve::project::guard_root(&store, Some(cwd), folder.as_deref(), project.as_deref());
+    let input = serde_json::json!({ "command": command });
+    serve::guard_verdict::pre_tool(&store, "Bash", Some(&input), project.as_deref(), root.as_deref(), Some(cwd), None)
+        .verdict
+        .map(|verdict| verdict.reason)
 }
 
 fn two_projects_with_push_rules(dir: &Path) -> PathBuf {
@@ -231,12 +252,12 @@ fn a_session_that_drifted_out_of_its_project_keeps_its_guards() {
 
     assert!(!blocked(&run_hook(&db, &bash(SESSION, &alpha, "git status"))));
     let out = run_hook(&db, &bash(SESSION, &scratch, "git push origin main"));
-    assert!(blocked(&out), "a cd into a folder of no project must keep alpha's guards (R4.3): {out}");
+    assert!(blocked(&out), "a cd into a folder of no project must keep alpha's guards: {out}");
     assert!(reason(&out).contains("alpha-never-pushes"), "{out}");
     assert_eq!(gate_refusals(&db, "alpha-never-pushes"), 1, "the refusal is recorded like any other");
 
-    // G4.1: a folder of ANOTHER project is judged under that project's rules.
-    next_second();
+    // A folder of ANOTHER project is judged under that project's rules.
+    age_the_work_clock(&db);
     let out = run_hook(&db, &bash(SESSION, &beta, "git push origin main"));
     assert!(!blocked(&out), "alpha's rule must not follow the session into beta: {out}");
     let out = run_hook(&db, &bash(SESSION, &beta, "git push --force origin main"));
@@ -250,7 +271,7 @@ fn a_session_that_drifted_out_of_its_project_keeps_its_guards() {
 
     // Back to alpha well inside the work clock's one-minute write throttle:
     // the switch back is on disk at once, so drifting out keeps alpha again.
-    next_second();
+    age_the_work_clock(&db);
     assert!(blocked(&run_hook(&db, &bash(SESSION, &alpha, "git push origin main"))));
     let out = run_hook(&db, &bash(SESSION, &scratch, "git push origin main"));
     assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "back in alpha, then out again: {out}");
@@ -302,9 +323,8 @@ fn an_always_forbidden_text_from_another_project_never_refuses_a_write_here() {
 
 // ------------------------------------------- each segment in its own project
 //
-// 5c (the door): the text guards no longer pre-filter by the session's
-// project; each segment of a call is judged under the project it runs in
-// (`guard_verdict::segment_projects`). A `cd` into another checkout the store
+// The text guards do not pre-filter by the session's project; each segment of a
+// call is judged under the project it runs in (`guard_verdict::segment_projects`). A `cd` into another checkout the store
 // knows moves the segment there, a `cd` into a folder of no known project keeps
 // the session's, and a network path is never walked.
 
@@ -323,18 +343,18 @@ fn a_cd_into_another_checkout_is_judged_by_that_checkouts_rules() {
     let alpha = repo(tmp.path(), "alpha");
     repo(tmp.path(), "beta");
     // From alpha, into beta: alpha's push ban is not beta's business...
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && git push origin main"));
+    let out = run_hook(&db, &bash("s-cd", &alpha, "cd ../beta && git push origin main"));
     assert!(!blocked(&out), "a push run in beta is judged by beta's rules: {out}");
     // ... and beta's own rule applies there.
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && git push --force origin main"));
+    let out = run_hook(&db, &bash("s-cd", &alpha, "cd ../beta && git push --force origin main"));
     assert!(blocked(&out) && reason(&out).contains("beta-never-force-pushes"), "{out}");
     // The same session pushing alpha itself is still refused.
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && git -C ../alpha push"));
+    let out = run_hook(&db, &bash("s-cd", &alpha, "cd ../beta && git -C ../alpha push"));
     assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "git -C names the folder: {out}");
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && GIT_DIR=../alpha/.git git push"));
-    assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "GIT_DIR names the folder: {out}");
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd ../beta && git --git-dir=../alpha/.git push"));
-    assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "--git-dir names the folder: {out}");
+    for (how, command) in [("GIT_DIR", "cd ../beta && GIT_DIR=../alpha/.git git push"), ("--git-dir", "cd ../beta && git --git-dir=../alpha/.git push")] {
+        let out = judged(&db, "s-cd", &alpha, command).unwrap_or_default();
+        assert!(out.contains("alpha-never-pushes"), "{how} names the folder: {out}");
+    }
 }
 
 /// A folder of no project, a folder that is not there, and every folder no
@@ -360,8 +380,14 @@ fn a_cd_into_no_project_or_a_network_path_keeps_the_sessions_rules() {
         "cd ~/x && git push origin main".to_string(),
         "cd - && git push origin main".to_string(),
     ] {
-        let out = run_hook(&db, &bash("s-5c", &alpha, &command));
-        assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "{command} must keep alpha's rules: {out}");
+        // `$HOME` and `~` are expanded from the environment of the judging process, so those
+        // two go through the hook, which runs in the sandbox home.
+        let out = if command.contains("$HOME") || command.contains('~') {
+            reason(&run_hook(&db, &bash("s-cd", &alpha, &command)))
+        } else {
+            judged(&db, "s-cd", &alpha, &command).unwrap_or_default()
+        };
+        assert!(out.contains("alpha-never-pushes"), "{command} must keep alpha's rules: {out}");
     }
 }
 
@@ -380,16 +406,16 @@ fn a_push_in_a_repository_of_no_known_project_is_not_the_sessions() {
     let stranger = repo(tmp.path(), "gamma");
     let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
     for folder in [&scratch_repo, &stranger] {
-        let out = run_hook(&db, &bash("s-5c", &alpha, &format!("cd {} && git push origin main", text(folder))));
+        let out = run_hook(&db, &bash("s-cd", &alpha, &format!("cd {} && git push origin main", text(folder))));
         assert!(!blocked(&out), "a push in {} is not alpha's: {out}", text(folder));
-        let out = run_hook(&db, &bash("s-5c", &alpha, &format!("git -C {} push origin main", text(folder))));
-        assert!(!blocked(&out), "git -C {} names that repository: {out}", text(folder));
+        let out = judged(&db, "s-cd", &alpha, &format!("git -C {} push origin main", text(folder)));
+        assert!(out.is_none(), "git -C {} names that repository: {out:?}", text(folder));
     }
-    let out = run_hook(&db, &bash("s-5c", &alpha, "git push origin main"));
+    let out = run_hook(&db, &bash("s-cd", &alpha, "git push origin main"));
     assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "alpha itself is still refused: {out}");
 }
 
-/// The measured false block still holds per segment: another
+/// The false block still closed per segment: another
 /// project's requires rule never reaches a call, whatever folder the call
 /// names, unless the segment really runs in that project.
 #[test]
@@ -406,7 +432,9 @@ fn the_pip_no_deps_case_still_holds_per_segment() {
     );
     let elsewhere = checkout(tmp.path(), "memory-project");
     checkout(tmp.path(), "printer-project");
-    let out = run_hook(&db, &bash("s1", &elsewhere, "cd /tmp && pip install trimesh"));
+    let scratch = tmp.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let out = run_hook(&db, &bash("s1", &elsewhere, &format!("cd {} && pip install trimesh", scratch.to_string_lossy().replace('\\', "/"))));
     assert!(!blocked(&out), "a folder of no project keeps the session's project: {out}");
     let out = run_hook(&db, &bash("s1", &elsewhere, "cd ../printer-project && pip install ./fork"));
     assert!(blocked(&out), "a segment run in the printer project owes that project's answer: {out}");
@@ -414,10 +442,9 @@ fn the_pip_no_deps_case_still_holds_per_segment() {
     assert!(!blocked(&out), "{out}");
 }
 
-/// A `cd` the shell refuses and a `--work-tree` both leave a push in alpha
-///
-/// "too many arguments", and `git --work-tree=../beta rev-parse --git-dir`
-/// names alpha's `.git`), so alpha's push ban refuses them.
+/// A `cd` the shell refuses and a `--work-tree` both leave a push in alpha: `cd ../beta extra`
+/// fails with "too many arguments", and `git --work-tree=../beta rev-parse --git-dir` names
+/// alpha's `.git`, so alpha's push ban refuses them.
 #[test]
 fn a_refused_cd_or_a_work_tree_keeps_the_sessions_rules() {
     let tmp = tempfile::tempdir().unwrap();
@@ -430,11 +457,13 @@ fn a_refused_cd_or_a_work_tree_keeps_the_sessions_rules() {
         "git --work-tree=../beta push origin main",
         "GIT_WORK_TREE=../beta git push origin main",
     ] {
-        let out = run_hook(&db, &bash("s-5c", &alpha, command));
-        assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "{command} pushes alpha: {out}");
+        let out = judged(&db, "s-cd", &alpha, command).unwrap_or_default();
+        assert!(out.contains("alpha-never-pushes"), "{command} pushes alpha: {out}");
     }
-    let out = run_hook(&db, &bash("s-5c", &alpha, "cd -P ../beta; git push origin main"));
+    let out = run_hook(&db, &bash("s-cd", &alpha, "cd -P ../beta; git push origin main"));
     assert!(!blocked(&out), "a cd bash takes still moves the push into beta: {out}");
+    let out = run_hook(&db, &bash("s-cd", &alpha, "cd ../beta extra; git push origin main"));
+    assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "a cd the shell refuses pushes alpha: {out}");
 }
 
 // ------------------------------------- a clone of a known project's repository
@@ -480,10 +509,10 @@ fn a_clone_of_a_known_projects_repository_in_another_folder_is_that_project() {
     let beta = tmp.path().join("beta");
     let second = clone_of(tmp.path(), "alpha-second-copy", Some("https://example.invalid/owner/alpha.git"));
     let text = second.to_string_lossy().replace('\\', "/");
-    for command in [format!("git -C {text} push origin main"), format!("cd {text} && git push origin main")] {
-        let out = run_hook(&db, &bash("s-clone", &beta, &command));
-        assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "{command} pushes alpha's repository: {out}");
-    }
+    let out = run_hook(&db, &bash("s-clone", &beta, &format!("git -C {text} push origin main")));
+    assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "git -C pushes alpha's repository: {out}");
+    let out = judged(&db, "s-clone", &beta, &format!("cd {text} && git push origin main")).unwrap_or_default();
+    assert!(out.contains("alpha-never-pushes"), "a cd into the clone pushes alpha's repository: {out}");
     // Only alpha's rule reaches it: beta's force-push rule is not this clone's.
     let out = run_hook(&db, &bash("s-clone", &beta, &format!("git -C {text} status")));
     assert!(!blocked(&out), "{out}");
@@ -500,8 +529,8 @@ fn the_https_and_the_ssh_spelling_of_one_remote_match() {
     {
         let clone = clone_of(tmp.path(), &format!("spelling-{i}"), Some(url));
         let text = clone.to_string_lossy().replace('\\', "/");
-        let out = run_hook(&db, &bash("s-clone", &beta, &format!("git -C {text} push origin main")));
-        assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "{url} is alpha's remote: {out}");
+        let out = judged(&db, "s-clone", &beta, &format!("git -C {text} push origin main")).unwrap_or_default();
+        assert!(out.contains("alpha-never-pushes"), "{url} is alpha's remote: {out}");
     }
 }
 
@@ -516,8 +545,8 @@ fn an_unrelated_remote_or_none_is_still_not_the_sessions_nor_alphas() {
     let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
     for folder in [&unrelated, &other_owner, &scratch, &local_only] {
         for session_cwd in [&alpha, &tmp.path().join("beta")] {
-            let out = run_hook(&db, &bash("s-clone", session_cwd, &format!("git -C {} push origin main", text(folder))));
-            assert!(!blocked(&out), "{} shares no remote with a known project: {out}", text(folder));
+            let out = judged(&db, "s-clone", session_cwd, &format!("git -C {} push origin main", text(folder)));
+            assert!(out.is_none(), "{} shares no remote with a known project: {out:?}", text(folder));
         }
     }
     let out = run_hook(&db, &bash("s-clone", &alpha, "git push origin main"));
@@ -537,7 +566,7 @@ fn an_unreadable_config_keeps_todays_answer() {
     assert!(!blocked(&out), "no remote could be read, so it is a repository of no known project: {out}");
 }
 
-/// Defect 59: a push ban on project alpha, the session in alpha's checkout,
+/// A push ban on project alpha, the session in alpha's checkout,
 /// and `git -C <another repository> push`: the push targets that repository,
 /// so alpha's ban is not its business, however the folder is spelled. A bare
 /// `git push` from alpha is still refused.
@@ -549,7 +578,7 @@ fn a_push_naming_another_repository_with_dash_c_is_not_the_sessions() {
     let other = tmp.path().join("other-repo");
     std::fs::create_dir_all(other.join(".git")).unwrap();
     std::fs::create_dir_all(other.join("sub")).unwrap();
-    let bare =tmp.path().join("other-bare.git");
+    let bare = tmp.path().join("other-bare.git");
     std::fs::create_dir_all(bare.join("objects")).unwrap();
     std::fs::create_dir_all(bare.join("refs")).unwrap();
     std::fs::write(bare.join("HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -563,14 +592,14 @@ fn a_push_naming_another_repository_with_dash_c_is_not_the_sessions() {
         format!("git -C {} push origin main", text(&bare)),
         format!("git -C \"{}\" -c core.x=1 push origin main", text(&other)),
     ] {
-        let out = run_hook(&db, &bash("s-59", &alpha, &command));
-        assert!(!blocked(&out), "{command} pushes another repository: {out}");
+        let out = judged(&db, "s-59", &alpha, &command);
+        assert!(out.is_none(), "{command} pushes another repository: {out:?}");
     }
     let out = run_hook(&db, &bash("s-59", &alpha, "git push origin main"));
     assert!(blocked(&out) && reason(&out).contains("alpha-never-pushes"), "alpha itself is still refused: {out}");
 }
 
-/// Defect 59, the `~` spelling: `git -C ~/other-repo push` names a folder under
+/// The `~` spelling: `git -C ~/other-repo push` names a folder under
 /// the home folder of the judging process.
 #[test]
 fn a_push_naming_another_repository_under_the_home_folder_is_not_the_sessions() {

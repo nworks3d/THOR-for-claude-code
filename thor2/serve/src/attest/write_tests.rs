@@ -77,7 +77,7 @@ fn write_verdicts(store: &EventStore) -> HashMap<i64, model::store::WriteVerdict
     model::store::recorded_write_verdicts(&store.get_events_by_entity("fx-rule").unwrap())
 }
 
-/// G12.1: the tool_use, THOR's marker in a PreToolUse attachment, and a
+/// The tool_use, THOR's marker in a PreToolUse attachment, and a
 /// result naming the write's own seq attest it - and each of the three
 /// is needed (the red halves below and in the next tests).
 #[test]
@@ -121,7 +121,7 @@ fn marker_in_a_bash_tool_result_does_not_attest() {
     assert!(why.contains("no THOR hook marker for toolu_M"), "{why}");
 }
 
-/// R12.3: a genuine tool call id replayed with one argument changed.
+/// A genuine tool call id replayed with one argument changed.
 #[test]
 fn digest_mismatch_does_not_attest() {
     let root = tempfile::tempdir().unwrap();
@@ -262,7 +262,7 @@ fn result_naming_another_seq_does_not_attest() {
     assert!(names_seq("x (event seq 12)", 12) && !names_seq("x (event seq 123)", 12));
 }
 
-/// G12.2: a subagent's lines live in its own file under the session's
+/// A subagent's lines live in its own file under the session's
 /// folder; found from the session id alone, attested with its agent id.
 #[test]
 fn subagent_call_under_the_session_folder_attests_with_its_agent_id() {
@@ -275,7 +275,7 @@ fn subagent_call_under_the_session_folder_attests_with_its_agent_id() {
     assert!(file.ends_with("agent-a1.jsonl"), "{}", file.display());
 }
 
-/// K21: the writer refuses nothing on a line merely not on disk; only
+/// The writer refuses nothing on a line merely not on disk; only
 /// positive evidence makes a side door.
 #[test]
 fn in_flight_refuses_only_on_positive_evidence() {
@@ -298,7 +298,7 @@ fn in_flight_refuses_only_on_positive_evidence() {
     assert!(matches!(check(&meta("toolu_E"), Some(S), &args(), "revise"), InFlight::SideDoor(_)));
 }
 
-/// G12.3: a call whose tool_use line is not on disk while it runs is
+/// A call whose tool_use line is not on disk while it runs is
 /// stored (inflight "unseen", nothing refused); a Stop before its lines
 /// exist records nothing, and the Stop after they do attests it.
 #[test]
@@ -318,7 +318,7 @@ fn an_unseen_call_is_stored_and_verified_at_stop() {
     assert!(write_verdicts(&store).get(&event.seq).is_some_and(|v| v.attested && v.session == S), "{:?}", write_verdicts(&store));
 }
 
-/// R12.4: a side door whose `_meta` carries the id of a REAL Bash call
+/// A side door whose `_meta` carries the id of a REAL Bash call
 /// already in the transcript - recorded as a side door in flight, stored
 /// (nothing refuses it here), and recorded unattested at the Stop.
 #[test]
@@ -336,7 +336,7 @@ fn a_bash_tool_use_id_in_meta_is_a_side_door() {
     assert!(!verdict.attested && verdict.why == "toolu_B is a Bash call, not mcp__thor__remember", "{verdict:?}");
 }
 
-/// Field test 5 (D5): at filing, a finished write is attested on the spot;
+/// At filing, a finished write is attested on the spot;
 /// a verdict, and a call that does not check out, wait for the Stop (and
 /// the second is never recorded as false early).
 #[test]

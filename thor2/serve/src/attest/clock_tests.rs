@@ -31,7 +31,7 @@ fn the_transcript_gives_the_sessions_own_minutes_in_each_project() {
     fixture::work_in(&root, S, &scratch, t0 + 26 * 60, 5);
     fixture::work_in(&root, S, &beta, t0 + 40 * 60, 12);
     let timeline = session_timeline(&root, S);
-    assert_eq!(minutes_in(&timeline, "alpha", None), 25 + 1 + 5, "the scratch folder keeps alpha (D4)");
+    assert_eq!(minutes_in(&timeline, "alpha", None), 25 + 1 + 5, "the scratch folder keeps alpha");
     assert_eq!(minutes_in(&timeline, "beta", None), 12);
     assert_eq!(minutes_in(&timeline, "alpha", Some(t0 + 20 * 60)), 4 + 1 + 5, "only gaps between lines after the evaluation");
     assert_eq!(session_minutes_from_transcript(&root, S, "beta", None), 12);
@@ -75,7 +75,7 @@ fn a_helper_file_older_than_the_evaluation_is_not_read() {
     assert_eq!(session_timeline_since(&root, S, None).len(), all.len());
 }
 
-/// Q10's cross-check: a turn that began in the project before the
+/// Cross-check: a turn that began in the project before the
 /// newest one ended with a Stop there.
 #[test]
 fn an_earlier_turn_is_read_from_the_typed_prompts() {

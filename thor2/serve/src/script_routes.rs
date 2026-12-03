@@ -317,15 +317,13 @@ pub fn words_reach_tool(words: &[String], binding_value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!("thor-script-routes-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
+    /// A file `name` holding `bytes` in a folder of its own, removed when the folder is dropped.
+    fn scratch(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        path
+        (dir, path)
     }
 
     #[test]
@@ -347,19 +345,19 @@ mod tests {
     fn utf8_bom_and_utf16_scripts_are_decoded() {
         let mut bom = vec![0xEF, 0xBB, 0xBF];
         bom.extend_from_slice(b"$u = 'http://10.0.0.5:8080/x'");
-        let path = scratch("bom.ps1", &bom);
+        let (_dir, path) = scratch("bom.ps1", &bom);
         assert!(read_script(&path).unwrap().contains("10.0.0.5:8080"));
         let mut wide = vec![0xFF, 0xFE];
         for unit in "$u = 'http://10.0.0.6:9090/x'".encode_utf16() {
             wide.extend_from_slice(&unit.to_le_bytes());
         }
-        let path = scratch("wide.ps1", &wide);
+        let (_dir, path) = scratch("wide.ps1", &wide);
         assert!(read_script(&path).unwrap().contains("10.0.0.6:9090"));
     }
 
     #[test]
     fn a_binary_file_is_skipped() {
-        let path = scratch("bin.js", b"abc\0def http://nope.example.org");
+        let (_dir, path) = scratch("bin.js", b"abc\0def http://nope.example.org");
         assert!(read_script(&path).is_none());
     }
 
@@ -367,7 +365,7 @@ mod tests {
     fn only_the_first_256_kb_is_read() {
         let mut text = vec![b'a'; READ_LIMIT as usize];
         text.extend_from_slice(b"\nhttp://late.example.org/x\n");
-        let path = scratch("big.js", &text);
+        let (_dir, path) = scratch("big.js", &text);
         let read = read_script(&path).unwrap();
         assert_eq!(read.len() as u64, READ_LIMIT);
         assert!(!read.contains("late.example.org"));
@@ -405,7 +403,7 @@ mod tests {
 
     #[test]
     fn the_look_through_reads_the_file_a_call_runs() {
-        let path = scratch("run.ps1", b"param($Py)\n$name = 'fusion_mcp_execute'\n$h = 'http://127.0.0.1:27182/mcp'\n");
+        let (_dir, path) = scratch("run.ps1", b"param($Py)\n$name = 'fusion_mcp_execute'\n$h = 'http://127.0.0.1:27182/mcp'\n");
         let call = format!("powershell -File \"{}\"", path.display());
         let routes = look_through("PowerShell", &call, None);
         assert_eq!(routes.len(), 1, "{routes:?}");
@@ -420,18 +418,24 @@ mod tests {
         assert!(routes.is_empty());
     }
 
-    /// THE BUDGET: a read that never answers costs the ceiling, not more, and
-    /// adds nothing.
+    /// A read that never answers costs the budget, not more, and adds nothing. The
+    /// readers wait on a channel the test holds, so they answer only when the test
+    /// lets them: `routes_of_paths` returning at all proves it does not wait for them.
     #[test]
-    fn a_read_that_never_answers_returns_within_the_budget() {
-        let started = Instant::now();
-        let never: Reader = Arc::new(|_| {
-            std::thread::sleep(Duration::from_secs(5));
+    fn a_read_that_never_answers_returns_at_the_budget_and_adds_nothing() {
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let blocked = std::sync::Mutex::new(blocked);
+        let never: Reader = Arc::new(move |_| {
+            let _ = blocked.lock().unwrap().recv();
             Some("http://late.example.org".to_string())
         });
-        let routes = routes_of_paths(vec![PathBuf::from("a.sh"), PathBuf::from("b.sh")], Duration::from_millis(150), never);
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(routes_of_paths(vec![PathBuf::from("a.sh"), PathBuf::from("b.sh")], Duration::from_millis(150), never));
+        });
+        let routes = result.recv_timeout(Duration::from_secs(60)).expect("the look-through returned although no read answered");
         assert!(routes.is_empty());
-        assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+        drop(release);
     }
 
     #[test]

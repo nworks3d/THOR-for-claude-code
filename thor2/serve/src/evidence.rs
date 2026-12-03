@@ -105,6 +105,35 @@ mod tests {
         assert!(!cited_line_exists(&root, "b.txt", 3), "a final newline starts no line");
         assert!(!cited_line_exists(&root, "a.txt", 0));
         assert!(!cited_line_exists(&root, "missing.txt", 1));
+    }
+
+    /// A path that climbs out of the root is refused for climbing, not for being missing:
+    /// the file it names exists and has the line.
+    #[test]
+    fn a_citation_that_climbs_out_of_the_root_is_refused_though_the_file_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let outer = dir.path().canonicalize().unwrap();
+        let root = outer.join("work");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(outer.join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+        assert!(cited_line_exists(&root, "a.txt", 1), "the same file inside the root counts");
         assert!(!cited_line_exists(&root, "../a.txt", 1));
+    }
+
+    #[test]
+    fn a_commit_counts_only_when_the_repository_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().canonicalize().unwrap();
+        thor_core::test_support::git::init(&repo);
+        thor_core::test_support::git::isolate(&repo);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        thor_core::test_support::git::run(&repo, &["add", "a.txt"]);
+        thor_core::test_support::git::run(&repo, &["commit", "-q", "-m", "first"]);
+        let head = thor_core::test_support::git::run(&repo, &["rev-parse", "HEAD"]);
+        let candidates = vec![head[..8].to_string(), "0000000000".to_string()];
+        let real = real_commits(&repo, &candidates).expect("a repository answers");
+        assert!(real.contains(&head[..8]), "a real short sha counts: {real:?}");
+        assert!(!real.contains("0000000000"), "a made-up sha does not: {real:?}");
     }
 }

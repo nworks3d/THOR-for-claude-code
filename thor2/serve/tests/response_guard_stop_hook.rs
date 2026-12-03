@@ -1,8 +1,6 @@
 //! The Response Guard, end to end through the real `serve hook` binary on a
-//! Stop payload. This is surface 5 - the one that watches the assistant, not
-//! the store - and the one whose ABSENCE was the sharpest regression of the
-//! whole rebuild: 2.0 was built without it, so for a full session untidy
-//! replies went out with nothing to catch them (see serve::respond).
+//! Stop payload. It watches the assistant's reply, not the store (see
+//! `serve::respond`).
 //!
 //! Every case drives the actual compiled binary the hook fires, with a real
 //! rulebook file beside a real (empty) store, exactly as production does.
@@ -11,6 +9,9 @@ mod common;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/store.rs"]
+mod store;
+use store::store_with;
 
 
 const RULEBOOK: &str = r#"[
@@ -25,15 +26,9 @@ const RULEBOOK: &str = r#"[
    "reminder":"check whether you can reach it yourself first"}
 ]"#;
 
-/// Run `serve --db <db> hook` with `payload` on stdin, return its stdout.
 /// A store the hook can open, plus the rulebook beside it.
-fn fixture() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    // Create the store so the hook's other branches would work too.
-    thor_core::event_store::EventStore::new(&db).unwrap();
-    std::fs::write(dir.path().join("guard-response-rulebook.json"), RULEBOOK).unwrap();
-    dir
+fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
+    store_with(&[("guard-response-rulebook.json", RULEBOOK)])
 }
 
 fn stop_payload(message: &str, already_fired: bool) -> String {
@@ -46,13 +41,12 @@ fn stop_payload(message: &str, already_fired: bool) -> String {
     .to_string()
 }
 
-/// Why: a long technical answer with a commit hash and no
-/// TLDR yields to the user unchallenged. It did, for a whole session.
+/// A long technical answer with a commit hash and no TLDR is held.
 #[test]
 fn a_long_technical_reply_without_tldr_is_blocked() {
-    let dir = fixture();
+    let (_dir, db) = fixture();
     let msg = format!("the commit fsck run is done, all gepusht. {}", "detail ".repeat(120));
-    let out = run_hook(&dir.path().join("thor.db"), &stop_payload(&msg, false));
+    let out = run_hook(&db, &stop_payload(&msg, false));
     let v: serde_json::Value = serde_json::from_str(&out).expect("a decision JSON");
     assert_eq!(v["decision"], "block", "{out}");
     assert!(v["reason"].as_str().unwrap().contains("TLDR"), "{out}");
@@ -60,9 +54,9 @@ fn a_long_technical_reply_without_tldr_is_blocked() {
 
 #[test]
 fn the_same_reply_with_a_tldr_yields_silently() {
-    let dir = fixture();
+    let (_dir, db) = fixture();
     let msg = format!("TLDR: het werkt. the commit fsck run is done, gepusht. {}", "detail ".repeat(120));
-    let out = run_hook(&dir.path().join("thor.db"), &stop_payload(&msg, false));
+    let out = run_hook(&db, &stop_payload(&msg, false));
     assert!(out.trim().is_empty(), "a clean reply must produce no decision: {out}");
 }
 
@@ -70,24 +64,21 @@ fn the_same_reply_with_a_tldr_yields_silently() {
 /// still-imperfect revised answer would otherwise loop forever.
 #[test]
 fn a_guard_that_already_fired_this_turn_never_re_blocks() {
-    let dir = fixture();
+    let (_dir, db) = fixture();
     let msg = format!("the commit fsck run is done, all gepusht. {}", "detail ".repeat(120));
-    let out = run_hook(&dir.path().join("thor.db"), &stop_payload(&msg, true));
+    let out = run_hook(&db, &stop_payload(&msg, true));
     assert!(!out.contains("\"decision\":\"block\""), "a second pass must never hold the turn: {out}");
 }
 
-/// ...but it must not go BLIND either, which is what "never re-block" had
-/// quietly become. the owner's TLDR rule "worked an hour
-/// ago and is now gone". It had not changed. A debt had simply started firing
-/// every turn, so every follow-up reply arrived with stop_hook_active set,
-/// and the whole hook returned early - the guard never read one of them.
-/// Those are the replies most likely to need it: they come right after a
-/// nudge. A warning cannot hold the turn, so saying it costs no loop safety.
+/// ...but it must not go blind either: a follow-up reply right after a nudge
+/// arrives with stop_hook_active set, and those are the replies most likely to
+/// need the guard. A warning cannot hold the turn, so saying it costs no loop
+/// safety.
 #[test]
 fn a_second_pass_still_says_what_it_found_as_a_warning() {
-    let dir = fixture();
+    let (_dir, db) = fixture();
     let msg = format!("the commit fsck run is done, all gepusht. {}", "detail ".repeat(120));
-    let out = run_hook(&dir.path().join("thor.db"), &stop_payload(&msg, true));
+    let out = run_hook(&db, &stop_payload(&msg, true));
     assert!(!out.trim().is_empty(), "the second pass must not stay silent about a reply it faults");
     assert!(
         out.to_lowercase().contains("tldr"),
@@ -95,12 +86,11 @@ fn a_second_pass_still_says_what_it_found_as_a_warning() {
     );
 }
 
-/// Capability amnesia is caught too - the class that had me ask the owner to
-/// do things I could do myself, this very session.
+/// Asking the owner to do what the assistant can do itself is held too.
 #[test]
 fn asking_the_user_to_do_what_i_can_is_blocked() {
-    let dir = fixture();
-    let out = run_hook(&dir.path().join("thor.db"), &stop_payload("kun je checken of dat bestand er staat?", false));
+    let (_dir, db) = fixture();
+    let out = run_hook(&db, &stop_payload("kun je checken of dat bestand er staat?", false));
     let v: serde_json::Value = serde_json::from_str(&out).expect("a decision JSON");
     assert_eq!(v["decision"], "block", "{out}");
 }
@@ -109,10 +99,8 @@ fn asking_the_user_to_do_what_i_can_is_blocked() {
 /// never errors, still exits 0.
 #[test]
 fn a_missing_rulebook_blocks_nothing_and_exits_zero() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
     // deliberately NO rulebook file beside it
+    let (_dir, db) = store_with(&[]);
     let msg = format!("the commit fsck run is done, gepusht. {}", "detail ".repeat(120));
     let out = run_hook(&db, &stop_payload(&msg, false));
     assert!(out.trim().is_empty(), "no rulebook = no block: {out}");
@@ -124,14 +112,10 @@ fn a_missing_rulebook_blocks_nothing_and_exits_zero() {
 /// session, in one plain line, and never holds the turn for it.
 #[test]
 fn a_rule_that_is_ignored_is_named_once_per_session_and_never_blocks() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    thor_core::event_store::EventStore::new(&db).unwrap();
-    std::fs::write(
-        dir.path().join("guard-response-rulebook.json"),
+    let (_dir, db) = store_with(&[(
+        "guard-response-rulebook.json",
         r#"[{"id":"broken-rule","any_of":["md5"]},{"id":"fine","any_of":["never-said"],"reminder":"x"}]"#,
-    )
-    .unwrap();
+    )]);
     let say = |session: &str| {
         let payload = serde_json::json!({
             "hook_event_name": "Stop", "session_id": session, "stop_hook_active": false, "last_assistant_message": "klaar, alles staat erin.",

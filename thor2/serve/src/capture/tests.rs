@@ -66,8 +66,8 @@ fn fresh_marker(prompt: &str, seq_at_flag: i64) -> Marker {
     }
 }
 
-/// A marker with a provisional (C1 rulebook, not yet judge-confirmed)
-/// signal - what C1 would actually write when `RULEBOOK` matches the
+/// A marker with a provisional (rulebook match, not yet judge-confirmed)
+/// signal - what the prompt guard would actually write when `RULEBOOK` matches the
 /// prompt, before this turn's Stop has run at all.
 fn provisional_marker(prompt: &str, seq_at_flag: i64) -> Marker {
     let mut marker = fresh_marker(prompt, seq_at_flag);
@@ -81,7 +81,7 @@ fn provisional_marker(prompt: &str, seq_at_flag: i64) -> Marker {
 fn judged_marker(decision: &FlagDecision, seq_at_flag: i64) -> Marker {
     // What decide_stop's own return would look like right before a
     // Block - used by tests that want to hand-craft "already blocked
-    // once" or C3 states without going through decide_stop first.
+    // once" or sink-guard states without going through decide_stop first.
     Marker {
         prompt: String::new(),
         seq_at_flag,
@@ -97,7 +97,7 @@ fn judged_marker(decision: &FlagDecision, seq_at_flag: i64) -> Marker {
     }
 }
 
-// ---------------------------------------------------------- C1 (flag)
+// ------------------------------------------------- the prompt guard (flag)
 
 /// The marker file's text after `session_id` was flagged on top of `existing`.
 fn flagged_at(existing: Option<&str>, session_id: &str, prompt: &str, seq: i64, rulebook: Option<&str>, now: i64) -> Option<String> {
@@ -110,7 +110,7 @@ fn flagged(existing: Option<&str>, session_id: &str, prompt: &str, seq: i64, rul
     flagged_at(existing, session_id, prompt, seq, rulebook, crate::time::now_unix())
 }
 
-/// Why: session keying is wrong and one session's
+/// Session keying is wrong and one session's
 /// flagged prompt leaks into (or is read by) an unrelated session.
 #[test]
 fn a_marker_from_another_session_is_ignored() {
@@ -161,7 +161,7 @@ fn markers_older_than_thirty_days_are_dropped_when_the_file_is_written() {
     assert!(!markers.contains_key("legacy") && !markers.contains_key("recent") && markers.contains_key("x"), "{:?}", markers.keys());
 }
 
-/// C1 never decides whether turn end may block - it records ANY
+/// The prompt guard never decides whether turn end may block - it records ANY
 /// non-empty prompt, including one that would never match any rulebook
 /// rule at all. This is the whole point: the judge, not a keyword match,
 /// decides the AUTHORITATIVE verdict at Stop.
@@ -176,8 +176,8 @@ fn c1_records_every_prompt_unconditionally_with_no_authoritative_verdict() {
     assert!(marker.provisional_tier.is_none(), "no rulebook rule fires on this ordinary work request either");
 }
 
-/// C1 DOES store a cheap, immediate PROVISIONAL signal from the rulebook
-/// - so C3 has something to warn on within the same
+/// The prompt guard DOES store a cheap, immediate PROVISIONAL signal from the rulebook
+/// - so the sink guard has something to warn on within the same
 ///   turn - but that signal never reaches the AUTHORITATIVE `tier` field,
 ///   which stays `None` until Stop actually judges this prompt.
 #[test]
@@ -197,7 +197,7 @@ fn c1_stores_a_provisional_rulebook_tier_but_never_an_authoritative_one() {
     assert!(marker.provisional_quote.contains("from now on always run the linter first"));
 }
 
-/// A missing/broken rulebook at C1 time yields no provisional signal
+/// A missing/broken rulebook at prompt time yields no provisional signal
 /// either - fail-open, same stance as everywhere else here.
 #[test]
 fn a_missing_rulebook_at_c1_yields_no_provisional_signal() {
@@ -209,9 +209,9 @@ fn a_missing_rulebook_at_c1_yields_no_provisional_signal() {
 
 // ------------------------------------------------- the fallback matcher
 
-/// Why: the fallback
-/// rulebook, on its own, ever ends a turn. Measured false-block rate
-/// (11.4%, the frozen hold-out) rules this out - the fallback path
+/// The fallback
+/// rulebook, on its own, ever ends a turn. The fallback's false-block rate
+/// on a hold-out set was too high to allow it - the fallback path
 /// may WARN, but its `FlagDecision` must never carry `Tier::Block`, even
 /// though the underlying rulebook JSON tags this exact rule "block".
 #[test]
@@ -249,7 +249,7 @@ fn a_question_about_a_rule_still_does_not_match() {
 
 // --------------------------------------------------- the judge verdict
 
-/// Why: a BLOCK verdict from the judge is silently
+/// A BLOCK verdict from the judge is silently
 /// dropped, or its citation never reaches the block reason a person (or
 /// the model) actually sees.
 #[test]
@@ -292,9 +292,9 @@ fn a_judge_allow_verdict_yields_no_decision() {
     assert!(from_judge_verdict(JudgeVerdict::Allow).is_none());
 }
 
-// -------------------------------------------------------------- C2/Stop
+// ------------------------------------------------------ the turn-end guard
 
-/// Why: the owner states a durable decision, the
+/// The owner states a durable decision, the
 /// model never calls remember/revise, and the turn ends with the
 /// decision living nowhere but the transcript - now decided by the
 /// judge rather than a keyword match.
@@ -308,7 +308,7 @@ fn a_stated_decision_that_was_never_recorded_blocks_turn_end() {
     assert_eq!(next.map(|m| m.blocked_once), Some(true));
 }
 
-/// Why: the owner DOES record the decision (a
+/// The owner DOES record the decision (a
 /// remember/revise landed after the flag), but the guard still blocks
 /// because it never checked whether the debt was paid - and this must
 /// hold EVEN WHEN the judge itself says BLOCK: the store-sequence check
@@ -354,7 +354,7 @@ fn no_classification_at_all_never_blocks() {
 
 // ------------------------------------------------- capture mode selection
 
-/// Why: self mode is meant to be the new default the
+/// Self mode is meant to be the new default the
 /// moment no judge is configured - if this silently stayed on the old
 /// judge-only behavior instead, the whole point of this task (a working
 /// default on a machine where the judge transport is too costly to run)
@@ -366,7 +366,7 @@ fn self_mode_is_the_default_when_no_judge_config_is_present() {
     assert_eq!(resolve_capture_mode(Some("{}"), false), CaptureMode::SelfAdjudicate, "no mode key at all");
 }
 
-/// Why: a real, usable judge transport being
+/// A real, usable judge transport being
 /// silently ignored in favor of the new self-adjudicate default - every
 /// existing deployment that only ever wrote `guard-judge-config.json`
 /// (and never knew mode selection existed) must keep using the judge,
@@ -405,7 +405,7 @@ fn an_unrecognized_mode_string_falls_through_to_the_default() {
 
 // ------------------------------------------------------ self-adjudicate
 
-/// Why: a capture is owed (C1's own rulebook match
+/// A capture is owed (the rulebook match
 /// is on record) and unpaid, but self-adjudicate mode never hands the
 /// judgment back to the assistant at all - the entire mechanism this
 /// mode exists to provide.
@@ -426,7 +426,7 @@ fn self_adjudicate_mode_blocks_once_when_a_capture_is_owed() {
     assert!(next.tier.is_none(), "self mode must never fill in the AUTHORITATIVE (judge-only) tier");
 }
 
-/// Why: the same flag blocks the turn over and over,
+/// The same flag blocks the turn over and over,
 /// every time Stop happens to run again - the exact "one block per flag,
 /// ever" invariant `decide_stop` already upholds for the judge path, now
 /// required for self-adjudicate mode too.
@@ -442,7 +442,7 @@ fn self_adjudicate_mode_never_blocks_twice_for_the_same_flag() {
     assert!(next2.is_none());
 }
 
-/// Why: an already-recorded decision
+/// An already-recorded decision
 /// remember/revise landed since the flag) still gets re-litigated in
 /// self-adjudicate mode, asking the assistant to justify something it
 /// already did.
@@ -454,7 +454,7 @@ fn a_paid_debt_never_blocks_even_in_self_adjudicate_mode() {
     assert!(next.is_none(), "a paid debt must clear the marker");
 }
 
-/// No rulebook signal at all (C1's own match never fired) must never
+/// No rulebook signal at all (the prompt guard's own match never fired) must never
 /// block in self-adjudicate mode either - on real uncertainty, silence.
 #[test]
 fn no_provisional_signal_never_blocks_in_self_adjudicate_mode() {
@@ -464,7 +464,7 @@ fn no_provisional_signal_never_blocks_in_self_adjudicate_mode() {
     assert!(next.is_none());
 }
 
-/// THE INSTRUMENT ITSELF: the self-adjudicate block message must always
+/// The instrument itself: the self-adjudicate block message must always
 /// carry the exact matched phrase, whatever it is - the assistant is
 /// asked to judge the SAME text the trigger fired on, not a paraphrase.
 #[test]
@@ -479,10 +479,8 @@ fn the_self_adjudicate_message_always_contains_the_quoted_phrase() {
     }
 }
 
-/// Why: the QUOTED-RULE pollution class
-/// (the wide-trigger pollution measurement: 28.6% on n=7, and 50% on n=2 in
-/// the self-judging measurement - the single sharpest, most consistent
-/// pollution source at both trigger widths) - the owner citing
+/// The QUOTED-RULE pollution class
+/// (the sharpest source of false captures at both trigger widths) - the owner citing
 /// an already-existing rule mistaken for the owner stating a NEW one.
 /// The message must explicitly exclude this case.
 #[test]
@@ -492,9 +490,8 @@ fn the_self_adjudicate_message_excludes_quoted_and_already_known_rules() {
     assert!(SELF_ADJUDICATE_MESSAGE.to_ascii_lowercase().contains("already exists"));
 }
 
-/// Why: the second, distinct pollution mechanism
-/// the wide-trigger pollution measurement surfaced (`B057`/`B058`, non-normative-trigger,
-/// 20% pollution in that class) - the assistant correctly judges "not a
+/// The second, distinct pollution mechanism
+/// the wide trigger lets through (a non-normative trigger) - the assistant correctly judges "not a
 /// durable decision" and then records something ANYWAY, reasoning from
 /// its own unrelated standing capture rules rather than the narrow
 /// question this note actually asks. The message must scope itself
@@ -506,9 +503,9 @@ fn the_self_adjudicate_message_scopes_the_question_narrowly() {
     assert!(SELF_ADJUDICATE_MESSAGE.to_ascii_lowercase().contains("not a cue"));
 }
 
-// -------------------------------------------------------------------- C3
+// ------------------------------------------------------ the sink-write guard
 
-/// Why: (C3 narrowness): ordinary maintenance edits
+/// Ordinary maintenance edits
 /// to CLAUDE.md get treated as owed even when nothing is, turning
 /// routine work into a nag.
 #[test]
@@ -521,9 +518,9 @@ fn an_edit_to_claude_md_without_an_owed_capture_is_not_touched() {
 }
 
 /// A freshly flagged marker with NEITHER an authoritative NOR a
-/// provisional signal (C1 just ran, the prompt matched no rulebook rule
+/// provisional signal (the prompt guard just ran, the prompt matched no rulebook rule
 /// at all, Stop has not judged it yet) must never be treated as owed by
-/// C3 - on real uncertainty, this guard stays silent rather than
+/// the sink guard - on real uncertainty, this guard stays silent rather than
 /// guessing.
 #[test]
 fn a_marker_with_no_signal_at_all_never_touches_a_sink_write() {
@@ -531,10 +528,10 @@ fn a_marker_with_no_signal_at_all_never_touches_a_sink_write() {
     assert_eq!(sink_verdict(Some(&marker), false, Some("C:/project/CLAUDE.md")), SinkVerdict::Allow);
 }
 
-/// Why: before Stop has judged
-/// anything this turn, C1's own cheap rulebook match is ALREADY in the
-/// marker as `provisional_tier` - this is what lets C3 act WITHIN the
-/// same turn again, rather than only after that turn's Stop. It may
+/// Before Stop has judged
+/// anything this turn, the cheap rulebook match is ALREADY in the
+/// marker as `provisional_tier` - this is what lets the sink guard act within the
+/// same turn, rather than only after that turn's Stop. It may
 /// only ever WARN, never block: same rulebook, same 11.4%
 /// false-block rate.
 #[test]
@@ -550,7 +547,7 @@ fn c3_only_warns_when_the_tier_came_from_the_rulebook() {
     }
 }
 
-/// The other half of C3's restoration: an owed, unpaid capture whose
+/// The other half of the sink guard's restoration: an owed, unpaid capture whose
 /// AUTHORITATIVE tier came from an ACTUAL judge verdict DOES block a
 /// mirror-sink edit, but never an edit to an unrelated file.
 #[test]
@@ -573,7 +570,7 @@ fn an_owed_judge_decided_capture_blocks_only_the_mirror_sink_not_any_file() {
 }
 
 /// A `Warn` tier marker (from the judge, or the Stop-time fallback) never
-/// reaches a C3 block either - only an ACTUAL judge `Block` is owed
+/// reaches a sink-guard block either - only an ACTUAL judge `Block` is owed
 /// strongly enough to gate a sink write, and this must hold even when a
 /// provisional signal is absent.
 #[test]
@@ -583,7 +580,7 @@ fn a_warn_tier_marker_never_blocks_a_sink_write() {
     assert_eq!(sink_verdict(Some(&marker), false, Some("C:/project/CLAUDE.md")), SinkVerdict::Allow);
 }
 
-/// A paid debt silences C3 even when a provisional Block is still on
+/// A paid debt silences the sink guard even when a provisional Block is still on
 /// record - the moment the decision is actually recorded, nothing is
 /// owed any more, provisional or not.
 #[test]
@@ -592,9 +589,9 @@ fn a_paid_debt_silences_even_a_provisional_sink_warning() {
     assert_eq!(sink_verdict(Some(&marker), true, Some("C:/project/CLAUDE.md")), SinkVerdict::Allow);
 }
 
-// ---------------------------------------------------------------- C4
+// ------------------------------------------------------------ house style
 
-/// C4 (SPEC-ENFORCEMENT.md 2.4): a house-style capture's block reason
+/// SPEC-ENFORCEMENT.md 2.4: a house-style capture's block reason
 /// carries the extra pointer-not-value sentence when the FALLBACK
 /// decided it (the judge never sets house_style - see
 /// `from_judge_verdict`).

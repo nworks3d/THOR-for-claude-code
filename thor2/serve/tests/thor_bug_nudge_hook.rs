@@ -13,7 +13,7 @@ use serve::bug_report::Mode;
 use thor_core::event_store::EventStore;
 
 fn run_hook(db_path: &std::path::Path, payload: serde_json::Value) -> String {
-    hook::hook(db_path).run(payload).stdout_ok()
+    hook::run_hook(db_path, &payload.to_string())
 }
 
 fn prompt(session: &str, text: &str) -> serde_json::Value {

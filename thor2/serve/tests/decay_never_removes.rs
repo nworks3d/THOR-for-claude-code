@@ -1,14 +1,12 @@
 //! End-to-end proof of the decay doctrine (`serve::decay`) through the REAL
 //! store and the REAL serving/lookup functions, not just `DecayContext` in
-//! isolation:
+//! isolation: nothing is removed from an injection surface for having been
+//! served often or for never having been marked useful.
 //!
-//! - a repeatedly-served, never-marked item disappears from every injection
-//!   surface (moment of action, session start) but stays fully findable via
-//!   `lookup::search` - decay is never deletion;
-//! - an item marked useful even once never decays, no matter how many times
-//!   it is served afterward;
-//! - decay is reversible: marking an already-decayed item useful brings it
-//!   back on the very next call, with nothing else to "undo".
+//! - a repeatedly-served, never-marked rule keeps reaching the moment surface
+//!   and stays findable via `lookup::search`;
+//! - a pinned rule keeps reaching session start however often it was served;
+//! - marking an item useful is recorded and changes nothing about what applies.
 
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity};
@@ -25,8 +23,8 @@ fn moment_rule(id: &str) -> Item {
         bindings: vec![Binding::Moment(Action::Push)],
         severity: Some(Severity::Irreversible),
         project: None,
-        // Gate ground 11: these fixtures test decay, not teeth, and a generic
-        // "never <id> without checking first" has no literal to catch.
+        // These fixtures test decay, not teeth, and a generic "never <id> without
+        // checking first" has no literal to catch.
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
         expires: None,
         key: None,
@@ -58,17 +56,11 @@ fn serve_it_n_times(db: &mut EventStore, id: &str, n: usize) {
     }
 }
 
-/// Why: measured on the first real day.
-/// Four `prod_data` rules - three `costly`, one `irreversible`, about not
-/// testing a write path against the real store and not running a reseed in
-/// the live container - stopped reaching the moment surface after ONE day.
-/// They stopped because they fired often, which is what relevance looks like,
-/// and because zero usefulness marks occur in real use, which makes "never
-/// marked useful" a constant rather than a signal about the item.
-///
-/// A rule that keeps firing must keep firing. Nothing removes it for the
-/// absence of a button press. See `serve::decay`'s own module doc for the
-/// full argument and for what would justify bringing a real decay back.
+/// A rule that fires often is relevant, and zero usefulness marks occur in real
+/// use, so "never marked useful" is a constant rather than a signal about the
+/// item. A rule that keeps firing must keep firing: nothing removes it for the
+/// absence of a button press. See `serve::decay`'s own module doc for the full
+/// argument and for what would justify bringing a real decay back.
 #[test]
 fn a_rule_that_fires_constantly_keeps_reaching_the_moment_surface() {
     let mut db = EventStore::in_memory().unwrap();
@@ -88,12 +80,9 @@ fn a_rule_that_fires_constantly_keeps_reaching_the_moment_surface() {
     assert_eq!(hits[0].id, "hot-1");
 }
 
-/// The defect this guards against, found on the first real day:
-/// the owner's thirteen standing rules decayed out of session start before he
-/// had used the tool once. He keeps several Claude Code sessions open, every
-/// one fires SessionStart, and a single restart opened four inside ten
-/// seconds - four of five servings spent in a burst that says nothing at all
-/// about whether a rule is helping.
+/// Several sessions open at once each fire SessionStart, and a single restart can
+/// open four inside ten seconds: a burst of servings says nothing about whether a
+/// rule is helping.
 ///
 /// Session start selects `Always` and nothing else (`session_start::select`),
 /// and an `Always` item is exempt from decay (`decay::DecayContext::is_stale`),
@@ -116,22 +105,6 @@ fn a_pinned_rule_still_reaches_session_start_after_any_number_of_servings() {
 
     let hits = lookup::search(&db, "pin-2").unwrap();
     assert_eq!(hits.len(), 1, "still findable via lookup");
-}
-
-#[test]
-fn an_item_marked_useful_even_once_never_decays_end_to_end() {
-    let mut db = EventStore::in_memory().unwrap();
-    store::declare(&mut db, "s", "l", "a", &moment_rule("stays-1")).unwrap();
-    serve_it_n_times(&mut db, "stays-1", decay::STALE_AFTER_SERVINGS * 10);
-    mark::record_useful(&mut db, "s", "l", "a", "2026-08-02T00:00:00Z", "stays-1", None).unwrap();
-
-    let mut input = ServeInput::default();
-    input.add_moment(Action::Push);
-    let served = serve::serve(&db, &input).unwrap();
-    assert!(
-        served.all.iter().any(|r| r.id == "stays-1"),
-        "an item marked useful must keep firing no matter how many times it was served"
-    );
 }
 
 /// Marking still works and is still recorded - it just is not what decides

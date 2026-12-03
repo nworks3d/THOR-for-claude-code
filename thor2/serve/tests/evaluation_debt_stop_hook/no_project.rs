@@ -1,6 +1,6 @@
 use super::*;
 
-/// Case: "no project silent" - proven even with a
+/// A checkout with no project stays silent - proven even with a
 /// pre-existing sidecar entry (seeded through the real, unchanged
 /// `update_eval_debt_state` write) and 61 minutes of serving in that
 /// session: stays silent, and leaves the sidecar file byte-for-byte exactly
@@ -37,17 +37,16 @@ fn is_silent_for_a_checkout_with_no_project_even_with_a_pre_existing_sidecar_ent
 
 /// A companion to the test above, proving the gate structurally rather than
 /// only by outcome. The test above seeds the sidecar before the Stop runs,
-/// so - even if the `stop_project.is_some()` half of the gate were missing
-/// entirely - `usefulness::update_eval_debt_state` would still be a no-op
+/// so - even if the project check of `eval_stop_ask`'s candidate loop
+/// (`bin/serve/eval_stop.rs`) were missing entirely - `usefulness::update_eval_debt_state` would still be a no-op
 /// the second time (its own `get_or_insert` never overwrites an existing
 /// value, and no new report exists to stamp), so a byte-for-byte comparison
 /// alone cannot tell "the write was skipped" apart from "the write ran and
 /// happened to change nothing". This test closes that gap: with NO sidecar
 /// seeded at all - the very first Stop this checkout would ever see - a
 /// version of the code missing the gate would create the file right here.
-/// This is the one assertion in this file that actually goes red if the
-/// gate in `bin/serve/hook_entry.rs`'s `hook_once` (`if !is_subagent && stop_project.
-/// is_some`) is weakened back to `if !is_subagent`.
+/// This is the one assertion in this file that actually goes red if a Stop
+/// with no project is let into the candidate loop of `eval_stop_ask`.
 #[test]
 fn a_no_project_stop_never_creates_the_sidecar_file_at_all() {
     let dir = tempfile::tempdir().unwrap();
@@ -75,7 +74,7 @@ fn a_no_project_stop_never_creates_the_sidecar_file_at_all() {
     );
 }
 
-/// THE CONTRAST both tests above need: a checkout that resolves to a real
+/// The contrast both tests above need: a checkout that resolves to a real
 /// project, 61 minutes worked, no report ever seen - and this one must
 /// still fire, proving the silence above is really about the missing
 /// project and nothing else accidentally different between the fixtures.
@@ -99,15 +98,13 @@ fn the_identical_setup_with_a_real_project_still_fires() {
     assert!(reason.contains("Run the THOR evaluation"), "{reason}");
 }
 
-// --------------------------------------------------- regression: the others
+// ------------------------------------------------ the earlier debts still win
 
-/// Why: this project has measured twice what one
-/// shared early return across several Stop-time gates does to the ones after
-/// it (see `serve/src/bin/serve.rs`'s own `is_subagent` doc comment). Adding
-/// a sixth gate between `judgement_debt` and the backlog burn must not
-/// swallow an EARLIER debt - `setup_debt` runs first and must still win
-/// outright, even on a store that ALSO satisfies the evaluation debt's own
-/// condition.
+/// One shared early return across several Stop-time gates would starve the ones
+/// after it (see `payload_is_from_a_subagent` in `bin/serve/hook_stop.rs`).
+/// The evaluation debt must not swallow an EARLIER debt: `setup_debt` runs first
+/// and must still win outright, even on a store that ALSO satisfies the
+/// evaluation debt's own condition.
 #[test]
 fn setup_debt_still_fires_with_an_eval_eligible_backlog_also_present() {
     let dir = tempfile::tempdir().unwrap();
@@ -138,7 +135,7 @@ fn setup_debt_still_fires_with_an_eval_eligible_backlog_also_present() {
 // and the evaluation's facts in the sidecar come from that record in the
 // log only - overwritten at every Stop.
 
-/// R16.2 (EV Z10): setting `last_evaluation_seen` to "now" in
+/// Setting `last_evaluation_seen` to "now" in
 /// `eval-debt-state.json` - no report behind it - must not silence the
 /// evaluation for 16 hours. Both Stops block now, and the Stop puts the
 /// sidecar back to what the log says.
@@ -170,7 +167,7 @@ fn an_edited_debt_sidecar_does_not_silence_the_ask() {
     assert_eq!((state.last_evaluation_seen, state.last_evaluation_report_id), (None, None), "put back from the log");
 }
 
-/// R16.1 / R16.3 (EV Z11, Z1 c): a report that reached the log past the
+/// A report that reached the log past the
 /// tool server's filing gate - here written raw, the shape an older `mcp.exe`
 /// or `model.exe` leaves (`model::store::declare` itself
 /// refuses an evaluation report without a filing context, so the raw write
@@ -207,14 +204,3 @@ fn a_report_written_past_the_gate_does_not_count() {
     let record = serve::eval_filing::current_validation(&store, &report.id).expect("the Stop recorded its check");
     assert!(!record.valid && !record.drift, "{record:?}");
 }
-
-// The project's work clock
-//
-// B8, D11, D12, D13, F14, Q10. The clock is the PROJECT's (every session
-// together, parallel minutes once); the ask follows the work, not the
-// folder; it lands only on a session with ten minutes of its own work in
-// the project, never at its first Stop there, and not while another session
-// runs the evaluation - for at most an hour. A zeroed sidecar is overruled by
-// the session's own transcript and bounded by the weekly floor, which reads
-// the log only. Every session here is UUID-shaped: only such a session has
-// a transcript, and only such a session is log activity.

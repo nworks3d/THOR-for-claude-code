@@ -29,7 +29,7 @@ fn mark_of(r: &Retest) -> Option<model::store::OldContainsStock> {
 /// literal; the receipt and the record carry the fragment it guards, the first
 /// apply records the A4 cutoff, and `history` shows the fragment.
 #[test]
-fn q24_an_old_contains_check_that_bites_is_a_rule_showing_the_fragment_it_guards() {
+fn an_old_contains_check_that_bites_is_a_rule_showing_the_fragment_it_guards() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "keep me\nplain line\n");
     old_contains(&mut fx, "old");
@@ -57,7 +57,7 @@ fn q24_an_old_contains_check_that_bites_is_a_rule_showing_the_fragment_it_guards
 /// Red: an old contains check whose literal is no longer in its file is
 /// not a tooth - A4 answers exactly as before, with one line saying why.
 #[test]
-fn q24_an_old_contains_check_whose_literal_left_its_file_is_not_a_tooth() {
+fn an_old_contains_check_whose_literal_left_its_file_is_not_a_tooth() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "plain line only\n");
     old_contains(&mut fx, "old");
@@ -77,7 +77,7 @@ fn q24_an_old_contains_check_whose_literal_left_its_file_is_not_a_tooth() {
 /// Red: A4 stays in force for every NEW write, contains included, and
 /// for every write that sets or changes the check of an old rule.
 #[test]
-fn q24_a_new_or_changed_contains_check_whose_literal_the_text_does_not_name_is_refused() {
+fn a_new_or_changed_contains_check_whose_literal_the_text_does_not_name_is_refused() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "keep me\nplain line\n");
     let fresh = rule("fresh", "NOTES.md keeps its opening line.", vec![path("NOTES.md")], contains("NOTES.md", "keep me"), Some("beta"));
@@ -98,11 +98,11 @@ fn q24_a_new_or_changed_contains_check_whose_literal_the_text_does_not_name_is_r
 /// good - the write lands undecided, and the next retest needs the
 /// agent for A4 instead of counting the old check again.
 #[test]
-fn q24_a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
+fn a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
     for change in ["text", "anchors"] {
         let mut fx = Fx::new();
         beta_with(&mut fx, "keep me\nplain line\n");
-        let old = old_contains(&mut fx, "old");
+        old_contains(&mut fx, "old");
         let r = fx.retest("old");
         apply(&mut fx.store, &r, retest_actor()).unwrap();
         let before = model::store::show(&fx.store, "old").unwrap();
@@ -127,7 +127,6 @@ fn q24_a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
         let again = fx.retest("old");
         assert!(matches!(&again.outcome, Maintenance::NeedsAgent(why) if why.starts_with("A4:")), "{change}: {:?}", again.outcome);
         assert!(mark_of(&again).is_none() && !again.lines.iter().any(|l| l.contains("(Q24)")), "{change}: {:?}", again.lines);
-        let _ = old;
     }
 }
 
@@ -135,7 +134,7 @@ fn q24_a_revise_of_the_text_or_the_anchors_ends_the_exemption() {
 /// nothing about the check, text or anchors (here the severity) lands
 /// undecided, exactly as before, and never carries the mark.
 #[test]
-fn q24_the_exemption_is_never_granted_at_a_write() {
+fn the_exemption_is_never_granted_at_a_write() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "keep me\nplain line\n");
     let old = old_contains(&mut fx, "old");
@@ -146,11 +145,11 @@ fn q24_the_exemption_is_never_granted_at_a_write() {
     assert!(t.record.as_ref().unwrap().fields().a4_old_stock.is_none());
 }
 
-/// 5: no other check kind is exempt - an old forbidden or absent check
+/// No other check kind is exempt - an old forbidden or absent check
 /// whose literal the text does not name needs the agent for A4, however well
 /// it bites.
 #[test]
-fn q24_no_other_check_kind_is_exempt() {
+fn no_other_check_kind_is_exempt() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "keep me\nplain line\n");
     let forbidden_old = rule("f-old", "Never push a mirror of this repository.", vec![cmd("git push")], forbidden(&["--mirr0r-zz"]), Some("beta"));
@@ -173,7 +172,7 @@ fn q24_no_other_check_kind_is_exempt() {
 /// `apply` writes an old-stock verdict only against the cutoff it was
 /// judged by - one recorded in between (another run) sends it back to retest.
 #[test]
-fn q24_apply_refuses_when_the_cutoff_was_recorded_in_between() {
+fn apply_refuses_when_the_cutoff_was_recorded_in_between() {
     let mut fx = Fx::new();
     beta_with(&mut fx, "keep me\nplain line\n");
     old_contains(&mut fx, "old");
@@ -193,7 +192,7 @@ fn q24_apply_refuses_when_the_cutoff_was_recorded_in_between() {
 
 // A text revise keeps a true check
 
-/// The setup of field defect 5: a true contains check on a rule
+/// The setup: a true contains check on a rule
 /// bound to a command, which never reaches a write to NOTES.md, with a text
 /// that does not name the literal - and the rewording the evaluation asked
 /// for, naming it.
@@ -207,10 +206,10 @@ fn unreached_contains(fx: &mut Fx) -> (Item, Item) {
     (before, reworded)
 }
 
-/// Field defect 5: rewording a rule to name its check's literal cleared its
-/// TRUE check, because its bindings never reach a write to the file. A
-/// text-only revise keeps the check now: undecided, with the rebind named as
-/// a step of its own - and the store reads it back as owed, not as a note.
+/// Rewording a rule to name its check's literal must not clear its TRUE check
+/// when its bindings never reach a write to the file. A text-only revise keeps
+/// the check: undecided, with the rebind named as a step of its own - and the
+/// store reads it back as owed, not as a note.
 #[test]
 fn a_text_revise_keeps_a_true_check_its_bindings_never_reach() {
     let mut fx = Fx::new();
@@ -269,11 +268,10 @@ fn a_kept_check_on_a_full_place_names_the_occupants_and_the_exits() {
 
 // Scope of the trial
 
-/// Field a rule of one project forbidding `git push` counted 57
-/// pushes made in two OTHER repositories as refused, while the live hook let
-/// them through (a command run in the folder of another known project is that
-/// project's business). The trial's store held one rule and so knew no other
-/// project; it now knows the projects the real store holds.
+/// A rule of one project forbidding `git push` must not count pushes made in
+/// OTHER repositories as refused: the live hook lets them through (a command run
+/// in the folder of another known project is that project's business). The
+/// trial knows the projects the real store holds, not only the one rule's.
 #[test]
 fn a_call_run_in_another_known_projects_folder_is_not_refused_by_this_projects_rule() {
     let mut fx = Fx::new();
@@ -392,11 +390,10 @@ fn a_real_angle_bracket_in_a_literal_is_no_placeholder() {
 
 // ------------------------------------------- the reason reads whole
 
-/// Field case b-559c4de06b30d8d3 (store history, seq 261247): a ban on `git`
-/// with four literals, some of whose built forms are refused and some let
-/// through, and no clean form refused. The reason must not render "it refuses
-/// Which a check must let through" - an empty call - and cost the rule its
-/// tooth with no way to read why.
+/// A ban on `git` with four literals, some of whose built forms are refused and
+/// some let through, and no clean form refused. The reason must not render "it
+/// refuses Which a check must let through" - an empty call - and so cost the rule
+/// its tooth with no way to read why.
 #[test]
 fn a_mixed_ban_never_says_it_refuses_nothing() {
     let fx = Fx::new();
