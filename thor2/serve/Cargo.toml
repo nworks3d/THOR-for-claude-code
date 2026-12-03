@@ -30,6 +30,9 @@ sha2 = "0.10"
 
 [features]
 semantic = ["dep:fastembed", "dep:rusqlite"]
+# `teeth::fixture`: settles a fixture's rules the way a retest does. Only tests of this and other
+# crates switch it on, in their dev-dependencies, so none of it is in a normal build.
+test-support = []
 
 [[bin]]
 name = "serve"
@@ -53,5 +56,6 @@ name = "backfill_teeth"
 path = "src/bin/backfill_teeth.rs"
 
 [dev-dependencies]
+serve = { path = ".", features = ["test-support"] }
 thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

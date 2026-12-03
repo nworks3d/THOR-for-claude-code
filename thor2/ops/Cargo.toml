@@ -61,6 +61,7 @@ name = "backup"
 path = "src/bin/backup.rs"
 
 [dev-dependencies]
+serve = { path = "../serve", features = ["test-support"] }
 thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"
 regex = "1"

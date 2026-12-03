@@ -44,5 +44,6 @@ name = "mcp"
 path = "src/bin/mcp.rs"
 
 [dev-dependencies]
+serve = { path = "../serve", features = ["test-support"] }
 thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

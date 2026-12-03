@@ -2860,6 +2860,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "serve",
  "sha2",
  "tempfile",
  "thor-core",
