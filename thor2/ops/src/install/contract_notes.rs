@@ -17,8 +17,9 @@ pub struct SeededItem {
 ///
 /// Why these and not more: a rule with no binding and a rule with no falsifier are already
 /// caught by the gate, which refuses them and says exactly what to fix. Seeding those would be
-/// telling someone what they are about to be told anyway. The notes seeded here are the ones nothing can catch: a wrong anchor, a second copy,
-/// routing around a refusal, and expecting words alone to forbid something. Each fails quietly.
+/// telling someone what they are about to be told anyway. The notes seeded here are the ones
+/// nothing can catch: a wrong anchor, a second copy, routing around a refusal, and expecting
+/// words alone to forbid something. Each fails quietly.
 ///
 /// They are ordinary notes. Unpin one and it stops arriving; rewrite it in your
 /// own words; throw it out. Nothing here treats them as special afterwards.

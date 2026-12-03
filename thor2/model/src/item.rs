@@ -2,8 +2,7 @@
 //!
 //! Every field below is a real, typed value serialised as canonical JSON -
 //! never a formatted string parsed back out of prose. This replaces the 1.0
-//! habit of carrying type, anchors, tags,
-//! project and expiry as a `[memory/gotcha | tags: ... | anchors: ...]`
+//! habit of carrying type, anchors, tags, project and expiry as a `[memory/gotcha | tags: ... | anchors: ...]`
 //! footer glued to the end of the body, so a content-only revise had to
 //! *carry it over* by parsing - and "metadata silently dropped on a revise"
 //! was a real defect class, not a hypothetical one, because there was
