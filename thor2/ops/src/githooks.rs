@@ -5,7 +5,7 @@
 //! Why machine-wide and not one hook per repository. `codeindex::store::refresh`
 //! is cheap, commit-diff driven, and a no-op the moment HEAD has not moved. A refresh that
 //! depends on someone remembering to run it is a design defect, and a stale index is costly:
-//! an index three days behind makes most `where_used` sites name a line that no longer holds
+//! a stale index makes `where_used` sites name a line that no longer holds
 //! the symbol, where a fresh index makes none.
 //!
 //! What this module must not cause: setting `core.hooksPath` makes git
@@ -450,33 +450,24 @@ pub fn decide_hooks_path(current: Option<&str>, ours: &str) -> HooksPathOutcome 
     }
 }
 
-/// The `git` program, started without a console window.
-pub(crate) fn git_command() -> std::process::Command {
-    let mut command = std::process::Command::new("git");
-    thor_core::process::without_console_window(&mut command);
-    command
-}
+/// How long a `git config` or `git --version` may take before it is given up on.
+const GIT_QUICK_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// git's global `core.hooksPath`, `None` when it is not set (or git cannot be run).
 pub(crate) fn global_hooks_path() -> Option<String> {
-    git_command()
-        .args(["config", "--global", "--get", "core.hooksPath"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        .filter(|path| !path.is_empty())
+    crate::git_run::run(None, &["config", "--global", "--get", "core.hooksPath"], Some(GIT_QUICK_LIMIT)).ok().filter(|path| !path.is_empty())
+}
+
+/// Stop git's global `core.hooksPath` from being set. True when git did it.
+pub(crate) fn unset_global_hooks_path() -> bool {
+    crate::git_run::run(None, &["config", "--global", "--unset", "core.hooksPath"], Some(GIT_QUICK_LIMIT)).is_ok()
 }
 
 /// Whether a `git` program can be started at all. Someone who only keeps
 /// notes about a topic may never have installed it, and the installer must
 /// then say that plainly instead of reporting a failed git command.
 pub fn git_available() -> bool {
-    git_command()
-        .arg("--version")
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
+    crate::git_run::run(None, &["--version"], Some(GIT_QUICK_LIMIT)).is_ok()
 }
 
 /// Read git's current global `core.hooksPath`, decide, and set it only when it
@@ -492,14 +483,8 @@ pub fn wire_hooks_path(dir: &Path) -> std::io::Result<HooksPathOutcome> {
     let current = global_hooks_path();
     let outcome = decide_hooks_path(current.as_deref(), &ours);
     if outcome == HooksPathOutcome::Set {
-        let status = git_command()
-            .args(["config", "--global", "core.hooksPath", &ours])
-            .status()?;
-        if !status.success() {
-            return Err(std::io::Error::other(
-                "git config --global core.hooksPath did not succeed",
-            ));
-        }
+        crate::git_run::run(None, &["config", "--global", "core.hooksPath", &ours], Some(GIT_QUICK_LIMIT))
+            .map_err(|e| std::io::Error::other(format!("git config --global core.hooksPath did not succeed: {e}")))?;
     }
     Ok(outcome)
 }

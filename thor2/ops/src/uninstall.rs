@@ -87,7 +87,7 @@ impl GitHooksPath for RealGit {
         crate::githooks::global_hooks_path()
     }
     fn unset(&self) -> bool {
-        crate::githooks::git_command().args(["config", "--global", "--unset", "core.hooksPath"]).status().is_ok_and(|s| s.success())
+        crate::githooks::unset_global_hooks_path()
     }
 }
 
@@ -549,10 +549,10 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "guard-response-rulebook.json",
     "guard-response-rulebook.json.off",
     "hook-panics.json",
+    "ignored-rules-told.json",
     "info-notice-log.json",
     "install-choices.json",
     "leftover-scripts.json",
-    "leftover-scripts.lock",
     "length-reminder-sessions.json",
     "matcher-tried.json",
     "mode-files-installer.json",
@@ -591,19 +591,28 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "work-folders.json",
 ];
 
+/// Whether `name` is one of the state files THOR writes beside the memory, or a lock file of one
+/// (`<state file>.lock`, taken while a state file is updated), or a damaged copy set aside
+/// (`<state file>.corrupt`).
+fn is_thor_state_file(name: &str) -> bool {
+    let own_name = name.strip_suffix(".corrupt").unwrap_or(name);
+    let unlocked = own_name.strip_suffix(".lock").unwrap_or(own_name);
+    [own_name, unlocked].into_iter().any(|file| {
+        THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(file))
+            || is_tidy_sidecar(file)
+            // The meaning index, with its companions, the per-memory turn-violation rules and the
+            // per-project progress of a started evaluation read.
+            || file.starts_with("thor2-vectors.db")
+            || (file.starts_with("turn-violation-rules.") && file.ends_with(".json"))
+            || (file.starts_with("evaluation-said-progress-") && file.ends_with(".json"))
+    })
+}
+
 /// THOR's own sub-folders beside the memory: the code index, the saved copies
 /// of the /thor-eval command, the counts of what each conversation was shown,
 /// and the git helper folder (only when it really is THOR's).
 fn is_thor_sidecar(path: &Path, name: &str) -> bool {
-    // A state file that could not be parsed is kept beside it as `<name>.corrupt`.
-    let own_name = name.strip_suffix(".corrupt").unwrap_or(name);
-    if THOR_SIDECAR_FILES.iter().any(|f| f.eq_ignore_ascii_case(own_name)) {
-        return path.is_file();
-    }
-    // The meaning index, with its companions, and the per-memory turn-violation rules.
-    if name.starts_with("thor2-vectors.db")
-        || (name.starts_with("turn-violation-rules.") && name.ends_with(".json"))
-    {
+    if is_thor_state_file(name) {
         return path.is_file();
     }
     match name {
@@ -685,12 +694,11 @@ pub fn phase_two(
         // The memory stays, but who owns the tidy step is a note about a session
         // that is over: only that file goes.
         let owner_file = dir.join("order-owner.json");
-        if owner_file.exists() {
-            if let Err(e) = std::fs::remove_file(&owner_file) {
-                report.problems.push(format!(
-                    "{} could not be removed ({e})",
-                    owner_file.display()
-                ));
+        for file in [serve::store_dir::lock_path_of(&owner_file), owner_file] {
+            if file.exists() {
+                if let Err(e) = std::fs::remove_file(&file) {
+                    report.problems.push(format!("{} could not be removed ({e})", file.display()));
+                }
             }
         }
         report.memory_kept = Some(dir.to_path_buf());

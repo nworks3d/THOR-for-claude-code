@@ -47,6 +47,44 @@ fn every_state_file_the_code_declares_is_removed_by_the_uninstall() {
     let missing: Vec<&(String, String)> =
         declared.iter().filter(|(_, value)| !THOR_SIDECAR_FILES.contains(&value.as_str()) && !is_tidy_sidecar(value)).collect();
     assert!(missing.is_empty(), "state files the uninstall would leave behind: {missing:?}");
+    let locks_left: Vec<&(String, String)> = declared.iter().filter(|(_, value)| value.ends_with(".json") && !is_thor_state_file(&format!("{value}.lock"))).collect();
+    assert!(locks_left.is_empty(), "lock files the uninstall would leave behind: {locks_left:?}");
+}
+
+/// A state file updated under a lock leaves `<name>.lock` beside the memory, and a damaged one
+/// is kept as `<name>.corrupt`: deleting the memory removes exactly those, and nothing of the person's.
+#[test]
+fn phase_two_deletes_the_lock_files_of_thors_state_files_and_only_those() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("thor.db"), b"memory").unwrap();
+    let thors = [
+        "leftover-scripts.json",
+        "leftover-scripts.json.lock",
+        "install-choices.json.lock",
+        "debt-holders.json.lock",
+        "turn-violation-rules.thor.json.lock",
+        "evaluation-said-progress-demo.json",
+        "evaluation-said-progress-demo.json.lock",
+        "ignored-rules-told.json",
+        "ignored-rules-told.json.lock",
+        "sweep-state.json.corrupt",
+    ];
+    let mine = ["notes.txt.lock", "my-tool.json.lock", "evaluation-said-progress-demo.txt", "leftover-scripts.json.bak"];
+    for name in thors.iter().chain(mine.iter()) {
+        std::fs::write(data.join(name), b"x").unwrap();
+    }
+    std::fs::write(dir.path().join("settings.json"), "{}").unwrap();
+    let t = Targets { settings: dir.path().join("settings.json"), claude_json: dir.path().join(".claude.json"), eval_command: None, db: data.join("thor.db") };
+    let none = FakeProcesses(RefCell::new(vec![]));
+    phase_two(&t, dir.path(), true, &none).unwrap();
+    for gone in thors {
+        assert!(!data.join(gone).exists(), "{gone} is THOR's and goes with the memory");
+    }
+    for kept in mine {
+        assert!(data.join(kept).exists(), "{kept} is not THOR's and stays");
+    }
 }
 
 fn data_dir_with_memory(dir: &Path) -> Targets {
@@ -59,6 +97,7 @@ fn data_dir_with_memory(dir: &Path) -> Targets {
     std::fs::write(data.join("order-owner.json"), b"{}").unwrap();
     std::fs::write(data.join("loose-snapshot.json"), b"[]").unwrap();
     std::fs::write(data.join("tidy-2026-11-19-1.json"), b"{}").unwrap();
+    std::fs::write(data.join("order-owner.json.lock"), b"").unwrap();
     let t = Targets {
         settings: dir.join("settings.json"),
         claude_json: dir.join(".claude.json"),
@@ -89,7 +128,7 @@ fn phase_two_keeps_the_memory_without_the_flag_and_removes_the_backup_copies() {
     let report = phase_two(&t, dir.path(), false, &none).unwrap();
     assert!(t.db.exists(), "the memory stays without --delete-memory");
     let data = t.db.parent().unwrap();
-    assert!(!data.join("order-owner.json").exists(), "only the owner file of the tidy step goes when the memory stays");
+    assert!(!data.join("order-owner.json").exists() && !data.join("order-owner.json.lock").exists(), "only the owner file of the tidy step and its lock go when the memory stays");
     assert!(data.join("loose-snapshot.json").exists() && data.join("tidy-2026-11-19-1.json").exists());
     assert!(report.memory_deleted.is_empty() && report.memory_kept.is_some());
     assert_eq!(report.backup_copies_removed.len(), 2);
@@ -104,7 +143,7 @@ fn phase_two_deletes_the_memory_and_sidecars_only_with_the_flag_but_keeps_the_sa
     let t = data_dir_with_memory(dir.path());
     let none = FakeProcesses(RefCell::new(vec![]));
     let report = phase_two(&t, dir.path(), true, &none).unwrap();
-    assert_eq!(report.memory_deleted.len(), 6, "{report:?}");
+    assert_eq!(report.memory_deleted.len(), 7, "{report:?}");
     let data = t.db.parent().unwrap();
     assert!(!t.db.exists() && !data.join("thor.db-wal").exists() && !data.join("work-folders.json").exists());
     for side in ["order-owner.json", "loose-snapshot.json", "tidy-2026-11-19-1.json"] {
