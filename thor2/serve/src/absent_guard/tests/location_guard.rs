@@ -27,10 +27,8 @@ pub(super) fn location_item(id: &str, target_kind: TargetKind, anchor_path: &str
     }
 }
 
-/// Why: a write into a file INSIDE a directory a
-/// rule protects goes through unblocked, or blocks with a message that
-/// does not name both the protected directory and the file that was
-/// actually refused.
+/// A write into a file INSIDE a directory a rule protects is blocked, with a
+/// message that names both the protected directory and the file refused.
 #[test]
 fn a_write_inside_a_protected_directory_is_blocked_and_names_both_paths() {
     let dir = tempfile::tempdir().unwrap();
@@ -46,9 +44,7 @@ fn a_write_inside_a_protected_directory_is_blocked_and_names_both_paths() {
     assert!(reason.contains("frozen/sub/cli.rs"), "must name the refused file: {reason}");
 }
 
-/// Why: the guard blocks a write no protected
-/// directory actually contains, either by matching too broadly or by
-/// mishandling the containment comparison.
+/// A write that no protected directory contains is not blocked.
 #[test]
 fn a_write_outside_the_protected_directory_is_not_blocked() {
     let dir = tempfile::tempdir().unwrap();
@@ -84,10 +80,9 @@ fn a_write_to_the_exact_protected_file_is_blocked() {
     assert!(reason.contains("secrets.env"));
 }
 
-/// Why: severity is what turns a description into a
-/// prohibition (see `location_anchor`'s own doc comment) - a rule that
-/// merely happens to carry a `PathExists` check must never block when its
-/// severity is anything short of `Irreversible`.
+/// Severity is what turns a description into a prohibition (see
+/// `location_anchor`'s own doc comment): a rule that merely carries a
+/// `PathExists` check never blocks when its severity is short of `Irreversible`.
 #[test]
 fn a_pathexists_check_without_irreversible_severity_never_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -112,9 +107,8 @@ fn irreversible_severity_without_a_check_never_blocks() {
     assert_eq!(find_location_violation(&[item], "frozen/cli.rs", Some(dir.path())), None);
 }
 
-/// Why: a check whose OWN path names something
-/// other than the item's actual anchor would let a currency proof for
-/// one path justify a block on a completely different one.
+/// A check whose OWN path names something other than the item's anchor never
+/// blocks: a currency proof for one path does not justify a block on another.
 #[test]
 fn a_check_pointing_at_a_different_path_than_the_binding_never_blocks() {
     let dir = tempfile::tempdir().unwrap();
@@ -126,12 +120,10 @@ fn a_check_pointing_at_a_different_path_than_the_binding_never_blocks() {
     assert_eq!(find_location_violation(&[item], "frozen/cli.rs", Some(dir.path())), None);
 }
 
-/// Why: a rule anchored to a directory that has
-/// since been deleted or renamed still blocks, on the strength of a
-/// currency claim that is no longer provable - the same guarantee
-/// `a_rule_whose_anchored_path_no_longer_exists_never_blocks` proves for
-/// the content guard, proven again here for the location guard's own
-/// (separate) matching path.
+/// A rule anchored to a directory that has been deleted or renamed never
+/// blocks, because its currency can no longer be proven. This is the same
+/// guarantee `a_rule_whose_anchored_path_no_longer_exists_never_blocks` holds
+/// for the content guard, here for the location guard's own matching path.
 #[test]
 fn a_rule_whose_protected_path_no_longer_exists_never_blocks() {
     let dir = tempfile::tempdir().unwrap();

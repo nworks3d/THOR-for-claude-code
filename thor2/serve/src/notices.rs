@@ -68,6 +68,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_in_the_future_never_silences_the_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.db");
+        let t0 = 1_800_000_000;
+        assert!(due(&db, "alpha", "registration", t0 + 10_000, true), "stamped at t0 + 10000");
+        assert!(due(&db, "alpha", "registration", t0, false), "the clock went back: shown again");
+        assert!(due(&db, "alpha", "registration", t0, true));
+        assert!(!due(&db, "alpha", "registration", t0 + 60, true), "and the new stamp holds as usual");
+    }
+
+    #[test]
     fn an_unreadable_log_shows_the_line() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("t.db");

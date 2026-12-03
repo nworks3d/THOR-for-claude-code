@@ -66,7 +66,7 @@ fn a_parenthesised_argument_keeps_the_flags_after_it_in_its_command() {
     let shown = hidden.replace("-WindowStyle Hidden", "-Wait");
     assert!(ps_requires_refuses(&req, &shown));
     // What the group runs is still its own segment.
-    assert!(fb_ps(&["docker exec"], PROD, "Write-Host (docker exec acme-prod node -e 1) -Wait").1);
+    assert!(fb_ps(&["docker exec"], PROD, "Write-Host (docker exec acme-prod node -e 1) -Wait"));
     // A group that starts a statement, and a keyword's condition, stay groups.
     assert_eq!(ps_words("if ($x) { Start-Process a }"), ["if", "$x", "Start-Process a"]);
     assert_eq!(ps_words("foreach ($f in $l) { Start-Process a }").len(), 3);
@@ -78,7 +78,7 @@ fn a_parenthesised_argument_keeps_the_flags_after_it_in_its_command() {
 fn a_short_slash_flag_does_not_match_inside_a_path() {
     let anchors = ["schtasks /create"];
     let lits = ["/it"];
-    let refused = |cmd: &str| fb(&anchors, &lits, cmd).1;
+    let refused = |cmd: &str| fb(&anchors, &lits, cmd);
     assert!(refused("schtasks /create /tn x /tr y /sc daily /it"));
     assert!(refused("schtasks /create /it /tn x /tr y"));
     assert!(refused("schtasks /create /tn x /tr y \"/it\""));
@@ -87,8 +87,8 @@ fn a_short_slash_flag_does_not_match_inside_a_path() {
     assert!(!refused("schtasks /create /tn x /tr /home/it/run.sh"));
     assert!(!refused("schtasks /create /tn x /tr /opt/it"));
     // Other literals keep their way of matching: a path literal is a path.
-    assert!(fb(&["cat"], &["/etc/passwd"], "cat /mnt/etc/passwd").1);
-    assert!(fb(&["tool"], &["--force"], "tool x --force").1);
+    assert!(fb(&["cat"], &["/etc/passwd"], "cat /mnt/etc/passwd"));
+    assert!(fb(&["tool"], &["--force"], "tool x --force"));
 }
 
 /// PowerShell reads `\x{2014}` or `a{2}` glued to a word as part of that word,

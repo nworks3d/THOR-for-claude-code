@@ -336,13 +336,11 @@ mod tests {
     #[test]
     fn source_facts_represented_counts_only_written_items() {
         let mut store = EventStore::in_memory().unwrap();
-        // Two items share one source tag: one accepted, one refused. The
-        // source must still count as represented, because at least one
-        // derived item for it landed in the store.
-        let mut bad = bad_rule_no_binding("mig-src-2");
-        bad.tags = vec!["source:fixture-a".to_string()]; // same source as good_rule above
-        let text = format!("{}\n{}", json_line(&good_rule("mig-src-1")), json_line(&bad));
-        run(&mut store, &text, "s", "l", "migration-test");
+        // One accepted item (source fixture-a) and one refused item with a source of its own
+        // (fixture-b): only the written one's source is represented.
+        let text = format!("{}\n{}", json_line(&good_rule("mig-src-1")), json_line(&bad_rule_no_binding("mig-src-2")));
+        let report = run(&mut store, &text, "s", "l", "migration-test");
+        assert_eq!((report.written, report.refused_total()), (1, 1));
         assert_eq!(source_facts_represented(&store).unwrap(), 1);
     }
 
@@ -376,11 +374,58 @@ mod tests {
         assert!(store.get_events_by_entity("mig-falsifier-1").unwrap().is_empty());
     }
 
+    /// Each ground the gate refuses an item for is counted under its own label, and
+    /// nothing is written for it.
+    #[test]
+    fn every_refusal_ground_is_counted_under_its_own_label() {
+        let cases: Vec<(&str, Item)> = vec![
+            ("text_over_char_limit", Item { text: "x".repeat(model::gate::MAX_TEXT_CHARS + 1), ..good_rule("mig-ground-1") }),
+            ("archive_kind_with_a_binding", Item { bindings: vec![Binding::Always], ..good_report("mig-ground-2", "fixture-e") }),
+            ("expires_on_a_kind_that_never_expires", Item { expires: Some("2027-01-01".to_string()), ..good_rule("mig-ground-3") }),
+            (
+                "target_empty_value",
+                Item { bindings: vec![Binding::Target { kind: TargetKind::Path, value: String::new() }], ..good_rule("mig-ground-5") },
+            ),
+            (
+                "target_dot_or_dotdot",
+                Item { bindings: vec![Binding::Target { kind: TargetKind::Path, value: "..".to_string() }], ..good_rule("mig-ground-6") },
+            ),
+        ];
+        for (label, item) in cases {
+            let mut store = EventStore::in_memory().unwrap();
+            let report = run(&mut store, &json_line(&item), "s", "l", "migration-test");
+            assert_eq!(report.refused.get(label), Some(&1), "{label}: {report:?}");
+            assert_eq!((report.written, report.refused_total()), (0, 1), "{label}");
+            assert!(store.get_events_by_entity(&item.id).unwrap().is_empty(), "{label}");
+        }
+    }
+
+    /// A write the log itself fails is a hard error, never folded into a refusal.
+    #[test]
+    fn a_log_that_cannot_be_written_is_a_hard_error_not_a_refusal() {
+        let mut store = EventStore::in_memory().unwrap();
+        store.conn().execute_batch("PRAGMA query_only = ON").unwrap();
+        let report = run(&mut store, &json_line(&good_rule("mig-hard-1")), "s", "l", "migration-test");
+        assert_eq!((report.written, report.refused_total()), (0, 0));
+        assert_eq!(report.hard_errors.len(), 1, "{report:?}");
+    }
+
+    /// A log that cannot be read is an error, never "not there yet": the item would be written twice.
+    #[test]
+    fn a_log_that_cannot_be_read_writes_nothing_and_says_so() {
+        let mut store = EventStore::in_memory().unwrap();
+        store.conn().execute_batch("ALTER TABLE event RENAME TO event_gone").unwrap();
+        let report = run(&mut store, &json_line(&good_rule("mig-unread-1")), "s", "l", "migration-test");
+        assert_eq!((report.written, report.already_present), (0, 0));
+        assert_eq!(report.hard_errors.len(), 1, "{report:?}");
+        assert!(report.hard_errors[0].contains("the log could not be read"), "{report:?}");
+    }
+
     // ------------------------------------------------------ the two tracks
 
     /// An export carries no trial record, so a `teeth:` label on an imported
     /// item would claim a verdict this log never reached - and the store
-    /// refuses a label no record implies (K16). Import drops the label and
+    /// refuses a label no record implies. Import drops the label and
     /// keeps everything else; the item is undecided until THOR tries it.
     #[test]
     fn import_strips_teeth_labels_and_keeps_the_rest() {
@@ -402,25 +447,25 @@ mod tests {
     }
 
     /// The control: without the strip, the same line is refused by the store
-    /// (K16) - so the strip is what lets an old export in at all.
+    /// - so the strip is what lets an old export in at all.
     #[test]
     fn a_teeth_label_with_no_record_is_refused_by_the_store_itself() {
         let mut store = EventStore::in_memory().unwrap();
         let mut labelled = good_rule("mig-teeth-2");
         labelled.tags.push(model::store::TEETH_PROVEN_TAG.to_string());
-        let err = model::store::declare(&mut store, "s", "l", "migration-test", &labelled).expect_err("K16");
+        let err = model::store::declare(&mut store, "s", "l", "migration-test", &labelled).expect_err("a teeth label with no record");
         assert!(err.to_string().contains("which only THOR's own trial writes"), "{err}");
     }
 
-    /// A check whose literal the text does not name (A4) is refused on import
+    /// A check whose literal the text does not name is refused on import
     /// like any other write, and counted under its own ground.
     #[test]
     fn an_unnamed_check_literal_is_classified_and_the_item_is_not_written() {
         let mut store = EventStore::in_memory().unwrap();
-        let mut unnamed = good_rule("mig-a4-1");
+        let mut unnamed = good_rule("mig-unnamed-1");
         unnamed.check = Some(model::item::Check::Forbidden { literals: vec!["zqxj-never-typed".to_string()] });
         let report = run(&mut store, &json_line(&unnamed), "s", "l", "migration-test");
         assert_eq!(report.refused.get("check_literal_not_named_in_text"), Some(&1), "{report:?}");
-        assert!(store.get_events_by_entity("mig-a4-1").unwrap().is_empty());
+        assert!(store.get_events_by_entity("mig-unnamed-1").unwrap().is_empty());
     }
 }

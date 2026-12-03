@@ -6,8 +6,7 @@
 //! process can prove: a genuine timeout, a genuine unparseable answer, and -
 //! critically - that the judge is never even started at UserPromptSubmit.
 //!
-//! `serve/tests/capture_guard_hook.rs` covers the end-to-end C1/C2/C3 wiring
-//! shape (including a judge BLOCK verdict actually blocking, and a paid debt
+//! `serve/tests/capture_guard_hook.rs` covers the end-to-end wiring (including a judge BLOCK verdict actually blocking, and a paid debt
 //! overriding it); this file is narrower and specifically about the
 //! transport's own failure modes.
 
@@ -15,6 +14,8 @@ mod common;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/rules.rs"]
+mod rules;
 #[path = "common/prompt_payload.rs"]
 mod prompt_payload;
 use prompt_payload::prompt_payload;
@@ -58,10 +59,9 @@ fn assert_a_judge_that_blocks_holds_the_stop() {
     assert!(stop_out.contains(r#""decision":"block""#), "control: a judge that says BLOCK must hold the stop: {stop_out}");
 }
 
-/// Why: no judge config file exists at all (the quiet,
-/// ordinary case - SPEC: "this must be the quiet, ordinary case, not an
-/// error") and, with no fallback rulebook either, Stop must neither block
-/// nor produce any error output.
+/// No judge config file exists at all (the quiet, ordinary case, not an
+/// error) and, with no fallback rulebook either, Stop neither blocks nor
+/// produces any error output.
 ///
 /// Pinned to `mode: judge` explicitly: self-adjudicate is the DEFAULT whenever
 /// no judge is configured, and self mode's compiled-in narrow trigger fires on
@@ -81,17 +81,19 @@ fn a_missing_judge_config_never_blocks_and_never_errors() {
     assert!(stop_out.trim().is_empty(), "no judge config and no fallback: must ALLOW silently, got: {stop_out}");
 }
 
-/// Why: a judge command that runs long past its
-/// configured timeout is waited on anyway, either blocking the turn forever
-/// or eventually returning a stale/late verdict that gets treated as real.
-/// The command here sleeps for a minute; timeout_ms is 200 - the whole hook
-/// call must return well under the sleep duration, and never block.
+/// A judge command that runs long past its configured timeout is not waited
+/// on: the turn is never blocked forever and a late verdict is never treated
+/// as real. The command here sleeps for two seconds and timeout_ms is 200, so
+/// the whole hook call must return within a few seconds, never block, and the
+/// command must be killed: it writes a sentinel file when its sleep ends, and
+/// that file must never appear.
 #[test]
 fn a_judge_command_that_times_out_never_blocks() {
     assert_a_judge_that_blocks_holds_the_stop();
     let dir = fixture();
     let db = dir.path().join("thor.db");
-    judge_config(dir.path(), &["sleep", "60000", "block", "should never be read"], 200);
+    let sentinel = dir.path().join("judge-outlived-its-timeout");
+    judge_config(dir.path(), &["sleep", "2000", "sentinel", sentinel.to_str().unwrap(), "block", "should never be read"], 200);
 
     run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
 
@@ -101,15 +103,17 @@ fn a_judge_command_that_times_out_never_blocks() {
 
     assert!(stop_out.trim().is_empty(), "a timed-out judge call must never block turn end: {stop_out}");
     assert!(
-        elapsed < std::time::Duration::from_secs(30),
+        elapsed < std::time::Duration::from_secs(10),
         "the hook must return once its configured timeout elapses, not wait for the slow command: took {elapsed:?}"
     );
+    // The command's own sleep ends two seconds after it started; a command that was
+    // killed at the timeout never gets to write its sentinel.
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    assert!(!sentinel.exists(), "the judge command must be killed at its timeout, not left running");
 }
 
-/// Why: the judge command runs and exits promptly, but
-/// its output does not parse into BLOCK/WARN/ALLOW - and that garbage is
-/// silently treated as some verdict (worst case, a block) instead of "no
-/// verdict at all".
+/// The judge command runs and exits promptly, but its output does not parse
+/// into BLOCK/WARN/ALLOW: that garbage is "no verdict at all", never a block.
 #[test]
 fn a_judge_answer_that_does_not_parse_never_blocks() {
     assert_a_judge_that_blocks_holds_the_stop();
@@ -122,12 +126,11 @@ fn a_judge_answer_that_does_not_parse_never_blocks() {
     assert!(stop_out.trim().is_empty(), "an unparseable judge answer must never block turn end: {stop_out}");
 }
 
-/// Why: the judge is invoked at UserPromptSubmit
-/// instead of Stop, paying its multi-second latency in front of every prompt
-/// - exactly what SPEC-ENFORCEMENT.md's redesign exists to avoid. Proven
-///   directly: the configured judge writes a sentinel file the instant it is
-///   invoked, at ANY mode. If UserPromptSubmit ever called it, the sentinel
-///   would exist right after that call; it must not.
+/// The judge is never invoked at UserPromptSubmit, which would put its
+/// multi-second latency in front of every prompt (SPEC-ENFORCEMENT.md). The
+/// configured judge writes a sentinel file the instant it is invoked, in any
+/// mode: if UserPromptSubmit ever called it, the sentinel would exist right
+/// after that call; it must not.
 #[test]
 fn the_judge_is_never_invoked_at_user_prompt_submit() {
     let dir = fixture();
@@ -136,13 +139,13 @@ fn the_judge_is_never_invoked_at_user_prompt_submit() {
     judge_config(dir.path(), &["sentinel", sentinel.to_str().unwrap(), "allow"], 5000);
 
     run_hook(&db, &prompt_payload("s1", dir.path(), "from now on always run the linter first"));
-    assert!(!sentinel.exists(), "the judge must never be invoked at UserPromptSubmit (C1)");
+    assert!(!sentinel.exists(), "the judge must never be invoked at UserPromptSubmit");
 
     // Sanity check that the fixture actually works and WOULD have left
-    // proof behind: Stop (C2) is where classification happens, so the
+    // proof behind: Stop is where classification happens, so the
     // sentinel must exist after it.
     run_hook(&db, &stop_payload("s1"));
-    assert!(sentinel.exists(), "the judge must be invoked at Stop (C2) - the fixture itself must be exercised");
+    assert!(sentinel.exists(), "the judge must be invoked at Stop - the fixture itself must be exercised");
 }
 
 /// The debt-paid short-circuit (an optimization, not just a correctness
@@ -163,21 +166,15 @@ fn a_paid_debt_skips_the_judge_call_entirely() {
     {
         let mut store = thor_core::event_store::EventStore::new(&db).unwrap();
         let item = model::item::Item {
-            id: "lint-policy".to_string(),
-            kind: model::item::Kind::Rule,
             text: "always run the linter first".to_string(),
             bindings: vec![model::item::Binding::Always],
             severity: Some(model::item::Severity::HouseStyle),
-            project: None,
-            tags: vec![],
-            expires: None,
-            key: None,
             falsifier: Some("running the linter first turns out to be unnecessary".to_string()),
-            check: None,
+            ..rules::rule_item("lint-policy", "")
         };
         model::store::declare(&mut store, "s1", "s1", "assistant", &item).unwrap();
         // Settled by THOR's trial (a note), so the teeth question - which
-        // Asks about every rule without a verdict, whatever its
+        // asks about every rule without a verdict, whatever its
         // weight - is not what this test hears.
         serve::teeth::fixture::decide(&mut store, &item.id);
     }

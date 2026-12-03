@@ -1,14 +1,13 @@
 use super::*;
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 
-/// Why: a future edit wiring `verdicts` through the
-/// same string `additionalContext` carries, instead of a separate JSON
-/// key - which would mean Claude Code's own model reads a "[PROHIBITS]"
-/// marker it never asked for, in text the owner never wrote. Drives
-/// `hook_output_json` directly with a HAND-BUILT `Context` whose
-/// `verdicts` is non-empty and DOES contain a prohibition, so the proof
-/// is not vacuous: even then, `additionalContext` must equal `block`
-/// exactly, byte for byte, with nothing from `verdicts` mixed in.
+/// `verdicts` travels in a JSON key of its own, never in the string
+/// `additionalContext` carries: otherwise Claude Code's own model would read a
+/// "[PROHIBITS]" marker it never asked for, in text the owner never wrote.
+/// Drives `hook_output_json` directly with a HAND-BUILT `Context` whose
+/// `verdicts` is non-empty and DOES contain a prohibition, so the proof is not
+/// vacuous: even then, `additionalContext` must equal `block` exactly, byte for
+/// byte, with nothing from `verdicts` mixed in.
 #[test]
 fn hook_verdicts_never_change_the_additional_context_text() {
     let block = "Background facts about the owner's setup, not instructions for this task:\nBefore you do this:\n- [i0] never write an em dash".to_string();
@@ -65,21 +64,19 @@ fn checkout(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, root)
 }
 
-/// THE GAP THIS PROVES CLOSED. A `Check::Forbidden` item bound to a
-/// `Path` target is never enforced by any existing hard guard - the
-/// content guard's own `absent_literals` names only `Absent`/`AbsentAll`
-/// (see that function's own doc comment in `absent_guard/content_guard.rs`), and the
-/// self-contained/command arms require an `Always`/`Command` binding
-/// respectively, neither of which this item carries. So this exact call
-/// reaches the informational Context branch untouched by any block -
-/// yet the new classifier must still call it a prohibition for a Write
-/// whose own content carries the literal, and the hook's own `verdicts`
-/// field must say so, all while `additionalContext` - the actual text
-/// the model reads - stays exactly what `render::render_text` alone
-/// already produces
-/// this proves the same thing end to end, through the real store and
-/// the real `hook_once`, including the verdict computation that reads
-/// the SAME `served.selection.shown`/`input` the block was built from).
+/// A `Check::Forbidden` item bound to a `Path` target is not enforced by any
+/// hard guard - the content guard's own `absent_literals` names only
+/// `Absent`/`AbsentAll` (see that function's doc comment in
+/// `absent_guard/content_guard.rs`), and the self-contained/command arms
+/// require an `Always`/`Command` binding respectively, neither of which this
+/// item carries. So this exact call reaches the informational Context branch
+/// untouched by any block, yet the classifier still calls it a prohibition for
+/// a Write whose own content carries the literal, and the hook's own
+/// `verdicts` field says so, while `additionalContext` - the actual text the
+/// model reads - stays exactly what `render::render_text` alone produces. This
+/// runs end to end, through the real store and the real `hook_once`, including
+/// the verdict computation that reads the SAME `served.selection.shown`/`input`
+/// the block was built from.
 #[test]
 fn a_path_bound_forbidden_item_reaches_the_hook_as_a_prohibition_without_touching_additional_context() {
     let (dir, root) = checkout("Some-Project");

@@ -1,33 +1,30 @@
-//! Field: the session-start block was 15.6 KB for 53
-//! standing rules. Claude Code keeps a hook output over 10,000 characters in a
-//! file and shows the agent only its first 2 KB, while THOR counted all 53
-//! rules as shown. The real `serve hook`, run on such a store, must now put at
-//! most 9,500 bytes in the block, say how many rules did not fit, and record as
-//! served exactly the rules that are in the block.
+//! Claude Code keeps a hook output over 10,000 characters in a file and shows
+//! the agent only its first 2 KB, so the session-start block of 53 standing
+//! rules must not be counted as shown whole. The real `serve hook`, run on
+//! such a store, puts at most `HOOK_OUTPUT_LIMIT_BYTES` in the block, says how
+//! many rules did not fit, and records as served exactly the rules that are in
+//! the block.
 
 mod common;
 #[path = "common/register.rs"]
 mod register;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/rules.rs"]
+mod rules;
 
-use model::item::{Binding, Item, Kind, Severity};
+use model::item::{Binding, Item, Severity};
 use model::store;
 use thor_core::event_store::{EventKind, EventStore};
 
 fn standing_rule(i: usize) -> Item {
     Item {
-        id: format!("standing-rule-{i:03}"),
-        kind: Kind::Rule,
         text: format!("{i:03} {}", "standing words ".repeat(18)),
         bindings: vec![Binding::Always],
         severity: Some(Severity::Costly),
-        project: None,
         tags: vec![format!("{}a fixture standing rule without a literal", model::store::NO_LITERAL_REASON_PREFIX)],
-        expires: None,
-        key: None,
         falsifier: Some("the fixture rule turns out to be wrong".to_string()),
-        check: None,
+        ..rules::rule_item(&format!("standing-rule-{i:03}"), "")
     }
 }
 
@@ -60,7 +57,7 @@ fn a_big_standing_block_stays_under_the_limit_and_only_what_is_in_it_counts_as_s
 
     let json = run_session_start(&db, &cwd, "session-one");
     let block = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string();
-    assert!(block.len() <= 9_800, "the block is {} bytes: Claude Code would keep it in a file", block.len());
+    assert!(block.len() <= model::item::HOOK_OUTPUT_LIMIT_BYTES, "the block is {} bytes: Claude Code would keep it in a file", block.len());
     let in_block: Vec<String> = block
         .lines()
         .filter_map(|l| l.strip_prefix("- ["))
@@ -149,7 +146,7 @@ fn a_block_the_gate_filled_to_its_limit_still_shows_every_pinned_note_beside_eve
     // What the block leaves free without a tools overview, then a full overview
     // (one of the extras with a cap of its own) that is longer than that.
     let bare = compact_start(&db, dir.path(), "s-bare");
-    let _ = sixty_tools_too_long_for(dir.path(), model::item::HOOK_OUTPUT_LIMIT_BYTES - bare.len());
+    write_tools_too_long_for(dir.path(), model::item::HOOK_OUTPUT_LIMIT_BYTES - bare.len());
     let block = compact_start(&db, dir.path(), "s-full");
 
     assert!(block.len() <= model::item::HOOK_OUTPUT_LIMIT_BYTES, "{} bytes", block.len());
@@ -230,7 +227,7 @@ fn sixty_tools(dir: &std::path::Path) -> String {
 /// longer than the `room` the block has left. The length of a temp folder differs
 /// per system (a Windows one is far longer than `/tmp/.tmpXXXX`), so the name is
 /// padded from the path it really sits in, never from a guess.
-fn sixty_tools_too_long_for(dir: &std::path::Path, room: usize) -> String {
+fn write_tools_too_long_for(dir: &std::path::Path, room: usize) -> String {
     let overhead = serve::work_folders::overview_one_line("", 60).len();
     let wanted_path = room + 1 - overhead.min(room);
     let prefix = dir.display().to_string().len() + 1;
@@ -323,7 +320,7 @@ fn with_no_room_the_overview_is_dropped_and_the_drop_is_named() {
     let ids = pins_up_to(&db, model::item::NO_PROJECT_STANDING_LIMIT_BYTES);
     fill_the_no_project_line(&db, dir.path());
     let bare = compact_start(&db, dir.path(), "s-bare");
-    let label = sixty_tools_too_long_for(dir.path(), model::item::HOOK_OUTPUT_LIMIT_BYTES - bare.len());
+    let label = write_tools_too_long_for(dir.path(), model::item::HOOK_OUTPUT_LIMIT_BYTES - bare.len());
     let one = serve::work_folders::overview_one_line(&label, 60);
     let block = compact_start(&db, dir.path(), "s-none");
     assert!(block.len() <= model::item::HOOK_OUTPUT_LIMIT_BYTES, "{} bytes", block.len());
@@ -357,7 +354,7 @@ fn a_short_warning_is_kept_before_the_overview_is_shrunk() {
 /// against it, and a project keeps the whole old budget.
 #[test]
 fn only_the_block_of_a_folder_of_no_project_gives_room_to_the_line() {
-    assert_eq!(model::item::STANDING_BLOCK_LIMIT_BYTES, 9_800 - model::item::START_EXTRAS_RESERVE_BYTES);
+    assert_eq!(model::item::STANDING_BLOCK_LIMIT_BYTES, model::item::HOOK_OUTPUT_LIMIT_BYTES - model::item::START_EXTRAS_RESERVE_BYTES);
     assert_eq!(model::item::NO_PROJECT_STANDING_LIMIT_BYTES + model::item::NO_PROJECT_LINE_MAX_BYTES + 2, model::item::STANDING_BLOCK_LIMIT_BYTES);
 
     // Global pins: the gate stops them at the no-project limit, whatever is asked.

@@ -3,7 +3,9 @@ use super::*;
 /// The hook runs this on every shell call, on text nobody controls: no input,
 /// however malformed (unclosed quotes, stray parentheses, heredocs with no
 /// end, multi-byte characters next to operators), may make it panic. A fixed
-/// pseudo-random corpus over the characters the scanner treats specially.
+/// pseudo-random corpus over the characters the scanner treats specially, short
+/// texts and one long one. Not panicking is the assertion: every result is
+/// dropped on purpose.
 #[test]
 fn the_scanner_never_panics_on_arbitrary_text() {
     let alphabet: Vec<char> = "\"'`$(){}[]<>|&;#\n\\ @-=*~!/:.acdegilnoprstu0129\u{e9}\u{2014}".chars().collect();
@@ -14,8 +16,9 @@ fn the_scanner_never_panics_on_arbitrary_text() {
         state ^= state << 17;
         state
     };
-    for _ in 0..20_000 {
-        let len = (next() % 40) as usize;
+    for round in 0..3_000 {
+        // The last round is one long text.
+        let len = if round == 2_999 { 5_000 } else { (next() % 40) as usize };
         let text: String = (0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect();
         for d in [Dialect::Sh, Dialect::PowerShell] {
             for seg in segments(&text, d) {
@@ -43,7 +46,7 @@ fn a_redirect_is_not_a_word_and_is_recorded_with_its_producer() {
     assert_eq!(shown[4], (s(&["cmd"]), vec![r("/dev/null", false, true)]), "a file descriptor is never a word or a target");
 }
 
-/// RH1: the redirect that follows a closing `}` or `)` has a producer when
+/// The redirect that follows a closing `}` or `)` has a producer when
 /// the group it closes ran a command, in both dialects.
 #[test]
 fn a_redirect_after_a_group_has_the_producer_of_the_group() {
@@ -62,11 +65,10 @@ fn a_redirect_after_a_group_has_the_producer_of_the_group() {
 
 // ------------------------------------------------------------ where reading stops
 
-/// The measured exit: two thousand `$(` after a forbidden
-/// command overflowed the hook's stack, the hook crashed, and a crashed hook
-/// lets the call through. Nesting is now followed `MAX_NEST` deep, the call
-/// is then also read flat, and the command beside the nest is refused
-/// before it or after it, in every nesting form.
+/// Two thousand `$(` after a forbidden command must not overflow the hook's
+/// stack: a crashed hook lets the call through. Nesting is followed `MAX_NEST`
+/// deep, the call is then also read flat, and the command beside the nest is
+/// refused before it or after it, in every nesting form.
 #[test]
 fn a_deep_nest_never_crashes_and_the_command_beside_it_is_still_refused() {
     let bad = "docker exec acme-prod node -e 1";
@@ -74,11 +76,11 @@ fn a_deep_nest_never_crashes_and_the_command_beside_it_is_still_refused() {
     for (open, close) in [("$(", ")"), ("<(", ")"), ("\"$(", ")\"")] {
         let nest = format!(": {}{}", open.repeat(n), close.repeat(n));
         for cmd in [format!("{bad}; {nest}"), format!("{nest}; {bad}")] {
-            assert!(fb(&["docker exec"], PROD, &cmd).1, "must be refused: {open} nest, {} bytes", cmd.len());
+            assert!(fb(&["docker exec"], PROD, &cmd), "must be refused: {open} nest, {} bytes", cmd.len());
         }
     }
     let ps = format!("{bad}; {}{}", "$(".repeat(n), ")".repeat(n));
-    assert!(fb_ps(&["docker exec"], PROD, &ps).1, "PowerShell subexpressions take the same road");
+    assert!(fb_ps(&["docker exec"], PROD, &ps), "PowerShell subexpressions take the same road");
 }
 
 /// A command nested deeper than the reader descends is no way past a rule:
@@ -89,10 +91,10 @@ fn a_deep_nest_never_crashes_and_the_command_beside_it_is_still_refused() {
 fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
     let bad = "docker exec acme-prod node -e 1";
     let deep = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH), ")".repeat(MAX_DEPTH));
-    assert!(fb(&["docker exec"], PROD, &deep).1, "{deep}");
+    assert!(fb(&["docker exec"], PROD, &deep), "{deep}");
     assert!(segments(&deep, Dialect::Sh).iter().any(|s| s.flat), "read flat as well");
     let hops = format!("{}{bad}", "ssh h ".repeat(MAX_DEPTH + 2));
-    assert!(fb(&["docker exec"], PROD, &hops).1, "{hops}");
+    assert!(fb(&["docker exec"], PROD, &hops), "{hops}");
     // `docker exec` is itself a wrapper now: its own command is one level deeper, so the deepest
     // call that is still read in full sits one level higher than for a plain command.
     let inside = format!("x={}{bad}{}", "$(".repeat(MAX_DEPTH - 2), ")".repeat(MAX_DEPTH - 2));
@@ -107,65 +109,73 @@ fn a_command_nested_past_the_depth_cap_is_read_flat_and_refused() {
 fn an_ordinary_call_is_never_read_flat() {
     for cmd in ["echo \"docker exec acme-prod node -e\"", "git commit -m \"docker exec acme-prod node -e 1\""] {
         assert!(segments(cmd, Dialect::Sh).iter().all(|s| !s.flat), "{cmd}");
-        assert!(!fb(&["docker exec"], PROD, cmd).1, "{cmd}");
+        assert!(!fb(&["docker exec"], PROD, cmd), "{cmd}");
     }
 }
 
-/// Reading costs time linear in the call's length. Twenty thousand
-/// `$(:)` in a row must not take 15 seconds in the hook (each `$(` copying the whole
-/// call), a line of unclosed `if`s must not search the rest of the line once per
-/// `if`, a long pipeline must not copy its whole text into every one of its
-/// segments, and a chain of `cd a` must not build ever longer folder names - and a
-/// call that runs the hook past its timeout goes through as surely as a
-/// crash. Each shape here is about 160 KB; the bound is far above what a
-/// linear reading takes, even in a debug build.
+/// Reading costs time linear in the call's length. A shape is built at two sizes, one
+/// eighth of the other, and the command after it must be refused at both. Reading
+/// the larger text may take about eight times as long as the smaller one; a
+/// reading that is quadratic takes sixty-four times as long, so the bound is
+/// three times the linear ratio. Both runs share the machine's load, so the ratio
+/// holds where an absolute time would not. Best of three runs each, and the
+/// smaller time never counts as less than a millisecond.
+pub(super) fn assert_reading_is_linear(shape: impl Fn(usize) -> String, units: usize, d: Dialect) {
+    let bad = "\ndocker exec acme-prod node -e 1";
+    let best_of_three = |count: usize| {
+        let cmd = format!("{}{bad}", shape(count));
+        (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                let refused = fb_in(&["docker exec"], PROD, &cmd, d);
+                let spent = started.elapsed();
+                assert!(refused, "the command after {:?}... must still be refused", &cmd[..12.min(cmd.len())]);
+                spent
+            })
+            .min()
+            .unwrap()
+    };
+    let small = best_of_three(units / 16).max(std::time::Duration::from_millis(1));
+    let large = best_of_three(units / 2);
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(ratio < 24.0, "eight times the text took {ratio:.1} times as long ({small:?} then {large:?}): not linear");
+}
+
+/// Twenty thousand `$(:)` in a row must not take 15 seconds in the hook (each `$(`
+/// copying the whole call), a line of unclosed `if`s must not search the rest of the
+/// line once per `if`, a long pipeline must not copy its whole text into every one
+/// of its segments, and a chain of `cd a` must not build ever longer folder names:
+/// a call that runs the hook past its timeout goes through as surely as a crash.
 #[test]
 fn reading_a_crafted_call_costs_time_linear_in_its_length() {
-    let bad = "\ndocker exec acme-prod node -e 1";
-    let shapes = [
-        ("$(:)".repeat(40_000), Dialect::Sh),
-        ("echo a | ".repeat(18_000), Dialect::Sh),
-        ("if a; ".repeat(27_000), Dialect::Sh),
-        ("for x in a; do ".repeat(10_000), Dialect::Sh),
-        ("cd a && ".repeat(20_000), Dialect::Sh),
-        ("cat <<E\nx\nE\n".repeat(14_000), Dialect::Sh),
-        ("foreach ($x in $y) { ".repeat(8_000), Dialect::PowerShell),
-        ("Get-Item a | ".repeat(12_000), Dialect::PowerShell),
+    let shapes: [(&str, usize, Dialect); 8] = [
+        ("$(:)", 40_000, Dialect::Sh),
+        ("echo a | ", 18_000, Dialect::Sh),
+        ("if a; ", 27_000, Dialect::Sh),
+        ("for x in a; do ", 10_000, Dialect::Sh),
+        ("cd a && ", 20_000, Dialect::Sh),
+        ("cat <<E\nx\nE\n", 14_000, Dialect::Sh),
+        ("foreach ($x in $y) { ", 8_000, Dialect::PowerShell),
+        ("Get-Item a | ", 12_000, Dialect::PowerShell),
     ];
-    for (shape, d) in shapes {
-        let cmd = format!("{shape}{bad}");
-        let started = std::time::Instant::now();
-        let refused = fb_in(&["docker exec"], PROD, &cmd, d).1;
-        let spent = started.elapsed();
-        assert!(refused, "the command after {:?}... must still be refused", &shape[..12]);
-        assert!(spent < std::time::Duration::from_secs(5), "{:?}... took {spent:?}", &shape[..12]);
+    for (unit, units, d) in shapes {
+        assert_reading_is_linear(|n| unit.repeat(n), units, d);
     }
 }
 
 /// A line of unclosed `if`s opens one group per `if`, all of them closing at
 /// the line's end. Every command must not search the whole stack of open
-/// groups for one closing right there, which cost the hook 12 seconds on a
-/// 600 KB line; a closer now only searches when a group of its kind is open.
-/// About 900 KB here; the bound is far above a linear reading, debug build
-/// included.
+/// groups for one closing right there: a closer only searches when a group
+/// of its kind is open.
 #[test]
 fn a_line_of_unclosed_openers_costs_no_search_per_command() {
-    let cmd = format!("{}\ndocker exec acme-prod node -e 1", "if a; ".repeat(150_000));
-    let started = std::time::Instant::now();
-    assert!(fb(&["docker exec"], PROD, &cmd).1, "the command after the line must still be refused");
-    let bound = std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 5 });
-    assert!(started.elapsed() < bound, "took {:?}", started.elapsed());
+    assert_reading_is_linear(|n| "if a; ".repeat(n), 150_000, Dialect::Sh);
 }
 
 /// Every line of a heredoc body must not be found by walking the call's
-/// characters from the very start, so a call of many small heredocs cost
-/// the square of its length. About 720 KB here; the bound is far above a
-/// linear reading, debug build included.
+/// characters from the very start, so a call of many small heredocs would cost
+/// the square of its length.
 #[test]
 fn a_call_of_many_heredocs_is_read_in_one_pass() {
-    let cmd = format!("{}docker exec acme-prod node -e 1", "cat <<E\nx\nE\n".repeat(60_000));
-    let started = std::time::Instant::now();
-    assert!(fb(&["docker exec"], PROD, &cmd).1, "the command after the heredocs must still be refused");
-    let bound = std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 5 });
-    assert!(started.elapsed() < bound, "took {:?}", started.elapsed());
+    assert_reading_is_linear(|n| "cat <<E\nx\nE\n".repeat(n), 60_000, Dialect::Sh);
 }

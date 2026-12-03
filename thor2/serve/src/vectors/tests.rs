@@ -1,7 +1,6 @@
 use super::*;
 use model::item::Item;
 use model::store;
-use std::path::PathBuf;
 
 fn v(fill: f32) -> Vec<f32> {
     vec![fill; DIM]
@@ -179,80 +178,10 @@ fn report_never_counts_a_lookup_item_as_live() {
 
 // ------------------------------------------------------------- refresh
 
-/// The real per-user semantic model, when this machine actually has one.
-/// Every `refresh` test below that needs to embed something for real
-/// (there is no seam to fake `Embedder::load`) calls this first and skips
-/// itself when it comes back `None` - the same "a missing model is a
-/// normal, supported setup, never a failure" stance this whole feature
-/// takes everywhere else (see `semantic_paths::SearchMode::ModelMissing`).
-fn require_model() -> Option<PathBuf> {
-    let dir = crate::semantic_paths::default_model_dir()?;
-    crate::semantic_paths::model_present(&dir).then_some(dir)
-}
-
-/// Every stored part's vector for one id, in part order. `get_many`/
-/// `get_many_best` each deliberately return only ONE vector per id, so a
-/// test that must compare a multi-part item's rows bit for bit reads the
-/// table directly, the same way `corrupt_blob_is_skipped_not_misread`
-/// above already does.
-fn all_parts(vs: &VectorStore, id: &str) -> Vec<Vec<f32>> {
-    let mut st = vs.conn.prepare("SELECT v FROM vec WHERE id = ? ORDER BY part").unwrap();
-    st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))
-        .unwrap()
-        .map(|b| blob_to_f32(&b.unwrap()).expect("a freshly-written blob must decode"))
-        .collect()
-}
-
-/// Why: two independent write paths (a full rebuild
-/// and an incremental refresh) that quietly embedded the same text
-/// differently would be a split-brain no `report` count could ever catch
-/// - a search's ranking would silently depend on WHICH path happened to
-///   write an item last.
-#[test]
-fn refresh_embeds_missing_and_stale_but_leaves_unchanged_alone() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping refresh_embeds_missing_and_stale_but_leaves_unchanged_alone: no per-user semantic model present");
-        return;
-    };
-    let mut db = EventStore::in_memory().unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("missing", Kind::Report, "the espresso machine needs descaling every month"))
-        .unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("changed", Kind::Report, "the bicycle tire needs replacing before winter"))
-        .unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("unchanged", Kind::Report, "the garden hose has a slow leak near the nozzle"))
-        .unwrap();
-
-    let dir = tempfile::tempdir().unwrap();
-    let vectors_path = dir.path().join("v.db");
-    {
-        let mut vs = VectorStore::open(&vectors_path).unwrap();
-        vs.set_model_id(MODEL_ID).unwrap();
-        // Stamped under the OLD text - simulates "embedded before a revise".
-        vs.upsert_batch(&[("changed".to_string(), content_hash("the bicycle tire needs air before winter"), v(0.111))]).unwrap();
-        vs.upsert_batch(&[("unchanged".to_string(), content_hash("the garden hose has a slow leak near the nozzle"), v(0.222))])
-            .unwrap();
-    }
-
-    let outcome = refresh(&db, &model_dir, &vectors_path, 0).unwrap();
-    assert_eq!(outcome.embedded, 2, "missing + changed, never the unchanged one");
-    assert_eq!(outcome.deleted, 0);
-    assert_eq!(outcome.remaining, 0);
-    assert!(!outcome.model_id_mismatch);
-
-    let vs = VectorStore::open(&vectors_path).unwrap();
-    let stored: HashMap<String, String> = vs.all_ids_and_hashes().unwrap().into_iter().collect();
-    assert_eq!(stored.get("missing").cloned(), Some(content_hash("the espresso machine needs descaling every month")));
-    assert_eq!(stored.get("changed").cloned(), Some(content_hash("the bicycle tire needs replacing before winter")));
-    assert_eq!(stored.get("unchanged").cloned(), Some(content_hash("the garden hose has a slow leak near the nozzle")));
-
-    // The untouched row must be BYTE IDENTICAL, not merely hash-equal -
-    // proof refresh never rewrites something it had no reason to touch.
-    assert_eq!(all_parts(&vs, "unchanged"), vec![v(0.222)], "an unchanged item's stored vector must not move at all");
-}
-
-/// Why: an id that was retracted, diverged away, or
-/// otherwise stopped being live must not go on answering searches forever
-/// just because nobody has run a full rebuild since it left.
+/// An id that was retracted, diverged away, or otherwise stopped being live
+/// loses its vector at the next refresh. The model directory is bogus on purpose:
+/// the one live item is already current, so no embedder is loaded. The real-model
+/// checks of `refresh` and `build` are in `examples/vectors_with_the_real_model.rs`.
 #[test]
 fn refresh_deletes_the_vector_of_an_id_that_is_no_longer_live() {
     let mut db = EventStore::in_memory().unwrap();
@@ -280,34 +209,6 @@ fn refresh_deletes_the_vector_of_an_id_that_is_no_longer_live() {
     let stored: HashMap<String, String> = vs.all_ids_and_hashes().unwrap().into_iter().collect();
     assert!(!stored.contains_key("gone"), "the orphaned vector must be gone");
     assert!(stored.contains_key("still-here"), "the still-live item's vector must remain");
-}
-
-/// Why: a first catch-up over hundreds of missing
-/// items must never turn one hourly run into an unbounded one - `budget`
-/// is how `ops::sync`'s hourly job stays short, and this pins that a
-/// budget of N really does stop at N, leaving the rest for next time.
-#[test]
-fn refresh_respects_the_budget() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping refresh_respects_the_budget: no per-user semantic model present");
-        return;
-    };
-    let mut db = EventStore::in_memory().unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("a1", Kind::Report, "the espresso machine needs descaling every month"))
-        .unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("a2", Kind::Report, "the bicycle tire needs replacing before winter"))
-        .unwrap();
-
-    let dir = tempfile::tempdir().unwrap();
-    let vectors_path = dir.path().join("v.db");
-
-    let outcome = refresh(&db, &model_dir, &vectors_path, 1).unwrap();
-    assert_eq!(outcome.embedded, 1, "a budget of 1 must embed exactly one item");
-    assert_eq!(outcome.remaining, 1, "the other missing item must be counted remaining");
-    assert!(outcome.model_id_written, "the first ever write to a fresh sidecar must stamp its model_id");
-
-    let vs = VectorStore::open(&vectors_path).unwrap();
-    assert_eq!(vs.all_ids_and_hashes().unwrap().len(), 1);
 }
 
 /// THE MIXING THIS REFUSAL PREVENTS: a sidecar stamped by a different
@@ -340,51 +241,6 @@ fn refresh_refuses_a_mismatched_model_id_without_writing_anything() {
     let vs = VectorStore::open(&vectors_path).unwrap();
     assert_eq!(vs.model_id().as_deref(), Some("some-other-model@v0"), "refresh must never overwrite a foreign model_id");
     assert_eq!(vs.count().unwrap(), 0, "refresh must not write anything at all when it refuses");
-}
-
-/// THE EQUIVALENCE PROOF: `build` and `refresh` must write BIT IDENTICAL
-/// rows for the same item, or a search's ranking would silently depend on
-/// which of the two write paths happened to touch an id last - exactly
-/// the split-brain `embed_rows`'s own doc comment names. Covers a short
-/// item (one part) and a long one (several parts), so both of
-/// `embed_rows`'s branches are compared, not just the easy case.
-#[test]
-fn refresh_from_empty_matches_build_from_scratch_bit_for_bit() {
-    let Some(model_dir) = require_model() else {
-        eprintln!("skipping refresh_from_empty_matches_build_from_scratch_bit_for_bit: no per-user semantic model present");
-        return;
-    };
-    let mut db = EventStore::in_memory().unwrap();
-    store::declare(&mut db, "s", "l", "a", &report_item("short", Kind::Report, "a short fact about the bbq recipe")).unwrap();
-    let long_text = format!("{}\n\n{}\n\n{}", "first paragraph ".repeat(200), "second paragraph ".repeat(200), "third paragraph ".repeat(200));
-    store::declare(&mut db, "s", "l", "a", &report_item("long", Kind::Report, &long_text)).unwrap();
-
-    let dir = tempfile::tempdir().unwrap();
-    let built_path = dir.path().join("built.db");
-    let refreshed_path = dir.path().join("refreshed.db");
-
-    let n = build(&db, &model_dir, &built_path).unwrap();
-    assert_eq!(n, 2);
-    let outcome = refresh(&db, &model_dir, &refreshed_path, 0).unwrap();
-    assert_eq!(outcome.embedded, 2);
-
-    let built = VectorStore::open(&built_path).unwrap();
-    let refreshed = VectorStore::open(&refreshed_path).unwrap();
-    let mut built_rows = built.all_ids_and_hashes().unwrap();
-    let mut refreshed_rows = refreshed.all_ids_and_hashes().unwrap();
-    built_rows.sort();
-    refreshed_rows.sort();
-    assert_eq!(built_rows, refreshed_rows, "the same ids with the same content hashes must come out of both paths");
-
-    for id in ["short", "long"] {
-        let built_vecs = all_parts(&built, id);
-        let refreshed_vecs = all_parts(&refreshed, id);
-        assert!(!built_vecs.is_empty(), "id {id}: build must have stored at least one part");
-        assert_eq!(built_vecs.len(), refreshed_vecs.len(), "id {id}: same number of parts from both paths");
-        for (part, (a, b)) in built_vecs.iter().zip(&refreshed_vecs).enumerate() {
-            assert_eq!(a, b, "id {id} part {part}: build and refresh must store bit-identical vectors");
-        }
-    }
 }
 
 #[test]

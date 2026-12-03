@@ -4,9 +4,11 @@
 //! technique for the second half of "may this item fire right now" (the first
 //! half, which KINDS can ever fire, stays that test's alone).
 //!
-//! The definition is counted in the code with its comments removed. The
-//! surfaces are tested by what they print: a plain note called noise twice
-//! is served by every surface before the marks and by none after them, through
+//! The definition is counted in the code with its comments removed. That
+//! count is a tripwire for one spelling only (`>= NOISE_MARKS_BEFORE_STALE`):
+//! a rewrite as `NOISE_MARKS_BEFORE_STALE <= n` or a `.ge()` call is not seen
+//! by it, which is why the surfaces are tested by what they print: a plain
+//! note called noise twice is served by every surface before the marks and by none after them, through
 //! the real compiled `serve`. A surface that stopped applying decay fails
 //! there, whichever way it is spelled in the source.
 
@@ -23,6 +25,8 @@ use uncommented::without_comments;
 #[path = "common/hook.rs"]
 mod hook;
 use hook::run_hook;
+#[path = "common/rules.rs"]
+mod rules;
 
 use std::path::{Path, PathBuf};
 use thor_core::event_store::{EventKind, EventStore};
@@ -94,17 +98,12 @@ const PATH_NOTE: &str = "zebraquartz-path-note";
 /// A plain note (a Rule with no check, which can only inform) written straight to the log.
 fn plain_note(id: &str, bindings: Vec<model::item::Binding>, tags: Vec<String>) -> model::item::Item {
     model::item::Item {
-        id: id.to_string(),
-        kind: model::item::Kind::Rule,
         text: format!("{id} is a plain note"),
         bindings,
         severity: Some(model::item::Severity::HouseStyle),
-        project: None,
         tags,
-        expires: None,
-        key: None,
         falsifier: Some("the fixture note turns out to matter".to_string()),
-        check: None,
+        ..rules::rule_item(id, "")
     }
 }
 
@@ -206,17 +205,23 @@ fn every_selection_of_notes_for_a_surface_goes_through_decay() {
     let files = rs_files(&serve_src);
     assert!(!files.is_empty(), "expected to find serve's source under {}", serve_src.display());
     let mut selections = 0;
+    let mut scanned = 0;
     let mut bare = Vec::new();
     // The write guard takes its own pool and must never pass it through decay (the next test).
-    let skipped = |file: &PathBuf| file.components().any(|c| {
-        let part = c.as_os_str().to_string_lossy();
-        part.contains("tests") || part == "guard_verdict"
-    });
+    // Only the components below serve/src count, so a checkout whose own folder is
+    // named like a test folder is still scanned.
+    let skipped = |file: &PathBuf| {
+        file.strip_prefix(&serve_src).expect("a file found under serve/src").components().any(|c| {
+            let part = c.as_os_str().to_string_lossy();
+            part.contains("tests") || part == "guard_verdict"
+        })
+    };
     for file in files.iter().filter(|file| !skipped(file)) {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         if name.ends_with("_tests.rs") || name == "tests.rs" {
             continue;
         }
+        scanned += 1;
         let code = without_comments(&std::fs::read_to_string(file).unwrap());
         for call in ["rank::select("] {
             for (at, _) in code.match_indices(call) {
@@ -234,15 +239,15 @@ fn every_selection_of_notes_for_a_surface_goes_through_decay() {
             }
         }
     }
+    assert!(scanned > 50, "expected to scan serve's production source, scanned {scanned} files");
     assert!(selections >= 3, "expected to find the surfaces' selections, found {selections}");
     assert!(bare.is_empty(), "a selection of notes for a surface skips decay::retain_live: {bare:?}");
 }
 
-/// Rules out the hole in another memory
-/// server's own rule ("an agent cannot write its own success story"): THOR's
-/// mark tool is callable by the very agent a blocking rule just refused, and
-/// two `mark noise` verdicts since the last useful one is all
-/// `decay::is_stale` needs to retire an item from an injection surface. If
+/// An agent cannot write its own success story: THOR's mark tool is callable
+/// by the very agent a blocking rule just refused, and two `mark noise`
+/// verdicts since the last useful one is all `decay::is_stale` needs to retire
+/// an item from an injection surface. If
 /// the write guard (`absent_guard`, wired in `serve::guard_verdict`'s
 /// `file_write`/`command`/`requires`) ever
 /// took its own candidate pool AFTER that retirement, two `mark noise` calls

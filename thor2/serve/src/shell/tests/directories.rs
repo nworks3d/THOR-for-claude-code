@@ -1,9 +1,8 @@
 use super::*;
 
 /// A `cd` moves the folder of what follows only when it certainly ran and
-/// took effect in this shell. The measured exit: `(cd../beta)
-/// && git push` pushed from the session's folder but was judged as run in
-/// beta, so the session's push ban only advised.
+/// took effect in this shell: `(cd ../beta) && git push` pushes from the
+/// session's folder, so it is not judged as run in beta.
 #[test]
 fn a_cd_that_cannot_take_effect_never_moves_what_follows() {
     let beta = Some("../beta".to_string());
@@ -41,9 +40,9 @@ fn a_cd_that_cannot_take_effect_never_moves_what_follows() {
 }
 
 /// The place a `cd` names travels with the commands that run there - into a
-/// wrapper too - and ends with the subshell it was typed in (the measured
-/// false block: `(cd //nas-share/... && ls) && git reset --hard` was refused
-/// by a place rule although the reset runs outside the share).
+/// wrapper too - and ends with the subshell it was typed in: `(cd //nas-share/... && ls)
+/// && git reset --hard` is not refused by a place rule, because the reset runs
+/// outside the share.
 #[test]
 fn the_place_a_cd_names_travels_into_wrappers_and_ends_with_its_subshell() {
     let lits = &["acme-prod", "nas-share"];
@@ -53,14 +52,14 @@ fn the_place_a_cd_names_travels_into_wrappers_and_ends_with_its_subshell() {
         "cd //nas-share/docker/acme-prod && bash <<'EOF'\ngit reset --hard origin/main\nEOF",
         "cd //nas-share/docker/acme-prod\ngit reset --hard origin/main",
     ] {
-        assert!(fb(&["git reset"], lits, c).1, "must be refused: {c}");
+        assert!(fb(&["git reset"], lits, c), "must be refused: {c}");
     }
     for c in [
         "(cd //nas-share/docker/acme-prod && ls) && git reset --hard origin/main",
         "cd //nas-share/docker/acme-prod | cat; git reset --hard origin/main",
         "cd //nas-share/docker/acme-prod && ssh nas 'git reset --hard origin/main'",
     ] {
-        assert!(!fb(&["git reset"], lits, c).1, "must pass: {c}");
+        assert!(!fb(&["git reset"], lits, c), "must pass: {c}");
     }
 }
 
@@ -69,8 +68,8 @@ fn the_place_a_cd_names_travels_into_wrappers_and_ends_with_its_subshell() {
 /// the command after it.
 #[test]
 fn ansi_c_quoting_hides_no_command() {
-    assert!(fb(&["docker exec"], PROD, "echo $'it\\'s'; docker exec acme-prod node -e 1; echo 'x'").1);
-    assert!(!fb(&["docker exec"], PROD, "echo $'docker exec acme-prod node -e 1\\n'").1);
+    assert!(fb(&["docker exec"], PROD, "echo $'it\\'s'; docker exec acme-prod node -e 1; echo 'x'"));
+    assert!(!fb(&["docker exec"], PROD, "echo $'docker exec acme-prod node -e 1\\n'"));
     assert_eq!(segments("echo $'a\\'b' c", Dialect::Sh)[0].words, s(&["echo", "a'b", "c"]));
 }
 
@@ -89,11 +88,9 @@ fn a_cd_chain_past_the_length_cap_names_no_folder() {
 
 // ------------------------------------------------------------ a cd the shell refuses
 
-/// A `cd` the shell refuses moves nothing, as in the shell itself - each
-/// form measured against Git Bash 5.3 and Windows PowerShell 5.1
-/// The measured exit: `cd ../beta extra; git push` was judged
-/// as run in beta, while bash refused the `cd` ("too many arguments") and
-/// pushed from the session's folder.
+/// A `cd` the shell refuses moves nothing, as in the shell itself (Git Bash and
+/// Windows PowerShell): `cd ../beta extra; git push` is not run in beta, because
+/// bash refuses the `cd` ("too many arguments") and pushes from the session's folder.
 #[test]
 fn a_cd_the_shell_refuses_moves_nothing() {
     let beta = Some("../beta".to_string());
@@ -224,8 +221,7 @@ fn the_repository_decides_the_folder_never_the_work_tree() {
 
 // ------------------------------------------------------------ arithmetic
 
-/// Arithmetic is read as bash reads it (each form measured against Git Bash
-/// 5.3): a `<<` in `((...))`, `$[...]`, `for ((...))` or
+/// Arithmetic is read as bash reads it: a `<<` in `((...))`, `$[...]`, `for ((...))` or
 /// `$((...))` is a shift, never a heredoc, so every line after it is still a
 /// command; a `$(...)` or backtick command inside arithmetic still runs;
 /// and `((cmd) )` and `$((cmd) )` are commands, as bash runs them.
@@ -251,12 +247,12 @@ fn arithmetic_hides_no_command() {
         format!("(({bad}) )"),
         format!("echo $(({bad}) )"),
     ] {
-        assert!(fb(&["docker exec"], PROD, &c).1, "must be refused: {c:?}");
+        assert!(fb(&["docker exec"], PROD, &c), "must be refused: {c:?}");
     }
     // Arithmetic is data: what it merely holds runs nowhere, and bash
     // refuses `((docker exec ...))` as an arithmetic error.
     for c in [format!("(({bad}))"), format!("echo $(({bad}))"), format!("echo $[{bad}]"), "(( x << 2 ))".to_string()] {
-        assert!(!fb(&["docker exec"], PROD, &c).1, "must pass: {c:?}");
+        assert!(!fb(&["docker exec"], PROD, &c), "must pass: {c:?}");
     }
     assert_eq!(segments("(( x = 1 << 2 ))\nls", Dialect::Sh).last().map(|s| s.head_text()), Some("ls".to_string()));
 }
@@ -264,37 +260,24 @@ fn arithmetic_hides_no_command() {
 /// Deciding whether `((` is arithmetic reads ahead to its matching `)`, and
 /// a nested command read ahead is met again after it: each is found once per
 /// text, so a run of `((` or a nest of `$((` never reads the same text again
-/// at every step. About 200 KB each; the bound is far above a linear
-/// reading, debug build included.
+/// at every step. The cost is linear in the call (see `assert_reading_is_linear`).
 #[test]
 fn deciding_what_is_arithmetic_costs_time_linear_in_the_call() {
-    let bad = "\ndocker exec acme-prod node -e 1";
-    let shapes = [
-        format!("{}x{}", "(".repeat(60_000), " )".repeat(60_000)),
-        format!("{}x{}", "((".repeat(40_000), ") ".repeat(80_000)),
-        "((x) ".repeat(40_000),
-        format!(": {}{}", "$((".repeat(30_000), ") )".repeat(30_000)),
-        format!(": {}{}", "$( (( ".repeat(20_000), " )) )".repeat(20_000)),
-        format!(": {}", "$[".repeat(60_000)),
-    ];
-    for shape in shapes {
-        let cmd = format!("{shape}{bad}");
-        let started = std::time::Instant::now();
-        let refused = fb(&["docker exec"], PROD, &cmd).1;
-        let spent = started.elapsed();
-        assert!(refused, "the command after {:?}... must still be refused", &shape[..12]);
-        let bound = std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 5 });
-        assert!(spent < bound, "{:?}... took {spent:?}", &shape[..12]);
-    }
+    use super::scanner::assert_reading_is_linear;
+    assert_reading_is_linear(|n| format!("{}x{}", "(".repeat(n), " )".repeat(n)), 60_000, Dialect::Sh);
+    assert_reading_is_linear(|n| format!("{}x{}", "((".repeat(n), ") ".repeat(2 * n)), 40_000, Dialect::Sh);
+    assert_reading_is_linear(|n| "((x) ".repeat(n), 40_000, Dialect::Sh);
+    assert_reading_is_linear(|n| format!(": {}{}", "$((".repeat(n), ") )".repeat(n)), 30_000, Dialect::Sh);
+    assert_reading_is_linear(|n| format!(": {}{}", "$( (( ".repeat(n), " )) )".repeat(n)), 20_000, Dialect::Sh);
+    assert_reading_is_linear(|n| format!(": {}", "$[".repeat(n)), 60_000, Dialect::Sh);
 }
 
 // ------------------------------------------------------------ memory
 
 /// A folder is shared, never copied: every segment in the same folder, and
-/// every group saved open around it, holds one copy of it. The measured
-/// exit: a 200 KB `cd` before ten thousand open `(` cost the
-/// hook 1.9 GB (a 1 KiB `pushd` stack 4 GB), and under a memory cap the
-/// hook aborted with no decision - a crashed hook lets the call through.
+/// every group saved open around it, holds one copy of it. A 200 KB `cd` before
+/// ten thousand open `(` would otherwise cost gigabytes, and under a memory cap
+/// the hook would abort with no decision - a crashed hook lets the call through.
 #[test]
 fn a_folder_is_shared_by_every_segment_never_copied() {
     let long = format!("cd /{}", "a".repeat(900));
@@ -303,6 +286,7 @@ fn a_folder_is_shared_by_every_segment_never_copied() {
     assert_eq!(dirs.len(), 4, "{segs:?}");
     assert!(dirs.iter().all(|d| std::sync::Arc::ptr_eq(d, dirs[0])), "one copy of the folder for every segment");
     let any: Vec<&std::sync::Arc<str>> = segs.iter().filter_map(|s| s.any_cd_dir.as_ref()).collect();
+    assert!(!any.is_empty(), "some segment carries the any-cd folder: {segs:?}");
     assert!(any.iter().all(|d| std::sync::Arc::ptr_eq(d, dirs[0])), "the any-cd folder is the same copy");
 }
 
@@ -312,5 +296,5 @@ fn a_folder_is_shared_by_every_segment_never_copied() {
 #[test]
 fn a_deep_directory_stack_never_crashes_the_reader() {
     let cmd = format!("{}docker exec acme-prod node -e 1", "pushd /x; ".repeat(300_000));
-    assert!(fb(&["docker exec"], PROD, &cmd).1);
+    assert!(fb(&["docker exec"], PROD, &cmd));
 }

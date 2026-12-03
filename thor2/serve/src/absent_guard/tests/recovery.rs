@@ -9,9 +9,8 @@ fn finding(id: &str) -> StaleFinding {
     }
 }
 
-/// THE DEFECT, reported from a fresh session a proof that
-/// once came out false was reported for hours after it had been fixed,
-/// because nothing ever took the record back out.
+/// A proof that once came out false stops being reported when a later scan sees
+/// it pass: the record is taken back out of the sidecar.
 #[test]
 fn a_proof_that_healed_is_dropped_when_the_scan_sees_it_pass() {
     let seen = vec!["r1".to_string()];

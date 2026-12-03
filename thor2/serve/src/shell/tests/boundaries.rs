@@ -62,13 +62,13 @@ fn required_answers_and_file_checks_keep_substring_matching() {
 fn an_exe_anchor_needs_the_exe_in_the_call() {
     let a = &["install.exe"];
     for c in ["\"C:/x/bin/install.exe\" --all", "./install.exe --all", "C:/x/bin/install.exe --all"] {
-        assert!(fb(a, &["--all"], c).1, "{c}");
+        assert!(fb(a, &["--all"], c), "{c}");
     }
-    assert!(fb_ps(a, &["--all"], "& \"C:\\x\\bin\\install.exe\" --all").1);
-    assert!(!fb(a, &["--all"], "install -m 644 a b --all").1, "coreutils install is another program");
+    assert!(fb_ps(a, &["--all"], "& \"C:\\x\\bin\\install.exe\" --all"));
+    assert!(!fb(a, &["--all"], "install -m 644 a b --all"), "coreutils install is another program");
     // An anchor written without.exe reaches both spellings, as before.
-    assert!(fb(&["install"], &["--all"], "install --all").1);
-    assert!(fb(&["install"], &["--all"], "./install.exe --all").1);
+    assert!(fb(&["install"], &["--all"], "install --all"));
+    assert!(fb(&["install"], &["--all"], "./install.exe --all"));
 }
 
 #[test]
@@ -77,16 +77,16 @@ fn a_pure_help_or_version_call_is_never_refused_by_requires() {
     let w = "install.exe";
     let r = &["--db"];
     for c in ["\"C:/x/bin/install.exe\" --help", "install.exe -h", "install.exe --version", "install.exe -V", "install.exe /?"] {
-        assert!(!rq(a, w, r, c).1, "a pure help call must pass: {c}");
+        assert!(!rq(a, w, r, c), "a pure help call must pass: {c}");
     }
-    assert!(!rq(a, w, r, "install.exe --help --all").1, "--help on the segment: it prints help");
-    assert!(rq(a, w, r, "install.exe --help && install.exe --all").1, "the flag is on another segment");
-    assert!(rq(a, w, r, "install.exe --all -- --help").1, "after -- it is an operand");
-    assert!(rq(a, w, r, "install.exe").1, "the bare call is not a help call");
-    assert!(rq(a, w, r, "\"C:/x/bin/install.exe\" --register-root").1);
+    assert!(!rq(a, w, r, "install.exe --help --all"), "--help on the segment: it prints help");
+    assert!(rq(a, w, r, "install.exe --help && install.exe --all"), "the flag is on another segment");
+    assert!(rq(a, w, r, "install.exe --all -- --help"), "after -- it is an operand");
+    assert!(rq(a, w, r, "install.exe"), "the bare call is not a help call");
+    assert!(rq(a, w, r, "\"C:/x/bin/install.exe\" --register-root"));
     // A forbidden check does not refuse a help call either, only the call that runs.
-    assert!(!fb(&["install.exe"], &["install.exe"], "install.exe --help").1);
-    assert!(fb(&["install.exe"], &["install.exe"], "install.exe --help && install.exe").1);
+    assert!(!fb(&["install.exe"], &["install.exe"], "install.exe --help"));
+    assert!(fb(&["install.exe"], &["install.exe"], "install.exe --help && install.exe"));
 }
 
 #[test]
@@ -122,8 +122,8 @@ fn an_ssh_command_is_remote_and_a_local_wrapper_is_not() {
 
 #[test]
 fn cmd_and_invoke_expression_are_descended() {
-    assert!(fb_ps(&["docker exec"], PROD, "cmd /c \"docker exec acme-prod node -e 1\"").1);
-    assert!(fb_ps(&["docker exec"], PROD, "Invoke-Expression \"docker exec acme-prod node -e 1\"").1);
-    assert!(fb_ps(&["docker exec"], PROD, "iex 'docker exec acme-prod node -e 1'").1);
-    assert!(!fb_ps(&["docker exec"], PROD, "cmd /c \"echo docker exec acme-prod node -e 1\"").1);
+    assert!(fb_ps(&["docker exec"], PROD, "cmd /c \"docker exec acme-prod node -e 1\""));
+    assert!(fb_ps(&["docker exec"], PROD, "Invoke-Expression \"docker exec acme-prod node -e 1\""));
+    assert!(fb_ps(&["docker exec"], PROD, "iex 'docker exec acme-prod node -e 1'"));
+    assert!(!fb_ps(&["docker exec"], PROD, "cmd /c \"echo docker exec acme-prod node -e 1\""));
 }
