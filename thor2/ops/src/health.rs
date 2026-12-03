@@ -5,6 +5,7 @@
 //! than no health check.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thor_core::auditor::{verify_chain_integrity, DifferentialAuditor};

@@ -38,17 +38,23 @@ pub fn stale_left_alone_line(db: &Path) -> Option<String> {
 
 /// Component 5: how many fireable items (Rule/Orientation) still have no
 /// falsifier - the worklist number, in plain language.
+/// How far back the short summary looks for calls let through and pinned notes taken down.
+pub(crate) const RECENT_DAYS: i64 = 30;
+
+/// How many of those the short summary names before it only counts the rest.
+pub(crate) const LISTED_AT_MOST: usize = 5;
+
 /// The lines of the short summary about calls a rule let through on the owner's own words in
 /// the last 30 days: the five newest, then how many more. None when there are none.
 pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let Ok(store) = open_store(db) else { return Vec::new() };
     let mut recent: Vec<_> = serve::owner_asked::passes(&store, 0, i64::MAX)
         .into_iter()
         // Each record carries its own time.
-        .filter(|pass| serve::time::unix_from_iso8601(&pass.at).is_some_and(|at| now - at < 30 * 86_400))
+        .filter(|pass| serve::time::unix_from_iso8601(&pass.at).is_some_and(|at| now - at < RECENT_DAYS * 86_400))
         .collect();
     recent.reverse();
-    let mut lines: Vec<String> = recent.iter().take(5).map(|pass| format!("  NOTE: {}", serve::owner_asked::line(pass))).collect();
+    let mut lines: Vec<String> = recent.iter().take(LISTED_AT_MOST).map(|pass| format!("  NOTE: {}", serve::owner_asked::line(pass))).collect();
     if recent.len() > 5 {
         lines.push(format!("  NOTE: {} more call(s) were let through on your own words in the last 30 days", recent.len() - 5));
     }
@@ -56,7 +62,7 @@ pub(crate) fn owner_asked_lines(db: &Path, now: i64) -> Vec<String> {
 }
 
 pub fn falsifier_line(db: &Path) -> String {
-    let store = match EventStore::open_existing(db) {
+    let store = match open_store(db) {
         Ok(s) => s,
         Err(_) => return "falsifiers: memory store not available - nothing to count".to_string(),
     };

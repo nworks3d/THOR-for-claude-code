@@ -1,7 +1,10 @@
 use super::*;
 
-pub(crate) fn short(hash: &str) -> &str {
-    &hash[..hash.len().min(8)]
+/// The project key a working-copy record id names (`project-<key>-opened-by-install`, or
+/// `-root-by-install`: the shapes `model::store::project_opened_id` and `project_root_id` write).
+pub(crate) fn project_key_of_record(id: &str) -> Option<&str> {
+    id.strip_prefix("project-")
+        .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")))
 }
 
 /// Component 6: which mode surface 4's meaning search (feature `semantic`)
@@ -23,7 +26,10 @@ pub fn semantic_line(model_dir: Option<&Path>) -> String {
 /// items the assistant can move count: THOR's own records (evaluation starts,
 /// its open points) are left out, so a spelling only they use is no note.
 pub fn split_scope_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("split project names", &why)],
+    };
     split_scope_words(&model::store::movable_scope_counts(&store))
 }
 
@@ -56,18 +62,15 @@ pub(crate) fn split_scope_words(scopes: &[(String, i64)]) -> Vec<String> {
 /// `checkouts` resolves to - items that can never reach a pushed surface
 /// because nothing answers to their name.
 ///
-/// WHY THIS LINE EXISTS. Three separate defects had exactly
-/// one shape: an item named a project that resolution could not produce.
-/// The global tier stored as a project called "global"; 1.0's marker file
-/// name that 2.0 never read; a linked worktree resolving to its own slug.
-/// All three were invisible from every surface - a rule scoped out looks
-/// exactly like a rule that never matched. This turns that class from
-/// silent into a line anyone can read.
+/// Why this line exists: an item that names a project resolution cannot produce (the global
+/// tier stored as a project called "global", a marker file name nothing reads, a linked
+/// worktree resolving to its own slug) is invisible from every other surface - a rule scoped
+/// out looks exactly like a rule that never matched. This line makes that class readable.
 pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "project keys: store unreadable, not checked".to_string();
     };
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let held: Vec<String> = items
         .iter()
         .filter(|li| li.item.kind.can_fire())
@@ -85,17 +88,7 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
         );
     };
 
-    let mut resolvable: std::collections::BTreeSet<String> = Default::default();
-    if let Ok(entries) = std::fs::read_dir(root) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(key) = serve::project::resolve_project(&path) {
-                    resolvable.insert(key);
-                }
-            }
-        }
-    }
+    let resolvable: std::collections::BTreeSet<String> = scanned_roots(root).into_keys().collect();
     let orphans = serve::project::orphaned_project_keys(held.iter().map(String::as_str), &resolvable);
     if orphans.is_empty() {
         return format!(
@@ -117,24 +110,21 @@ pub fn orphan_projects_line(db: &Path, checkouts: Option<&Path>) -> String {
 /// its folder, since when, where it was before a move, and what is wrong with
 /// it when the registration can no longer be used - then one line naming the
 /// projects that own rules but have no registered working copy yet, with the
-/// command that registers one (always with `--db`, F7).
+/// command that registers one (always with `--db`).
 ///
-/// WHY DOCTOR SHOWS THIS. The first registration of a project is first-come
-/// (N11): whoever runs the command first fixes the path. A registration that
+/// Why doctor shows this: the first registration of a project is first-come, whoever runs the
+/// command first fixes the path. A registration that
 /// nobody ever sees is one nobody can correct, so every registration is
 /// listed here, and at the session start for seven days after it is made.
 pub fn working_copy_lines(db: &Path) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return vec!["working copies: store unreadable, not checked".to_string()];
     };
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let mut registered: std::collections::BTreeSet<String> = Default::default();
     let mut owners: std::collections::BTreeMap<String, usize> = Default::default();
-    for li in &items {
-        let key = li
-            .id
-            .strip_prefix("project-")
-            .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")));
+    for li in items.iter() {
+        let key = project_key_of_record(&li.id);
         if let Some(key) = key {
             registered.insert(key.to_string());
         }
@@ -144,8 +134,8 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
             }
         }
     }
-    // A record retracted before this build is not live, but its fallback
-    // record is - and a project that owns rules is asked about either way.
+    // A retracted record is not live, but its fallback record is - and a project that owns
+    // rules is asked about either way.
     registered.extend(owners.keys().cloned());
 
     let mut lines = Vec::new();
@@ -199,14 +189,14 @@ pub fn working_copy_lines(db: &Path) -> Vec<String> {
 /// render_for_project`, which runs the hook's own selection, ranking and
 /// fitting), never a second implementation, so it reports what a real start hides.
 pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
-    let Ok(store) = EventStore::open_existing(db) else { return Vec::new() };
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return vec![not_checked("standing rules overflow", &why)],
+    };
     let machine = model::machine::current_machine_id();
     let mut projects: std::collections::BTreeSet<String> = Default::default();
-    for li in serve::live::live_items(&store) {
-        let key = li
-            .id
-            .strip_prefix("project-")
-            .and_then(|rest| rest.strip_suffix("-opened-by-install").or_else(|| rest.strip_suffix("-root-by-install")));
+    for li in live_items_of(&store, db).iter() {
+        let key = project_key_of_record(&li.id);
         if let Some(key) = key {
             projects.insert(key.to_string());
         }
@@ -259,9 +249,9 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 ///   29's own job (`model::gate::opposing_literals`), refused at write time;
 ///   this line answers a narrower, purely empirical one about right now, and
 ///   on purpose does NOT feed the write gate either way: a false alarm here is
-///   exactly as expensive as one at write time, and this signal is measured
-///   against the file as it happens to stand today, never proven the way
-///   GROUND 29's structural test is.
+///   exactly as expensive as one at write time, and this signal is read
+///   from the file as it stands today, never proven the way GROUND 29's
+///   structural test is.
 ///
 /// PROJECT RESOLUTION is identical to `decay_check`'s own: every immediate
 /// subdirectory of `checkouts` is handed to `serve::project::resolve_
@@ -283,18 +273,21 @@ pub fn standing_rules_overflow_lines(db: &Path, full: bool) -> Vec<String> {
 /// check_contradictions.rs`'s own phase-1 report for the full count this was
 /// built from (357 checked items, 323 naming a file, 265 same-file pairs).
 pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("contradictions", &why)),
+    };
     let root = checkouts?;
 
     let roots = checkout_roots(&store, root);
 
     let mut by_file: std::collections::BTreeMap<(String, String), Vec<model::item::Check>> = Default::default();
-    for li in serve::live::live_items(&store) {
+    for li in live_items_of(&store, db).iter() {
         if !li.item.kind.can_fire() {
             continue; // only Rule/Orientation can ever carry a check (gate::declare ground 12)
         }
-        let Some(project) = li.item.project else { continue };
-        let Some(check) = li.item.check else { continue };
+        let Some(project) = li.item.project.clone() else { continue };
+        let Some(check) = li.item.check.clone() else { continue };
         let Some(path) = model::check::named_path(&check) else { continue };
         let path = model::normalize::normalize_target(path);
         by_file.entry((project, path)).or_default().push(check);
@@ -304,10 +297,10 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     for ((project, _path), checks) in &by_file {
         let Some(base) = roots.get(project) else { continue };
         let decided = |o: model::check::Outcome| matches!(o, model::check::Outcome::Holds | model::check::Outcome::Fails);
-        for i in 0..checks.len() {
-            for j in (i + 1)..checks.len() {
-                let outcome_a = model::check::run(&checks[i], base);
-                let outcome_b = model::check::run(&checks[j], base);
+        // Each check is run once, however many pairs it is in.
+        let outcomes: Vec<model::check::Outcome> = checks.iter().map(|check| model::check::run(check, base)).collect();
+        for (i, &outcome_a) in outcomes.iter().enumerate() {
+            for &outcome_b in &outcomes[i + 1..] {
                 if decided(outcome_a) && decided(outcome_b) && outcome_a != outcome_b {
                     disagreeing += 1;
                 }
@@ -320,7 +313,7 @@ pub fn contradiction_line(db: &Path, checkouts: Option<&Path>) -> Option<String>
     }
     Some(format!(
         "contradictions: {disagreeing} same-file pair(s) of live notes have proofs that cannot both be \
-         true right now - see serve/examples/check_contradictions.rs for the full list; a measured \
+         true right now - see serve/examples/check_contradictions.rs for the full list; a \
          disagreement on the file as it stands today, not a proof the two could never coexist"
     ))
 }

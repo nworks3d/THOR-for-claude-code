@@ -124,12 +124,9 @@ fn main() -> ExitCode {
         _ => None,
     };
 
-    // Why: reported at the end of two separate sessions:
-    // "decay and crowding not measured (requires --checkouts)" - doctor left
-    // its two most important lines unmeasured and gave no hint the flag even
-    // existed. An explicit --checkouts still always wins
-    // (`ops::health::resolve_checkouts_root`); this only fills the gap when
-    // it was left out, and the printed line says which happened either way.
+    // Without --checkouts the decay and crowding lines cannot be measured. An explicit
+    // --checkouts always wins (`ops::health::resolve_checkouts_root`); this only fills the
+    // gap when it was left out, and the printed line says which happened either way.
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let checkouts_root = ops::health::resolve_checkouts_root(cli.checkouts.as_deref(), &cwd);
     let checkouts = checkouts_root.as_path();
@@ -146,6 +143,9 @@ fn main() -> ExitCode {
         model_dir: cli.model_dir.clone(),
     };
 
+    // The folder this program runs from, where the other THOR programs sit beside it.
+    let bin_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+
     // The short version first, in plain words. Not for the fast `--eval` form
     // (a routine reads that one) and not for `--gate` (a script runs that one).
     if !cli.eval && !cli.gate {
@@ -157,7 +157,6 @@ fn main() -> ExitCode {
         // A THOR program that a hook, the tool server or a scheduled task calls
         // and that is gone (an antivirus quarantine): said here, right under the
         // short version, because every other line depends on those programs.
-        let bin_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
         for line in ops::health::program_lines(&cli.db, settings.as_deref(), mcp_json.as_deref(), bin_dir.as_deref()) {
             say!("{line}");
         }
@@ -169,8 +168,8 @@ fn main() -> ExitCode {
     // from different sources. Each is silent when there is nothing to say, so
     // the fast `--eval` form prints them too: they are the
     // two lines that predict a report that would be on file and dead.
-    if let Some(bin_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf)) {
-        let lines = [ops::health::stale_tool_server_line(&bin_dir), ops::health::version_skew_line(&bin_dir)];
+    if let Some(bin_dir) = &bin_dir {
+        let lines = [ops::health::stale_tool_server_line(bin_dir), ops::health::version_skew_line(bin_dir)];
         lines.into_iter().flatten().for_each(|line| say!("{line}"));
     }
     if cli.eval {

@@ -55,32 +55,54 @@ impl Choice {
 }
 
 fn path_of(db: &Path) -> PathBuf {
-    db.parent().map(|d| d.join(FILE)).unwrap_or_else(|| PathBuf::from(FILE))
+    thor_core::sidecar::beside(db, FILE)
 }
 
-fn read(db: &Path) -> serde_json::Map<String, serde_json::Value> {
-    std::fs::read_to_string(path_of(db))
+type Choices = serde_json::Map<String, serde_json::Value>;
+
+/// The recorded choices: empty when there is no file, an error when it exists but cannot be
+/// read as a JSON object. The file is never set aside or rewritten here: it holds a person's
+/// own no, and a damaged one must stay where it is until somebody looks at it.
+fn read(db: &Path) -> std::io::Result<Choices> {
+    let text = match std::fs::read_to_string(path_of(db)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Choices::new()),
+        Err(e) => return Err(e),
+    };
+    serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(&text))
         .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+        .and_then(|value| value.as_object().cloned())
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{} is damaged", path_of(db).display())))
 }
 
-/// Whether the person said no to this one. Anything unreadable counts as no
-/// recorded choice, so the default (on) holds.
+/// Whether the person said no to this one. A file that cannot be read counts as a no for every
+/// choice: a recorded no is never turned back into the default by damage (`is_damaged` says so).
 pub fn is_off(db: &Path, choice: Choice) -> bool {
-    read(db).get(choice.key()).and_then(|v| v.as_str()) == Some("off")
+    match read(db) {
+        Ok(map) => map.get(choice.key()).and_then(|v| v.as_str()) == Some("off"),
+        Err(_) => true,
+    }
 }
 
-/// Record the choice. `on` removes the record, so the file only ever holds noes.
+/// Whether the record of choices exists but cannot be read.
+pub fn is_damaged(db: &Path) -> bool {
+    read(db).is_err()
+}
+
+/// Record the choice. `on` removes the record, so the file only ever holds noes. Refused, with
+/// nothing written, while the file is damaged.
 pub fn set(db: &Path, choice: Choice, on: bool) -> std::io::Result<()> {
-    let mut map = read(db);
+    let path = path_of(db);
+    let lock = serve::store_dir::lock(&serve::store_dir::lock_path_of(&path));
+    if !lock.is_taken() {
+        return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, format!("{} is being changed by another program", path.display())));
+    }
+    let mut map = read(db)?;
     if on {
         map.remove(choice.key());
     } else {
         map.insert(choice.key().to_string(), serde_json::Value::String("off".to_string()));
     }
-    let path = path_of(db);
     if map.is_empty() {
         return match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -88,7 +110,8 @@ pub fn set(db: &Path, choice: Choice, on: bool) -> std::io::Result<()> {
             Err(e) => Err(e),
         };
     }
-    let text = serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(std::io::Error::other)? + "\n";
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(std::io::Error::other)? + "
+";
     // A person's own no: flushed to the disk, so a power loss cannot turn it back into the default.
     serve::store_dir::write_durable(&path, text)
 }
@@ -121,11 +144,16 @@ mod tests {
         assert!(!dir.path().join(FILE).exists(), "no noes left, no file left");
     }
 
+    /// A damaged file must not turn a recorded no back into the default, and a change is
+    /// refused rather than written over it.
     #[test]
-    fn a_damaged_file_means_no_recorded_choice() {
+    fn a_damaged_file_keeps_every_no_and_refuses_a_change() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("thor.db");
         std::fs::write(dir.path().join(FILE), "{ not json").unwrap();
-        assert!(!is_off(&db, Choice::GitHooks));
+        assert!(is_damaged(&db));
+        assert!(is_off(&db, Choice::GitHooks), "the unreadable record is not read as a yes");
+        assert!(set(&db, Choice::GitHooks, true).is_err());
+        assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), "{ not json", "nothing was written over it");
     }
 }

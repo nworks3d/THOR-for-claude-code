@@ -5,20 +5,15 @@
 //! fixed file name in the store's own directory, never derived from the
 //! store's own file name, never inside a project.
 //!
-//! Why: Before it, nothing on disk said
-//! when a ship had last actually succeeded. On the receiver on
-//! the owner's NAS began refusing the hourly ship, the client hung instead
-//! of failing (see `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), and the
-//! scheduled task sat in a ghost "Running" state for four weeks with
-//! nothing anywhere - not the task, not a log, not a health check - saying
-//! the copy on the NAS had gone stale. Only a person noticing the date by
-//! hand found it. `ops::health::ship_line` and the `backup` binary's own
-//! one-line summary both read this file so staleness is something a report
-//! says out loud instead of something only a calendar catches.
+//! Without it nothing on disk says when a ship last actually succeeded, and a receiver that
+//! refuses the hourly ship makes the client hang instead of failing (see
+//! `transport::CONNECT_TIMEOUT`/`REQUEST_TIMEOUT`), so a copy can go stale unnoticed.
+//! `ops::health::ship_line` and the `backup` binary's own one-line summary both read this
+//! file, so staleness is something a report says out loud instead of something only a
+//! calendar catches.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One completed, error-free ship: when, and where the receiver stood
 /// immediately afterwards. Also carries the MOST RECENT ATTEMPT, success or
@@ -87,7 +82,7 @@ pub fn read(db: &Path) -> Option<ShipState> {
 /// Also clears any failure recorded by `record_failure` - a recovered ship
 /// must stop alarming, not keep naming a reason that no longer applies.
 pub fn record_success(db: &Path, receiver_seq: i64) -> std::io::Result<()> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = crate::backup_state::now_unix();
     record_success_at(db, receiver_seq, now)
 }
 
@@ -95,7 +90,7 @@ pub fn record_success(db: &Path, receiver_seq: i64) -> std::io::Result<()> {
 /// test (or `ops::health`'s own tests) uses to write a state that is already
 /// hours old without actually waiting for them.
 pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> std::io::Result<()> {
-    let state = ShipState {
+    let fresh = ShipState {
         completed_unix,
         receiver_seq,
         // A successful `push_once` only ever returns once the receiver has
@@ -106,7 +101,7 @@ pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> s
         last_attempt_unix: Some(completed_unix),
         last_attempt_error: None,
     };
-    write(db, &state)
+    update(db, |state| *state = fresh)
 }
 
 /// Record that a `sync ship` attempt just failed, with a one-line `reason`.
@@ -117,33 +112,22 @@ pub fn record_success_at(db: &Path, receiver_seq: i64, completed_unix: u64) -> s
 /// as a machine that has never shipped at all) rather than losing the
 /// failure it exists to record.
 pub fn record_failure(db: &Path, reason: &str) -> std::io::Result<()> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = crate::backup_state::now_unix();
     record_failure_at(db, reason, now)
 }
 
 /// `record_failure`, with the attempt time given explicitly - the same test
 /// seam `record_success_at` has, and for the same reason.
 pub fn record_failure_at(db: &Path, reason: &str, attempted_unix: u64) -> std::io::Result<()> {
-    let mut state = read(db).unwrap_or_default();
-    state.last_attempt_unix = Some(attempted_unix);
-    state.last_attempt_error = Some(one_line(reason));
-    write(db, &state)
+    update(db, |state| {
+        state.last_attempt_unix = Some(attempted_unix);
+        state.last_attempt_error = Some(crate::text::one_line(reason));
+    })
 }
 
-/// Collapse `reason` to one line - the sidecar promises `ship_line`'s reader
-/// "a one-line reason", not however many lines an underlying error (an
-/// `anyhow` chain, in practice) happened to carry.
-fn one_line(reason: &str) -> String {
-    reason.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn write(db: &Path, state: &ShipState) -> std::io::Result<()> {
-    // `Vec<u8>` serialization of this struct cannot fail in practice;
-    // unwrap_or only so a future field that COULD fail to serialize
-    // degrades to an empty object (parsed back as defaults by `read`)
-    // rather than panicking a scheduled task on its way out the door.
-    let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
-    serve::store_dir::write_always(&path_for(db), json)
+/// A change to the sidecar under its lock: two ships (or a ship and a failure record) never overwrite each other.
+fn update(db: &Path, change: impl FnOnce(&mut ShipState)) -> std::io::Result<()> {
+    serve::store_dir::update_json::<ShipState, ()>(&path_for(db), change)
 }
 
 #[cfg(test)]

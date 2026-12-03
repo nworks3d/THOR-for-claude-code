@@ -156,3 +156,21 @@ fn the_line_reads_the_transcripts_of_the_last_week_only() {
     assert_eq!(HookFailures::scan_in(Some(dir.path()), Vec::new(), far_future).line(), None, "a month later the file is older than the span");
     assert_eq!(HookFailures::scan_in(None, Vec::new(), now).line(), None, "no transcripts folder, nothing to read");
 }
+
+#[test]
+fn an_event_log_that_could_not_be_read_is_said_not_taken_for_no_blocks() {
+    let unread = HookFailures { blocks_unchecked: Some("PowerShell failed: access denied".to_string()), ..Default::default() };
+    let line = unread.line().expect("a log that could not be read is a line");
+    assert!(line.contains("could not be checked") && line.contains("access denied"), "{line}");
+    assert_eq!(HookFailures::default().line(), None, "a log that was read and holds nothing stays silent");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_powershell_that_fails_is_an_error_with_its_reason_and_one_that_works_gives_its_text() {
+    use super::super::program_versions::powershell_text;
+    let limit = std::time::Duration::from_secs(60);
+    assert_eq!(powershell_text("'abc'", limit).unwrap().trim(), "abc");
+    let why = powershell_text("[Console]::Error.WriteLine('no access'); exit 1", limit).unwrap_err();
+    assert!(why.contains("no access"), "{why}");
+}

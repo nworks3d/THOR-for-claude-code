@@ -2,14 +2,12 @@ use super::*;
 
 // ------------------------------------------------ the registered working copy
 //
-// WHY A PROJECT HAS ONE REGISTERED CHECKOUT (A2, Z3). A rule's file check is
-// only worth trusting when it is tried against the project's real checkout -
-// and "real" was whatever folder the session happened to run in, so a second
-// copy with a planted line could prove anything. The installer now records,
-// once, where the project's checkout lives (`model::store`'s trailing
-// `"root"` key on the project record, installer events only), and a second
-// copy can never take that over: a registration moves only when the folder it
-// names is gone.
+// A project has one registered checkout. A rule's file check is only worth trusting when it
+// is tried against the project's real checkout, and the folder a session happens to run in
+// could be a second copy with a planted line. The installer records, once, where the
+// project's checkout lives (`model::store`'s trailing `"root"` key on the project record,
+// installer events only), and a second copy can never take that over: a registration moves
+// only when the folder it names is gone.
 
 /// What `register_root` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +40,7 @@ pub enum RegisterRefusal {
     /// project: a second copy.
     StillACheckout { key: String, old: String },
     /// The registered folder still exists but no longer resolves to this
-    /// project - editing its marker is not a move (D3).
+    /// project - editing its marker is not a move.
     StillExists { key: String, old: String },
     /// The top of this checkout resolves to another project, or to none.
     ResolvesElsewhere { key: String, root: String, resolved: Option<String> },
@@ -136,17 +134,18 @@ pub(crate) fn registration_top(cwd: &Path) -> Option<PathBuf> {
 /// the home folder and for a drive root, which are far too broad to be one
 /// topic (everything a person ever does there would share one memory).
 pub fn topic_folder_name(dir: &Path) -> Result<String, RegisterRefusal> {
+    let broad = serve::claude_dirs::home_dir().and_then(|home| serve::inventory::broad_place(&home, dir));
     let too_broad = |has_memory: bool| {
-        let what = match serve::claude_dirs::home_dir().and_then(|home| serve::inventory::broad_place(&home, dir)) {
-            Some(what) if what == "drive root" => "whole drive".to_string(),
-            Some(what) if what == "home folder" => "whole home folder".to_string(),
+        let what = match broad.as_deref() {
+            Some("drive root") => "whole drive".to_string(),
+            Some("home folder") => "whole home folder".to_string(),
             Some(what) => format!("{what} folder"),
             None => "whole home folder or a whole drive".to_string(),
         };
         RegisterRefusal::TooBroad { cwd: root_string(dir), what, has_memory }
     };
-    if serve::claude_dirs::home_dir().is_some_and(|home| serve::inventory::broad_place(&home, dir).is_some()) {
-        return Err(too_broad(dir.join(".thor-project").is_file()));
+    if broad.is_some() {
+        return Err(too_broad(dir.join(serve::project::MARKER_FILE_NAME).is_file()));
     }
     dir.file_name().and_then(|n| n.to_str()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).ok_or_else(|| too_broad(false))
 }
@@ -181,7 +180,7 @@ pub(crate) enum Plan {
 }
 
 /// The plan for registering `root` as `key`'s working copy, or the refusal.
-/// A registered folder that still exists is never taken over (D3), whether
+/// A registered folder that still exists is never taken over, whether
 /// it still resolves to `key` or not: editing a marker is not a move.
 pub(crate) fn registration_plan(
     root: &str,
@@ -378,18 +377,13 @@ pub(crate) fn write_registration(
 /// (`register_root`). This closes the gap `mcp::refuse_a_new_collection`
 /// otherwise leaves open.
 ///
-/// Why: `build_project_index` (above) reads a project's
-/// code into its own sidecar, under project name `key`, but never told the
-/// MAIN store that name was open. The write gate's own collection check
-/// (`mcp::refuse_a_new_collection`, `mcp/src/collections.rs`) passes a project only
-/// when a `.thor-project` marker names it or the scope catalogue
-/// (`serve::lookup::catalog`, built from LIVE items in the main store)
-/// already lists it - and the code index is a sidecar that catalogue never
-/// reads. So the very first well-formed note filed under a freshly-installed
-/// project (plain `install`, no `--project`, so no marker either) was
-/// refused as an unknown collection, pointed at `install --project <name>` -
-/// advice that is stale now that plain `install` already reads the code
-/// under the folder's own name.
+/// `build_project_index` reads a project's code into its own sidecar, under project name
+/// `key`, but does not tell the MAIN store that name is open. The write gate's collection
+/// check (`mcp::refuse_a_new_collection`, `mcp/src/collections.rs`) passes a project only when
+/// a `.thor-project` marker names it or the scope catalogue (`serve::lookup::catalog`, built
+/// from LIVE items in the main store) already lists it, and the code index is a sidecar that
+/// catalogue never reads. Without this, the first well-formed note filed under a
+/// freshly-installed project would be refused as an unknown collection.
 ///
 /// One live `Report` scoped to `key` is enough to close it: `catalog()`
 /// already counts a `Report` toward its own `project` field (see

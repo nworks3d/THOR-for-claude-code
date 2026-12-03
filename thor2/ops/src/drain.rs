@@ -6,15 +6,14 @@
 //! allowed to grow, and the result ships back out on the next `sync ship`.
 //!
 //! THE ACK IS UNCONDITIONAL ONCE THE BATCH HAS BEEN ATTEMPTED, and that is
-//! deliberate. It would feel safer to hold the batch back when something in
-//! it was refused - but a refusal here is usually PERMANENT (a rule with no
-//! falsifier will be refused again in an hour, and again the hour after),
-//! so holding the batch would park every later capture behind one bad line
-//! forever. That exact shape already bit this codebase once, from the other
-//! direction: a deterministic refusal on a repeated retract froze a batch and
-//! nothing captured afterwards ever arrived again (two adversarial verifiers,
-//! So the batch clears, and every refusal is REPORTED instead -
-//! loudly enough that the owner can see what did not make it and why.
+//! deliberate. Holding the batch back when something in it was refused would
+//! park every later capture behind one bad line: a refusal here is usually
+//! permanent (a rule with no falsifier is refused again in an hour, and again
+//! the hour after), and a deterministic refusal on a repeated retract once
+//! froze a batch so that nothing captured afterwards ever arrived. So the
+//! batch clears, and every refusal is REPORTED instead - loudly enough that
+//! the owner can see what did not make it and why. Every call that did not
+//! land is first written beside the store (`park_stranded`).
 
 use anyhow::bail;
 use std::path::Path;
@@ -94,9 +93,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
         let mut pending = copy_eval::Pending::read(db);
         if !pending.is_empty() {
             let mut stranded = Vec::new();
-            settle_held(db, &mut pending, &mut summary, &mut stranded)?;
-            let refs: Vec<&InboxOp> = stranded.iter().collect();
-            park_stranded(db, &refs, &mut summary.lines);
+            settle_and_park(db, &mut pending, &mut summary, &mut stranded)?;
         }
         return Ok(summary);
     }
@@ -104,10 +101,9 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     // THE VERSION GUARD, and it runs BEFORE a single call is applied.
     //
     // A replica running a newer build queues calls this authority has never
-    // heard of. Discovering that one op at a time, halfway through a batch,
-    // meant the batch was acked anyway and those writes were gone. Checking
-    // the whole batch up front means the opposite: nothing is applied, nothing
-    // is acked, and the queue is served again unchanged on the next drain (see
+    // heard of. Checking the whole batch up front means nothing is applied,
+    // nothing is acked, and the queue is served again unchanged on the next
+    // drain (see
     // `inbox::rotate_and_read`, which re-serves an un-acked batch rather than
     // dropping it). So the fix is a deploy, not a recovery - update this
     // machine to the replica's build and drain again, and everything lands.
@@ -129,8 +125,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     let store = EventStore::open_existing(db)?;
     // The replay server needs the SAME library the local session uses, or a
     // filing captured on the replica arrives here and is told there is no
-    // library - which is how a queued recipe becomes a stranded one. Found by
-    // draining a real queue rather than by reasoning about it.
+    // library, which would strand a queued recipe.
     //
     // No root and no session, on purpose: every replayed Rule/Orientation
     // write runs THOR's trial against its project's REGISTERED working copy
@@ -148,7 +143,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     let mut pending = copy_eval::Pending::read(db);
     // The captures an earlier drain already applied: a batch served again
     // because its ack never reached the receiver must not be applied twice.
-    let already: std::collections::HashSet<String> = read_drained(db).into_iter().collect();
+    let already: std::collections::HashSet<String> = read_drained(db)?.into_iter().collect();
     let (applied, not_applied, mut lines, mut stranded) = runtime.block_on(async {
         let mut applied = 0usize;
         let mut not_applied = pulled.unreadable;
@@ -157,7 +152,7 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
             lines.push(line.clone());
         }
         let mut stranded: Vec<InboxOp> = Vec::new();
-        let now = unix_now();
+        let now = thor_core::time::now_unix();
         // Sequentially and in capture order: a revise that follows a remember
         // in the same batch has to see the item the remember created.
         for op in &pulled.ops {
@@ -195,44 +190,39 @@ pub fn drain_from(db: &Path, base: &str, token: &str) -> anyhow::Result<DrainSum
     // never arrives, the next drain finds these ids and skips them.
     if let Err(e) = record_drained(db, &pulled.ops) {
         lines.push(format!(
-            "WARNING: the ids of the {} call(s) above could NOT be written beside the store ({e}); if the ack does not reach the receiver, the next drain may apply them a second time",
+            "WARNING: the ids of the {} call(s) above could NOT be written beside the store ({e:#}); if the ack does not reach the receiver, the next drain may apply them a second time",
             pulled.ops.len()
         ));
     }
-    let mut summary = DrainSummary { pulled: pulled.ops.len(), applied, not_applied, lines: Vec::new() };
+    let mut summary = DrainSummary {
+        pulled: pulled.ops.len(),
+        applied,
+        not_applied,
+        lines,
+    };
     // The held reports that now have their attestation (or have waited too
-    // long) are filed, the rest stay held in the file beside the store - saved
-    // BEFORE the ack, so a crash between the two loses nothing.
-    settle_held(db, &mut pending, &mut summary, &mut stranded)?;
-    let (applied, not_applied) = (summary.applied, summary.not_applied);
-    lines.append(&mut summary.lines);
-    let stranded: Vec<&InboxOp> = stranded.iter().collect();
-
-    // NOTHING IS DROPPED WITHOUT A COPY, after auditing this
-    // path rather than after losing something.
-    //
-    // The ack above is unconditional on purpose (see this module's own header:
-    // a permanent refusal must never park every later capture behind it). But
-    // "cleared from the queue" was being read as "handled", and one refusal in
-    // particular is NOT permanent: "unknown captured tool" simply means the
-    // replica runs a newer build, and its own message even promised "the
-    // capture is kept until it applies" - which was false, because the ack
-    // drops the batch either way. Updating the authority fixed nothing,
-    // because the call was already gone.
-    //
-    // So every call that did not land is written out beside the store first.
-    // The queue still clears, the report still says what happened, and the
-    // writes themselves are still on disk to look at or replay by hand.
-    park_stranded(db, &stranded, &mut lines);
+    // long) are filed and the rest stay held beside the store; every call that
+    // did not land is parked before any failure of that can end the drain.
+    settle_and_park(db, &mut pending, &mut summary, &mut stranded)?;
 
     // Only now, once every call in the batch has been attempted.
     ack_inbox(base, token)?;
-
-    Ok(DrainSummary { pulled: pulled.ops.len(), applied, not_applied, lines })
+    Ok(summary)
 }
 
-fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+/// Settle the held copy evaluations, then park every call that did not land.
+/// The parking comes first in effect: whatever `settle_held` fails on, the
+/// stranded calls are already beside the store when its error is returned.
+fn settle_and_park(
+    db: &Path,
+    pending: &mut copy_eval::Pending,
+    summary: &mut DrainSummary,
+    stranded: &mut Vec<InboxOp>,
+) -> anyhow::Result<()> {
+    let settled = settle_held(db, pending, summary, stranded);
+    let refs: Vec<&InboxOp> = stranded.iter().collect();
+    park_stranded(db, &refs, &mut summary.lines);
+    settled
 }
 
 /// How many capture ids the drain remembers. A batch is served again only
@@ -241,31 +231,36 @@ const DRAINED_KEEP: usize = 5000;
 
 /// The file beside the store that lists the capture ids this drain has handled.
 pub fn drained_path(db: &Path) -> std::path::PathBuf {
-    let mut name = db.file_name().unwrap_or_else(|| std::ffi::OsStr::new("thor.db")).to_os_string();
-    name.push(".drained-captures.json");
-    db.with_file_name(name)
+    thor_core::sidecar::named_after(db, ".drained-captures.json")
 }
 
-/// The capture ids an earlier drain handled, oldest first. A missing or
-/// unreadable file is an empty list: then nothing is skipped.
-fn read_drained(db: &Path) -> Vec<String> {
-    std::fs::read_to_string(drained_path(db)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// The capture ids an earlier drain handled, oldest first. A missing file is an
+/// empty list; a file that cannot be read is an error, because treating it as
+/// empty would apply a batch that was served again a second time.
+fn read_drained(db: &Path) -> anyhow::Result<Vec<String>> {
+    let path = drained_path(db);
+    match serve::store_dir::read_json_for_update::<Vec<String>>(&path) {
+        Some(ids) => Ok(ids.unwrap_or_default()),
+        None => bail!(
+            "{} cannot be read, so the drain cannot tell which captures it already applied",
+            path.display()
+        ),
+    }
 }
 
 /// Remember the ids of the calls in `ops` (every call a drain attempted: applied,
 /// refused and parked, or held). A call without an id (an older connector) has
 /// nothing to remember it by and is left out.
-fn record_drained(db: &Path, ops: &[InboxOp]) -> anyhow::Result<()> {
-    let mut ids = read_drained(db);
-    for op in ops.iter().filter(|op| !op.capture_id.is_empty()) {
-        if !ids.contains(&op.capture_id) {
-            ids.push(op.capture_id.clone());
+fn record_drained(db: &Path, ops: &[InboxOp]) -> std::io::Result<()> {
+    serve::store_dir::update_json::<Vec<String>, ()>(&drained_path(db), |ids| {
+        for op in ops.iter().filter(|op| !op.capture_id.is_empty()) {
+            if !ids.contains(&op.capture_id) {
+                ids.push(op.capture_id.clone());
+            }
         }
-    }
-    let skip = ids.len().saturating_sub(DRAINED_KEEP);
-    ids.drain(..skip);
-    serve::store_dir::write(&drained_path(db), serde_json::to_string(&ids)?)?;
-    Ok(())
+        let skip = ids.len().saturating_sub(DRAINED_KEEP);
+        ids.drain(..skip);
+    })
 }
 
 /// Write the calls that did not land beside the store, and say so in `lines`.
@@ -280,8 +275,7 @@ fn park_stranded(db: &Path, stranded: &[&InboxOp], lines: &mut Vec<String>) {
             stranded.len(),
             path.display()
         )),
-        // Never let this stop the drain: the batch has already been
-        // applied, and failing here would only strand it a second time.
+        // The batch has already been applied: failing here would only strand it a second time.
         Err(e) => lines.push(format!(
             "WARNING: the {} call(s) above could NOT be written to {} ({e}), so they exist nowhere now",
             stranded.len(),
@@ -300,27 +294,37 @@ pub fn settle_held(
     summary: &mut DrainSummary,
     stranded: &mut Vec<InboxOp>,
 ) -> anyhow::Result<()> {
-    let mut store = EventStore::open_existing(db)?;
-    let settled = copy_eval::settle(&mut store, pending, unix_now());
+    let mut store = match EventStore::open_existing(db) {
+        Ok(store) => store,
+        Err(e) => {
+            // The held reports stay held: they are saved before the failure is returned.
+            save_pending(db, pending, summary);
+            return Err(e);
+        }
+    };
+    let settled = copy_eval::settle(&mut store, pending, thor_core::time::now_unix());
     summary.applied += settled.applied;
     summary.not_applied += settled.not_applied;
     summary.lines.extend(settled.lines);
     stranded.extend(settled.stranded);
+    save_pending(db, pending, summary);
+    Ok(())
+}
+
+/// Save the held copy evaluations beside the store, or say in the report that they could not be.
+fn save_pending(db: &Path, pending: &copy_eval::Pending, summary: &mut DrainSummary) {
     if let Err(e) = pending.write(db) {
         summary.lines.push(format!(
             "WARNING: the held copy evaluations could NOT be saved beside the store ({e}); the next drain may not find them"
         ));
     }
-    Ok(())
 }
 
 /// Where a call that could not be replayed is parked: beside the store it was
 /// meant for, so it travels with a backup of that store and is never somewhere
 /// only this one machine knows about.
 pub fn stranded_path(db: &Path) -> std::path::PathBuf {
-    let mut name = db.file_name().unwrap_or_else(|| std::ffi::OsStr::new("thor.db")).to_os_string();
-    name.push(".stranded-captures.jsonl");
-    db.with_file_name(name)
+    thor_core::sidecar::named_after(db, ".stranded-captures.jsonl")
 }
 
 /// Append the calls, one JSON object per line, in the order they were captured.
@@ -358,11 +362,10 @@ mod tests {
         assert!(!s.all_applied(), "one lost capture must not read as a clean drain");
     }
 
-    /// Why: draining against a store path that does not
-    /// exist creating a brand new, empty, healthy-looking authority - and
-    /// then applying real captures into it, where nothing will ever find
-    /// them. Checked here rather than trusted, because this path takes a
-    /// `--db` from a scheduled task nobody watches.
+    /// Draining against a store path that does not exist must not create a
+    /// new, empty, healthy-looking authority and apply real captures into it,
+    /// where nothing would ever find them. This path takes a `--db` from a
+    /// scheduled task nobody watches.
     #[test]
     fn draining_into_a_store_that_does_not_exist_never_creates_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -371,5 +374,53 @@ mod tests {
         // that the store file is not conjured up on the way past either.
         let _ = drain_from(&missing, "http://127.0.0.1:1", "tok");
         assert!(!missing.exists(), "a drain must never create the authority store");
+    }
+
+    /// A failure of the held-report step must not lose the calls that did not
+    /// land: they are parked beside the store before the error is returned.
+    #[test]
+    fn stranded_calls_are_parked_even_when_the_held_reports_cannot_be_settled() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("missing.db");
+        let mut pending = copy_eval::Pending::default();
+        let mut summary = DrainSummary {
+            pulled: 1,
+            applied: 0,
+            not_applied: 1,
+            lines: vec![],
+        };
+        let mut stranded = vec![InboxOp::new("remember", json!({ "id": "lost-one" }))];
+        let result = settle_and_park(&db, &mut pending, &mut summary, &mut stranded);
+        assert!(
+            result.is_err(),
+            "the store does not exist, so settling fails"
+        );
+        let parked =
+            std::fs::read_to_string(stranded_path(&db)).expect("the stranded call is parked");
+        assert!(parked.contains("lost-one"));
+    }
+
+    /// A damaged id file must stop the drain: reading it as empty would apply a
+    /// batch that was served again a second time.
+    #[test]
+    fn an_unreadable_drained_file_is_an_error_not_an_empty_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        assert!(
+            read_drained(&db).unwrap().is_empty(),
+            "no file yet means nothing drained"
+        );
+        std::fs::create_dir(drained_path(&db)).unwrap(); // a folder where the file should be: cannot be read
+        assert!(read_drained(&db).is_err());
+    }
+
+    #[test]
+    fn recorded_ids_are_kept_once_and_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("thor.db");
+        let mut op = InboxOp::new("remember", json!({}));
+        op.capture_id = "c1".to_string();
+        record_drained(&db, &[op.clone(), op]).unwrap();
+        assert_eq!(read_drained(&db).unwrap(), vec!["c1".to_string()]);
     }
 }

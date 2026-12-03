@@ -10,7 +10,7 @@ fn the_first_pull_builds_a_marked_copy_with_the_sources_tip() {
     let marker = copy_mode::read_marker(&w.copy);
     assert_eq!(marker.tip_seq, w.main.contiguous_tip().unwrap().0);
     assert_eq!(marker.last_error, "");
-    assert!(!side(&w.copy, ".pulling").exists() && !side(&w.copy, ".old").exists(), "no staging leftovers");
+    assert!(!named_after(&w.copy, ".pulling").exists() && !named_after(&w.copy, ".old").exists(), "no staging leftovers");
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn a_later_pull_applies_only_what_is_new_and_swaps_atomically() {
         other => panic!("expected an update, got {other:?}"),
     }
     assert_eq!(tip_of(&w.copy), w.main.contiguous_tip().unwrap());
-    assert!(!side(&w.copy, ".pulling").exists() && !side(&w.copy, ".old").exists());
+    assert!(!named_after(&w.copy, ".pulling").exists() && !named_after(&w.copy, ".old").exists());
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn a_failed_pull_keeps_the_old_copy_byte_for_byte_and_says_why() {
     let result = pull(&w.copy, &opts(&w));
     assert!(result.is_err(), "a source that does not verify is refused");
     assert!(bytes == std::fs::read(&w.copy).unwrap(), "the old copy is exactly as it was");
-    assert!(!side(&w.copy, ".pulling").exists(), "the staged copy is removed");
+    assert!(!named_after(&w.copy, ".pulling").exists(), "the staged copy is removed");
     let marker = copy_mode::read_marker(&w.copy);
     assert!(!marker.last_error.is_empty(), "the failure is recorded in the marker");
     assert!(!marker.last_error.contains('\n'), "and is one line");
@@ -169,7 +169,7 @@ fn a_copy_and_a_backup_of_the_same_length_with_another_history_are_not_called_up
 fn a_fresh_staged_copy_means_another_pull_is_running() {
     let w = world(5);
     pull(&w.copy, &opts(&w)).unwrap();
-    std::fs::write(side(&w.copy, ".pulling"), b"busy").unwrap();
+    std::fs::write(named_after(&w.copy, ".pulling"), b"busy").unwrap();
     let mut w = w;
     model::store::declare(&mut w.main, "s", "s", "s", &rule("late")).unwrap();
     export_segments(&w.main, &w.repo.join("thor2"), 2_000).unwrap();

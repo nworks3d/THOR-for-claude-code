@@ -23,7 +23,7 @@ pub struct EvalCommandReport {
 }
 
 /// The generic end-of-session evaluation routine this installer ships, its
-/// one placeholder still in it: baked in at compile time so a copied-out
+/// placeholders still in it: baked in at compile time so a copied-out
 /// binary carries it too, the same way `RESPONSE_RULEBOOK_TEMPLATE` does.
 pub(crate) const EVAL_COMMAND_TEMPLATE: &str = include_str!("../../../eval-command.example.md");
 
@@ -52,7 +52,7 @@ pub fn doctor_invocation(bin_dir: &Path, db: &Path, windows: bool) -> String {
 
 /// The `allowed-tools` entry that pre-approves running `doctor` from the eval
 /// command's own frontmatter (`{{THOR_DOCTOR_ALLOW}}` in `eval-command.
-/// example.md`) - the owner's an evaluation command
+/// example.md`) - an evaluation command
 /// pre-approves Bash only per command, never a bare `Bash` that would let any
 /// shell command through unasked during an evaluation, including a wrong or
 /// whispered one (see this file's own `EVAL_COMMAND_TEMPLATE` doc comment).
@@ -140,53 +140,14 @@ pub fn render_eval_command(bin_dir: &Path, db: &Path) -> String {
         .replace("{{THOR_SAID_ALLOW}}", &model::store::said_allow_entry(&serve_program(bin_dir), Some(db)))
 }
 
-/// How `settle_mode` came to its answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModeHow {
-    /// The owner said so (`install --set-mode`).
-    Told,
-    /// A mode was written by an earlier run; this run leaves it alone.
-    Kept,
-    /// Nobody said anything: the default, `release`, on every build.
-    Default,
-    /// The user switched bug reporting off. The mode returned beside this is a
-    /// placeholder and means nothing; nothing is offered and nothing is sent.
-    Off,
-}
-
-/// Settle which mode the bug nudge runs in (`serve::thor_bugs`), and write it
-/// beside the store at `db`. `told`: the owner's own choice, always written.
-/// Otherwise a mode already on disk is kept (a second run never flips what
-/// the owner set), else the default is `release` on EVERY build, a source
-/// build included: only an explicit `install --set-mode test` makes the test
-/// mode, so a friend who builds from source is a co-tester like anyone else.
-pub fn settle_mode(db: &Path, told: Option<serve::bug_report::Mode>) -> anyhow::Result<(serve::bug_report::Mode, ModeHow)> {
-    use serve::bug_report::Mode;
-    if told.is_none() && serve::thor_bugs::bug_reports_off(db) {
-        return Ok((Mode::Release, ModeHow::Off));
-    }
-    let (mode, how) = match (told, serve::thor_bugs::read_mode(db)) {
-        (Some(mode), _) => (mode, ModeHow::Told),
-        (None, Some(mode)) => return Ok((mode, ModeHow::Kept)),
-        (None, None) => (Mode::Release, ModeHow::Default),
-    };
-    serve::thor_bugs::write_mode(db, mode)?;
-    Ok((mode, how))
-}
-
-/// Write THOR's end-of-session evaluation routine to `path`, with its two
+/// Write THOR's end-of-session evaluation routine to `path`, with its
 /// placeholders filled in from `bin_dir` and `db`.
 ///
-/// Why: THOR holds a turn open for a verdict on one served
-/// note at a time (see the working-contract notes on judgement, and the
-/// `Stop` hook this whole install wires up), but that debt still needs a way
-/// to be settled in bulk, deliberately, at the end of a session - not one
-/// item at a time forever. That routine must not exist only as the
-/// maintainer's own private slash command: written for one person, in one
-/// language, naming one machine's paths. A fresh install had no copy of it
-/// and no way to write one, so every debt THOR ever accrues for a new user
-/// had nowhere generic to be settled. This ships the same method, generic,
-/// with this run's own paths filled in.
+/// THOR holds a turn open for a verdict on one served note at a time (see the
+/// working-contract notes on judgement, and the `Stop` hook this install wires up), and the
+/// debt still needs a way to be settled in bulk, deliberately, at the end of a session. The
+/// routine is generic - not one person's, one language's or one machine's - with this run's
+/// own paths filled in.
 ///
 /// Written even with `--no-mcp`. A read-only memory cannot itself act on
 /// anything the routine would ask it to judge, so there is nothing yet for

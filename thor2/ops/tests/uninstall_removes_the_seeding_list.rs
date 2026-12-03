@@ -28,7 +28,7 @@ fn memory_with_an_owed_list(folder: &Path, file: &str) -> PathBuf {
     std::fs::create_dir(&db).unwrap();
     let paths = ops::questionnaire::Paths { db: Some(db.clone()), ..Default::default() };
     assert!(ops::install::seed_working_contract_at(&db, None, &paths).is_err());
-    assert!(!ops::install::seeding_owed(&db).is_empty(), "the failed seeding must leave its list");
+    assert!(!ops::install::seeding_owed(&db).unwrap().is_empty(), "the failed seeding must leave its list");
     std::fs::remove_dir(&db).unwrap();
     std::fs::write(&db, b"memory").unwrap();
     db

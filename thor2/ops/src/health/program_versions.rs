@@ -1,17 +1,19 @@
 use super::*;
 
-/// FIELD TEST 5 (D4): the tool server (`mcp.exe`) a Claude Code session talks
-/// to is loaded once, when Claude starts. After the program is replaced a
-/// running session keeps the old one, and the two disagree about what the
-/// memory says (one reported 140 owed where the new count was 13). This names
-/// every running `mcp.exe` that started before the file on disk was replaced.
-/// `None` when none is stale, none runs, or the platform cannot say.
+/// The tool server (`mcp.exe`) a Claude Code session talks to is loaded once, when Claude
+/// starts. After the program is replaced a running session keeps the old one, and the two can
+/// disagree about what the memory says. This names every running `mcp.exe` that started before
+/// the file on disk was replaced.
+/// `None` when none is stale, none runs, or the platform cannot say; a line saying so when the
+/// processes could not be listed.
 pub fn stale_tool_server_line(bin_dir: &Path) -> Option<String> {
     let exe = bin_dir.join(if cfg!(windows) { "mcp.exe" } else { "mcp" });
     let modified = std::fs::metadata(&exe).ok()?.modified().ok()?;
     let modified_unix = modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
-    let started = running_tool_servers(&exe);
-    stale_servers_line(modified_unix, &started)
+    match running_tool_servers(&exe) {
+        Ok(started) => stale_servers_line(modified_unix, &started),
+        Err(why) => Some(could_not_check("tool server", &why)),
+    }
 }
 
 /// One running tool server: its process id, its start time in Unix seconds and
@@ -19,9 +21,8 @@ pub fn stale_tool_server_line(bin_dir: &Path) -> Option<String> {
 pub(crate) type RunningServer = (u32, i64, String);
 
 /// Whether a tool server was started by Claude Code itself. Another program can
-/// embed THOR's tool server too (a local model's own harness, measured
-/// A `node.exe` parent); restarting Claude never changes those, so
-/// they are no Claude session that "needs a restart".
+/// embed THOR's tool server too (a local model's own harness runs under a `node.exe` parent);
+/// restarting Claude never changes those, so they are no Claude session that "needs a restart".
 pub(crate) fn started_by_claude(parent: &str) -> bool {
     let name = parent.trim().to_lowercase();
     name == "claude" || name == "claude.exe"
@@ -64,17 +65,37 @@ pub(crate) fn stale_servers_line(replaced_unix: i64, started: &[RunningServer]) 
     Some(format!("tool server: {}.", parts.join("; ")))
 }
 
+/// How long doctor waits for one program it starts to look something up (a process list, a
+/// `--version`): a program that hangs must not hang the report.
+const PROGRAM_LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What a PowerShell script printed, or why it could not be read: PowerShell not starting, taking
+/// longer than `limit`, or ending with an error. A failure is never an empty answer.
+pub(crate) fn powershell_text(script: &str, limit: std::time::Duration) -> Result<String, String> {
+    let mut command = std::process::Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let out = crate::limited::output_within(&mut command, Some(limit)).map_err(|e| match e.kind() {
+        std::io::ErrorKind::TimedOut => format!("PowerShell took longer than {} seconds", limit.as_secs()),
+        _ => format!("PowerShell could not be started: {e}"),
+    })?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("no reason given");
+        return Err(format!("PowerShell failed: {first}"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// Every running process of `exe`, as (process id, start time in Unix
-/// seconds). Windows only: asks PowerShell, windowless; anywhere else, or when
-/// that fails, an empty list (the finding is then simply not made).
+/// seconds). Windows only: asks PowerShell, windowless; anywhere else the list is empty because
+/// the platform cannot say. A PowerShell that fails is an `Err`, not an empty list.
 #[cfg(windows)]
-pub(crate) fn running_tool_servers(exe: &Path) -> Vec<RunningServer> {
-    let script = "Get-CimInstance Win32_Process -Filter \"Name='mcp.exe'\" -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) -ErrorAction SilentlyContinue; $n = if ($p) { $p.Name } else { '' }; $_.ProcessId.ToString() + '|' + ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() + '|' + $n + '|' + $_.ExecutablePath }";
-    let Ok(out) = thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script])).output() else {
-        return Vec::new();
-    };
+pub(crate) fn running_tool_servers(exe: &Path) -> Result<Vec<RunningServer>, String> {
+    // The parent lookup may find nothing (the parent has exited); the process list may not fail.
+    let script = "Get-CimInstance Win32_Process -Filter \"Name='mcp.exe'\" -ErrorAction Stop | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) -ErrorAction SilentlyContinue; $n = if ($p) { $p.Name } else { '' }; $_.ProcessId.ToString() + '|' + ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() + '|' + $n + '|' + $_.ExecutablePath }";
+    let text = powershell_text(script, PROGRAM_LOOKUP_LIMIT)?;
     let wanted = exe.to_string_lossy().replace('/', "\\").to_lowercase();
-    String::from_utf8_lossy(&out.stdout)
+    Ok(text
         .lines()
         .filter_map(|line| {
             let mut parts = line.trim().splitn(4, '|');
@@ -84,12 +105,12 @@ pub(crate) fn running_tool_servers(exe: &Path) -> Vec<RunningServer> {
             let path = parts.next()?.replace('/', "\\").to_lowercase();
             (path == wanted).then_some((pid, start, parent))
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(not(windows))]
-pub(crate) fn running_tool_servers(_exe: &Path) -> Vec<RunningServer> {
-    Vec::new()
+pub(crate) fn running_tool_servers(_exe: &Path) -> Result<Vec<RunningServer>, String> {
+    Ok(Vec::new())
 }
 
 /// The installed programs, run once each with `--version`: `None` for one that
@@ -98,8 +119,7 @@ pub(crate) fn running_tool_servers(_exe: &Path) -> Vec<RunningServer> {
 pub(crate) fn version_output(program: &Path) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.arg("--version");
-    thor_core::process::without_console_window(&mut command);
-    let out = command.output().ok()?;
+    let out = crate::limited::output_within(&mut command, Some(PROGRAM_LOOKUP_LIMIT)).ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

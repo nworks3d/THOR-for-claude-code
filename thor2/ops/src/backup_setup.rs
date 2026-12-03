@@ -109,47 +109,34 @@ pub fn backup_hooks_for(settings: &Path, db: &Path) -> anyhow::Result<Vec<String
 /// unless a backup of it already exists (the first one is the user's own).
 /// Returns how many hooks went.
 pub fn remove_backup_hook(settings: &Path, db: &Path) -> anyhow::Result<usize> {
-    if backup_hooks_for(settings, db)?.is_empty() {
-        return Ok(0);
-    }
-    let original = std::fs::read_to_string(settings)?;
-    let had_bom = original.starts_with(thor_core::json_config::BOM);
-    let mut root: Value = serde_json::from_str(thor_core::json_config::strip_bom(&original))?;
     let db = db.display().to_string();
-    let mut removed = 0;
-    if let Some(groups) = root["hooks"]["SessionStart"].as_array_mut() {
-        for group in groups.iter_mut() {
-            if let Some(hooks) = group["hooks"].as_array_mut() {
-                let before = hooks.len();
-                hooks.retain(|h| !hook_command_line(h).is_some_and(|c| is_backup_command_for(&c, &db)));
-                removed += before - hooks.len();
+    let (removed, _) = crate::install::edit_config_file(settings, |original| {
+        let Some(original) = original else { return Ok(crate::install::Edit::Keep(0)) };
+        let had_bom = original.starts_with(thor_core::json_config::BOM);
+        let mut root: Value = serde_json::from_str(thor_core::json_config::strip_bom(original))?;
+        let mut removed = 0;
+        if let Some(groups) = root["hooks"]["SessionStart"].as_array_mut() {
+            for group in groups.iter_mut() {
+                if let Some(hooks) = group["hooks"].as_array_mut() {
+                    let before = hooks.len();
+                    hooks.retain(|h| !hook_command_line(h).is_some_and(|c| is_backup_command_for(&c, &db)));
+                    removed += before - hooks.len();
+                }
             }
+            groups.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
         }
-        groups.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
-    }
-    crate::install::backup_once(settings, &original)?;
-    crate::install::write_in_one_piece(settings, thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "\n", had_bom))?;
+        if removed == 0 {
+            return Ok(crate::install::Edit::Keep(0));
+        }
+        let text = thor_core::json_config::with_bom(serde_json::to_string_pretty(&root)? + "
+", had_bom);
+        Ok(crate::install::Edit::Write { text, value: removed })
+    })?;
     Ok(removed)
 }
 
-fn git_command(dir: Option<&Path>) -> Command {
-    let mut command = Command::new("git");
-    thor_core::process::without_console_window(&mut command);
-    if let Some(dir) = dir {
-        command.arg("-C").arg(dir);
-    }
-    command
-}
-
-/// Run git and return what it printed, or git's own reason for failing.
 fn git(dir: Option<&Path>, args: &[&str]) -> anyhow::Result<String> {
-    let out = git_command(dir).args(args).output().map_err(|e| anyhow::anyhow!("git could not be started ({e}); git is needed, and the install command installs it"))?;
-    if !out.status.success() {
-        let reason = String::from_utf8_lossy(&out.stderr);
-        let reason = reason.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given");
-        anyhow::bail!("git {} failed: {}", args.first().copied().unwrap_or(""), reason.trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    crate::git_run::run(dir, args, None)
 }
 
 /// Whether a place is an address rather than a path on this computer

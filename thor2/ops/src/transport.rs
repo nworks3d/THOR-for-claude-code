@@ -131,12 +131,20 @@ fn authorized(headers: &HeaderMap, token: &str) -> bool {
     }
 }
 
+/// A 500 that says what failed, in the answer and on the receiver's own output: a bare 500
+/// tells nobody what to look at.
+fn internal_error(what: &str, why: impl std::fmt::Display) -> (StatusCode, String) {
+    let said = format!("the receiver could not {what}: {why}");
+    eprintln!("{said}");
+    (StatusCode::INTERNAL_SERVER_ERROR, said)
+}
+
 async fn cursor_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
-) -> Result<Json<CursorResponse>, StatusCode> {
+) -> Result<Json<CursorResponse>, (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let store = st.store.clone();
     let (contiguous_seq, tip_hash) = tokio::task::spawn_blocking(move || {
@@ -144,8 +152,8 @@ async fn cursor_handler(
         s.contiguous_tip()
     })
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .map_err(|e| internal_error("read its cursor", e))?
+    .map_err(|e| internal_error("read its cursor", e))?;
     Ok(Json(CursorResponse { contiguous_seq, tip_hash }))
 }
 
@@ -153,9 +161,9 @@ async fn append_handler(
     State(st): State<ReceiverState>,
     headers: HeaderMap,
     Json(req): Json<ShipRequest>,
-) -> Result<(StatusCode, Json<ShipResponse>), StatusCode> {
+) -> Result<(StatusCode, Json<ShipResponse>), (StatusCode, String)> {
     if !authorized(&headers, &st.token) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((StatusCode::UNAUTHORIZED, String::new()));
     }
     let store = st.store.clone();
     let outcome = tokio::task::spawn_blocking(move || {
@@ -163,8 +171,8 @@ async fn append_handler(
         s.ingest_batch(&req.events)
     })
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .map_err(|e| internal_error("take in a batch", e))?
+    .map_err(|e| internal_error("take in a batch", e))?;
 
     let (code, resp) = match outcome {
         IngestOutcome::Applied { applied, skipped, contiguous_seq, tip_hash } => (
@@ -213,8 +221,7 @@ async fn inbox_pull_handler(
     let Some(path) = st.inbox.clone() else {
         return Ok(Json(InboxPullResponse { capture_enabled: false, ops: Vec::new(), unreadable: 0, set_aside_in: String::new() }));
     };
-    // A failure carries its reason in the answer: a bare 500 would tell nobody what to look at.
-    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not read its capture inbox: {e}"));
+    let failed = |e: String| internal_error("read its capture inbox", e);
     let kept_in = inbox::unreadable_path(&path);
     let batch = tokio::task::spawn_blocking(move || inbox::rotate_and_read(&path))
         .await
@@ -243,7 +250,7 @@ async fn inbox_ack_handler(
     let Some(path) = st.inbox.clone() else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, format!("the receiver could not clear its capture inbox: {e}"));
+    let failed = |e: String| internal_error("clear its capture inbox", e);
     tokio::task::spawn_blocking(move || inbox::drop_draining(&path))
         .await
         .map_err(|e| failed(e.to_string()))?
@@ -303,13 +310,10 @@ pub fn run_receiver(db: &Path, bind: &str, token: String, inbox: Option<PathBuf>
 /// to `DEFAULT_BATCH` events, which legitimately takes longer than a
 /// handshake.
 ///
-/// Why: On the receiver on the owner's NAS
-/// began refusing the hourly `sync ship`, and the scheduled task sat in a
-/// ghost "Running" state for four weeks: the run never returned, so it never
-/// reached the error handling `sync.rs`'s `main` already has (print one line
-/// to stderr, exit non-zero - see this crate's own tests for proof that path
-/// works once it is reached). A bound that is never set cannot fire, no
-/// matter how correct the code past it is.
+/// A bound that is never set cannot fire: a receiver that refuses the hourly `sync ship`
+/// must make the run return an error, so it reaches the error handling `sync.rs`'s `main`
+/// already has (print one line to stderr, exit non-zero) instead of hanging in a "Running"
+/// state with nothing saying so.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -325,17 +329,54 @@ fn build_client() -> anyhow::Result<reqwest::blocking::Client> {
     build_client_with_timeouts(CONNECT_TIMEOUT, REQUEST_TIMEOUT)
 }
 
+/// One receiver as the shipping side talks to it: the address, one HTTP client for all calls
+/// and the bearer header every call carries.
+struct Link {
+    base: String,
+    client: reqwest::blocking::Client,
+    auth: String,
+}
+
+impl Link {
+    fn open(base: &str, token: &str) -> anyhow::Result<Link> {
+        Ok(Link { base: base.trim_end_matches('/').to_string(), client: build_client()?, auth: format!("Bearer {token}") })
+    }
+
+    fn get(&self, path: &str) -> reqwest::blocking::RequestBuilder {
+        self.client.get(format!("{}{path}", self.base)).header(header::AUTHORIZATION, &self.auth)
+    }
+
+    fn post(&self, path: &str) -> reqwest::blocking::RequestBuilder {
+        self.client.post(format!("{}{path}", self.base)).header(header::AUTHORIZATION, &self.auth)
+    }
+}
+
+/// Refuse a 401 with the one sentence that tells what to fix; `when` says at which step.
+fn reject_unauthorized(resp: &reqwest::blocking::Response, when: &str) -> anyhow::Result<()> {
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        bail!("receiver rejected the shared secret (401){when} - it must match on both sides");
+    }
+    Ok(())
+}
+
+/// The receiver's reason after its status, for a failure message (`: <body>`, or nothing).
+fn said_by(resp: reqwest::blocking::Response) -> String {
+    let said = resp.text().unwrap_or_default();
+    if said.trim().is_empty() {
+        String::new()
+    } else {
+        format!(": {}", said.trim())
+    }
+}
+
 /// Ask the receiver at `base` where it stands: its hole-proof contiguous tip.
 pub fn remote_cursor(base: &str, token: &str) -> anyhow::Result<CursorResponse> {
-    let base = base.trim_end_matches('/');
-    let client = build_client()?;
-    let resp = client
-        .get(format!("{base}/sync/cursor"))
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .send()?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        bail!("receiver rejected the shared secret (401) - it must match on both sides");
-    }
+    remote_cursor_over(&Link::open(base, token)?)
+}
+
+fn remote_cursor_over(link: &Link) -> anyhow::Result<CursorResponse> {
+    let resp = link.get("/sync/cursor").send()?;
+    reject_unauthorized(&resp, "")?;
     Ok(resp.error_for_status()?.json::<CursorResponse>()?)
 }
 
@@ -345,26 +386,19 @@ pub fn remote_cursor(base: &str, token: &str) -> anyhow::Result<CursorResponse> 
 /// draining slot until `ack_inbox` confirms the authority applied it. Call
 /// the ack only after the writes actually landed, never before.
 pub fn pull_inbox(base: &str, token: &str) -> anyhow::Result<InboxPullResponse> {
-    let base = base.trim_end_matches('/');
-    let client = build_client()?;
-    let resp = client
-        .get(format!("{base}/inbox/pull"))
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .send()?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        bail!("receiver rejected the shared secret (401) - it must match on both sides");
-    }
+    let link = Link::open(base, token)?;
+    let resp = link.get("/inbox/pull").send()?;
+    reject_unauthorized(&resp, "")?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         bail!(
-            "the receiver at {base} has no /inbox/pull route - it is running a build from before \
-             capture existed, so nothing written there can ever reach this store. Update it."
+            "the receiver at {} has no /inbox/pull route - it is running a build from before \
+             capture existed, so nothing written there can ever reach this store. Update it.",
+            link.base
         );
     }
     let status = resp.status();
     if !status.is_success() {
-        // The receiver says why in the body; a bare "500" told nobody what to look at.
-        let said = resp.text().unwrap_or_default();
-        bail!("the receiver at {base} answered {status}{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+        bail!("the receiver at {} answered {status}{}", link.base, said_by(resp));
     }
     Ok(resp.json::<InboxPullResponse>()?)
 }
@@ -372,19 +406,12 @@ pub fn pull_inbox(base: &str, token: &str) -> anyhow::Result<InboxPullResponse> 
 /// Tell the receiver at `base` that the pulled batch was applied, so it may
 /// drop the draining copy.
 pub fn ack_inbox(base: &str, token: &str) -> anyhow::Result<()> {
-    let base = base.trim_end_matches('/');
-    let client = build_client()?;
-    let resp = client
-        .post(format!("{base}/inbox/ack"))
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .send()?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        bail!("receiver rejected the shared secret (401) on the ack - the batch stays queued");
-    }
+    let link = Link::open(base, token)?;
+    let resp = link.post("/inbox/ack").send()?;
+    reject_unauthorized(&resp, " on the ack - the batch stays queued")?;
     let status = resp.status();
     if !status.is_success() {
-        let said = resp.text().unwrap_or_default();
-        bail!("the receiver at {base} answered {status} to the ack, so the batch stays queued{}", if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) });
+        bail!("the receiver at {} answered {status} to the ack, so the batch stays queued{}", link.base, said_by(resp));
     }
     Ok(())
 }
@@ -432,12 +459,10 @@ pub struct PushSummary {
 /// cannot be healed by shipping more - that is reported plainly, never
 /// retried silently.
 pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> anyhow::Result<PushSummary> {
-    let base = base.trim_end_matches('/');
+    let link = Link::open(base, token)?;
     let batch = batch.max(1);
-    let client = build_client()?;
-    let auth = format!("Bearer {token}");
 
-    let remote = remote_cursor(base, token)?;
+    let remote = remote_cursor_over(&link)?;
     let (our_seq, our_hash) = store.contiguous_tip()?;
 
     // Two ways for this to be a no-op that reports success, and an hourly
@@ -466,8 +491,10 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
     let mut total_skipped = 0usize;
     let mut batches = 0usize;
 
+    // The backlog is read once; each batch starts after the cursor in it.
+    let backlog = store.events_since(cursor)?;
     loop {
-        let pending = store.events_since(cursor)?;
+        let pending = &backlog[backlog.partition_point(|e| e.seq <= cursor)..];
         if pending.is_empty() {
             break;
         }
@@ -478,11 +505,7 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
         let first_seq = chunk.first().map(|e| e.seq).unwrap_or(0);
         let (chunk_len, chunk_bytes) = (chunk.len(), serde_json::to_vec(&chunk).map(|json| json.len()).unwrap_or(0));
 
-        let resp = client
-            .post(format!("{base}/sync/append"))
-            .header(header::AUTHORIZATION, &auth)
-            .json(&ShipRequest { events: chunk })
-            .send()?;
+        let resp = link.post("/sync/append").json(&ShipRequest { events: chunk }).send()?;
         batches += 1;
         let status = resp.status();
 
@@ -507,7 +530,7 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
             }
             cursor = body.contiguous_seq;
         } else if status == reqwest::StatusCode::UNAUTHORIZED {
-            bail!("receiver rejected the shared secret (401) mid-push - it must match on both sides");
+            reject_unauthorized(&resp, " mid-push")?;
         } else if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
             bail!(
                 "the receiver refused a shipment as too large (413): {} event(s) from seq {first_seq}, about {} bytes, while the receiver takes about 2 MB in one request. Nothing was lost. When it is one single event of that size, nothing after it can be shipped until it is smaller",
@@ -515,8 +538,7 @@ pub fn push_once(store: &EventStore, base: &str, token: &str, batch: usize) -> a
                 chunk_bytes
             );
         } else {
-            let text = resp.text().unwrap_or_default();
-            bail!("receiver returned {status}: {text}");
+            bail!("receiver returned {status}{}", said_by(resp));
         }
     }
 

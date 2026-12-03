@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn crowding_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "crowding: store unreadable, not checked".to_string();
     };
     let Some(root) = checkouts else {
@@ -101,10 +101,8 @@ pub(crate) fn project_crowding_text(
     // anchor is, just below, but with nothing on disk to check for existence
     // against: a command is text a Rule/Orientation names, never a file this
     // function could look up.
-    // 2): `serve why --command "node tools/push.mjs"` showed 7 items
-    // applying and 4 shown, while this line, probing files only, reported
-    // nothing for that project - the crowd was real and this line could not
-    // see it.
+    // Probing files only would miss a crowd at a command: `serve why --command ...` can show
+    // more items applying than are shown.
     let mut command_anchors: std::collections::BTreeSet<(String, String)> = Default::default();
     for li in serve::live::live_items(store).iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.clone() else { continue };
@@ -112,7 +110,7 @@ pub(crate) fn project_crowding_text(
         for binding in &li.item.bindings {
             match binding {
                 model::item::Binding::Target { kind: model::item::TargetKind::Path, value } => {
-                    if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                    if model::checkout::is_absolute_path(value) {
                         continue;
                     }
                     if base.join(value.replace('\\', "/")).exists() {
@@ -231,16 +229,11 @@ pub(crate) fn project_crowding_text(
 /// rank it there, and named with the project(s) where it applies but is not
 /// shown.
 ///
-/// WHY A SECOND PASS. `project_crowding_text` probes an item only in the
-/// project that owns it, so a global item was never probed at its own anchor
-/// at all, and counted only when a project's probe happened to reach it
-///
-/// hidden in at least one registered project, one of them in all six, while
-/// the line said "1 of 1112"). A global item hidden in one project is not
-/// healthy because it wins in another: the project of the incident is the
-/// one that matters. Reported on its own line group, so the project-scoped
-/// numbers above keep meaning exactly what they meant. Empty when no global
-/// item is outranked anywhere.
+/// This is a second pass because `project_crowding_text` probes an item only in the project
+/// that owns it, so a global item would be counted only when a project's probe happened to
+/// reach it. A global item hidden in one project is not healthy because it wins in another.
+/// Reported as its own line group, so the project-scoped numbers keep their meaning. Empty
+/// when no global item is outranked anywhere.
 pub(crate) fn global_crowding_lines(
     store: &EventStore,
     roots: &std::collections::BTreeMap<String, std::path::PathBuf>,
@@ -254,7 +247,7 @@ pub(crate) fn global_crowding_lines(
         for binding in &li.item.bindings {
             match binding {
                 model::item::Binding::Target { kind: model::item::TargetKind::Path, value } => {
-                    if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                    if model::checkout::is_absolute_path(value) {
                         continue;
                     }
                     anchors.entry((false, value.clone())).or_default().insert(li.id.clone());

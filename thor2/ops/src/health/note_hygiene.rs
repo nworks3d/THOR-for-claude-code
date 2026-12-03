@@ -6,21 +6,17 @@ use super::*;
 /// write gate protects only NEW writes, and says nothing about what is
 /// already on disk.
 ///
-/// WHY THIS LINE EXISTS. Ground 25 stops the bleeding going forward, but by
-/// itself it is invisible to anyone who does not already know to look for
-/// the shape it refuses - and an item bound only to `Answer`/`ClaimDone`
-/// (`intent::from_draft`'s own two products, with no caller anywhere in
-/// `serve` outside its own tests) fires exactly as silently as it did
-/// before the ground shipped. This turns that silence into a worklist: the
-/// owner still has to decide what each one should re-bind to (that needs
-/// judgement this report cannot supply), but he can no longer be unaware
-/// that they exist.
+/// Why this line exists: ground 25 refuses a new item bound only to `Answer`/`ClaimDone`
+/// (`intent::from_draft`'s two products, which nothing in `serve` outside its tests fires), but
+/// an item that already is bound that way fires exactly as silently. This line turns that
+/// silence into a worklist: the owner decides what each one should re-bind to (a judgement
+/// this report cannot supply), and cannot be unaware that they exist.
 pub fn dead_moment_bindings_line(db: &Path) -> String {
     const NAMED_AT_MOST: usize = 10;
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "dead moments: store unreadable, not checked".to_string();
     };
-    let live = serve::live::live_items(&store);
+    let live = live_items_of(&store, db);
     let fireable = || live.iter().filter(|li| li.item.kind.can_fire());
     let dead: Vec<&str> = fireable()
         .filter(|li| !li.item.bindings.is_empty())
@@ -91,9 +87,12 @@ pub fn dead_moment_bindings_line(db: &Path) -> String {
 /// ids and the shape, never a value.
 pub fn secrets_in_notes_line(db: &Path) -> Option<String> {
     const NAMED_AT_MOST: usize = 10;
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("secrets in notes", &why)),
+    };
     let mut hits: Vec<(String, &'static str)> = Vec::new();
-    for li in serve::live::live_items(&store) {
+    for li in live_items_of(&store, db).iter() {
         let falsifier = li.item.falsifier.as_deref().unwrap_or("");
         for found in model::secrets::find(&li.item.text).into_iter().chain(model::secrets::find(falsifier)) {
             hits.push((li.id.clone(), found.shape));
@@ -131,17 +130,20 @@ pub fn secrets_in_notes_line(db: &Path) -> Option<String> {
 /// another machine is never called a non-program when some real call ran it,
 /// and when none did it is only called never reached.
 pub fn command_anchors_never_fired_line(db: &Path, full: bool) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "command anchors never fired: store unreadable, not checked".to_string();
     };
-    // An unreadable log gives an empty corpus, as `Corpus::load` does.
-    let corpus = all_events(&store, db).map(|events| serve::legit::Corpus::load_from(&events, &store)).unwrap_or_default();
+    let events = match all_events(&store, db) {
+        Ok(events) => events,
+        Err(why) => return not_checked("command anchors never fired", &why),
+    };
+    let corpus = serve::legit::Corpus::load_from(&events, &store);
     let judge = serve::dead_anchor::Judge::new(&corpus, &mcp::served_tool_names(), &serve::dead_anchor::own_dirs(Some(db)));
     let mut verdicts: std::collections::HashMap<String, Option<serve::dead_anchor::Reason>> = Default::default();
     let mut with_anchors = 0usize;
     // (fires nowhere, id, project, what, class)
     let mut dead: Vec<(bool, Rot, &'static str)> = Vec::new();
-    for li in serve::live::live_items(&store).iter().filter(|li| li.item.kind.can_fire()) {
+    for li in live_items_of(&store, db).iter().filter(|li| li.item.kind.can_fire()) {
         let anchors = serve::dead_anchor::command_anchors(&li.item);
         if anchors.is_empty() {
             continue;

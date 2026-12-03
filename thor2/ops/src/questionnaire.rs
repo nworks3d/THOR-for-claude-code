@@ -5,14 +5,13 @@
 //! assistant at, and into the "First session with a new owner" section of
 //! `AGENTS.md` (a test holds the page equal to the render).
 //!
-//! WHY A CATALOGUE AND NOT PROSE IN TWO PLACES. The assistant must be able to
-//! push back on a bad answer ("no, switch it all off") by stating, once, the
-//! real reason the thing exists, then respect the choice. That reason has to be
-//! somewhere the assistant can read at the moment it is needed, and it must not
-//! drift from the page a person reads. So every item carries its `why` here,
-//! in one place, and both surfaces are rendered from it. The starter work rules
-//! are listed from `install::workflow_starter_pack()` itself, so a note added
-//! to the pack appears in the list without anyone remembering to add it.
+//! Why a catalogue and not prose in two places: the assistant must be able to push back on a
+//! bad answer ("no, switch it all off") by stating, once, the real reason the thing exists,
+//! then respect the choice. That reason has to be somewhere the assistant can read at the
+//! moment it is needed, and it must not drift from the page a person reads. So every item
+//! carries its `why` here, in one place, and both surfaces are rendered from it. The starter
+//! work rules are listed from `install::workflow_starter_pack()` itself, so a note added to
+//! the pack appears in the list without anyone remembering to add it.
 //!
 //! LAYERED, BECAUSE FOUR PARTS PER ITEM OVERWHELMED. The owner found a ten-item
 //! list with what, why, default and how-to-say-no under every item too much to
@@ -146,7 +145,7 @@ pub fn questions() -> Vec<Question> {
             title: "The git hooks in every repository",
             line: "Code tracking: for software projects, THOR keeps its map of your code current. It also stops video files or files over 25 MB being saved by mistake. Now: on.".to_string(),
             what: "THOR set one git setting for the whole machine so that every repository refreshes THOR's code index after a commit, a merge or pull, a rebase and a branch switch. The same setting also makes git refuse to commit video files (mp4, mov, mkv, webm, avi, m4v) and files above 25 MB. That check is settable for the whole machine or for one repository (git settings thor.mediagate.maxbytes and thor.mediagate.extensions), and one file can be allowed on purpose with a line '<path> thor-media-ok' in .gitattributes. Each repository's own git hooks still run; if another tool already owned that setting, THOR left it alone, and then neither the refresh nor the check is active.".to_string(),
-            why: "An index three days behind made 83 percent of the 'where is this used' answers name a wrong line while a fresh one made none wrong (measured at the maker, 2026-08-15), and a 26.7 MB 4K video plus slides got committed and pushed with a plain git add of everything in one real repository on 2026-10-20, which a check on typed commands cannot see because it never shows what such an add stages.",
+            why: "An index three days behind made 83 percent of the 'where is this used' answers name a wrong line while a fresh one made none wrong (measured at the maker), and a 26.7 MB 4K video plus slides got committed and pushed with a plain git add of everything in one real repository on 2026-10-20, which a check on typed commands cannot see because it never shows what such an add stages.",
             default: "On (the video and size check included), unless something else already owned the setting.",
             say_no: "I undo all of it with install --set-git-hooks off --db <store>: it tells git to stop using THOR's helper folder (only when that folder is THOR's) and records your no beside the memory, so a later install does not wire it again. Searching the code then goes stale after a commit, a merge or pull, a rebase and a branch switch, and the video and size check stops too. To turn off only the video and size check I run git config --global thor.mediagate.enabled false (without --global, inside one repository, for that repository only). To switch it on again: install --set-git-hooks on --db <store>.".to_string(),
         },
@@ -203,7 +202,7 @@ pub fn questions() -> Vec<Question> {
             title: "Language, reply length and reply rules",
             line: format!("Language and replies: I talk to you in the language you write in and keep my answers short, with a summary first. I also follow {reply_rules} reply rules that my answers are checked against. Now: on."),
             what: format!("Two things. First, the language: you can choose the one your assistant talks to you in (nl, en, de, fr or es). I set it automatically to the language you write in (when it is one of those five) and the first reply says so; a reply meant for you that clearly reads as another language is then sent back once to be rewritten in yours, also right after a machine message such as a helper's report. Short replies, code, file names and quoted text are never judged, and a reply the detector is unsure about is left alone. If you say it is the wrong language, I switch it. Second, the shape: your assistant answers short, with a plain-language summary first. A small file next to the memory holds {reply_rules} reply rules (a summary first, no reflexive disclaimers, check before asking you to look something up, keep an answer under about 1000 characters, show evidence when saying something was checked, and never say everything was checked without saying what was covered); a reply that breaks one is sent back once to be rewritten. A summary or overview you ask for may run longer."),
-            why: "Replies drift into English right after English machine input in real sessions of the maker (measured 2026-11-18), so a written rule is not enough and the choice is checked at the end of every reply, while the reply rules keep a reply short and to the point and were checked against about 6,600 real replies with their false triggers removed.",
+            why: "Replies drift into English right after English machine input in real sessions of the maker (measured), so a written rule is not enough and the choice is checked at the end of every reply, while the reply rules keep a reply short and to the point and were checked against about 6,600 real replies with their false triggers removed.",
             default: "The language you write in, set automatically and checked; short replies and all the reply rules on.",
             say_no: "Name the language you want and I run install --set-language <code> --db <store> (for example nl); to stop checking it again, install --set-language off --db <store>. To stop all reply rules at once I run install --set-reply-rules off --db <store> (it sets the file aside with your changes in it and records your no, so a later install does not write it again; install --set-reply-rules on puts it back). For the length or a single reply rule, tell me and I change the file or remove just that rule.".to_string(),
         },
@@ -233,7 +232,7 @@ pub fn questions() -> Vec<Question> {
             title: "A record of real calls",
             line: "Record of my work: for 30 days, only on this machine, THOR keeps the instructions I carried out and my answers. Passwords and secret codes are hidden. This helps to find its own rules that wrongly stop normal work. Now: on.".to_string(),
             what: "THOR keeps, in two files next to the memory, the commands your assistant ran and the replies it gave in the last 30 days. The files stay on this machine and are never sent anywhere. Passwords and keys THOR recognises are blanked out before anything is written, and every line older than 30 days is deleted by itself. THOR then replays its rules against that record to find a rule that would wrongly block you.".to_string(),
-            why: "Replaying 146,000 real calls found 12 rules that blocked calls which were fine, and no review of the reports had shown them (measured at the maker, 2026-10-09).",
+            why: "Replaying 146,000 real calls found 12 rules that blocked calls which were fine, and no review of the reports had shown them (measured at the maker).",
             default: "On.",
             say_no: "I switch it off (install --set-recording off): nothing new is recorded and the check for wrongly blocking rules then says it has no data; what was already recorded disappears by itself after 30 days.".to_string(),
         },

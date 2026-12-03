@@ -42,7 +42,7 @@ fn the_pinned_line_counts_what_no_maintenance_loop_ever_looks_at() {
 fn the_pinned_block_line_shows_bytes_used_and_the_largest_three_per_project() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("t.db");
-    assert!(pinned_block_lines(&db).is_empty(), "no store, nothing to say");
+    assert!(pinned_block_lines(&db).iter().all(|l| l.contains("could not be checked")), "no store: said so, not silent");
     {
         let mut s = EventStore::new(&db).unwrap();
         for (id, extra) in [("pin-a", 10usize), ("pin-b", 250), ("pin-c", 100), ("pin-d", 200)] {

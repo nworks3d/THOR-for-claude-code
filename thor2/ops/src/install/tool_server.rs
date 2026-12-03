@@ -42,10 +42,15 @@ pub fn install_tool_server(
     exe: &str,
     args: &[String],
 ) -> anyhow::Result<ServerReport> {
-    let existed = path.exists();
-    let original = if existed { fs::read_to_string(path)? } else { "{}".to_string() };
+    let ((outcome, replaced), backup_path) = edit_config_file(path, |original| plan_tool_server(path, original, name, exe, args))?;
+    Ok(ServerReport { outcome, replaced, backup_path })
+}
+
+/// What `install_tool_server` writes into the text it was given (`None`: no file yet).
+fn plan_tool_server(path: &Path, original: Option<&str>, name: &str, exe: &str, args: &[String]) -> anyhow::Result<Edit<(ServerOutcome, Option<String>)>> {
+    let original = original.unwrap_or("{}");
     let had_bom = original.starts_with(thor_core::json_config::BOM);
-    let raw = thor_core::json_config::strip_bom(&original).to_string();
+    let raw = thor_core::json_config::strip_bom(original).to_string();
 
     let mut root: Value = serde_json::from_str(&raw).map_err(|e| {
         anyhow::anyhow!(
@@ -85,22 +90,13 @@ pub fn install_tool_server(
     // Nothing to write, so nothing to back up either: a re-run on an already
     // correct file leaves it byte-for-byte alone, including its formatting.
     if outcome == ServerOutcome::AlreadyPresent {
-        return Ok(ServerReport { outcome, replaced: None, backup_path: None });
+        return Ok(Edit::Keep((outcome, None)));
     }
-
-    let backup_path = if existed {
-        Some(backup_once(path, &original)?)
-    } else {
-        None
-    };
 
     root["mcpServers"]
         .as_object_mut()
         .expect("checked above: this key is an object")
         .insert(name.to_string(), entry);
-
-    let pretty = serde_json::to_string_pretty(&root)?;
-    write_in_one_piece(path, thor_core::json_config::with_bom(pretty + "\n", had_bom))?;
 
     let replaced = previous
         .as_ref()
@@ -108,8 +104,8 @@ pub fn install_tool_server(
         .and_then(Value::as_str)
         .map(str::to_string)
         .filter(|_| outcome == ServerOutcome::Replaced);
-
-    Ok(ServerReport { outcome, replaced, backup_path })
+    let pretty = serde_json::to_string_pretty(&root)?;
+    Ok(Edit::Write { text: thor_core::json_config::with_bom(pretty + "\n", had_bom), value: (outcome, replaced) })
 }
 
 /// True iff `old` is the entry `new` would write, up to path spelling: the

@@ -29,7 +29,7 @@ fn what_was_left_out_is_absent_from_the_copy_file_itself() {
     assert!(!contains(&bytes, CANARY_BETA), "the canary of an unselected project must not be anywhere in the copy");
     assert!(!contains(&bytes, "beta-one"), "not even its id");
     assert!(!contains(&bytes, CANARY_SECRET_CMD), "session text from refusals and served records is not copied");
-    assert!(!side(&w.copy, ".pulling").exists());
+    assert!(!named_after(&w.copy, ".pulling").exists());
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn a_failed_selective_pull_keeps_the_old_copy_byte_for_byte() {
     let result = pull(&w.copy, &remembered(&w));
     assert!(result.unwrap_err().to_string().contains("does not verify"));
     assert!(bytes == std::fs::read(&w.copy).unwrap(), "the old copy is exactly as it was");
-    assert!(!side(&w.copy, ".pulling").exists(), "the staged copy is removed");
+    assert!(!named_after(&w.copy, ".pulling").exists(), "the staged copy is removed");
     let marker = copy_mode::read_marker(&w.copy);
     assert!(!marker.last_error.is_empty());
     assert_eq!(marker.scopes, vec!["alpha".to_string()], "and the selection is still remembered");

@@ -1,27 +1,19 @@
 use super::*;
 
 /// The first line of every report `doctor` prints - which build produced it.
-/// Why: by grepping every binary in the
-/// workspace for `CARGO_PKG_VERSION` and finding it nowhere - a pasted report
-/// carried no build number at all, so a new user's bug report could not say
-/// which THOR was running, and the only way to check was a build log or git
-/// tag. Called directly from `main`, the same way `checkouts_root_line`
-/// already is, rather than folded into `report`'s own Vec below - both are
-/// "said once, before the per-component lines", not a component of the
-/// health check itself.
+/// Called directly from `main`, like `checkouts_root_line`: it is said once, before the
+/// per-component lines, and is not a component of the health check itself.
 pub fn version_line() -> String {
     format!("doctor {}", env!("CARGO_PKG_VERSION"))
 }
 
 // ------------------------------------------------------ the short version
 //
-// Why: The report below is written for the people who
-// build THOR and for the assistant that reads it to them: forty lines of
-// "teeth", "falsifier" and "crowding". Someone who set THOR up for a topic
-// folder and typed "is it working?" got that wall and could not tell a
-// healthy memory from a broken one. These few lines come first, say in
-// ordinary words whether the three things that matter are in place, and each
-// problem names the one next step.
+// The report below is written for the people who build THOR and for the assistant that
+// reads it to them: dozens of lines of "teeth", "falsifier" and "crowding". Someone who set
+// THOR up for a topic folder and asks "is it working?" needs to tell a healthy memory from a
+// broken one. These few lines come first, say in ordinary words whether the three things
+// that matter are in place, and each problem names the one next step.
 
 /// What a hook command or a tool-server entry has to contain to count as ours:
 /// the memory file's own path, compared the way the installer compares paths
@@ -30,42 +22,52 @@ pub(crate) fn folded(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 
-/// Whether Claude Code's settings file wires a THOR hook to this memory.
-pub(crate) fn hooks_name_this_memory(settings: &Path, db: &Path) -> bool {
+/// The events of `CONNECTION_EVENTS` that have no THOR hook for this memory in Claude Code's
+/// settings file; all of them when the file cannot be read.
+pub(crate) fn events_without_a_hook(settings: &Path, db: &Path) -> Vec<&'static str> {
     match thor_core::app_data::local_app_data() {
-        Some(base) => hooks_name_this_memory_in(settings, db, &base),
-        None => hooks_name_memory_spelled(settings, &[db.to_path_buf()]),
+        Some(base) => events_without_a_hook_in(settings, db, &base),
+        None => events_without_a_hook_spelled(settings, &[db.to_path_buf()]),
     }
 }
 
-/// `hooks_name_this_memory` for a given local app data folder: a hook that
-/// names the memory by the short path the Claude desktop app shows and a `db`
-/// given as the physical path (or the reverse) name the same file.
-pub(crate) fn hooks_name_this_memory_in(settings: &Path, db: &Path, app_data: &Path) -> bool {
-    hooks_name_memory_spelled(settings, &thor_core::app_data::spellings_in(db, app_data))
+/// `events_without_a_hook` for a given local app data folder: a hook that names the memory by
+/// the short path the Claude desktop app shows and a `db` given as the physical path (or the
+/// reverse) name the same file.
+pub(crate) fn events_without_a_hook_in(settings: &Path, db: &Path, app_data: &Path) -> Vec<&'static str> {
+    events_without_a_hook_spelled(settings, &thor_core::app_data::spellings_in(db, app_data))
 }
 
-pub(crate) fn hooks_name_memory_spelled(settings: &Path, spellings: &[std::path::PathBuf]) -> bool {
-    let Ok(text) = std::fs::read_to_string(settings) else { return false };
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(&text)) else { return false };
+/// A JSON file read and parsed, with a leading byte-order mark ignored; `None` when it is
+/// missing or is not JSON.
+fn read_json_file(path: &Path) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(thor_core::json_config::strip_bom(&text)).ok()
+}
+
+pub(crate) fn events_without_a_hook_spelled(settings: &Path, spellings: &[std::path::PathBuf]) -> Vec<&'static str> {
+    let root = read_json_file(settings);
     let wanted: Vec<String> = spellings.iter().map(|s| folded(&s.display().to_string())).collect();
-    let Some(events) = root.get("hooks").and_then(|h| h.as_object()) else { return false };
-    events.values().filter_map(|groups| groups.as_array()).flatten().any(|group| {
-        group.get("hooks").and_then(|h| h.as_array()).is_some_and(|hooks| {
-            hooks.iter().filter_map(serve::missing_programs::hook_command_line).any(|command| {
-                let command = folded(&command);
-                wanted.iter().any(|want| command.contains(want.as_str()))
-                    && (command.contains(" hook") || command.contains(" \"hook\""))
+    let names_this_memory = |hook: &serde_json::Value| {
+        let Some(command) = serve::missing_programs::hook_command_line(hook) else { return false };
+        let command = folded(&command);
+        wanted.iter().any(|want| command.contains(want.as_str())) && (command.contains(" hook") || command.contains(" \"hook\""))
+    };
+    crate::install::CONNECTION_EVENTS
+        .into_iter()
+        .filter(|event| {
+            let groups = root.as_ref().and_then(|r| r.get("hooks")).and_then(|h| h.get(*event)).and_then(|g| g.as_array());
+            !groups.into_iter().flatten().any(|group| {
+                group.get("hooks").and_then(|h| h.as_array()).is_some_and(|hooks| hooks.iter().any(names_this_memory))
             })
         })
-    })
+        .collect()
 }
 
 /// Whether Claude Code's tool-server file registers THOR's note-saving
 /// program for this memory.
 pub(crate) fn tool_server_names_this_memory(mcp_json: &Path, db: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(mcp_json) else { return false };
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(thor_core::json_config::strip_bom(&text)) else { return false };
+    let Some(root) = read_json_file(mcp_json) else { return false };
     let wanted: Vec<String> = thor_core::app_data::spellings(db).iter().map(|s| folded(&s.display().to_string())).collect();
     root.get("mcpServers")
         .and_then(|servers| servers.get("thor"))
@@ -132,20 +134,20 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // pin, a retract), whatever its reason, with how THOR let it through: the owner's rule
     // is only as good as his seeing what got past it. The last 30 days, five shown, the
     // rest counted.
-    if let Ok(store) = EventStore::open_existing(db) {
+    if let Ok(store) = open_store(db) {
         let now = serve::time::now_unix();
         let recent: Vec<_> = model::store::tool_unpins(&store, 0, i64::MAX)
             .into_iter()
-            .filter(|u| model::store::time_near_seq(&store, u.seq).is_some_and(|at| now - at < 30 * 86_400))
+            .filter(|u| model::store::time_near_seq(&store, u.seq).is_some_and(|at| now - at < RECENT_DAYS * 86_400))
             // THOR's own setup notes are taken down by the very steps the first-session text asks for,
             // so listing them would only show a person a warning about doing what they were told.
             .filter(|u| u.id != model::store::SETUP_NOTE_ID && u.id != model::store::ORDER_NOTE_ID)
             .collect();
-        for u in recent.iter().take(5) {
+        for u in recent.iter().take(LISTED_AT_MOST) {
             lines.push(format!("  NOTE: {}", model::store::unpin_line(u)));
         }
-        if recent.len() > 5 {
-            lines.push(format!("  NOTE: {} more pinned note(s) were taken down in the last 30 days", recent.len() - 5));
+        if recent.len() > LISTED_AT_MOST {
+            lines.push(format!("  NOTE: {} more pinned note(s) were taken down in the last 30 days", recent.len() - LISTED_AT_MOST));
         }
     }
 
@@ -154,21 +156,32 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // that very call, so he sees each one. The last 30 days, newest first, five shown.
     lines.extend(owner_asked_lines(db, serve::time::now_unix()));
 
-    // What the person said no to is their choice, never a problem.
+    // What the person said no to is their choice, never a problem; a record that cannot be read is.
+    if crate::choices::is_damaged(db) {
+        lines.push(
+            "  PROBLEM: the file that records what you said no to is damaged, so THOR treats every one of those as a no until it is fixed. Next step: ask your assistant to look at install-choices.json beside your memory."
+                .to_string(),
+        );
+    }
     for choice in [crate::choices::Choice::GitHooks, crate::choices::Choice::ReplyRules] {
-        if crate::choices::is_off(db, choice) {
+        if !crate::choices::is_damaged(db) && crate::choices::is_off(db, choice) {
             lines.push(format!(
                 "  NOTE: you chose no for {}, so it is off. Nothing is wrong; to switch it on again, ask your assistant.",
                 choice.words()
             ));
         }
     }
-    match settings.map(|s| hooks_name_this_memory(s, db)) {
-        Some(true) => lines.push("  OK: THOR is connected to Claude Code.".to_string()),
+    let unconnected = settings.map(|s| events_without_a_hook(s, db));
+    match unconnected {
+        Some(missing) if missing.is_empty() => lines.push("  OK: THOR is connected to Claude Code.".to_string()),
         _ if crate::choices::is_off(db, crate::choices::Choice::Connections) => lines.push(
             "  OK: you chose not to connect THOR to Claude Code, so the memory does not speak up by itself. That is your choice, not a problem; to change it, ask your assistant to switch the connection on."
                 .to_string(),
         ),
+        Some(missing) if missing.len() < crate::install::CONNECTION_EVENTS.len() => lines.push(format!(
+            "  PROBLEM: THOR is only partly connected to Claude Code: it is missing at these moments: {}. Next step: {ask}.",
+            missing.join(", ")
+        )),
         _ => lines.push(format!(
             "  PROBLEM: Claude Code does not know about THOR yet, so the memory will not speak up. Next step: {ask}."
         )),
@@ -209,7 +222,7 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     // The search index against the log, in full: the open of the memory only looks at the newest
     // rows, so a hole in the middle of the index shows up here. THOR heals it by itself at the
     // next start of a conversation (once a day); until then doctor says so, with the one fix.
-    if let Ok(store) = EventStore::open_existing(db) {
+    if let Ok(store) = open_store(db) {
         if let Err(why) = thor_core::event_store::verify_fts_projection(store.conn()) {
             lines.push(format!(
                 "  PROBLEM: the search index of the memory does not match the memory itself ({why}), so searching can miss notes. THOR repairs it by itself at the next start of a conversation. Next step if it stays: ask your assistant to run verify with --rebuild-fts."
@@ -247,7 +260,7 @@ pub fn plain_summary_with(db: &Path, cwd: &Path, settings: Option<&Path>, mcp_js
     } else {
     match serve::project::resolve_project(cwd) {
         Some(key) => {
-            let usable = EventStore::open_existing(db)
+            let usable = open_store(db)
                 .ok()
                 .is_some_and(|store| serve::project::registered_checkout(&store, Some(&key)).is_ok());
             if usable {
@@ -384,7 +397,10 @@ pub(crate) const FOLDERLESS_NAMES_SHOWN: usize = 5;
 /// folder of their own (`serve::other_project::folderless_projects`): their notes
 /// never come up by themselves. At most five names, then "and N more".
 pub fn folderless_note(db: &Path) -> Option<String> {
-    let store = EventStore::open_existing(db).ok()?;
+    let store = match open_store(db) {
+        Ok(store) => store,
+        Err(why) => return Some(not_checked("projects without a folder", &why)),
+    };
     let found = serve::other_project::folderless_projects(&store);
     if found.is_empty() {
         return None;

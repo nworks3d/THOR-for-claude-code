@@ -102,7 +102,7 @@ pub(crate) fn backup_line_at(db: &Path, now: u64) -> Option<String> {
 /// attempt writes the sidecar that makes it meaningful.
 pub fn ship_line(db: &Path) -> Option<String> {
     let state = crate::ship_state::read(db)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let now = crate::backup_state::now_unix();
     let age_hours = now.saturating_sub(state.completed_unix) / 3600;
     let stale_text = || {
         format!(
@@ -132,7 +132,7 @@ pub fn ship_line(db: &Path) -> Option<String> {
     // effort: a store that cannot be opened here falls back to the plain
     // age, the same text this line printed before it could compare at all.
     let waiting = state.covered_seq.and_then(|covered| {
-        let store = EventStore::open_existing(db).ok()?;
+        let store = open_store(db).ok()?;
         let (local_seq, _) = store.contiguous_tip().ok()?;
         Some(local_seq.saturating_sub(covered).max(0))
     });

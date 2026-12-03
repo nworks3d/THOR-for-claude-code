@@ -54,7 +54,11 @@ pub(crate) fn uninstall_main(cli: &Cli) -> ExitCode {
                 for line in report.plain_lines() {
                     println!("{line}");
                 }
-                ExitCode::SUCCESS
+                if report.has_problems() {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
             Err(e) => {
                 eprintln!("{e}");
@@ -67,7 +71,11 @@ pub(crate) fn uninstall_main(cli: &Cli) -> ExitCode {
             for line in report.plain_lines() {
                 println!("{line}");
             }
-            ExitCode::SUCCESS
+            if report.has_problems() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             eprintln!("NOTHING WAS FULLY REMOVED: {e}");
@@ -79,7 +87,7 @@ pub(crate) fn uninstall_main(cli: &Cli) -> ExitCode {
 /// The switch a run of the installer is, for the one neutral line a changed setting file gets
 /// (`serve::mode_files`): `install --set-language` and its kin, else plain `install`.
 pub(crate) fn switch_of(cli: &Cli) -> String {
-    let switches: [(&str, bool); 16] = [
+    let switches: [(&str, bool); 20] = [
         ("--set-mode", cli.set_mode.is_some()),
         ("--set-plan", cli.set_plan.is_some()),
         ("--set-weekly-check", cli.set_weekly_check.is_some()),
@@ -96,6 +104,10 @@ pub(crate) fn switch_of(cli: &Cli) -> String {
         ("--set-backup", cli.set_backup.is_some()),
         ("--set-maintainer-project", cli.set_maintainer_project.is_some()),
         ("--uninstall", cli.uninstall),
+        ("--tidy", cli.tidy),
+        ("--tidy-undo", cli.tidy_undo),
+        ("--copy-from", cli.copy_from.is_some()),
+        ("--register-root", cli.register_root),
     ];
     switches.iter().find(|(_, on)| *on).map(|(name, _)| format!("install {name}")).unwrap_or_else(|| "install".to_string())
 }

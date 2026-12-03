@@ -9,8 +9,11 @@ fn wired(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::Path
     let command = format!("\"C:\\thor2\\serve.exe\" --db \"{}\" hook", db.display());
     std::fs::write(
         &settings,
-        serde_json::json!({ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": command } ] } ] } })
-            .to_string(),
+        {
+            let entry = serde_json::json!([ { "hooks": [ { "type": "command", "command": command } ] } ]);
+            serde_json::json!({ "hooks": { "SessionStart": entry, "PreToolUse": entry, "UserPromptSubmit": entry, "Stop": entry } })
+        }
+        .to_string(),
     )
     .unwrap();
     let mcp = dir.join("claude.json");

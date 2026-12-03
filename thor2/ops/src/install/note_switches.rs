@@ -48,7 +48,7 @@ pub fn set_changelog_flow(db: &Path, project: &str, on: bool) -> anyhow::Result<
                     Err(e) => FlowNoteChange::Refused(e.to_string()),
                 }
             }
-            Ok(_) => FlowNoteChange::LeftAlone("its text was changed by hand".to_string()),
+            Ok(_) => FlowNoteChange::LeftAlone("its text differs from the one this build stores".to_string()),
             Err(ReadError::NotFound(_)) => match declare(&mut store, "install", "install", installer(), &item) {
                 Ok(_) => FlowNoteChange::Stored,
                 Err(e) => FlowNoteChange::Refused(e.to_string()),

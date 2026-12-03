@@ -15,7 +15,7 @@ fn a_bare_repository_is_read_through_a_scratch_clone_that_is_deleted() {
     let options = PullOptions { repo: Some(bare.clone()), scopes: vec!["alpha".into()], include_global: true, ..Default::default() };
     pull(&w.copy, &options).unwrap();
     assert_eq!(ids_in(&w.copy), vec!["alpha-one", "alpha-two", "general-one"]);
-    assert!(!side(&w.copy, ".source").exists(), "no copy of the whole memory stays on this machine");
+    assert!(!named_after(&w.copy, ".source").exists(), "no copy of the whole memory stays on this machine");
     let commit = copy_mode::read_marker(&w.copy).source_commit;
     assert!(!commit.is_empty(), "the commit it was built from is remembered");
 
@@ -32,7 +32,7 @@ fn a_bare_repository_is_read_through_a_scratch_clone_that_is_deleted() {
     assert!(run_git(&w.repo, &["push", "-q", &bare.display().to_string(), "main"]));
     pull(&w.copy, &PullOptions { repo: Some(bare), ..Default::default() }).unwrap();
     assert!(ids_in(&w.copy).contains(&"alpha-five".to_string()));
-    assert!(!side(&w.copy, ".source").exists());
+    assert!(!named_after(&w.copy, ".source").exists());
 }
 
 /// The whole-memory copy can also be fed from a plain folder (a share on a
@@ -54,7 +54,7 @@ fn a_whole_copy_reads_a_plain_folder_and_a_bare_repository_without_a_clone() {
     let from_bare = PullOptions { repo: Some(bare.clone()), ..Default::default() };
     pull(&other, &from_bare).unwrap();
     assert_eq!(tip_of(&other), w.main.contiguous_tip().unwrap());
-    assert!(!side(&other, ".source").exists());
+    assert!(!named_after(&other, ".source").exists());
 
     model::store::declare(&mut w.main, "s", "s", "s", &scoped("late", None, "a late general rule about release notes")).unwrap();
     export_segments(&w.main, &w.repo.join("thor2"), 2_000).unwrap();
@@ -94,12 +94,12 @@ fn the_owners_reply_rulebook_follows_the_backup_into_the_copy_and_the_old_one_is
     std::fs::write(&beside, "[\"default\"]").unwrap();
     pull(&w.copy, &opts(&w)).unwrap();
     assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"owner rules\"]");
-    assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "[\"default\"]", "the file that was there is kept");
+    assert_eq!(std::fs::read_to_string(named_after(&beside, ".bak")).unwrap(), "[\"default\"]", "the file that was there is kept");
 
     // An identical file is left alone: no churn in the.bak.
-    std::fs::write(side(&beside, ".bak"), "marker").unwrap();
+    std::fs::write(named_after(&beside, ".bak"), "marker").unwrap();
     pull(&w.copy, &opts(&w)).unwrap();
-    assert_eq!(std::fs::read_to_string(side(&beside, ".bak")).unwrap(), "marker");
+    assert_eq!(std::fs::read_to_string(named_after(&beside, ".bak")).unwrap(), "marker");
 }
 
 /// The owner's reply rulebook names him and his projects. A copy that
@@ -138,5 +138,37 @@ fn a_backup_without_a_rulebook_leaves_the_copys_own_alone() {
     std::fs::write(&beside, "[\"mine\"]").unwrap();
     pull(&w.copy, &opts(&w)).unwrap();
     assert_eq!(std::fs::read_to_string(&beside).unwrap(), "[\"mine\"]");
-    assert!(!side(&beside, ".bak").exists());
+    assert!(!named_after(&beside, ".bak").exists());
+}
+
+/// A backup folder git cannot open (here an empty `.git`) is an error that
+/// carries git's own reason, never a quiet "nothing to fetch".
+#[test]
+fn a_backup_folder_git_cannot_open_fails_with_gits_own_reason() {
+    let w = mixed_world();
+    let dir = w._dir.path().join("broken-clone");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::create_dir_all(dir.join("thor2")).unwrap();
+    let marker = Marker::default();
+    if !run_git(&w.repo, &["--version"]) {
+        return; // no git on this machine
+    }
+    let err = match open_source(
+        &w.copy,
+        &dir,
+        "thor2",
+        &PullOptions::default(),
+        &marker,
+        &Selection::default(),
+    ) {
+        Ok(_) => {
+            panic!("a folder git cannot open must not count as a source with nothing to fetch")
+        }
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(
+        err.contains("not a git repository"),
+        "git's own reason is kept: {err}"
+    );
+    assert!(err.contains("could not be brought up to date"), "{err}");
 }

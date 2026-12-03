@@ -1,31 +1,7 @@
 use super::*;
 
-/// What has quietly rotted since the last time anyone looked: anchors that
-/// resolve to nothing, and proofs that now come out false.
-///
-/// WHY THIS LINE EXISTS. A memory decays between writes, not during them.
-/// The write gate can refuse a bad declaration and the neighbourhood toll
-/// can refuse a write next to rot, but neither ever fires while a file is
-/// simply moved or deleted by ordinary work. On that had left
-/// 128 anchors in four projects pointing at nothing: those facts fired
-/// NOWHERE, and no surface said so. Repairing them took a full sweep. The
-/// point of counting it here is that the next hundred announce themselves
-/// instead of waiting for someone to go looking.
-///
-/// Needs `--checkouts`, for the same reason `orphan_projects_line` does: an
-/// anchor is relative to a project's own working copy, and this refuses to
-/// guess where that is.
-/// One rotted item, NAMED.
-///
-/// Why: reported by an agent after it went
-/// looking. This check knew exactly which item was broken - it holds the id
-/// in its own loop - and returned a number. The line then said "run doctor to
-/// see them", and doctor said "8". Nothing anywhere could turn that 8 into a
-/// list: not `audit` (counts), not `anchorprobe` (wants the file you are
-/// trying to find), not the MCP tools (they work per id, and the id is what
-/// you do not have). The only route left was reading the SQLite store by
-/// hand, around the whole tool. A number that names a problem and hides the
-/// subject is not a report, it is a rumour.
+/// One rotted item, named. The check knows exactly which item is broken, so the line lists the
+/// ids instead of only a count that nothing else could turn back into a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rot {
     pub id: String,
@@ -82,36 +58,21 @@ pub(crate) fn name_rot(label: &str, rot: &[Rot], full: bool) -> Vec<String> {
     out
 }
 
-/// The `seq` of the earliest event on record for `id` - the closest thing to
-/// an age this store can answer, since no event carries a wall-clock
-/// timestamp of its own (`thor_core::event_store::Event`'s own fields).
-/// `get_events_by_entity` orders its rows `ORDER BY seq`, oldest first (the
-/// same fact `model::served::last_trigger`'s own doc comment already relies
-/// on), so the first row back is the item's own declaration - the point this
-/// function exists to find, without adding a timestamp column nothing else
-/// in this store has ever needed.
-///
-/// Fails open to `i64::MAX` on anything that goes wrong (a broken log, an id
-/// with no events on record) - the same fail-open reasoning `model::served::
-/// served_count` already gives for the identical query: the only thing this
-/// number ever feeds is the ORDER of an advisory list, never a refusal, and
-/// sorting a lookup failure to the very end is safer than guessing it is the
-/// oldest thing in the store.
-pub(crate) fn first_seq(store: &EventStore, id: &str) -> i64 {
-    store.get_events_by_entity(id).ok().and_then(|events| events.first().map(|e| e.seq)).unwrap_or(i64::MAX)
-}
 
 /// For every live, fireable item whose project resolves to a checkout under
-/// `checkouts`, does its anchor exist and does its proof still hold.
-///
-/// `project_filter`, when given, skips every item whose project does not
-/// match it - this is what lets the gate narrow decay to one repository's
-/// own items, so that repository cannot be failed by another checkout's rot
-/// under the same `--checkouts` directory. `decay_line` always passes
-/// `None`, so its own output is unchanged by this function existing:
-/// every project's rot, exactly as before this was split out.
-pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: Option<&str>) -> DecayCheck {
-    let Ok(store) = EventStore::open_existing(db) else {
+/// `checkouts`, does its anchor exist and does its proof still hold. Every project's rot is
+/// computed ONCE per report (the answer is kept while a reading is shared, see
+/// `share_one_reading_of_the_log`), and `decay_line` and `gate_verdict` both read it:
+/// the gate narrows it to one project by `Rot::project`, so that repository cannot be failed
+/// by another checkout's rot under the same `--checkouts` directory.
+pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>) -> Rc<DecayCheck> {
+    shared_decay(db, checkouts, || decay_scan(db, checkouts))
+}
+
+fn decay_scan(db: &Path, checkouts: Option<&Path>) -> DecayCheck {
+    #[cfg(test)]
+    super::store_read::DECAY_SCANS.with(|n| n.set(n.get() + 1));
+    let Ok(store) = open_store(db) else {
         return DecayCheck::StoreUnreadable;
     };
     let Some(root) = checkouts else {
@@ -128,15 +89,10 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
     // dead against the nested repository alone).
     let scanned = scanned_roots(root);
 
-    let items = serve::live::live_items(&store);
+    let items = live_items_of(&store, db);
     let (mut dead, mut failing, mut judged) = (Vec::new(), Vec::new(), 0usize);
     for li in items.iter().filter(|li| li.item.kind.can_fire()) {
         let Some(project) = li.item.project.as_deref() else { continue };
-        if let Some(only) = project_filter {
-            if only != project {
-                continue;
-            }
-        }
         let Some(base) = roots.get(project) else { continue };
         // An anchor on something DELIBERATELY absent is not decay. A rule
         // guarding a gitignored secrets file is anchored there exactly so it
@@ -149,12 +105,9 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
         for binding in &li.item.bindings {
             // Path AND Dir. A fact anchored to a directory that no longer
             // exists fires exactly as nowhere as one anchored to a deleted
-            // file, and this loop counted only the first kind: reported by a
-            // session that had a dead Dir anchor in front of it
-            // while this line said zero. `proof_line`'s location arm above
-            // already treats the two kinds as one thing; this is the same
-            // pair, and leaving Dir out here made "no decay" mean "no decay
-            // among the anchors I happen to look at".
+            // file. `proof_line`'s location arm
+            // treats the two kinds as one thing; this is the same pair, so "no decay" covers
+            // every anchor and not only the files.
             if let model::item::Binding::Target {
                 kind: model::item::TargetKind::Path | model::item::TargetKind::Dir,
                 value,
@@ -162,7 +115,7 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
             {
                 // An absolute path is somewhere else on this machine, not in
                 // the checkout, so it is not this line's business.
-                if value.contains(':') || value.starts_with('/') || value.starts_with("\\\\") {
+                if model::checkout::is_absolute_path(value) {
                     continue;
                 }
                 let relative = value.replace('\\', "/");
@@ -196,8 +149,18 @@ pub(crate) fn decay_check(db: &Path, checkouts: Option<&Path>, project_filter: O
     DecayCheck::Counted { dead, failing, judged }
 }
 
+/// What has quietly rotted since the last time anyone looked: anchors that resolve to nothing,
+/// and proofs that now come out false.
+///
+/// A memory decays between writes, not during them. The write gate can refuse a bad declaration
+/// and the neighbourhood toll can refuse a write next to rot, but neither fires while a file is
+/// simply moved or deleted by ordinary work. Such an anchor points at nothing, so its fact fires
+/// nowhere and no other surface says so; counting it here makes the rot announce itself.
+///
+/// Needs `--checkouts`, for the same reason `orphan_projects_line` does: an anchor is relative
+/// to a project's own working copy, and this refuses to guess where that is.
 pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
-    match decay_check(db, checkouts, None) {
+    match &*decay_check(db, checkouts) {
         DecayCheck::StoreUnreadable => "decay: store unreadable, not checked".to_string(),
         DecayCheck::NoCheckouts => {
             "decay: pass --checkouts <dir> to check anchors and proofs against real working copies".to_string()
@@ -219,8 +182,8 @@ pub fn decay_line(db: &Path, checkouts: Option<&Path>, full: bool) -> String {
                 dead.len(),
                 failing.len()
             )];
-            out.extend(name_rot("dead anchor", &dead, full));
-            out.extend(name_rot("false proof", &failing, full));
+            out.extend(name_rot("dead anchor", dead, full));
+            out.extend(name_rot("false proof", failing, full));
             out.join("\n")
         }
     }

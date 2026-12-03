@@ -1,7 +1,7 @@
 //! `initstore --db <path>`: bring a store from nothing to one that answers,
 //! and nothing else.
 //!
-//! WHY THIS EXISTS SEPARATELY FROM `install`. `install` always resolves a
+//! Why this is separate from `install`: `install` always resolves a
 //! settings.json to write hooks into (defaulting under HOME/USERPROFILE when
 //! none is named) and refuses outright when the `serve` binary it would point
 //! those hooks at is not there. Both are wrong for a container entry point:

@@ -104,3 +104,69 @@ fn replica_line_says_plainly_when_not_configured() {
     EventStore::new(&db).unwrap();
     assert_eq!(replica_line(&db, None), "replica: not checked (name a copy with --to to check it)");
 }
+
+fn provenance(current: Result<&str, &str>, uncommitted: Option<usize>) -> serve::lookup::CodeProvenance {
+    serve::lookup::CodeProvenance {
+        indexed_commit: "abcdef1234567890".to_string(),
+        current_commit: current.map(str::to_string).map_err(str::to_string),
+        files_differ: None,
+        uncommitted_changed: uncommitted,
+        other_checkout: None,
+    }
+}
+
+/// A number that could not be measured is not "no drift".
+#[test]
+fn code_index_line_never_calls_an_unmeasured_working_copy_matching() {
+    let same = "abcdef1234567890";
+    assert!(code_index_words(&provenance(Ok(same), Some(0))).contains("matches the working copy"));
+    assert!(code_index_words(&provenance(Ok(same), Some(4))).contains("4 file(s)"));
+    let unknown = code_index_words(&provenance(Ok(same), None));
+    assert!(!unknown.contains("matches") && unknown.contains("could not be checked"), "{unknown}");
+    assert!(code_index_words(&provenance(Err("no git"), Some(0))).contains("could not be read (no git)"));
+}
+
+/// An index read from another checkout says so.
+#[test]
+fn code_index_line_names_the_other_checkout() {
+    let mut p = provenance(Ok("abcdef1234567890"), Some(0));
+    p.other_checkout = Some(("C:/main".to_string(), "C:/worktree".to_string()));
+    let line = code_index_words(&p);
+    assert!(line.contains("another checkout") && line.contains("C:/main"), "{line}");
+}
+
+/// A memory that cannot be read is never an empty list or a silent line: every check that needs it
+/// says it could not run.
+#[test]
+fn checks_on_a_memory_that_cannot_be_read_say_so_instead_of_staying_silent() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("missing.db");
+    let said = |line: Option<String>| line.expect("a line, not silence");
+    for line in [
+        said(secrets_in_notes_line(&db)),
+        said(owner_queue_line(&db)),
+        said(open_points_line(&db, false)),
+        said(answer_guard_line(&db)),
+        said(judgement_debt_line(&db, Some("p"), false)),
+        said(contradiction_line(&db, Some(dir.path()))),
+        said(folderless_note(&db)),
+    ]
+    .into_iter()
+    .chain(pinned_block_lines(&db))
+    .chain(pin_exception_lines(&db))
+    .chain(split_scope_lines(&db))
+    .chain(standing_rules_overflow_lines(&db, false))
+    .chain(refusal_outcomes_at(&db, false, 0))
+    .chain(false_block_sweep_lines(&db))
+    {
+        assert!(line.contains("could not be checked"), "{line}");
+    }
+}
+
+#[test]
+fn a_working_copy_record_id_gives_back_its_project_key() {
+    for id in [model::store::project_opened_id("acme-shop"), model::store::project_root_id("acme-shop")] {
+        assert_eq!(project_key_of_record(&id), Some("acme-shop"), "{id}");
+    }
+    assert_eq!(project_key_of_record("project-notes"), None);
+}

@@ -92,7 +92,7 @@ pub(crate) fn existing_index_file_count(index_root: &Path, key: &str) -> anyhow:
 }
 
 /// `install --register-root`: register the checkout this is run from, and
-/// nothing else. Refuses without `--db` before anything is touched (F7): a
+/// nothing else. Refuses without `--db` before anything is touched: a
 /// registration in the default memory, when the assistant uses another one,
 /// would be a registration nobody ever reads.
 pub(crate) fn register_only(db: Option<PathBuf>, per_machine: bool, ask_main: bool) -> ExitCode {
@@ -107,14 +107,10 @@ pub(crate) fn register_only(db: Option<PathBuf>, per_machine: bool, ask_main: bo
         );
         return ExitCode::from(2);
     };
-    if !db.is_file() {
-        eprintln!(
-            "REFUSED: there is no memory at {} - check the path given with --db (the one your assistant's hooks \
-             name). Nothing was changed.",
-            db.display()
-        );
-        return ExitCode::FAILURE;
-    }
+    let db = match require_memory(db) {
+        Ok(db) => db,
+        Err(code) => return code,
+    };
     let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     serve::project::load_known_scopes(&db);
     let existing = serve::project::git_root(&here)

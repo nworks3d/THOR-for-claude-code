@@ -5,7 +5,7 @@ use super::*;
 /// (`serve::attest::is_field_refusal`). Line by line:
 /// - the SHAPE claim (kept): how many heavy rules carry a check shaped to
 ///   refuse at all, the rest named as `toothless`;
-/// - ROT: every live rule and orientation, whatever its weight (D8), with no
+/// - ROT: every live rule and orientation, whatever its weight, with no
 ///   current verdict and no machine blocker holding - with its heavy subset
 ///   beside the plan's starting line, and the share owing only the A4 naming
 ///   fix with its drain estimate; each named as `undecided`, with the reason;
@@ -24,7 +24,7 @@ use super::*;
 ///
 /// Tags are never read here: a label is only a readable copy of a record.
 pub fn teeth_line(db: &Path, full: bool) -> String {
-    let Ok(store) = EventStore::open_existing(db) else {
+    let Ok(store) = open_store(db) else {
         return "teeth: store unreadable, not checked".to_string();
     };
     // Every refusal below asks the log about its session; one pass, not one per refusal.
@@ -32,7 +32,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let Ok(events) = all_events(&store, db) else {
         return "teeth: log unreadable, not checked".to_string();
     };
-    let live = serve::live::live_items(&store);
+    let live = live_items_of(&store, db);
     // How often each item has fired since its own last verdict - the fold
     // `judgement_debt_line` reads too, so "fires often" means one thing.
     let fired = serve::usefulness::served_since_last_verdict(&store);
@@ -56,10 +56,10 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     let mut accepted: Vec<Rot> = Vec::new();
     let mut unseen: Vec<Rot> = Vec::new();
     // Old contains checks counted as teeth although their text does not name
-    // the literal (Q24), each with the fragment it guards.
+    // the literal, each with the fragment it guards.
     let mut old_stock: Vec<Rot> = Vec::new();
 
-    // FIELD EVIDENCE (K6): a rule counts as having really refused something
+    // FIELD EVIDENCE: a rule counts as having really refused something
     // only through `serve::attest::is_field_refusal`, from the recorded
     // attester verdicts; the structural part alone is shown beside it.
     let mut field_rules = 0usize;
@@ -137,7 +137,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
                     rot_heavy += 1;
                 }
                 // Owes the A4 naming fix: its check names a literal its text
-                // does not (K23) - words only the agent can choose.
+                // does not - words only the agent can choose.
                 if why.starts_with("A4:") || !model::gate::unnamed_literals(&li.item).is_empty() {
                     a4_only += 1;
                 }
@@ -249,7 +249,7 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
                 .to_string(),
         };
         out.push(format!(
-            "teeth old contains (Q24): {} rule(s) on the rule track are old contains checks whose text does not name \
+            "teeth old contains: {} rule(s) on the rule track are old contains checks whose text does not name \
              the literal - counted as teeth because the check bites in the registered working copy, which proves the \
              literal real; each is named below with the fragment it guards, for the owner to judge whether it guards \
              the rule's subject; {cutoff}",
@@ -301,12 +301,11 @@ pub fn teeth_line(db: &Path, full: bool) -> String {
     out.join("\n")
 }
 
-/// How many rules owing only the A4 naming fix one evaluation takes on (K23,
-/// Q24) - what the drain estimate on the rot line divides by.
+/// How many rules owing only the A4 naming fix one evaluation takes on - what the drain
+/// estimate on the rot line divides by.
 pub(crate) const A4_PER_EVALUATION: usize = 16;
 
-/// Every refusal on the log, split by why it does or does not count (K6, EV
-/// B7, Q5).
+/// Every refusal on the log, split by why it does or does not count.
 #[derive(Default)]
 pub(crate) struct RefusalsApart {
     pub(crate) total: usize,
@@ -388,8 +387,8 @@ impl RefusalsApart {
                 self.unverified
             ));
         }
-        // One count for every refusal nobody's real tool call stands behind
-        // (Z9): a probe, a payload fed to the hook by hand, a session that
+        // One count for every refusal nobody's real tool call stands behind:
+        // a probe, a payload fed to the hook by hand, a session that
         // is not a Claude Code session, a call the transcript does not hold.
         let never_proof = self.teeth_probe + self.other_actor + self.not_claude_code.len() + self.no_matching_call;
         if never_proof > 0 {
@@ -481,7 +480,7 @@ pub(crate) const TAKEN_OFF_DAYS: i64 = 30;
 
 /// Every Rule or Orientation taken off the rule track in the last
 /// `TAKEN_OFF_DAYS` days - retracted, archived, or revised to a kind that
-/// never fires (D16) - and every rule whose check was cleared, moved to another
+/// never fires - and every rule whose check was cleared, moved to another
 /// file or changed by a write that is not THOR's own (a clear_check
 /// with a because is a weakening the owner must be able to see) - newest
 /// first, each with its reason and the door (the actor that wrote it), under
@@ -583,7 +582,7 @@ pub(crate) fn taken_off_the_rule_track(events: &[Event]) -> Vec<(&'static str, S
     out.into_iter().map(|(_, label, line)| (label, line)).collect()
 }
 
-/// R7: a write THOR's trial refused because a tooth it built from the text
+/// A write THOR's trial refused because a tooth it built from the text
 /// bites (a `teeth-write` refusal with code `forcing`), after which the same
 /// id was stored as a note whose text no longer names that tooth's literal -
 /// "<id>: refused with <tooth> at log seq N, then stored as a note that no

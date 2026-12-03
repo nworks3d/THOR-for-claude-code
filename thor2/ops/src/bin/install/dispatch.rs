@@ -123,7 +123,7 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
             }
         }
     };
-    // A SECOND COPY NEVER TAKES OVER A REGISTRATION (Z3, D3), and the check
+    // A SECOND COPY NEVER TAKES OVER A REGISTRATION, and the check
     // runs here, before this run writes anything at all - settings, hooks,
     // the marker, the code index or the store - so "Nothing was changed" in
     // the refusal is literally true. A project already registered at another
@@ -151,15 +151,6 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
         if let Err(refusal) = checked {
             eprintln!("{refusal}");
             return ExitCode::FAILURE;
-        }
-    }
-
-    // ~/.claude may not exist yet on a machine where Claude Code has never run.
-    // install_hooks writes the file, so its parent has to be there first;
-    // best-effort, because install_hooks reports the real error if it is not.
-    if let Some(parent) = settings.parent() {
-        if !parent.as_os_str().is_empty() {
-            let _ = std::fs::create_dir_all(parent);
         }
     }
 
@@ -198,6 +189,15 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
         if let Some(refusal) = other_memory_refusal(&settings, &db, cli.move_to_this_store) {
             eprintln!("{refusal}");
             return ExitCode::FAILURE;
+        }
+    }
+
+    // ~/.claude may not exist yet on a machine where Claude Code has never run, and
+    // install_hooks writes the file in it. Made only after every refusal above, so
+    // "Nothing was changed" stays true; install_hooks reports the real error if this fails.
+    if let Some(parent) = settings.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("! could not make the folder {}: {e}", parent.display());
         }
     }
 
@@ -252,13 +252,18 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
             // The loose files that exist right now (paths only): a later "nothing to
             // order" is not believed for files that vanished behind the tidy step's back.
             if let Some(home) = serve::claude_dirs::home_dir() {
-                let _ = serve::inventory::snapshot_loose_now(&db, &home);
+                if let Err(e) = serve::inventory::snapshot_loose_now(&db, &home) {
+                    println!("  ! could not note the loose files that exist now ({e}); the tidy step may ask about files that vanished later");
+                }
             }
         }
         Ok(StoreOutcome::AlreadyThere) => {
             // A starting note an earlier run could not store is tried again. Only
             // those: a memory that was complete is never seeded again.
-            let owed = ops::install::seeding_owed(&db);
+            let owed = ops::install::seeding_owed(&db).unwrap_or_else(|e| {
+                println!("  ! {e}");
+                Vec::new()
+            });
             if owed.is_empty() {
                 println!("= your memory was already there; nothing in it was touched");
             } else {
@@ -478,7 +483,9 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
     if ops::choices::is_off(&db, ops::choices::Choice::GitHooks) {
         println!("{}", ops::choices::respected_line(ops::choices::Choice::GitHooks));
     } else {
-        wire_git_hooks(&db, &serve_exe, code_index_root.as_deref());
+        if let Err(why) = wire_git_hooks(&db, &serve_exe, code_index_root.as_deref()) {
+            println!("! {why} - skipped the git helpers");
+        }
     }
 
     // 4. The tool server: what lets the agent write back.
@@ -536,20 +543,13 @@ pub(crate) fn run(cli: Cli) -> ExitCode {
     // because the owner pointed at another repository that had one. Three
     // steps nobody can discover is a step that gets skipped.
     //
-    // Why: in a sandboxed first run
-    // that followed the setup page literally. Both the marker write and the
-    // code index must not live only behind `if let Some(key) = &cli.project`, but
-    // the setup page tells a newcomer to leave that flag off most of the
-    // time now, because a folder is already named after its own project (see
-    // `serve::project::resolve_project`). Leaving it off therefore wrote no
-    // marker AND built no index, with nothing printed either way: a stranger
-    // followed the page, restarted their agent, and searching the code
-    // answered nothing - the exact silent-failure shape this project refuses
-    // everywhere else. Fixed by resolving the name through the same function
-    // every other surface uses whenever `--project` is absent, and indexing
-    // under it regardless. The flag keeps its two jobs and gains no third:
-    // it writes the marker that overrides the folder-derived name, and it
-    // still refuses to change a name that is already there.
+    // The marker write and the code index must not live only behind
+    // `if let Some(key) = &cli.project`: the setup page tells a newcomer to leave that flag
+    // off, because a folder is already named after its own project (see
+    // `serve::project::resolve_project`). The name is resolved the same way every other
+    // surface does when `--project` is absent, and the code is indexed under it either way.
+    // The flag has two jobs: it writes the marker that overrides the folder-derived name,
+    // and it refuses to change a name that is already there.
     if let Some(key) = &project {
         match write_project_marker(&here, key) {
             Ok(MarkerOutcome::Written) => println!("+ this folder now has its own memory, under {key:?}"),

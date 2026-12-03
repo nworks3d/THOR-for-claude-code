@@ -16,7 +16,7 @@ pub(crate) struct Cli {
     /// The file to register the tool server in. Backed up the same way.
     /// Defaults to Claude Code's per-user MCP config (~/.claude.json), so the
     /// agent can write its memory in every project. Name one to write
-    /// elsewhere (a project's own.mcp.json, say).
+    /// elsewhere (a project's own .mcp.json, say).
     #[arg(long = "mcp-json")]
     pub(crate) mcp_json: Option<PathBuf>,
 
@@ -109,7 +109,7 @@ pub(crate) struct Cli {
     /// no code index. Run it from inside the checkout (or, for a plain topic
     /// folder, inside the folder: it is marked as a topic first). Needs --db,
     /// so it registers into the memory your assistant really uses. The project
-    /// is the one the folder already resolves to (its.thor-project marker,
+    /// is the one the folder already resolves to (its .thor-project marker,
     /// else its folder name).
     #[arg(
         long = "register-root",

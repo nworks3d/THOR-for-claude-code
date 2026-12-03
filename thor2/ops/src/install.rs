@@ -3,8 +3,7 @@
 //! command (see `serve/src/bin/serve/hook_entry.rs`'s `cmd_hook`, which branches on the
 //! payload's own `hook_event_name`).
 //!
-//! Non-negotiables (all enforced structurally, not by convention - CONTRACT
-//! R1/R7): a back-up is written before anything else touches the file; the
+//! Non-negotiables (all enforced structurally, not by convention): a back-up is written before anything else touches the file; the
 //! file must already be valid JSON or the whole run refuses (never silently
 //! starts a fresh settings file over a file the agent could not parse); a
 //! second run adds nothing that is already there; and any hook this tool did
@@ -27,7 +26,9 @@ fn installer() -> SystemActor {
     SystemActor::new(INSTALLER_ACTOR)
 }
 
+mod config_edit;
 mod contract_notes;
+mod bug_mode;
 mod eval_command;
 mod hooks;
 mod note_switches;
@@ -39,6 +40,8 @@ mod starter_pack;
 mod store_and_rulebook;
 mod tool_server;
 
+pub(crate) use config_edit::{edit_config_file, Edit};
+pub use bug_mode::*;
 pub use contract_notes::*;
 pub use eval_command::*;
 pub use hooks::*;

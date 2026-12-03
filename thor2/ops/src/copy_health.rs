@@ -34,7 +34,7 @@ fn item_count(db: &Path) -> Option<usize> {
 fn source_is_a_local_clone(marker: &Marker) -> bool {
     let Some(repo) = marker.repo.as_deref() else { return false };
     let path = Path::new(repo);
-    path.join(".git").exists() && path.join(marker.subdir.as_deref().unwrap_or("thor2")).is_dir()
+    path.join(".git").exists() && path.join(marker.subdir.as_deref().unwrap_or(crate::backup_state::BACKUP_SUBDIR)).is_dir()
 }
 
 /// The one-line summary, or `None` when the store is not a copy.
@@ -88,11 +88,7 @@ pub fn lines(db: &Path, now: i64) -> Vec<String> {
             marker.repo.as_deref().unwrap_or_default()
         ));
     }
-    let leftover = {
-        let mut name = db.as_os_str().to_owned();
-        name.push(".source");
-        std::path::PathBuf::from(name)
-    };
+    let leftover = thor_core::sidecar::named_after(db, ".source");
     if leftover.exists() {
         out.push(format!(
             "copy: NOTE {} is left over from a pull that did not finish. It holds the complete memory; tell the owner, and delete the folder only after the owner's own yes.",
@@ -138,8 +134,8 @@ mod tests {
             model::store::declare(&mut main, "s", "s", "s", &item).unwrap();
         }
         let repo = dir.path().join("backup");
-        std::fs::create_dir_all(repo.join("thor2")).unwrap();
-        export_segments(&main, &repo.join("thor2"), 2_000).unwrap();
+        std::fs::create_dir_all(repo.join(crate::backup_state::BACKUP_SUBDIR)).unwrap();
+        export_segments(&main, &repo.join(crate::backup_state::BACKUP_SUBDIR), 2_000).unwrap();
         std::fs::create_dir_all(dir.path().join("laptop")).unwrap();
         let db = dir.path().join("laptop").join("thor.db");
         let options = PullOptions { repo: Some(repo), no_fetch: true, scopes: vec!["alpha".into()], include_global: true, ..Default::default() };

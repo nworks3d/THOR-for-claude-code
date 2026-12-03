@@ -97,3 +97,42 @@ fn outside_a_report_a_change_is_seen_by_the_next_line_at_once() {
     }
     assert!(store_line(&db).contains("CHAIN BROKEN"), "nothing is kept between two lines that are not in one report");
 }
+
+/// The lines of one report share one open handle and one fold of the live items; outside a report
+/// each ask opens and folds for itself, and an append is seen at once.
+#[test]
+fn a_report_opens_the_memory_once_and_folds_the_live_items_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = a_memory_with_history(dir.path());
+    let (a, b) = (open_store(&db).unwrap(), open_store(&db).unwrap());
+    assert!(!Rc::ptr_eq(&a, &b), "outside a report every ask opens for itself");
+    drop((a, b));
+
+    let _doctor_run = share_one_reading_of_the_log();
+    let (first, second) = (open_store(&db).unwrap(), open_store(&db).unwrap());
+    assert!(Rc::ptr_eq(&first, &second), "inside a report one handle is shared");
+    let items = live_items_of(&first, &db);
+    assert!(Rc::ptr_eq(&items, &live_items_of(&second, &db)), "and one fold of the live items");
+
+    // The log grew: the next fold is a new one, never the old.
+    let mut writer = EventStore::open_existing(&db).unwrap();
+    writer.append_event("s", "l", "hook", EventKind::ItemServed, "another-note", None, "{}").unwrap();
+    assert!(!Rc::ptr_eq(&items, &live_items_of(&first, &db)), "an appended log is folded again");
+}
+
+#[test]
+fn the_report_and_the_gate_share_one_decay_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = a_memory_with_history(dir.path());
+    let scans = || super::store_read::DECAY_SCANS.with(|n| n.get());
+    let started = scans();
+    {
+        let _one_reading = share_one_reading_of_the_log();
+        let _ = the_report(&db, dir.path());
+        let _ = gate_verdict(&db, Some(dir.path()), None);
+    }
+    assert_eq!(scans() - started, 1, "the report and --gate read the decay of the checkouts once");
+    let started = scans();
+    let _ = gate_verdict(&db, Some(dir.path()), None);
+    assert_eq!(scans() - started, 1, "outside a shared reading a gate scans for itself");
+}
