@@ -129,13 +129,16 @@ mod checks {
         Ok(())
     }
 
+    /// One named check of the example, run against the model folder.
+    type Step = fn(&Path) -> Result<(), String>;
+
     pub fn run() -> i32 {
         let dir: Option<PathBuf> = default_model_dir().filter(|d| model_present(d));
         let Some(model_dir) = dir else {
             eprintln!("the semantic model is not on this machine: nothing was checked");
             return 2;
         };
-        let steps: [(&str, fn(&Path) -> Result<(), String>); 3] = [
+        let steps: [(&str, Step); 3] = [
             ("missing, changed and unchanged items", missing_stale_and_unchanged),
             ("the budget", the_budget_stops_at_n),
             ("refresh and build agree", refresh_and_build_store_the_same_rows),
