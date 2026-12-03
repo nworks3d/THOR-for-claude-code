@@ -17,18 +17,11 @@ pub(super) fn crowding_debt(
 /// file, whose texts share no words with the path, so closeness separates
 /// none of them from each other.
 fn crowd_a_path(store: &mut EventStore, project: &str) {
-    const DISTINCT: [&str; 5] = [
-        "a webhook retry backs off before it gives up entirely",
-        "the estimator rounds a quote up to whole cents",
-        "a spool label carries the batch it came from",
-        "the scheduler skips a printer that is on hold",
-        "an invoice number never restarts inside a year",
-    ];
     for i in 0..model::item::MAX_ITEMS {
         let item = Item {
             id: format!("pathholder-{i}"),
             kind: Kind::Rule,
-            text: DISTINCT[i % DISTINCT.len()].to_string(),
+            text: crowd::DISTINCT[i % crowd::DISTINCT.len()].to_string(),
             bindings: vec![Binding::Target {
                 kind: model::item::TargetKind::Path,
                 value: "server/app.js".to_string(),
@@ -64,26 +57,17 @@ fn path_newcomer(id: &str, project: &str, text: &str) -> Item {
     }
 }
 
-/// Why: `capacity` must not count only rivals of the
-/// same weight or heavier and call the pool full - correct as a
-/// deliberately pessimistic WRITE-time warning, wrong as the debt's
-/// verdict, because equal weight outranks nothing and closeness settles
-/// those ties at serve time. on a fact that had just
-/// been folded INTO the shown four and was still asked about every turn,
-/// with the `crowded-on-purpose` tag as the only offered exit - so
-/// answering it honestly meant recording a decision that was false.
+/// `capacity` does not count only rivals of the same weight or heavier and call the pool
+/// full: that is a deliberately pessimistic WRITE-time warning, wrong as the debt's verdict,
+/// because equal weight outranks nothing and closeness settles those ties at serve time. A fact
+/// folded INTO the shown four must not be asked about every turn.
 ///
-/// WRITTEN DIRECTLY TO THE LOG, NOT THROUGH `declare`, since a crowding
-/// tightening made 2026-09: a fresh declare onto a Path anchor already
-/// holding `MAX_ITEMS` rivals is now refused outright regardless of
-/// weight (`model::store::full_reliable_anchor`), so this exact shape -
-/// a fifth equal-weight rival sharing one Path - can no longer arise from
-/// a normal write; `model::store::tests::
-/// a_fifth_equal_weight_fact_on_a_full_path_anchor_is_refused` is that
-/// proof. It can still arise in a store written before that rule existed,
-/// or synced from a client that predates it, and `crowding_debt` has to
-/// read whatever such a store actually holds correctly regardless of how
-/// it got there - which is the one thing this test is still about.
+/// Written directly to the log, not through `declare`: a fresh declare onto a Path anchor
+/// already holding `MAX_ITEMS` rivals is refused outright regardless of weight
+/// (`model::store::full_reliable_anchor`), so this shape (a fifth equal-weight rival sharing one
+/// Path) cannot arise from a normal write. It can still arise in a store written before that
+/// rule existed, or synced from an older client, and `crowding_debt` reads whatever such a store
+/// holds correctly.
 #[test]
 fn a_crowded_estimate_settles_itself_when_the_item_really_reaches_the_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -94,11 +78,9 @@ fn a_crowded_estimate_settles_itself_when_the_item_really_reaches_the_block() {
     // Same weight and same pool, so the estimate still calls it full - but
     // its text shares words with the path, which is what wins the tie.
     let mine = path_newcomer("mine", "p", "the server app entry point stays free of route handlers");
-    // Checked BEFORE `mine` exists anywhere in the store: `capacity` never
-    // refuses a binding an item already stood on (see `full_reliable_
-    // anchor`'s own doc comment), so asking after the direct append below
-    // would find `mine`'s own live entry already holding this exact
-    // binding and wrongly read as a harmless revise-in-place.
+    // Checked BEFORE `mine` exists anywhere in the store: `capacity` never refuses a binding an
+    // item already stood on, so asking after the direct append below would find `mine`'s own
+    // live entry already holding this exact binding and read as a harmless revise-in-place.
     assert!(
         matches!(model::store::capacity(&store, &mine), Ok(model::store::Capacity::Full(_))),
         "fixture sanity: the write-time estimate must still call this pool full"
@@ -122,8 +104,8 @@ fn a_crowded_estimate_settles_itself_when_the_item_really_reaches_the_block() {
     );
 }
 
-/// The new half: going forward, this exact shape is refused at the door
-/// instead of quietly landing and waiting for the Stop-hook to notice.
+/// A fifth equal-weight rival on a full Path anchor is refused at the door instead of quietly
+/// landing and waiting for the Stop hook to notice.
 #[test]
 fn a_fifth_equal_weight_path_write_is_now_refused_before_it_ever_reaches_the_debt() {
     let dir = tempfile::tempdir().unwrap();
@@ -142,38 +124,10 @@ fn a_fifth_equal_weight_path_write_is_now_refused_before_it_ever_reaches_the_deb
     );
 }
 
-/// AND HERE IS WHY THAT IS SAFE RATHER THAN A QUIET
-/// LOSS OF COVERAGE. This test stands for "an item that really
-/// cannot appear still holds the turn", proven with a DIRECTORY binding
-/// as the one fixture its own author could find for "the estimate calls
-/// it crowded and the real ranker agrees it is unreachable" - a plain
-/// crowded PATH pool does not do it (recency lets an equal-weight
-/// newcomer win, per `a_crowded_estimate_settles_itself_when_the_item_
-/// really_reaches_the_block` above), and the test's own doc comment said
-/// so: "a Dir binding reaches no automatic surface at all... so here the
-/// estimate and the ranker agree, and the debt is owed".
-///
-/// That premise is the exact misconception Fix 1 (`Capacity::Broad`,
-/// Closes: a directory anchor has reached the files inside
-/// it (`normalize::target_matches`), so an all-directory
-/// item is not the unreachable case this test needed - it is BROAD, and
-/// `crowding_debt` now never asks `reaches_a_block` about one at all (see
-/// `Capacity::Broad`'s own doc comment for the measured case: `serve why
-/// --file` on a file under the exact same kind of anchor answered "1
-/// item(s) apply"). Keeping this test would mean asserting the bug.
-///
-/// `a_directory_only_item_written_this_session_produces_no_crowding_debt`
-/// above proves the corrected behaviour for the identical fixture shape.
-/// No other construction for "estimate says Crowded, ranker says never
-/// reachable" is known to this suite; `reaches_a_block` stays exercised
-/// by every test around it that proves the estimate and the ranker CAN
-/// disagree the other way (a crowded estimate that the ranker does show).
-///
-/// THE LAZINESS THIS REMOVES. The write response already said "this may
-/// well never be shown there". Across two real sessions that note was
-/// reported and then left alone, and the fact stayed invisible. A
-/// maintenance step that depends on remembering works exactly as often as
-/// people feel like it, which is the same defect the useful-mark had.
+/// A fact written onto a full place holds the turn: the write response said "this may well
+/// never be shown there", and a maintenance step that depends on remembering works exactly as
+/// often as people feel like it. (A directory-only binding is the different `Capacity::Broad`
+/// case: `a_directory_only_item_written_this_session_produces_no_crowding_debt`.)
 #[test]
 fn a_fact_written_onto_a_full_place_holds_the_turn() {
     let dir = tempfile::tempdir().unwrap();
@@ -314,12 +268,10 @@ fn re_anchoring_it_somewhere_with_room_clears_the_debt() {
     assert!(crowding_debt(&store, &db, "now", None).is_none(), "a place with room settles it");
 }
 
-/// The cross-session leak this closes, two Claude
-/// sessions share one store, every tool-server write is stamped the
-/// constant "mcp", so the second session's writes land above the first's
-/// watermark and read as the first's own. The item's PROJECT is the signal
-/// the id is not - a session working in one repo is nagged only about
-/// crowded facts in that repo, or global ones, never another repo's.
+/// Two Claude sessions share one store and every tool-server write is stamped the constant
+/// "mcp", so the second session's writes land above the first's watermark and read as the
+/// first's own. The item's PROJECT is the signal the id is not: a session working in one repo
+/// is nagged only about crowded facts in that repo, or global ones, never another repo's.
 #[test]
 fn a_crowded_fact_in_another_project_does_not_nag_this_session() {
     let dir = tempfile::tempdir().unwrap();
@@ -364,10 +316,8 @@ fn prose_that_merely_contains_a_slash_or_a_dot_is_not_a_path() {
     );
 }
 
-/// The THIRD way out, and the only one the message
-/// promised without the code honouring it. Saying "it belongs here" in a
-/// reply settled nothing, so the debt re-fired every turn and the only
-/// escape left was deleting a true fact.
+/// The third way out: tagging the fact as crowded on purpose. Saying "it belongs here" in a
+/// reply settles nothing, so the tag is what records the decision.
 #[test]
 fn judging_the_crowd_deserved_settles_the_debt_without_moving_anything() {
     let dir = tempfile::tempdir().unwrap();
@@ -388,12 +338,8 @@ fn judging_the_crowd_deserved_settles_the_debt_without_moving_anything() {
     );
 }
 
-/// Why: in a session that had just
-/// thinned 39 crowded facts: the tag is matched WHOLE, so writing it with a
-/// reason attached settles nothing and the debt asks again every turn. The
-/// worker had every reason to attach one - the neighbouring `no-literal`
-/// exit REQUIRES a reason - so the two exits read as one convention and are
-/// opposites. This is the trap; the next test is the message that names it.
+/// The tag is matched WHOLE, so writing it with a reason attached settles nothing and the
+/// debt asks again every turn. The next test is the message that names this.
 #[test]
 fn a_reason_appended_to_the_tag_does_not_settle_the_debt() {
     let dir = tempfile::tempdir().unwrap();
@@ -417,14 +363,8 @@ fn a_reason_appended_to_the_tag_does_not_settle_the_debt() {
     );
 }
 
-/// THE CONTRADICTION THIS CLOSES, reported by a session evaluation on
-/// The owner's standing requirement is zero crowding, while this
-/// message offered "sometimes the place is honestly full of heavier things"
-/// as an unconditional third exit. Both cannot be true, and a worker who
-/// follows the message ends up in breach of the requirement.
-///
-/// The condition that makes exit 3 honest is narrow and now stated: seats
-/// held by rules that can each REFUSE a write. Those cannot be archived (the
+/// The third exit ("the place is honestly full of heavier things") is offered only when it
+/// is honest: seats held by rules that can each REFUSE a write. Those cannot be archived (the
 /// gate turns that down) and folding one would spend a check. A seat held by
 /// a description is the opposite case - it should be archived so the rule
 /// that can block takes the seat.
@@ -488,16 +428,10 @@ fn taking_the_third_exit_does_not_pretend_the_place_has_room() {
     );
 }
 
-/// Why: (Printer-stuff session):
-/// `claude-app-sandbox-echte-schijf-via-wmi` and `nas-naar-prullenbak-
-/// via-rename-naar-recycle`, both bound to a directory only, were nagged
-/// at Stop although `serve why --file` on a file under the anchor
-/// answered "1 item(s) apply; the block would show 1" - the place was
-/// never full, the advisory was read as a displacement. A directory-only
-/// item's note is `Capacity::Broad`, not `Capacity::Crowded` (see that
-/// variant's own doc comment), and this debt only ever reacts to
-/// `Crowded` - so it must stay silent for one, however many files the
-/// directory reaches.
+/// A directory-only item's note is `Capacity::Broad`, not `Capacity::Crowded` (see that
+/// variant's own doc comment), and this debt only ever reacts to `Crowded`, so it stays silent
+/// for one however many files the directory reaches: `serve why --file` on a file under the
+/// anchor answers "1 item(s) apply; the block would show 1".
 #[test]
 fn a_directory_only_item_written_this_session_produces_no_crowding_debt() {
     let dir = tempfile::tempdir().unwrap();

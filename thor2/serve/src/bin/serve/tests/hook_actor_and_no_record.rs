@@ -22,11 +22,9 @@ fn seed_always_item(db_path: &Path, id: &str) {
     model::store::declare(&mut store, "seed", "seed", "seed", &item).unwrap();
 }
 
-/// A `cwd` inside `dir` and no `.git` above it anywhere resolves to no
-/// project at all (`project::resolve_project`), which keeps `decay_
-/// notice` a guaranteed no-op (`project::git_root` fails at its very
-/// first `?`) - so the only thing either run below can ever produce is
-/// the plain `HookOutput::Context` the Always item's own block renders
+/// A `cwd` inside `dir` with no `.git` above it resolves to no project at all
+/// (`project::resolve_project`), which keeps the decay notice a no-op, so the only thing either
+/// run below can produce is the plain `HookOutput::Context` the Always item's own block renders
 /// to, never `ContextWithNotice`.
 fn session_start_payload(cwd: &Path, session_id: &str) -> String {
     serde_json::json!({
@@ -44,11 +42,8 @@ fn context_block(out: Option<HookOutput>) -> (String, String) {
     }
 }
 
-/// Why: the actor recorded on a delivery was the
-/// bare literal "hook" at every one of the three `deliver::record_
-/// delivery*` call sites - `--actor` has to actually reach the one this
-/// run's SessionStart delivery is stamped with, not just validate a flag
-/// nobody reads.
+/// The actor recorded on a delivery is the one `--actor` names, not the bare literal "hook":
+/// the flag reaches the actor this run's SessionStart delivery is stamped with.
 #[test]
 fn the_actor_flag_is_stamped_on_the_delivery_instead_of_the_default() {
     let dir = tempfile::tempdir().unwrap();
@@ -58,7 +53,7 @@ fn the_actor_flag_is_stamped_on_the_delivery_instead_of_the_default() {
     let out = hook_once(&db, Some(session_start_payload(dir.path(), "s1")), "probe-actor", false);
     let (event_name, block) = context_block(out);
     assert_eq!(event_name, "SessionStart");
-    assert!(block.contains("always-1") || !block.is_empty(), "fixture sanity: a block was rendered: {block}");
+    assert!(block.contains("always-1"), "fixture sanity: the block holds the seeded rule: {block}");
 
     let store = EventStore::open_existing(&db).unwrap();
     let recorded = store.event_kinds_with_actor().unwrap();
@@ -70,11 +65,9 @@ fn the_actor_flag_is_stamped_on_the_delivery_instead_of_the_default() {
     assert_eq!(served, vec!["probe-actor"], "the delivery must be stamped with the given actor, not the default");
 }
 
-/// Why: a measurement run has to be able to call
-/// this boundary hundreds of times with invented questions and leave NO
-/// trace - `--no-record` must write no `item_served` event at all, while
-/// producing byte-for-byte the same stdout as the identical payload
-/// without the flag.
+/// A measurement run calls this boundary with invented questions and leaves NO trace:
+/// `--no-record` writes no `item_served` event at all, while producing the same stdout as the
+/// identical payload without the flag.
 #[test]
 fn no_record_writes_no_delivery_but_produces_identical_output() {
     let dir = tempfile::tempdir().unwrap();

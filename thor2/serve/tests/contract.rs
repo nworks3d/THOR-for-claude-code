@@ -26,6 +26,9 @@ use thor_core::event_store::{EventKind, EventStore};
 
 // --------------------------------------------------------------- fixtures
 
+/// An expiry no clock reaches, so a Report fixture never turns into an expired item.
+const FAR_FUTURE: &str = "2999-12-31";
+
 fn rule_always(id: &str, project: Option<&str>) -> Item {
     Item {
         id: id.to_string(),
@@ -34,7 +37,7 @@ fn rule_always(id: &str, project: Option<&str>) -> Item {
         bindings: vec![Binding::Always],
         severity: Some(Severity::Irreversible),
         project: project.map(str::to_string),
-        // Gate ground 11 asks every heavy rule whether it can refuse. These
+        // The write gate asks every heavy rule whether it can refuse. These
         // fixtures exist to test DELIVERY, and a generic "standing rule N" has
         // no literal to catch, so the tag is the truthful answer.
         tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
@@ -76,7 +79,7 @@ fn tempting_report(id: &str) -> Item {
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec!["push".to_string(), "always".to_string()],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE.to_string()),
         key: None,
         // A falsifier is optional for a Report, but set here anyway so this
         // fixture's own declare call never depends on whether Report is
@@ -196,7 +199,7 @@ fn a_report_or_a_chunk_never_appears_in_an_injection_surface() {
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec![],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE.to_string()),
         key: None,
         falsifier: None,
         check: None,
@@ -235,10 +238,11 @@ fn a_report_or_a_chunk_never_appears_in_an_injection_surface() {
 // ------------------------------------------------------------- promise 2
 //
 // "Een niet-technisch onderwerp is vindbaar via opzoeken, ook vanuit een
-// sessie die in een project zit."
+// sessie die in een project zit." Opzoeken kent geen project, dus het
+// onderwerp is vindbaar ongeacht het project van de sessie.
 
 #[test]
-fn a_non_technical_topic_is_findable_via_lookup_even_from_a_session_inside_a_project() {
+fn a_non_technical_topic_is_findable_via_lookup_whatever_project_the_session_is_in() {
     let mut db = EventStore::in_memory().unwrap();
     // A plainly non-technical fact, filed globally (no project at all) -
     // nothing about code, paths or commands.
@@ -250,16 +254,17 @@ fn a_non_technical_topic_is_findable_via_lookup_even_from_a_session_inside_a_pro
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec!["office".to_string()],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE.to_string()),
         key: None,
         falsifier: None,
         check: None,
     };
     store::declare(&mut db, "s", "l", "a", &topic).unwrap();
 
-    // A session standing inside a real project
-    // file) - the same resolution `serve::project::resolve_project` performs
-    // for session start and the hook channel.
+    // A session standing inside a real project: the same resolution
+    // `serve::project::resolve_project` performs for session start and the
+    // hook channel. It is only a check that the fixture folder is a project;
+    // `lookup::search` takes no project, so this is not part of what is proven.
     let workdir = tempfile::tempdir().unwrap();
     let repo = workdir.path().join("some-code-project");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -371,7 +376,7 @@ fn adding_five_hundred_archive_items_leaves_the_three_injection_blocks_byte_iden
             severity: None,
             project: Some("test-project".to_string()),
             tags: vec!["push".to_string(), "always".to_string(), format!("tag-{i}")],
-            expires: if i % 2 == 0 { Some("2027-01-01".to_string()) } else { None },
+            expires: if i % 2 == 0 { Some(FAR_FUTURE.to_string()) } else { None },
             key: None,
             falsifier: None,
             check: None,
@@ -416,7 +421,7 @@ fn nothing_is_lost_every_item_that_passes_the_gate_is_findable_afterward() {
         severity: None,
         project: Some("test-project".to_string()),
         tags: vec![],
-        expires: Some("2027-01-01".to_string()),
+        expires: Some(FAR_FUTURE.to_string()),
         key: None,
         falsifier: None,
         check: None,

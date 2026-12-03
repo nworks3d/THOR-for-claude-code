@@ -1,10 +1,10 @@
 use super::*;
 
-/// A report seen recently, with accrued work since it well past
-/// `EVAL_FIRST_WORK_MINUTES`, stays silent: a covering report silences the
-/// debt however much work follows it.
+/// A report seen today silences the debt however much work follows it: 90
+/// minutes (past `EVAL_FIRST_WORK_MINUTES`) and then three more hours, each
+/// end to end through the real hook binary.
 #[test]
-fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
+fn a_report_seen_today_silences_the_debt_however_much_work_follows() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -14,38 +14,18 @@ fn a_report_seen_today_with_90_minutes_accrued_since_stays_silent() {
     declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
     drop(store);
     seed_valid_report(&db, "thor-fixture", recently_covered(), "eval-thor-fixture-covering");
-    seed_session_work(&db, Some("thor-fixture"), "s1", 90);
 
-    let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
-    assert!(out.trim().is_empty(), "well past the first threshold but nowhere near the repeat one must stay silent: {out}");
+    for (session, minutes) in [("s1", 90), ("s2", 181)] {
+        seed_session_work(&db, Some("thor-fixture"), session, minutes);
+        let out = run_hook(&db, &stop_payload(session, &project_dir), &sandbox);
+        assert!(out.trim().is_empty(), "{minutes} minutes of work after a covering report must stay silent: {out}");
+    }
 }
 
-/// Three hours of accrued work after a report seen today stays silent,
-/// end to end, through the real hook binary.
-#[test]
-fn three_hours_accrued_after_a_report_stays_silent_end_to_end() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    let sandbox = Sandbox::new();
-    let project_dir = sandbox.project_dir("thor-fixture");
-
-    let mut store = EventStore::new(&db).unwrap();
-    declare_owed_items(&mut store, OWED_CONTEXT_COUNT, Some("thor-fixture"));
-    drop(store);
-    seed_valid_report(&db, "thor-fixture", recently_covered(), "eval-thor-fixture-2026-09-17");
-    seed_session_work(&db, Some("thor-fixture"), "s1", 181);
-
-    let out = run_hook(&db, &stop_payload("s1", &project_dir), &sandbox);
-    assert!(out.trim().is_empty(), "three hours accrued after a report must stay silent: {out}");
-}
-
-/// Case: subagent edits count toward the risk
-/// counter, but a subagent Stop never blocks - proven with the SAME
-/// three-hours-plus-a-report fixture the "fires" test above uses, so a
-/// version of the code that forgot the risk gate entirely would be caught
-/// here too. `agent_id` marks every payload below as coming from a
-/// Task-tool subagent, the identical signal `subagent_pretooluse_payload`/
-/// `subagent_stop_payload` already use.
+/// A subagent's edits count toward the risk counter, but a subagent Stop
+/// never blocks, even with three hours of work and a covering report in the
+/// store. `agent_id` marks every payload below as coming from a Task-tool
+/// subagent, the identical signal `subagent_stop_payload` uses.
 #[test]
 fn subagent_edits_never_make_a_subagent_stop_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -81,11 +61,10 @@ fn subagent_edits_never_make_a_subagent_stop_block() {
     );
 }
 
-/// Case: a new evaluation-report Report for the
-/// project silences it - the whole point of this debt: filing the report is
-/// what tells THOR the evaluation happened. Uses the REAL production
-/// detection path (a report declared in the store, read back through a real
-/// Stop) rather than a hand-seeded sidecar.
+/// A new evaluation-report Report for the project silences the debt:
+/// filing the report is what tells THOR the evaluation happened. Uses the
+/// real production detection path (a report declared in the store, read
+/// back through a real Stop) rather than a hand-seeded sidecar.
 #[test]
 fn a_new_evaluation_report_for_the_project_silences_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -121,15 +100,14 @@ fn a_new_evaluation_report_for_the_project_silences_it() {
     assert!(second.trim().is_empty(), "a newly filed evaluation report must silence the obligation: {second}");
 }
 
-/// Why: a clock fed by ANY
-/// verdict that applied to a checkout - global items included - reset
-/// itself from unrelated activity elsewhere. `last_evaluation_seen`
-/// structurally cannot regress the same way: `update_eval_debt_state` only
-/// ever stamps it from a live Report tagged `evaluation-report`, never from
-/// a plain `mark`. Marking a handful of totally unrelated global facts must
-/// not silence this project's own obligation.
+/// A clock fed by any verdict that applied to a checkout, global items
+/// included, would reset itself from unrelated activity elsewhere.
+/// `update_eval_debt_state` only ever stamps `last_evaluation_seen` from a
+/// live Report tagged `evaluation-report`, never from a plain `mark`, so
+/// marking a handful of unrelated global facts must not silence this
+/// project's own obligation.
 #[test]
-fn regression_verdicts_on_unrelated_global_items_never_silence_this() {
+fn verdicts_on_unrelated_global_items_never_silence_the_debt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -169,11 +147,3 @@ fn regression_verdicts_on_unrelated_global_items_never_silence_this() {
     let reason = v["reason"].as_str().unwrap();
     assert!(reason.contains("Run the THOR evaluation"), "{reason}");
 }
-
-// --------------------------------------------- silences: no project at all
-//
-// A checkout that resolves to NO project at all can never file the Report
-// that silences this debt (`model::gate`'s ground 21, `NO_SCOPE_PROBLEM`),
-// so it must never be asked, and the sidecar update must never even run,
-// regardless of how long the session has worked or what a pre-existing
-// sidecar entry happens to carry.

@@ -5,17 +5,20 @@
 use model::item::{Binding, Item, Kind};
 use thor_core::event_store::EventStore;
 
+/// Texts that share no words with each other or with a path, so closeness separates none of
+/// the items that carry them.
+pub const DISTINCT: [&str; 5] = [
+    "a webhook retry backs off before it gives up entirely",
+    "the estimator rounds a quote up to whole cents",
+    "a spool label carries the batch it came from",
+    "the scheduler skips a printer that is on hold",
+    "an invoice number never restarts inside a year",
+];
+
 /// `MAX_ITEMS` rules of equal weight already claiming one moment (all in `project`), so the
 /// next arrival gets the crowding note rather than an outright refusal (a refusal needs
 /// HEAVIER rivals - see `model::store::capacity`).
 pub fn crowd_a_moment(store: &mut EventStore, project: Option<&str>) {
-    const DISTINCT: [&str; 5] = [
-        "a webhook retry backs off before it gives up entirely",
-        "the estimator rounds a quote up to whole cents",
-        "a spool label carries the batch it came from",
-        "the scheduler skips a printer that is on hold",
-        "an invoice number never restarts inside a year",
-    ];
     for i in 0..model::item::MAX_ITEMS {
         let item = Item {
             id: format!("holder-{i}"),

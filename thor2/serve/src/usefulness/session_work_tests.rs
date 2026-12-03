@@ -10,7 +10,7 @@ const MIN: i64 = 60;
 
 // --------------------------------------------- accrue_session_work: gaps
 
-/// Case: gaps under 30 minutes accrue.
+/// Gaps under 30 minutes accrue.
 #[test]
 fn a_gap_under_the_pause_threshold_accrues_in_full() {
     let session = SessionWorkState { anchor_unix: Some(NOW - 10 * MIN), accrued_secs: 5 * MIN, last_event_unix: Some(NOW - 10 * MIN), ..Default::default() };
@@ -20,7 +20,7 @@ fn a_gap_under_the_pause_threshold_accrues_in_full() {
     assert_eq!(after.last_event_unix, Some(NOW));
 }
 
-/// Case: a 30-minute gap adds nothing.
+/// A 30-minute gap adds nothing.
 #[test]
 fn a_gap_at_the_pause_threshold_adds_nothing() {
     let session = SessionWorkState {
@@ -61,14 +61,9 @@ fn the_very_first_event_ever_is_a_reset_to_zero() {
     assert_eq!(after, SessionWorkState { anchor_unix: Some(NOW), accrued_secs: 0, last_event_unix: Some(NOW), ..Default::default() });
 }
 
-/// INVERTED (seventh rewrite, this file's own "evaluation
-/// debt" section) from `a_new_utc_day_resets_the_anchor_and_the_work`,
-/// which asserts the opposite of what this proves:
-/// `session_work_reset_needed` dropped its own UTC-day clause the same
-/// day `eval_report_covers` replaced the calendar day with a rolling
-/// window, so a session working right through midnight now keeps its
-/// accrued total exactly as it would at any other minute - only "no
-/// anchor yet" or "a newer report was seen" reset it any more.
+/// `session_work_reset_needed` has no UTC-day clause: a session working right through midnight
+/// keeps its accrued total exactly as it would at any other minute. Only "no anchor yet" or "a
+/// newer report was seen" reset it.
 #[test]
 fn crossing_a_utc_midnight_no_longer_resets_the_accrual_on_its_own() {
     // One second before today's midnight and one second after it - a
@@ -88,7 +83,7 @@ fn an_ordinary_short_gap_never_resets_the_accrual() {
     assert_eq!(after.anchor_unix, session.anchor_unix, "a short gap with no newer report must never reset on its own");
 }
 
-/// Case: a new report resets the anchor and the
+/// A new report resets the anchor and the
 /// work.
 #[test]
 fn a_report_seen_after_the_anchor_resets_the_anchor_and_the_work() {
@@ -141,7 +136,7 @@ fn the_very_first_event_is_always_written_even_though_it_adds_no_accrued_time() 
     assert_eq!(read_sidecar_session(&db, Some("thor"), "s1"), result, "must be durable on disk immediately");
 }
 
-/// Case: the write throttle holds (no write on
+/// The write throttle holds (no write on
 /// a PreToolUse that adds under 60 seconds).
 #[test]
 fn a_small_gap_on_a_non_stop_event_is_computed_but_not_written() {
@@ -237,7 +232,7 @@ fn two_sessions_in_the_same_project_accrue_independently() {
     );
 }
 
-/// Case: old sidecars parse.
+/// Old sidecars parse.
 #[test]
 fn a_sidecar_written_before_sessions_existed_still_parses_and_is_still_usable() {
     let dir = tempfile::tempdir().unwrap();

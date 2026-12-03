@@ -1,10 +1,10 @@
-//! THE OWNER QUEUE AT SESSION START (the watertight teeth build,
-//! B5 and B6), end to end through the real `serve hook` binary.
+//! The owner queue at session start, end to end through the real `serve hook`
+//! binary.
 //!
 //! A subject THOR's own open point holds - here a file whose registered
 //! working tree lost a line the default branch still has - that a VALID
 //! evaluation was already filed past is the owner's to decide: no agent can
-//! lift it. Up to `OPEN_POINTS_OWNER_BUDGET` (8) such points are listed in the
+//! lift it. Up to `OPEN_POINTS_OWNER_BUDGET` such points are listed in the
 //! owner's session start like any open point; more than that, and the block
 //! opens with a banner saying how many wait on him. A subagent's session
 //! start shows neither: the open points are for the owner.
@@ -18,12 +18,13 @@ mod hook;
 mod git;
 use git::git;
 
-
 use std::path::PathBuf;
 use std::time::Duration;
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::{EventKind, EventStore};
+
+use model::store::OPEN_POINTS_OWNER_BUDGET;
 
 const S1: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 const S2: &str = "373e8610-8130-490d-ac29-56aa98709fd1";
@@ -117,58 +118,47 @@ fn session_start(fx: &Fx, agent: Option<&str>) -> String {
     hook::hook(&fx.db).home(&home).run(payload).context_ok()
 }
 
-/// R16.5 and G16.3: nine points in fxp's owner queue open the owner's
-/// session-start open-points block with the banner; three are listed in the
-/// normal block, marked as the owner's, with no banner.
+/// More points in fxp's owner queue than the budget open the owner's
+/// session-start open-points block with the banner, at every start; the
+/// count line is shown once a day. A subagent's session start shows neither:
+/// the open points are the owner's.
 #[test]
-fn owner_queue_over_budget_banner_at_session_start() {
-    let over = owner_queue_of(9);
-    let context = session_start(&over, None);
-    let block = &context[context.find("[THOR] 9 open points wait on YOU").unwrap_or_else(|| panic!("no banner: {context}"))..];
-    assert!(
-        block.starts_with(
-            "[THOR] 9 open points wait on YOU in fxp (budget 8) - each one says what to do, step by step\n[THOR] 9 open point(s) \
-             in this project"
-        ),
-        "the banner opens the open-points block: {block}"
-    );
-    assert!(block.contains("are the owner's to read, not a task for this session"), "{block}");
-    assert!(!block.contains("(THOR's own, the owner decides)"), "the points themselves are no longer listed: {block}");
+fn an_owner_queue_over_budget_opens_the_owner_start_with_a_banner() {
+    let points = OPEN_POINTS_OWNER_BUDGET + 1;
+    let over = owner_queue_of(points);
 
-    let within = owner_queue_of(3);
-    let context = session_start(&within, None);
-    assert!(!context.contains("wait on YOU"), "within the budget: no banner: {context}");
-    assert!(context.contains("[THOR] 3 open point(s) in this project"), "{context}");
-    assert_eq!(context.matches("(THOR's own, the owner decides)").count(), 0, "no point text is injected any more: {context}");
-    assert!(context.contains("3 open point(s) in this project are the owner's"), "{context}");
-}
-
-/// G16.3: a subagent's session start shows neither the banner nor the open
-/// points - they are the owner's.
-#[test]
-fn subagent_never_gets_the_owner_banner() {
-    let over = owner_queue_of(9);
     let context = session_start(&over, Some("a1dca2c0feb7f44fb"));
     assert!(!context.contains("wait on YOU"), "{context}");
     assert!(!context.contains("open point(s) in this project"), "{context}");
-    let owner = session_start(&over, None);
-    assert!(owner.contains("wait on YOU"), "fixture sanity, the owner's own start shows it: {owner}");
+
+    let first = session_start(&over, None);
+    let banner = format!("[THOR] {points} open points wait on YOU");
+    let block = &first[first.find(&banner).unwrap_or_else(|| panic!("no banner: {first}"))..];
+    assert!(
+        block.starts_with(&format!(
+            "{banner} in fxp (budget {OPEN_POINTS_OWNER_BUDGET}) - each one says what to do, step by step\n[THOR] {points} open point(s) in this project"
+        )),
+        "the banner opens the open-points block: {block}"
+    );
+    assert!(block.contains("are the owner's to read, not a task for this session"), "{block}");
+    assert!(!block.contains("(THOR's own, the owner decides)"), "the points themselves are not listed: {block}");
+
+    let second = session_start(&over, None);
+    assert!(second.contains(&banner), "the banner stays at every start: {second}");
+    assert!(!second.contains("open point(s) in this project"), "the count line stays quiet for a day: {second}");
 }
 
-/// The open-points count line is shown at most once a day per project;
-/// the banner for an owner queue over its budget is not - it says something
-/// that needs the owner, so it stays at every start.
+/// Within the budget there is no banner: the points are counted once a day,
+/// and no point text is injected.
 #[test]
-fn the_count_line_is_shown_once_a_day_and_the_banner_every_start() {
-    let over = owner_queue_of(9);
-    let first = session_start(&over, None);
-    assert!(first.contains("[THOR] 9 open point(s) in this project"), "{first}");
-    let second = session_start(&over, None);
-    assert!(second.contains("[THOR] 9 open points wait on YOU"), "the banner stays: {second}");
-    assert!(!second.contains("open point(s) in this project"), "the count line stays quiet for a day: {second}");
-
+fn an_owner_queue_within_budget_has_no_banner() {
     let within = owner_queue_of(3);
-    assert!(session_start(&within, None).contains("[THOR] 3 open point(s) in this project"));
+    let first = session_start(&within, None);
+    assert!(!first.contains("wait on YOU"), "within the budget: no banner: {first}");
+    assert!(first.contains("[THOR] 3 open point(s) in this project"), "{first}");
+    assert_eq!(first.matches("(THOR's own, the owner decides)").count(), 0, "no point text is injected: {first}");
+    assert!(first.contains("3 open point(s) in this project are the owner's"), "{first}");
+
     let again = session_start(&within, None);
-    assert!(!again.contains("open point(s) in this project"), "{again}");
+    assert!(!again.contains("open point(s) in this project"), "the count line stays quiet for a day: {again}");
 }

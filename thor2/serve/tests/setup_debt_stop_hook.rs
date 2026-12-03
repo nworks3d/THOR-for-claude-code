@@ -1,12 +1,10 @@
-//! THE FOURTH DEBT (`serve::setup_debt`, `serve/src/bin/serve/stop_debts.rs`), end to
-//! end through the real compiled `serve hook` binary - mirrors
-//! `stale_guard_stop_hook.rs`'s own shape for the same reason: the pure
-//! decision logic already has its own unit tests in `serve.rs`'s own
-//! `setup_debt_tests` module; this file proves the WIRING - the real event
-//! store, the real hook JSON shape on stdout, and above all the one property
-//! that cannot be proven at the unit level at all, because it lives in
-//! `hook_once`'s payload dispatch rather than in `setup_debt` itself: this
-//! debt must NEVER hold a subagent's own Stop.
+//! The setup debt (`serve::setup_debt`, `serve/src/bin/serve/stop_debts.rs`),
+//! end to end through the real compiled `serve hook` binary. The pure
+//! decision logic has its own unit tests; this file proves the wiring: the
+//! real event store, the real hook JSON shape on stdout, and the one property
+//! that cannot be proven at the unit level, because it lives in `hook_once`'s
+//! payload dispatch rather than in `setup_debt` itself: this debt never holds
+//! a subagent's own Stop.
 
 mod common;
 #[path = "common/hook.rs"]
@@ -15,7 +13,9 @@ use hook::run_hook;
 #[path = "common/stop_payload.rs"]
 mod stop_payload;
 use stop_payload::stop_payload;
-
+#[path = "common/setup_note.rs"]
+mod setup_note;
+use setup_note::declare_setup_note;
 
 /// The same shape, plus `agent_id` - Claude Code's own documented signal
 /// (per `payload_is_from_a_subagent`'s doc comment in `serve/payload.rs`) that a Stop
@@ -33,33 +33,11 @@ fn subagent_stop_payload(session_id: &str) -> String {
     .to_string()
 }
 
-/// The exact shape `ops::install::working_contract` seeds the real note as -
-/// written out by hand (`serve/tests` has no dependency on `ops`), but it has
-/// to be declared through the real gate, the same way installing for real
-/// does, so this is what an end-to-end run actually produces.
-fn declare_setup_note(store: &mut thor_core::event_store::EventStore) {
-    let item = model::item::Item {
-        id: model::store::SETUP_NOTE_ID.to_string(),
-        kind: model::item::Kind::Rule,
-        text: "walk the owner through setup once, then retract this note".to_string(),
-        bindings: vec![model::item::Binding::Always],
-        severity: None,
-        project: None,
-        tags: vec!["working-contract".to_string()],
-        expires: None,
-        key: None,
-        falsifier: Some("this note is still served after the owner already answered".to_string()),
-        check: None,
-    };
-    // Not "installer": that name is reserved for THOR itself and the store
-    // refuses it from anything but the installer's own token.
-    model::store::declare(store, "install", "install", "install-fixture", &item).unwrap();
-}
-
 // ------------------------------------------------------------- the block
 
-/// Why: setup being only prose in the note's own body,
-/// exactly as easy to skip as any other sentence a busy session is handed.
+/// Setup written only as prose in the note's own body is as easy to skip as
+/// any other sentence a busy session is handed, so a live setup note holds the
+/// turn.
 #[test]
 fn a_live_setup_note_holds_the_turn_and_names_both_conditions() {
     let dir = tempfile::tempdir().unwrap();

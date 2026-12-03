@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn literal_at_boundary_left_and_right() {
-    // The over-match that is gone (D5).
+    // A longer flag that starts with the literal is not the literal.
     assert!(!literal_at_boundary("git push --force-with-lease origin main", "--force"));
     assert!(literal_at_boundary("git push --force origin main", "--force"));
     assert!(literal_at_boundary("git push --force=true origin main", "--force"));

@@ -79,12 +79,15 @@ mod tests {
         assert_eq!(limit_of("not json"), None);
     }
 
+    /// What "one short line" means for the reminder.
+    const ONE_SHORT_LINE_BYTES: usize = 240;
+
     #[test]
     fn every_prompt_is_told_with_the_limit_in_one_short_line() {
         let (dir, db) = store_with(Some(RULEBOOK));
         let line = for_prompt(&db).expect("a prompt is told");
         assert!(line.contains("under 1000 characters"), "{line}");
-        assert!(line.len() < 240, "one short line: {} bytes", line.len());
+        assert!(line.len() < ONE_SHORT_LINE_BYTES, "one short line: {} bytes", line.len());
         assert!(line.is_ascii());
         assert_eq!(for_prompt(&db), Some(line), "and the next prompt is told again");
         let beside: Vec<String> =

@@ -90,20 +90,66 @@ pub fn render(lines: &[String]) -> String {
 mod tests {
     use super::*;
 
+    fn store_in(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path().join("thor.db")
+    }
+
     #[test]
-    fn notices_are_queued_once_bounded_and_taken_once() {
+    fn a_notice_already_waiting_is_not_queued_twice() {
         let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("thor.db");
-        queue(&db, "s1", "first\nnotice");
+        let db = store_in(&dir);
+        queue(&db, "s1", "first
+notice");
         queue(&db, "s1", "first notice");
-        queue(&db, "s1", "second");
-        queue(&db, "s1", "third");
-        queue(&db, "s1", "fourth");
+        queue(&db, "s1", "  first   notice ");
+        assert_eq!(take(&db, "s1"), vec!["first notice"], "one line, once, however it was spelled");
+    }
+
+    #[test]
+    fn at_most_the_newest_notices_wait_and_they_are_taken_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store_in(&dir);
+        for n in 0..MAX_LINES + 2 {
+            queue(&db, "s1", &format!("notice {n}"));
+        }
         queue(&db, "s2", "other session");
-        assert_eq!(take(&db, "s1"), vec!["second", "third", "fourth"]);
+        let kept: Vec<String> = (2..MAX_LINES + 2).map(|n| format!("notice {n}")).collect();
+        assert_eq!(take(&db, "s1"), kept, "the newest, oldest first");
         assert!(take(&db, "s1").is_empty(), "taken once");
         assert_eq!(take(&db, "s2"), vec!["other session"]);
+    }
+
+    #[test]
+    fn a_long_notice_is_cut_to_one_line_with_dots() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store_in(&dir);
         queue(&db, "s3", &"x".repeat(LINE_MAX_CHARS + 50));
         assert_eq!(take(&db, "s3")[0].chars().count(), LINE_MAX_CHARS + 3);
+    }
+
+    #[test]
+    fn the_queue_keeps_a_bounded_number_of_sessions_and_never_drops_the_one_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store_in(&dir);
+        let sessions = SESSIONS_KEPT + 10;
+        for n in 0..sessions {
+            queue(&db, &format!("s{n:03}"), "waiting");
+        }
+        let all: Queues = serde_json::from_str(&std::fs::read_to_string(path(&db)).unwrap()).unwrap();
+        assert_eq!(all.len(), SESSIONS_KEPT, "the oldest sessions made room");
+        let newest = format!("s{:03}", sessions - 1);
+        assert_eq!(take(&db, &newest), vec!["waiting"], "the session just written is kept");
+    }
+
+    #[test]
+    fn taking_for_a_session_with_nothing_waiting_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store_in(&dir);
+        assert!(take(&db, "s1").is_empty());
+        assert!(!path(&db).exists(), "no sidecar is made by asking");
+        queue(&db, "s2", "waiting");
+        let before = std::fs::read_to_string(path(&db)).unwrap();
+        assert!(take(&db, "s1").is_empty());
+        assert_eq!(std::fs::read_to_string(path(&db)).unwrap(), before, "the sidecar is left as it was");
     }
 }

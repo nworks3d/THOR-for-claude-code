@@ -45,15 +45,12 @@ pub(crate) fn command_bindings(item: &Item) -> Vec<&str> {
 /// `rank::select`, the hard guards in `guard_verdict`, a rule's trial in
 /// `teeth`), so this stays only for the tests below that pin the comparison.
 ///
-/// Why: reproduced against the real store.
-/// The blocking arm used this comparison; the SERVING path used
-/// `rank::target_matches`, which decides whole-string-or-path-segment
-/// equality. So a rule anchored to "gh repo edit" was served for a bare
-/// `gh repo edit` and stayed silent for `gh repo edit <repo> --visibility
-/// public` - the real invocation, the one it was written for. See this
-/// module's top-of-file doc comment for why the two comparisons exist at all;
-/// the fix is that command matching has one definition, not that
-/// `target_matches` was wrong about paths.
+/// The blocking arm and the serving path use one comparison: a rule anchored
+/// to "gh repo edit" is served for a bare `gh repo edit` and for `gh repo edit
+/// <repo> --visibility public` alike, because command matching has one
+/// definition (`shell::reaches_any`). `rank::target_matches` decides
+/// whole-string-or-path-segment equality for paths only. See this module's
+/// top-of-file doc comment for why the two comparisons exist at all.
 #[cfg(test)]
 pub(crate) fn command_anchor_names(anchor: &str, command: &str) -> bool {
     crate::shell::reaches_any(anchor, &crate::shell::segments(command, crate::shell::Dialect::Sh))

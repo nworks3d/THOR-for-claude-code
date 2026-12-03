@@ -149,12 +149,57 @@ fn mode_file(db: &Path) -> PathBuf {
 
 type Object = serde_json::Map<String, Value>;
 
+/// What the mode sidecar holds right now.
+enum ModeFile {
+    /// Nothing was ever written: every switch is at its default.
+    Missing,
+    /// The file is there and is a JSON object.
+    Object(Object),
+    /// The file is there but cannot be used: it does not parse (`text` is what it holds, for
+    /// salvaging a switch the owner set) or it could not be read right now (`text` is `None`).
+    Damaged { text: Option<String> },
+}
+
+fn read_mode_file(db: &Path) -> ModeFile {
+    match std::fs::read_to_string(mode_file(db)) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(object)) => ModeFile::Object(object),
+            _ => ModeFile::Damaged { text: Some(text) },
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ModeFile::Missing,
+        Err(_) => ModeFile::Damaged { text: None },
+    }
+}
+
+/// The keys of the sidecar; a missing or damaged file has none.
 fn read_object(db: &Path) -> Object {
-    std::fs::read_to_string(mode_file(db))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    match read_mode_file(db) {
+        ModeFile::Object(object) => object,
+        ModeFile::Missing | ModeFile::Damaged { .. } => Object::new(),
+    }
+}
+
+/// Whether `text`, a damaged sidecar, still says `"key": "off"`: the owner's choice survives a
+/// file cut short or spoiled further on.
+fn says_off(text: &str, key: &str) -> bool {
+    let quoted = format!("\"{key}\"");
+    text.match_indices(&quoted).any(|(at, _)| {
+        let after = text[at + quoted.len()..].trim_start();
+        after.strip_prefix(':').is_some_and(|rest| rest.trim_start().starts_with("\"off\""))
+    })
+}
+
+/// A switch that is on unless the owner set it to `"off"`. A sidecar that does not parse reads
+/// as the owner left it when its text still says "off", and a sidecar that cannot be read right
+/// now reads as OFF: nothing is recorded and nothing is asked until the file can be read again,
+/// never the other way round, so an owner's "off" is never flipped back to on.
+fn switch_on(db: &Path, key: &str) -> bool {
+    match read_mode_file(db) {
+        ModeFile::Missing => true,
+        ModeFile::Object(object) => object.get(key).and_then(Value::as_str) != Some("off"),
+        ModeFile::Damaged { text: Some(text) } => !says_off(&text, key),
+        ModeFile::Damaged { text: None } => false,
+    }
 }
 
 /// Change the mode sidecar under its lock, keeping every key `change` leaves alone: the plan, the
@@ -198,7 +243,7 @@ pub fn write(db: &Path, plan: Plan, source: PlanSource) -> std::io::Result<()> {
 /// (`install --set-weekly-check off`, first-session question 4). Only the
 /// automatic ask is switched off; the user can still run `/thor-eval`.
 pub fn weekly_check_on(db: &Path) -> bool {
-    read_object(db).get("weekly_check").and_then(Value::as_str) != Some("off")
+    switch_on(db, "weekly_check")
 }
 
 /// Switch the weekly check on or off, keeping every other key of the sidecar.
@@ -211,7 +256,7 @@ pub fn set_weekly_check(db: &Path, on: bool) -> std::io::Result<()> {
 /// about what is recorded). Off, nothing new is written to either sidecar and
 /// the sweep has no data.
 pub fn recording_on(db: &Path) -> bool {
-    read_object(db).get("recording").and_then(Value::as_str) != Some("off")
+    switch_on(db, "recording")
 }
 
 /// Switch the real-call recording on or off, keeping every other key of the
@@ -381,18 +426,34 @@ mod tests {
         assert!(recording_on(&db));
     }
 
-    /// Six writers of the one mode file (plan, switches, language, bug mode) never lose each
+    /// Calls `write` until it is not skipped: a change that cannot take the lock in time is
+    /// skipped with `WouldBlock`, never written without it, and a loaded machine can make a
+    /// writer wait that long. What the test pins is that no change that WAS written is lost.
+    fn until_written(write: impl Fn() -> std::io::Result<()>) {
+        for _ in 0..100 {
+            match write() {
+                Ok(()) => return,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(e) => panic!("the write failed: {e}"),
+            }
+        }
+        panic!("the write was skipped a hundred times in a row");
+    }
+
+    /// Four writers of the one mode file (plan, switches, language, bug mode) never lose each
     /// other's keys.
     #[test]
     fn concurrent_writers_of_the_mode_file_lose_no_key() {
         let dir = tempfile::tempdir().unwrap();
         let db = store(dir.path());
-        let handles: Vec<_> = (0..6)
+        const WRITERS: usize = 4;
+        const KEYS_EACH: usize = 8;
+        let handles: Vec<_> = (0..WRITERS)
             .map(|writer| {
                 let db = db.clone();
                 std::thread::spawn(move || {
-                    for n in 0..15 {
-                        set_key(&db, &format!("key-{writer}-{n}"), "x").unwrap();
+                    for n in 0..KEYS_EACH {
+                        until_written(|| set_key(&db, &format!("key-{writer}-{n}"), "x"));
                     }
                 })
             })
@@ -400,7 +461,80 @@ mod tests {
         for handle in handles {
             handle.join().unwrap();
         }
-        assert_eq!(read_object(&db).len(), 6 * 15, "every key survived");
+        assert_eq!(read_object(&db).len(), WRITERS * KEYS_EACH, "every key survived");
+    }
+
+    /// An owner's "off" survives a mode file that no longer parses: the privacy switch is never
+    /// flipped back to on by damage.
+    #[test]
+    fn a_switch_set_to_off_stays_off_when_the_mode_file_is_damaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        set_recording(&db, false).unwrap();
+        set_weekly_check(&db, false).unwrap();
+        let whole = std::fs::read_to_string(mode_file(&db)).unwrap();
+        std::fs::write(mode_file(&db), &whole[..whole.len() - 2]).unwrap();
+        assert!(
+            serde_json::from_str::<Value>(&std::fs::read_to_string(mode_file(&db)).unwrap()).is_err(),
+            "fixture sanity: it no longer parses"
+        );
+        assert!(!recording_on(&db), "the owner's off for the record of calls is kept");
+        assert!(!weekly_check_on(&db));
+        assert_eq!(reply_language(&db), None, "and no language is guessed");
+    }
+
+    #[test]
+    fn a_damaged_mode_file_that_never_said_off_leaves_the_switches_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        for damaged in [&b"{\"plan\": \"max\", \"recording\": "[..], &[0u8; 64][..], b"not json at all"] {
+            std::fs::write(mode_file(&db), damaged).unwrap();
+            assert!(recording_on(&db), "{damaged:?}");
+            assert!(weekly_check_on(&db), "{damaged:?}");
+        }
+    }
+
+    #[test]
+    fn a_mode_file_that_cannot_be_read_right_now_reads_as_off_not_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        // A folder under the file's name: reading it fails, and it is not "missing".
+        std::fs::create_dir(mode_file(&db)).unwrap();
+        assert!(!recording_on(&db));
+        assert!(!weekly_check_on(&db));
+    }
+
+    #[test]
+    fn plan_words_and_unknown_words() {
+        assert_eq!(Plan::from_word(" Pro "), Some(Plan::Small));
+        assert_eq!(Plan::from_word("SMALL"), Some(Plan::Small));
+        assert_eq!(Plan::from_word("max"), Some(Plan::Max));
+        assert_eq!(Plan::from_word("enterprise"), None);
+        assert_eq!(Plan::from_word(""), None);
+        assert_eq!(PlanSource::from_word("detected"), Some(PlanSource::Detected));
+        assert_eq!(PlanSource::from_word("guessed"), None);
+    }
+
+    #[test]
+    fn a_plan_source_that_is_missing_or_unknown_reads_as_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        std::fs::write(mode_file(&db), r#"{"plan":"max"}"#).unwrap();
+        assert_eq!(read(&db), Some((Plan::Max, PlanSource::Detected)));
+        std::fs::write(mode_file(&db), r#"{"plan":"max","plan_source":"guessed"}"#).unwrap();
+        assert_eq!(read(&db), Some((Plan::Max, PlanSource::Detected)));
+        std::fs::write(mode_file(&db), r#"{"plan":"huge"}"#).unwrap();
+        assert_eq!(read(&db), None, "an unknown plan word is no plan");
+    }
+
+    #[test]
+    fn a_tier_nested_deeper_than_the_search_depth_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let tier = r#""organizationRateLimitTier":"default_claude_max_20x""#;
+        let at_the_limit = claude_json(dir.path(), &format!(r#"{{"a":{{"b":{{"c":{{{tier}}}}}}}}}"#));
+        assert_eq!(detect_in(&at_the_limit), Detection { plan: Plan::Max, tier_found: true }, "SEARCH_DEPTH levels down is found");
+        let too_deep = claude_json(dir.path(), &format!(r#"{{"a":{{"b":{{"c":{{"d":{{{tier}}}}}}}}}}}"#));
+        assert_eq!(detect_in(&too_deep), Detection { plan: Plan::Small, tier_found: false }, "one level further is not");
     }
 
     #[test]

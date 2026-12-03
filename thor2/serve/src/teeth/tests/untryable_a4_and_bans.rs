@@ -1,14 +1,14 @@
-//! Tests of the first four outcomes: an untryable check, A4, a check false right now, a whole-command ban, and a forbidden check on a tool.
+//! Tests of the write-time trial: an untryable check, a literal the text never names, a check that is false right now, a whole-command ban, and a forbidden check on a tool.
 
 use super::*;
 
-// ------------------------------------------------------ (1) untryable
+// ------------------------------------------------------ untryable
 
 /// A contains check for project gamma, which has no
 /// registered working copy, written from inside gamma: refused, naming the
 /// one command that registers it, with `--db`.
 #[test]
-fn r7b_12_an_unregistered_project_refuses_a_file_check_from_inside_it() {
+fn an_unregistered_project_refuses_a_file_check_from_inside_it() {
     let fx = Fx::new();
     let gamma = fx.checkout("gamma", &[("README.md", "x marks it\n")], true);
     let item = rule("g-rule", "Keep `x marks it` in README.md.", vec![path("README.md")], contains("README.md", "x marks it"), Some("gamma"));
@@ -26,7 +26,7 @@ fn r7b_12_an_unregistered_project_refuses_a_file_check_from_inside_it() {
 /// the literal, a retest makes it a rule and `apply` hangs the author's own
 /// check.
 #[test]
-fn g7b_5_a_pending_check_is_hung_once_its_project_is_registered() {
+fn a_pending_check_is_hung_once_its_project_is_registered() {
     let mut fx = Fx::new();
     let item = rule("g-rule", "Keep `x marks it` in README.md.", vec![path("README.md")], contains("README.md", "x marks it"), Some("gamma"));
     let t = fx.run(&item, None, &session_in("alpha", None, S1), &Disputes::default());
@@ -62,8 +62,7 @@ fn g7b_5_a_pending_check_is_hung_once_its_project_is_registered() {
     ));
 }
 
-/// Outcome (1), the other two fixes: a global rule's file check, and a
-/// malformed dispute.
+/// A global rule's file check, and a malformed dispute, are refused naming the fix.
 #[test]
 fn a_global_file_check_and_an_empty_dispute_are_refused_naming_the_fix() {
     let fx = Fx::new();
@@ -79,10 +78,9 @@ fn a_global_file_check_and_an_empty_dispute_are_refused_naming_the_fix() {
     assert!(message.contains("one entry is empty") && message.contains("then write this again"), "{message}");
 }
 
-// ------------------------------------------------------------------ (2) A4
+// ------------------------------------------------------------------ a literal the text never names
 
-/// Outcome (2): a check whose literal the text does not name is refused
-/// when the write attaches it (the leak).
+/// A check whose literal the text does not name is refused when the write attaches it.
 #[test]
 fn a_check_whose_literal_the_text_never_names_is_refused() {
     let fx = Fx::new();
@@ -97,7 +95,7 @@ fn a_check_whose_literal_the_text_never_names_is_refused() {
 /// named lands; its verdict reads Undecided("A4:...") and the receipt names
 /// the fix. A later write that names it gives the rule its verdict.
 #[test]
-fn r7b_14_an_unpin_with_an_old_a4_failure_lands_undecided() {
+fn an_unpin_with_an_old_a4_failure_lands_undecided() {
     let mut fx = Fx::new();
     let pinned = rule("old", "Never force-push to main.", vec![cmd("git push"), Binding::Always], forbidden(&["--force"]), None);
     fx.legacy(&pinned);
@@ -124,9 +122,9 @@ fn r7b_14_an_unpin_with_an_old_a4_failure_lands_undecided() {
     assert!(matches!(t.outcome, Outcome::Rule { .. }), "{:?}\n{}", t.outcome, receipt(&t));
 }
 
-// ------------------------------------------------------ (3) false right now
+// ------------------------------------------------------ false right now
 
-/// Outcome (3): a contains check whose literal is not in the registered
+/// A contains check whose literal is not in the registered
 /// checkout is refused, naming the root and what is missing.
 #[test]
 fn a_file_check_that_is_false_now_is_refused() {
@@ -144,7 +142,7 @@ fn a_file_check_that_is_false_now_is_refused() {
 /// check pending, never a rule (hanging it would refuse every edit of that
 /// file in the main checkout).
 #[test]
-fn r7b_13_true_only_in_the_sessions_worktree_is_a_pending_note() {
+fn true_only_in_the_sessions_worktree_is_a_pending_note() {
     let mut fx = Fx::new();
     let beta = fx.checkout("beta", &[("NOTES.md", "intro only\n")], true);
     fx.register("beta", &beta);
@@ -160,13 +158,13 @@ fn r7b_13_true_only_in_the_sessions_worktree_is_a_pending_note() {
     assert!(t.check.is_none());
 }
 
-// ----------------------------------------------- (4) a whole-command ban
+// ----------------------------------------------- a whole-command ban
 
 /// Anchor 'sshpass' with the literal 'sshpass' is a
 /// whole-command ban: a rule, wired - not a refusal, not a note. The same
 /// for 'git push' / 'git push'.
 #[test]
-fn r7b_7_a_collapsed_check_is_a_whole_command_ban() {
+fn a_collapsed_check_is_a_whole_command_ban() {
     let fx = Fx::new();
     let item = rule("sp", "Never run `sshpass`; use keys.", vec![cmd("sshpass")], forbidden(&["sshpass"]), None);
     let t = fx.write(&item);
@@ -193,15 +191,15 @@ fn a_whole_command_ban_prints_the_cleaner_anchor_as_advice() {
     assert!(r.contains("Advice: bind to 'git push' with the literal '--force' - THOR tried exactly that and it bites"), "{r}");
 }
 
-// ------------------------------------------- N14: a forbidden check on a tool
+// ------------------------------------------- a forbidden check on a tool
 
-/// N14: a `forbidden` check works on a tool call by the tool's NAME. A rule
+/// A `forbidden` check works on a tool call by the tool's NAME. A rule
 /// bound to an MCP tool whose forbidden literal is the tool's own name refuses
 /// that tool, and only that tool: not a sibling tool, and not a shell command
 /// that merely mentions the name in its text. The write-time trial reports it
 /// as a rule.
 #[test]
-fn n14_a_whole_tool_ban_refuses_the_tool_call_and_nothing_that_only_mentions_it() {
+fn a_whole_tool_ban_refuses_the_tool_call_and_nothing_that_only_mentions_it() {
     let mut fx = Fx::new();
     let tool = "mcp__demo__preview_start";
     let item = rule("no-preview", "Never use mcp__demo__preview_start; the owner starts previews himself.", vec![cmd(tool)], forbidden(&[tool]), None);
@@ -224,7 +222,7 @@ fn n14_a_whole_tool_ban_refuses_the_tool_call_and_nothing_that_only_mentions_it(
 /// A value literal on a tool is looked for in the tool's input values only,
 /// on token boundaries; the tool's reach still decides which calls are judged.
 #[test]
-fn n14_a_value_literal_on_a_tool_is_found_in_its_input_values_only() {
+fn a_value_literal_on_a_tool_is_found_in_its_input_values_only() {
     let mut fx = Fx::new();
     let tool = "mcp__demo__run";
     let item = rule("no-skip", "Never pass --no-verify through mcp__demo__run.", vec![cmd(tool)], forbidden(&["--no-verify"]), None);
@@ -285,7 +283,7 @@ fn a_field_answer_on_a_tool_is_satisfied_by_that_field_only() {
     assert!(judge(json!({ "prompt": "x" })).is_some(), "no model at all");
 }
 
-/// Measured on the real calls: a field NAME must never answer or trip a plain
+/// A field NAME must never answer or trip a plain
 /// literal. An Agent call with a `subagent_type` field and a brief that never
 /// says "subagent" still lacks the answer "subagent".
 #[test]
@@ -293,14 +291,14 @@ fn a_field_name_never_answers_a_plain_requires_answer_or_trips_a_plain_literal()
     let mut fx = Fx::new();
     let ask = Some(Check::Requires { when: "Agent".to_string(), required: vec!["subagent".to_string()], exempt: Vec::new() });
     let ban = forbidden(&["model"]);
-    fx.legacy(&rule("forbid-subagents", "Every Agent brief says the word subagent.", vec![cmd("Agent")], ask, None));
+    fx.legacy(&rule("agent-brief-says-subagent", "Every Agent brief says the word subagent.", vec![cmd("Agent")], ask, None));
     fx.legacy(&rule("no-model-word", "Never write the word model in an Agent call: `model`.", vec![cmd("Agent")], ban, None));
     let root = fx.dir.path().to_path_buf();
     let judge = |input: serde_json::Value| {
         crate::guard_verdict::pre_tool(&fx.store, "Agent", Some(&input), None, Some(&root), Some(&root), None).verdict
     };
     let refused = judge(json!({ "subagent_type": "Explore", "prompt": "noop" }));
-    assert!(refused.as_ref().is_some_and(|v| v.rule_id.as_deref() == Some("forbid-subagents")), "{refused:?}");
+    assert!(refused.as_ref().is_some_and(|v| v.rule_id.as_deref() == Some("agent-brief-says-subagent")), "{refused:?}");
     assert!(judge(json!({ "subagent_type": "Explore", "prompt": "no subagents here" })).is_none());
     let named = judge(json!({ "model": "haiku", "prompt": "subagent" }));
     assert!(named.is_none(), "the field name `model` is not the word model: {named:?}");

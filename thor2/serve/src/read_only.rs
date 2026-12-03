@@ -218,15 +218,32 @@ mod tests {
     }
 
     #[test]
-    fn long_sed_options_and_git_global_options_are_read_around() {
-        for command in ["sed --in-place s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "git.exe push", "git -c user.name=x commit -m x", "git --no-pager push"] {
-            assert!(!read_only(command), "{command} writes");
+    fn sed_in_place_is_a_write_in_every_spelling() {
+        for command in ["sed --in-place s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "sed -i.bak s/a/b/ f", "sed -ie s/a/b/ f"] {
+            assert!(!read_only(command), "{command} edits the file");
         }
-        for command in ["sed --quiet 1p f", "git.exe status", "git -c core.pager=cat log", "git --no-pager diff", "git --git-dir x --work-tree y show"] {
+        for command in ["sed -n 1,5p f", "sed --quiet 1p f", "sed -e s/a/b/ f", "sed --expression=s/a/b/ f"] {
             assert!(read_only(command), "{command} only reads");
         }
-        let segs = segments("git -c core.pager=cat --no-pager log", Dialect::Sh);
-        assert_eq!(readers_of(&segs), vec!["git log"]);
+    }
+
+    #[test]
+    fn git_global_options_and_the_exe_suffix_do_not_hide_the_subcommand() {
+        for command in [
+            "git.exe status",
+            "git -c core.pager=cat log -3",
+            "git --no-pager log -3",
+            "git -C /some/repo -c a=b diff --stat",
+            "git --git-dir /some/repo/.git log",
+            "git --work-tree /some/repo status",
+        ] {
+            assert!(read_only(command), "{command} only reads");
+        }
+        for command in ["git.exe push", "git -c core.pager=cat commit -m x", "git --no-pager push", "git -C /some/repo checkout x", "git --no-pager"] {
+            assert!(!read_only(command), "{command} is not a read");
+        }
+        let segs = segments("git -c a=b --no-pager log -3 && git.exe status", Dialect::Sh);
+        assert_eq!(readers_of(&segs), vec!["git log", "git status"]);
     }
 
     #[test]

@@ -302,8 +302,7 @@ pub fn refusal(tool_name: &str, tool_input: Option<&serde_json::Value>) -> Optio
 mod tests {
     use super::*;
 
-    /// THE HOLES A FORGED HOOK COULD USE: a probe flag that stands in
-    /// a comment, a scriptblock handed to a PowerShell command that runs it, and a one-line
+    /// A probe flag that stands in a comment, a scriptblock handed to a PowerShell command that runs it, and a one-line
     /// program that starts the hook as a child.
     #[test]
     fn a_flag_in_a_comment_a_scriptblock_and_a_one_line_program_are_read() {
@@ -326,6 +325,17 @@ mod tests {
             "python tools/report.py --serve-url http://localhost --hook-name pre",
         ] {
             assert!(!command_runs_the_hook(command), "must stay free: {command}");
+        }
+    }
+
+    /// The short forms of the two answers that need no hook: `-h` and `-V`. `-v` is no probe flag.
+    #[test]
+    fn the_short_help_and_version_flags_are_free_and_a_lowercase_v_is_not() {
+        for command in ["serve hook -h", "serve.exe --db x hook -h", "serve hook -V", "serve.exe -V", "(serve.exe hook -V)", "serve.exe --db x hook -h --actor probe"] {
+            assert!(!command_runs_the_hook(command), "must stay free: {command}");
+        }
+        for command in ["serve hook -v", "serve.exe --db x hook -v", "serve hook -H", "serve.exe --db x hook -hv"] {
+            assert!(command_runs_the_hook(command), "must be refused: {command}");
         }
     }
 

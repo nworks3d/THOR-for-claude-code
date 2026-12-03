@@ -1,9 +1,8 @@
-//! Calls that do nothing harmful and were refused, found by replaying 145,976
-//! real tool calls of 30 days through the guard: a shell program
-//! anchor reaching a Claude tool's pseudo-segment, a bounded Monitor loop, a
-//! dry run or a help request, a repository reached through a variable or
-//! made by the call itself, and an exported sandbox variable. Each case has
-//! its harmful twin that must still be refused.
+//! Calls that do nothing harmful are not refused: a shell program anchor does
+//! not reach a Claude tool's pseudo-segment, a bounded Monitor loop, a dry run
+//! or a help request, a repository reached through a variable or made by the
+//! call itself, and an exported sandbox variable. Each case has its harmful
+//! twin that must still be refused.
 
 #[path = "common/named.rs"]
 mod named;
@@ -12,6 +11,9 @@ mod rules;
 use rules::{forbidden, requires};
 #[path = "common/checkout.rs"]
 mod checkout;
+mod common;
+#[path = "common/hook.rs"]
+mod hook;
 use named::named;
 use model::item::{Binding, Check, Item, Severity, TargetKind};
 use serde_json::json;
@@ -35,7 +37,7 @@ fn rule(id: &str, project: Option<&str>, anchors: &[&str], check: Check, tags: &
 }
 
 struct Fx {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     store: EventStore,
     root: PathBuf,
 }
@@ -48,7 +50,7 @@ impl Fx {
             model::store::declare(&mut store, "s", "l", "a", &named(item)).unwrap_or_else(|e| panic!("{}: {e}", item.id));
         }
         let root = dir.path().to_path_buf();
-        Fx { _dir: dir, store, root }
+        Fx { dir, store, root }
     }
 
     /// A folder that resolves to `project` through its own marker file.
@@ -193,10 +195,9 @@ fn a_help_request_is_not_refused_by_a_forbidden_literal_either() {
     assert!(fx.bash("gh auth refresh -s workflow -- --help"));
 }
 
-/// Field test 15, collect 19c: `--help` exempts a call only where it asks for
-/// help - first after the program or its subcommand. A custom script that is
-/// given arguments or another flag first may ignore `--help` and run, so it
-/// stays judged.
+/// `--help` exempts a call only where it asks for help - first after the
+/// program or its subcommand. A custom script that is given arguments or
+/// another flag first may ignore `--help` and run, so it stays judged.
 #[test]
 fn help_exempts_only_where_it_comes_first() {
     let fx = Fx::new(&[
@@ -238,7 +239,7 @@ fn an_owner_approval_rule_does_not_ask_for_the_owners_go_on_a_dry_run() {
 
 // ------------------------------------------------------------ 4. folders
 
-fn project_push_rule() -> Vec<Item> {
+fn project_push_rules() -> Vec<Item> {
     vec![
         rule("a-push-needs-go", Some("proj-a"), &["git push"], requires("git push", &["go-owner"]), &[]),
         rule("b-has-a-rule-too", Some("proj-b"), &["git commit"], requires("git commit", &["go-owner"]), &[]),
@@ -248,7 +249,7 @@ fn project_push_rule() -> Vec<Item> {
 
 #[test]
 fn a_repository_reached_through_a_variable_is_judged_under_its_own_project() {
-    let fx = Fx::new(&project_push_rules_with_known_b());
+    let fx = Fx::new(&project_push_rules());
     let a = fx.checkout("proj-a");
     let b = slashed(&fx.checkout("proj-b"));
     let sh = |c: &str| fx.refused("Bash", json!({"command": c}), Some("proj-a"), &a);
@@ -269,13 +270,9 @@ fn a_repository_reached_through_a_variable_is_judged_under_its_own_project() {
     assert!(sh(&format!("b={b}; b=\"$HOME\"; git -C $b push origin main")), "the last assignment wins");
 }
 
-fn project_push_rules_with_known_b() -> Vec<Item> {
-    project_push_rule()
-}
-
 #[test]
 fn a_repository_of_no_known_project_is_not_this_project_for_git_only() {
-    let fx = Fx::new(&project_push_rule());
+    let fx = Fx::new(&project_push_rules());
     let a = fx.checkout("proj-a");
     let scratch = fx.root.join("scratch-repo");
     std::fs::create_dir_all(scratch.join(".git")).unwrap();
@@ -293,7 +290,7 @@ fn a_repository_of_no_known_project_is_not_this_project_for_git_only() {
 
 #[test]
 fn a_repository_the_call_makes_itself_is_scratch() {
-    let fx = Fx::new(&project_push_rule());
+    let fx = Fx::new(&project_push_rules());
     let a = fx.checkout("proj-a");
     let tmp = slashed(&fx.root.join("fresh"));
     let sh = |c: &str| fx.refused("Bash", json!({"command": c}), Some("proj-a"), &a);
@@ -311,7 +308,7 @@ fn a_repository_the_call_makes_itself_is_scratch() {
 
 #[test]
 fn the_probe_that_builds_its_own_hook_repository_under_tmp_is_scratch() {
-    let fx = Fx::new(&project_push_rule());
+    let fx = Fx::new(&project_push_rules());
     let a = fx.checkout("proj-a");
     let call = "cd /tmp && rm -rf hk && mkdir hk && cd hk && git init -q --bare r.git && git clone -q r.git w 2>&1 | tail -1; cd w && git checkout -q -b main && git config user.email a@b.c && git commit -q --allow-empty -m i && git push -q -u origin main 2>&1 | tail -1
 head -c 200000 /dev/zero | tr '\0' x > big.bin; git add big.bin; git commit -q -m big; git push origin main 2>&1 | tail -5";
@@ -337,25 +334,41 @@ fn an_exported_sandbox_variable_answers_the_install_rule() {
     assert!(!fx.powershell("$env:USERPROFILE='C:\\sandbox'\n.\\install.exe"));
 }
 
-/// Field test 15, collect 19d: `export USERPROFILE=<the real profile>` pointed
-/// the installer at the live profile and still passed as "a sandbox". The
-/// answer holds only when the value is somewhere else than the profile of the
-/// process that judges the call.
+/// `export USERPROFILE=<the real profile>` points the installer at the live
+/// profile, so it does not pass as "a sandbox". The answer holds only when the
+/// value is somewhere else than the profile of the process that judges the
+/// call. The judging process here is a `serve hook` child whose profile is a
+/// folder of this test, so the "real profile" is known and nothing depends on
+/// the machine the test runs on.
 #[test]
 fn the_real_profile_is_no_sandbox() {
     let fx = Fx::new(&[install_rule()]);
-    let Some(real) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok().filter(|r| !r.is_empty()) else { return };
-    let slashed = real.replace('\\', "/");
-    assert!(fx.bash(&format!("export USERPROFILE={slashed}; install.exe --no-mcp")), "the real profile exported");
-    assert!(fx.bash(&format!("export USERPROFILE=\"{slashed}/\"; install.exe --no-mcp")), "quoted, with a trailing slash");
-    assert!(fx.bash(&format!("USERPROFILE={} install.exe --no-mcp", slashed.to_uppercase())), "inline, in capitals");
-    assert!(fx.bash("export USERPROFILE=$HOME; install.exe --no-mcp"), "a reference to the real home");
-    assert!(fx.bash("USERPROFILE=\"$USERPROFILE\" install.exe --no-mcp"));
-    assert!(fx.powershell(&format!("$env:USERPROFILE = '{real}'; install.exe --no-mcp")), "PowerShell, the real one");
+    let profile = fx.dir.path().join("judges-profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    let real = profile.display().to_string();
+    let slashed = slashed(&profile);
+    let refused = |tool: &str, command: &str| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": "judge",
+            "cwd": fx.root.to_string_lossy(),
+            "tool_name": tool,
+            "tool_input": { "command": command },
+        });
+        let out = hook::hook(&fx.dir.path().join("thor.db")).home(&profile).run(payload).json_clean();
+        out["decision"] == "block"
+    };
+    let bash = |command: &str| refused("Bash", command);
+    assert!(bash(&format!("export USERPROFILE={slashed}; install.exe --no-mcp")), "the real profile exported");
+    assert!(bash(&format!("export USERPROFILE=\"{slashed}/\"; install.exe --no-mcp")), "quoted, with a trailing slash");
+    assert!(bash(&format!("USERPROFILE={} install.exe --no-mcp", slashed.to_uppercase())), "inline, in capitals");
+    assert!(bash("export USERPROFILE=$HOME; install.exe --no-mcp"), "a reference to the real home");
+    assert!(bash("USERPROFILE=\"$USERPROFILE\" install.exe --no-mcp"));
+    assert!(refused("PowerShell", &format!("$env:USERPROFILE = '{real}'; install.exe --no-mcp")), "PowerShell, the real one");
     // A sandbox next to it, or inside it, is a sandbox.
-    assert!(!fx.bash(&format!("export USERPROFILE={slashed}/sandbox-home; install.exe --no-mcp")));
-    assert!(!fx.bash("export USERPROFILE=/tmp/h; install.exe --no-mcp"));
-    assert!(!fx.bash(&format!("export USERPROFILE={slashed}; install.exe --db /tmp/x/thor.db")), "--db answers by itself");
+    assert!(!bash(&format!("export USERPROFILE={slashed}/sandbox-home; install.exe --no-mcp")));
+    assert!(!bash("export USERPROFILE=/tmp/h; install.exe --no-mcp"));
+    assert!(!bash(&format!("export USERPROFILE={slashed}; install.exe --db /tmp/x/thor.db")), "--db answers by itself");
 }
 
 #[test]
@@ -374,10 +387,9 @@ fn only_an_assignment_that_certainly_ran_in_this_shell_answers() {
 
 // ------------------------------------------------ inert calls that are not inert
 
-/// Attack a word that looks like a dry-run flag, handed to a
-/// program as a VALUE, made the whole call inert and so slipped past every
-/// lock. Each case here must still be refused; the documented inert calls
-/// stay inert.
+/// A word that looks like a dry-run flag but is handed to a program as a
+/// VALUE does not make the call inert. Each case here is refused; the
+/// documented inert calls stay inert.
 #[test]
 fn a_dry_run_look_alike_that_is_a_value_does_not_make_a_call_inert() {
     let fx = Fx::new(&push_rules());

@@ -2,12 +2,11 @@
 //! end to end: stored through the real write gate, enforced by the real
 //! compiled `serve hook` binary.
 //!
-//! THE CATCH THIS MAKES POSSIBLE: "a dev docker compose over ssh
-//! must carry -f docker-compose.dev.yml". The call that runs is `ssh`, and the
-//! only thing that marks it as the dev stack is a literal deep inside it
-//! (`-p acme-dev`). While a trigger had to name one of the rule's own
-//! bindings, the rule could either watch every ssh call (and refuse the
-//! ordinary ones) or none.
+//! The rule "a dev docker compose over ssh must carry -f
+//! docker-compose.dev.yml" binds to `ssh`, and the only thing that marks a
+//! call as the dev stack is a literal deep inside it (`-p acme-dev`). A
+//! trigger may name that inner literal, so the rule refuses the dev-stack
+//! calls without the file and lets every other ssh call through.
 
 mod common;
 #[path = "common/named.rs"]

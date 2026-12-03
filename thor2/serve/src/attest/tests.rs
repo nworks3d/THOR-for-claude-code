@@ -211,7 +211,7 @@ fn verdicts(store: &EventStore, id: &str) -> HashMap<i64, (bool, String)> {
     model::store::recorded_refusal_verdicts(&store.get_events_by_entity(id).unwrap())
 }
 
-/// R7a.1 (Z9): a hand-fed PreToolUse payload with a real session id and a
+/// A hand-fed PreToolUse payload with a real session id and a
 /// made-up tool call id - the session's transcript holds no such call.
 /// Recorded as a refusal, never field evidence, and the recorded verdict
 /// says why.
@@ -234,7 +234,7 @@ fn hand_fed_refusal_is_not_field_evidence() {
     assert!(field_refusals(&store, &item.id, &item).is_empty());
 }
 
-/// R7a.4 (X2): a hand-fed refusal copying a REAL tool call id - a Bash
+/// A hand-fed refusal copying a REAL tool call id - a Bash
 /// call that ran and was let through - is not field evidence: its result
 /// is no error naming the rule, and the verdict says so.
 #[test]
@@ -253,7 +253,7 @@ fn a_real_tool_use_id_without_the_error_result_is_not_field_evidence() {
     assert!(field_refusals(&store, &item.id, &item).is_empty());
 }
 
-/// G7a.1: the real block shape - tool_use T, then an error result for T
+/// The real block shape - tool_use T, then an error result for T
 /// naming the rule - with a UUID session and ordinary served events is
 /// field evidence, recorded once; and the recorded verdict outlives the
 /// transcript.
@@ -422,7 +422,7 @@ fn the_same_call_with_a_list_written_as_json_text_is_one_call() {
     assert_eq!(json_text("plain"), None);
 }
 
-/// R7a.2 and the structural half of the predicate, each on its own: a
+/// The structural half of the predicate, each on its own: a
 /// non-UUID session (even with served activity), a UUID session with no
 /// activity, an actor that is not the hook, and a refusal with no tool
 /// call id are each recorded as not field - whatever the transcript says.
@@ -536,7 +536,7 @@ fn a_field_refusal_counts_only_for_the_check_it_was_earned_under() {
     assert!(field_refusals(&store, &item.id, &changed).is_empty());
 }
 
-/// NEW-2: during its own open evaluation a session runs the
+/// During its own open evaluation a session runs the
 /// forbidden call itself and the hook refuses it. The refusal is real, and
 /// recorded - as never proof, saying why. The same session's refusal
 /// before its evaluation started, and another session's during it, still
@@ -565,7 +565,7 @@ fn a_refusal_during_the_sessions_own_evaluation_is_never_field_evidence() {
 }
 
 /// A verdict recorded before the self-proof check said field for a refusal
-/// inside the session's own evaluation (C3 storeB, seq 241750-241757).
+/// inside the session's own evaluation.
 /// Every reader reads the log again, so it never counts either.
 #[test]
 fn a_field_verdict_recorded_before_the_fix_does_not_prove_a_self_probe() {
@@ -580,7 +580,7 @@ fn a_field_verdict_recorded_before_the_fix_does_not_prove_a_self_probe() {
     assert!(self_proof(&store, &e).is_some_and(|why| why.starts_with(OWN_EVALUATION_WHY)));
 }
 
-/// NEW-2, the writer's side (the refusal half of D6): the session that
+/// The writer's side: the session that
 /// wrote the rule's check provokes a refusal of it. Recorded, never proof;
 /// another session's refusal of the same call counts.
 #[test]

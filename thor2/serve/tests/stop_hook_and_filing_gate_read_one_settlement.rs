@@ -1,20 +1,15 @@
-//! The evaluation's batch and the evaluation-filing gate read ONE answer
-//! The same rules are owed on both, a
-//! settled rule is named by neither, and a rule held by a machine blocker is
-//! named by neither until the blocker lifts - then by both. no
-//! Stop hook asks about these rules at all (the owner's decision: that is the
-//! evaluation's question), and this file proves the Stop names none of them. Both blockers: a file check of a project with no
-//! registered working copy, and a contains literal an uncommitted edit took
-//! out of the registered working tree while the default branch still has it.
+//! The evaluation's batch and the evaluation-filing gate read ONE answer: the
+//! same rules are owed on both, a settled rule is named by neither, and a
+//! rule held by a machine blocker is named by neither until the blocker
+//! lifts, then by both. The Stop hook asks about none of these rules (that is
+//! the evaluation's question), so it names none, and the test shows that the
+//! Stop did run in the same turn. Two blockers are covered: a file check of
+//! a project with no registered working copy, and a contains literal an
+//! uncommitted edit took out of the registered working tree while the
+//! default branch still has it.
 //!
-//! (The spec names this test
-//! `stop_hook_teeth_debt_reads_the_same_settlement_as_the_filing_gate`; that name makes the test binary's path pass the
-//! 260-character limit of the Windows linker in a deeply nested build folder,
-//! so it carries this shorter one.)
-//!
-//! The Stop hook computed its own answer (`serve::prove::
-//! teeth_box`) while the filing gate read tags, open points and probe events,
-//! so the two could disagree about the same rule in the same turn.
+//! The test binary has a short name because a longer one passes the
+//! 260-character limit of the Windows linker in a deeply nested build folder.
 
 mod common;
 #[path = "common/rules.rs"]
@@ -23,6 +18,9 @@ mod rules;
 mod register;
 #[path = "common/hook.rs"]
 mod hook;
+#[path = "common/legacy.rs"]
+mod legacy_item;
+use legacy_item::legacy;
 #[path = "common/git.rs"]
 mod git;
 use git::git;
@@ -31,7 +29,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
-use thor_core::event_store::{EventKind, EventStore};
+use thor_core::event_store::EventStore;
 
 fn run_hook(db: &Path, payload: &str) -> String {
     hook::hook(db).env(serve::eval_worker::PREPARE_ENV, "inline").run(payload).stdout_ok()
@@ -61,12 +59,13 @@ fn stop_reason(db: &Path, session: &str, cwd: &Path) -> String {
         "last_assistant_message": "",
     })
     .to_string();
-    run_hook(db, &payload)
-}
-
-fn legacy(store: &mut EventStore, item: &Item) {
-    let body = serde_json::to_string(item).unwrap();
-    store.append_event("legacy", &item.id, "migration", EventKind::FactCreated, &item.id, None, &body).unwrap();
+    let said = run_hook(db, &payload);
+    let after = serve::usefulness::read_eval_debt_state(db);
+    assert_eq!(
+        after["p"].sessions[session].stops, 2,
+        "fixture sanity: the Stop ran (it counted this turn's end), so naming no rule is its answer, not silence from a hook that never ran"
+    );
+    said
 }
 
 fn rule(id: &str, text: &str) -> Item {
@@ -115,9 +114,9 @@ fn three_answers(db: &Path, session: &str, cwd: &Path) -> (BTreeSet<String>, BTr
         .map(|(id, _)| id)
         .filter(|id| IDS.contains(&id.as_str()))
         .collect();
-    // The filing gate reads the lists an evaluation froze at its start
-    // This start hands it the live batch, and the report goes
-    // through the shared attested fixture.
+    // The filing gate reads the lists an evaluation froze at its start. This
+    // start hands it the live batch, and the report goes through the shared
+    // attested fixture.
     serve::attest::fixture::live_batch_start(&mut store, session, "p");
     let transcripts = db.parent().unwrap().join("transcripts");
     let report = eval_report(&format!("eval-{session}"));
@@ -129,7 +128,7 @@ fn three_answers(db: &Path, session: &str, cwd: &Path) -> (BTreeSet<String>, BTr
 }
 
 #[test]
-fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
+fn the_batch_and_the_filing_gate_name_the_same_rules_and_the_stop_names_none() {
     let tmp = tempfile::tempdir().unwrap();
     let checkout: PathBuf = tmp.path().join("p");
     std::fs::create_dir_all(&checkout).unwrap();
@@ -175,9 +174,9 @@ fn the_stop_hook_the_batch_and_the_filing_gate_name_the_same_rules() {
     std::fs::write(checkout.join("OTHER.md"), "mid-edit\nplain line\n").unwrap();
     let mut store = EventStore::open_existing(&db).unwrap();
     register::register_project(&mut store, "p", &checkout);
-    // ONE HOLDER PER PROJECT: session-one, still active, holds p's
-    // debt through its open evaluation and its lease. Its round is over here:
-    // the evaluation is closed as superseded and the lease released, so
+    // One holder per project: session-one, still active, holds p's debt
+    // through its open evaluation and its lease. Its round is over here: the
+    // evaluation is closed as superseded and the lease released, so
     // session-two is the one asked.
     serve::attest::fixture::supersede_others(&mut store, "session-two", "p");
     drop(store);

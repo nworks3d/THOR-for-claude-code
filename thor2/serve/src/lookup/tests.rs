@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use super::*;
 use model::item::{Binding, Severity, TargetKind};
 use model::store;
@@ -22,6 +20,12 @@ fn literal_leg(store: &EventStore, query: &str) -> LiteralLeg {
     crate::lookup::literal::literal_leg(&crate::live::live_items(store).unwrap(), query)
 }
 
+/// A date that has not passed yet: the first of January two years from today.
+fn future_expiry() -> String {
+    let year: i32 = today()[..4].parse().unwrap();
+    format!("{:04}-01-01", year + 2)
+}
+
 fn item(id: &str, kind: Kind, text: &str, project: Option<&str>) -> Item {
     Item {
         id: id.to_string(),
@@ -29,15 +33,13 @@ fn item(id: &str, kind: Kind, text: &str, project: Option<&str>) -> Item {
         text: text.to_string(),
         bindings: vec![],
         severity: None,
-        // A scope by default for archive material, because ground 21
-        // refuses it without one - otherwise every fixture here would be
-        // exercising that ground instead of the search behaviour it is
-        // named after. An explicit scope always wins.
+        // Archive material gets a scope by default, because the write gate
+        // refuses it without one. An explicit scope always wins.
         project: project
             .map(str::to_string)
             .or_else(|| (!kind.can_fire()).then(|| "test-project".to_string())),
         tags: vec![],
-        expires: if kind == Kind::Report { Some("2027-01-01".to_string()) } else { None },
+        expires: if kind == Kind::Report { Some(future_expiry()) } else { None },
         key: None,
         falsifier: if kind.can_fire() {
             Some("this synthetic fixture item turns out to be wrong".to_string())
@@ -69,11 +71,9 @@ fn a_scope_opens_to_every_item_filed_under_it_and_nothing_else() {
     assert_eq!(ids, vec!["dune", "piranesi"], "only this scope, and all of it");
 }
 
-/// Why: measured on the owner's own store
-/// the catalogue announced 42 for a scope that opened to 54 items, because
-/// it counted documents and registers but silently skipped the rules filed
-/// there. A count that disagrees with the thing it counts is worse than no
-/// count at all - so the two doors are tied together here.
+/// The catalogue counts documents, registers and the rules filed in a scope.
+/// A count that disagrees with what opening the scope returns is worse than no
+/// count at all, so the two doors are tied together here.
 #[test]
 fn the_catalogues_total_for_a_scope_equals_what_opening_that_scope_returns() {
     let mut store = EventStore::in_memory().unwrap();
@@ -183,10 +183,9 @@ fn only_kind_keeps_the_relative_order_of_what_it_keeps() {
     assert_eq!(kept, vec!["r1".to_string(), "r2".to_string()], "the two Reports must keep the order they arrived in");
 }
 
-/// Why: a kind filter that let another kind through
-/// would defeat the one thing a caller asked it to do - "rules only"
-/// coming back with a report in it is worse than an empty list, because
-/// it still looks like an answer.
+/// A kind filter that let another kind through would defeat what a caller
+/// asked for: "rules only" coming back with a report in it is worse than an
+/// empty list, because it still looks like an answer.
 #[test]
 fn only_kind_drops_every_hit_of_a_different_kind() {
     let hits = vec![
@@ -197,12 +196,8 @@ fn only_kind_drops_every_hit_of_a_different_kind() {
     assert_eq!(kept, vec!["rule1".to_string()], "only the Rule may survive a Rule-only filter");
 }
 
-/// An empty ranking has nothing to narrow - `only_kind` must never invent
-/// a hit that was not already there.
-/// Why: two doors that accept different spellings.
 /// The agent's `lookup` tool and the CLI's `search` both parse a caller's
-/// `kind` through this one function - see its own doc comment for the day
-/// a per-door copy made the two answer differently.
+/// `kind` through this one function, so both doors accept the same spellings.
 #[test]
 fn a_searchable_kind_is_parsed_by_name_case_and_obvious_plural() {
     assert_eq!(parse_searchable_kind("rule"), Ok(Kind::Rule));
@@ -213,15 +208,8 @@ fn a_searchable_kind_is_parsed_by_name_case_and_obvious_plural() {
     assert_eq!(parse_searchable_kind("chunks"), Ok(Kind::Chunk));
 }
 
-/// A register answers only its own key, and `search` filters it out of
-/// every ranking, so filtering BY it could never match anything. Refused
-/// with a message that points at the key instead of answering an empty
-/// list a caller would read as "nothing is there".
-/// Why: and it is not hypothetical: the first real
-/// consumer of this filter asked for rules, and the fact that had to steer
-/// its action was an Orientation, so the filter hid it and two of that
-/// project's own checks broke. One call has to be able to name both kinds
-/// that can fire.
+/// One call can name both kinds that can fire: a caller asking for rules
+/// would otherwise miss the orientation that steers its action.
 #[test]
 fn several_kinds_can_be_asked_for_at_once() {
     assert_eq!(parse_searchable_kinds("rule,orientation"), Ok(vec![Kind::Rule, Kind::Orientation]));
@@ -274,6 +262,10 @@ fn filtering_on_a_set_keeps_exactly_that_set() {
     assert_eq!(reports.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), vec!["p1"]);
 }
 
+/// A register answers only its own key, and `search` filters it out of every
+/// ranking, so filtering BY it could never match anything. It is refused with
+/// a message that points at the key instead of an empty list a caller would
+/// read as "nothing is there".
 #[test]
 fn asking_to_filter_by_lookup_is_refused_and_points_at_the_key() {
     let refusal = parse_searchable_kind("lookup").expect_err("kind lookup must be refused");
@@ -292,6 +284,7 @@ fn an_unknown_kind_is_refused_and_names_all_four_that_work() {
     }
 }
 
+/// An empty ranking has nothing to narrow: `only_kind` never invents a hit.
 #[test]
 fn only_kind_of_an_empty_input_stays_empty() {
     assert!(only_kind(Vec::new(), Kind::Rule).is_empty());
@@ -299,7 +292,7 @@ fn only_kind_of_an_empty_input_stays_empty() {
 
 // ------------------------------------------------- honest answer notes
 
-/// Why: a reply built entirely from semantic-only
+/// A reply built entirely from semantic-only
 /// extras reads exactly like an ordinary, fully-literal result unless it
 /// says otherwise - a caller has no way to know a short rule that
 /// actually answers the question might simply be missing from the
@@ -324,7 +317,7 @@ fn look_in_files_hint_appears_only_without_a_literal_answer() {
     assert!(LOOK_IN_FILES_HINT.contains("project's own files"));
 }
 
-/// Why: a kind-filtered search that finds nothing
+/// A kind-filtered search that finds nothing
 /// reads exactly like an empty memory unless it also says how many hits
 /// of OTHER kinds the very same ranking found - a bare "no matches"
 /// there is a lie by omission. An unfiltered ranking that itself found
@@ -337,10 +330,8 @@ fn other_kind_hint_names_the_count_only_when_the_unfiltered_ranking_found_someth
     assert!(hint.contains('3'), "{hint}");
 }
 
-/// Why: reported from a real session and reproduced:
-/// the whole query was matched as one substring, so a natural multi-word
-/// search found nothing while every word appeared in the store. Search was
-/// all or nothing - a phrase gave zero, a single common word gave hundreds.
+/// A multi-word query is not matched as one substring: an item that holds
+/// every word is found, in any order.
 #[test]
 fn a_multi_word_query_finds_an_item_carrying_all_the_words() {
     let mut store = EventStore::in_memory().unwrap();
@@ -451,14 +442,11 @@ fn an_id_never_widens_a_text_match_with_an_item_missing_a_word() {
 fn a_long_word_matches_by_its_first_letters_only_when_nothing_else_is_found() {
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &item("n1", Kind::Report, "Validate every config before the deploy", None)).unwrap();
-    // "validation" is not in the text; its stem "validat" is not either, but "valida" is.
-    let leg = literal_leg(&db, "validation config");
-    // Stem of a 10-letter word keeps 7 letters: "validat" is not in "validate".
-    let hits = ids(&leg.stem_hits).len() + ids(&leg.text_hits).len();
-    let _ = hits;
+    // "validating" is not in the text, so no exact or id word matches; its
+    // stem "validat" (the first seven letters) is found in "Validate".
     let leg = literal_leg(&db, "validating config");
     assert!(leg.text_hits.is_empty() && leg.id_hits.is_empty());
-    assert_eq!(ids(&leg.stem_hits), ["n1"], "validating -> stem 'validat' is not in 'validate', so see the next test");
+    assert_eq!(ids(&leg.stem_hits), ["n1"], "the stem 'validat' is found inside 'Validate'");
 }
 
 #[test]
@@ -489,7 +477,11 @@ fn a_short_word_and_a_single_word_query_are_never_cut_to_a_stem() {
     let mut db = EventStore::in_memory().unwrap();
     store::declare(&mut db, "s", "l", "a", &item("n1", Kind::Report, "Checking happens before the release", None)).unwrap();
     assert!(search(&db, "checkings").is_empty(), "one word: the all-words step does not apply");
-    assert!(search(&db, "checkin releases").is_empty() || !search(&db, "checkin releases").is_empty());
+    assert_eq!(
+        ids(&search(&db, "checkin releases")),
+        ["n1"],
+        "'checkin' and 'releases' are cut to the stems 'check' and 'relea', which 'Checking' and 'release' hold"
+    );
     assert!(literal_leg(&db, "chec release").stem_hits.is_empty(), "'chec' has 4 letters, too short for a stem");
 }
 
@@ -526,13 +518,13 @@ fn stem_store(n: usize) -> EventStore {
 }
 
 #[test]
-fn a_stem_step_with_ten_hits_is_kept_and_with_eleven_is_dropped() {
-    let kept = literal_leg(&stem_store(10), "checkings release");
-    assert_eq!(kept.stem_hits.len(), 10);
+fn a_stem_step_at_the_hit_limit_is_kept_and_one_over_it_is_dropped() {
+    let kept = literal_leg(&stem_store(MAX_STEM_HITS), "checkings release");
+    assert_eq!(kept.stem_hits.len(), MAX_STEM_HITS);
     assert!(kept.stem_only());
-    let dropped = literal_leg(&stem_store(11), "checkings release");
+    let dropped = literal_leg(&stem_store(MAX_STEM_HITS + 1), "checkings release");
     assert!(dropped.stem_hits.is_empty() && !dropped.found_any() && dropped.withheld == 0);
-    assert!(search(&stem_store(11), "checkings release").is_empty());
+    assert!(search(&stem_store(MAX_STEM_HITS + 1), "checkings release").is_empty());
 }
 
 #[test]
@@ -621,8 +613,8 @@ fn search_also_finds_a_rule_or_orientation_not_only_archive_kinds() {
     let mut rule = item("rule1", Kind::Rule, "never force-push to main", None);
     rule.bindings = vec![Binding::Always];
     rule.severity = Some(Severity::Irreversible);
-    // Gate ground 11: bound Always there is no literal to forbid, so the
-    // tag is the honest answer. This test is about search, not teeth.
+    // A rule bound Always has no literal to forbid, so the tag is the honest answer.
+    // This test is about search, not about the rule having a check.
     rule.tags = vec![format!("{}a test fixture where 'the same call' is also the legitimate one", store::NO_LITERAL_REASON_PREFIX)];
     store::declare(&mut db, "s", "l", "a", &rule).unwrap();
     let hits = search(&db, "force-push");
@@ -639,10 +631,8 @@ fn by_key_finds_the_exact_lookup() {
     assert_eq!(hit.id, "l2");
 }
 
-/// Why: from a real session the write
-/// gate refuses a second register whose key differs only in case or
-/// punctuation, while this door compared byte for byte - so a key the
-/// store itself calls taken answered "not found".
+/// The write gate refuses a second register whose key differs only in case or
+/// punctuation, so this door finds a register by the same comparison.
 #[test]
 fn by_key_finds_a_register_whose_key_differs_only_in_case_or_punctuation() {
     let mut store = EventStore::in_memory().unwrap();
@@ -669,7 +659,7 @@ fn by_key_never_matches_a_different_kind_even_with_a_target_binding() {
     // happens to equal the key text, and confirm by_key still refuses it
     // because it is not a Lookup at all. Target kind Command, not Path:
     // "release-checklist" has no separator and no extension, so as a
-    // Path value the write gate's ground 16 (`model::gate`, via
+    // Path value the write gate (`model::gate`, via
     // `model::anchor_shape::unmatchable`) refuses it as a BareWord that
     // can never match a real file - Command carries no such rule, and
     // this test's collision only needs the VALUE to equal the key, never

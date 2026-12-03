@@ -18,6 +18,13 @@ use hook::run_hook;
 
 use std::path::{Path, PathBuf};
 
+/// The sidecar files beside the store that these tests plant or look for. Their
+/// names are fixed in `serve`'s own modules (`absent_guard`, `stale_guard`, `turn_violation`).
+const STALE_ENTRIES_FILE: &str = "absent-guard-stale.json";
+const STALE_GUARD_LISTED_FILE: &str = "stale-guard-blocked.json";
+const SNAPSHOT_FILE: &str = "turn-violations.json";
+const RULE_LIST_FILE: &str = "turn-violation-rules.json";
+
 const RULE: &str = "keep-pa6-off-the-materials-page";
 const FILE: &str = "site/materialen.html";
 const CLEAN: &str = "<h1>Materials</h1>\n<p>PLA and PETG</p>\n";
@@ -84,7 +91,14 @@ fn plant_stale_entry(dir: &Path) {
     let sidecar = serde_json::json!({
         RULE: { "outcome": "failed", "check": "AbsentAll", "file": FILE, "count": 1, "seq_at_record": 0 }
     });
-    std::fs::write(dir.join("absent-guard-stale.json"), sidecar.to_string()).unwrap();
+    std::fs::write(dir.join(STALE_ENTRIES_FILE), sidecar.to_string()).unwrap();
+}
+
+/// The output of the Stop of `session` with the stale-rule entry planted just before it (the
+/// planted entry would otherwise be rescanned and dropped by a shell command).
+fn stop_with_stale_entry(dir: &Path, db: &Path, session: &str, work: &Path) -> String {
+    plant_stale_entry(dir);
+    run_hook(db, &stop(session, work))
 }
 
 #[test]
@@ -103,7 +117,7 @@ fn a_script_that_writes_the_forbidden_text_holds_the_turn_and_lifts_when_restore
     assert!(reason.contains("undo it so the file no longer contains that text"), "names the one honest exit: {reason}");
     assert!(reason.contains("ask the owner before revising"), "weakening is never the default: {reason}");
     assert!(!reason.contains("could not prove themselves"), "this is not the stale-rule guard: {reason}");
-    assert!(!dir.path().join("stale-guard-blocked.json").exists(), "the stale-rule guard must not have fired");
+    assert!(!dir.path().join(STALE_GUARD_LISTED_FILE).exists(), "the stale-rule guard must not have fired");
 
     // Put right, in a next turn: nothing holds.
     std::fs::write(work.join(FILE), CLEAN).unwrap();
@@ -131,24 +145,24 @@ fn a_violation_that_stays_holds_twice_then_only_a_line_never_a_third_hold() {
 
     begin(&db, "s1", &work);
     std::fs::write(work.join(FILE), BROKEN).unwrap();
-    let first = blocked(&{ plant_stale_entry(dir.path()); run_hook(&db, &stop("s1", &work)) }).expect("first hold");
+    let first = blocked(&stop_with_stale_entry(dir.path(), &db, "s1", &work)).expect("first hold");
     assert!(first.contains(RULE), "{first}");
 
     begin(&db, "s1", &work);
-    let second = blocked(&{ plant_stale_entry(dir.path()); run_hook(&db, &stop("s1", &work)) }).expect("second hold: the violation stayed");
+    let second = blocked(&stop_with_stale_entry(dir.path(), &db, "s1", &work)).expect("second hold: the violation stayed");
     assert!(second.contains(RULE), "{second}");
 
     begin(&db, "s1", &work);
-    let third = { plant_stale_entry(dir.path()); run_hook(&db, &stop("s1", &work)) };
+    let third = stop_with_stale_entry(dir.path(), &db, "s1", &work);
     assert!(blocked(&third).is_none(), "never a third hold: {third}");
     assert!(third.contains("will not hold the turn again"), "one plain line instead: {third}");
     assert!(!third.contains("could not prove themselves"), "and not the stale-rule guard either: {third}");
 
     begin(&db, "s1", &work);
-    let fourth = { plant_stale_entry(dir.path()); run_hook(&db, &stop("s1", &work)) };
+    let fourth = stop_with_stale_entry(dir.path(), &db, "s1", &work);
     assert!(blocked(&fourth).is_none(), "{fourth}");
     assert!(!fourth.contains("will not hold the turn again"), "the line is said once: {fourth}");
-    assert!(!dir.path().join("stale-guard-blocked.json").exists(), "the stale-rule guard never fired");
+    assert!(!dir.path().join(STALE_GUARD_LISTED_FILE).exists(), "the stale-rule guard never fired");
 
     // Recorded, so doctor and the evaluation can count it.
     let store = thor_core::event_store::EventStore::open_existing(&db).unwrap();
@@ -275,7 +289,7 @@ fn a_contains_fact_whose_text_is_removed_in_the_turn_is_never_held_by_this_guard
         "page-quotes-pla-and-petg": { "outcome": "failed", "check": "Contains", "file": FILE, "count": 1, "seq_at_record": 0 }
     });
     begin(&db, "s1", &work);
-    std::fs::write(dir.path().join("absent-guard-stale.json"), sidecar.to_string()).unwrap();
+    std::fs::write(dir.path().join(STALE_ENTRIES_FILE), sidecar.to_string()).unwrap();
     let reason = blocked(&run_hook(&db, &stop("s1", &work))).expect("the stale-rule guard still asks about it");
     assert!(reason.contains("could not prove themselves") && reason.contains("page-quotes-pla-and-petg"), "{reason}");
 }
@@ -344,8 +358,8 @@ fn a_turn_with_no_shell_command_takes_no_snapshot_and_is_never_held() {
     std::fs::write(work.join(FILE), BROKEN).unwrap(); // by some route no shell command announced
     let out = run_hook(&db, &stop("s1", &work));
     assert!(blocked(&out).is_none(), "{out}");
-    assert!(!dir.path().join("turn-violations.json").exists(), "no snapshot record may exist");
-    assert!(!dir.path().join("turn-violation-rules.json").exists(), "and no rule list was even read");
+    assert!(!dir.path().join(SNAPSHOT_FILE).exists(), "no snapshot record may exist");
+    assert!(!dir.path().join(RULE_LIST_FILE).exists(), "and no rule list was even read");
 }
 
 #[test]
@@ -428,7 +442,7 @@ fn read_only_calls_never_take_the_snapshot() {
         });
         run_hook(&db, &payload.to_string());
     }
-    assert!(!dir.path().join("turn-violations.json").exists(), "reads take no snapshot");
+    assert!(!dir.path().join(SNAPSHOT_FILE).exists(), "reads take no snapshot");
 }
 
 #[test]
@@ -437,5 +451,5 @@ fn the_rule_cache_is_named_after_its_store() {
     let (db, work) = fixture(dir.path());
     begin(&db, "s1", &work);
     assert!(dir.path().join("turn-violation-rules.thor.json").exists());
-    assert!(!dir.path().join("turn-violation-rules.json").exists());
+    assert!(!dir.path().join(RULE_LIST_FILE).exists());
 }

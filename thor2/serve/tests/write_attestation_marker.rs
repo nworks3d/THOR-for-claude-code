@@ -16,6 +16,9 @@ use std::path::Path;
 use model::item::{Binding, Check, Item, Kind, Severity, TargetKind};
 use thor_core::event_store::EventStore;
 
+/// How many hex digits of the argument digest the marker carries.
+const DIGEST_PREFIX_LEN: usize = 16;
+
 const SESSION: &str = "0de7dc52-1b97-4b66-948f-61e4438043b2";
 
 fn run_hook(db: &Path, payload: &serde_json::Value) -> String {
@@ -43,7 +46,7 @@ fn context(out: &str) -> String {
 
 fn marker_of(tool_use_id: &str, input: &serde_json::Value) -> String {
     let digest = model::store::args_digest(input);
-    format!("[THOR] write attested: {tool_use_id} {}", &digest[..16])
+    format!("[THOR] write attested: {tool_use_id} {}", &digest[..DIGEST_PREFIX_LEN])
 }
 
 /// A store holding one rule that REFUSES a THOR remember call whose
@@ -87,6 +90,8 @@ fn marker_only_for_thor_write_tools_and_never_on_a_block() {
         ("mcp__thor__pin", serde_json::json!({"id": "x"})),
         ("mcp__thor__unpin", serde_json::json!({"id": "x"})),
         ("mcp__thor__resolve", serde_json::json!({"id": "x", "keep": "a", "discard": ["b"]})),
+        // The server part of the name is whatever the connector is called, a uuid included.
+        ("mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__remember", remember.clone()),
     ];
     for (i, (tool, input)) in writes.iter().enumerate() {
         let id = format!("toolu_W{i}");

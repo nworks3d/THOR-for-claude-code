@@ -2,10 +2,10 @@
 //! binary on a Stop payload: a rule about the assistant's OWN claims does not
 //! fire on what the assistant reports another party said.
 //!
-//! Why: the rule that demands "verify
-//! before claiming you cannot" held an answer that only quoted another model
-//! ("het model meldde geen toegang te hebben") and claimed nothing itself. A
-//! real "I cannot", in either language, still has to be held.
+//! A rule that demands "verify before claiming you cannot" does not hold an
+//! answer that only quotes another model ("het model meldde geen toegang te
+//! hebben") and claims nothing itself. A real "I cannot", in either language,
+//! is still held.
 
 mod common;
 #[path = "common/hook.rs"]
