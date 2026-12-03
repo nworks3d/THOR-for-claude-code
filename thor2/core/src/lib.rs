@@ -14,24 +14,14 @@ pub mod process;
 pub mod sidecar;
 pub mod time;
 
-/// True when `arg` is either spelling of the version flag. THE GAP THIS
-/// CLOSES: by grepping every binary in the workspace for
-/// `CARGO_PKG_VERSION` and finding it nowhere - no binary answered
-/// `--version`, `status` carried no version line, and MCP's own serverInfo
-/// showed only the SDK's version, so a client's tool list, a pasted bug
-/// report or the public directory could not say which THOR build was
-/// running; only a build log or git tag could ever answer that.
+/// True when `arg` is either spelling of the version flag, so a build can say
+/// which version it is.
 ///
-/// Shared, at zero new dependency cost, by this crate's own two hand-rolled
-/// binaries (`verify`, `footer_read`) and by `serve`'s hand-rolled top-of-main
-/// check (`serve` already depends on this crate for its store). `codeindex`
-/// and `library` parse argv by hand too, but neither already depends on this
-/// crate - `library` in particular depends on NOTHING from the code side on
-/// purpose (see its own Cargo.toml) - so each keeps its own inline check
-/// rather than the workspace gaining a new dependency edge to dedupe one
-/// boolean expression further. Every clap-based binary gets clap's own
-/// `#[command(version = ...)]` instead of this at all, since that already
-/// recognises both spellings and prints/exits on its own.
+/// Shared by the hand-rolled binaries that depend on this crate (`verify`,
+/// `codeindex`, and `serve`'s top-of-main check). `library` parses its argv
+/// by hand with its own inline check: it depends on nothing from the code lane
+/// on purpose (see its Cargo.toml). Every clap-based binary uses clap's own
+/// `#[command(version = ...)]` instead.
 pub fn is_version_flag(arg: &str) -> bool {
     arg == "--version" || arg == "-V"
 }
@@ -50,10 +40,7 @@ mod version_flag_tests {
     }
 }
 
-// The comprehensive_tests module below is ported unchanged (module name and
-// all) from thor/src/lib.rs lines 35-564 of the 1.0 crate. It exercises
-// event_store, cas and auditor together and does not reference any
-// non-ported layer, so nothing needed to be cut.
+// The comprehensive_tests module below exercises event_store, cas and auditor together.
 #[cfg(test)]
 mod comprehensive_tests {
     use crate::auditor::{verify_chain_integrity, DifferentialAuditor};

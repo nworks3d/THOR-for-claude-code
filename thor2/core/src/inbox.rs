@@ -14,8 +14,7 @@
 //! (`sync drain`), replaying each captured call as a proper event in ITS log.
 //! The result then ships back to the replica the normal, non-forking way.
 //!
-//! WHAT IS CAPTURED, AND WHY IT IS THE TOOL CALL. 1.0 captured a finished
-//! body string, because a 1.0 fact WAS a body string. A 2.0 item is
+//! WHAT IS CAPTURED, AND WHY IT IS THE TOOL CALL. An item is
 //! structured - kind, bindings, falsifier, check, severity, project - and it
 //! only becomes an item by passing the write gate, which needs the store to
 //! answer questions the replica cannot answer correctly (is this target
@@ -81,13 +80,9 @@ impl InboxOp {
     }
 }
 
-/// Unix-seconds timestamp string. Best effort: used for human ordering only.
+/// Unix-seconds timestamp string, for human ordering only.
 fn now_ts() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_default()
+    crate::time::now_unix().to_string()
 }
 
 /// The draining slot next to the inbox: `<inbox>.draining`.
@@ -102,7 +97,7 @@ pub fn draining_path(inbox: &Path) -> PathBuf {
 /// Opened with append mode so a one-line write is atomic against other
 /// connections appending the same file: several agent sessions can be talking
 /// to one replica connector at the same time, and a half-written line would
-/// make `read_all` fail for every capture behind it, not just that one.
+/// park every capture behind it, not just that one.
 pub fn append(path: &Path, op: &InboxOp) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
@@ -119,12 +114,13 @@ pub fn append(path: &Path, op: &InboxOp) -> anyhow::Result<()> {
 
 /// Read every op in file order.
 ///
-/// A blank line is skipped. An unparseable line is a HARD error here: this
-/// strict reader is for a caller that must see the file exactly as it is (a
-/// test, a person looking at the queue). The DRAIN does not read this way: one
+/// A blank line is skipped. An unparseable line is a hard error here: this
+/// strict reader is for a test that must see the file exactly as it is. The
+/// DRAIN does not read this way: one
 /// damaged line would fail every hourly drain for ever and park every capture
 /// behind it, so `rotate_and_read` sets such a line aside, says so, and
 /// carries on with the rest.
+#[cfg(any(test, feature = "test-support"))]
 pub fn read_all(path: &Path) -> anyhow::Result<Vec<InboxOp>> {
     let f = std::fs::File::open(path)?;
     let mut ops = Vec::new();

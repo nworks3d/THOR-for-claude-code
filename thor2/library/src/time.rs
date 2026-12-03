@@ -1,13 +1,11 @@
 //! A UTC timestamp with no date dependency.
 //!
-//! A SECOND COPY of `serve::time`, on purpose. This crate deliberately depends
-//! on nothing from the code lane (see Cargo.toml), and reaching into `serve`
-//! for one timestamp would undo that for the sake of thirty lines. Duplication
-//! beats the wrong coupling here; if a third copy ever appears, that is the
-//! moment to lift it into a shared crate.
+//! This crate depends on nothing from the code lane (see Cargo.toml), so it
+//! keeps its own date conversion instead of using `thor_core::time`: the
+//! dependency graph is what keeps the two lanes apart.
 //!
 //! `civil_from_days` is Howard Hinnant's days-since-epoch -> (y, m, d)
-//! algorithm. `iso8601_from_unix` is pure, so it is testable without a clock.
+//! algorithm. `date_from_unix` is pure, so it is testable without a clock.
 
 /// Days since the Unix epoch -> (year, month, day), proleptic Gregorian.
 /// http://howardhinnant.github.io/date_algorithms.html - `civil_from_days`.

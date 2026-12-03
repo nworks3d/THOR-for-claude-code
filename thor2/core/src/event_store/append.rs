@@ -171,16 +171,15 @@ impl EventStore {
             }
         };
 
-        // A TOMBSTONE IS NOT A PARENT TO BUILD ON
-        // swarm). Liveness is decided everywhere - recall, the guard's anchor
-        // pass, consolidate - by the KIND of the current head, and nothing here
-        // looked at that kind: a revise citing a retracted head fast-forwarded
-        // off the tombstone like any other head, and the fact was live again
-        // with no word about it in the reply. A stale id from an earlier session
-        // or a saved reference was enough. Refusing is the smaller rule and it
-        // matches the store's own doctrine (a retraction is a decision, not a
-        // pause): the way back is to store the corrected fact fresh, which
-        // leaves a create in the log where a resurrection left nothing.
+        // A TOMBSTONE IS NOT A PARENT TO BUILD ON. Liveness is decided
+        // everywhere - recall, the guard's anchor pass, consolidate - by the KIND
+        // of the current head, so a revise citing a retracted head would
+        // fast-forward off the tombstone like any other head and the fact would
+        // be live again with no word about it in the reply; a stale id from an
+        // earlier session or a saved reference would be enough. Refusing is the
+        // smaller rule and it matches the store's own doctrine (a retraction is
+        // a decision, not a pause): the way back is to store the corrected fact
+        // fresh, which leaves a create in the log.
         // ...but a RETRACT of an already-retracted fact is not a revival, it is
         // the same decision arriving twice, and the inbox drain is at-least-once
         // by design
@@ -203,7 +202,7 @@ impl EventStore {
         // without re-typing it silently drops the fact's type, tags, fires-when
         // vocabulary and the guard's anchors. Nothing errors and recall still
         // finds the fact, so the loss is invisible - it just stops firing at the
-        // moment of action, which was the reason it was written. A new body that
+        // moment of action, which is the reason it was written. A new body that
         // brings its OWN footer wins (retyping stays a one-call operation).
         //
         // Revise only: a retract's body is the tombstone and a supersede points

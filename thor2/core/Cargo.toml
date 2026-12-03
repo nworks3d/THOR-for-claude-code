@@ -19,5 +19,11 @@ uuid = { version = "1.6", features = ["v4", "serde"] }
 anyhow = "1.0"
 thiserror = "1.0"
 
+[features]
+# Readers that only the tests of other crates use (the inbox file, the copy
+# telemetry file, the copy session line). Those crates switch it on in their
+# dev-dependencies, so none of it is in a normal build.
+test-support = []
+
 [dev-dependencies]
 tempfile = "3"

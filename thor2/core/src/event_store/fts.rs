@@ -7,7 +7,7 @@ use super::*;
 /// cannot drift from the code path anyway, because each FTS row is written in the
 /// same transaction as its event and body_ch is append-only (any body_ch edit is
 /// already caught by the hash chain in verify_chain_integrity). This row-set
-/// check catches a missing, extra, or orphan index entry (a pre-M1 store, an
+/// check catches a missing, extra, or orphan index entry (a store from before the index existed, an
 /// aborted backfill, or external tampering of event_fts).
 pub fn verify_fts_projection(conn: &Connection) -> Result<(), String> {
     let db_err = |e: rusqlite::Error| format!("FTS projection check could not run: {}", e);
@@ -57,8 +57,8 @@ pub fn verify_fts_projection(conn: &Connection) -> Result<(), String> {
 /// Why it matters: a corrupted segment inside event_fts_data leaves the row
 /// count, the rowid set and the orphan set all perfectly intact, so the check
 /// above reports OK - while MATCH silently returns FEWER rows, with no error.
-/// Measured on this crate's bundled SQLite: 500 events, one damaged block, and
-/// recall dropped to 259 of 500 while the row-set check passed. Nothing in THOR
+/// With this crate's bundled SQLite, 500 events and one damaged block dropped
+/// recall to 259 of 500 while the row-set check passed. Nothing in THOR
 /// can cause that (each FTS row is written in the append transaction, under WAL
 /// and synchronous=FULL); it arrives from outside - a failing disk, a
 /// filesystem that lied about fsync, a bad copy of a shipped replica, or

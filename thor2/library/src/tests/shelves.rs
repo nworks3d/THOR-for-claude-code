@@ -3,7 +3,7 @@ use super::*;
 // ------------------------------------------------------------- shelves
 
 /// The ceiling is the whole point: a library sprawls one reasonable-looking
-/// shelf at a time, exactly the way the code side did.
+/// shelf at a time.
 #[test]
 fn a_new_shelf_past_the_ceiling_is_refused_and_says_to_merge_first() {
     let (lib, _d) = library();
@@ -15,8 +15,7 @@ fn a_new_shelf_past_the_ceiling_is_refused_and_says_to_merge_first() {
     assert!(refusal.fix.contains("merge"), "the way out must be named: {refusal:?}");
 }
 
-/// Nesting is how the code side sprawled, and it always starts with one
-/// reasonable-looking "eten/bbq".
+/// Nesting starts with one reasonable-looking "eten/bbq".
 #[test]
 fn a_shelf_name_that_looks_like_a_path_is_refused() {
     let (lib, _d) = library();

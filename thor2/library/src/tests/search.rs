@@ -23,10 +23,8 @@ fn a_retired_entry_is_also_excluded_from_search() {
 
 // -------------------------------------------------------------- search
 
-/// THE MEASURED DEFECT THIS CLOSES. On the code side "ribbetjes" returned
-/// nothing while "ribben" returned three, because matching is whole-word
-/// and a diminutive is a different word. An empty answer for something the
-/// store holds is the failure this library exists to prevent.
+/// Matching is not whole-word only: "ribbetjes" reaches "ribben". An empty
+/// answer for something the library holds is the failure it exists to prevent.
 #[test]
 fn a_diminutive_still_reaches_the_entry_written_with_the_plain_word() {
     let (lib, _d) = stocked();
@@ -97,11 +95,10 @@ fn a_label_narrows_a_shelf_without_creating_one() {
     assert_eq!(lib.shelves().unwrap().len(), 1, "no shelf was created by labelling");
 }
 
-/// THE MEASURED MISS: one word of five was absent and the whole answer
-/// collapsed to "here is the shelf". A search may not depend on a perfect
-/// question.
+/// One absent word must not collapse the whole answer to "here is the shelf":
+/// a search may not depend on a perfect question.
 #[test]
-fn a_word_that_is_not_in_the_library_no_longer_wipes_the_answer() {
+fn a_word_that_is_not_in_the_library_does_not_wipe_the_answer() {
     let (lib, _d) = stocked();
     match lib.search("ribben kersenhout sportschool", None).unwrap() {
         Found::Hits { reached, entries } => {

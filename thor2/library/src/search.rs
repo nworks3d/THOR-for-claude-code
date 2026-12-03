@@ -19,45 +19,48 @@ impl Library {
         let words: Vec<&str> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
 
         if !q.is_empty() && !words.is_empty() {
-            let phrase: Vec<Entry> = pool.iter().filter(|e| haystack(e).contains(&q)).cloned().collect();
+            // Each entry's searchable text and tokens are built once, not once
+            // per word per step.
+            let docs: Vec<Searchable> = pool
+                .iter()
+                .map(|e| {
+                    let text = haystack(e);
+                    let tokens = tokens(&text);
+                    Searchable { text, tokens }
+                })
+                .collect();
+            let pick = |keep: &dyn Fn(&Searchable) -> bool| -> Vec<Entry> {
+                pool.iter().zip(&docs).filter(|(_, d)| keep(d)).map(|(e, _)| e.clone()).collect()
+            };
+            let phrase = pick(&|d| d.text.contains(&q));
             if !phrase.is_empty() {
                 return Ok(Found::Hits { reached: Reached::Phrase, entries: phrase });
             }
-            let every: Vec<Entry> =
-                pool.iter().filter(|e| words.iter().all(|w| haystack(e).contains(w))).cloned().collect();
+            let every = pick(&|d| words.iter().all(|w| d.text.contains(w)));
             if !every.is_empty() {
                 return Ok(Found::Hits { reached: Reached::EveryWord, entries: every });
             }
-            // THE "ribbetjes" STEP. Measured on the code side: "ribbetjes"
-            // found nothing while "ribben" found three, because matching is
-            // whole-word and a diminutive is a different word. Comparing the
-            // first few letters of each side reaches both without a stemmer
-            // and without a dictionary.
-            let prefixed: Vec<Entry> = pool
-                .iter()
-                .filter(|e| {
-                    let tokens = tokens(&haystack(e));
-                    words.iter().all(|w| {
-                        let want = prefix(w);
-                        want.len() >= PREFIX_LEN && tokens.iter().any(|t| t.starts_with(&want))
-                    })
+            // Whole-word matching misses a diminutive ("ribbetjes" never
+            // finds "ribben"). Comparing the first few letters of each side
+            // reaches both without a stemmer or a dictionary.
+            let prefixed = pick(&|d| {
+                words.iter().all(|w| {
+                    let want = prefix(w);
+                    want.len() >= PREFIX_LEN && d.tokens.iter().any(|t| t.starts_with(&want))
                 })
-                .cloned()
-                .collect();
+            });
             if !prefixed.is_empty() {
                 return Ok(Found::Hits { reached: Reached::Prefix, entries: prefixed });
             }
 
-            // THE "MOST OF YOUR WORDS" STEP. Everything above demands every
-            // word; this one asks how many were found and hands back the best
-            // it has, saying how weak the claim is. Only when not a single
-            // word lands does the list come back - and then it really is the
-            // right answer, because nothing in the library touches what was
-            // asked.
+            // Everything above demands every word; this step counts how many
+            // were found and hands back the best entries, saying how weak the
+            // claim is. Only when no word lands does the list come back, and
+            // then it is the right answer: nothing in the library touches
+            // what was asked.
             let mut best = 0usize;
             let mut scored: Vec<(usize, Entry)> = Vec::new();
-            for e in &pool {
-                let tokens = tokens(&haystack(e));
+            for (e, d) in pool.iter().zip(&docs) {
                 // Whole word or a prefix of at least four, exactly as the
                 // steps above match. A raw substring would let "op" or "de"
                 // score against almost every entry and drown the real hit.
@@ -65,8 +68,8 @@ impl Library {
                     .iter()
                     .filter(|w| {
                         let want = prefix(w);
-                        tokens.iter().any(|t| t == *w)
-                            || (want.len() >= PREFIX_LEN && tokens.iter().any(|t| t.starts_with(&want)))
+                        d.tokens.iter().any(|t| t == *w)
+                            || (want.len() >= PREFIX_LEN && d.tokens.iter().any(|t| t.starts_with(&want)))
                     })
                     .count();
                 if hits > 0 {
@@ -93,6 +96,12 @@ impl Library {
 
 // ------------------------------------------------------------------ helpers
 
+/// An entry's lower-cased text and its words, built once per search.
+struct Searchable {
+    text: String,
+    tokens: Vec<String>,
+}
+
 fn haystack(e: &Entry) -> String {
     format!("{} {} {}", e.title, e.body, e.labels.join(" ")).to_lowercase()
 }
@@ -108,10 +117,9 @@ pub(crate) fn prefix(word: &str) -> String {
 }
 
 /// The comma is the separator this column stores labels with, so a label that
-/// contains one is SPLIT rather than dropped. Filtering it out would be
-/// silently, which meant an entry quietly landed with fewer labels than the
-/// caller asked for - the kind of loss nobody notices until they filter on a
-/// label that was never stored.
+/// contains one is split rather than dropped: dropping it would file the entry
+/// with fewer labels than the caller asked for, unnoticed until a filter on
+/// the missing label finds nothing.
 pub(crate) fn normalize_labels(labels: &[String]) -> String {
     let mut clean: Vec<String> = labels
         .iter()

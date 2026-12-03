@@ -71,4 +71,5 @@ name = "identifier_battery_eval"
 required-features = ["semantic"]
 
 [dev-dependencies]
+thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

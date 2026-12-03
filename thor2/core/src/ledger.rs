@@ -1,8 +1,8 @@
-//! A read-only reader for the OLD system's key-value ledger sidecar
+//! A read-only reader for the legacy key-value ledger sidecar
 //! (schema: `kv(ns TEXT, k TEXT, v TEXT, ts INTEGER)`, primary key `(ns, k)`).
-//! 1.0 is frozen (CONTRACT.md's own hard boundary): this module never writes
-//! a byte to that file, and opens it `SQLITE_OPEN_READ_ONLY` so even an
-//! accidental write attempt fails loudly instead of touching the live
+//! The legacy system stays untouched (CONTRACT.md's hard boundary): this module
+//! never writes a byte to that file, and opens it `SQLITE_OPEN_READ_ONLY` so
+//! even an accidental write attempt fails loudly instead of touching the live
 //! system. A caller migrating something out of it should hand this a COPY of
 //! the live file, never the original, so a read here can never contend with
 //! the running system for even a read lock.
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn a_write_attempt_is_refused_by_the_open_flags() {
-        // Belt-and-braces on the "1.0 is frozen" boundary: even if a future
+        // Belt-and-braces on the "legacy system stays untouched" boundary: even if a future
         // change to this module accidentally tried to write, the connection
         // itself is opened read-only and would refuse it.
         let dir = tempfile::tempdir().unwrap();

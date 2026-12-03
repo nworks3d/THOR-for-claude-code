@@ -5,13 +5,11 @@ impl Library {
     /// Its own file, always - never the event store's.
     pub fn open(path: &std::path::Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|e| format!("cannot open the library at {}: {e}", path.display()))?;
-        // WAIT FOR A BUSY WRITER INSTEAD OF FAILING AT ONCE. Three programs
-        // reach this file - the connector when it files something, the drain
-        // when it replays a filing captured away from the desk, and the hourly
-        // backup while it reads - and without this the second one gets
-        // "database is locked" the instant they overlap. The event store has
-        // done exactly this since it was written; the library was missing it.
-        conn.busy_timeout(std::time::Duration::from_secs(5))
+        // Three programs reach this file (the connector when it files
+        // something, the drain when it replays a captured filing, the backup
+        // while it reads), so a busy writer is waited for instead of failing
+        // the second program with "database is locked".
+        conn.busy_timeout(BUSY_WAIT)
             .map_err(|e| format!("cannot prepare the library: {e}"))?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
@@ -42,14 +40,13 @@ impl Library {
              CREATE INDEX IF NOT EXISTS revision_by_entry ON revision(entry_id);",
         )
         .map_err(|e| format!("cannot prepare the library: {e}"))?;
-        // A library made before entries could move has no `shelf` on its
-        // revisions. Added here rather than in a migration step somebody has
-        // to remember to run.
-        let has_shelf = conn
-            .prepare("SELECT shelf FROM revision LIMIT 1")
-            .map(|_| true)
-            .unwrap_or(false);
-        if !has_shelf {
+        // A library created before entries could move has no `shelf` column on
+        // its revisions; it is added on open so no separate migration step is
+        // needed.
+        let has_shelf: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('revision') WHERE name = 'shelf'", [], |r| r.get(0))
+            .map_err(|e| format!("cannot prepare the library: {e}"))?;
+        if has_shelf == 0 {
             conn.execute_batch("ALTER TABLE revision ADD COLUMN shelf TEXT NOT NULL DEFAULT '';")
                 .map_err(|e| format!("cannot prepare the library: {e}"))?;
         }
@@ -80,31 +77,28 @@ impl Library {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
-    /// Create a shelf. THE OWNER'S CALL, NEVER AN AGENT'S.
-    ///
-    /// An agent that finds no fitting shelf has exactly one correct move: ask.
-    /// This function cannot tell who is calling it, so the honest guarantee is
-    /// the one it CAN give - the ceiling below, the flat-name rule, and the
-    /// fact that every shelf carries the date it appeared, so a shelf that was
-    /// invented rather than asked for is visible afterwards.
+    /// Create a shelf. This is the owner's call, never an agent's: an agent
+    /// that finds no fitting shelf asks. The function cannot tell who calls
+    /// it, so it guarantees what it can: the ceiling, the flat-name rule, and
+    /// the creation date on every shelf, which makes an invented shelf visible
+    /// afterwards.
     pub fn create_shelf(&self, name: &str, note: &str) -> Result<(), Refusal> {
         let name = name.trim();
         if name.is_empty() {
             return Err(Refusal::new("a shelf with no name", "give it a short, plain name - the word you would use out loud"));
         }
-        // Flat, and it has to be enforced rather than assumed: nesting is
-        // exactly how the code side sprawled, and it always starts with one
-        // reasonable-looking "eten/bbq".
+        // Shelves are flat: nesting starts with one reasonable-looking
+        // "eten/bbq" and ends in sprawl, so it is refused here.
         if name.contains(['/', '\\', ':', '.']) {
             return Err(Refusal::new(
                 format!("'{name}' looks like a path, and shelves do not nest"),
                 "use one flat name. If a shelf is getting broad, that is what labels inside it are for",
             ));
         }
-        if name.chars().count() > 24 {
+        if name.chars().count() > SHELF_NAME_AT_MOST {
             return Err(Refusal::new(
                 format!("'{name}' is too long for a shelf name"),
-                "keep it under 25 characters - a shelf name is a label on a spine, not a description",
+                format!("keep it to {SHELF_NAME_AT_MOST} characters or fewer - a shelf name is a label on a spine, not a description"),
             ));
         }
         let existing = self.shelves().map_err(|e| Refusal::new(e, "the library could not be read"))?;

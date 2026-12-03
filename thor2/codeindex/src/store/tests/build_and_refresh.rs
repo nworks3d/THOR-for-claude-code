@@ -1,6 +1,6 @@
 use super::*;
 
-// ---- requirement 1: index comes from git ----------------------------
+// ---- the index comes from git ----------------------------
 
 #[test]
 fn build_full_indexes_the_files_git_tracks_at_head() {
@@ -20,7 +20,7 @@ fn build_full_indexes_the_files_git_tracks_at_head() {
 
 #[test]
 fn an_untracked_file_never_appears_in_the_index() {
-    // The point of requirement 1: this is a git-derived index, not a
+    // The point: this is a git-derived index, not a
     // directory scan - a file git does not know about must be invisible
     // to it even though it sits right there on disk.
     let repo = TestRepo::init();
@@ -38,7 +38,7 @@ fn an_untracked_file_never_appears_in_the_index() {
     );
 }
 
-// ---- requirement: a non-git directory is refused, not guessed at ----
+// ---- a non-git directory is refused, not guessed at ----
 
 #[test]
 fn a_directory_without_git_is_refused_not_silently_empty() {
@@ -78,7 +78,7 @@ fn refresh_before_any_build_full_is_refused_with_a_named_error() {
     assert!(matches!(err, CodeIndexError::NotIndexed));
 }
 
-// ---- requirement 3: cheap refresh, per-file, never a forced full reindex
+// ---- cheap refresh, per-file, never a forced full reindex
 
 #[test]
 fn refresh_with_no_new_commits_is_a_true_no_op() {

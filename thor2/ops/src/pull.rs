@@ -695,7 +695,7 @@ pub fn pull(db: &Path, opts: &PullOptions) -> Result<PullOutcome> {
     };
     check_scopes(&selection)?;
     marker.set_selection(&selection);
-    marker.last_attempt_unix = copy_mode::now_unix();
+    marker.last_attempt_unix = thor_core::time::now_unix();
     copy_mode::write_marker(db, &marker).context("the copy marker could not be written")?;
 
     let selection = marker.selection();
@@ -704,10 +704,10 @@ pub fn pull(db: &Path, opts: &PullOptions) -> Result<PullOutcome> {
     match &outcome {
         Ok(result) => {
             marker.last_error.clear();
-            marker.checked_at_unix = copy_mode::now_unix();
+            marker.checked_at_unix = thor_core::time::now_unix();
             match result {
                 PullOutcome::Updated { to_tip, .. } => {
-                    marker.pulled_at_unix = copy_mode::now_unix();
+                    marker.pulled_at_unix = thor_core::time::now_unix();
                     marker.tip_seq = *to_tip;
                 }
                 PullOutcome::UpToDate { tip } => marker.tip_seq = *tip,

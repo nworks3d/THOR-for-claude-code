@@ -134,7 +134,7 @@ impl DifferentialAuditor {
                 // reproject against an id that never existed) must yield NO entry on either side, or
                 // the two representations differ and fsck reports a false head error. Gate
                 // telemetry (a refusal, a stand-aside, THOR's recorded
-                // verifications and its A4 cutoff record) says enforcement
+                // verifications and its cutoff record) says enforcement
                 // happened and never carries fact content: an entity holding
                 // only those has no entry on either side either.
                 EventKind::FactReasserted
@@ -265,6 +265,7 @@ pub fn verify_chain_integrity(events: &[Event]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn detect_fork(events: &[Event]) -> Result<(), String> {
     let mut prev_hash_to_events: HashMap<String, Vec<&Event>> = HashMap::new();
 
@@ -353,10 +354,10 @@ mod tests {
 
     #[test]
     fn test_gate_telemetry_only_entity_is_consistent() {
-        // Same defect class, for the gate's telemetry: THOR's A4 cutoff
-        // record (`teeth-a4-cutoff`, one gate_stood_aside by `retest`) is an
-        // entity with no fact at all. The canonical fold never stores an entry
-        // for gate events; the spec kept an EMPTY one, and doctor printed
+        // Gate telemetry: THOR's cutoff record (`teeth-a4-cutoff`, one
+        // gate_stood_aside by `retest`) is an entity with no fact at all. The
+        // canonical fold never stores an entry for gate events, so the stored
+        // projection must not keep an EMPTY one either, or doctor would report
         // "CHAIN BROKEN" on a healthy log after the first `retest --apply`
         let mut store = EventStore::in_memory().unwrap();
         store

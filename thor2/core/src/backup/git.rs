@@ -1,4 +1,5 @@
 use super::*;
+use crate::process::Finished;
 
 /// Every program this file starts is started here, and nowhere else (a test
 /// holds that). The backup runs from a hook or a scheduled task, which have no
@@ -27,63 +28,20 @@ pub(crate) const REMOTE_LIMIT: Duration = Duration::from_secs(45);
 /// minutes for it.
 pub(crate) const REMOTE_LIMIT_FORCED: Duration = Duration::from_secs(300);
 
-/// What one finished git command said.
-pub(crate) struct GitRun {
-    pub(crate) status: ExitStatus,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
-}
-
 /// Run `git -C <repo> <args>` and wait at most `limit` for it. A command that
 /// takes longer is stopped and reported, never waited for. `stdin`, when given,
 /// is fed to it.
-pub(crate) fn run_git(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, limit: Duration) -> anyhow::Result<GitRun> {
-    let mut child = command("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| anyhow::anyhow!("git could not be started ({e}); git is needed for the backup"))?;
-    let feeder = stdin.and_then(|bytes| {
-        let mut pipe = child.stdin.take()?;
-        Some(std::thread::spawn(move || {
-            let _ = pipe.write_all(&bytes);
-        }))
-    });
-    // Both pipes are read while git runs, so a command that prints a lot cannot stall on a full pipe.
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
-            }
-            bytes
-        })
-    };
-    let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if let Some(feeder) = feeder {
-                let _ = feeder.join();
-            }
-            return Ok(GitRun { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() });
-        }
-        if started.elapsed() > limit {
-            // Not joined: a program git started may still hold the pipes open.
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!(
-                "git {} took longer than {} seconds and was stopped (is the place the backup goes to switched on and reachable?)",
-                args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or(""),
-                limit.as_secs().max(1)
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
+pub(crate) fn run_git(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, limit: Duration) -> anyhow::Result<Output> {
+    let mut git = command("git");
+    git.arg("-C").arg(repo).args(args);
+    match crate::process::output_within(&mut git, stdin, limit) {
+        Ok(Finished::Done(output)) => Ok(output),
+        Ok(Finished::TimedOut) => anyhow::bail!(
+            "git {} took longer than {} seconds and was stopped (is the place the backup goes to switched on and reachable?)",
+            args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or(""),
+            limit.as_secs().max(1)
+        ),
+        Err(e) => anyhow::bail!("git could not be started ({e}); git is needed for the backup"),
     }
 }
 
@@ -126,12 +84,11 @@ pub(crate) const MEDIA_GATE_SWITCH: &str = "thor.mediagate.enabled";
 
 /// Make sure THOR's own media gate can never stop a backup commit in `repo`.
 ///
-/// WHY THIS EXISTS. The machine-wide `pre-commit` hook refuses any staged file
-/// above 25 MiB by default, and an export segment is cut at up to
-/// `SEGMENT_MAX_BYTES` (50 MB). Where the hook is wired, the first backup
-/// commit that touched a full segment was refused and the backup stopped
-/// for good: segments of 47.7, 47.7 and 40.5 MB were seen on the owner's PC.
-/// The backup repository is THOR's own, and it holds nothing but the export, so
+/// The machine-wide `pre-commit` hook refuses any staged file above 25 MiB by
+/// default, and an export segment is cut at up to `SEGMENT_MAX_BYTES` (50 MB).
+/// Where the hook is wired, the first backup commit that touches a full
+/// segment would be refused and the backup would stop for good. The backup
+/// repository is THOR's own, and it holds nothing but the export, so
 /// the gate has no job there.
 ///
 /// HOW. `thor.mediagate.enabled=false` in the repository's LOCAL config only:

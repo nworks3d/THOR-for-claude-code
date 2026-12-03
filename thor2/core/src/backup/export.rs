@@ -59,8 +59,8 @@ pub fn segment_files(dir: &Path) -> anyhow::Result<Vec<std::path::PathBuf>> {
 /// `segment_bytes` long, cut at event boundaries. The log only ever grows, so
 /// every closed segment keeps the same bytes from run to run and only the
 /// last one changes - git stores that as a tiny delta, and no file ever
-/// reaches the size GitHub refuses. Removes the old single `events.jsonl` and
-/// any stale segment, so the old file leaves the export tree in the same
+/// reaches the size GitHub refuses. Removes a single-file `events.jsonl` and
+/// any stale segment, so a leftover file leaves the export tree in the same
 /// commit that adds the segments. Returns the number of events written.
 pub fn export_segments(store: &EventStore, dir: &Path, segment_bytes: usize) -> anyhow::Result<usize> {
     let lines = export_lines(store)?;

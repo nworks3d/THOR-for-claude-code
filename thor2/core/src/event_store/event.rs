@@ -65,9 +65,7 @@ pub enum EventKind {
     FactReprojected,
     /// A model-layer item was served at a gate. Head-neutral, like
     /// FactReasserted/FactEchoed/FactReprojected: it records delivery
-    /// telemetry only, never the fact content. Defined here so a later phase
-    /// can append it without changing this enum again; not yet written by
-    /// any code path in this workspace (see crate `model`'s `served` module).
+    /// telemetry only, never the fact content.
     ItemServed,
     /// A model-layer item was marked useful - the other half of the decay
     /// doctrine (see crate `serve`'s `decay` module): an item served
@@ -80,26 +78,18 @@ pub enum EventKind {
     /// "this did not belong here". Head-neutral, exactly like `ItemServed`
     /// and `ItemMarkedUseful`: telemetry only, never fact content.
     ///
-    /// Why this exists. Decay by silence was falsified on its
-    /// first day of real use: zero usefulness marks occur, so "never marked
-    /// useful" is a constant and the rule degenerated into a timer that
-    /// retired the most-used rules first. What it needed was the OTHER
-    /// signal, and 1.0 already had it - a ledger of 182 explicit noise
-    /// judgements the migration left behind. An explicit negative is a real
-    /// observation; the absence of a positive is not.
+    /// Decay by silence alone does not work: when no usefulness marks occur,
+    /// "never marked useful" is a constant and the rule degenerates into a
+    /// timer that retires the most-used rules first. The other signal is an
+    /// explicit negative, which is a real observation; the absence of a
+    /// positive is not.
     ItemMarkedNoise,
     /// The write guard REFUSED a call. Head-neutral telemetry, exactly like
     /// the three above: it records that enforcement happened, never fact
     /// content. Body carries the rule id, the target, and the reason.
     ///
-    /// WHY THIS EXISTS. Nothing in this log ever recorded that
-    /// the gate did anything. Four independent reviews of this system on one
-    /// day all reached the same place: the gate is the whole reason 2.0 was
-    /// built, and it was the one capability with no measurement at all. This
-    /// project had already been caught twice by exactly that shape - proof
-    /// coverage nobody counted, crowding the contract forbade reporting - and
-    /// both times the lesson was written down and both times it was applied
-    /// to something other than the gate itself.
+    /// Without this the log would never record that the gate did anything,
+    /// and the gate is the one capability whose effect has to be measurable.
     GateRefused,
     /// The write guard STOOD ASIDE: it had something to say and did not say
     /// it, because this session had already been refused for this attempt.
@@ -107,8 +97,7 @@ pub enum EventKind {
     /// Recorded for the same reason a refusal is, and it is the more
     /// important half. A gate that refuses is visible to the person it
     /// refused. A gate that quietly declines to look is visible to nobody,
-    /// which is how the once-per-session marker survived unexamined from the
-    /// first day of 2.0 until it was read out loud.
+    /// which is how a once-per-session marker can go unexamined for good.
     GateStoodAside,
 }
 

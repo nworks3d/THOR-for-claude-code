@@ -32,6 +32,21 @@ fn immutable_uri(path: &Path) -> String {
     format!("{prefix}{encoded}?immutable=1")
 }
 
+/// How long a connection waits for another writer before it fails with SQLITE_BUSY.
+pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
+
+/// How large the write-ahead log may stay once a checkpoint has reclaimed it.
+/// A WAL left uncapped has been seen to grow to gigabytes; 64 MiB is far above
+/// this store's write volume.
+pub(crate) const WAL_SIZE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Set the WAL size cap. `journal_size_limit` belongs to the connection, not to
+/// the database file, so every constructor that can leave a checkpoint to run
+/// sets it again.
+fn cap_wal_size(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch(&format!("PRAGMA journal_size_limit = {WAL_SIZE_LIMIT_BYTES}"))
+}
+
 /// The size above which the write-ahead log of a store is checkpointed at open.
 pub(crate) const WAL_CHECKPOINT_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -46,7 +61,7 @@ impl EventStore {
     pub fn new(path: &Path) -> SqlResult<Self> {
         let conn = Connection::open(path)?;
         // Serialize competing writers instead of erroring with SQLITE_BUSY.
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         conn.execute_batch("PRAGMA journal_mode = WAL")?;
         conn.execute_batch("PRAGMA synchronous = FULL")?;
         // A bigger page cache than SQLite's 2MB default (negative = KiB, so
@@ -54,18 +69,11 @@ impl EventStore {
         // more than once in a single hook call (the heads projection join,
         // then the verdict read of the decay context), and the
         // default cache is smaller than the log on any real store, so the
-        // second and third reads were paying for a disk fetch that the first
-        // read had already done moments earlier. Read-only tuning: changes
+        // second and third reads would pay for a disk fetch that the first
+        // read already did moments earlier. Read-only tuning: changes
         // nothing about what any query returns.
         conn.execute_batch("PRAGMA cache_size = -20000")?;
-        // Cap how large the WAL is allowed to stay after a checkpoint fully
-        // reclaims it (64 MiB - generous for this store's write volume, far
-        // below the 3.4 GB one was measured to reach with no cap at all).
-        // `journal_size_limit` is a per-connection setting, not one WAL mode
-        // persists to the database file, so every constructor that can leave
-        // a checkpoint to run sets it again rather than relying on an earlier
-        // connection having done so.
-        conn.execute_batch("PRAGMA journal_size_limit = 67108864")?;
+        cap_wal_size(&conn)?;
         Self::init_schema(&conn)?;
         Self::sync_fts(&conn)?;
         Self::ensure_item_binding_projection(&conn)?;
@@ -109,14 +117,11 @@ impl EventStore {
                 | OpenFlags::SQLITE_OPEN_URI
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        // Same cap `new()` sets, and the same reason: a per-connection
-        // setting, not one WAL mode remembers on its own. Setting it changes
-        // nothing about what is in the store - only how big its -wal
-        // companion is allowed to stay the next time anything checkpoints -
-        // so it holds within this constructor's own "never changes what is
-        // in it" guarantee.
-        conn.execute_batch("PRAGMA journal_size_limit = 67108864")?;
+        conn.busy_timeout(BUSY_WAIT)?;
+        // Setting the cap changes nothing about what is in the store, only how
+        // big its -wal companion may stay, so it holds within this
+        // constructor's "never changes what is in it" guarantee.
+        cap_wal_size(&conn)?;
         Ok(EventStore { conn, session_reads: Default::default() })
     }
 
@@ -150,13 +155,13 @@ impl EventStore {
         } else {
             Connection::open_with_flags(immutable_uri(path), flags)?
         };
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         Ok(EventStore { conn, session_reads: Default::default() })
     }
 
     pub fn in_memory() -> SqlResult<Self> {
         let conn = Connection::open_in_memory()?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         conn.execute_batch("PRAGMA journal_mode = WAL")?;
         conn.execute_batch("PRAGMA synchronous = FULL")?;
         Self::init_schema(&conn)?;

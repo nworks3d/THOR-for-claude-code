@@ -6,26 +6,26 @@
 //! just git history. Restore replays the log into a fresh store and REQUIRES
 //! every replayed `this_hash` to equal the recorded one, so a restore that does
 //! not faithfully reconstruct the store fails loudly instead of silently
-//! producing a different memory. (Replay-determinism is THOR's own proven M0
-//! property; this makes it the backup's integrity guarantee.)
+//! producing a different memory. (Replay is deterministic by design; this makes
+//! that the backup's integrity guarantee.)
 
 use crate::event_store::{EventKind, EventStore};
 
 use crate::file_write::write_in_one_piece;
 use serde_json::Value;
 use std::ffi::OsStr;
-use std::io::{BufRead, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::process::{Command, Output};
+use std::time::Duration;
 
 /// Do not push more than once per this many hours (debounce for the SessionStart hook).
 const DEBOUNCE_HOURS: u64 = 20;
 
 /// One export segment never grows past this many bytes. GitHub refuses any
 /// file over 100 MiB (104,857,600 bytes) and warns above 50 MB, so a segment
-/// is cut well under both: the single `events.jsonl` crossed the limit on
-/// And every backup since then failed at the push.
+/// is cut well under both. A single `events.jsonl` that grows past the limit
+/// would make every later backup fail at the push.
 pub const SEGMENT_MAX_BYTES: usize = 50_000_000;
 
 /// A local, never-pushed commit holding an object bigger than this can never

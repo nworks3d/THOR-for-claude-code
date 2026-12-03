@@ -44,4 +44,5 @@ name = "mcp"
 path = "src/bin/mcp.rs"
 
 [dev-dependencies]
+thor-core = { path = "../core", features = ["test-support"] }
 tempfile = "3"

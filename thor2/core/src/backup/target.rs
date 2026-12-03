@@ -17,19 +17,18 @@ pub(crate) fn last_commit_age_hours_at(repo: &Path, subdir: &str, rev: &str) -> 
     let pathspec = format!("{subdir}/");
     let out = run_git(repo, &["log", "-1", "--format=%ct", rev, "--", &pathspec], None, LOCAL_LIMIT).ok()?;
     let ts: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let now = u64::try_from(crate::time::now_unix()).ok()?;
     Some(now.saturating_sub(ts) / 3600)
 }
 
 /// Where a backup goes: one remote, one branch, and the local copy of what
 /// that remote has (`tracking`, for example `refs/remotes/nas/main`), when git has one.
 ///
-/// WHY THE REMOTE IS CHOSEN HERE AND NOT BY GIT'S "UPSTREAM". The private
-/// backup moved from GitHub to the NAS. A clone that still has
-/// both remotes would keep pushing to whichever one its branch tracks, which
-/// is the old one. So a remote named `nas` wins by itself, with no change to
-/// the hook or the scheduled task that start the backup; `--remote` names
-/// another one on purpose.
+/// The remote is chosen here and not by git's "upstream": a clone that has both
+/// a `nas` remote and an older one would keep pushing to whichever one its
+/// branch tracks. So a remote named `nas` wins by itself, with no change to the
+/// hook or the scheduled task that start the backup; `--remote` names another
+/// one on purpose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub remote: String,

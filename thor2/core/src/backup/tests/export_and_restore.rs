@@ -71,10 +71,9 @@ fn test_restore_detects_tampered_hash() {
     assert!(err.is_err(), "a tampered body must fail the replay-hash check");
 }
 
-/// The defect this guards against: a subdirectory carrying a path could
-/// escape the directory it is supposed to own - `--subdir ../thor` would
-/// write over 1.0's backup, which is the one fallback a switchover must
-/// not destroy. Refused before anything is exported or staged.
+/// A subdirectory carrying a path could escape the directory it is supposed to
+/// own - `--subdir ../thor` would write over another store's backup. Refused
+/// before anything is exported or staged.
 #[test]
 fn a_subdirectory_that_is_a_path_is_refused() {
     let store = EventStore::in_memory().unwrap();

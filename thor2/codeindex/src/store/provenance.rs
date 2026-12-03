@@ -1,8 +1,7 @@
 use super::*;
 
 /// Where an answer comes from, and whether the world has moved on since:
-/// requirement 2 of the design note - every answer names its commit AND
-/// whether the working copy diverges from it. Being behind is fine; being
+/// every answer names its commit AND whether the working copy diverges from it. Being behind is fine; being
 /// silently behind is not, so a field that could not be determined is
 /// `None`, never defaulted to a value that would claim "nothing changed".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,10 +51,16 @@ fn same_place(a: &str, b: &str) -> bool {
 pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexError> {
     let indexed_commit = store.indexed_commit()?.ok_or(CodeIndexError::NotIndexed)?;
 
-    if !gitutil::is_git_repo(path) {
+    let not_confirmed = match gitutil::git_verdict(path) {
+        gitutil::GitVerdict::Repo => None,
+        gitutil::GitVerdict::NoRepo => Some(format!("{} is not inside a git repository", path.display())),
+        gitutil::GitVerdict::Refused(said) => Some(format!("git refuses to read {} as you: {said}", path.display())),
+        gitutil::GitVerdict::Unavailable(e) => Some(e.to_string()),
+    };
+    if let Some(why) = not_confirmed {
         return Ok(Provenance {
             indexed_commit,
-            current_commit: Err(format!("{} is not inside a git repository", path.display())),
+            current_commit: Err(why),
             files_differ: None,
             uncommitted_changed: None,
             other_checkout: None,
@@ -94,7 +99,7 @@ pub fn provenance(store: &Store, path: &Path) -> Result<Provenance, CodeIndexErr
     Ok(Provenance { indexed_commit, current_commit, files_differ, uncommitted_changed, other_checkout })
 }
 
-/// A human status line: requirement 4 of the design note. One template
+/// A human status line. One template
 /// covers every reachable state (clean or behind) so there is no branch that
 /// can drift from the numbers it reports; only the "repository unreachable"
 /// case is genuinely a different sentence, because there is nothing to

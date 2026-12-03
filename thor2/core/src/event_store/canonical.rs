@@ -46,12 +46,12 @@ pub(crate) fn frame(field: &str) -> String {
 ///   meaning; its integrity is enforced structurally by fsck (seq must be
 ///   contiguous from 1, and the prev_hash chain binds every event to its exact
 ///   position - rewriting a position forces rewriting the whole suffix, true
-///   with or without seq in the hash, since M0 carries no external signature);
+///   with or without seq in the hash, since the log carries no external signature);
 /// - the provenance fields `actor`, `session_id`, `lineage_id`: per the schema
-///   these are display/provenance-only and never decision input, so M0 does
-///   NOT make them tamper-evident. A rewrite of actor/session/lineage on a row
-///   passes fsck; that is an accepted M0 stance, not a covered field. (If
-///   provenance ever needs tamper-evidence, add it to the canonical then.)
+///   these are display/provenance-only and never decision input, so they are
+///   NOT tamper-evident. A rewrite of actor/session/lineage on a row passes
+///   fsck; that is an accepted stance, not a covered field. (If provenance
+///   ever needs tamper-evidence, it has to be added to the canonical form.)
 ///
 /// An empty-string parent_rev is normalized to "no parent" before hashing (see
 /// insert_event), so `None` and `Some("")` can never denote distinct events.

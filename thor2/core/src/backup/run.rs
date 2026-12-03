@@ -6,12 +6,9 @@ use super::*;
 /// never collides with anything else living in the same repo. Returns a
 /// human-readable status line.
 ///
-/// `subdir` is a parameter, and this is the one place this file departs from the
-/// 1.0 original it was ported from. 1.0 hardcoded "thor". A 2.0 store is a
-/// DIFFERENT hash chain over the same memory, so writing it to the same
-/// `thor/events.jsonl` would overwrite 1.0's backup with a log that does not
-/// continue it - destroying the fallback at the exact moment a switchover makes
-/// you need it. Two chains, two directories, no shared file.
+/// `subdir` names the directory the export lives in, so two stores with
+/// different hash chains never share a file in one backup repository: a second
+/// chain written over the first would replace a log it does not continue.
 pub fn backup_to_repo(
     store: &EventStore,
     repo: &Path,
@@ -90,8 +87,8 @@ pub(crate) fn backup_inner(
     if let Some(tracking) = tracking.as_deref() {
         if let Some(ahead) = commits_ahead_of(repo, tracking) {
             if ahead > 0 {
-                // A local commit holding a file GitHub will never take (the
-                // old single events.jsonl) would fail every push for ever.
+                // A local commit holding a file GitHub will never take (a
+                // single-file events.jsonl) would fail every push for ever.
                 let dropped = drop_unpushable_backup_commits(repo, subdir, sizes.push_limit_bytes, tracking)?;
                 if dropped > 0 {
                     pushed_note = Some(format!(
@@ -110,11 +107,11 @@ pub(crate) fn backup_inner(
     };
 
     if !force {
-        // Measured from what the REMOTE has, not the local branch - a local
+        // The age is taken from what the REMOTE has, not the local branch - a local
         // commit that never reached the upstream must not make the NEXT run
         // think a backup just landed (see this file's own doc comment). With
-        // no upstream configured at all, there is nothing to measure from
-        // but the local branch, so that stays today's behaviour unchanged.
+        // no upstream configured at all, the local branch is all there is to
+        // measure from.
         let age = match tracking.as_deref() {
             Some(tracking) => last_commit_age_hours_at(repo, subdir, tracking),
             None => last_commit_age_hours(repo, subdir),

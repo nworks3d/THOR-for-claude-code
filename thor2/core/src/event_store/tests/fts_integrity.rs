@@ -97,7 +97,7 @@ fn rebuild_repairs_a_damaged_index() {
 
 /// The ordinary shape of drift: `event_fts` holds a valid SUBSET of
 /// `event` (a cold open after a burst of writes, or a store upgraded
-/// from a pre-M1 binary), no orphan rowid anywhere. `sync_fts` must take
+/// from before the index existed), no orphan rowid anywhere. `sync_fts` must take
 /// the cheap incremental path here - one set-based catch-up insert, not
 /// a delete-and-replace of rows that were already correct.
 #[test]
@@ -188,7 +188,7 @@ fn a_wal_is_checkpointed_at_open_only_when_it_is_large() {
 }
 
 /// The genuinely-wrong shape of drift: an orphan rowid in `event_fts`
-/// that names no real event (a restore, a pre-M1 store, tampering).
+/// that names no real event (a restore, a store from before the index existed, tampering).
 /// `sync_fts` must fall back to the full delete-all-and-rebuild here -
 /// the incremental catch-up alone could never remove a row that should
 /// not exist.
@@ -211,27 +211,22 @@ fn sync_fts_falls_back_to_a_full_rebuild_when_the_index_holds_an_orphan() {
     assert_eq!(indexed, 30, "exactly the real rows, no more");
 }
 
-/// The THIRD case the fallback above guards against: an old straggler
+/// The third case the fallback above guards against: a straggler
 /// process re-committing an already-indexed rowid after this heal has
 /// already run (contentless FTS5 does not reject an INSERT that repeats
 /// an existing rowid - see `sync_fts`'s own doc comment).
 ///
-/// Verified here rather than assumed. On this crate's bundled SQLite
-/// (3.45.0) that re-insert turns out to be a SAFE, atomic replace, not a
-/// duplication: `event_fts_docsize` (the shadow table FTS5 keeps one row
-/// per indexed rowid in) declares `id INTEGER PRIMARY KEY`, a real
-/// uniqueness constraint - a raw duplicate INSERT straight against that
-/// shadow table fails with "UNIQUE constraint failed", confirmed by hand
-/// against this exact store. So `event_fts` can never actually end up
-/// with MORE rows than distinct valid rowids on this build: a same-rowid
-/// re-insert changes what that rowid indexes, never how many rows exist.
-/// `orphans == 0` therefore already implies `indexed <= events` here, and
-/// the recheck above is defense in depth - a different SQLite/FTS5
-/// build, or any other route to the same drift, is still caught by it -
-/// rather than a branch this test can force open on THIS build. What it
-/// verifies instead is the thing production actually needs true: seeding
-/// a duplicate rowid, the exact straggler shape, must never leave the
-/// store inconsistent.
+/// On this crate's bundled SQLite that re-insert is a safe, atomic replace,
+/// not a duplication: `event_fts_docsize` (the shadow table FTS5 keeps one
+/// row per indexed rowid in) declares `id INTEGER PRIMARY KEY`, a real
+/// uniqueness constraint, so a raw duplicate INSERT against that shadow table
+/// fails with "UNIQUE constraint failed". `event_fts` therefore never holds
+/// MORE rows than distinct valid rowids: a same-rowid re-insert changes what
+/// that rowid indexes, never how many rows exist. `orphans == 0` already
+/// implies `indexed <= events`, and the recheck above is defense in depth for
+/// a different SQLite/FTS5 build or any other route to the same drift. This
+/// test checks what production needs true: seeding a duplicate rowid, the
+/// exact straggler shape, never leaves the store inconsistent.
 #[test]
 fn sync_fts_stays_consistent_when_a_rowid_is_indexed_twice() {
     let store = seeded(30);

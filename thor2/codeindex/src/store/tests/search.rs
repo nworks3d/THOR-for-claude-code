@@ -2,8 +2,8 @@ use super::*;
 
 // ---- where_used: every call counts, also next to the definition --------
 
-/// 12.2 end to end: the definition and its calls sit in one 200-line chunk,
-/// and where_used must still name every call.
+/// The definition and its calls sit in one 200-line chunk, and where_used must
+/// still name every call.
 #[test]
 fn where_used_counts_calls_in_the_same_chunk_as_the_definition() {
     let repo = TestRepo::init();
@@ -87,21 +87,16 @@ fn every_search_hit_carries_the_commit_its_content_came_from() {
 
 // ------------------------------------------------------------ excerpts
 
-/// Why: seen in real use. Chunks are
-/// 200 lines, which is right for storage and far too much for an answer:
-/// a two-hit search arrived as roughly 400 lines of source. This tool's
-/// own job is to say WHERE something is written so the reader opens the
-/// real file, and burying that in the file itself is exactly the noise
-/// the rebuild exists to refuse.
+/// Chunks are 200 lines, which is right for storage and far too much for an
+/// answer: this tool says WHERE something is written so the reader opens the
+/// real file, and a two-hit search must not arrive as 400 lines of source.
 #[test]
 fn a_hit_answers_with_the_matching_lines_not_the_whole_chunk() {
     let mut body = String::new();
     for i in 1..=200 {
-        body.push_str(&format!("line {i} of filler
-"));
+        body.push_str(&format!("line {i} of filler\n"));
     }
-    body.push_str("the needle lives here
-");
+    body.push_str("the needle lives here\n");
 
     let (text, start, end) = excerpt_around_match(&body, 1, "needle");
     assert!(text.contains("the needle lives here"), "the matching line must be in the excerpt");
@@ -119,12 +114,7 @@ fn a_hit_answers_with_the_matching_lines_not_the_whole_chunk() {
 /// a number that points somewhere else is worse than no number.
 #[test]
 fn the_reported_lines_are_the_excerpts_own_absolute_lines() {
-    let body = "a
-b
-TARGET
-d
-e
-";
+    let body = "a\nb\nTARGET\nd\ne\n";
     // This chunk starts at line 101 of its file.
     let (text, start, end) = excerpt_around_match(body, 101, "target");
     assert!(text.contains("TARGET"), "case-insensitive match, like the SQL side");
@@ -135,14 +125,11 @@ e
 /// Two matches far apart must not read as one continuous piece of file.
 #[test]
 fn separated_matches_are_shown_with_an_explicit_gap() {
-    let mut body = String::from("hit one
-");
+    let mut body = String::from("hit one\n");
     for i in 0..50 {
-        body.push_str(&format!("filler {i}
-"));
+        body.push_str(&format!("filler {i}\n"));
     }
-    body.push_str("hit two
-");
+    body.push_str("hit two\n");
 
     let (text, _, _) = excerpt_around_match(&body, 1, "hit");
     assert!(text.contains("hit one") && text.contains("hit two"));
@@ -150,14 +137,29 @@ fn separated_matches_are_shown_with_an_explicit_gap() {
     assert!(text.lines().count() < 20, "still an excerpt, not the chunk");
 }
 
-/// The fallback: never answer with nothing. An empty excerpt would read
-/// as "found it, and it is blank", which is worse than slightly wrong.
+/// The SQL matches the query as a substring of the whole chunk text, so a query
+/// that spans two lines is a hit. The excerpt must show the lines it spans, not
+/// fall back to the head of the chunk.
 #[test]
-fn a_chunk_with_no_matching_line_still_answers_with_something() {
-    let body = "alpha
-beta
-gamma
-";
-    let (text, _, _) = excerpt_around_match(body, 1, "nothing-like-this");
-    assert!(!text.trim().is_empty(), "must fall back to the head of the chunk");
+fn a_query_spanning_two_lines_is_excerpted_where_it_is() {
+    let mut body = String::new();
+    for i in 1..=40 {
+        body.push_str(&format!("filler {i}\n"));
+    }
+    body.push_str("first half\nsecond half\n");
+    for i in 41..=80 {
+        body.push_str(&format!("filler {i}\n"));
+    }
+
+    let (text, start, end) = excerpt_around_match(&body, 1, "first half\nsecond half");
+    assert!(text.contains("first half") && text.contains("second half"), "{text}");
+    assert_eq!((start, end), (38, 45), "three lines of context around lines 41 and 42");
+}
+
+/// The SQL folds ASCII case only, and the excerpt does the same: an ASCII
+/// query in another case still finds its line.
+#[test]
+fn the_excerpt_folds_case_exactly_as_the_search_does() {
+    let (text, _, _) = excerpt_around_match("Caf\u{c9} one\ncafe two\n", 1, "CAFE");
+    assert!(text.contains("cafe two"), "{text}");
 }

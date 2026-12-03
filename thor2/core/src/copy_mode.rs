@@ -178,7 +178,7 @@ pub fn telemetry(db: &Path, kind: &str, mut fields: serde_json::Value) {
     let path = telemetry_path(db);
     if let Some(object) = fields.as_object_mut() {
         object.insert("kind".into(), kind.into());
-        object.insert("at_unix".into(), now_unix().into());
+        object.insert("at_unix".into(), crate::time::now_unix().into());
     }
     let Ok(line) = serde_json::to_string(&fields) else { return };
     if std::fs::metadata(&path).map(|m| m.len() > TELEMETRY_MAX_BYTES).unwrap_or(false) {
@@ -189,17 +189,14 @@ pub fn telemetry(db: &Path, kind: &str, mut fields: serde_json::Value) {
     }
 }
 
-/// The telemetry lines of one kind, oldest first (for a status line and tests).
+/// The telemetry lines of one kind, oldest first (for tests).
+#[cfg(any(test, feature = "test-support"))]
 pub fn telemetry_lines(db: &Path, kind: &str) -> Vec<serde_json::Value> {
     let text = std::fs::read_to_string(telemetry_path(db)).unwrap_or_default();
     text.lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some(kind))
         .collect()
-}
-
-pub fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// Whether a pull is due: the marker names a `repo`, and the last attempt is
@@ -210,6 +207,7 @@ pub fn pull_due(marker: &Marker, now: i64) -> bool {
 
 /// The one plain line a session start says on a copy machine. It also says,
 /// when the last pull failed, that the old copy is still in use.
+#[cfg(any(test, feature = "test-support"))]
 pub fn session_line(marker: &Marker) -> String {
     session_line_with(marker, false)
 }

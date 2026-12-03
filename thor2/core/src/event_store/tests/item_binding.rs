@@ -177,11 +177,6 @@ fn ensure_item_binding_projection_backfills_a_store_that_predates_the_table() {
     );
 }
 
-/// `event_kinds_with_actor` must return the actor column too, in the
-/// same log order as `event_kinds`, and agree with it exactly on kind
-/// and entity_id for the same store - the two must never quietly drift
-/// apart, since `serve::usefulness` folds both over the same log for
-/// related questions (see that crate's own `ASSISTANT_DELIVERY_ACTOR`).
 /// The memo of the by-session reads (`cache_session_reads`) must answer
 /// exactly as the plain queries do - same rows, same order - and must
 /// never serve an answer older than the log: a write moves the tip, and the
@@ -231,6 +226,10 @@ fn the_session_read_memo_answers_as_the_plain_queries_and_follows_the_log() {
     assert_eq!(seqs(memo.events_of_kinds_in_session(&kinds, "s2").unwrap()), vec![2, 8]);
 }
 
+/// `event_kinds_with_actor` must return the actor column too, in the same log
+/// order as `event_kinds`, and agree with it exactly on kind and entity_id for
+/// the same store - the two must never quietly drift apart, since callers fold
+/// both over the same log.
 #[test]
 fn event_kinds_with_actor_agrees_with_event_kinds_and_carries_the_actor_in_log_order() {
     let mut store = EventStore::in_memory().unwrap();
