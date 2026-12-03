@@ -42,14 +42,17 @@ impl Fx {
         self.dir.path().join("thor.db")
     }
     fn kept(&self, what: &str) -> PathBuf {
-        self.dir.path().join(format!("thor.db.{what}.json"))
+        thor_core::sidecar::named_after(&self.db(), &format!(".{what}.json"))
     }
     fn refused(&self, command: &str) -> bool {
         let payload = serde_json::json!({
             "hook_event_name": "PreToolUse", "session_id": SESSION, "cwd": self.dir.path().to_string_lossy(),
             "tool_name": "Bash", "tool_use_id": "toolu_kept", "tool_input": {"command": command},
         });
-        let text = hook::hook(&self.db()).run(payload).stdout_ok();
+        // Its own home folder, so no file a call writes there reaches another test.
+        let home = self.dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let text = hook::hook(&self.db()).home(&home).run(payload).stdout_ok();
         serde_json::from_str::<serde_json::Value>(text.trim()).ok().and_then(|v| v.get("decision").cloned()) == Some(serde_json::json!("block"))
     }
 }

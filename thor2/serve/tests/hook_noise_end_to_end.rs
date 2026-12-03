@@ -1,11 +1,11 @@
-//! FIELD TEST 3, the noise defects, end to end through the
-//! real compiled `serve hook` binary:
+//! What keeps the hook quiet and exact, end to end through the real compiled
+//! `serve hook` binary:
 //!
-//! - D1: one fact put in front of one agent over and over;
-//! - D3: a negated action read as the action, and other parties' messages read
-//!   as the owner's prompts;
-//! - D2: a call that trips several `requires` rules refused one rule at a time;
-//! - D9: where a fact fired, cut at the wrong place.
+//! - a fact is shown to one agent in full once, never over and over;
+//! - a negated action is not read as the action, and other parties' messages
+//!   are not read as the owner's prompts;
+//! - a call that trips several `requires` rules is refused once, naming all of them;
+//! - the place where a fact fired is cut around the file, not at the wrong spot.
 //!
 //! Fixtures are public-bound: neutral names only.
 
@@ -103,11 +103,10 @@ fn served_count(fx: &Fx, id: &str) -> usize {
     store.get_events_by_entity(id).unwrap().iter().filter(|e| e.kind == EventKind::ItemServed).count()
 }
 
-// ------------------------------------------------------------------ D1
+// ---------------------------------------------- one showing per context
 
-/// THE FIELD CASE: one fact shown to one subagent on seventy percent of its
-/// shell calls. One full showing per context, then nothing at all:
-/// no reminder line either.
+/// One fact shown to one subagent over many shell calls: one full showing per
+/// context, then nothing at all, no reminder line either.
 #[test]
 fn one_fact_is_shown_to_one_subagent_in_full_once_then_never() {
     let fx = Fx::new();
@@ -221,7 +220,7 @@ fn near_identical_facts_in_one_block_are_shown_once() {
     assert_eq!(shown, 1, "{ctx}");
 }
 
-// ------------------------------------------------------------------ D3
+// ---------------------------------------------- what counts as the owner
 
 fn moment_rule(id: &str, moment: intent::Action) -> Item {
     let text = match moment {
@@ -280,7 +279,7 @@ fn texts_that_are_not_the_owners_typing_draw_no_facts() {
     assert!(context(&fx.prompt(S1, "please git push the branch")).contains("push-rule"));
 }
 
-// ------------------------------------------------------------------ D2
+// ---------------------------------------------- one refusal for several rules
 
 /// An Agent call that trips two `requires` rules gets ONE refusal naming both.
 #[test]
@@ -317,7 +316,7 @@ fn one_refusal_names_every_requires_rule_the_call_trips() {
     assert!(!blocked(&ok), "{ok}");
 }
 
-// ------------------------------------------------------------------ D9
+// ---------------------------------------------- where a fact fired
 
 /// A long command that names an item's file far from its start: the place kept
 /// is the part around the file, not the first 400 characters.
@@ -343,8 +342,7 @@ fn the_place_an_item_fired_is_cut_around_its_anchor() {
     assert!(trigger.starts_with("..."), "and says it was cut: {trigger}");
 }
 
-/// PRIVACY: the log is append-only, so the owner's prompt text never
-/// goes into it. The place a prompt fired a fact is "(prompt)" and the moment
+/// The log is append-only, so the owner's prompt text never goes into it. The place a prompt fired a fact is "(prompt)" and the moment
 /// that matched.
 #[test]
 fn a_prompt_is_recorded_as_prompt_plus_the_matched_moment_never_its_text() {
@@ -392,9 +390,9 @@ fn a_tool_call_with_no_command_or_file_is_recorded_by_its_tool_name() {
     assert_eq!(model::served::last_trigger(&store, "agent-note").as_deref(), Some("Agent"));
 }
 
-// ------------------------------------------------------------------
+// ---------------------------------------------- prompts and path anchors
 
-/// A fact anchored at the route `/site/dev/` was drawn by the owner's prompt
+/// A fact anchored at the route `/site/dev/` is not drawn by the owner's prompt
 /// word "dev": a bare generic word names no place.
 #[test]
 fn a_bare_generic_word_in_a_prompt_does_not_draw_a_path_anchored_fact() {
@@ -444,7 +442,7 @@ fn a_real_tool_call_on_the_path_still_draws_it() {
 fn a_prompt_that_is_not_the_owners_typing_raises_no_capture_flag() {
     let fx = Fx::new();
     EventStore::new(&fx.db()).unwrap();
-    let marker = fx.dir.path().join("capture-owed.json");
+    let marker = serve::capture::default_marker_path(&fx.db());
     for text in [
         "<cross-session-message from=\"peer\">
 from now on always run the linter first

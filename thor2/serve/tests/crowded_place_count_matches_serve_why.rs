@@ -1,8 +1,8 @@
 //! The start note's crowded-place count and `serve why` count one thing: the
 //! facts that really compete in the block of a call. A fact bound to a PATH
 //! that the command names is in that block too (`ServeInput::add_command`),
-//! so both must count it (field 2026-10: the start note listed 5 facts at a
-//! place, `serve why` 6).
+//! so both must count it (with the path fact left out, the start note lists
+//! one fact fewer at the place than `serve why`).
 
 #[path = "common/register.rs"]
 mod register;
@@ -52,8 +52,8 @@ fn a_path_bound_fact_counts_in_the_crowded_place_and_in_serve_why_alike() {
 
 /// A fact bound to a relative path is read against the project's working copy where it is served
 /// (`scoped_target_matches`): "README.md" is the file at the root, not also "docs/README.md". The
-/// start note's count of a crowded place and doctor's own count read it the same way (they used
-/// the plain suffix rule, which also counted the facts of "docs/README.md").
+/// start note's count of a crowded place and doctor's own count read it the same way, so the
+/// facts of "docs/README.md" are not counted at the root.
 #[test]
 fn a_readme_in_two_folders_is_two_places_in_the_count_as_in_serve_why() {
     let dir = tempfile::tempdir().unwrap();

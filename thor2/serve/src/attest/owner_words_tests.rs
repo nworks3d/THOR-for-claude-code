@@ -4,8 +4,7 @@ fn line(v: serde_json::Value) -> String {
     format!("{v}\n")
 }
 
-/// Field test 2, defect 5: the routine was rewritten after the session
-/// read it, and the Stop never said so.
+/// A routine rewritten after the session read it is named at the Stop.
 #[test]
 fn a_routine_rewritten_after_it_was_read_is_named_and_one_read_since_is_quiet() {
     let dir = tempfile::tempdir().unwrap();
@@ -113,20 +112,6 @@ fn a_one_line_fence_and_an_unclosed_fence_do_not_hide_his_words() {
     assert!(!says_marker(&owner_text(&closed).unwrap(), "go-owner"), "a real block still hides its text");
 }
 
-/// Not run by default: times the backwards read on real transcripts
-/// (THOR_MEASURE_TRANSCRIPTS, paths separated by `;`).
-#[test]
-#[ignore]
-fn measure_the_backwards_read_on_real_transcripts() {
-    for path in std::env::var("THOR_MEASURE_TRANSCRIPTS").unwrap_or_default().split(';').filter(|p| !p.is_empty()) {
-        let began = std::time::Instant::now();
-        let lines = lines_with_owner_messages(Path::new(path), 3);
-        let owners = lines.iter().filter(|l| owner_text(l).is_some()).count();
-        let bytes: usize = lines.iter().map(|l| l.len() + 1).sum();
-        println!("{path}: {} lines, {owners} owner messages, {bytes} bytes read, {:?}", lines.len(), began.elapsed());
-    }
-}
-
 #[test]
 fn the_owners_words_are_found_behind_a_huge_stretch_of_tool_output() {
     let dir = tempfile::tempdir().unwrap();
@@ -142,8 +127,8 @@ fn the_owners_words_are_found_behind_a_huge_stretch_of_tool_output() {
     assert!(says_marker(&words[0], "go-owner"));
 }
 
-/// A write THOR makes itself - here the installer's owner-
-/// approval migration at session start - is made by no tool call. It is
+/// A write THOR makes itself - here the installer's owner-approval migration
+/// at session start - is made by no tool call. It is
 /// never recorded as "written by another program", so it never reads as a
 /// side door.
 #[test]

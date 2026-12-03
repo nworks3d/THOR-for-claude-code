@@ -1,8 +1,8 @@
 //! The `mark` subcommand, proven against the REAL compiled `serve` binary,
-//! not just the library function: running `serve mark <id>` on a decayed
-//! item must cancel its decay, and a real failure (an unopenable store) must
-//! be reported plainly and exit non-zero - `mark` is a human-facing, "write
-//! and declare" command (R5), unlike `hook`'s silent telemetry.
+//! not just the library function: running `serve mark <id>` records a
+//! usefulness mark for the item, and a real failure (an unopenable store) is
+//! reported plainly and exits non-zero. `mark` is a human-facing "write and
+//! declare" command, unlike `hook`'s silent telemetry.
 
 mod common;
 #[path = "common/serve_bin.rs"]
@@ -24,9 +24,7 @@ fn moment_rule(id: &str) -> Item {
         bindings: vec![Binding::Moment(Action::Push)],
         severity: Some(Severity::Irreversible),
         project: None,
-        // Gate ground 11: this tests the mark CLI, not teeth, and a generic
-        // "never <id> without checking first" has no literal to catch.
-        tags: vec![format!("{}a test fixture where 'the same call' is also the legitimate one", model::store::NO_LITERAL_REASON_PREFIX)],
+        tags: vec![],
         expires: None,
         key: None,
         falsifier: Some(format!("{id} turns out to be safe without checking first")),
@@ -34,12 +32,11 @@ fn moment_rule(id: &str) -> Item {
     }
 }
 
+/// The mark command works end to end through the real binary: it writes a
+/// usefulness mark for the item into the log and says so. A mark changes
+/// nothing about what applies, so this pins the write, the confirmation, and
+/// that the rule still applies afterwards.
 #[test]
-/// The mark command must work end to end through the real binary: it writes a
-/// usefulness mark into the log and says so. It no longer changes what applies
-/// - silence stopped removing anything see `serve::decay`'s own
-///   module doc - so this pins the WRITE and the confirmation, and that a mark
-///   never removes anything either.
 fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("store.db");
@@ -54,9 +51,10 @@ fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
         }
     }
 
-    // Sanity: served far past the old threshold, never marked, and it applies.
+    // Served far past the stale threshold and never marked, and it applies.
     {
         let store_handle = EventStore::new(&db_path).unwrap();
+        assert!(!decay::DecayContext::load(&store_handle).was_ever_marked_useful("cli-mark-1"), "no mark exists before the command runs");
         let mut input = ServeInput::default();
         input.add_moment(Action::Push);
         let served = serve::serve(&store_handle, &input);
@@ -75,6 +73,10 @@ fn the_mark_cli_records_a_usefulness_mark_through_the_real_binary() {
     assert!(stdout.contains("cli-mark-1"), "expected confirmation naming the id, got: {stdout}");
 
     let store_handle = EventStore::new(&db_path).unwrap();
+    assert!(
+        decay::DecayContext::load(&store_handle).was_ever_marked_useful("cli-mark-1"),
+        "the log must hold a usefulness mark for cli-mark-1 after the command"
+    );
     let mut input = ServeInput::default();
     input.add_moment(Action::Push);
     let served = serve::serve(&store_handle, &input);

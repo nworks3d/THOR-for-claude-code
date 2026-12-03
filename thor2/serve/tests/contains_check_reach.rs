@@ -1,5 +1,5 @@
-//! Field test 5 (D6): what a contains check really reaches at the hook, so
-//! the words THOR uses for it are true. The real compiled `serve hook`.
+//! What a contains check really reaches at the hook, so the words THOR uses
+//! for it are true. The real compiled `serve hook`.
 //!
 //! A contains check guards writes to ITS OWN check path, and it is looked at
 //! for a write only when the rule carries some file or folder anchor (a path
@@ -72,5 +72,19 @@ fn a_rule_bound_always_is_never_looked_at_for_a_write() {
     let (db, real) = checkout_with_rule(dir.path(), vec![Binding::Always]);
     let watch = real.join("files").join("watch.sh");
     let out = run_hook(&db, &write_payload("s1", &real, &watch, "#!/bin/sh\necho no line here\n"));
+    assert!(!is_block(&out), "a rule with no file or folder anchor reaches no write: {out}");
+}
+
+#[test]
+fn a_rule_bound_to_a_command_is_never_looked_at_for_a_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, real) = checkout_with_rule(
+        dir.path(),
+        vec![Binding::Target { kind: TargetKind::Command, value: "make".to_string() }],
+    );
+    let watch = real.join("files").join("watch.sh");
+    let out = run_hook(&db, &write_payload("s1", &real, &watch, "#!/bin/sh
+echo no line here
+"));
     assert!(!is_block(&out), "a rule with no file or folder anchor reaches no write: {out}");
 }

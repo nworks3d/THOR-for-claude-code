@@ -216,7 +216,7 @@ and an item shared between children is `pub(crate)`.
   - `attest/routine_reread.rs`: whether the evaluation routine file changed after the session read it.
   - `attest/owner_words.rs`: the owner's typed messages and the text that counts as his.
   - `attest/fixture.rs`: transcript fixtures other crates' tests use to make a refusal count.
-  - `attest/tests.rs`, `write_tests.rs`, `clock_tests.rs`, `step_26_tests.rs`: the unit tests.
+  - `attest/tests.rs`, `write_tests.rs`, `clock_tests.rs`, `owner_words_tests.rs`: the unit tests.
 - `serve/src/respond.rs` (children in `serve/src/respond/`): the response guard that watches the assistant's replies.
   - `respond/rulebook.rs`: a rule, the rulebook beside the store, parsing and the text a rule reads.
   - `respond/turn.rs`: the owner's last prompt and the commands and reads of the turn, from a transcript.

@@ -1,14 +1,13 @@
-//! The shipped `checked-claim-needs-evidence` rule against replies from real
-//! sessions: a claim of having checked something is
-//! backed by what the turn itself looked at, not by a path and a line number
-//! the owner's short-answer rule forbids in a reply to him. A claim made with
-//! nothing looked at in the turn is still held.
+//! The shipped `checked-claim-needs-evidence` rule: a claim of having checked
+//! something is backed by what the turn itself looked at, not by a path and a
+//! line number (the short-answer rule forbids those in a reply to the owner).
+//! A claim made with nothing looked at in the turn is still held.
 //!
-//! THE FALSE BLOCK (owner, acme-shop session): "Zelf nagekeken.
+//! The reply used throughout: "Zelf nagekeken.
 //! Dev draait 1.0.151, en ik heb de scripts van de admin-pagina zelf
 //! gecontroleerd: alle drie in orde. Ingelogd heb ik het niet gezien, dus dat
-//! stukje moet jij bevestigen." was held for "no evidence" after the turn had
-//! run curl, git and a node check.
+//! stukje moet jij bevestigen." It is let through after a turn that ran curl,
+//! git and a node check.
 
 use serve::respond::{guard_verdict_in_turn, turn_commands};
 
@@ -54,7 +53,7 @@ fn the_reported_reply_passes_when_the_turn_ran_a_command_or_read_something() {
     }
 }
 
-/// Collect 17b: a look at something the claim does not name backs nothing.
+/// A look at something the claim does not name backs nothing.
 #[test]
 fn the_reported_reply_is_held_when_the_turn_looked_only_at_something_else() {
     for calls in [
