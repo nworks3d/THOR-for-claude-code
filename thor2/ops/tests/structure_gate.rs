@@ -55,11 +55,16 @@ fn walk(dir: &Path, extensions: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The Rust sources of the workspace that belong to the repository: a file git ignores (a local
+/// scratch or evaluation folder) is not the code this gate guards.
 fn rust_sources() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    walk(&workspace(), &["rs"], &mut out);
+    let workspace = workspace();
+    let mut out: Vec<PathBuf> = text_files()
+        .into_iter()
+        .filter(|p| p.starts_with(&workspace) && p.extension().and_then(|e| e.to_str()) == Some("rs"))
+        .collect();
     out.sort();
-    assert!(out.iter().any(|p| p.ends_with("ops/tests/structure_gate.rs")), "the walker found no Rust sources under {}", workspace().display());
+    assert!(out.iter().any(|p| p.ends_with("ops/tests/structure_gate.rs")), "the walker found no Rust sources under {}", workspace.display());
     out
 }
 
@@ -68,11 +73,12 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
-/// The text files of the repository: what git tracks, else every such file on disk.
+/// The text files of the repository: what git tracks plus new files it does not ignore, else
+/// every such file on disk.
 fn text_files() -> Vec<PathBuf> {
     let extensions = ["rs", "md", "ps1", "sh", "toml", "json"];
     let mut command = std::process::Command::new("git");
-    command.arg("ls-files").current_dir(repo_root());
+    command.args(["ls-files", "--cached", "--others", "--exclude-standard"]).current_dir(repo_root());
     thor_core::process::without_console_window(&mut command);
     if let Ok(output) = command.output() {
         if output.status.success() {
