@@ -119,7 +119,7 @@ fn has_commit_dry_run_flag(after_commit: &[String]) -> bool {
 /// Whether `word` is spelled as a PowerShell cmdlet (Verb-Noun, such as
 /// `Remove-Item`): the only kind of command whose `-WhatIf` is a dry run. A
 /// program like `git` or `gh` has no such flag, so there it is just a word.
-fn is_cmdlet_name(word: &str) -> bool {
+pub fn is_cmdlet_name(word: &str) -> bool {
     let mut parts = word.split('-');
     let (Some(verb), Some(noun), None) = (parts.next(), parts.next(), parts.next()) else { return false };
     let plain = |p: &str| p.len() >= 2 && p.chars().all(|c| c.is_ascii_alphabetic());

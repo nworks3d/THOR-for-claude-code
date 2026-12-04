@@ -239,6 +239,13 @@ pub fn has_mistakes_line(text: &str) -> bool {
     text.lines().any(|l| after_marker(l, "MISTAKES:").is_some())
 }
 
+/// The first line of `text` that holds `MISTAKES:` but does not start with it (a number or
+/// other words stand in front, as in `5. MISTAKES:`). Only meaningful when
+/// `has_mistakes_line` is false: it names the line the refusal should point at.
+pub fn misplaced_mistakes_line(text: &str) -> Option<&str> {
+    text.lines().find(|l| l.contains("MISTAKES:") && after_marker(l, "MISTAKES:").is_none())
+}
+
 /// What one `THOR-CHANGE:` line of an evaluation report says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThorChangeLine {

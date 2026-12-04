@@ -161,6 +161,8 @@ fn the_report_is_held_until_the_print_command_is_in_the_transcript() {
     let no_line = file(&mut fx, &start, "eval-demo-1").unwrap_err().to_string();
     assert!(no_line.contains("`MISTAKES:`") && no_line.contains("MISTAKES: none"), "{no_line}");
     assert!(model::store::show(&fx.store, "eval-demo-1").is_err(), "nothing was written");
+    let numbered = file_text(&mut fx, &start, "eval-demo-1", Some("TLDR.\n5. MISTAKES:\n- a one-off")).unwrap_err().to_string();
+    assert!(numbered.contains("`5. MISTAKES:`") && numbered.contains("remove what stands before `MISTAKES:`"), "{numbered}");
     file_text(&mut fx, &start, "eval-demo-1", Some("TLDR.
 MISTAKES:
 - deleted without asking: rule kept-wish")).expect("the print is on record and the line is there");

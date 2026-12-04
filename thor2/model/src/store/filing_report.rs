@@ -248,14 +248,21 @@ pub(super) fn check_evaluation_report_filing(store: &EventStore, item: &Item, ct
             ));
         }
         if !has_mistakes_line(&item.text) {
-            missing.push(
+            let misplaced = misplaced_mistakes_line(&item.text).map_or(String::new(), |l| {
+                format!(
+                    ". The line `{}` holds `MISTAKES:` but something stands before it: remove what stands before `MISTAKES:` \
+                     (a number such as `5.`, a word, a heading mark) so the line begins with `MISTAKES:`",
+                    l.trim()
+                )
+            });
+            missing.push(format!(
                 "this evaluation's frozen list of what the owner said is not empty, so the report's own text must hold a line \
-                 that starts with `MISTAKES:`. Add it: under it one line per mistake (where the owner had to correct you, say \
-                 something twice or have something undone), each with what it was and the id of the rule that now prevents it, \
-                 or one sentence on why it needs none (a one-off). With nothing found, write `MISTAKES: none`. THOR checks \
-                 that the line is there, not what it says"
-                    .to_string(),
-            );
+                 that starts with `MISTAKES:` (the exact form: a line whose first characters are `MISTAKES:`, with no number \
+                 or other word before it; a list dash or a heading mark is tolerated). Add it: under it one line per mistake \
+                 (where the owner had to correct you, say something twice or have something undone), each with what it was \
+                 and the id of the rule that now prevents it, or one sentence on why it needs none (a one-off). With nothing \
+                 found, write `MISTAKES: none`. THOR checks that the line is there, not what it says{misplaced}"
+            ));
         }
     }
 

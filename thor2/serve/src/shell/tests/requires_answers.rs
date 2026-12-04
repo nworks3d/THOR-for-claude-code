@@ -162,3 +162,22 @@ fn the_absolute_path_answer_needs_no_naming_in_the_rules_text() {
     let unnamed = model::gate::unnamed_literals(&items[0].item);
     assert_eq!(unnamed, vec!["scratchpad".to_string()]);
 }
+
+/// A flag answer is found anywhere after the trigger in the same segment: after
+/// another flag's value, as the last flag, with its value. A different segment
+/// (`;`, `|`) answers nothing.
+#[test]
+fn a_flag_answer_is_found_anywhere_in_the_triggers_segment() {
+    let items = rule(&["Set-Content"], Check::Requires { when: "Set-Content".to_string(), required: s(&["-Encoding"]), exempt: Vec::new() });
+    let refused = |c: &str| absent_guard::find_requires_violation(&items, "PowerShell", Some(c), c).is_some();
+    assert!(!refused("Set-Content -Path x.txt -Value 'a' -Encoding ascii"));
+    assert!(!refused("Set-Content -Encoding ascii -Path x.txt -Value 'a'"));
+    assert!(!refused("Set-Content x.txt 'a b c' -Force -Encoding ascii"));
+    assert!(!refused("Set-Content -Path x.txt -Value 'a' -encoding ascii"));
+    assert!(!refused("Set-Content -Path x.txt -Value 'a' -Encoding"));
+    assert!(refused("Set-Content -Path x.txt -Value 'a'"));
+    assert!(refused("Set-Content -Path x.txt -Value 'a'; Get-Content -Encoding ascii y.txt"));
+    assert!(refused("Get-Content y.txt | Set-Content x.txt; Out-File -Encoding ascii z.txt"));
+    assert!(refused("Out-File -Encoding ascii z.txt; Get-Content y.txt | Set-Content x.txt"));
+}
+
