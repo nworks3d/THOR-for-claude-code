@@ -31,6 +31,16 @@ fn thor_change_line_needs_three_fields() {
 }
 
 #[test]
+fn numbered_mistakes_line_is_named_in_the_refusal_text() {
+    assert!(has_mistakes_line("MISTAKES: none") && has_mistakes_line("- MISTAKES:"));
+    let numbered = "intro\n5. MISTAKES:\n- a one-off";
+    assert!(!has_mistakes_line(numbered), "a number before MISTAKES: stays refused");
+    assert_eq!(misplaced_mistakes_line(numbered), Some("5. MISTAKES:"));
+    assert_eq!(misplaced_mistakes_line("MISTAKES: none"), None);
+    assert_eq!(misplaced_mistakes_line("no marker"), None);
+}
+
+#[test]
 fn none_is_accepted() {
     assert_eq!(thor_change_lines("THOR-CHANGE: none"), vec![ThorChangeLine::None]);
     assert_eq!(thor_change_lines("- `THOR-CHANGE: None`"), vec![ThorChangeLine::None]);

@@ -68,7 +68,14 @@ pub fn refuses_call(id: &str, item: &Item, command: &str, root: &Path) -> bool {
 pub fn refuses_call_among(id: &str, item: &Item, command: &str, root: &Path, known: &[String]) -> bool {
     let mut item = item.clone();
     item.id = id.to_string();
-    Alone::of(&item, known).is_some_and(|alone| alone.refuses(&bash(command), root))
+    // A recorded call carries no tool name. A rule anchored to a cmdlet (`Set-Content`)
+    // watches PowerShell, so its call is read in that dialect: read as `sh`, a
+    // parenthesised argument cut the command in two and the flag after it was "missing".
+    let powershell_rule = command_anchor(&item.bindings)
+        .and_then(|a| a.split_whitespace().next())
+        .is_some_and(shell::is_cmdlet_name);
+    let call = if powershell_rule { powershell(command) } else { bash(command) };
+    Alone::of(&item, known).is_some_and(|alone| alone.refuses(&call, root))
 }
 
 /// Every project the store holds a live item of: what the hook calls "a known

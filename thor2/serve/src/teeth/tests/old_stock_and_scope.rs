@@ -305,6 +305,22 @@ fn a_call_run_in_another_known_projects_folder_is_not_refused_by_this_projects_r
     );
 }
 
+/// A recorded PowerShell call is replayed in PowerShell: read as `sh`, the
+/// parenthesised argument of `Set-Content ... -Value ("a" + "b") -Encoding ascii`
+/// cut the command in two and the flag after it counted as missing.
+#[test]
+fn a_recorded_cmdlet_call_is_replayed_in_powershell() {
+    let encoding = Some(Check::Requires { when: "Set-Content".to_string(), required: vec!["-Encoding".to_string()], exempt: Vec::new() });
+    let item = rule("set-content-names-an-encoding", "Set-Content names its -Encoding.", vec![command("Set-Content")], encoding, None);
+    let root = std::env::temp_dir();
+    let refused = |c: &str| refuses_call("set-content-names-an-encoding", &item, c, &root);
+    assert!(!refused("Set-Content -Path x.txt -Value 'a' -Encoding ascii"));
+    assert!(!refused("Set-Content -Path x.txt -Value (\"a\" + \"b\") -Encoding ascii"));
+    assert!(!refused("Set-Content x.txt @('a','b') -Encoding ascii"));
+    assert!(refused("Set-Content -Path x.txt -Value (\"a\" + \"b\")"));
+    assert!(refused("Set-Content -Path x.txt -Value 'a'; Get-Content -Encoding ascii y.txt"));
+}
+
 #[test]
 fn the_trials_replay_does_not_count_calls_made_in_other_known_projects() {
     let mut fx = Fx::new();
