@@ -185,14 +185,11 @@ fn a_paid_debt_skips_the_judge_call_entirely() {
     assert!(!sentinel.exists(), "a paid debt must skip the judge call entirely, saving the round trip");
 }
 
-/// Points the judge at a command that prints the file `answer` byte for byte: `cat` on a Unix
-/// system, `type` of `cmd` on Windows. `fake_judge` only prints text, so a raw byte answer needs
-/// another command; both read nothing from stdin and are not killed by the timeout.
+/// A judge that answers with the exact bytes of `answer`. It is `fake_judge`, which reads its
+/// prompt first: a plain `cat` never reads stdin and can exit before the prompt is written, and
+/// that broken pipe is "no verdict", so the control below would hold only by timing.
 fn file_judge_config(dir: &Path, answer: &Path) {
-    let (command, args): (&str, Vec<&str>) =
-        if cfg!(windows) { ("cmd", vec!["/c", "type", answer.to_str().unwrap()]) } else { ("cat", vec![answer.to_str().unwrap()]) };
-    let config = serde_json::json!({ "command": command, "args": args, "timeout_ms": 5000 });
-    std::fs::write(dir.join("guard-judge-config.json"), config.to_string()).unwrap();
+    judge_config(dir, &["file", answer.to_str().unwrap()], 5000);
 }
 
 /// A judge whose answer is a perfectly readable BLOCK verdict but carries one byte that is not

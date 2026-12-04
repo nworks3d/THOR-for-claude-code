@@ -71,6 +71,7 @@ const PROGRAM_LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs
 
 /// What a PowerShell script printed, or why it could not be read: PowerShell not starting, taking
 /// longer than `limit`, or ending with an error. A failure is never an empty answer.
+#[cfg(windows)]
 pub(crate) fn powershell_text(script: &str, limit: std::time::Duration) -> Result<String, String> {
     let mut command = std::process::Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);

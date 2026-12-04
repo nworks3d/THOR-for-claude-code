@@ -14,6 +14,7 @@
 //!   warn <citation words...> -> "VERDICT: WARN\nJUSTIFICATION: <citation>"
 //!   allow -> "VERDICT: ALLOW\nJUSTIFICATION: nothing stood out"
 //!   garbage -> output that does not parse as a verdict at all
+//!   file <path> -> writes the raw bytes of `<path>` to stdout, unchanged
 //!   sleep <ms> <mode...> -> sleeps `ms` milliseconds, THEN behaves like <mode...>
 //!   sentinel <path> <mode...> -> writes a marker file at `<path>` (proof this
 //!                                      command was actually invoked), then behaves
@@ -159,6 +160,11 @@ fn run(args: &[String]) {
         }
         "garbage" => {
             println!("this is not a verdict line at all");
+        }
+        "file" => {
+            let path = args.get(1).expect("file mode needs a path");
+            let bytes = std::fs::read(path).expect("file mode could not read its answer file");
+            std::io::stdout().write_all(&bytes).expect("write the answer to stdout");
         }
         other => {
             eprintln!("fake_judge: unknown mode '{other}'");

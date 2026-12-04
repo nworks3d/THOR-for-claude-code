@@ -93,7 +93,10 @@ fn drain(f: &Fixture) -> (bool, String) {
         .env("THOR_SYNC_TOKEN", TOKEN)
         .output()
         .expect("run sync drain");
-    (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string())
+    // stderr too: a drain that fails says why there, and an assertion that shows only stdout
+    // shows nothing.
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), said)
 }
 
 fn counted(f: &Fixture) -> Option<String> {
