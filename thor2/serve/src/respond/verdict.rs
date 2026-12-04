@@ -274,7 +274,7 @@ fn evaluate_opt_in_checked(
             let detail = crate::reply_breach::detail(
                 &rule.base.id,
                 rule.base.min_chars,
-                haystack_lower.chars().count(),
+                crate::respond::visible_chars(haystack_lower),
                 short.as_deref().unwrap_or(&reminder[..*said_len]),
             );
             out.push(Fired { tier: rule.tier, next_prompt: true, text: detail });

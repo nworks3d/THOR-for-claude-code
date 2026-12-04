@@ -140,3 +140,18 @@ fn the_example_rulebook_holds_only_what_would_mislead() {
     assert_eq!(mode("checked-claim-needs-evidence"), Hold);
     assert_eq!(mode("absolute-verification-claim"), Hold);
 }
+
+/// The length the line reports is the one the limit was judged on: the address of a markdown link
+/// is not read, so it is not counted.
+#[test]
+fn the_reported_length_is_the_visible_one() {
+    use serve::respond::{guard_verdict, haystack, visible_chars};
+    let reply = format!("{}[a link](https://example.test/{})", "word ".repeat(210), "p".repeat(400));
+    let hay = haystack(&reply).to_lowercase();
+    let (visible, raw) = (visible_chars(&hay), hay.chars().count());
+    assert!(visible > 1000 && raw > visible + 300, "{visible} {raw}");
+    let verdict = guard_verdict(Some(&rulebook(r#""on_break":"next_prompt","#)), &reply, "", false, None);
+    let line = verdict.next_prompt_reason.expect("the answer is over the limit");
+    assert!(line.contains(&format!("it was {visible} characters")), "{line}");
+    assert!(!line.contains(&format!("it was {raw} characters")), "{line}");
+}
