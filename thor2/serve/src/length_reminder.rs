@@ -40,8 +40,9 @@ pub fn rule_of(rulebook_text: &str) -> Option<(usize, bool)> {
 /// (or never blocks) does not threaten a hold that will not come.
 pub fn text(limit: usize, holds: bool) -> String {
     let mut line = format!(
-        "[THOR] Keep this answer under {limit} characters, the outcome first, unless the question really needs more, \
-         and then as short as possible. A list or overview the person asked for in this message may be longer."
+        "[THOR] Outcome first, then stop: no run-up, no restating, nothing twice, nothing unasked. Keep this answer \
+         under {limit} characters unless the question really needs more. A list or overview the person asked for in \
+         this message may be longer."
     );
     if holds {
         line.push_str(" A longer answer is held and has to be written again.");
@@ -94,7 +95,7 @@ mod tests {
         assert_eq!(rule_of(&RULEBOOK.replace("\"block\"", "\"warn\"")), Some((1000, false)), "a warn-tier rule never holds");
         let (_dir, db) = store_with(Some(&next));
         let said = for_prompt(&db).unwrap();
-        assert!(said.contains("unless the question really needs more, and then as short as possible"), "{said}");
+        assert!(said.contains("no run-up, no restating, nothing twice, nothing unasked") && said.contains("unless the question really needs more"), "{said}");
         assert!(!said.contains("held") && !said.contains("again"), "{said}");
         let (_dir2, db2) = store_with(Some(RULEBOOK));
         let held = for_prompt(&db2).unwrap();

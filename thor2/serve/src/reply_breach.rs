@@ -42,7 +42,9 @@ type Lines = BTreeMap<String, Entry>;
 /// answer was against its limit, any other rule says its own (short) reminder.
 pub fn detail(rule_id: &str, min_chars: usize, chars: usize, said: &str) -> String {
     if rule_id == crate::length_reminder::RULE_ID && min_chars > 0 {
-        return format!("it was {chars} characters; the limit is {min_chars} unless the question really needs more");
+        return format!(
+            "it was {chars} characters; the limit is {min_chars} unless the question really needs more; cut the run-up, the restating and what was not asked"
+        );
     }
     said.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
 }
@@ -97,7 +99,7 @@ mod tests {
     fn the_length_rule_says_how_long_and_other_rules_say_their_own_words() {
         assert_eq!(
             detail("answer-is-too-long", 1000, 1430, "ignored"),
-            "it was 1430 characters; the limit is 1000 unless the question really needs more"
+            "it was 1430 characters; the limit is 1000 unless the question really needs more; cut the run-up, the restating and what was not asked"
         );
         assert_eq!(detail("other", 600, 900, "Open with  a TLDR.\n"), "Open with a TLDR");
         assert_eq!(line(&[]), None);
