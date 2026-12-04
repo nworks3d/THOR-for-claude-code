@@ -209,7 +209,7 @@ fn evaluate_opt_in_checked(
     is_subagent: bool,
     evidence: Option<(&str, &EvidenceLookup)>,
     turn_commands: &[String],
-) -> Vec<(Tier, String)> {
+) -> Vec<Fired> {
     let prompt_lower = prompt.to_lowercase();
     let prompt_lower = prompt_lower.as_str();
     let checked: std::cell::OnceCell<Option<CheckedEvidence>> = std::cell::OnceCell::new();
@@ -264,9 +264,24 @@ fn evaluate_opt_in_checked(
     // Two rules of one tier on one reply: each says its requirement once, in its
     // short form, and the tail is said once. A rule without a short
     // form keeps its full reminder.
-    let mut out: Vec<(Tier, String)> = Vec::new();
+    let mut out: Vec<Fired> = Vec::new();
+    let said_next = |r: &OptInRule| r.tier == Tier::Block && r.on_break == OnBreak::NextPrompt;
     for (i, (rule, reminder, said_len)) in fired.iter().enumerate() {
-        let together = fired.iter().filter(|(o, _, _)| o.tier == rule.tier).count() > 1;
+        // A rule that is only said at the next prompt never holds, so it is not part of the
+        // hold's short forms or tail; it says what broke.
+        if said_next(rule) {
+            let short = rule.short_reminder.as_deref().map(|s| with_owner_request(&without_internal_ids(s), rule, prompt));
+            let detail = crate::reply_breach::detail(
+                &rule.base.id,
+                rule.base.min_chars,
+                haystack_lower.chars().count(),
+                short.as_deref().unwrap_or(&reminder[..*said_len]),
+            );
+            out.push(Fired { tier: rule.tier, next_prompt: true, text: detail });
+            continue;
+        }
+        let same_way = |o: &OptInRule| o.tier == rule.tier && !said_next(o);
+        let together = fired.iter().filter(|(o, _, _)| same_way(o)).count() > 1;
         let text = match (&rule.short_reminder, together) {
             (Some(short), true) => {
                 let short = with_owner_request(&without_internal_ids(short), rule, prompt);
@@ -275,13 +290,22 @@ fn evaluate_opt_in_checked(
             }
             _ => reminder.clone(),
         };
-        out.push((rule.tier, text));
-        let last_of_tier = !fired[i + 1..].iter().any(|(o, _, _)| o.tier == rule.tier);
+        out.push(Fired { tier: rule.tier, next_prompt: false, text });
+        let last_of_tier = !fired[i + 1..].iter().any(|(o, _, _)| same_way(o));
         if together && last_of_tier {
-            out.push((rule.tier, COMBINED_HOLD_TAIL.to_string()));
+            out.push(Fired { tier: rule.tier, next_prompt: false, text: COMBINED_HOLD_TAIL.to_string() });
         }
     }
     out
+}
+
+/// One rule that fired on a reply, as `evaluate_opt_in_checked` hands it on. `next_prompt` marks a
+/// BLOCK-tier rule whose `on_break` is `NextPrompt`: its `text` is then what broke
+/// (`reply_breach::detail`), not a reminder to write the answer again.
+struct Fired {
+    tier: Tier,
+    next_prompt: bool,
+    text: String,
 }
 
 /// Commands that check something: a syntax check, a test run, a build check, a diff. A command
@@ -313,6 +337,10 @@ pub struct GuardVerdict {
     /// section's own doc comment for what still has to change elsewhere
     /// before this can reach the owner without blocking.
     pub warn_reason: Option<String>,
+    /// What broke, built from BLOCK-tier rules whose `on_break` is `next_prompt` (see `OnBreak`):
+    /// the whole line for the assistant's next prompt (`reply_breach::line`). Never a reason to hold
+    /// the turn and never shown at Stop; the caller records it beside the store.
+    pub next_prompt_reason: Option<String>,
 }
 
 /// `block_reason`'s richer sibling: same fail-open stance (no rulebook, or
@@ -357,17 +385,23 @@ pub fn guard_verdict_in_turn(
 ) -> GuardVerdict {
     let rules = rulebook_text.map(parse_opt_in_rules).unwrap_or_default();
     if rules.is_empty() {
-        return GuardVerdict { block_reason: None, warn_reason: None };
+        return GuardVerdict { block_reason: None, warn_reason: None, next_prompt_reason: None };
     }
     let fired =
         evaluate_opt_in_checked(&rules, &haystack(message), last_user_prompt, is_subagent, evidence.map(|e| (message, e)), turn_commands);
     let format_tier = |tier: Tier| -> Option<String> {
-        let reasons: Vec<&str> = fired.iter().filter(|(t, _)| *t == tier).map(|(_, r)| r.as_str()).collect();
+        let reasons: Vec<&str> =
+            fired.iter().filter(|f| f.tier == tier && !f.next_prompt).map(|f| f.text.as_str()).collect();
         if reasons.is_empty() {
             None
         } else {
             Some(format!("[THOR] {}", reasons.join("  ||  ")))
         }
     };
-    GuardVerdict { block_reason: format_tier(Tier::Block), warn_reason: format_tier(Tier::Warn) }
+    let broke: Vec<&str> = fired.iter().filter(|f| f.next_prompt).map(|f| f.text.as_str()).collect();
+    GuardVerdict {
+        block_reason: format_tier(Tier::Block),
+        warn_reason: format_tier(Tier::Warn),
+        next_prompt_reason: crate::reply_breach::line(&broke),
+    }
 }

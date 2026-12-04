@@ -98,10 +98,20 @@ pub(crate) fn hook_once(db_path: &Path, payload_text: Option<String>, actor: &st
             // is written. Left out when the prompt already carries a long block.
             let length_line =
                 (owner_typed && in_front < BUG_NUDGE_ROOM_BYTES).then(|| serve::length_reminder::for_prompt(db_path)).flatten();
-            if waiting.is_empty() && bug_nudge.is_none() && length_line.is_none() && handback.is_none() {
+            // A BREACH SAID NOW, NOT HELD THEN (`serve::reply_breach`): a rule with `on_break:
+            // next_prompt` held nothing at the last Stop; its line is handed over once, on the
+            // next prompt the owner typed.
+            let breach_line = owner_typed.then(|| serve::reply_breach::take(db_path, &session_id)).flatten();
+            if waiting.is_empty() && bug_nudge.is_none() && length_line.is_none() && handback.is_none() && breach_line.is_none() {
                 return out;
             }
             let mut notes = handback.unwrap_or_default();
+            if let Some(line) = breach_line {
+                if !notes.is_empty() {
+                    notes.push_str("\n\n");
+                }
+                notes.push_str(&line);
+            }
             if !waiting.is_empty() {
                 if !notes.is_empty() {
                     notes.push_str("\n\n");

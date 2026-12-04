@@ -657,6 +657,12 @@ rule is one entry with:
   cannot be read: the rule applies as ever.
 - `tier` - `block` holds the reply back until it is fixed; `warn` only
   leaves a note behind. Every rule seeded here is `block`.
+- `on_break` - what a `block` rule does when a reply breaks it. `hold` (also
+  when the field is left out) holds the turn and the answer is written again.
+  `next_prompt` holds nothing: the breach is said once, in one line, at the
+  session's next prompt, so the owner does not read the same answer twice.
+  The seeded file uses it for the length and the plain form rules, and `hold`
+  for the two rules about claims of having checked.
 - `owner_reading_only` - `true` marks a rule about how a reply reads to the
   owner (its length, a summary first, a tone), not about whether the agent
   told the truth. Such a rule steps aside for an agent's reply, which the

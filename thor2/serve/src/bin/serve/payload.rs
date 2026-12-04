@@ -90,9 +90,24 @@ pub(crate) fn record_reply_in_corpus(
         return;
     }
     let cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or_default();
-    let said = verdict.block_reason.as_deref().or(verdict.warn_reason.as_deref()).unwrap_or_default();
-    let row = serve::corpus::reply_row(&serve::corpus::ReplyJudged { t: time::now_unix(), session: session_id, subagent: payload_is_from_a_subagent(payload), owner_reads: payload_says_the_owner_reads_the_answer(payload), cwd, reply: msg, prompt: last_prompt, commands, held: verdict.block_reason.is_some(), warn: verdict.warn_reason.is_some(), why: said });
+    let said = verdict.block_reason.as_deref().or(verdict.warn_reason.as_deref()).or(verdict.next_prompt_reason.as_deref()).unwrap_or_default();
+    let row = serve::corpus::reply_row(&serve::corpus::ReplyJudged { t: time::now_unix(), session: session_id, subagent: payload_is_from_a_subagent(payload), owner_reads: payload_says_the_owner_reads_the_answer(payload), cwd, reply: msg, prompt: last_prompt, commands, held: verdict.block_reason.is_some(), warn: verdict.warn_reason.is_some() || verdict.next_prompt_reason.is_some(), why: said });
     serve::corpus::record_reply(db_path, &row);
+}
+
+/// A breach of a rule that is said at the next prompt (`on_break: next_prompt`) holds nothing now:
+/// the line waits for the session's next prompt (`serve::reply_breach`). Never for a subagent, whose
+/// session shares its main session's id, and never on a run that records nothing.
+pub(crate) fn say_breach_at_next_prompt(
+    db_path: &Path,
+    session_id: &str,
+    verdict: &respond::GuardVerdict,
+    is_subagent: bool,
+    no_record: bool,
+) {
+    if let (Some(line), false, false) = (&verdict.next_prompt_reason, is_subagent, no_record) {
+        serve::reply_breach::record(db_path, session_id, line);
+    }
 }
 
 /// The transcript the payload names, read at most ONCE per Stop however many

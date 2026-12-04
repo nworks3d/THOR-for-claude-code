@@ -218,9 +218,11 @@ Words used once, in plain language:
 ### A11. It writes a reply rulebook with six rules
 - What: guard-response-rulebook.json beside the memory, only if none exists. The six: open result-like
   replies (md5, commit, test result...) with a plain summary (from 600 characters), do not ask the user to check what you can check
-  yourself, no reflexive disclaimers, answers over 1000 characters are held back and shortened, and a
+  yourself, no reflexive disclaimers, an answer over 1000 characters (unless the question really needs more) is
+  said once at your next prompt, and a
   claim of "checked" needs a real look this turn, and a claim that EVERYTHING was checked ("alles nagekeken",
-  "everything checks out") is held unless it says what it covered. All six block when they fire (no tier means block).
+  "everything checks out") is held unless it says what it covered. All six are block tier (no tier means block);
+  the last two hold the turn, the other four hold nothing and are said once at the next prompt (`on_break`).
 - Why: so the end-of-reply check has something to check from the first session instead of silently
   checking nothing. The content is a neutral example, not the user's choice.
 - Language (first-session item 8, opt-in): nothing about language is checked until the owner names one
@@ -666,11 +668,13 @@ remembers per session how far it has looked, so a long conversation does not mak
 - Refuse or change: only for the session's own writes; no override.
 
 ### C4. A reply that breaks a reply rule (answer guard)
-- What: after each reply, a text check against guard-response-rulebook.json; if a rule fires, the
-  assistant is nudged to fix the reply before it goes out. A rule may be block or warn.
-- Why: so untidy replies are fixed before you read them. Rules about "how a reply reads" step aside for a
-  subagent's reply, which you do not read.
-- You notice: the assistant shortens or adds evidence; the length hold quotes your own request back so every item you asked for is kept.
+- What: after each reply, a text check against guard-response-rulebook.json. A rule may be block or warn.
+  A block rule either holds the turn so the reply is written again (`on_break` "hold", the default), or holds
+  nothing and is said once, in one line, at your next prompt (`on_break` "next_prompt"): the reply is already
+  on your screen when the check runs, so a hold makes you read the answer twice.
+- Why: so claims that would mislead are fixed at once, and untidy replies do not repeat. Rules about "how a
+  reply reads" step aside for a subagent's reply, which you do not read.
+- You notice: the assistant adds evidence or, after a long answer, keeps the next one short; the length hold, where a rulebook still has one, quotes your own request back so every item you asked for is kept.
 - Refuse or change: edit or delete entries; a malformed rulebook blocks nothing (fails open).
 
 ### C5. The evaluation: when it is asked and how often
@@ -1231,7 +1235,7 @@ remembers per session how far it has looked, so a long conversation does not mak
 - Why: the content is a neutral example.
 - You notice: replies stop being held, or are held differently.
 - Refuse or change: edit the reminder, delete an entry, delete the file. Optional fields (min_chars, none_of,
-  tier warn or block, owner_reading_only...) are listed in thor2/README.md:475-549.
+  tier warn or block, on_break hold or next_prompt, owner_reading_only...) are listed in thor2/README.md:475-549.
 
 ### F3. The capture guard
 - What: guard-capture-mode.json beside the memory: "off", "self" (default) or "judge". guard-capture-
