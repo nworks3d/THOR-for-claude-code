@@ -17,6 +17,22 @@ fn hold_lock_as_another_run(repo: &Path) -> std::fs::File {
     file
 }
 
+/// True once the folder's run lock can be taken, waiting up to ten seconds for
+/// it. A test runs next to other tests that start `git`: a child that is
+/// between fork and exec still holds a copy of every open file, this lock's
+/// included, and lets go of it at its exec. So a lock that was just released
+/// can read as held for a moment; it never does outside tests, which run one
+/// backup at a time.
+fn lock_frees_up(repo: &Path) -> bool {
+    for _ in 0..200 {
+        if matches!(take_run_lock(repo), RunLock::Taken(_)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
 #[test]
 fn a_backup_started_while_another_runs_does_nothing_and_does_not_fail() {
     let fx = make_git_fixture();
@@ -33,6 +49,7 @@ fn a_backup_started_while_another_runs_does_nothing_and_does_not_fail() {
     assert!(!fx.work.join("thor2").exists(), "nothing was exported while another run held the folder");
 
     drop(other);
+    assert!(lock_frees_up(&fx.work), "the lock was let go of");
     let out = backup_to_repo(&store, &fx.work, "thor2", true).unwrap().to_string();
     assert!(out.starts_with("pushed thor2 backup"), "{out}");
 }
@@ -70,5 +87,5 @@ fn a_failed_run_still_lets_go_of_the_lock() {
 
     assert!(backup_to_repo(&store, &fx.work, "thor2", true).is_err());
 
-    assert!(matches!(take_run_lock(&fx.work), RunLock::Taken(_)), "the next run must not find a lock a failure left");
+    assert!(lock_frees_up(&fx.work), "the next run must not find a lock a failure left");
 }
