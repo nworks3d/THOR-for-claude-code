@@ -75,14 +75,21 @@ pub fn host_port(url: &str) -> Option<(String, u16)> {
     (!host.is_empty()).then(|| (host.to_string(), port))
 }
 
-/// Whether a TCP connection to `host:port` succeeds within `limit` in total.
+/// Whether a TCP connection to `host:port` succeeds within `limit` in total. A connection whose
+/// own address is the one it reached is not an answer: on Linux a connect to a free local port can
+/// pick that very port as its source and connect to itself.
 pub fn answers(host: &str, port: u16, limit: Duration) -> bool {
     let host = host.to_string();
     crate::work_folders::within(limit, move || {
         let Ok(addrs) = (host.as_str(), port).to_socket_addrs() else { return false };
-        addrs.into_iter().any(|addr| TcpStream::connect_timeout(&addr, CONNECT_LIMIT).is_ok())
+        addrs.into_iter().any(|addr| TcpStream::connect_timeout(&addr, CONNECT_LIMIT).is_ok_and(|s| !is_self_connect(&s)))
     })
     .unwrap_or(false)
+}
+
+/// Whether `stream` is connected to itself (TCP simultaneous open on a free local port).
+pub fn is_self_connect(stream: &TcpStream) -> bool {
+    matches!((stream.local_addr(), stream.peer_addr()), (Ok(local), Ok(peer)) if local == peer)
 }
 
 /// The host the copy is on, when it is known and does NOT answer.
@@ -146,6 +153,13 @@ mod tests {
         // A hang guard only: the check is abandoned after REACH_LIMIT, so this is generous.
         assert!(started.elapsed() < Duration::from_secs(10), "waited {:?}", started.elapsed());
         assert!(line.contains("127.0.0.1") && line.contains("does not answer"), "{line}");
+    }
+
+    #[test]
+    fn a_connection_to_a_listener_is_not_a_self_connect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!is_self_connect(&stream), "a real listener on the other end is an answer");
     }
 
     #[test]

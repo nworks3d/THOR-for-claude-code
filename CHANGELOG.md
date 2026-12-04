@@ -6,6 +6,7 @@ What changed in each release, newest first. The release workflow copies the sect
 
 What changed: Searching is less cluttered, a Report that hides an owner decision is pointed out, and every weekly check now says what it would change about THOR itself.
 
+- **A copy on another machine that is switched off is no longer reported as answering on Linux in a rare case.**
 - **Upgrading no longer sets aside the record of rules watched during a turn as damaged.** The file written by the previous build was valid, only in an older shape, so every upgrade moved it aside and doctor reported a problem. THOR now reads it, drops the few old entries it cannot use and keeps the rest.
 - **The end of a turn no longer waits for the weekly check to be prepared.** When a check was due, the turn end did all the preparing itself, which took seconds and sometimes over thirty. A background program now does it: the turn end says in one line that the check is being prepared, and the next turn end shows what is to be done. A background program also no longer keeps the turn end open on Windows until it finishes.
 - **A weekly check that took too long now finishes.** When the first part of a check could not finish inside one end of a turn, it was started over at every turn and never showed its lists. THOR now hands the rest to a small background program, the next turns say it is still deciding, and the turn after it finished shows the lists.

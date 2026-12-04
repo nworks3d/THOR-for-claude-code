@@ -47,8 +47,16 @@ impl Receiver {
             .expect("failed to start the fixture `sync recv` process");
 
         let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err() {
+        // Generous: a loaded machine was measured taking more than 10 seconds to start it.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        // A connection to itself is no listener: on Linux a connect to the still free port can
+        // pick that very port as its source (TCP simultaneous open), and then the drain ran
+        // before the receiver had bound and was refused.
+        let listening = || {
+            std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200))
+                .is_ok_and(|s| !serve::replica_reach::is_self_connect(&s))
+        };
+        while !listening() {
             assert!(Instant::now() < deadline, "the fixture receiver never started listening on {addr}");
             std::thread::sleep(Duration::from_millis(50));
         }
