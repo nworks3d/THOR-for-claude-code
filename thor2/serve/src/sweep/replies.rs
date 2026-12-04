@@ -82,7 +82,7 @@ pub(crate) fn judge_reply(single: &str, row: &ReplyRow, lookups: &Lookups) -> (O
         lookup,
         &row.cmds,
     );
-    (verdict.block_reason, verdict.warn_reason)
+    (verdict.block_reason, verdict.warn_reason.or(verdict.next_prompt_reason))
 }
 
 pub(crate) fn sweep_replies(db: &Path, state: &mut ReplyState, deadline: Instant, now: i64, covered: &mut Covered) {

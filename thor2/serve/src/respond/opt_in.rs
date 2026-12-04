@@ -43,6 +43,27 @@ impl Tier {
     }
 }
 
+/// What happens when a reply breaks a BLOCK-tier rule (the rule's `on_break` field). `Hold` is
+/// today's behaviour and the default: the turn is held at Stop and the answer is written again,
+/// which shows the owner it twice. `NextPrompt` holds nothing: the breach is said once to the
+/// assistant at the session's next prompt (`reply_breach`). Anything else in the field, or no
+/// field at all, is `Hold`: a rulebook written before this existed acts as it always did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnBreak {
+    Hold,
+    NextPrompt,
+}
+
+impl OnBreak {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "hold" => Some(OnBreak::Hold),
+            "next_prompt" => Some(OnBreak::NextPrompt),
+            _ => None,
+        }
+    }
+}
+
 /// A `Rule` plus the two capabilities it cannot express on its own - see
 /// this section's own doc comment for why this is a separate type from
 /// `Rule` rather than new fields on it. Parsed by `parse_opt_in_rules`,
@@ -58,6 +79,9 @@ pub struct OptInRule {
     /// Defaults to `Block` when the rulebook carries no `tier` key, or one
     /// this parser does not recognise.
     pub tier: Tier,
+    /// What a break of this rule does at Stop: see `OnBreak`. Only a BLOCK-tier rule can be held,
+    /// so only there does `NextPrompt` change anything.
+    pub on_break: OnBreak,
     /// Named STRUCTURAL escapes - recognised by shape, not by literal
     /// substring - that suppress firing exactly like a `none_of` hit. See
     /// `pattern_matches` for the recognised names (today: `"commit_sha"`,
@@ -222,6 +246,8 @@ pub fn parse_opt_in_rules_checked(text: &str) -> (Vec<OptInRule>, Vec<DroppedRul
             let before = str_list(r, "before");
             let tier =
                 r.get("tier").and_then(|v| v.as_str()).and_then(Tier::from_name).unwrap_or(Tier::Block);
+            let on_break =
+                r.get("on_break").and_then(|v| v.as_str()).and_then(OnBreak::from_name).unwrap_or(OnBreak::Hold);
             let none_of_patterns = str_list(r, "none_of_patterns");
             let list_request_any_of = str_list(r, "list_request_any_of");
             let overview_request_any_of = str_list(r, "overview_request_any_of");
@@ -260,6 +286,7 @@ pub fn parse_opt_in_rules_checked(text: &str) -> (Vec<OptInRule>, Vec<DroppedRul
                 base,
                 before,
                 tier,
+                on_break,
                 none_of_patterns,
                 list_request_any_of,
                 overview_request_any_of,

@@ -312,8 +312,10 @@ at the right moment and hope. Version 2 is the same memory with a spine.
   ask you to check what the assistant can check itself, no reflexive
   disclaimers, keep an answer under about 1000 characters, show evidence when
   saying something was checked, and never say everything was checked without
-  saying what was covered. A reply that breaks one is sent back once to be
-  rewritten. A summary or overview you ask for may run longer, and the
+  saying what was covered. A reply that breaks one of the two rules about
+  claims is sent back once to be rewritten; a reply that is too long or breaks
+  the form rules is not, so you do not read it twice: your assistant is told
+  once, at your next message, to keep the next one within the rule. A summary or overview you ask for may run longer, and the
   first-session list is exempt from the length rule. Every prompt you type
   also carries one short line with that limit, so an answer is short the
   first time and is not written twice. Edit the file, delete one

@@ -244,6 +244,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
                 &commands,
             );
             record_reply_in_corpus(db_path, &payload, &session_id, msg, &last_prompt, &commands, &verdict, no_record);
+            say_breach_at_next_prompt(db_path, &session_id, &verdict, is_subagent, no_record);
             verdict.block_reason.or(verdict.warn_reason)
         });
         let guard_text = guard_text.flatten();
@@ -351,6 +352,7 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             &commands,
         );
         record_reply_in_corpus(db_path, &payload, &session_id, msg, &last_prompt, &commands, &verdict, no_record);
+        say_breach_at_next_prompt(db_path, &session_id, &verdict, is_subagent, no_record);
         if let Some(reason) = verdict.block_reason {
             // THE GUARD NEVER STARVES THE EVALUATION ASK (
             // NEW-1). The guard's block holds this turn once and the

@@ -576,8 +576,11 @@ mod first_reply_is_not_held {
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../guard-response-rulebook.example.json")).unwrap()
     }
 
+    /// Whether the length rule fires on the reply: it holds the turn, or (the shipped rule) is
+    /// said once at the next prompt. Either way the rule counted the reply as too long.
     fn held(reply: &str, prompt: &str) -> bool {
-        respond::guard_verdict(Some(&rulebook()), reply, prompt, false, None).block_reason.is_some()
+        let verdict = respond::guard_verdict(Some(&rulebook()), reply, prompt, false, None);
+        verdict.block_reason.is_some() || verdict.next_prompt_reason.is_some()
     }
 
     fn first_reply(list: &str) -> String {
