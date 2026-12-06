@@ -275,6 +275,35 @@ fn skipped_on_a_read_only_call(candidate: &LiveItem, input: &ServeInput, command
     !names_the_reader
 }
 
+/// The whole call as the `requires` check reads it, for a call that carries its
+/// own text (`ServeInput::call_content`, set by the moment-of-action hook only):
+/// the shell segments of its command, or the one pseudo-segment of a tool call
+/// whose unit is every value of its input. Empty for any other input.
+fn call_segments_for_triggers(input: &ServeInput, commands: &[Vec<Segment>]) -> Vec<Segment> {
+    let Some(content) = input.call_content.as_deref() else { return Vec::new() };
+    match input.command.as_deref() {
+        Some(tool) if !input.shell_call => vec![crate::shell::tool_segment(tool, content)],
+        _ => commands.iter().flatten().cloned().collect(),
+    }
+}
+
+/// THE REQUIRES RULE IS ADVICE ONLY WHEN ITS TRIGGER IS IN THE CALL. A rule whose
+/// check is `requires` is bound to every command that can create its trigger
+/// (so the refusal reaches them all), and its text was shown before every one
+/// of them, trigger or not: noise nobody could silence, because a rule that can
+/// refuse is never silenced. On the moment of action (`call_content` set) it
+/// is left out when the call does not carry the trigger, read with the matcher
+/// the check itself uses (`absent_guard::requires_trigger_in_call`). The refusal
+/// itself is a separate path and does not read this. Other items and inputs
+/// without `call_content` are untouched.
+fn requires_trigger_absent(candidate: &LiveItem, input: &ServeInput, commands: &[Vec<Segment>], segments: &[Segment]) -> bool {
+    if input.call_content.is_none() {
+        return false;
+    }
+    let reaches = |value: &str| commands.iter().any(|segments| crate::shell::reaches_any(value, segments));
+    crate::absent_guard::requires_trigger_in_call(&candidate.item, segments, reaches) == Some(false)
+}
+
 /// Every Command target of `input`, cut into its segments in the dialect of its
 /// tool (`input.dialect`; sh unless it is a PowerShell call) - the
 /// reading `absent_guard::command_anchor_names` gives a command's text,
@@ -329,6 +358,7 @@ fn eligible(kind: Kind) -> bool {
 /// channel (hook/check/why) calls to decide what applies, before any cap.
 pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
     let commands = command_segments(input);
+    let trigger_segments = call_segments_for_triggers(input, &commands);
     let mut hits: Vec<RankedItem> = candidates
         .iter()
         .filter(|c| eligible(c.item.kind))
@@ -339,6 +369,7 @@ pub fn select(candidates: &[LiveItem], input: &ServeInput) -> Vec<RankedItem> {
         .filter(|c| crate::project::applies_to(c.item.project.as_deref(), input.project.as_deref()))
         .filter(|c| c.item.bindings.iter().any(|b| binding_matches(b, input, c.item.project.as_deref(), &commands)))
         .filter(|c| !skipped_on_a_read_only_call(c, input, &commands))
+        .filter(|c| !requires_trigger_absent(c, input, &commands, &trigger_segments))
         .map(|c| {
             // Reached only through a script's content: say through which.
             let direct = c.item.bindings.iter().any(|b| binding_matches_directly(b, input, c.item.project.as_deref(), &commands));

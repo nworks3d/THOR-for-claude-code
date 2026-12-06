@@ -72,6 +72,11 @@ pub struct ServeInput {
     /// a guard: a route is an inference, so it can inform and never refuse.
     /// Empty unless `add_script_routes` was called.
     pub routes: Vec<crate::script_routes::RouteTargets>,
+    /// Every value the tool call's own input carries, flattened (the text a
+    /// `requires` check reads). Set by the moment-of-action hook only: a rule
+    /// whose check is `requires` is then served only when the call holds its
+    /// trigger (`rank::select`). `None` everywhere else.
+    pub call_content: Option<String>,
 }
 
 impl ServeInput {
@@ -146,6 +151,12 @@ impl ServeInput {
         self.moments.extend(intent::from_path(path).into_iter().map(|s| s.action));
         self.targets.push((TargetKind::Path, path.to_string()));
         self.push_context(path);
+    }
+
+    /// The call's own input, whole: what a `requires` rule's trigger is looked for
+    /// in (`call_content`). The moment-of-action hook calls it with the tool input.
+    pub fn add_call_input(&mut self, tool_input: &serde_json::Value) {
+        self.call_content = Some(crate::guard_verdict::tool_input_values(tool_input));
     }
 
     /// An explicit target of any kind (symbol/route/host/project/...), for a

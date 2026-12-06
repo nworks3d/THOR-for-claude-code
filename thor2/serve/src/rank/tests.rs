@@ -8,6 +8,7 @@ mod projects;
 mod moments;
 mod targets;
 mod read_only;
+mod requires_trigger;
 
 fn base(id: &str, kind: Kind) -> LiveItem {
     LiveItem {
@@ -58,6 +59,7 @@ fn in_project(name: Option<&str>) -> ServeInput {
         shell_call: false,
         dialect: Default::default(),
         routes: vec![],
+        call_content: None,
     }
 }
 

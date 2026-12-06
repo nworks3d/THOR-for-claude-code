@@ -201,6 +201,9 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
             // unaffected by this branch.
             input.add_tool_name(tool_name);
         }
+        if let Some(tool_input) = tool_input {
+            input.add_call_input(tool_input);
+        }
         if let Some(file_path) = file_path {
             input.add_file(file_path);
         }

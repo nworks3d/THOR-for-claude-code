@@ -103,6 +103,34 @@ pub(crate) fn requires_pair(check: &Check) -> Option<(&str, &[String])> {
     }
 }
 
+/// Whether the call carries the TRIGGER of the `Requires` check `item` holds, read
+/// with the matcher the check itself uses (`shell::trigger_in_segment`), so the
+/// advice and the refusal can never disagree. `None` for an item with no
+/// `Requires` check: it has no trigger to be absent. `segments` is the whole call
+/// (every segment, whether or not a binding reaches it); `reaches` says whether
+/// the call reaches one Command binding (by its value).
+///
+/// A trigger that names one of the item's own Command bindings IS the reach:
+/// the call carries it when it reaches that binding. Any other trigger is a
+/// literal inside the command and must stand in a segment's unit.
+pub(crate) fn requires_trigger_in_call(
+    item: &Item,
+    segments: &[crate::shell::Segment],
+    reaches: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let (when, _) = requires_pair(item.check.as_ref()?)?;
+    if !model::gate::requires_trigger_names_a_binding(when, &item.bindings) {
+        return Some(segments.iter().any(|s| crate::shell::trigger_in_segment(s, when)));
+    }
+    let named = item.bindings.iter().any(|b| match b {
+        Binding::Target { kind: TargetKind::Command, value } => {
+            model::gate::requires_trigger_names_a_binding(when, std::slice::from_ref(b)) && reaches(value)
+        }
+        _ => false,
+    });
+    Some(named)
+}
+
 /// The block reason for the first live item, reached through a `Command`
 /// target, whose `Requires` check is TRIGGERED by this call and whose
 /// requirement is missing from it.
