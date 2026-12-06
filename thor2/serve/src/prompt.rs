@@ -164,6 +164,9 @@ const NOT_THE_OWNERS: &[&str] = &[
     "[subagent hand-back]",
     "<local-command-",
     "<system-reminder",
+    // The summary a compaction leaves as the first user turn of the next stretch.
+    "<artifact-content-authored-by-others",
+    "this session is being continued from a previous conversation",
 ];
 
 /// Whether `prompt` can be the owner's own typing. A prompt that opens with one
@@ -467,6 +470,8 @@ mod tests {
             "[Subagent hand-back] the report",
             "<local-command-caveat>Caveat",
             "<system-reminder>x</system-reminder>",
+            "<artifact-content-authored-by-others/>\nThe summarized conversation",
+            "This session is being continued from a previous conversation that ran out of context.",
         ] {
             assert!(!is_owners_own_text(wrapped), "{wrapped}");
         }

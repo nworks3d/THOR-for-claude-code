@@ -103,20 +103,30 @@ pub fn owner_text(line: &str) -> Option<String> {
     if v.get("type").and_then(|t| t.as_str()) != Some("user") {
         return None;
     }
-    let flag = |name: &str| v.get(name).and_then(|f| f.as_bool()).unwrap_or(false);
-    if flag("isSidechain") || flag("isMeta") || flag("isCompactSummary") {
+    if v.get("isSidechain").and_then(|f| f.as_bool()).unwrap_or(false) || !is_typed_line(&v) {
         return None;
-    }
-    if let Some(origin) = v.get("origin") {
-        if origin.get("kind").and_then(|k| k.as_str()) != Some("human") {
-            return None;
-        }
     }
     let content = v.get("message").and_then(|m| m.get("content"));
     if has_tool_result(content) {
         return None;
     }
     owner_own_text(&content_text(content)?)
+}
+
+/// Whether a transcript `user` line can be the owner typing, by what Claude Code says
+/// of the line itself: not a note to the model (`isMeta`), not the summary a compaction
+/// leaves (`isCompactSummary`), and not written for another origin than a human. The one
+/// reading `owner_text` and the guard's "last prompt of the turn" share
+/// (`respond::owner_prompt_of`).
+pub fn is_typed_line(v: &Value) -> bool {
+    let flag = |name: &str| v.get(name).and_then(|f| f.as_bool()).unwrap_or(false);
+    if flag("isMeta") || flag("isCompactSummary") {
+        return false;
+    }
+    match v.get("origin") {
+        Some(origin) => origin.get("kind").and_then(|k| k.as_str()) == Some("human"),
+        None => true,
+    }
 }
 
 /// The text of a message's `content`: the string itself, or the text blocks of an array joined

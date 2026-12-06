@@ -51,6 +51,47 @@ fn last_user_prompt_skips_a_task_notification_and_a_system_reminder_entry() {
     assert_eq!(last_user_prompt(only), None);
 }
 
+/// The summary a compaction leaves is a user-role entry, and it is not the owner typing: its
+/// words ("summarized", "list", "report") opened the length rule's overview and list
+/// exemptions for a 1237-character reply that was then never recorded as a breach.
+#[test]
+fn last_user_prompt_skips_the_summary_a_compaction_leaves() {
+    let flagged = r#"{"type":"user","message":{"role":"user","content":"ga door alle mails"}}
+{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"The summarized conversation holds a list and a report."}}"#;
+    assert_eq!(last_user_prompt(flagged).as_deref(), Some("ga door alle mails"));
+    // The same text without the flag is still recognised by how it opens.
+    for opening in [
+        "<artifact-content-authored-by-others/>\nThe summarized conversation included a list",
+        "This session is being continued from a previous conversation that ran out of context.",
+    ] {
+        let bare = format!(
+            "{}\n{}",
+            r#"{"type":"user","message":{"role":"user","content":"ga door alle mails"}}"#,
+            serde_json::json!({"type": "user", "message": {"role": "user", "content": opening}})
+        );
+        assert_eq!(last_user_prompt(&bare).as_deref(), Some("ga door alle mails"), "{opening}");
+    }
+    // A line written for another origin than a human is not typing either.
+    let other = r#"{"type":"user","message":{"role":"user","content":"echte vraag"}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"klaar met de taak"}}"#;
+    assert_eq!(last_user_prompt(other).as_deref(), Some("echte vraag"));
+}
+
+/// With a summary taken as his prompt the long reply escaped; read from his own prompt it is a breach.
+#[test]
+fn a_long_reply_after_a_compaction_is_still_a_breach_of_the_length_rule() {
+    let rulebook = r#"[{"id":"answer-is-too-long","tier":"block","on_break":"next_prompt","owner_reading_only":true,
+      "any_of":[],"none_of":["```"],"min_chars":1000,
+      "list_request_any_of":["list","report"],"overview_request_any_of":["summar","list"],"overview_max_chars":2500,
+      "reminder":"Over 1000 characters."}]"#;
+    let reply = format!("{}\n- a\n- b\n- c", "x".repeat(1100));
+    let transcript = r#"{"type":"user","message":{"role":"user","content":"ga door alle mails"}}
+{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"The summarized conversation holds a list and a report."}}"#;
+    let prompt = last_user_prompt(transcript).unwrap_or_default();
+    let verdict = guard_verdict_in_turn(Some(rulebook), &reply, &prompt, false, None, &[]);
+    assert!(verdict.next_prompt_reason.is_some(), "recorded as a breach: {verdict:?}");
+}
+
 #[test]
 fn last_user_prompt_skips_malformed_lines_rather_than_giving_up() {
     let jsonl = "{ not json at all\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"nog steeds leesbaar\"}}";
