@@ -1025,7 +1025,13 @@ remembers per session how far it has looked, so a long conversation does not mak
   is then an overflow pin: not in the start block, delivered whole at the first prompt of each conversation,
   once, within a second budget of the same size; a pin that would not fit there either is refused with the
   same text. Doctor names the overflow pins per project. A memory that already overflows lists its cut notes first under the evaluation's crowded
-  places, and the report is held until the block fits. A fresh install's own notes fit with room left
+  places, and the report is held until the block fits. A pinned note that is new, revised, unpinned or retracted while a session runs
+  reaches that session at its next typed prompt: the session start records a fingerprint (a hash of the text) of each pinned note it handed
+  over in pins-handed.json beside the memory (one entry per session, the 50 most recently active kept), and each prompt of the owner
+  compares the pinned notes that apply now with it. A note that is new or changed is handed over once, whole, within the same size limit
+  (what does not fit is named by id with the get tool); a note that no longer applies is named in one line ("no longer applies: <id>").
+  Nothing is said, and nothing is written, when nothing changed. Not for a helper agent, a read-only copy or a run that records nothing.
+  A fresh install's own notes fit with room left
   (a test checks it). The pinned notes take their room first. The other lines of a start get what is
   left, in this order when room is short: the compaction reminder and the no-project line (always shown;
   the no-project line has its reserve only in a folder of no project, and is at most 600 bytes and names up to 10 project folders THOR

@@ -341,6 +341,7 @@ into `<name>/tests/` the same way.
 - `serve/src/said/resume.rs`: the time-boxed, resumable collection and its progress.
 - `serve/src/said/cursor.rs`: the cursor, the freeze at the start of an evaluation and the printed list.
 - `serve/src/said/evidence.rs`: recognising that a command printed the list and recording that evidence.
+- `serve/src/pin_sync.rs`: the record of which pinned notes a session was handed, and what a typed prompt hands over when one changed (`current`, `record_start`, `at_prompt`).
 - `serve/src/session_start/render.rs`: the pinned-note block, its byte budget and the note for what does not fit.
 - `serve/src/session_start/extras.rs`: the lines the start adds after the notes (recent facts, shared and project extras, open points).
 - `serve/src/session_start/headless.rs`: attended and headless sessions, what a headless start leaves out and the compact reminder.

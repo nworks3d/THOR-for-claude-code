@@ -139,6 +139,9 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     }
     // What this project's own sessions used lately ranks first.
     let recent = session_start::recent_in_project(db_path, folder_project.as_deref(), time::now_unix());
+    if !no_record && !copy {
+        serve::pin_sync::record_start(db_path, &session_id, &items);
+    }
     let rules = session_start::render_within_ranked(
         &items,
         rules_limit,
@@ -337,7 +340,8 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
         );
         let fresh = serve::repeat::unseen(db_path, &reader, &items);
         let rendered = session_start::render_within(&fresh, model::item::HOOK_OUTPUT_LIMIT_BYTES);
-        match rendered {
+        let handed_by_overflow: Vec<String> = rendered.as_ref().map(|r| r.shown.clone()).unwrap_or_default();
+        let eval_note = match rendered {
             Some(r) if !r.shown.is_empty() => {
                 if remember_shown {
                     serve::repeat::mark_seen(db_path, &reader, &r.shown);
@@ -359,6 +363,34 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
                 }
             }
             _ => eval_note,
+        };
+        // A pinned note that changed while this session ran is handed over now, once.
+        let sync = !no_record && !copy && !payload_is_from_a_subagent(&payload);
+        let changed = sync
+            .then(|| {
+                let current = serve::pin_sync::current(&overflow, folder_project.as_deref(), session_kind(&payload).headless);
+                serve::pin_sync::at_prompt(db_path, &session_id, &current, &handed_by_overflow)
+            })
+            .flatten();
+        match changed {
+            Some(handover) => {
+                if !handover.shown.is_empty() {
+                    deliver::record_delivery_with_trigger(
+                        &mut store,
+                        &session_id,
+                        &session_id,
+                        actor,
+                        &time::now_iso8601(),
+                        &handover.shown,
+                        Some("pin changed"),
+                    );
+                }
+                match eval_note {
+                    Some(note) => Some(format!("{note}\n\n{}", handover.text)),
+                    None => Some(handover.text),
+                }
+            }
+            None => eval_note,
         }
     };
     serve::trace::point("prompt: before every note is read");
