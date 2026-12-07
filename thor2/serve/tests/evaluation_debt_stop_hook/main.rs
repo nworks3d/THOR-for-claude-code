@@ -71,6 +71,7 @@ mod response_guard_blocks;
 mod notices_and_restarts;
 mod copies;
 mod first_turn_and_skew;
+mod reask_after_release;
 
 use fixtures::*;
 use own_work::*;

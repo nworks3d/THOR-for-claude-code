@@ -2,10 +2,9 @@
 //!
 //! A Stop does two kinds of work. The checks that refuse or protect (the reply
 //! rules, the first-session setup, an owner decision that was not stored, the
-//! stale-rule guard, the rule-violation holds) always run. The upkeep (verifying
+//! stale-rule guard, the rule-violation holds, the evaluation ask) always run. The upkeep (verifying
 //! earlier writes against the transcript, validating filed reports, recording
-//! the real-call corpus, the crowding check, leftover scripts, the evaluation
-//! ask) only catches the log up with things that already happened, and each of
+//! the real-call corpus, the crowding check, leftover scripts) only catches the log up with things that already happened, and each of
 //! those steps works from its own state, so a step skipped at one Stop is simply
 //! done at the next.
 //!
@@ -40,6 +39,14 @@ fn unit_of(step: &str) -> String {
 
 /// How long the upkeep of one Stop may run before the rest is left for the next.
 pub const STOP_UPKEEP_BUDGET: Duration = Duration::from_secs(5);
+
+/// A test's own allowance in milliseconds, so a test program can run a Stop whose
+/// upkeep budget is already spent. Never set in a real run.
+pub const TEST_LIMIT_ENV: &str = "THOR_TEST_STOP_BUDGET_MS";
+
+fn test_limit() -> Option<Duration> {
+    std::env::var(TEST_LIMIT_ENV).ok()?.trim().parse::<u64>().ok().map(Duration::from_millis)
+}
 
 const FILE: &str = "stop-budget-skips.json";
 
@@ -97,7 +104,7 @@ pub struct StopBudget {
 impl StopBudget {
     /// A budget of `STOP_UPKEEP_BUDGET`, counted from now.
     pub fn new() -> Self {
-        Self::with_limit(STOP_UPKEEP_BUDGET)
+        Self::with_limit(test_limit().unwrap_or(STOP_UPKEEP_BUDGET))
     }
 
     pub fn with_limit(limit: Duration) -> Self {

@@ -645,7 +645,11 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
     // written.
     // The Stop itself was counted above, before the Response Guard
     let mut elsewhere_note: Option<String> = None;
-    if !is_subagent && budget.allow(db_path, "evaluation ask", true) {
+    // NEVER CUT BY THE UPKEEP BUDGET: an open evaluation is promised again at the next turn's
+    // first Stop (`evaluation_after_a_hold`), and a Stop whose verification steps spent the
+    // 5 seconds would otherwise skip the ask and break that promise. A fresh start is already
+    // handed to `serve::eval_worker`, so the ask itself is quick.
+    if !is_subagent {
         match stop_eval_decision(db_path, &session_id, stop_root.as_deref(), stop_project.as_deref(), drift_note.is_none(), no_record) {
             EvalStop::Ask(reason) => {
                 return Some(HookOutput::block(reason));

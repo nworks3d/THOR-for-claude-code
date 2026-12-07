@@ -6,6 +6,7 @@ What changed in each release, newest first. The release workflow copies the sect
 
 What changed: Searching is less cluttered, a Report that hides an owner decision is pointed out, and every weekly check now says what it would change about THOR itself.
 
+- **A held evaluation is asked again at the next turn, also when that Stop ran short of time.** THOR promised to ask for an open weekly check again at the next turn, but a slow end-of-turn (over five seconds) skipped the ask and nothing came. The ask is never skipped for time now, whatever started the turn.
 - **The length rule now counts only your assistant's own words.** One quoted line or one code block used to excuse a whole long answer. Now quoted lines and code blocks are left out of the count, so a long answer is still said at your next prompt, while an answer that is mostly a quote or code, with short words of its own, passes. Your own rulebook needs no change.
 - **A rule that asks for an answer is only shown when the call carries what triggers it.** A rule such as "a production rebuild needs your go" is attached to every command that can create its trigger, so its text was shown before every echo and every file edit, and marking it as noise did nothing. It is now shown, and still refuses, only on a call that holds the trigger.
 - **The line about out-of-date notes no longer asks you to do anything.** It said to ask your assistant to tidy them, which read as a task for you. Your assistant now tidies them itself, and the line says nothing is needed from you.
