@@ -211,9 +211,12 @@ fn the_person_gets_one_short_sentence_and_the_assistant_gets_the_command() {
         }
         let context = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
         assert!(context.starts_with("rules") && context.contains("--checkouts") && context.contains("Some-Project: 1 note(s)"), "{context}");
+        assert!(context.contains("never ask them"), "the assistant tidies without putting the person to work: {context}");
     }
     let dutch = hook_output_json(decay_output("SessionStart".to_string(), String::new(), for_assistant, Some("nl")));
-    assert!(dutch["systemMessage"].as_str().unwrap().contains("verouderd"));
+    let dutch = dutch["systemMessage"].as_str().unwrap();
+    assert!(dutch.contains("verouderd") && dutch.contains("je hoeft niets te doen"), "{dutch}");
+    assert!(!dutch.contains("Vraag"), "the person is never asked to do the tidying: {dutch}");
     let quiet = hook_output_json(decay_output("SessionStart".to_string(), "rules".to_string(), None, None));
     assert!(quiet.get("systemMessage").is_none());
 }

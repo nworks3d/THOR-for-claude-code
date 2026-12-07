@@ -185,11 +185,11 @@ pub fn line(hold: Hold, language: Option<&str>) -> &'static str {
             "THOR notó que algunas notas guardadas pueden estar desactualizadas y pide a tu asistente que las revise antes de terminar su respuesta. No necesitas hacer nada.",
         ],
         Hold::NotesDecayed => [
-            "Some of the notes THOR keeps may be out of date. Just ask your assistant to tidy them.",
-            "Een deel van wat THOR onthoudt is mogelijk verouderd. Vraag je assistent gewoon het op te ruimen.",
-            "Einiges, was THOR sich merkt, ist möglicherweise veraltet. Bitten Sie Ihren Assistenten einfach, es aufzuräumen.",
-            "Certaines notes de THOR sont peut-être périmées. Demandez simplement à votre assistant de les ranger.",
-            "Algunas notas de THOR pueden estar desactualizadas. Pídele a tu asistente que las ordene.",
+            "Some of the notes THOR keeps may be out of date, and your assistant tidies them itself. You do not need to do anything.",
+            "Een deel van wat THOR onthoudt is mogelijk verouderd. Je assistent ruimt het zelf op, je hoeft niets te doen.",
+            "Einiges, was THOR sich merkt, ist möglicherweise veraltet. Ihr Assistent räumt es selbst auf, Sie müssen nichts tun.",
+            "Certaines notes de THOR sont peut-être périmées. Votre assistant les range lui-même, vous n'avez rien à faire.",
+            "Algunas notas de THOR pueden estar desactualizadas. Tu asistente las ordena solo, no necesitas hacer nada.",
         ],
         Hold::Crowded => [
             "Your assistant just saved a note in a place where it would probably never be shown. THOR asks it to put the note somewhere better. You do not need to do anything.",
@@ -298,7 +298,7 @@ mod tests {
         for hold in ALL {
             let text = line(hold, None);
             assert!(
-                text.contains("You do not need to do anything") || text.contains("is needed from you") || text.contains("otherwise nothing") || text.contains("Just ask your assistant"),
+                text.contains("You do not need to do anything") || text.contains("is needed from you") || text.contains("otherwise nothing"),
                 "{hold:?}: {text}"
             );
             assert!(text.is_ascii(), "{hold:?}: {text}");
