@@ -1,9 +1,9 @@
 # Hourly ship of THOR's memory to a copy, with every failure written down.
 #
-# WHY THIS SCRIPT RECORDS FAILURES. On 2026-10-11 an antivirus removed sync.exe.
-# A task script that simply runs the program with $ErrorActionPreference = 'Stop'
-# dies at that line and leaves no trace, so for two days the check said "the
-# hourly ship has not run" when it had run and failed. This script catches the
+# WHY THIS SCRIPT RECORDS FAILURES. An antivirus may remove sync.exe. A task
+# script that simply runs the program with $ErrorActionPreference = 'Stop'
+# dies at that line and leaves no trace, so the check would say "the hourly
+# ship has not run" when it had run and failed. This script catches the
 # failure (a missing program included) and writes it beside the memory, in
 # sync-ship-state.json, so `doctor` can say what went wrong.
 #

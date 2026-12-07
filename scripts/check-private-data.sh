@@ -2,9 +2,9 @@
 # Publication gate: refuse to let the maintainer's private identifiers reach the
 # public repository.
 #
-# Why this is a gate and not a rule. On 2026-07-23 the entire git history was
-# rewritten to scrub exactly these tokens. Three days later the same class was
-# back, in fresh test fixtures. That is not carelessness: this project's
+# Why this is a gate and not a rule. A private token in git history cannot be
+# undone without rewriting the whole history, and the same class keeps coming
+# back in fresh test fixtures. That is not carelessness: this project's
 # realistic test data IS the maintainer's real memory store, so every fixture
 # author is looking at private facts while typing. In a normal repository you
 # have to go out of your way to leak; here you have to go out of your way not
@@ -22,10 +22,10 @@
 # would make this gate cry wolf and get ignored. A SUBDOMAIN of that brand is a
 # different thing: the name is public, but thor-mcp.nworks3d.be is a live
 # endpoint, so the pattern matches <anything>.nworks3d.be and never the bare
-# brand. Verified 2026-08-07: that form catches the real hosts and leaves every
-# public link in README.md and .github/FUNDING.yml alone.
+# brand. That form catches the real hosts and leaves every public link in
+# README.md and .github/FUNDING.yml alone.
 #
-# When it fires, use the neutral stand-ins the 2026-07-23 rewrite established:
+# When it fires, use these neutral stand-ins:
 #     NW3D-Business      -> acme-shop
 #     a real username    -> drop it (C:/Users/dev/...)
 #     /volume1           -> /srv
@@ -43,10 +43,10 @@ cd "$(git rev-parse --show-toplevel)"
 
 PATTERN='yves|de boitselier|thevault|192\.168|printfarm|nw3d|bitwarden|/volume1|beleggingen|filament-station|[a-z0-9-]+\.nworks3d\.be'
 
-# --untracked, not just the index. Found the hard way on 2026-08-07: the 2.0
-# tree arrived as 161 files that were not committed yet, this gate reported
-# clean, and it had not read a single one of them. A tree you are about to
-# publish is exactly a tree that is not in the index yet, so scanning only what
+# --untracked, not just the index. A freshly added tree is not committed yet,
+# so a gate that reads only tracked files reports clean without having read a
+# single one of them. A tree you are about to publish is exactly a tree that is
+# not in the index yet, so scanning only what
 # git already tracks checks the one state that was never the risk. Ignored
 # files stay out either way - those never reach the remote.
 #

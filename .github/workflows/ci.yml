@@ -28,10 +28,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Version 1 had its own build-and-test job here until 2026-08-15. Version 1 is
-  # retired: its source is no longer in this tree, and the v1.0.0 tag still holds
-  # it for anyone who needs to look. A job that builds a directory nobody ships
-  # is a job that only ever fails.
+  # Only the 2.0 tree is built here. Version 1 is retired and its source is not
+  # in this tree (the v1.0.0 tag holds it). A job that builds a directory nobody
+  # ships only ever fails.
   #
   # `--all-targets`, not `--lib`: 2.0 puts the refusals it cares most about in
   # integration tests (the write path, the neighbourhood toll, the global tier)
@@ -82,8 +81,7 @@ jobs:
         run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
 
       # No embedding model and no store on a clean runner, which is the point:
-      # every one of these has to pass without either. Measured 2026-08-08:
-      # 1137 tests across 78 binaries.
+      # every one of these has to pass without either.
       - name: Test
         working-directory: thor2
         # --no-fail-fast: one run shows every failing test binary, not only the
@@ -109,9 +107,8 @@ jobs:
 
   # This repository is public and its test fixtures are written while looking at
   # the maintainer's real, private memory store - so private identifiers leak in
-  # by default, not by accident. A full history rewrite on 2026-07-23 scrubbed
-  # them; three days later the same class was back. Hence a gate rather than a
-  # rule. Cheap, and the only alternative after a push is another rewrite.
+  # by default, not by accident. A leak in git history cannot be undone without
+  # rewriting the whole history, so this runs as a gate rather than a rule.
   private-data:
     name: no private identifiers
     runs-on: ubuntu-latest

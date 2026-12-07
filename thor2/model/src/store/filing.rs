@@ -145,9 +145,9 @@ pub fn judgement_debt_in_project(store: &EventStore, project: Option<&str>) -> a
 //
 // WHY A FILING NEEDS ONE. an evaluation report could be written
 // by anything that could reach the store: a second JSON-RPC client, a script,
-// the model CLI, an older binary. Measured on a store copy: a side-door client
-// filed "eval-fxp-2026-09-28" and the receipt said no verdict was required,
-// because no hook record said which session filed it. A report like that can
+// the model CLI, an older binary. Such a client's filing would get a receipt
+// saying no verdict was required, because no hook record says which session
+// filed it. A report like that can
 // never count - the Stop hook only accepts one whose
 // filing call is in the evaluating session's own transcript - so the writer
 // refuses it as the friendly first line.

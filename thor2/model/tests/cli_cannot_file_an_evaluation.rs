@@ -1,9 +1,8 @@
 //! The model CLI cannot file an evaluation report.
 //!
-//! Without the gate, `model.exe --db <store> declare --id
-//! eval-fxp-2026-09-28 --kind report --project fxp --tags evaluation-report
-//! --text 'TLDR' --session-id S1` printed "stored eval-fxp-2026-09-28 (seq 68)"
-//! with exit 0. A report written from a shell could never count - the Stop
+//! Without the gate, `model.exe --db <store> declare --id <id> --kind report
+//! --project <p> --tags evaluation-report --text 'TLDR' --session-id S1`
+//! would store the report and exit 0. A report written from a shell could never count - the Stop
 //! hook only accepts one whose filing call is in the evaluating session's own
 //! transcript - so the CLI refuses it, with the sentence the tool server
 //! gives, and writes nothing. Spawns the real compiled `model` binary.

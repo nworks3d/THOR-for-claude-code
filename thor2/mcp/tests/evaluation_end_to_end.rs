@@ -141,7 +141,7 @@ fn every_write_reply_names_its_event_seq() {
 
 /// A second JSON-RPC client - no Claude Code, no hook, no
 /// transcript - files the report. Without the gate it would say: "stored
-/// 'eval-fxp-2026-09-28' (Report, event seq 68) judgement: no hook record
+/// '<id>' (Report, event seq N) judgement: no hook record
 /// says which session filed this report, so no verdict was required here".
 /// Now: refused with the one sentence, nothing written, whether the client
 /// sends no `_meta` or runs with no session at all.
