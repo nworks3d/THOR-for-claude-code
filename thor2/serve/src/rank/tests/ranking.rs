@@ -75,6 +75,7 @@ fn an_item_naming_what_actually_happened_beats_a_generic_item() {
         dialect: Default::default(),
         routes: vec![],
         call_content: None,
+        recipient: Default::default(),
     };
     let hits = select(&[generic, specific], &input);
     assert_eq!(hits[0].id, "s", "the item naming the real command/path must rank first");

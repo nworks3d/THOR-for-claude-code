@@ -130,8 +130,11 @@ fn binding_matches_directly(binding: &Binding, input: &ServeInput, item_project:
         // in the sh dialect. `commands` holds each Command target already cut
         // into its segments (`command_segments`), once per call, not once per
         // candidate.
+        // A tool anchor with a field condition (`SendMessage to=<helper>`) also
+        // needs that field to name a helper this session started.
         Binding::Target { kind: TargetKind::Command, value } => {
             commands.iter().any(|segments| crate::shell::reaches_any(value, segments))
+                && crate::shell::helper_condition(value).is_none_or(|(_, field)| input.recipient.names_a_helper(field))
         }
         // Path/Dir (and every other kind: Symbol/Host/Route/Project, where
         // `scoped_target_matches` itself falls straight through to the plain
@@ -183,6 +186,8 @@ pub fn places_of_trigger(item: &Item, trigger: &str) -> Vec<String> {
     let mut input = ServeInput::default();
     input.add_command(trigger);
     input.add_file(trigger);
+    // The recorded trigger of a tool call is its bare name: it stands for a call to a helper.
+    input.assume_helper();
     // A serving that reached the item through a script's content was recorded
     // as `<command> (via <script>, names <literal>)`: read the route back.
     if let Some(route) = route_in_trigger(trigger) {

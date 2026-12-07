@@ -126,7 +126,10 @@ pub(crate) fn rest_after_parsed<'s>(a: &Anchor, anchor: &str, seg: &'s Segment) 
     // A tool call's pseudo-segment is reached by the tool's own name, spelled
     // exactly: the anchor `grep` names the shell program, never the Grep tool.
     if seg.tool {
-        return (seg.words.first().map(String::as_str) == Some(anchor.trim())).then(|| &seg.words[1..]);
+        // The field condition of `SendMessage to=<helper>` is judged by the caller
+        // that has the call's fields; here the anchor names the tool.
+        let tool = helper_condition(anchor).map_or(anchor.trim(), |(tool, _)| tool);
+        return (seg.words.first().map(String::as_str) == Some(tool)).then(|| &seg.words[1..]);
     }
     if a.compound {
         return raw_anchor_names(anchor, &seg.raw).then_some(&seg.words[seg.words.len()..]);

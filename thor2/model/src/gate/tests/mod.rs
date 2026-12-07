@@ -7,6 +7,7 @@ mod check_shape;
 mod declare_shape;
 mod exemption;
 mod global_scope;
+mod helper_condition;
 mod kind_rules;
 mod machine_section;
 mod moments_and_cleared;

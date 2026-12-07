@@ -3,6 +3,7 @@ use crate::input::ServeInput;
 use intent::Action;
 use model::item::{Binding, Item, Kind, Severity, TargetKind};
 
+mod helper_recipient;
 mod ranking;
 mod projects;
 mod moments;
@@ -60,6 +61,7 @@ fn in_project(name: Option<&str>) -> ServeInput {
         dialect: Default::default(),
         routes: vec![],
         call_content: None,
+        recipient: Default::default(),
     }
 }
 

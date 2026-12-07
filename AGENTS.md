@@ -862,6 +862,18 @@ characters with no whitespace (a number or a boolean always counts), and a
 nested field is not addressed. A plain literal without `=` is still looked for
 in the values, as before, and a field's name never counts as a value.
 
+**A note can be bound to a tool only when a field of the call names a helper
+this session started.** Write the Command target as the tool, a space, a field
+and the reserved value `<helper>`: `SendMessage to=<helper>`. The note is shown
+when the call's `to` is the id of a helper agent that appears as `"agentId"` in
+this session's own transcript (a message that continues a helper), and not when
+it is a session name (a message that wakes another session). Any tool and any
+top-level string field may be used. THOR reads the transcript only when such a
+note is a candidate. With no transcript, or one that cannot be read, the note
+is not shown. The condition only narrows what is SHOWN: a note with a check
+(one that can refuse) cannot carry it, and the write is refused with a plain
+reason, as is any other `field=value` after a tool name.
+
 **A `requires` rule can let some tool calls through without its answer.** Add
 `check_exempt` (a list of `field=value` entries) to a `requires` check on a tool:
 a call is exempt when every value it gives for each field named there is one of

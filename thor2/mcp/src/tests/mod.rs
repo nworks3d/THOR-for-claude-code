@@ -8,6 +8,7 @@ mod clear_by_empty_value;
 mod clear_flags;
 mod collections;
 mod failed_calls;
+mod helper_condition;
 mod history;
 mod lookup;
 mod mark;
