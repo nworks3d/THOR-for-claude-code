@@ -615,7 +615,7 @@ Words used once, in plain language:
 ## C. When THOR holds the assistant at the end of a turn
 
 Common rules for all holds: a hold applies once per turn (a retried stop in the same turn is let
-through; the evaluation ask is the one exception, see C5); it is never applied to a subagent's stop; and Claude Code shows the person one plain
+through; the evaluation hold is the one exception and is hard: every Stop is held until a report that counts is filed, see C5); it is never applied to a subagent's stop; and Claude Code shows the person one plain
 sentence beside it ("THOR asks your assistant to do a short tidy-up... Nothing is needed from you").
 The assistant should say in one sentence what it is doing (AGENTS.md:633-640).
 
@@ -697,7 +697,7 @@ remembers per session how far it has looked, so a long conversation does not mak
 - Why: owner's decision of 2026-10-02: one block, inside the evaluation, instead of something to judge
   every quarter of an hour; and the schedule follows the plan you pay for, so the review leaves your
   usage limit for your own work. A fact counts once per session toward the 40 that make a verdict owed.
-- You notice: the turn will not end until a valid report is on file; the message counts how many times
+- You notice: the turn will not end until a valid report is on file, also after an answer that was only text and however often the turn was already held (it is let go only when the session cannot file a report that counts: an older tool server, a record THOR cannot read, or another session running the evaluation); the message counts how many times
   it has already asked and says which mode applies. A short task is never held over old rules it did not
   touch.
 - Refuse or change: install --set-plan max|small records your plan; install --set-weekly-check off stops

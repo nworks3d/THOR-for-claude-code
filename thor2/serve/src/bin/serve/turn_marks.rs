@@ -9,23 +9,13 @@ pub(crate) enum Rehold {
     Say(String),
 }
 
-/// How many times one turn may be held again for the evaluation it owes
-/// (`evaluation_after_a_hold`) - each time only after the session did
-/// something since the last hold, so even this is never reached by a session
-/// that does nothing. Claude Code gives up on a Stop hook after 9 blocks in a
-/// row ("overriding and ending turn"); the first Stop's own hold plus these is
-/// at most 5, well under that.
-pub(crate) const REHOLD_MAX: u32 = 4;
-
-/// Where a session's turn stands for `evaluation_after_a_hold`: the log's
-/// tip at its last Stop, and how many times this turn was held again since
-/// its first Stop. One entry per session, in a sidecar beside the store.
+/// What a session's turn mark keeps: one entry per session, in a sidecar beside
+/// the store.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct TurnMark {
-    pub(crate) at_seq: i64,
-    pub(crate) holds: u32,
     /// Ids of the evaluation starts whose void notice this session was
-    /// already shown: a notice is shown ONCE per start, never on every Stop.
+    /// already shown (and the keys of lines said once): a notice is shown ONCE
+    /// per start, never on every Stop.
     #[serde(default)]
     pub(crate) announced: Vec<String>,
 }
@@ -133,23 +123,4 @@ pub(crate) fn said_once_keyed(db_path: &Path, session_id: &str, key: &str, line:
     // end. A line whose "once" cannot be kept is not said. The memory that cannot be written
     // is said by its own line (`store_dir::cannot_be_written`), which needs no memory.
     write_turn_mark(db_path, session_id, mark).then_some(line)
-}
-
-/// A first-pass Stop: the log's tip now, and no hold yet in this turn (what
-/// was already announced to the session stays announced).
-pub(crate) fn record_turn_mark(db: &Path, session_id: &str) {
-    let Ok(store) = serve::store_dir::open_existing(db) else { return };
-    let Ok(at_seq) = store.log_tip() else { return };
-    let announced = read_turn_marks(db).remove(session_id).map(|m| m.announced).unwrap_or_default();
-    write_turn_mark(db, session_id, TurnMark { at_seq, holds: 0, announced });
-}
-
-/// Whether `session_id` did anything on the log after `at_seq`: a served
-/// item, a verdict or a write of its own (THOR's own records never count).
-pub(crate) fn session_did_something_since(store: &EventStore, session_id: &str, at_seq: i64) -> bool {
-    store.events_since(at_seq).unwrap_or_default().iter().any(|e| {
-        let served_here = e.kind == thor_core::event_store::EventKind::ItemServed && e.session_id == session_id;
-        let written = (e.session_id == session_id || e.session_id == "mcp") && !model::store::RESERVED_ACTORS.contains(&e.actor.as_str());
-        served_here || written
-    })
 }

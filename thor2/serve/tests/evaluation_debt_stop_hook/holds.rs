@@ -122,14 +122,12 @@ fn blocks_on_the_stop_of_a_new_turn_again_and_again_while_no_report_exists() {
     }
 }
 
-/// The evaluation does not block twice in the same turn
-/// (`stop_hook_active`). The first Stop of a turn blocks; a RETRY of that
-/// same turn (`stop_hook_active: true`, `retry_stop_payload`) must not -
-/// this debt adds no loop-safety mechanism of its own, it relies entirely
-/// on `hook_once`'s own top-of-`Stop`-arm handling of the flag, which never
-/// even reaches this debt's own code on a retry carrying an empty message.
+/// The evaluation hold is HARD: the first Stop of a turn holds, and a RETRY of
+/// that turn (`stop_hook_active: true`, `retry_stop_payload`) holds again even
+/// when nothing was done since the hold (a text-only answer), until a report
+/// that counts is filed.
 #[test]
-fn does_not_block_twice_in_the_same_turn() {
+fn a_text_only_answer_to_the_hold_is_held_again() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -144,20 +142,17 @@ fn does_not_block_twice_in_the_same_turn() {
     let v: serde_json::Value = serde_json::from_str(&first).expect("the first Stop of the turn must fire");
     assert_eq!(v["decision"], "block", "fixture sanity: {first}");
 
-    // Nothing was done since the hold: the retry never holds again (loop
-    // safety). it is not silent either while the evaluation it
-    // started is still owed - one line says so.
-    let retry = run_hook(&db, &retry_stop_payload("s1", &project_dir), &sandbox);
-    assert!(!is_block(&retry), "a retry with nothing done since the hold must never block again: {retry}");
-    assert!(retry.contains("does not hold the turn again (nothing was done since the last hold)"), "{retry}");
+    for round in 0..8 {
+        let retry = run_hook(&db, &retry_stop_payload("s1", &project_dir), &sandbox);
+        assert!(is_block(&retry), "round {round}: a retry with nothing done since the hold holds again: {retry}");
+        assert!(retry.contains("is still open and its report is not filed"), "round {round}: {retry}");
+    }
 }
 
-/// A session that did its evaluation work INSIDE
-/// the turn the ask held is not let go at the Stop of that held turn
-/// (`stop_hook_active`) as if it could "file next turn": the evaluation the
-/// session owes holds that Stop again
-/// once the session did something since the hold, says to file in this very
-/// turn, and lets go only after nothing more is done.
+/// A session that did its evaluation work INSIDE the turn the ask held is not
+/// let go at the Stop of that held turn as if it could "file next turn": the
+/// evaluation it owes holds that Stop again, says to file in this very turn,
+/// and keeps holding however often the turn is retried.
 #[test]
 fn a_turn_held_for_the_evaluation_is_held_again_until_its_report_is_filed() {
     let dir = tempfile::tempdir().unwrap();
@@ -180,10 +175,16 @@ fn a_turn_held_for_the_evaluation_is_held_again_until_its_report_is_filed() {
     assert!(is_block(&again), "the evaluation it owes holds the held turn again: {again}");
     assert!(again.contains("is still open and its report is not filed") && again.contains("file the report NOW"), "{again}");
 
-    // Nothing more done: never a loop.
-    let then = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-    assert!(!is_block(&then), "{then}");
-    assert!(then.contains("is still open and its report is not filed"), "never silent while it is owed: {then}");
+    // Many holds in one turn: still held, with or without work in between.
+    for round in 0..10 {
+        if round % 2 == 0 {
+            let mut store = EventStore::new(&db).unwrap();
+            served_in(&mut store, "fxp", &s, 0);
+        }
+        let then = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
+        assert!(is_block(&then), "round {round}: {then}");
+        assert!(then.contains("is still open and its report is not filed"), "round {round}: {then}");
+    }
 }
 
 /// the hold named `eval-<project>-<date>` also when an

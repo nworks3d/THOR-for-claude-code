@@ -1,10 +1,9 @@
 use super::*;
 
-// A turn held for the open evaluation is released once when nothing was done since
-// the hold, with the promise "the next turn's first Stop asks for it again". The next
-// turn may begin with a background-task notification, and its Stop may have no
-// upkeep time left (the budget is 5 s); the evaluation ask is never one of the
-// steps the budget cuts, so the promise holds.
+// A turn held for the open evaluation is held again after a text-only answer, and
+// the next turn's first Stop holds too - whether a background-task notification or
+// a typed prompt started it, and even when its upkeep budget (5 s) is spent: the
+// evaluation ask is never one of the steps the budget cuts.
 
 /// A Stop of the next turn run with an upkeep budget that is already spent.
 fn run_with_spent_budget(db: &Path, payload: &str, sandbox: &Sandbox) -> String {
@@ -29,7 +28,7 @@ fn turn_start_line(session: &str, text: &str) -> String {
     .to_string()
 }
 
-/// Hold, text-only answer, released; then a next turn that `starts_with` begins:
+/// Hold, text-only answer, held again; then a next turn that `starts_with` begins:
 /// its first Stop must hold for the open evaluation although its budget is spent.
 fn reask_after_a_release(seed: u32, starts_with: &str) {
     let dir = tempfile::tempdir().unwrap();
@@ -46,10 +45,9 @@ fn reask_after_a_release(seed: u32, starts_with: &str) {
     let open = model::store::open_evaluation_start(&store, &s, "fxp").expect("the first Stop started an evaluation");
     drop(store);
 
-    // The session answered with text only: released once, with the promise.
+    // The session answered with text only: held again.
     let retry = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-    assert!(!is_block(&retry), "nothing was done since the hold: {retry}");
-    assert!(retry.contains("the next turn's first Stop asks for it again"), "{retry}");
+    assert!(is_block(&retry), "nothing was done since the hold, still held: {retry}");
 
     // The next turn starts (a task notification or a typed prompt) and its Stop
     // has no upkeep time left.
@@ -57,7 +55,7 @@ fn reask_after_a_release(seed: u32, starts_with: &str) {
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, turn_start_line(&s, starts_with) + "\n").unwrap();
     let next = run_with_spent_budget(&db, &stop_payload(&s, &fxp), &sandbox);
-    assert!(is_block(&next), "the promise holds: the next turn's first Stop asks again: {next}");
+    assert!(is_block(&next), "the next turn's first Stop holds again: {next}");
     assert!(next.contains("evaluation of 'fxp' is still open"), "it is the open evaluation: {next}");
     let store = EventStore::new(&db).unwrap();
     assert_eq!(model::store::open_evaluation_start(&store, &s, "fxp").map(|o| o.id), Some(open.id), "no second evaluation was started");

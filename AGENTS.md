@@ -1466,7 +1466,11 @@ of the same open evaluation on, the hold is a short text (under about 1.2 kB):
 how many times it was asked and since when, what is still owed in one line each,
 and the exact call that prints the whole ask again - the Skill tool with skill
 "thor-eval", which the owner can also type as /thor-eval. It starts nothing new
-while the evaluation is open. The plain sentence beside the hold is the same.
+while the evaluation is open. The plain sentence beside the hold is the same. The hold is HARD:
+it holds every Stop of the session, also one right after an answer that was only text and however
+many holds that turn already had, until a report that counts is filed. Only a session that cannot file
+one is let go: a tool server older than the installed one (one line, said once), a record of the
+session THOR cannot read, or an evaluation that another session runs.
 
 THE RHYTHM IS ONE EVALUATION PER WEEK PER PROJECT, tied to the plan the owner
 pays for, and the ask says which mode applies in one plain line. A report covers

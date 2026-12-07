@@ -221,14 +221,10 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
         }
         // A Stop that already held this turn once may not hold it again
         // (loop safety): a resumed note still arrives, as a warning.
-        // ONE EXCEPTION: the evaluation this session owes. Field
-        // case both sessions did their evaluation work inside
-        // the turn the ask held, ended it to "file next turn", and this
-        // branch let both go silently - no next turn ever came. So while
-        // this session's evaluation is open and unfiled (or was just
-        // voided and is still due), this Stop holds again - but only after
-        // the session did something since the last hold, and at most
-        // `REHOLD_MAX` times in one turn, so it can never loop.
+        // ONE EXCEPTION: the evaluation this session owes. While it is open and
+        // unfiled (or was just voided and is still due), EVERY Stop holds, also
+        // right after a text-only answer, until a report that counts is filed
+        // (`evaluation_after_a_hold`).
         let guard_text = (!msg.trim().is_empty()).then(|| {
             let rulebook_text = respond::rulebook_with_language(
                 std::fs::read_to_string(respond::default_rulebook_path(db_path)).ok(),
@@ -290,12 +286,6 @@ pub(crate) fn hook_stop(db_path: &Path, actor: &str, no_record: bool, copy: bool
             None => resumed_note?,
         };
         return Some(HookOutput::Warn { text });
-    }
-    // A first-pass Stop of a main session: where the log stands, so a
-    // later Stop in this same turn can tell whether the session did
-    // anything since (`evaluation_after_a_hold`).
-    if !is_subagent && !no_record {
-        record_turn_mark(db_path, &session_id);
     }
     // Where this Stop stands, resolved once, BEFORE any verdict below can
     // return: the folder, and the project the session is counted in.

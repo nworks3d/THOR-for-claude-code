@@ -9,8 +9,11 @@ use super::*;
 ///   the fresh evaluation the void promised starts now when the project is
 ///   still due here - or one line says which session runs it, or that none is
 ///   due;
-/// - and never a hold when nothing was done since the last one, or after
-///   `REHOLD_MAX` holds in this turn: then one line says it is still owed.
+/// - and never a hold where the session cannot file a report that counts: a
+///   tool server older than the installed one (one line, said once) or a
+///   transcript THOR cannot read. Otherwise EVERY Stop holds, also right after
+///   a text-only answer and however many holds this turn already had, until a
+///   report that counts is filed.
 pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload: &Value) -> Option<Rehold> {
     let store = serve::store_dir::open_existing(db_path).ok()?;
     let now = time::now_unix();
@@ -31,30 +34,17 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
     if serve::eval_filing::session_drifted(db_path, serve::claude_dirs::projects_dir().as_deref(), session_id) {
         return None;
     }
-    // No mark: this turn's first Stop was never seen (a session that started
-    // before this build). Nothing proves the session did anything since the
-    // hold, so this Stop says so and does not hold; the next turn's first
-    // Stop records a mark.
-    let mark = read_turn_marks(db_path).remove(session_id);
-    let tip = store.log_tip().ok()?;
-    let progressed = mark.as_ref().is_some_and(|m| session_did_something_since(&store, session_id, m.at_seq));
-    let holds = mark.as_ref().map_or(0, |m| m.holds);
-    let may_hold = progressed && holds < REHOLD_MAX;
-    let announced = mark.as_ref().map(|m| m.announced.clone()).unwrap_or_default();
+    let announced = read_turn_marks(db_path).remove(session_id).map(|m| m.announced).unwrap_or_default();
     // `announce`: the start whose void notice this answer carries, so no later
     // Stop of the session shows it again.
-    let remember = |announce: Option<&str>, holds: u32| {
+    let remember = |announce: Option<&str>| {
         let mut announced = announced.clone();
         announced.extend(announce.map(str::to_string));
         let skip = announced.len().saturating_sub(ANNOUNCED_KEEP);
-        write_turn_mark(db_path, session_id, TurnMark { at_seq: tip, holds, announced: announced.split_off(skip) });
-    };
-    let held = |reason: String, announce: Option<&str>| {
-        remember(announce, holds + 1);
-        Rehold::Hold(reason)
+        write_turn_mark(db_path, session_id, TurnMark { announced: announced.split_off(skip) });
     };
     let quiet = |line: String, announce: Option<&str>| {
-        remember(announce, holds);
+        remember(announce);
         Rehold::Say(line)
     };
     if let Some(start) = open.first() {
@@ -70,21 +60,8 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
             }
             return Some(quiet(line, Some(&key)));
         }
-        if !may_hold {
-            return Some(quiet(format!(
-                "[THOR] The evaluation of '{project}' ('{}') is still open and its report is not filed. This Stop does not \
-                 hold the turn again ({}), so the next turn's first Stop asks for it again - file the report then, with \
-                 the THOR tool itself.",
-                start.id,
-                match (&mark, progressed) {
-                    (None, _) => "this turn's first Stop was not seen by this build",
-                    (Some(_), true) => "this turn was held for it often enough",
-                    (Some(_), false) => "nothing was done since the last hold",
-                }
-            ), None));
-        }
         if !start.frozen.decided() {
-            return Some(held(serve::eval_session::resumed_note(&serve::eval_session::with_fired(&store, (*start).clone())), None));
+            return Some(Rehold::Hold(serve::eval_session::resumed_note(&serve::eval_session::with_fired(&store, (*start).clone()))));
         }
         let owed = (|| -> anyhow::Result<String> {
             let judgement = model::store::evaluation_judgement_owed(&store, start, &[])?;
@@ -106,7 +83,7 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
         .unwrap_or_else(|error| format!("what is owed could not be checked: the log cannot be read ({error})"));
         let reread = routine_changed_lines(session_id);
         let report_id = serve::eval_session::free_report_id_now(&store, &start.frozen);
-        return Some(held(format!(
+        return Some(Rehold::Hold(format!(
             "{reread}[THOR] The evaluation of '{project}' ('{}') is still open and its report is not filed, so this turn is held \
              again. Every verdict and write of this turn was checked at this Stop: file the report NOW, in this turn, \
              with the THOR tool itself - mcp__thor__remember with kind report, project '{project}', tags \
@@ -114,33 +91,23 @@ pub(crate) fn evaluation_after_a_hold(db_path: &Path, session_id: &str, payload:
              owed, the filing names it, one by one; do that and file again. Owed right now: {owed}. Do not tell the owner \
              'next turn': file in this one.",
             start.id
-        ), None));
+        )));
     }
     // The newest evaluation is void: the fresh one its refusal promised.
     let start = void.first()?;
     let shown = announced.contains(&start.id);
     let project = start.frozen.project.clone();
     let why = start.frozen.void.as_ref().map(|v| format!("'{}' was changed at log seq {} ({})", v.id, v.seq, v.door)).unwrap_or_default();
-    if !may_hold {
-        if shown {
-            return None;
-        }
-        return Some(quiet(format!(
-            "[THOR] The evaluation of '{project}' ('{}') was closed as void ({why}). This Stop does not hold the turn again, \
-             so the next turn's first Stop starts a fresh one when it is still due.",
-            start.id
-        ), Some(&start.id)));
-    }
     let stop_root: Option<PathBuf> =
         payload.get("cwd").and_then(|v| v.as_str()).map(PathBuf::from).or_else(|| std::env::current_dir().ok());
     let stop_project = serve::project::session_project(db_path, session_id, stop_root.as_deref());
     drop(store);
     match stop_eval_decision(db_path, session_id, stop_root.as_deref(), stop_project.as_deref(), true, false) {
-        EvalStop::Ask(text) => Some(held(format!(
+        EvalStop::Ask(text) => Some(Rehold::Hold(format!(
             "[THOR] The evaluation of '{project}' ('{}') was closed as void ({why}), so its report could not count. The \
              fresh evaluation it promised starts now - its start note is below.\n\n{text}",
             start.id
-        ), Some(&start.id))),
+        ))),
         _ if shown => None,
         EvalStop::Elsewhere(line) => Some(quiet(format!(
             "[THOR] The evaluation of '{project}' ('{}') was closed as void ({why}).\n\n{line}",

@@ -27,13 +27,11 @@ pub(crate) fn voided_start_without_new_work(db: &Path, sandbox: &Sandbox, fxp: &
     open.id
 }
 
-/// THE FIELD CASE: a voided start, the session did nothing new, the same
-/// Stop arrives again and again. The notice is shown once, as a system
-/// message, never as something the model has to answer; the Stops after it
-/// say nothing. And the next turn's first Stop still starts the fresh
-/// evaluation the notice promised.
+/// A voided start, the session did nothing new, the same Stop arrives again:
+/// the fresh evaluation the void promised starts at once and holds the turn
+/// (the hold is hard), and the void notice is shown once, not on every Stop.
 #[test]
-fn a_void_notice_is_shown_once_and_never_wakes_the_model() {
+fn a_void_notice_is_shown_once_and_the_fresh_evaluation_starts_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -41,21 +39,19 @@ fn a_void_notice_is_shown_once_and_never_wakes_the_model() {
     let s = uuid(70);
     let voided = voided_start_without_new_work(&db, &sandbox, &fxp, &s);
 
+    // The very next Stop, even of the held turn, starts the fresh evaluation the
+    // notice promised and holds the turn with its start note.
     let first = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-    assert!(!wakes_the_model(&first), "a notice that does not hold the turn must not wake the model: {first}");
-    assert!(system_message(&first).contains(&format!("('{voided}') was closed as void")), "{first}");
-    for round in 0..4 {
-        let again = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-        assert!(!wakes_the_model(&again), "round {round}: {again}");
-        assert!(!again.contains("closed as void"), "round {round}: the notice is shown once, not on every Stop: {again}");
-    }
-
-    // The next turn's first Stop (no stop_hook_active) starts the fresh one.
-    let next_turn = run_hook(&db, &stop_payload(&s, &fxp), &sandbox);
-    assert!(is_block(&next_turn) && next_turn.contains("[THOR] The evaluation of 'fxp' started"), "{next_turn}");
+    assert!(is_block(&first), "{first}");
+    assert!(first.contains(&format!("('{voided}') was closed as void")) && first.contains("starts now"), "{first}");
     let store = EventStore::new(&db).unwrap();
     let fresh = model::store::open_evaluation_start(&store, &s, "fxp").expect("a fresh evaluation is open");
     assert_ne!(fresh.id, voided);
+    drop(store);
+    // After that it is the ordinary open evaluation: held again, no void notice repeated.
+    let again = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
+    assert!(is_block(&again) && again.contains("is still open and its report is not filed"), "{again}");
+    assert!(!again.contains("closed as void"), "the notice is shown once: {again}");
 }
 
 /// The same, while another session's evaluation of the project is active:
@@ -85,54 +81,6 @@ fn a_running_elsewhere_notice_after_a_void_is_one_line_and_never_wakes_the_model
         let again = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
         assert!(!wakes_the_model(&again) && !again.contains("closed as void"), "round {round}: {again}");
     }
-}
-
-/// An evaluation still open and unfiled, nothing done since the last hold:
-/// the line says so, and says it as a system message only.
-#[test]
-fn the_report_still_owed_line_never_wakes_the_model() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    let sandbox = Sandbox::new();
-    let fxp = sandbox.project_dir("fxp");
-    let s = uuid(73);
-    drop(EventStore::new(&db).unwrap());
-    seed_session_work(&db, Some("fxp"), &s, 90);
-    let first = run_hook(&db, &stop_payload(&s, &fxp), &sandbox);
-    assert!(is_block(&first), "{first}");
-    let retry = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-    assert!(!wakes_the_model(&retry), "{retry}");
-    assert!(system_message(&retry).contains("is still open and its report is not filed"), "{retry}");
-}
-
-/// Claude Code overrides a Stop hook after 9 blocks in a row. A session that
-/// does something between every Stop is held again at most `REHOLD_MAX`
-/// times: the first hold and the re-holds together stay well under 9.
-#[test]
-fn a_held_turn_is_held_again_at_most_four_times() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("thor.db");
-    let sandbox = Sandbox::new();
-    let fxp = sandbox.project_dir("fxp");
-    let s = uuid(74);
-    drop(EventStore::new(&db).unwrap());
-    seed_session_work(&db, Some("fxp"), &s, 90);
-    let first = run_hook(&db, &stop_payload(&s, &fxp), &sandbox);
-    assert!(is_block(&first), "{first}");
-    let mut blocks = 1;
-    for _ in 0..9 {
-        {
-            let mut store = EventStore::new(&db).unwrap();
-            served_in(&mut store, "fxp", &s, 0);
-        }
-        let out = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-        if is_block(&out) {
-            blocks += 1;
-        } else {
-            assert!(!wakes_the_model(&out), "{out}");
-        }
-    }
-    assert_eq!(blocks, 5, "the first hold plus four re-holds, never more");
 }
 
 /// After a filing of THIS session was refused as version skew, the Stop does

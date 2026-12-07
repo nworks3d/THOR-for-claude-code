@@ -497,10 +497,10 @@ fn a_cut_off_machine_pass_is_finished_at_the_next_stop() {
 }
 
 /// The same cut-off pass, met by a Stop that already held this turn once
-/// (`stop_hook_active`): the pass is finished all the same, and the start
-/// note arrives as a warning - that Stop may not hold the turn again.
+/// (`stop_hook_active`): the pass is finished all the same, and the open
+/// evaluation holds that Stop too (the hold is hard).
 #[test]
-fn a_cut_off_pass_is_finished_even_when_the_stop_may_not_hold_the_turn() {
+fn a_cut_off_pass_is_finished_at_a_retry_stop_which_holds_for_it() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("thor.db");
     let sandbox = Sandbox::new();
@@ -514,7 +514,7 @@ fn a_cut_off_pass_is_finished_even_when_the_stop_may_not_hold_the_turn() {
     payload["stop_hook_active"] = serde_json::json!(true);
     let out = run_hook(&db, payload, &sandbox);
     assert!(out.contains("THOR finished deciding the old rules of 'proj'"), "{out}");
-    assert!(!out.contains("\"decision\":\"block\""), "a second hold of the same turn is never issued: {out}");
+    assert!(out.contains("\"decision\":\"block\""), "the open evaluation holds the retry Stop too: {out}");
     assert!(only_start(&db, "s1").frozen.decided());
 
     // A subagent's Stop finishes nothing: the evaluation is the main session's.

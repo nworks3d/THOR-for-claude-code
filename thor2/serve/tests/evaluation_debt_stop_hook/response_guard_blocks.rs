@@ -29,7 +29,7 @@ pub(crate) fn long_reply_stop(session_id: &str, cwd: &Path, retry: bool) -> Stri
 /// A session that is due (not its first Stop, ten minutes of
 /// its own) answers long without a TLDR. The Stop holds the turn with the
 /// guard's reason AND the evaluation ask with its start note, in one block;
-/// the retry of that turn holds nothing.
+/// the retry of that turn holds for the open evaluation.
 #[test]
 fn a_response_guard_block_carries_the_evaluation_ask() {
     let dir = tempfile::tempdir().unwrap();
@@ -46,7 +46,7 @@ fn a_response_guard_block_carries_the_evaluation_ask() {
     assert!(out.contains("TLDR"), "the guard is never skipped: {out}");
     assert!(out.contains("Run the THOR evaluation") && out.contains("The evaluation of 'fxp' started"), "the ask rides with it: {out}");
     let retry = run_hook(&db, &long_reply_stop(&s, &fxp, true), &sandbox);
-    assert!(!is_block(&retry), "the retry never holds the turn again: {retry}");
+    assert!(is_block(&retry) && retry.contains("is still open and its report is not filed"), "the retry holds for the open evaluation: {retry}");
     assert_eq!(serve::usefulness::project_eval_state(&db, Some("fxp")).asked_count, 1, "asked once, counted once");
 }
 
@@ -111,7 +111,7 @@ fn a_setup_block_carries_the_evaluation_ask() {
     let state = serve::usefulness::project_eval_state(&db, Some("fxp"));
     assert_eq!((state.asked_count, state.sessions[&s].stops), (1, 2), "asked once, the Stop counted once");
     let retry = run_hook(&db, &retry_stop_payload(&s, &fxp), &sandbox);
-    assert!(!is_block(&retry), "the retry never holds the turn again: {retry}");
+    assert!(is_block(&retry) && retry.contains("is still open and its report is not filed"), "the retry holds for the open evaluation: {retry}");
 }
 
 /// The capture check (a durable decision the owner stated, not recorded)
