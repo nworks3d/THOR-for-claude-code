@@ -52,14 +52,41 @@ pub(crate) fn rule_matches(rule: &Rule, haystack_lower: &str) -> bool {
     trigger_holds(rule, haystack_lower, &|term| haystack_lower.contains(term)) && !none_of_escaped(rule, haystack_lower)
 }
 
-/// The length of a reply as its reader sees it: the ADDRESS of a markdown link
-/// (`[label](address)`) is not read, so it is not counted - the label and one bracket are.
-/// A reply that is under the limit once its link addresses are left out is not held for
+/// The assistant's own words: the text without blockquote lines (optional
+/// indentation, then `>`) and without fenced code blocks (``` or ~~~, closed by the
+/// same marker, or running to the end when never closed). Quoted material and code
+/// are not the writer's own words, so they do not count toward a length.
+pub fn own_words(text: &str) -> String {
+    let mut fence: Option<&str> = None;
+    let mut kept: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let trimmed = line.trim_start();
+        if let Some(marker) = fence {
+            if trimmed.starts_with(marker) {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            fence = Some("```");
+        } else if trimmed.starts_with("~~~") {
+            fence = Some("~~~");
+        } else if !trimmed.starts_with('>') {
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
+}
+
+/// The length of a reply as its reader sees it, in the assistant's OWN words (see
+/// `own_words`: quoted lines and code blocks are left out). The ADDRESS of a markdown link
+/// (`[label](address)`) is not read either, so it is not counted - the label and one bracket are.
+/// A reply that is under the limit once those are left out is not held for
 /// length. An address is what stands
 /// between `](` and its closing bracket with no white space in it (one pair of brackets inside
 /// it allowed); anything else is counted as written.
 pub fn visible_chars(text: &str) -> usize {
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = own_words(text).chars().collect();
     let (mut count, mut i) = (0usize, 0usize);
     while i < chars.len() {
         if chars[i] == ']' && chars.get(i + 1) == Some(&'(') {
@@ -103,9 +130,17 @@ pub(crate) fn trigger_holds(rule: &Rule, haystack_lower: &str, present: &dyn Fn(
     rule.any_of.is_empty() || rule.any_of.iter().any(|s| present(&s.to_lowercase()))
 }
 
+/// A `none_of` entry that would exempt a WHOLE reply from a length rule: a blockquote
+/// line or a code fence. A rule with `min_chars` does not honour these (the length is
+/// counted in the assistant's own words, so quoted material is already left out); a
+/// rulebook that still lists them keeps working, the two entries are just ignored there.
+pub(crate) fn is_retired_length_escape(rule: &Rule, term: &str) -> bool {
+    rule.min_chars > 0 && matches!(term.to_lowercase().as_str(), "\n> " | "```")
+}
+
 /// The `none_of` side: any escape term present in `text`.
 pub(crate) fn none_of_escaped(rule: &Rule, text: &str) -> bool {
-    rule.none_of.iter().any(|s| text.contains(&s.to_lowercase()))
+    rule.none_of.iter().filter(|s| !is_retired_length_escape(rule, s)).any(|s| text.contains(&s.to_lowercase()))
 }
 
 /// The pure matcher: every rule's reminder that fires for this haystack, in

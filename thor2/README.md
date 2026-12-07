@@ -555,7 +555,7 @@ rule is one entry with:
   contains at least one of them.
 - `none_of` - words or phrases that cancel the rule even when `any_of`
   matched - the escape hatch for a false alarm.
-- `min_chars` - the reply has to be at least this many characters long
+- `min_chars` - the reply has to be at least this many characters long (its own words: blockquote lines and fenced code blocks do not count, and neither do link addresses)
   before the rule is considered at all.
 - `list_request_any_of` - on the length rule only: if you asked for a list
   with one of these words and the reply really is one, the length rule

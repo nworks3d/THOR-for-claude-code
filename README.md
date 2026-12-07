@@ -310,7 +310,7 @@ at the right moment and hope. Version 2 is the same memory with a spine.
 - **Replies are checked too.** A new memory comes with a small file of six reply
   rules, kept beside it: open a result-like reply with a plain summary, do not
   ask you to check what the assistant can check itself, no reflexive
-  disclaimers, keep an answer under about 1000 characters, show evidence when
+  disclaimers, keep an answer under about 1000 characters of your own words (quoted lines and code blocks do not count), show evidence when
   saying something was checked, and never say everything was checked without
   saying what was covered. A reply that breaks one of the two rules about
   claims is sent back once to be rewritten; a reply that is too long or breaks
