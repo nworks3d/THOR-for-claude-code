@@ -100,6 +100,7 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     // Every line besides the standing rules (compaction reminder, registration
     // notice, open points, copy line, missing program, work folders, copy down):
     // built by `session_start::start_extras`, which doctor calls too.
+    let extras_started = std::time::Instant::now();
     let mut extras = session_start::start_extras(
         &store,
         db_path,
@@ -119,6 +120,15 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
         if let Some(cwd) = session_cwd.as_deref() {
             let install = serve::changelog_flow::install_command();
             extras.extend(session_start::unregistered_repo_line(&store, cwd, folder_project.as_deref(), &install, db_path));
+        }
+    }
+    // A file of the repo root that differs from the shared tool it is a copy of is named, within what is left of the
+    // folder read limit: a share that is switched off was already waited for once and leaves nothing.
+    if !kind.headless && !payload_is_from_a_subagent(&payload) && !copy {
+        let repo = session_cwd.as_deref().map(Path::new).and_then(|cwd| model::checkout::linked_worktree_root(cwd).or_else(|| model::checkout::git_root(cwd)));
+        if let Some(repo) = repo {
+            let left = serve::work_folders::HOOK_READ_LIMIT.saturating_sub(extras_started.elapsed());
+            extras.extend(serve::work_folders::outdated_copy_lines(db_path, &repo, left, serve::work_folders::COMPARE));
         }
     }
     // A session in a folder that belongs to no project is told to propose

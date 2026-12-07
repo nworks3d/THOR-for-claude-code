@@ -357,6 +357,7 @@ into `<name>/tests/` the same way.
 - `serve/src/work_folders/settings.rs`: the work-folders settings file, folder checks and the time-boxed reader.
 - `serve/src/work_folders/temp.rs`: the temp-until-live folder and what is judged old or live there.
 - `serve/src/work_folders/tools.rs`: the tools folder, its README summaries and the overview text.
+- `serve/src/work_folders/copies.rs`: the `Copied into repos:` marker of a tool's README and `outdated_copy_lines`, which names a repo-root file that differs from the shared tool's.
 - `serve/src/work_folders/cache_lines.rs`: the overview cache, and the session-start and doctor lines built from both folders.
 - `serve/examples/guard_acceptance/`: the write-guard acceptance run; `fixtures.rs` builds the rules and files, `cases.rs` holds the cases.
 - `serve/examples/check_lint/` and `serve/examples/redundancy_gate/`: each example is a `main.rs` with its tests in `tests.rs`.

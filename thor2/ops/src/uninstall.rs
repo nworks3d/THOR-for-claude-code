@@ -562,6 +562,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "mode-files-seen.json",
     "next-turn-notes.json",
     "reply-breach-notes.json",
+    "pins-handed.json",
     "no-project-ask-mode.json",
     "order-waiting.json",
     "owner-prompts.jsonl",

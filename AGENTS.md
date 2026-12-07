@@ -648,7 +648,13 @@ that out to them in your own words.
   A new reusable helper gets its own sub-folder with a README whose first line says
   what it does. At most once a day a session start also names a tool folder with no
   README, a README with no first line, and script files lying loose in the tools
-  folder. And when you write a script file (`.py`, `.ps1`, `.sh`, `.js` and a few
+  folder. A tool that repos keep copies of can say so, as one line in its README:
+  `Copied into repos: <file>[, <file>...]` (plain names of files in that tool
+  folder). At a session start in a git repo, a declared file that the repo root
+  holds with other bytes than the tool's is named in one line, so you copy the
+  tool's version over it, run it and commit it with the repo's own flow. Only the
+  repo root is looked at, nothing is written, and a share that does not answer is
+  never waited for. And when you write a script file (`.py`, `.ps1`, `.sh`, `.js` and a few
   more) outside any git repository, and it is still there 30 minutes later, the end
   of the turn is held once: move the reusable ones into the tools folder with a
   README (a new version replaces the old tool there); a throwaway script may be

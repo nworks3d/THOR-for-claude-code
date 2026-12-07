@@ -61,7 +61,7 @@ pub fn list_tools_folder(root: &Path) -> std::io::Result<ToolsListing> {
 /// What changes when the overview has to be built again: the names of the tool
 /// folders and loose scripts, and the size and time of every README.
 pub fn fingerprint(listing: &ToolsListing) -> String {
-    let mut out = String::from("v1");
+    let mut out = String::from("v2");
     for tool in &listing.tools {
         match &tool.readme {
             Some(r) => out.push_str(&format!("|{}:{}:{}:{}", tool.name, r.file, r.size, r.modified_ms)),

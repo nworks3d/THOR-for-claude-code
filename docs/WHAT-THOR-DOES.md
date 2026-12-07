@@ -1219,6 +1219,14 @@ remembers per session how far it has looked, so a long conversation does not mak
   tools-overview-cache.json beside the memory with a fingerprint (folder names, README sizes and times)
   and built again only when the fingerprint changes. At most once a day it also names a tool folder with
   no README, a README with no first line, and script files lying loose in the tools folder.
+  Copies of a tool: a tool's README may carry one line, "Copied into repos: <file>[, <file>...]", naming plain
+  files of that tool folder that repos keep as copies. At a session start in a git repo (not headless, not a
+  helper agent, not a read-only copy) every declared file that the repo root also holds, with other bytes than the
+  tool's own, is named in one line: "[THOR] <file> in this repo differs from the shared tool '<tool>' (<folder>).
+  Copy the tool's version over it, run it, and commit it with the repo's own flow." Only the repo root is looked at,
+  only declared files that are there are opened, nothing is written, and a share that does not answer within what is
+  left of the 1.5 second limit says nothing. The declarations are kept in the tools-overview cache and read again
+  when a README changes.
   Network folders: every read runs on a worker thread with about 1.5 seconds in total, so a share that is
   switched off or unreachable can never hold a session start. On timeout or error the temp notice is
   silent and the tools list falls back to the cached copy (its first line then carries the date it was

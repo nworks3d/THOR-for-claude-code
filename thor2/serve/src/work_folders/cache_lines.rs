@@ -6,7 +6,7 @@ pub enum ToolsRead {
     /// The listing has the fingerprint the caller already holds an overview
     /// for: no README was opened.
     Unchanged { fingerprint: String },
-    Built { fingerprint: String, tool_count: usize, overview: String, findings: ToolsFindings },
+    Built { fingerprint: String, tool_count: usize, overview: String, findings: ToolsFindings, copies: Vec<ToolCopies> },
 }
 
 /// Read the tools folder. With `known` (the fingerprint of the overview the
@@ -20,7 +20,8 @@ pub fn read_tools(root: &Path, known: Option<&str>) -> std::io::Result<ToolsRead
     }
     let entries = read_summaries(root, &listing);
     let (overview, findings) = assemble(&root.display().to_string(), &entries, &listing.loose_scripts);
-    Ok(ToolsRead::Built { fingerprint, tool_count: entries.len(), overview, findings })
+    let copies = read_declared(root, &listing);
+    Ok(ToolsRead::Built { fingerprint, tool_count: entries.len(), overview, findings, copies })
 }
 
 // ------------------------------------------------------------------ cache
@@ -37,6 +38,9 @@ pub struct ToolsCache {
     pub overview: String,
     #[serde(default)]
     pub findings: ToolsFindings,
+    /// The files the READMEs say repos keep as copies (`outdated_copy_lines`).
+    #[serde(default)]
+    pub copies: Vec<ToolCopies>,
 }
 
 pub(crate) fn read_cache(db: &Path, tools_label: &str) -> Option<ToolsCache> {
@@ -137,8 +141,8 @@ pub fn session_start_lines(db: &Path, now: i64, for_owner: bool, record: bool, l
 
     let (Some(label), Some(job)) = (tools_label, tools_job) else { return lines };
     let findings = match job.wait(deadline).and_then(|read| read.ok()) {
-        Some(ToolsRead::Built { fingerprint, overview, findings, .. }) => {
-            write_cache(db, &ToolsCache { tools: label.clone(), fingerprint, built_at: now, overview: overview.clone(), findings: findings.clone() });
+        Some(ToolsRead::Built { fingerprint, overview, findings, copies, .. }) => {
+            write_cache(db, &ToolsCache { tools: label.clone(), fingerprint, built_at: now, overview: overview.clone(), findings: findings.clone(), copies });
             lines.tools_overview = Some(overview);
             Some(findings)
         }

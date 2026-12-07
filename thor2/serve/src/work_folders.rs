@@ -46,10 +46,12 @@ mod settings;
 mod temp;
 mod tools;
 mod cache_lines;
+mod copies;
 pub use settings::*;
 pub use temp::*;
 pub use tools::*;
 pub use cache_lines::*;
+pub use copies::*;
 
 /// The settings file beside the store.
 pub const FILE: &str = "work-folders.json";
@@ -86,3 +88,5 @@ pub const OVERVIEW_ADVICE: &str = "Look here before writing a new helper script;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod copies_tests;
