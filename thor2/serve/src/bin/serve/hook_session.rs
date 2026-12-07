@@ -212,6 +212,14 @@ pub(crate) fn unreadable_at_prompt(db_path: &Path, session_id: &str, event_name:
     said.map(|block| HookOutput::Context { event_name, block, verdicts: Vec::new() })
 }
 
+/// `block` after what the prompt already carries, a blank line between them.
+fn after_note(note: Option<String>, block: String) -> String {
+    match note {
+        Some(note) => format!("{note}\n\n{block}"),
+        None => block,
+    }
+}
+
 /// The UserPromptSubmit event: what the memory has for the owner's typed prompt.
 pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookOutput> {
     let HookCall { db_path, actor, no_record, copy, remember_shown, payload, session_id, event_name, session_cwd, folder_project, session_project, .. } = call;
@@ -368,10 +376,7 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
                         Some("first prompt"),
                     );
                 }
-                match eval_note {
-                    Some(note) => Some(format!("{note}\n\n{}", r.text)),
-                    None => Some(r.text),
-                }
+                Some(after_note(eval_note, r.text))
             }
             _ => eval_note,
         };
@@ -385,12 +390,7 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
             .flatten();
         // An instruction file (CLAUDE.md and the like) that changed while this session ran is handed over now, once.
         let eval_note = match sync.then(|| serve::instruction_sync::at_prompt(db_path, &session_id, session_cwd.as_deref().map(Path::new))).flatten() {
-            Some(files) => match eval_note {
-                Some(note) => Some(format!("{note}
-
-{files}")),
-                None => Some(files),
-            },
+            Some(files) => Some(after_note(eval_note, files)),
             None => eval_note,
         };
         match changed {
@@ -406,10 +406,7 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
                         Some("pin changed"),
                     );
                 }
-                match eval_note {
-                    Some(note) => Some(format!("{note}\n\n{}", handover.text)),
-                    None => Some(handover.text),
-                }
+                Some(after_note(eval_note, handover.text))
             }
             None => eval_note,
         }
