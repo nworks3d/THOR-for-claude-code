@@ -563,6 +563,7 @@ const THOR_SIDECAR_FILES: &[&str] = &[
     "next-turn-notes.json",
     "reply-breach-notes.json",
     "pins-handed.json",
+    "instruction-files-seen.json",
     "no-project-ask-mode.json",
     "order-waiting.json",
     "owner-prompts.jsonl",
@@ -613,14 +614,14 @@ fn is_thor_state_file(name: &str) -> bool {
 }
 
 /// THOR's own sub-folders beside the memory: the code index, the saved copies
-/// of the /thor-eval command, the counts of what each conversation was shown,
+/// of the /thor-eval command, the counts of what each conversation was shown, the snapshots of the instruction files a session saw,
 /// and the git helper folder (only when it really is THOR's).
 fn is_thor_sidecar(path: &Path, name: &str) -> bool {
     if is_thor_state_file(name) {
         return path.is_file();
     }
     match name {
-        "codeindex" | "eval-routine-backups" | "shown-counts" => path.is_dir(),
+        "codeindex" | "eval-routine-backups" | "shown-counts" | "instruction-files-seen" => path.is_dir(),
         "githooks" => path.is_dir() && crate::githooks::is_thor_made_hooks_dir(&path.display().to_string()),
         _ => false,
     }

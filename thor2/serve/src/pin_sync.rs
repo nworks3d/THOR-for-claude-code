@@ -24,10 +24,10 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "pins-handed.json";
 
 /// How many sessions the sidecar keeps an entry for (the most recently active ones).
-const SESSIONS_KEPT: usize = 50;
+pub(crate) const SESSIONS_KEPT: usize = 50;
 
 /// An entry untouched for this long is stamped again, so an active session is never the oldest.
-const STAMP_AGE_SECS: i64 = 3600;
+pub(crate) const STAMP_AGE_SECS: i64 = 3600;
 
 fn path(db: &Path) -> PathBuf {
     thor_core::sidecar::beside(db, FILE)
@@ -73,8 +73,14 @@ fn record_start_at(db: &Path, session: &str, handed: &[RankedItem], now: i64) {
 }
 
 fn drop_oldest(all: &mut Sessions, keep: &str) {
+    drop_oldest_by(all, keep, |entry| entry.t);
+}
+
+/// Past `SESSIONS_KEPT` entries, drops the one whose `active` time is oldest, never `keep`.
+/// Shared by every per-session sidecar of this kind.
+pub(crate) fn drop_oldest_by<E>(all: &mut BTreeMap<String, E>, keep: &str, active: impl Fn(&E) -> i64) {
     while all.len() > SESSIONS_KEPT {
-        let oldest = all.iter().filter(|(k, _)| k.as_str() != keep).min_by_key(|(_, e)| e.t).map(|(k, _)| k.clone());
+        let oldest = all.iter().filter(|(k, _)| k.as_str() != keep).min_by_key(|(_, e)| active(e)).map(|(k, _)| k.clone());
         match oldest {
             Some(oldest) => all.remove(&oldest),
             None => break,

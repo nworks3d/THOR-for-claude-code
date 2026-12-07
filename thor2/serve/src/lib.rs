@@ -138,6 +138,7 @@ pub(crate) mod failing_run;
 pub mod compact_handback;
 pub mod length_reminder;
 pub mod reply_breach;
+pub mod instruction_sync;
 pub mod pin_sync;
 pub mod live;
 pub mod lookup;

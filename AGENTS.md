@@ -1383,6 +1383,15 @@ which lose what you were shown. A prompt the owner types opens no new showing.
 If you need a note again, `get` it by its id. A refusal is never hidden by
 this: a rule that blocks a call blocks it every time.
 
+**An instruction file that changes while a session runs reaches it.** Claude Code reads
+`CLAUDE.md` and the like only when a session starts. THOR records, per session, a fingerprint
+of each instruction file that exists (the user `CLAUDE.md` in Claude Code's config folder, and
+`CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` and `AGENTS.md` in the session's folder
+and each parent folder), and the person's next typed message hands over, once, the lines that
+were removed (`- `) and added (`+ `), or says the file appeared or was removed. The current
+text overrides what you read at the start; a file too large to compare is only named, and you
+re-read it with the Read tool. Nothing is said when nothing changed.
+
 **What the PERSON sees when THOR holds you.** Claude Code shows the hold's text
 on their screen too, and THOR's own words ("rule", "evaluation", "falsifier")
 mean nothing to someone who has never heard of them. Beside every end-of-turn

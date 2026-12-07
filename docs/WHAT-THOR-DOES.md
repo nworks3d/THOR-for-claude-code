@@ -1031,6 +1031,12 @@ remembers per session how far it has looked, so a long conversation does not mak
   compares the pinned notes that apply now with it. A note that is new or changed is handed over once, whole, within the same size limit
   (what does not fit is named by id with the get tool); a note that no longer applies is named in one line ("no longer applies: <id>").
   Nothing is said, and nothing is written, when nothing changed. Not for a helper agent, a read-only copy or a run that records nothing.
+  An instruction file that changes while a session runs reaches it the same way: the start records a fingerprint of each
+  instruction file Claude Code loads (the user CLAUDE.md in its config folder; CLAUDE.md, CLAUDE.local.md, .claude/CLAUDE.md and
+  AGENTS.md in the session's folder and each parent) in instruction-files-seen.json beside the memory, with a snapshot of its text
+  (at most 64 KB) in the folder instruction-files-seen, and each prompt of the owner hands over, once, the lines removed ("- ") and
+  added ("+ ") in each changed file, about 3000 characters per file at most, or says the file appeared or was removed. A larger file
+  is only named, to be re-read with the Read tool. Snapshots no kept session refers to are removed. Same limits as the pinned notes.
   A fresh install's own notes fit with room left
   (a test checks it). The pinned notes take their room first. The other lines of a start get what is
   left, in this order when room is short: the compaction reminder and the no-project line (always shown;

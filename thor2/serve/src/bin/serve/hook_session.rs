@@ -151,6 +151,7 @@ pub(crate) fn hook_session_start(call: HookCall, mut store: EventStore) -> Optio
     let recent = session_start::recent_in_project(db_path, folder_project.as_deref(), time::now_unix());
     if !no_record && !copy {
         serve::pin_sync::record_start(db_path, &session_id, &items);
+        serve::instruction_sync::record_start(db_path, &session_id, session_cwd.as_deref().map(Path::new));
     }
     let rules = session_start::render_within_ranked(
         &items,
@@ -382,6 +383,16 @@ pub(crate) fn hook_prompt(call: HookCall, mut store: EventStore) -> Option<HookO
                 serve::pin_sync::at_prompt(db_path, &session_id, &current, &handed_by_overflow)
             })
             .flatten();
+        // An instruction file (CLAUDE.md and the like) that changed while this session ran is handed over now, once.
+        let eval_note = match sync.then(|| serve::instruction_sync::at_prompt(db_path, &session_id, session_cwd.as_deref().map(Path::new))).flatten() {
+            Some(files) => match eval_note {
+                Some(note) => Some(format!("{note}
+
+{files}")),
+                None => Some(files),
+            },
+            None => eval_note,
+        };
         match changed {
             Some(handover) => {
                 if !handover.shown.is_empty() {
