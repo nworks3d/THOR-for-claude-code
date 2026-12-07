@@ -21,6 +21,52 @@ pub fn field_token(text: &str) -> Option<(&str, &str)> {
     (key_ok && value_ok).then_some((key, value))
 }
 
+/// The reserved value of a field condition on a tool anchor: `SendMessage to=<helper>`
+/// reaches a call of the tool only when the field `to` holds the id of a helper
+/// agent this session started. See `helper_condition`.
+pub const HELPER_ANSWER: &str = "<helper>";
+
+/// A Command anchor that names a tool and carries ONE field condition
+/// (`SendMessage to=<helper>`), split into the tool and the field. `None` for
+/// every other anchor, a malformed condition included (`check_helper_condition`
+/// says why that one is refused).
+pub fn helper_condition(anchor: &str) -> Option<(&str, &str)> {
+    let mut words = anchor.split_whitespace();
+    let (tool, condition) = (words.next()?, words.next()?);
+    if words.next().is_some() || !names_a_tool(tool) {
+        return None;
+    }
+    let (field, value) = field_token(condition)?;
+    (value == HELPER_ANSWER).then_some((tool, field))
+}
+
+/// The write-time judgement of a Command anchor: `Ok` for an anchor that is not
+/// shaped like a field condition, and for a well-formed one; a plain reason for
+/// a tool name followed by a `field=value` that is not exactly
+/// `<field>=<helper>`. `has_check` is whether the item carries a check: a check
+/// refuses on every call the anchor reaches, and a condition would be ignored
+/// there, so the two never go together.
+pub fn check_helper_condition(anchor: &str, has_check: bool) -> Result<(), String> {
+    let words: Vec<&str> = anchor.split_whitespace().collect();
+    let attempt = words.len() >= 2 && names_a_tool(words[0]) && words[1..].iter().any(|w| w.contains('='));
+    if !attempt {
+        return Ok(());
+    }
+    if helper_condition(anchor).is_none() {
+        return Err(format!(
+            "the anchor '{}' names a tool with a field condition, but the only condition there is is `<tool> <field>=<helper>` (one field, the value {HELPER_ANSWER}), for example `SendMessage to={HELPER_ANSWER}`",
+            anchor.trim()
+        ));
+    }
+    if has_check {
+        return Err(format!(
+            "the anchor '{}' carries a field condition, but this item has a check, and a check refuses on every call of the tool whatever the condition says",
+            anchor.trim()
+        ));
+    }
+    Ok(())
+}
+
 /// What one top-level input field of a tool call holds, for a `requires`
 /// exemption (`exempt_call`).
 #[derive(Debug, Clone, PartialEq, Eq)]

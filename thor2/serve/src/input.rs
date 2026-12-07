@@ -77,6 +77,10 @@ pub struct ServeInput {
     /// whose check is `requires` is then served only when the call holds its
     /// trigger (`rank::select`). `None` everywhere else.
     pub call_content: Option<String>,
+    /// Who the call is for, for a note bound to `<tool> <field>=<helper>`
+    /// (`helper_recipient`). Empty unless the hook (`add_call_input`) or a probe
+    /// (`assume_helper`) filled it.
+    pub recipient: crate::helper_recipient::HelperRecipient,
 }
 
 impl ServeInput {
@@ -157,6 +161,20 @@ impl ServeInput {
     /// in (`call_content`). The moment-of-action hook calls it with the tool input.
     pub fn add_call_input(&mut self, tool_input: &serde_json::Value) {
         self.call_content = Some(crate::guard_verdict::tool_input_values(tool_input));
+        self.recipient = crate::helper_recipient::HelperRecipient::of_call(tool_input);
+    }
+
+    /// The transcript of this session, where the helpers it started are found
+    /// (read only when a note needs them). After `add_call_input`.
+    pub fn add_transcript(&mut self, transcript: Option<PathBuf>) {
+        self.recipient = std::mem::take(&mut self.recipient).with_transcript(transcript);
+    }
+
+    /// A probe that has no real call (doctor, a recorded verdict): it stands for a
+    /// call to a helper, so a note bound to `<tool> <field>=<helper>` is a place
+    /// of the tool.
+    pub fn assume_helper(&mut self) {
+        self.recipient = crate::helper_recipient::HelperRecipient::assumed();
     }
 
     /// An explicit target of any kind (symbol/route/host/project/...), for a

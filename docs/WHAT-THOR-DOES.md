@@ -862,6 +862,10 @@ remembers per session how far it has looked, so a long conversation does not mak
   holding only the listed values for the fields named passes without the answer (for example a mail
   only to the owner's own address); any other value, a missing field or a shell command is judged as
   before. Every exempt value must be named in the rule's text.
+  A note (one without a check) can be bound to a tool only when a field of the call names a helper
+  this session started: the target `SendMessage to=<helper>` is shown when `to` is an agent id found
+  in the session's own transcript, not when it is a session name. With no readable transcript it is
+  not shown.
 - Why: forgetting leaves no text to look for, so "forbidden" cannot see it.
 - You notice: the call is refused naming what is missing.
 - Refuse or change: same as D1.

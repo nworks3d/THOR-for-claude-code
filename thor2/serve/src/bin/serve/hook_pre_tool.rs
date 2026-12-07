@@ -203,6 +203,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         }
         if let Some(tool_input) = tool_input {
             input.add_call_input(tool_input);
+            input.add_transcript(payload.get("transcript_path").and_then(|v| v.as_str()).map(PathBuf::from));
         }
         if let Some(file_path) = file_path {
             input.add_file(file_path);

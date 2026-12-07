@@ -70,7 +70,11 @@ impl<'a> Prober<'a> {
             .entry((is_command, anchor.to_string()))
             .or_insert_with(|| {
                 let mut input = serve::input::ServeInput::default();
-                if is_command {
+                if let Some((tool, _)) = model::shell::helper_condition(anchor) {
+                    // `<tool> <field>=<helper>` is a place of the tool, probed as a call to a helper.
+                    input.add_tool_name(tool);
+                    input.assume_helper();
+                } else if is_command {
                     input.add_command(anchor);
                 } else {
                     input.add_file(anchor);

@@ -120,6 +120,7 @@ pub mod eval_session;
 pub mod eval_worker;
 pub mod evidence;
 pub mod guard_verdict;
+pub mod helper_recipient;
 pub mod holder;
 pub mod hook_faults;
 pub mod hook_forge;

@@ -496,6 +496,11 @@ pub(crate) fn declare_inner(
         }
         if let Binding::Target { kind, value } = binding {
             check_target_binding(*kind, value)?;
+            if *kind == TargetKind::Command {
+                crate::shell::check_helper_condition(value, item.check.is_some()).map_err(|problem| {
+                    Refusal::new(problem, "bind the tool by its bare name, or write the condition as `<tool> <field>=<helper>` on an item without a check")
+                })?;
+            }
         }
     }
     Ok(())
