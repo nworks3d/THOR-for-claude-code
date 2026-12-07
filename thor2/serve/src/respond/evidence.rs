@@ -249,7 +249,7 @@ fn evidence_word(term_lower: &str) -> Option<EvidenceWord> {
 /// comment); every other term is read in the reply with the unverified
 /// citations blanked, as before.
 pub(crate) fn none_of_escaped_checked(rule: &Rule, checked: &CheckedEvidence) -> bool {
-    rule.none_of.iter().any(|term| {
+    rule.none_of.iter().filter(|term| !super::matching::is_retired_length_escape(rule, term)).any(|term| {
         let t = term.to_lowercase();
         match evidence_word(&t) {
             Some(EvidenceWord::Commit) => checked.real_sha.unwrap_or_else(|| checked.escapes_lower.contains(&t)),

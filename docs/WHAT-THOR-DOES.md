@@ -218,7 +218,7 @@ Words used once, in plain language:
 ### A11. It writes a reply rulebook with six rules
 - What: guard-response-rulebook.json beside the memory, only if none exists. The six: open result-like
   replies (md5, commit, test result...) with a plain summary (from 600 characters), do not ask the user to check what you can check
-  yourself, no reflexive disclaimers, an answer over 1000 characters (unless the question really needs more) is
+  yourself, no reflexive disclaimers, an answer over 1000 characters of its own words (quoted lines and code blocks not counted; unless the question really needs more) is
   said once at your next prompt, and a
   claim of "checked" needs a real look this turn, and a claim that EVERYTHING was checked ("alles nagekeken",
   "everything checks out") is held unless it says what it covered. All six are block tier (no tier means block);
