@@ -542,10 +542,11 @@ pub struct RetractArgs {
 pub struct ResolveArgs {
     /// The diverged id.
     pub id: String,
-    /// The revision hash that survives.
+    /// The revision hash that survives: the full hash, or a unique prefix of
+    /// at least 8 characters as `history` prints it.
     pub keep: String,
-    /// Every other current head, in full. Leaving one out fails rather than
-    /// silently discarding it.
+    /// Every other current head, as a full hash or a unique prefix of at least
+    /// 8 characters. Leaving one out fails rather than silently discarding it.
     pub discard: Vec<String>,
     /// Only when the head you discard is a pinned note or a rule that needs the
     /// owner's go and the head you keep loosens it: the owner's whole message

@@ -83,6 +83,37 @@ async fn remember_after_a_retract_gives_one_live_item() {
     assert_eq!(model::store::show(&store, "weer-terug").unwrap().text, "the corrected statement about the soup");
 }
 
+/// `history` prints 12-character prefixes of revision hashes; the resolve
+/// tool takes them, and refuses an unknown one with the head list.
+#[tokio::test]
+async fn resolve_takes_the_prefixes_history_prints() {
+    let srv = server_knowing(&["eten"]);
+    let mut first = blank_report("twee-koppen");
+    first.project = Some("eten".to_string());
+    assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(first)).await.starts_with("stored"));
+    // A second root under the same id, as two machines writing apart would leave.
+    let (a, b) = {
+        let mut store = srv.store.lock().unwrap();
+        let mut other = model::store::show(&store, "twee-koppen").unwrap();
+        other.text = "the other machine said it differently".to_string();
+        let body = model::store::canonical_body(&other).unwrap();
+        store.append_event("s", "l", "a", thor_core::event_store::EventKind::FactCreated, "twee-koppen", None, &body).unwrap();
+        let events = store.get_events_by_entity("twee-koppen").unwrap();
+        (events[0].this_hash.clone(), events[1].this_hash.clone())
+    };
+    let call = |keep: String, discard: Vec<String>| ResolveArgs { id: "twee-koppen".to_string(), keep, discard, because: None };
+
+    let unknown = srv.resolve(Meta::new(), RawArgs::default(), Parameters(call("deadbeef0000".to_string(), vec![b[..12].to_string()]))).await;
+    assert!(unknown.contains("matches no current head"), "{unknown}");
+    assert!(unknown.contains(&a[..12]) && unknown.contains(&b[..12]), "{unknown}");
+
+    let reply = srv.resolve(Meta::new(), RawArgs::default(), Parameters(call(a[..12].to_string(), vec![b[..12].to_string()]))).await;
+    assert!(reply.starts_with("resolved"), "{reply}");
+    let store = srv.store.lock().unwrap();
+    let heads = thor_core::cas::compute_head_sets(&store.get_all_events().unwrap());
+    assert_eq!(heads["twee-koppen"].heads.len(), 1);
+}
+
     #[tokio::test]
 async fn mark_is_queryable_immediately_after_the_write() {
     let srv = server();

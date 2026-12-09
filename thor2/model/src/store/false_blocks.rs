@@ -105,8 +105,8 @@ pub fn binding_arguments(bindings: &[Binding]) -> String {
 /// The call that puts a rule back the way it stood when it refused: a revise
 /// naming only what differs from the rule as it reads now, or - for a rule
 /// that is retracted - a remember of the whole rule under a NEW id (the old id
-/// stays retracted: a second remember on it would leave the id with two heads,
-/// which `get` refuses to read until a resolve). A
+/// stays a clean record of the retraction and the `restored-from` tag traces
+/// the restore; a remember on the old id would also work and continue its life). A
 /// weakening that was a mistake takes this and a reason.
 pub(super) fn restore_call(id: &str, then: &Item, now: Option<&Item>) -> String {
     let because = "because: \"<why the weakening was a mistake - at least 20 characters>\"";

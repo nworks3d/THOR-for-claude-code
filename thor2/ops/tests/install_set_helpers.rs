@@ -2,9 +2,9 @@
 //! ON in a new memory (its two notes are seeded) and is switched off or on by one
 //! command. These tests hold the promises: a new memory has both notes, an old
 //! memory without them gets exactly the two when switched `on`, `off` retracts them with a reason, and both are safe to repeat. A
-//! retracted id cannot simply be stored again (a create is never an upsert, a
-//! second one would leave the id with two heads), so `on` after `off` must still
-//! work: that round trip is tested too.
+//! retracted id may be stored again (the new note continues from the retraction
+//! and keeps one head), so `on` after `off` must work: that round trip is
+//! tested too.
 
 mod common;
 use common::InHome;
@@ -147,8 +147,8 @@ fn off_on_a_memory_that_never_had_them_changes_nothing() {
     assert_eq!(fx.event_count(), before);
 }
 
-/// The retract/re-store answer. A retracted id is tombstoned for good, so the
-/// way back must still end with ONE live head under the same id.
+/// The retract/re-store answer. A retracted id is stored again under the same
+/// id, and that must end with ONE live head.
 #[test]
 fn on_after_off_brings_the_same_two_notes_back_and_off_works_again() {
     let fx = Fx::new();

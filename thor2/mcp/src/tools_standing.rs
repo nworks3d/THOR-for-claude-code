@@ -159,7 +159,7 @@ impl ThorMcpServer {
         .await
     }
 
-    #[tool(description = "Code lane: settles an item with more than one current head - what get reports as DIVERGED, from two machines revising the same fact apart. Read history first; never guess which head is real. Name the surviving revision hash in keep and every other current head in discard - leaving one out fails rather than silently discarding it. On a replica this queues instead of writing ('queued for the main machine' is not an error). The head set is rechecked under the write lock, so a head that appears mid-decision fails the call loudly instead of being dropped. Replies 'resolved <id> onto <keep> (event seq N)', or the refusal text.", annotations(title = "Resolve a divergence", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Code lane: settles an item with more than one current head - what get reports as DIVERGED, from two machines revising the same fact apart. Read history first; never guess which head is real. Name the surviving revision hash in keep and every other current head in discard (a full hash, or the unique prefix of at least 8 characters that history prints, such as da9ec589c623) - leaving one out fails rather than silently discarding it. On a replica this queues instead of writing ('queued for the main machine' is not an error). The head set is rechecked under the write lock, so a head that appears mid-decision fails the call loudly instead of being dropped. Replies 'resolved <id> onto <keep> (event seq N)', or the refusal text.", annotations(title = "Resolve a divergence", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false))]
     pub(crate) async fn resolve(&self, meta: Meta, raw: RawArgs, Parameters(args): Parameters<ResolveArgs>) -> String {
         refuse_a_secret!(raw);
         if let Some(captured) = self.capture("resolve", &args) {
@@ -169,8 +169,15 @@ impl ThorMcpServer {
         let resolve_root = self.root.clone();
         let session = self.session.clone();
         self.blocking(move |s| {
+            let mut args = args;
             let att = stamp.att();
             refuse_a_side_door_on_a_frozen_item(s, &args.id, &att)?;
+            // Prefixes as `history` prints them become full hashes before the loosening
+            // check below compares them; the write itself expands again under its lock.
+            let events = s.get_events_by_entity(&args.id).map_err(|e| format!("could not resolve: {e}"))?;
+            let heads = thor_core::cas::compute_head_sets(&events).remove(&args.id).map(|h| h.heads).unwrap_or_default();
+            (args.keep, args.discard) = thor_core::cas::expand_head_cites(&heads, &args.keep, &args.discard)
+                .map_err(|e| format!("could not resolve: {e}"))?;
             refuse_a_resolve_that_loosens(s, &args, resolve_root.as_deref().map(PathBuf::as_path), session.session_id.as_deref())?;
             match model::store::resolve(
                 s,

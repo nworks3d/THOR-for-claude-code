@@ -7,3 +7,4 @@ mod ingest;
 mod item_binding;
 mod log_and_chain;
 mod open_and_wal;
+mod resolve_prefix;

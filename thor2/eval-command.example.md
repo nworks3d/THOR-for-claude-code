@@ -829,9 +829,10 @@ This is the signal that counts here, not a mark.
   that refuses the harmful form but not the legitimate one. Never widen it. For
   a RETRACTED rule a
   `mcp__thor__remember(...)` of the whole rule under a NEW id (`<id>-restored`,
-  with a tag `restored-from:<id>`) - never under the old id, because a second
-  `remember` on a retracted id leaves it with two heads (`get` then refuses to
-  read it until a `resolve`), and a retraction is never undone by a `revise`.
+  with a tag `restored-from:<id>`). A new id is the better advice even though a
+  `remember` on the retracted id would also work (it continues the old life with
+  one head): the old id then stays a clean record of the retraction, and the tag
+  traces the restore. A retraction is never undone by a `revise`.
   If you cannot tell, say so for that rule and why, and restore nothing. WHEN
   IT IS DONE: every named rule has one of those outcomes written in the report,
   and a restore you made was accepted by THOR (rule or note, never a refusal). A

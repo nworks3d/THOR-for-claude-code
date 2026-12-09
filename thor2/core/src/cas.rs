@@ -21,6 +21,49 @@ pub fn parse_resolve_body(body: &str) -> Option<(String, Vec<String>)> {
     Some((keep_rev, discarded))
 }
 
+/// Shortest prefix of a revision hash that `resolve` accepts, and the length
+/// `history` prints.
+pub const MIN_HEAD_PREFIX: usize = 8;
+pub const SHOWN_HEAD_PREFIX: usize = 12;
+
+/// Turn the revisions a resolve cites into full hashes of current heads. A
+/// full hash is kept as is; otherwise a cite must be a unique prefix (at least
+/// `MIN_HEAD_PREFIX` hex characters, as `history` prints them) of one current
+/// head. The error names the problem and lists every current head by its
+/// `SHOWN_HEAD_PREFIX` prefix, so the caller can retry at once.
+pub fn expand_head_cites(
+    heads: &HashSet<String>,
+    keep: &str,
+    discarded: &[String],
+) -> Result<(String, Vec<String>), String> {
+    let mut sorted: Vec<&String> = heads.iter().collect();
+    sorted.sort();
+    let listing = || {
+        let shown: Vec<&str> = sorted.iter().map(|h| &h[..h.len().min(SHOWN_HEAD_PREFIX)]).collect();
+        format!("current heads: {}", shown.join(", "))
+    };
+    let expand = |cite: &str| -> Result<String, String> {
+        if heads.contains(cite) {
+            return Ok(cite.to_string());
+        }
+        let hex = cite.chars().all(|c| c.is_ascii_hexdigit());
+        if cite.len() < MIN_HEAD_PREFIX || !hex {
+            // Not a usable prefix: leave it for the caller's own "not a current head" check.
+            return Ok(cite.to_string());
+        }
+        let lower = cite.to_ascii_lowercase();
+        let matches: Vec<&&String> = sorted.iter().filter(|h| h.starts_with(&lower)).collect();
+        match matches.as_slice() {
+            [one] => Ok((***one).clone()),
+            [] => Err(format!("'{cite}' matches no current head; {}", listing())),
+            _ => Err(format!("'{cite}' matches more than one current head, give more characters; {}", listing())),
+        }
+    };
+    let keep = expand(keep)?;
+    let discarded = discarded.iter().map(|d| expand(d)).collect::<Result<Vec<_>, _>>()?;
+    Ok((keep, discarded))
+}
+
 /// Parse a `fact_reprojected` body into its project override:
 /// `Some(Some(key))` = scope to that project, `Some(None)` = make global,
 /// `None` = malformed (the fold treats it as a no-op, same as an invalid resolve).

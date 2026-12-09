@@ -78,6 +78,13 @@ impl EventStore {
             current_heads: current_sorted.clone(),
         };
 
+        // A cite may be a unique prefix of a current head, as `history` prints it;
+        // the body below always records the full hashes.
+        let (keep_rev, discarded) = match crate::cas::expand_head_cites(&current, keep_rev, discarded) {
+            Ok(full) => full,
+            Err(reason) => return Err(conflict(&reason).into()),
+        };
+        let (keep_rev, discarded) = (keep_rev.as_str(), discarded.as_slice());
         if discarded.iter().any(|d| d == keep_rev) {
             return Err(conflict("keep_rev is also listed in discarded").into());
         }
