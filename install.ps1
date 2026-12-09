@@ -37,6 +37,17 @@ $ErrorActionPreference = 'Stop'
 # bar rather than downloading, which on a file this size is minutes wasted.
 $ProgressPreference = 'SilentlyContinue'
 
+# Windows PowerShell started from PowerShell 7 inherits PowerShell 7's module folders in
+# PSModulePath. Those hold their own copies of the modules the commands below live in (Join-Path,
+# Invoke-WebRequest, Get-FileHash, Expand-Archive), which Windows PowerShell cannot load, so every
+# one of those commands would then be "found in a module that could not be loaded". Loading the
+# modules that came with this PowerShell, by their own folder, does not depend on that variable.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    foreach ($module in 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Archive', 'Microsoft.PowerShell.Security') {
+        Import-Module "$PSHOME\Modules\$module" -ErrorAction SilentlyContinue
+    }
+}
+
 $repo = 'nworks3d/THOR-memory-bible-for-AI'
 $dest = $env:THOR_HOME
 if (-not $dest) { $dest = Join-Path $HOME 'thor2' }

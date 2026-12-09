@@ -87,6 +87,11 @@ fn powershell(root: &Path, command: &str, envs: &[(&str, &OsStr)]) -> Output {
     for (key, value) in envs {
         cmd.env(key, value);
     }
+    // A CI runner starts the tests from PowerShell 7, whose module folders Windows PowerShell cannot
+    // load. A test that sets PSModulePath itself keeps it: it is about exactly that.
+    if !envs.iter().any(|(key, _)| *key == "PSModulePath") {
+        thor_core::process::windows_powershell_own_modules(&mut cmd);
+    }
     thor_core::process::without_console_window(&mut cmd).output().expect("Windows PowerShell can be started")
 }
 
@@ -129,22 +134,25 @@ fn file_url(folder: &Path) -> String {
 /// Runs install.ps1 for `home` against `release`. Returns whether it succeeded and
 /// everything it said.
 fn run_install(root: &Path, home: &Path, release: &Path) -> (bool, String) {
+    run_install_with(root, home, release, &[])
+}
+
+/// `run_install` with more environment variables for the PowerShell it runs in.
+fn run_install_with(root: &Path, home: &Path, release: &Path, more: &[(&str, &OsStr)]) -> (bool, String) {
     let temp = root.join("temp");
     std::fs::create_dir_all(&temp).unwrap();
     let url = file_url(release);
     let script = script();
-    let out = powershell(
-        root,
-        RUN,
-        &[
-            ("THOR_TEST_SCRIPT", script.as_os_str()),
-            ("THOR_HOME", home.as_os_str()),
-            ("THOR_RELEASE_BASE", OsStr::new(&url)),
-            ("THOR_NO_SETUP", OsStr::new("1")),
-            ("TEMP", temp.as_os_str()),
-            ("TMP", temp.as_os_str()),
-        ],
-    );
+    let mut envs: Vec<(&str, &OsStr)> = vec![
+        ("THOR_TEST_SCRIPT", script.as_os_str()),
+        ("THOR_HOME", home.as_os_str()),
+        ("THOR_RELEASE_BASE", OsStr::new(&url)),
+        ("THOR_NO_SETUP", OsStr::new("1")),
+        ("TEMP", temp.as_os_str()),
+        ("TMP", temp.as_os_str()),
+    ];
+    envs.extend_from_slice(more);
+    let out = powershell(root, RUN, &envs);
     (out.status.success(), text(&out))
 }
 
@@ -268,6 +276,7 @@ fn start_running_program(at: &Path) -> Guard {
 fn start_working_in(folder: &Path) -> Guard {
     let mut command = Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", "Write-Output running; Start-Sleep -Seconds 120"]).current_dir(folder);
+    thor_core::process::windows_powershell_own_modules(&mut command);
     started_printing(command)
 }
 
@@ -288,6 +297,7 @@ fn hold_without_sharing(root: &Path, file: &Path) -> Guard {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    thor_core::process::windows_powershell_own_modules(&mut command);
     thor_core::process::without_console_window(&mut command);
     let guard = Guard(command.spawn().expect("start the holder"));
     for _ in 0..150 {
@@ -452,6 +462,55 @@ fn an_earlier_install_that_is_not_running_is_replaced_whole_and_what_else_sat_th
     assert_eq!(names_in(&home), want, "the update left files behind:\n{said}");
     assert_eq!(names_in(&root.path().join("where")), vec!["thor2"], "the install left folders beside the new one:\n{said}");
     assert!(script_temp_left_in(root.path()).is_empty(), "the script left its download folder behind");
+}
+
+/// A PowerShell 7 module folder (what a `pwsh` parent hands down in `PSModulePath`) holding the
+/// modules the script's cmdlets live in, as PowerShell 7 ships them: each claims those cmdlets,
+/// and Windows PowerShell cannot load them. They shadow the real ones.
+fn pwsh_style_module_path(root: &Path) -> PathBuf {
+    let modules = root.join("pwsh-modules");
+    let shipped: [(&str, &str); 3] = [
+        ("Microsoft.PowerShell.Utility", "'Get-FileHash','Invoke-WebRequest','Invoke-RestMethod','Get-Date','New-Object','Sort-Object','Start-Sleep'"),
+        (
+            "Microsoft.PowerShell.Management",
+            "'Get-ChildItem','Get-Content','Join-Path','New-Item','Remove-Item','Split-Path','Start-Process','Test-Path','Move-Item','Copy-Item','Set-Content','Get-Item','Rename-Item'",
+        ),
+        ("Microsoft.PowerShell.Archive", "'Expand-Archive','Compress-Archive'"),
+    ];
+    for (name, cmdlets) in shipped {
+        let folder = modules.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(format!("{name}.psd1")),
+            format!("@{{ GUID='{}'; ModuleVersion='7.0.0.0'; PowerShellVersion='5.1'; CompatiblePSEditions=@('Core'); NestedModules=@('{name}.dll'); CmdletsToExport=@({cmdlets}) }}", module_guid(name)),
+        )
+        .unwrap();
+    }
+    modules
+}
+
+/// The GUIDs of Windows PowerShell's own copies of those modules, so that the shadows pass for them.
+fn module_guid(module: &str) -> &'static str {
+    match module {
+        "Microsoft.PowerShell.Utility" => "1da87e53-152b-403e-98dc-74d7b4d63d59",
+        "Microsoft.PowerShell.Management" => "eefcb906-b326-4e99-9f54-8b4bb6ef3c6d",
+        _ => "eb74e8da-9ae2-482a-a648-e96550fb8733",
+    }
+}
+
+#[test]
+fn the_install_works_when_a_powershell_7_parent_handed_down_its_module_folders() {
+    require_machine_is_ready();
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("where").join("thor2");
+    let release = build_release(root.path(), "new");
+    let modules = pwsh_style_module_path(root.path());
+
+    let (ok, said) = run_install_with(root.path(), &home, &release, &[("PSModulePath", modules.as_os_str())]);
+
+    assert!(ok, "the install failed under a PowerShell 7 module path:
+{said}");
+    assert_eq!(read(&home.join("serve.exe")), "new-serve.exe");
 }
 
 #[test]

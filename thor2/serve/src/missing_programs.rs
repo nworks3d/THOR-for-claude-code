@@ -289,6 +289,7 @@ pub fn defender_names() -> Vec<String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
+    thor_core::process::windows_powershell_own_modules(&mut command);
     let Ok(mut child) = thor_core::process::without_console_window(&mut command).spawn() else { return Vec::new() };
     let Some(mut stdout) = child.stdout.take() else { return Vec::new() };
     let (sender, receiver) = std::sync::mpsc::channel();

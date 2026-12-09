@@ -419,13 +419,15 @@ impl RunningPrograms for RealProcesses {
         let mut paths: Vec<String> = Vec::new();
         #[cfg(windows)]
         {
-            let out = thor_core::process::without_console_window(std::process::Command::new("powershell").args([
+            let mut command = std::process::Command::new("powershell");
+            command.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
                 "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath }",
-            ]))
-            .output();
+            ]);
+            thor_core::process::windows_powershell_own_modules(&mut command);
+            let out = thor_core::process::without_console_window(&mut command).output();
             if let Ok(out) = out {
                 paths.extend(String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()));
             }

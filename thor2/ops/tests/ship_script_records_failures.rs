@@ -15,7 +15,10 @@ fn script() -> PathBuf {
 }
 
 fn run(sync: &std::path::Path, db: &std::path::Path) -> std::process::ExitStatus {
-    thor_core::process::without_console_window(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]))
+    let mut command = std::process::Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]);
+    thor_core::process::windows_powershell_own_modules(&mut command);
+    thor_core::process::without_console_window(&mut command)
         .arg(script())
         .arg("-SyncExe")
         .arg(sync)

@@ -27,6 +27,19 @@ pub fn without_console_window(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Make a Windows PowerShell (`powershell.exe`, version 5.1) that `command` starts find its own
+/// modules, whatever started THOR.
+///
+/// A PowerShell 7 parent (`pwsh`, which a CI runner or a person's terminal may be) leaves its
+/// module folders in `PSModulePath`. Windows PowerShell then finds PowerShell 7's own
+/// `Microsoft.PowerShell.Utility` first, which it cannot load, and the cmdlets of that module
+/// (`Get-FileHash`, `Invoke-WebRequest`, `Expand-Archive`) are "not recognized". With the variable
+/// removed, PowerShell 5.1 builds its own default from the registry. Every `powershell.exe` THOR
+/// starts goes through here.
+pub fn windows_powershell_own_modules(command: &mut Command) -> &mut Command {
+    command.env_remove("PSModulePath")
+}
+
 /// Start `command` without a console window, and let it outlive the program that starts it.
 ///
 /// A hook is run by an assistant that waits for the end of its output pipes, not only for its
@@ -183,5 +196,37 @@ mod tests {
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(started.elapsed() < Duration::from_secs(5), "the output pipes stayed open for {:?}", started.elapsed());
+    }
+
+    /// A PowerShell 7 module that exports `Get-FileHash` but cannot load in Windows PowerShell,
+    /// first in `PSModulePath`: what a `pwsh` parent hands down.
+    fn pwsh_style_module_path(root: &std::path::Path) -> std::ffi::OsString {
+        let module = root.join("Microsoft.PowerShell.Utility");
+        std::fs::create_dir_all(&module).unwrap();
+        crate::file_write::write_in_one_piece(
+            &module.join("Microsoft.PowerShell.Utility.psd1"),
+            b"@{ GUID='1da87e53-152b-403e-98dc-74d7b4d63d59'; ModuleVersion='7.0.0.0'; PowerShellVersion='5.1'; CompatiblePSEditions=@('Core'); NestedModules=@('Microsoft.PowerShell.Commands.Utility.dll'); CmdletsToExport=@('Get-FileHash') }",
+        )
+        .unwrap();
+        root.as_os_str().to_owned()
+    }
+
+    fn file_hash_works(module_path: &std::ffi::OsStr, own_modules: bool) -> bool {
+        let mut command = Command::new("powershell");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", "(Get-FileHash -LiteralPath $env:ComSpec -Algorithm SHA256).Hash"]);
+        command.env("PSModulePath", module_path);
+        if own_modules {
+            windows_powershell_own_modules(&mut command);
+        }
+        without_console_window(&mut command).output().unwrap().status.success()
+    }
+
+    /// A PowerShell 5.1 started under a `pwsh`-style module path used to lose its Utility cmdlets.
+    #[test]
+    fn a_windows_powershell_under_a_pwsh_module_path_still_finds_its_cmdlets() {
+        let folder = tempfile::tempdir().unwrap();
+        let module_path = pwsh_style_module_path(folder.path());
+        assert!(!file_hash_works(&module_path, false), "the probe module should shadow Get-FileHash, or this test proves nothing");
+        assert!(file_hash_works(&module_path, true));
     }
 }

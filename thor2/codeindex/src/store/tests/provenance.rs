@@ -84,9 +84,15 @@ fn an_answer_about_a_linked_worktree_says_the_index_was_read_from_the_other_chec
     let p = provenance(&store, &worktree).unwrap();
     let said = human_status(&p);
     let other = p.other_checkout.clone().expect("a worktree is another checkout than the one the index came from");
-    let flat = |s: &str| s.replace('\\', "/").to_lowercase();
-    assert_eq!(flat(&other.measured_at), flat(&worktree.display().to_string()), "{other:?}");
-    assert_eq!(flat(&other.index_read_from), flat(&repo.path().display().to_string()), "{other:?}");
+    // git names a folder in its long spelling, while a temp folder may be handed out in its 8.3
+    // short spelling (RUNNER~1 on a CI runner), so both sides are resolved to the real folder.
+    let place = |s: &str| {
+        let real = std::fs::canonicalize(s).unwrap_or_else(|_| s.into());
+        let flat = real.display().to_string().replace('\\', "/").to_lowercase();
+        flat.trim_start_matches("//?/").to_string()
+    };
+    assert_eq!(place(&other.measured_at), place(&worktree.display().to_string()), "{other:?}");
+    assert_eq!(place(&other.index_read_from), place(&repo.path().display().to_string()), "{other:?}");
     assert_eq!(p.indexed_commit, first, "the index itself did not move");
     assert_eq!(p.files_differ, Some(1), "measured against the worktree's own branch: {said}");
     assert!(said.contains("another checkout of this repository"), "{said}");

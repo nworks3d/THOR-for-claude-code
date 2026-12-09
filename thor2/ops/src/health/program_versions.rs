@@ -75,6 +75,7 @@ const PROGRAM_LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs
 pub(crate) fn powershell_text(script: &str, limit: std::time::Duration) -> Result<String, String> {
     let mut command = std::process::Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    thor_core::process::windows_powershell_own_modules(&mut command);
     let out = crate::limited::output_within(&mut command, Some(limit)).map_err(|e| match e.kind() {
         std::io::ErrorKind::TimedOut => format!("PowerShell took longer than {} seconds", limit.as_secs()),
         _ => format!("PowerShell could not be started: {e}"),
