@@ -221,11 +221,10 @@ fn a_retracted_rule_comes_back_with_a_remember_under_a_new_id() {
     assert!(history.contains("fact_retracted"), "the history keeps the retract: {history}");
 }
 
-/// The pitfall the routine names: a second remember on a RETRACTED id writes a
-/// second head, and `get` then refuses to read the id until a resolve - so a
-/// restore always takes a new id.
+/// A second remember on a RETRACTED id is a new life chained on the
+/// retraction: one head, readable, live again.
 #[test]
-fn remembering_a_retracted_id_again_leaves_it_with_two_heads() {
+fn remembering_a_retracted_id_again_leaves_it_with_one_head() {
     let tmp = tempfile::tempdir().unwrap();
     let db = store(tmp.path(), &["demo"]);
     let mut mcp = Mcp::start(&db, tmp.path());
@@ -241,7 +240,9 @@ fn remembering_a_retracted_id_again_leaves_it_with_two_heads() {
     assert!(mcp.call("retract", json!({ "id": "no-prune", "reason": "the docker system prune ban moved into 'prune-ban'" })).starts_with("retracted no-prune"));
     let again = mcp.call("remember", args);
     println!("{again}");
-    assert!(mcp.call("get", json!({ "id": "no-prune" })).contains("diverged"), "same id twice: two heads");
+    let got = mcp.call("get", json!({ "id": "no-prune" }));
+    assert!(!got.to_lowercase().contains("diverged"), "same id twice: still one head: {got}");
+    assert!(got.contains("Never run `docker system prune`"), "{got}");
 }
 
 /// A refusal in an item's history shows the call the hook refused - what the

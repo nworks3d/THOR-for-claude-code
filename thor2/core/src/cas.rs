@@ -93,10 +93,13 @@ pub fn compute_head_sets(events: &[Event]) -> HashMap<String, HeadSet> {
     for event in events {
         match event.kind {
             EventKind::FactCreated => {
-                heads
-                    .entry(event.entity_id.clone())
-                    .or_default()
-                    .insert(event.this_hash.clone());
+                let entity_heads = heads.entry(event.entity_id.clone()).or_default();
+                // A create that cites the retraction head is a new life
+                // chained on it: the retraction stops being a head.
+                if let Some(parent_rev) = &event.parent_rev {
+                    entity_heads.remove(parent_rev);
+                }
+                entity_heads.insert(event.this_hash.clone());
             }
             EventKind::FactRevised | EventKind::FactSuperseded | EventKind::FactRetracted => {
                 let entity_heads = heads.entry(event.entity_id.clone()).or_default();

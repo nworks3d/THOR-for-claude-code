@@ -152,8 +152,8 @@ Helper-agent mode (the two notes `orchestrator-mode-saves-quota` and
 `an-agent-brief-stands-alone`, bound to the Agent tool) is not part of the pack:
 it is off in a new memory, and `install --set-helpers on|off --db <store>`
 stores or retracts exactly those two (`ops::install::set_helpers`). A retracted
-id cannot be created a second time (it would have two heads), so `on` after an
-`off` stores the note again and then resolves the id onto the new version.
+id may be created again: the new note continues from the retraction, so `on`
+after an `off` stores the note again and the id has one head.
 
 It also seeds a starting rulebook for the answer guard described below, the
 first time it finds none sitting next to the store: the same six example

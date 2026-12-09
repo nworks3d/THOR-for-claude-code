@@ -143,6 +143,14 @@ impl EventStore {
         // Head-set fold mirror.
         match kind {
             EventKind::FactCreated => {
+                // Mirrors cas::compute_head_sets: a create citing the
+                // retraction head replaces it.
+                if let Some(parent) = parent_rev {
+                    conn.execute(
+                        "DELETE FROM head_state WHERE entity_id = ? AND rev_hash = ?",
+                        params![entity_id, parent],
+                    )?;
+                }
                 conn.execute(
                     "INSERT OR IGNORE INTO head_state (entity_id, rev_hash, head_seq) VALUES (?, ?, ?)",
                     params![entity_id, this_hash, seq],

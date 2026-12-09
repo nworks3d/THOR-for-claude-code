@@ -317,6 +317,10 @@ impl EventStore {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let events = query_events_by_entity(&tx, entity_id)?;
         let head_sets = crate::cas::compute_head_sets(&events);
+        // A new life after a retraction is chained on the retraction head, so
+        // the item keeps exactly one head. With several retracted heads (an
+        // item already diverged) nothing is chained: `resolve` settles that.
+        let mut parent: Option<String> = None;
         if let Some(head_set) = head_sets.get(entity_id) {
             let live = events
                 .iter()
@@ -331,9 +335,20 @@ impl EventStore {
                 }
                 .into());
             }
+            if head_set.heads.len() == 1 {
+                parent = head_set.heads.iter().next().cloned();
+            }
         }
-        let event =
-            insert_event(&tx, session_id, lineage_id, actor, EventKind::FactCreated, entity_id, None, body)?;
+        let event = insert_event(
+            &tx,
+            session_id,
+            lineage_id,
+            actor,
+            EventKind::FactCreated,
+            entity_id,
+            parent.as_deref(),
+            body,
+        )?;
         tx.commit()?;
         Ok(event)
     }

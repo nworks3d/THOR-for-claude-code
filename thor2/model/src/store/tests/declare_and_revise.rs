@@ -52,6 +52,16 @@ fn declare_under_a_retracted_id_still_works() {
 
     let again = sample_with(&item.id, "a completely different statement about the build output folder");
     declare(&mut store, "s1", "l1", "test", &again).expect("a retracted id may be stored again");
+
+    // One life after the other: a single head, live with the new text, and
+    // the whole history (create, retract, create) still readable.
+    let heads = thor_core::cas::compute_head_sets(&store.get_all_events().unwrap());
+    assert_eq!(heads[&item.id].heads.len(), 1, "the log fold agrees: one head");
+    assert!(store.verify_heads_projection().unwrap().is_empty(), "projection matches the fold");
+    assert_eq!(show(&store, &item.id).unwrap(), again);
+    let log = history(&store, &item.id).unwrap();
+    let kinds: Vec<&str> = log.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["fact_created", "fact_retracted", "fact_created"]);
 }
 
 #[test]

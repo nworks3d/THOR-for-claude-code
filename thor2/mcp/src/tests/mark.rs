@@ -61,6 +61,28 @@ async fn marking_a_retracted_item_is_refused_and_records_nothing() {
     assert!(reply.contains("Nothing was recorded"), "{reply}");
 }
 
+/// Storing a note again under a retracted id is a normal step; it must give
+/// one live note, not an item with two current heads.
+#[tokio::test]
+async fn remember_after_a_retract_gives_one_live_item() {
+    let srv = server_knowing(&["eten"]);
+    let mut first = blank_report("weer-terug");
+    first.project = Some("eten".to_string());
+    assert!(srv.remember(Meta::new(), RawArgs::default(), Parameters(first)).await.starts_with("stored"));
+    assert!(try_retract(&srv, "weer-terug", "wrong at the time").await.starts_with("retracted"));
+
+    let mut again = blank_report("weer-terug");
+    again.project = Some("eten".to_string());
+    again.text = "the corrected statement about the soup".to_string();
+    let reply = srv.remember(Meta::new(), RawArgs::default(), Parameters(again)).await;
+    assert!(reply.starts_with("stored"), "{reply}");
+
+    let store = srv.store.lock().unwrap();
+    let heads = thor_core::cas::compute_head_sets(&store.get_all_events().unwrap());
+    assert_eq!(heads["weer-terug"].heads.len(), 1);
+    assert_eq!(model::store::show(&store, "weer-terug").unwrap().text, "the corrected statement about the soup");
+}
+
     #[tokio::test]
 async fn mark_is_queryable_immediately_after_the_write() {
     let srv = server();

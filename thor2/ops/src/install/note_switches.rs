@@ -125,14 +125,11 @@ pub const HELPERS_OFF_REASON: &str = "The owner switched helper-agent mode off (
 /// so a refusal (for example a command place already full of the owner's own
 /// notes) is reported per note, never worked around.
 ///
-/// RETRACTED IDS CANNOT BE CREATED AGAIN. A retraction is a tombstone on the id
-/// for good: a create is never an upsert, and a plain second create would leave
-/// the id with two heads, which `show` and `get` refuse to read until a resolve.
-/// So `on` after an `off` does exactly those two steps in the installer's own
-/// name: create the note again (the gate judges it as new), then resolve the id
-/// keeping the new head and discarding the tombstone. The log keeps the whole
-/// story (created, retracted, created, resolved) and `history` walks it; the id
-/// is live again with ONE head, and a later `off` retracts it as before.
+/// `on` after an `off` creates the note again in the installer's own name (the
+/// gate judges it as new). That create is chained on the retraction, so the id
+/// is live again with ONE head and the log keeps the whole story (created,
+/// retracted, created); `history` walks it, and a later `off` retracts it as
+/// before. Only an id that was already diverged also gets a resolve.
 pub fn set_helpers(db: &Path, on: bool) -> anyhow::Result<Vec<(String, HelperChange)>> {
     let items: Vec<_> = helper_mode_notes().into_iter().chain(helper_contract_notes()).collect();
     switch_notes(db, &items, on, HELPERS_OFF_REASON, false)
@@ -216,9 +213,16 @@ pub(crate) fn switch_notes(
                         .get(&id)
                         .map(|set| set.heads.iter().filter(|h| **h != created.this_hash).cloned().collect())
                         .unwrap_or_default();
-                    match resolve(&mut store, "install", "install", installer(), &id, &created.this_hash, &discard, None) {
-                        Ok(_) => HelperChange::Restored,
-                        Err(e) => HelperChange::Refused(format!("stored the note again but could not settle its old retraction: {e}")),
+                    // The new create is chained on the retraction, so normally
+                    // nothing is left to discard; only an id that was already
+                    // diverged before needs the resolve.
+                    if discard.is_empty() {
+                        HelperChange::Restored
+                    } else {
+                        match resolve(&mut store, "install", "install", installer(), &id, &created.this_hash, &discard, None) {
+                            Ok(_) => HelperChange::Restored,
+                            Err(e) => HelperChange::Refused(format!("stored the note again but could not settle its old retraction: {e}")),
+                        }
                     }
                 }
                 Err(e) => HelperChange::Refused(e.to_string()),

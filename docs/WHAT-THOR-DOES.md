@@ -1369,8 +1369,8 @@ remembers per session how far it has looked, so a long conversation does not mak
   bound to the Agent tool) and three of the starting set (name-a-model-on-every-agent,
   mechanical-brief-forbids-subagents-and-review, mid-task-message-does-not-redirect-an-agent); an existing
   memory is never touched. On stores exactly those five; off retracts them with a reason; running either twice
-  changes nothing. A retracted id cannot simply be created again, so on after off stores the note again and then resolves the id onto the
-  new version: the log keeps created, retracted, created, resolved, and the id is live with one head.
+  changes nothing. A retracted id may be created again (the new note continues from the retraction), so on after off stores the note again:
+  the log keeps created, retracted, created, and the id is live with one head.
 - Why: measured at the maker, helpers were likely 12 to 62 percent cheaper and keep the chat free, but you do
   not see the work happen and cannot steer a helper halfway, each helper starts with a fixed context cost
   (small tasks cost more), it knows nothing of the conversation beyond its brief, parallel helpers can

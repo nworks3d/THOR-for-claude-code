@@ -72,7 +72,9 @@ fn spec_heads_for_entity(events: &[&Event]) -> HashSet<String> {
 
     let mut removed_at: HashMap<String, i64> = HashMap::new();
     for event in events {
-        if !is_mutation(event.kind) {
+        // A create that cites a parent (a new life after a retraction)
+        // replaces that head like a mutation does.
+        if !is_mutation(event.kind) && event.kind != EventKind::FactCreated {
             continue;
         }
         let parent = match event.parent_rev.as_deref() {
