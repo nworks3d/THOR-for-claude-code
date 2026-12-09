@@ -221,7 +221,8 @@ mod tests {
         without_console_window(&mut command).output().unwrap().status.success()
     }
 
-    /// A PowerShell 5.1 started under a `pwsh`-style module path used to lose its Utility cmdlets.
+    /// A PowerShell 5.1 started under a `pwsh`-style module path loses its Utility cmdlets unless
+    /// THOR removes that path for it.
     #[test]
     fn a_windows_powershell_under_a_pwsh_module_path_still_finds_its_cmdlets() {
         let folder = tempfile::tempdir().unwrap();
