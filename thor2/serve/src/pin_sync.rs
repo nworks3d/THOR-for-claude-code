@@ -42,8 +42,8 @@ struct Entry {
 
 type Sessions = BTreeMap<String, Entry>;
 
-/// A short stable fingerprint of a note's text.
-fn fingerprint(text: &str) -> String {
+/// A short stable fingerprint of a text: the first 8 bytes of its SHA-256, as hex.
+pub(crate) fn fingerprint(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 

@@ -51,9 +51,8 @@ fn last_user_prompt_skips_a_task_notification_and_a_system_reminder_entry() {
     assert_eq!(last_user_prompt(only), None);
 }
 
-/// The summary a compaction leaves is a user-role entry, and it is not the owner typing: its
-/// words ("summarized", "list", "report") opened the length rule's overview and list
-/// exemptions for a 1237-character reply that was then never recorded as a breach.
+/// The summary a compaction leaves is a user-role entry, not the owner typing, so its words
+/// must not count as his prompt.
 #[test]
 fn last_user_prompt_skips_the_summary_a_compaction_leaves() {
     let flagged = r#"{"type":"user","message":{"role":"user","content":"ga door alle mails"}}

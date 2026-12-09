@@ -18,7 +18,7 @@
 //! cannot be read or written loses a hand-over, never a turn. A session with no record is only
 //! recorded.
 
-use sha2::{Digest, Sha256};
+use crate::pin_sync::fingerprint;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -80,11 +80,6 @@ pub fn instruction_files(cwd: Option<&Path>, config_dir: Option<&Path>) -> Vec<P
 /// `instruction_files` for this machine: the config folder is where Claude Code keeps it.
 fn files_here(cwd: Option<&Path>) -> Vec<PathBuf> {
     instruction_files(cwd, model::claude_dirs::config_dir().as_deref())
-}
-
-/// A short stable fingerprint of a file's text.
-fn fingerprint(text: &str) -> String {
-    Sha256::digest(text.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// What the files hold right now: the fingerprint of each one that exists, and the text of each

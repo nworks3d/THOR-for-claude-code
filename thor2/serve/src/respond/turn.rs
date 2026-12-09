@@ -62,9 +62,7 @@ pub fn owner_prompt_of(entry: &Value) -> Option<String> {
     // Claude Code's own notes to the model (`isMeta`), such as the text of
     // a Stop hold fed back after the hold, the summary a compaction leaves
     // (`isCompactSummary`) and a line of another origin are not the owner typing:
-    // the same reading `attest::owner_text` gives his words. A summary taken as
-    // his prompt put its words ("summarized", "list") into the length rule's
-    // list and overview exemptions.
+    // the same reading `attest::owner_text` gives his words.
     if !crate::attest::is_typed_line(entry) {
         return None;
     }
