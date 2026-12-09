@@ -7,6 +7,7 @@ What changed in each release, newest first. The release workflow copies the sect
 - **The install no longer fails when THOR's folder is written in its short Windows form** (for example `C:\Users\RUNNER~1\...`). The update deleted its own freshly unpacked files in that case and put everything back, so nothing could be updated.
 - **A new memory starts with a "no slop" way of working.** Your assistant now keeps comments about what the code does and why (no history), solves a case completely with a test instead of patching around it, looks at the repository's signpost file before writing a helper, and has an independent read-only review before a push. They are reminders that arrive at the step they are about, and "no work rules" switches them off with the rest. Existing memories are not changed.
 - **The install and the checks THOR runs through Windows PowerShell now also work when you started them from PowerShell 7.** PowerShell 7 hands its own module folders to the Windows PowerShell it starts, which could not load them, so commands such as `Join-Path` or `Get-FileHash` failed with "found in a module that could not be loaded".
+- **Your go-word now keeps counting for 12 hours in the same conversation.** You no longer have to type it again for a follow-up fix in the same piece of work. A word from another conversation, an older one, or a message that says "no", "not" or "first" still does not count.
 
 ## 2.7.0 (2026-12-09)
 

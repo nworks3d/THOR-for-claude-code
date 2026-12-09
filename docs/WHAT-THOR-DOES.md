@@ -525,8 +525,8 @@ Words used once, in plain language:
 - Refuse or change: register the project (A13, B3).
 
 ### B16. The owner's go is the owner's to type
-- What: a rule tagged owner-approval is answered only by the owner's own message in this or the
-  previous turn. The assistant writing the word in its own call, a helper's report or quoted text does
+- What: a rule tagged owner-approval is answered only by the owner's own message typed in this
+  session within the last 12 hours (a message with "no", "not" or "first" in it is no go). The assistant writing the word in its own call, a helper's report or quoted text does
   not count; if the transcript cannot be read, it refuses (fail closed).
 - Why: so a command like "send the e-mail" or "touch the live server" cannot be self-approved.
 - You notice: the assistant stops and asks you to say the go word.

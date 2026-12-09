@@ -114,6 +114,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
     // answered only by the owner's own words in this session's main
     // transcript - read only when such a rule is reached.
     let owner_words = || owner_words_of(db_path, &payload, &session_id);
+    let go_words = || go_words_of(db_path, &payload, &session_id);
     // A CALL THAT IS NOTHING BUT THE OWNER'S WORDS (`owner_asked::is_grant_call`): a
     // comment line that runs nothing. When the quote is a whole message among his last
     // two, the call a rule refused last in this session may be repeated unchanged, once.
@@ -142,6 +143,7 @@ pub(crate) fn hook_pre_tool(call: HookCall, mut store: EventStore) -> Option<Hoo
         actor,
         payload.get("tool_use_id").and_then(|v| v.as_str()),
         Some(&owner_words),
+        Some(&go_words),
         tool_input,
         &mut unreadable,
     ) {

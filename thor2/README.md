@@ -352,7 +352,7 @@ checks.
 
 THE OWNER'S GO (2.5): a `requires` check tagged `owner-approval` is answered
 only by the owner's own words - a real user turn of the session's main
-transcript, this turn or the one before, with quoted and fenced text left out;
+transcript, typed within the last 12 hours, with quoted and fenced text left out;
 never the call itself, a tool result or a subagent's hand-back. An unreadable
 transcript refuses (fail closed). Its marker is exempt from A4, so the text
 need not publish it. At `SessionStart` THOR marks, once, every rule whose

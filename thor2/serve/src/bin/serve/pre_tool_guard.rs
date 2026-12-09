@@ -88,10 +88,13 @@ pub(crate) fn pre_tool_guard_block(
     actor: &str,
     tool_use_id: Option<&str>,
     owner: Option<serve::absent_guard::OwnerWords>,
+    go_word: Option<serve::absent_guard::OwnerWords>,
     quoted_in: Option<&Value>,
     unreadable: &mut Option<String>,
 ) -> Option<String> {
-    let judgement = guard_verdict::pre_tool(store, tool_name, tool_input, project, root, cwd, owner);
+    // `go_word` answers a rule that needs the owner's go (the longer window); `owner` is his
+    // last two messages, for `owner asked:` below.
+    let judgement = guard_verdict::pre_tool(store, tool_name, tool_input, project, root, cwd, go_word);
     *unreadable = judgement.unreadable.clone();
     if let Some(file) = &judgement.pools.file {
         record_absent_guard_staleness(store, db_path, &file.location, &file.ranked, &file.file_path, root);
@@ -155,8 +158,7 @@ pub(crate) fn owner_asked_words(quoted_in: Option<&Value>, owner: Option<serve::
     serve::owner_asked::confirmed(&quotes, &typed).map(str::to_string)
 }
 
-/// THE OWNER'S OWN WORDS for a rule marked owner-approval: his last
-/// two messages of this session - this turn's and the one before - from the
+/// THE OWNER'S LAST TWO MESSAGES (for `owner asked:`): this turn's and the one before, from the
 /// session's MAIN transcript (a subagent's payload names its own file, whose
 /// "user" lines are the orchestrator's brief, never the owner). `Err` says
 /// why they cannot be read; the guard then refuses.
@@ -174,6 +176,31 @@ pub(crate) fn owner_words_of(db: &Path, payload: &Value, session_id: &str) -> Re
     let own_session = payload.get("session_id").and_then(|v| v.as_str()).unwrap_or_default();
     let pairs = saved.into_iter().map(|m| (m, String::new())).collect();
     Ok(serve::prompt_record::confirmed_pairs(db, Some(own_session), pairs).into_iter().map(|(m, _)| m).collect())
+}
+
+/// How long a go-word the owner typed keeps counting for a rule that needs his go: twelve hours,
+/// measured from the time THOR's record gives his message. He types the word once for a release,
+/// and a follow-up fix in the same release must not ask him for it again; a day-old word is no
+/// longer about the work in front of him.
+pub(crate) const GO_WORD_WINDOW_SECS: i64 = 12 * 60 * 60;
+
+/// THE OWNER'S GO-WORD MESSAGES for a rule marked owner-approval: the messages he typed in this
+/// session in the last `GO_WORD_WINDOW_SECS`, not just his last two. Same proof as
+/// `owner_words_of` (the saved conversation, confirmed by THOR's own record of his typing, same
+/// session only), plus the record's time, and a message that refuses ("nee", "not", "first") is
+/// left out. The record keeps the last `KEPT_PER_SESSION` messages of a session, so that is how
+/// far back a go can be found.
+pub(crate) fn go_words_of(db: &Path, payload: &Value, session_id: &str) -> Result<Vec<String>, String> {
+    let named = payload.get("transcript_path").and_then(|v| v.as_str()).map(PathBuf::from);
+    let root = serve::claude_dirs::projects_dir();
+    let path = serve::attest::main_transcript_of(named.as_deref(), root.as_deref(), session_id)
+        .ok_or_else(|| format!("no main transcript of session {session_id} was found"))?;
+    let saved = serve::attest::owner_messages(&path, serve::prompt_record::KEPT_PER_SESSION)?;
+    let own_session = payload.get("session_id").and_then(|v| v.as_str()).unwrap_or_default();
+    let pairs = saved.into_iter().map(|m| (m, String::new())).collect();
+    let since = time::now_unix() - GO_WORD_WINDOW_SECS;
+    let confirmed = serve::prompt_record::confirmed_pairs_since(db, Some(own_session), pairs, since);
+    Ok(confirmed.into_iter().map(|(m, _)| m).filter(|m| serve::unpin_gate::is_a_go(m)).collect())
 }
 
 /// A refusal's wording once its marker has been read: a repeat of an attempt

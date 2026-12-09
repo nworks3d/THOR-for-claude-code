@@ -4,7 +4,7 @@
 //! prod) must not be satisfied by a marker the agent types in the call itself
 //! ("go-<owner>"). A requires check marked with the owner-approval tag is
 //! satisfied only by the OWNER's own message in this session - a real user turn of
-//! the transcript, this turn or the one before; never the call itself, a tool
+//! the transcript, typed within the last twelve hours; never the call itself, a tool
 //! result, a subagent's hand-back or quoted text. A transcript THOR cannot read
 //! refuses (fail closed).
 
@@ -62,11 +62,16 @@ impl Fx {
     }
     /// The session's transcript: one JSON line per entry.
     fn write_transcript(&self, lines: &[serde_json::Value]) {
+        self.write_transcript_in(SESSION, lines, 0);
+    }
+    /// The same, with every message typed `age_secs` ago and recorded under `session`.
+    fn write_transcript_in(&self, session: &str, lines: &[serde_json::Value], age_secs: i64) {
         self.write_transcript_only(lines);
         // The owner typed each of his messages: the hook recorded each prompt (`serve::prompt_record`).
         let _ = std::fs::remove_file(self.db().with_file_name(serve::prompt_record::FILE));
+        let at = serve::time::now_unix() - age_secs;
         for text in lines.iter().filter_map(|l| serve::attest::owner_text(&l.to_string())) {
-            serve::prompt_record::record(&self.db(), SESSION, &text, 0);
+            serve::prompt_record::record(&self.db(), session, &text, at);
         }
     }
     /// A line in the saved conversation that the owner never typed: nothing is recorded.
@@ -131,11 +136,44 @@ fn the_owner_saying_it_in_his_own_message_lets_the_call_through() {
     fx.write_transcript(&[owner("ok, deploy it now - go-owner")]);
     let out = fx.bash("deploy-prod --now");
     assert!(!blocked(&out), "the owner's own go lets the call through: {out}");
-    // The turn before counts too; an older one does not.
+    // The turn before counts too, and so does one from several turns back (see the window tests).
     fx.write_transcript(&[owner("go-owner"), owner("and then check the logs")]);
     assert!(!blocked(&fx.bash("deploy-prod --now")));
-    fx.write_transcript(&[owner("go-owner"), owner("check the logs"), owner("now deploy")]);
-    assert!(blocked(&fx.bash("deploy-prod --now")), "a go from two turns back no longer counts");
+}
+
+/// One go covers the follow-up fixes of the same piece of work: a go typed three turns earlier
+/// in the same session still answers the rule.
+#[test]
+fn a_go_typed_three_turns_earlier_still_counts() {
+    let fx = Fx::new(approval());
+    fx.write_transcript(&[owner("go-owner"), owner("check the logs"), owner("fix the typo"), owner("now deploy again")]);
+    assert!(!blocked(&fx.bash("deploy-prod --now")), "a go from three turns back counts in the same session");
+}
+
+/// The window is twelve hours from the time THOR recorded the message.
+#[test]
+fn a_go_typed_thirteen_hours_ago_does_not_count_but_eleven_does() {
+    let fx = Fx::new(approval());
+    fx.write_transcript_in(SESSION, &[owner("go-owner"), owner("now deploy")], 13 * 3600);
+    assert!(blocked(&fx.bash("deploy-prod --now")), "a go older than twelve hours is no go");
+    fx.write_transcript_in(SESSION, &[owner("go-owner"), owner("now deploy")], 11 * 3600);
+    assert!(!blocked(&fx.bash("deploy-prod --now")), "a go of eleven hours ago counts");
+}
+
+/// A go the owner typed in another conversation never answers this one.
+#[test]
+fn a_go_typed_in_another_session_does_not_count() {
+    let fx = Fx::new(approval());
+    fx.write_transcript_in("another-session", &[owner("go-owner"), owner("now deploy")], 0);
+    assert!(blocked(&fx.bash("deploy-prod --now")));
+}
+
+/// A message that refuses is no go, even when it names the word.
+#[test]
+fn a_refusing_message_is_no_go() {
+    let fx = Fx::new(approval());
+    fx.write_transcript(&[owner("nee, go-owner nog niet"), owner("check the logs")]);
+    assert!(blocked(&fx.bash("deploy-prod --now")));
 }
 
 /// The owner's go is read as a word of its own: case does not matter and punctuation around it

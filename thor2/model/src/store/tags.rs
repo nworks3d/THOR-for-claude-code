@@ -3,7 +3,7 @@ use super::*;
 /// THE OWNER'S GO. A rule carrying this tag on a `requires` check
 /// is satisfied only by the OWNER's own words: its required literal must stand
 /// in his own message in this session - a real user turn of the transcript,
-/// this turn or the one before - never in the call itself, a tool result, a
+/// typed within the last 12 hours - never in the call itself, a tool result, a
 /// subagent's hand-back or quoted text (`serve::guard_verdict`). Field case
 /// Two guards whose point is to stop an agent were satisfied by a
 /// marker any agent could type, and the A4 naming rule had put the marker in

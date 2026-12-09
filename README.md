@@ -353,7 +353,7 @@ at the right moment and hope. Version 2 is the same memory with a spine.
 - **Your go cannot be typed by the assistant.** A rule can say a command needs
   your explicit go (for example sending an e-mail, or touching a live
   server). Then only your own message counts - what you typed yourself, in
-  this turn or the one before. The assistant writing the word into its own
+  this conversation within the last 12 hours. The assistant writing the word into its own
   command, a helper's report, or text you pasted as a quote does not count.
   If THOR cannot read the conversation to check, it refuses rather than
   guess.

@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 /// The record file beside the memory.
 pub const FILE: &str = "owner-prompts.jsonl";
 /// The most prompts kept per session.
-const KEPT_PER_SESSION: usize = 12;
+pub const KEPT_PER_SESSION: usize = 12;
 /// The most prompts kept in all.
 const KEPT_TOTAL: usize = 200;
 /// A prompt longer than this is not recorded (it could never be quoted whole by a reason).
@@ -143,13 +143,18 @@ fn own_entries(db: &Path, session: Option<&str>) -> Vec<Entry> {
         .collect()
 }
 
-/// The last `k` prompts of `session` (every session when `None` or empty), oldest first, as
-/// `key` forms. Fewer when the record holds fewer.
-pub fn recent_keys(db: &Path, session: Option<&str>, k: usize) -> Vec<String> {
-    let mut found: Vec<String> = own_entries(db, session).into_iter().map(|e| key(&e.text)).collect();
+/// The last `k` entries of `session` (every session when `None` or empty), oldest first.
+fn recent_entries(db: &Path, session: Option<&str>, k: usize) -> Vec<Entry> {
+    let mut found = own_entries(db, session);
     let skip = found.len().saturating_sub(k);
     found.drain(..skip);
     found
+}
+
+/// The last `k` prompts of `session` (every session when `None` or empty), oldest first, as
+/// `key` forms. Fewer when the record holds fewer.
+pub fn recent_keys(db: &Path, session: Option<&str>, k: usize) -> Vec<String> {
+    recent_entries(db, session, k).into_iter().map(|e| key(&e.text)).collect()
 }
 
 /// The last `k` prompts of `session` as the owner typed them (secrets blanked, as recorded),
@@ -189,21 +194,44 @@ pub fn holds_quote(db: &Path, session: Option<&str>, quote: &str, k: usize) -> b
 /// of the saved conversation that the record never keeps (`is_recordable`) is skipped: it confirms
 /// nothing and takes no place of the record.
 pub fn confirmed_pairs(db: &Path, session: Option<&str>, pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    aligned(db, session, pairs).into_iter().map(|(message, before, _)| (message, before)).collect()
+}
+
+/// [`confirmed_pairs`], keeping only the messages the record says were typed at `since` (unix
+/// seconds) or later. The alignment with the saved conversation is the same, so a forged line
+/// still confirms nothing; the time comes from THOR's own record, never from the saved conversation.
+pub fn confirmed_pairs_since(
+    db: &Path,
+    session: Option<&str>,
+    pairs: Vec<(String, String)>,
+    since: i64,
+) -> Vec<(String, String)> {
+    aligned(db, session, pairs)
+        .into_iter()
+        .filter(|(_, _, at)| *at >= since)
+        .map(|(message, before, _)| (message, before))
+        .collect()
+}
+
+/// The shared half of the two readers above: each confirmed message, the assistant text before
+/// it and the time the record gives it.
+fn aligned(db: &Path, session: Option<&str>, pairs: Vec<(String, String)>) -> Vec<(String, String, i64)> {
     let pairs: Vec<(String, String)> = pairs.into_iter().filter(|(message, _)| is_recordable(message)).collect();
     let k = pairs.len();
-    let recorded = recent_keys(db, session, k);
+    let recorded = recent_entries(db, session, k);
     if k == 0 || recorded.len() < k {
         return Vec::new();
     }
     let mut out = Vec::new();
     for ((message, before), rec) in pairs.into_iter().zip(&recorded) {
-        if rec.starts_with('/') {
+        let recorded_key = key(&rec.text);
+        if recorded_key.starts_with('/') {
             continue;
         }
-        if key(&message) != *rec {
+        if key(&message) != recorded_key {
             return Vec::new();
         }
-        out.push((message, before));
+        out.push((message, before, rec.at));
     }
     out
 }

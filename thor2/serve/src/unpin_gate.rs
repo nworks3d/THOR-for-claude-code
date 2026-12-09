@@ -499,7 +499,7 @@ const NOT_A_YES: [&str; 26] = [
 ];
 
 /// Is this owner answer a go (no refusal, no "not", no "first")?
-fn is_a_go(answer: &str) -> bool {
+pub fn is_a_go(answer: &str) -> bool {
     let lower = hidden_chars_out(answer).to_lowercase();
     !lower
         .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '\u{2019}'))

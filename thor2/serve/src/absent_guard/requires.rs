@@ -250,7 +250,7 @@ pub type OwnerWords<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
 /// marked `model::store::OWNER_APPROVAL_TAG` is answered only by the owner's
 /// own words, read from `owner` - never by `content`, the call's own input. An
 /// agent typing the marker in its call answers nothing; the owner saying it in
-/// his own message, this turn or the one before, does. Words that cannot be
+/// his own message, typed in this session within the last twelve hours, does. Words that cannot be
 /// read refuse the call (fail closed), saying why. `owner` is read at most
 /// once, and only when such a rule is reached. `None` (THOR's own trial, which
 /// builds the call it tries): the call's content stands in for the owner's
@@ -306,7 +306,7 @@ pub fn find_requires_violation_owned(
                     let answers: Vec<String> = required.iter().map(|r| format!("{r:?}")).collect();
                     reasons.push(format!(
                         "[THOR] rule {} applies here: this call trips {trips} and needs the owner's explicit go - his own \
-                         message, in this turn or the one before, must say {}. Writing it in the call does not count, and \
+                         message, typed in this session within the last twelve hours, must say {}. Writing it in the call does not count, and \
                          neither does a subagent's hand-back or quoted text. Nothing was done. Ask the owner; once he has \
                          said it, run the call again. When you ask, show the exact word he has to type on its own line \
                          inside a fenced code block, so he can copy it with one click. {OWNER_CAN_CHANGE_IT} {}",
