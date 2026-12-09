@@ -100,6 +100,11 @@ pub fn stop_decision(store: &EventStore, state: &ProjectEvalState, project: &str
     if cadence != EvalCadence::Off && first_ask_waits(store, project, session, now_unix) {
         return StopDecision::Quiet(NEW_MEMORY);
     }
+    // A REPORT THAT IS FILED AND NOT YET JUDGED quiets the ask: the evaluation just ended, and the
+    // log shows the older one as the newest that counts only until the validator has run.
+    if cadence != EvalCadence::Off && crate::eval_filing::report_awaiting_validation(store, project, now_unix).is_some() {
+        return StopDecision::Quiet(REPORT_AWAITING_VALIDATION);
+    }
     let Some(by_floor) = project_due(store, state, project, &work, now_unix, cadence) else {
         return StopDecision::Quiet("the project is not due");
     };
@@ -115,6 +120,8 @@ pub fn stop_decision(store: &EventStore, state: &ProjectEvalState, project: &str
 pub(crate) const SHORT_SESSION: &str = "this session has less than ten minutes of its own work here";
 
 pub(crate) const FIRST_STOP: &str = "this is the session's first Stop here";
+
+pub const REPORT_AWAITING_VALIDATION: &str = "a report of the project is filed and not checked yet";
 
 pub(crate) const NEW_MEMORY: &str = "the project is new and there is nothing to judge yet";
 

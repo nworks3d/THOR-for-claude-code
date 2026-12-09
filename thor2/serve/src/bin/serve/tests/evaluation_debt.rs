@@ -502,3 +502,47 @@ fn rot_makes_max_daily_and_never_changes_a_small_plan() {
     serve::plan::write(&db, serve::plan::Plan::Small, serve::plan::PlanSource::Confirmed).unwrap();
     assert_eq!(evaluation_debt(&store, &db, Some("thor"), &work), None, "a small plan stays weekly whatever is found");
 }
+
+/// THE EARLY RE-ASK. An evaluation's report is filed and the Stop has not judged it yet (its
+/// upkeep time was spent, or the filing session has not stopped): the log still shows the report
+/// of eight days ago as the newest one that counts, so the project looked due and a second
+/// evaluation was opened minutes after the first. Until the validator has run, a filed report
+/// quiets the ask; once it counts, the rhythm (a day on Max with rot) quiets it.
+#[test]
+fn a_filed_report_not_yet_judged_quiets_the_ask_and_a_counted_one_keeps_it_quiet() {
+    const SESSION: &str = "7a1e0c3a-0000-4000-8000-00000000e7a1";
+    let (_dir, db, mut store) = new_store();
+    serve::plan::write(&db, serve::plan::Plan::Max, serve::plan::PlanSource::Detected).unwrap();
+    let transcripts = tempfile::tempdir().unwrap();
+    let now = time::now_unix();
+    let old = serve::eval_filing::fixture::report("eval-thor-old", "thor", "an older evaluation");
+    serve::eval_filing::fixture::valid_filing_at(&mut store, transcripts.path(), SESSION, &old, "toolu_old", now - 8 * 86400);
+    let new = serve::eval_filing::fixture::report("eval-thor-new", "thor", "the evaluation just filed");
+    serve::attest::fixture::attested_filing(&mut store, transcripts.path(), SESSION, &new, "toolu_new").unwrap();
+
+    let mut state = usefulness::ProjectEvalState { work: work_minutes(90), ..Default::default() };
+    state.sessions.insert(SESSION.to_string(), work_minutes(90));
+    seed_eval_state(&db, Some("thor"), state);
+    let decide = |store: &EventStore| {
+        let state = usefulness::update_eval_debt_state(store, &db, Some("thor"), time::now_unix());
+        let facts = usefulness::StopFacts {
+            timeline: &[],
+            stop_here: true,
+            first_stop_is_free: false,
+            now_unix: time::now_unix(),
+            cadence: usefulness::cadence_in(&db),
+        };
+        usefulness::stop_decision(store, &state, "thor", SESSION, &facts)
+    };
+
+    let waiting = decide(&store);
+    assert!(
+        matches!(waiting, usefulness::StopDecision::Quiet(why) if why == usefulness::REPORT_AWAITING_VALIDATION),
+        "a filed report the validator has not judged yet must quiet the ask: {waiting:?}"
+    );
+    serve::eval_filing::validate_new_reports(&mut store, Some(transcripts.path()), SESSION);
+    let counted = decide(&store);
+    assert!(matches!(counted, usefulness::StopDecision::Quiet(_)), "a report that counts quiets the ask: {counted:?}");
+    // Rot never brings the next ask sooner than a day after the filing.
+    assert!(!usefulness::eval_debt_owed(usefulness::EvalCadence::WeeklyUnlessRot, 90, Some(now - 3600), now, true));
+}

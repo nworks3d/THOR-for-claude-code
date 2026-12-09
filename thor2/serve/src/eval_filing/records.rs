@@ -90,6 +90,29 @@ pub fn reports_of_project(store: &EventStore, project: &str) -> Vec<(String, i64
     out
 }
 
+/// A report of `project` that is FILED but not yet judged by the validator, from an evaluation
+/// that started within `EVALUATION_OPEN_HOURS` and newer than the newest report that counts: its
+/// id. The validator runs at a Stop of the filing session (and is skipped when that Stop's upkeep
+/// time is spent), so for a while after a filing the log still shows the older evaluation as the
+/// newest one that counts. Asking for a new evaluation in that gap opened a second one minutes
+/// after the first and froze the same window of the owner's messages again. Bounded by the
+/// evaluation's own age, so a filing that is never validated quiets the ask for 16 hours at most.
+pub fn report_awaiting_validation(store: &EventStore, project: &str, now_unix: i64) -> Option<String> {
+    let valid_seq = newest_valid_evaluation(store, Some(project)).map_or(0, |v| v.report_seq);
+    reports_of_project(store, project)
+        .into_iter()
+        .filter(|(_, seq, validation)| *seq > valid_seq && validation.is_none())
+        .find(|(id, seq, _)| {
+            let Some((event, _)) = filing_event(store, id) else { return false };
+            model::store::evaluation_starts_of_session(store, &event.session_id)
+                .into_iter()
+                .filter(|s| s.frozen.project == project && s.seq < *seq)
+                .max_by_key(|s| s.seq)
+                .is_some_and(|s| now_unix - s.frozen.started_unix <= model::store::EVALUATION_OPEN_HOURS * 3600)
+        })
+        .map(|(id, _, _)| id)
+}
+
 /// The newest report of `project` that is on file but does NOT count, when
 /// it is newer than the newest one that does - what the evaluation ask names
 /// first: (id, why).
