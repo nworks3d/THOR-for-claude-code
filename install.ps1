@@ -277,8 +277,10 @@ try {
     # Leftovers of earlier updates go first: the old file of a program that was running
     # then (its name plus ".old-<date>-<time>"), and the folder of an update that was cut
     # off. One that is still in use is skipped without a word and goes with a later run.
+    # The folder just unpacked is told apart by NAME: a listing returns the long form of a path given in
+    # its 8.3 short form (a short THOR_HOME or profile folder), so comparing full paths deleted it.
     foreach ($left in @(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue)) {
-        $leftover = ($left.FullName -ne $stage) -and ($left.Name -match '^\.thor-new-[0-9a-f]{8}$')
+        $leftover = ($left.Name -ne (Split-Path -Leaf $stage)) -and ($left.Name -match '^\.thor-new-[0-9a-f]{8}$')
         if ($left.Name -match '^(.+)\.old-\d{8}-\d{6}(-\d+)?$' -and ($shipped -contains $Matches[1])) { $leftover = $true }
         if ($leftover) { Remove-Item -LiteralPath $left.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     }

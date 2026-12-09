@@ -508,8 +508,7 @@ fn the_install_works_when_a_powershell_7_parent_handed_down_its_module_folders()
 
     let (ok, said) = run_install_with(root.path(), &home, &release, &[("PSModulePath", modules.as_os_str())]);
 
-    assert!(ok, "the install failed under a PowerShell 7 module path:
-{said}");
+    assert!(ok, "the install failed under a PowerShell 7 module path:\n{said}");
     assert_eq!(read(&home.join("serve.exe")), "new-serve.exe");
 }
 
@@ -588,4 +587,34 @@ fn a_download_that_cannot_be_unpacked_leaves_no_folder_when_there_was_none() {
 
     assert!(!ok, "the install went on with a download that is not a zip:\n{said}");
     assert!(!home.exists(), "a failed first install left an install folder behind:\n{said}");
+}
+
+/// The 8.3 short form of an existing folder, as Windows hands it out for a long name.
+fn short_form(folder: &Path) -> PathBuf {
+    let out = powershell(
+        folder,
+        "(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:THOR_TEST_FOLDER).ShortPath",
+        &[("THOR_TEST_FOLDER", folder.as_os_str())],
+    );
+    PathBuf::from(text(&out).trim())
+}
+
+#[test]
+fn an_install_folder_given_in_its_short_8_3_form_is_updated() {
+    require_machine_is_ready();
+    let root = tempfile::tempdir().unwrap();
+    let long = root.path().join("a long folder name");
+    std::fs::create_dir_all(&long).unwrap();
+    let short = short_form(&long);
+    assert_ne!(short, long, "this volume hands out no short names, so the case cannot be tried here");
+    let home = short.join("thor2");
+    earlier_install(&home);
+    let release = build_release(root.path(), "new");
+
+    let (ok, said) = run_install(root.path(), &home, &release);
+
+    assert!(ok, "the install failed for a folder given in its short form:\n{said}");
+    for name in PROGRAMS {
+        assert_eq!(read(&home.join(name)), format!("new-{name}"), "{name} is not the new version:\n{said}");
+    }
 }
