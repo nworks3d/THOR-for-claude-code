@@ -75,11 +75,12 @@ pub fn workflow_starter_pack_for(windows: bool) -> Vec<model::item::Item> {
         changelog_commit_note(),
         note(
             "run-the-tests-before-saying-done",
-            "Before you call work done, or commit or push it, run the project's own tests or build and \
-             quote the real result line. Failing, skipped or never run: say exactly that. Never skip \
-             hooks with --no-verify: fix what the hook found. No red tests or stray TODO left at a push.",
-            "A change pushed without a test or build run turns out to be as safe as one pushed after \
-             a run.",
+            "Solve a case completely, with a test that proves it; run the project's tests or build \
+             before you say done or push, and quote the real result. Never --no-verify. No workaround, \
+             no second path beside the existing one, no TODO or known limitation: if it cannot be done \
+             cleanly, say so.",
+            "A change pushed without a test or build run, or patched around a case it could not solve \
+             cleanly, turns out to be as safe as one pushed after a run.",
             // The commit-time half of this note (run the tests or build first)
             // lives in `commit-hygiene`, so a commit holds three starter notes
             // with the changelog flow on, and a beginner's own rule still fits.
@@ -105,22 +106,22 @@ pub fn workflow_starter_pack_for(windows: bool) -> Vec<model::item::Item> {
         ),
         note(
             "commit-hygiene",
-            "Before a commit run the project's own tests or build and quote the real result; never skip \
-             hooks with --no-verify. Message: one short plain line, what and why, no marketing tone; \
-             several lines via git commit -F. Stage only what you mean. Keep each file's line \
-             endings: no CRLF flips, a small diff.",
-            "A long marketing-style message, or a commit that flips a file's line endings, is found \
-             as easy to read and review as a short plain one.",
+            "Before a commit run the project's tests or build, quote the result, never --no-verify. \
+             Comments say what and why in the present tense: no date, ticket or fix story (git holds \
+             that). Message: one plain line; git commit -F for several. Stage only what you mean; keep \
+             each file's line endings.",
+            "A comment that tells the history of a fix, a long marketing-style message or a flipped \
+             line ending is found as easy to read and review as a plain present-tense one.",
             vec![moment(Action::Commit)],
         ),
         note(
             "check-where-you-push-and-what-is-on-main",
-            "Before a push, or a claim about what is on main, confirm folder, branch, remote (pwd, git \
-             status, git remote -v) and git fetch; release state comes from git, never memory. To a \
-             public repository: scan for secrets, usernames, local paths, private hostnames, customer \
-             data; zero hits on every push.",
-            "A claim about the remote's state made from a local ref or from memory turns out right as \
-             often as one made after a fetch.",
+            "Before a push, have an independent read-only review hunt slop (history comments, copied \
+             helpers, dead code) and fix all it finds. Confirm folder, branch, remote and git fetch; \
+             release state comes from git, never memory. Public repository: scan for secrets, \
+             usernames, paths, hosts; zero hits.",
+            "A push with no independent review, or a claim about the remote made from memory, turns \
+             out as clean as one made after a review and a fetch.",
             vec![moment(Action::Push)],
         ),
         note(
@@ -142,6 +143,15 @@ pub fn workflow_starter_pack_for(windows: bool) -> Vec<model::item::Item> {
             "A destructive step run first against live data turns out as safe as one rehearsed on a \
              copy.",
             vec![moment(Action::Delete), moment(Action::Deploy)],
+        ),
+        note(
+            "search-the-signpost-before-writing-a-helper",
+            "Each repo keeps a signpost file (ARCHITECTURE.md) listing its parts and shared helpers. \
+             Search it and the code before writing a helper or adding a dependency: a second copy is a \
+             defect. Every brief to a helper agent names the signpost and the helpers to reuse.",
+            "A helper written without a look at the signpost turns out as free of copies as one \
+             written after it.",
+            vec![command("Agent"), moment(Action::Install)],
         ),
         note(
             "pin-a-dependency-with-its-reason",

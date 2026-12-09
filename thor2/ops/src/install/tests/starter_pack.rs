@@ -406,3 +406,27 @@ fn a_starter_note_is_served_at_its_own_moment() {
         assert!(ranked.iter().any(|r| r.id == item.id), "{} is not served at the place it names", item.id);
     }
 }
+
+/// The "no slop" method reaches a new memory: comments without history, a
+/// complete solution with a test, the signpost before a helper, and an
+/// independent review before a push. Each point lives in a note bound to
+/// the step it is about, and `install --set-starter-rules off` takes it away
+/// with the other work habits.
+#[test]
+fn the_no_slop_method_is_in_the_pack_at_the_steps_it_is_about() {
+    let pack = workflow_starter_pack();
+    let text = |id: &str| pack.iter().find(|n| n.id == id).unwrap_or_else(|| panic!("{id} left the pack")).text.to_lowercase();
+    assert!(text("commit-hygiene").contains("comments say what and why"));
+    assert!(text("run-the-tests-before-saying-done").contains("test that proves it"));
+    assert!(text("run-the-tests-before-saying-done").contains("no workaround"));
+    assert!(text("check-where-you-push-and-what-is-on-main").contains("independent read-only review"));
+    let signpost = pack.iter().find(|n| n.id == "search-the-signpost-before-writing-a-helper").expect("the signpost note is in the pack");
+    assert!(signpost.text.contains("ARCHITECTURE.md") && signpost.text.contains("brief"));
+    assert!(signpost.bindings.contains(&model::item::Binding::Target { kind: model::item::TargetKind::Command, value: "Agent".into() }));
+    assert!(starter_rule_notes().iter().any(|n| n.id == signpost.id), "--set-starter-rules switches the signpost note");
+    // With helper-agent mode on, the Agent place holds its two notes plus this one:
+    // one slot stays free for the owner's own note.
+    let agent = |n: &model::item::Item| n.bindings.iter().any(|b| matches!(b, model::item::Binding::Target { value, .. } if value == "Agent"));
+    let at_agent = pack.iter().filter(|n| agent(n)).count() + helper_mode_notes().iter().filter(|n| agent(n)).count();
+    assert!(at_agent <= 3, "{at_agent} starter notes at the Agent call");
+}

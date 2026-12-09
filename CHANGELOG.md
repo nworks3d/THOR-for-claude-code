@@ -2,6 +2,10 @@
 
 What changed in each release, newest first. The release workflow copies the section for the tag being released to the top of the release notes and refuses to publish without one.
 
+## Unreleased
+
+- **A new memory starts with a "no slop" way of working.** Your assistant now keeps comments about what the code does and why (no history), solves a case completely with a test instead of patching around it, looks at the repository's signpost file before writing a helper, and has an independent read-only review before a push. They are reminders that arrive at the step they are about, and "no work rules" switches them off with the rest. Existing memories are not changed.
+
 ## 2.7.0 (2026-12-09)
 
 What changed: THOR now reaches conversations that are already running, the weekly check is prepared in the background and holds the turn until it is done, long answers are pointed out instead of written twice, and many faults are fixed. Restart Claude Code once after the update, because the part that saves and looks up notes changed.

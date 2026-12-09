@@ -1293,7 +1293,7 @@ part and it is easy to conclude too early that nothing is happening.
 
 **Day one, it stops almost nothing.** A fresh memory holds 22 pinned starting
 notes (how to write one that comes back, plus honesty, agent and hygiene habits
-that hold on any project) and 16 general work notes (14 work rules that arrive right before
+that hold on any project) and 17 general work notes (15 work rules that arrive right before
 the step they are about, one that makes a subject that does not belong to a session get a session of its own, and one that keeps new files in the folder of their subject). The part of THOR that can refuse a
 wrong change only works on notes that carry a proof, and you have not written
 any yet. So on the first day you get those notes at the start of a conversation

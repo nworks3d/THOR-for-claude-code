@@ -191,11 +191,11 @@ Words used once, in plain language:
   session-start block is capped by size (about 9,500 bytes), not by the four-note rule.
 - Refuse or change: ordinary notes. Ask the assistant to unpin, reword or retract any.
 
-### A10. It adds 16 "workflow starter" notes; two refuse a console flash on Windows
+### A10. It adds 17 "workflow starter" notes; two refuse a console flash on Windows
 - What: seven around commit and push (changelog line per user-visible change, run tests and quote the
   real result, never commit a secret, commit hygiene, commit/push/deploy only when asked, check where you
-  push and what is on main, scan before anything goes public) and seven around risky steps and tools
-  (rehearse destructive steps on a copy, pin a dependency with its reason, absolute paths, script file not
+  push and what is on main, scan before anything goes public) and eight around risky steps and tools
+  (rehearse destructive steps on a copy, search the repo signpost before writing a helper, pin a dependency with its reason, absolute paths, script file not
   shell quoting, keep only what is needed (rebuildable things stay out of a repo or backup), hidden processes on Windows, no interactive scheduled task on Windows),
   plus two pinned notes: new files go in the folder of their subject and never loose in the home folder, Desktop, Downloads or Documents itself; and a subject that does not belong to the session gets a session of its own, prepared
   by the assistant. Helper-agent mode (an orchestrator note and a stand-alone agent brief) is not in this
@@ -1248,7 +1248,7 @@ remembers per session how far it has looked, so a long conversation does not mak
 
 ## F. What the user can switch off or change, and how
 
-### F1. Starting notes (22 pinned, 16 workflow)
+### F1. Starting notes (22 pinned, 17 workflow)
 - What: any starting note.
 - Why: they are ordinary notes.
 - You notice: they stop arriving.
